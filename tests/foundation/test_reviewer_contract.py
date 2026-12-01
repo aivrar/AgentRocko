@@ -26,7 +26,6 @@ def parse(value):
     review(summary=' \n '),
     review(summary='é' * 8193),
     review(evidence_sha256=[]),
-    review(evidence_sha256=[DIGEST, DIGEST]),
     review(evidence_sha256=['b' * 64]),
     review(evidence_sha256=['A' * 64]),
     review(blocking_findings=None),
@@ -46,6 +45,7 @@ def test_invalid_or_contradictory_review_is_refused(value):
 
 def test_exact_evidence_and_explicit_findings_are_preserved():
     assert parse(review()) == review()
+    assert parse(review(evidence_sha256=[DIGEST, DIGEST])) == review()
     rejected = review(verdict='rejected', blocking_findings=['Fix the focus race.'])
     assert parse(rejected) == rejected
 

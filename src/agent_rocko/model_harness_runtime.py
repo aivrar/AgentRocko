@@ -686,6 +686,16 @@ def _bounded_output(value: str) -> str:
     return value
 
 
+def _bounded_inference_output(result: ModelExecutionResult, request: ModelRequest) -> str:
+    # A tool-call-only reply carries empty content with non-empty tool_calls.
+    # Accept it when the request authorized tools; otherwise the empty text is
+    # still a failure. Non-empty content always passes through _bounded_output
+    # so the byte limit is enforced whenever there is text to bound.
+    if result.content == "" and result.tool_calls and request.tools:
+        return result.content
+    return _bounded_output(result.content)
+
+
 def _validated_model_result(
     value: Any,
     *,
@@ -1368,6 +1378,7 @@ class ModelHarnessRuntime:
                 "model_request_id": result.request_id, "phase": phase,
                 "workload_id": workload_id, "result_artifact": artifact.as_dict(),
                 "error_code": "output_budget_exhausted",
+                **({"wire_reasoning_effort": result.wire_reasoning_effort} if result.wire_reasoning_effort else {}),
             }),),
         )
         if not record_only:
@@ -1622,7 +1633,8 @@ class ModelHarnessRuntime:
         if executor is None:
             raise ModelProviderError("reviewer_unavailable", "Add an independent reviewer in Connections before running reviewed work")
         if reasoning_effort is not None:
-            from .model_thinking import honours
+            from .model_thinking import honours, sendable_effort
+            reasoning_effort = sendable_effort(executor, reasoning_effort)
             if not honours(executor, reasoning_effort):  # thinkfit1: or a load that honours it
                 raise ValueError("reasoning_effort requires a local route that honours it: a Rocko-owned local "
                                  "HTTP route, or a load whose thinking check found a way to send it")
@@ -3265,7 +3277,11 @@ class ModelHarnessRuntime:
             )
         if chat_tail:
             normalized += (ModelMessage("user", chat_tail),)
-        return compose_routed_model_prompt(binding, normalized)
+        from .model_context_budget import context_limits
+        limit = context_limits(executor)[0]
+        compact = (type(limit) is int and 0 < limit <= 8192
+                   and getattr(getattr(executor, "route", None), "privacy", None) == "local_only")
+        return compose_routed_model_prompt(binding, normalized, compact=compact)
 
     @staticmethod
     def _conversation_state(
@@ -3740,7 +3756,7 @@ class ModelHarnessRuntime:
                         cancellation=combined_cancellation,
                         on_stream_event=on_stream_event,
                     )
-                _bounded_output(result.content)
+                _bounded_inference_output(result, request)
                 if combined_cancellation.is_set():
                     raise ModelExecutionCancelled()
             except ModelExecutionCancelled:

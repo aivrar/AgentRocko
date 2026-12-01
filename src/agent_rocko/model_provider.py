@@ -964,6 +964,10 @@ def _official_deepseek(route):
             and urlsplit(route.endpoint).scheme == 'https' and urlsplit(route.endpoint).hostname == 'api.deepseek.com')
 
 
+def _generic_reasoning_route(route):
+    return route.provider_id not in {'deepseek', 'agent-rocko-local', 'lmstudio'} and not route.native_cli
+
+
 _THINKING_IN_TEXT = set()  # thinkfit1: routes whose thinking-in-text row was written this process.
 
 
@@ -987,6 +991,15 @@ def request_reasoning_level(route, request, form):
     return None
 
 
+def lmstudio_level(route, request, form, thinking_forms=None):
+    """LMS1: the reasoning level a local LM Studio route carries when no thinking form applies. SE2: only on a load
+    that was never probed (thinking_forms None); a probed load is sent only what its probe found it honours."""
+    if (form is None and thinking_forms is None and getattr(route, 'provider_id', None) == 'lmstudio'
+            and getattr(route, 'privacy', None) == 'local_only'):
+        return request.reasoning_effort
+    return None
+
+
 def sent_body(route, request, images=None, *, include_usage=False, thinking_forms=None, thinking_tags=None,
               forced_thinking_form=None, reasoning_effort=None) -> bytes:
     """ctxfit2: the exact body an OpenAI-compatible adapter with these facts sends for this request: its thinking form
@@ -996,14 +1009,22 @@ def sent_body(route, request, images=None, *, include_usage=False, thinking_form
     if form is not None:  # thinkfit1: the load's honoured form carries the request's thinking level instead.
         request = replace(request, reasoning_effort=None)
     encoded = encode_http_model_request(route, request, image_content=images, include_usage=include_usage)
-    if reasoning_effort is None and form is None:
+    level = lmstudio_level(route, request, form, thinking_forms)
+    if reasoning_effort is None and form is None and level is None:
         return encoded
     payload = json.loads(encoded)
+    if level is not None:
+        payload['reasoning_effort'] = level
+        return json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8')
     if form is not None:
         from .model_thinking import apply_form
         payload = apply_form(payload, form, thinking_tags)
         if reasoning_effort is None:
             return json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8')
+    if not _official_deepseek(route):
+        if form is None:
+            payload['reasoning_effort'] = reasoning_effort
+        return json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8')
     payload['thinking'] = {'type': 'disabled' if reasoning_effort == 'none' else 'enabled'}
     if reasoning_effort != 'none':
         payload['reasoning_effort'] = reasoning_effort
@@ -1110,7 +1131,7 @@ class OpenAICompatibleModelAdapter:
             raise TypeError('response_observer must be callable or null')
         self.response_observer = response_observer
         if reasoning_effort is not None and (
-                not _official_deepseek(route)
+                not (_official_deepseek(route) or _generic_reasoning_route(route))
                 or type(reasoning_effort) is not str
                 or reasoning_effort not in {'none','low','high','max'}):
             raise ValueError('Unsupported hosted reasoning setting')
@@ -1195,14 +1216,21 @@ class OpenAICompatibleModelAdapter:
         """thinkfit1 (Codex 6): only on a load whose probe found its thinking left inside the reply text (with that
         load's own tags), one leading closed block is removed before the reply enters history or is judged; once per
         route a row says so. A leading block on such a load that never closes is not an answer and is not deleted
-        either: the reply counts as thinking only, ended by its length (the "thinking used the reply" path). Every
-        other reply is left exactly as it came."""
+        either: the reply counts as thinking only, ended by its length (the "thinking used the reply" path). SE1: so
+        does a reply with nothing left once its thinking is removed. A load that was not probed is read by the
+        standard tags, and only for a thinking preamble ended by a closing tag alone on its own line
+        (model_thinking.strip_thinking). Every other reply is left exactly as it came."""
         tags = self.text_thinking_tags
-        if tags is None or self.route.privacy != "local_only" or normalized.get("reasoning"):
+        if self.route.privacy != "local_only" or normalized.get("reasoning"):
             return normalized
-        from .model_thinking import strip_thinking
+        from .model_thinking import STANDARD_TAGS, strip_thinking
+        if tags is None:
+            text = normalized.get("content")
+            if not isinstance(text, str) or text.lstrip().startswith(STANDARD_TAGS[0]):
+                return normalized
+            tags = STANDARD_TAGS
         content, removed, unclosed = strip_thinking(normalized.get("content"), tags)
-        if unclosed and not normalized.get("tool_calls"):
+        if (unclosed or (removed and not content)) and not normalized.get("tool_calls"):
             return {**normalized, "content": "", "content_seen": False, "finish_reason": "length",
                     "reasoning": {"chars": len(normalized.get("content") or ""), "fields": ("text_block",)}}
         if not removed:
@@ -1256,6 +1284,14 @@ class OpenAICompatibleModelAdapter:
 
         rate = route_bytes_per_token(self.route)
         valid_request = isinstance(request, ModelRequest)
+        if valid_request and request.reasoning_effort is None and self.forced_thinking_form is None:
+            from .model_thinking import tight_slot_effort
+            level = tight_slot_effort(self.route, self.context_tokens)
+            if level is not None:
+                from .model_thinking import honours, sendable_effort
+                level = sendable_effort(self, level)  # SE2: a probed load is sent only a level its probe honours.
+                if honours(self, level):
+                    request = replace(request, reasoning_effort=level)
         caller_stream = valid_request and request.stream
         wire = wire_request(self.route, request) if valid_request else request
         sequence_offset = last_sequence = 0
@@ -1337,7 +1373,9 @@ class OpenAICompatibleModelAdapter:
                 self._learn_facts(wire, watch, answer)
             record_call(watch, provider_id=self.route.provider_id, model=self.route.model,
                         request_id=getattr(request, "request_id", None), error=failure, local=local,
-                        saved_seconds=self.timeout_seconds)
+                        saved_seconds=self.timeout_seconds,
+                        prompt_tokens=getattr(getattr(answer, "usage", None), "prompt_tokens", None),
+                        context_tokens=self.context_tokens)
             from .model_call_record import note as record_shadow, route_identity  # Source281: never waits.
             # _encode_request: the connection's own effort replaces a request's; a request's goes only to local routes.
             record_shadow(watch=watch, route=self.route.provider_id, transport="http", model=self.route.model,
@@ -1377,7 +1415,7 @@ class OpenAICompatibleModelAdapter:
             raise TypeError("request must be a ModelRequest")
         if _cancelled(cancellation):
             raise ModelExecutionCancelled()
-        if (self.reasoning_effort in {'low','high','max'}
+        if (_official_deepseek(self.route) and self.reasoning_effort in {'low','high','max'}
                 and (request.tools or any(message.role == 'tool' for message in request.messages))):
             raise ModelProviderError('unsupported_tool_calls',
                 'Explicit DeepSeek thinking with tools requires provider reasoning continuity, '
@@ -1401,8 +1439,9 @@ class OpenAICompatibleModelAdapter:
         if len(encoded) > (4 * MAX_MODEL_REQUEST_BYTES if image_count else MAX_MODEL_REQUEST_BYTES):
             raise ValueError("normalized model request exceeds its byte limit")
         from .model_context_budget import context_limits
-        from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS
+        from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS, counted_overhead_tokens
         limits = context_limits(self)
+        fit_overhead_tokens = HTTP_CONTEXT_OVERHEAD_TOKENS
         count = recall_prompt_count(self.route, request) if not image_count and _PROMPT_COUNTS else None
         if image_count:
             # The base64 transport is not language context. Reserve bounded image
@@ -1426,7 +1465,8 @@ class OpenAICompatibleModelAdapter:
             if count is not None:
                 if type(count) is not int or not 0 <= count <= 2_097_152:
                     raise ModelProviderError("invalid_token_count", "Provider prompt count is invalid")
-                estimated_tokens = count + request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS
+                fit_overhead_tokens = counted_overhead_tokens(effective_limit)
+                estimated_tokens = count + request.max_output_tokens + fit_overhead_tokens
         if count is not None:
             control.had_prompt_count = True
         if estimated_tokens > effective_limit:
@@ -1601,7 +1641,7 @@ class OpenAICompatibleModelAdapter:
                 before = context_ceiling(self)  # Source273: a named window lowers the ceiling, not the typed size.
                 from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS
                 refusal = learn_refusal(self.route, request, response.status, body,
-                    prompt_tokens=estimated_tokens - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS,
+                    prompt_tokens=estimated_tokens - request.max_output_tokens - fit_overhead_tokens,
                     promoted_stream=forced, stream_usage=requests_stream_usage(self.route, request, include_usage=forced))
                 if refusal in ("json_mode_with_tools", "stream_refused"):
                     raise _SendChanged()
@@ -1643,12 +1683,14 @@ class OpenAICompatibleModelAdapter:
                     started_monotonic_ns=started_monotonic_ns,
                     allow_google_metadata=urlsplit(self.route.endpoint).hostname == 'generativelanguage.googleapis.com',
                     watch=control.watch,
+                    normalize=self._strip_thinking_text,
                 )
                 if forced:
                     self._check_forced_stream(normalized, request)
             else:
                 normalized = self._read_response(response, request=request,
-                    allow_google_metadata=urlsplit(self.route.endpoint).hostname == 'generativelanguage.googleapis.com')
+                    allow_google_metadata=urlsplit(self.route.endpoint).hostname == 'generativelanguage.googleapis.com',
+                    normalize=self._strip_thinking_text)
                 if request.stream:
                     from .model_request_context import learn_no_stream
                     learn_no_stream(self.route)
@@ -1668,7 +1710,6 @@ class OpenAICompatibleModelAdapter:
             if response is not None:
                 response.close()
             connection.close()
-        normalized = self._strip_thinking_text(normalized)
         control.check()
         if caller_stream and not request.stream:
             events = []
@@ -1713,7 +1754,8 @@ class OpenAICompatibleModelAdapter:
             reasoning_fields=normalized.get('reasoning', {}).get('fields', ()),
             reasoning_tokens=normalized.get('engine_fields', {}).get('usage', {}).get('reasoning_tokens'),
             wire_reasoning_effort=self.reasoning_effort or request_reasoning_level(
-                self.route, request, self._thinking_form(request)),
+                self.route, request, self._thinking_form(request)) or lmstudio_level(
+                self.route, request, self._thinking_form(request), self.thinking_forms),
         )
         cached_sample = normalized.get("prompt_usage_cached")
         if self.learns_facts and not image_count and not getattr(control, "had_prompt_count", False) and cached_sample is not None:
@@ -1751,7 +1793,8 @@ class OpenAICompatibleModelAdapter:
             learn_stream_proven(self.route)
 
     @staticmethod
-    def _read_response(response: http.client.HTTPResponse, *, request: ModelRequest, allow_google_metadata=False) -> dict[str, Any]:
+    def _read_response(response: http.client.HTTPResponse, *, request: ModelRequest, allow_google_metadata=False,
+                       normalize=None) -> dict[str, Any]:
         length = response.getheader("Content-Length")
         if length is not None:
             try:
@@ -1817,6 +1860,8 @@ class OpenAICompatibleModelAdapter:
             "engine_fields": _engine_response_fields(payload),
             "reasoning": _reasoning_summary(message),
         }
+        if normalize is not None:  # SE1: thinking left in the text is removed before the required JSON is judged.
+            normalized = normalize(normalized)
         _validate_response_json(normalized, request)
         return normalized
 
@@ -1830,6 +1875,7 @@ class OpenAICompatibleModelAdapter:
         started_monotonic_ns: int,
         allow_google_metadata: bool = False,
         watch: Any = None,
+        normalize: Any = None,
     ) -> dict[str, Any]:
         total_bytes = 0
         raw_hasher = hashlib.sha256()
@@ -2144,6 +2190,8 @@ class OpenAICompatibleModelAdapter:
             "reasoning": ({'chars': reasoning_chars, 'fields': tuple(sorted(reasoning_fields))}
                           if reasoning_fields else {}),
         }
+        if normalize is not None:  # SE1: thinking left in the text is removed before the required JSON is judged.
+            normalized = normalize(normalized)
         _validate_response_json(normalized, request)
         return normalized
 

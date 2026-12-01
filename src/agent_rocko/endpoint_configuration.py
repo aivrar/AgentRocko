@@ -115,11 +115,14 @@ def normalize_endpoint_configurations(configurations, *, keep_null_output=False)
             result[-1]['usage_policy'] = config['usage_policy']
         if 'reasoning_effort' in config:
             effort = config['reasoning_effort']
-            if (route.provider_id != 'deepseek' or route.privacy != 'remote_allowed'
+            if route.provider_id in {'agent-rocko-local', 'lmstudio'}:
+                raise ValueError('Endpoint reasoning_effort is not supported for local routes')
+            if (route.provider_id == 'deepseek' and (route.privacy != 'remote_allowed'
                     or urlsplit(route.endpoint).scheme != 'https'
-                    or urlsplit(route.endpoint).hostname != 'api.deepseek.com'
-                    or type(effort) is not str or effort not in {'none','low','high','max'}):
-                raise ValueError('DeepSeek reasoning must be none, low, high or max on its official API')
+                    or urlsplit(route.endpoint).hostname != 'api.deepseek.com')):
+                raise ValueError('DeepSeek reasoning_effort is only supported on its official API')
+            if type(effort) is not str or effort not in {'none','low','high','max'}:
+                raise ValueError('Endpoint reasoning_effort must be none, low, high or max')
             result[-1]['reasoning_effort'] = effort
         # Omitting this optional field preserves historical canonical bytes.
         if "transport" in config:

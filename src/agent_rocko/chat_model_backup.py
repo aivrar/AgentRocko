@@ -54,6 +54,18 @@ _WHY_STATUS = {401: 'refused its key', 402: 'is out of credit', 403: 'refused it
 _WATCH = {'no_start': 'never started', 'gone_quiet': 'went quiet', 'thinking_too_long': 'thought for too long'}
 
 
+def find_route(resolver, routes, ref):
+    """OW31: (row, exact). An exact route_ref wins; else the catalog alias of `ref` (selection_alias)."""
+    row = next((r for r in routes if r['route_ref'] == ref), None)
+    if row is not None or resolver is None:
+        return row, row is not None
+    lookup = getattr(resolver, 'selection_alias', None)
+    alias = lookup(ref) if callable(lookup) else None
+    if not isinstance(alias, str) or not alias:
+        return None, False
+    return next((r for r in routes if r['route_ref'] == alias), None), False
+
+
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False)
 
@@ -250,11 +262,11 @@ class ChatModelBackups:
             return None
         ref = self.accepted_notice(source).as_dict()['backup']['next_route_ref']
         resolver = self.fabric.model_route_execution_resolver
-        row = next((row for row in ([] if resolver is None else resolver.configured_model_routes())
-                    if row['route_ref'] == ref), None)
+        row, _ = find_route(resolver, [] if resolver is None else resolver.configured_model_routes(), ref)
         if row is None or not isinstance(row.get('provider_id'), str) or not row['provider_id']:
             return None
-        return {'model_route_ref': ref, 'executor': {'provider_id': row['provider_id'], 'model': row.get('model') or ref}}
+        return {'model_route_ref': row['route_ref'], 'executor': {'provider_id': row['provider_id'],
+                                                                  'model': row.get('model') or ref}}
 
     def chat_limits(self, capsule, request_id):
         """A backup turn gets what the failed turn left, all three limits. A saved turn keeps what it was given."""
@@ -330,7 +342,7 @@ class ChatModelBackups:
                 statuses = [{**s, "request_context_tokens": window} if s["route_ref"] == ref else s for s in statuses]
                 if window >= minimum_by_route.get(ref, floor):
                     minimum_by_route[ref] = fit["minimum_chat_tokens"]
-        failed = next((row for row in routes if row['route_ref'] == failed_ref), None)
+        failed, failed_exact = find_route(resolver, routes, failed_ref)
         private = failed is None or failed.get('privacy') != 'remote_allowed'
         held = held_providers()
         role = ('reviewer' if capsule.capsule_kind == 'reviewer' else
@@ -382,7 +394,7 @@ class ChatModelBackups:
                 # Second review B2: recovery's checks for a held login (role, context, privacy), its hold the only
                 # refusal. N1: the login that just failed may be waited for too.
                 minimum = minimum_by_route.get(row['route_ref'], floor)
-                if not usable(row, () if row is failed else tried) or (route_ceiling(row.get('provider_id'),
+                if not usable(row, () if row is failed and failed_exact else tried) or (route_ceiling(row.get('provider_id'),
                         row.get('model')) or minimum) < minimum:
                     return False
                 picked = select_model_route({'candidate_route_refs': [row['route_ref']], 'role': role,
@@ -419,10 +431,10 @@ class ChatModelBackups:
         resolver = self.fabric.model_route_execution_resolver
         routes = [] if resolver is None else list(resolver.configured_model_routes())
         ref = capsule.model_route_ref or 'model-route:worker'
-        route = next((row for row in routes if row['route_ref'] == ref), None)
+        route, _ = find_route(resolver, routes, ref)
         from .endpoint_model_pool import route_host
         if route is None or cooling_left(route.get('provider_id'), route.get('model'),  # Source332a F2
-                                         route_host(resolver, ref)) <= 0:  # Second review Q1: its own host.
+                                         route_host(resolver, route['route_ref'])) <= 0:  # Second review Q1: its own host.
             return capsule
         target = self.next_route(capsule, failed_ref=ref, tried={route.get('provider_id')},
                                  money=route.get('usage_policy') == 'metered', turn=(request_id,))
@@ -473,7 +485,7 @@ class ChatModelBackups:
         resolver = self.fabric.model_route_execution_resolver
         routes = [] if resolver is None else list(resolver.configured_model_routes())
         ref = pin['model_route_ref'] or 'model-route:worker'
-        failed_route = next((row for row in routes if row['route_ref'] == ref), None)
+        failed_route, _ = find_route(resolver, routes, ref)
         money = (failed_route is not None and failed_route.get('usage_policy') == 'metered') or self._full_auto(capsule, first)
         needed, facts = needed_tokens(error), {}
         request_need = request_context_need(error)

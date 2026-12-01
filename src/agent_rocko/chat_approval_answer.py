@@ -25,6 +25,7 @@ import uuid
 from typing import Any
 
 from .harness_event_store import session_stream_id
+from .log_failure import _code_value
 from .log_failure_note import note_failure
 from .mediated_tool_contracts import APPROVAL_LAPSE_CODES, MediatedToolPermissionDenied
 
@@ -209,6 +210,7 @@ def settle_left_cards(fabric, capsule, tally=None) -> int:
             if not isinstance(noted, expected) and tally is not None:
                 tally["unreadable"] += 1  # STEP1-D (D2): counted for the pass's one row.
                 tally["classes"][type(noted).__name__[:64]] += 1
+                _sample_turn(tally, capsule.capsule_id, request_id, noted)
             elif not isinstance(noted, expected):  # A Stop closed the cut turn first: normal.
                 note_failure("chat_approval_answer.left_cards_failed",
                              "The approval cards a cut turn left could not be read or declined; the turn was skipped and any card not yet declined stays waiting.",
@@ -216,6 +218,21 @@ def settle_left_cards(fabric, capsule, tally=None) -> int:
                              correlation={"request_id": request_id})
             continue
     return declined
+
+
+LEFT_SAMPLE = 8  # Distinct failing turns a pass names (typed safe data only), however many failed.
+
+
+def _sample_turn(tally, capsule_id, request_id, error) -> None:
+    """Best effort: remember one failing turn's IDs, safe class token and structured code (never text or args)."""
+    try:
+        sample = tally.setdefault("sample", [])
+        if len(sample) >= LEFT_SAMPLE or any(item[:2] == (capsule_id, request_id) for item in sample):
+            return
+        code = getattr(error, "code", None)
+        sample.append((capsule_id, request_id, type(error).__name__[:64], _code_value(code)))
+    except Exception:
+        pass
 
 
 def new_left_tally() -> dict:
@@ -233,11 +250,20 @@ def left_cards_row(tally) -> None:
         # F7: the error classes as a short list of [class, count], the most common first (at most 8), written
         # through the log directly (note_failure keeps only typed single values as facts).
         classes = [[name, count] for name, count in tally["classes"].most_common(8)]
+        sample = list(tally.get("sample") or [])[:LEFT_SAMPLE]
+        correlation = {}
+        for index, (capsule_id, request_id, error_class, error_code) in enumerate(sample, 1):
+            correlation[f"turn_{index}_capsule_id"] = capsule_id
+            correlation[f"turn_{index}_request_id"] = request_id
+            correlation[f"turn_{index}_error_class"] = error_class
+            if error_code:
+                correlation[f"turn_{index}_error_code"] = error_code
         note_failure("chat_approval_answer.left_cards_failed",
                      "The approval cards cut turns left could not be read or declined in this start pass; those turns were skipped and any card not yet declined stays waiting.",
                      component="chat_approval_answer", code="left_cards_unreadable",
                      turns_unreadable=tally["unreadable"], turns_looked_at=tally["looked"], chats_read=tally["chats"],
-                     error_class=classes[0][0], error_classes=len(tally["classes"]),
+                     error_class=classes[0][0], error_classes=len(tally["classes"]), turns_sampled=len(sample),
+                     correlation=correlation,
                      **{f"error_class_{index}": f"{name}:{count}" for index, (name, count) in enumerate(classes, 1)})
     except Exception:
         pass

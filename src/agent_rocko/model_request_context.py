@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 HTTP_CONTEXT_OVERHEAD_TOKENS = 512
+COUNTED_TIGHT_OVERHEAD_TOKENS = 64
 # Fixed wire fields and server framing dominate small calls. Start with at least 4 KiB of sent JSON.
 _MIN_CALIBRATION_BYTES = 4096
 
@@ -544,6 +545,12 @@ def encode_http_model_request(route: ModelRoute, request: ModelRequest, *, image
     return json.dumps(
         payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"),
     ).encode("utf-8")
+
+
+def counted_overhead_tokens(limit):
+    if type(limit) is int and 0 < limit <= 8192:
+        return COUNTED_TIGHT_OVERHEAD_TOKENS
+    return HTTP_CONTEXT_OVERHEAD_TOKENS
 
 
 def bytes_for(tokens: int, bytes_per_token: float) -> int:

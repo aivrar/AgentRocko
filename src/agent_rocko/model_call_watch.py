@@ -108,7 +108,8 @@ STOP_WORDS = {  # thinkfit1 (c): what a person reads when the watch ended a loca
 
 def record_call(watch: "CallWatch | None", *, provider_id: str, request_id: str | None,
                 error: BaseException | None = None, model: str | None = None, local: bool = False,
-                saved_seconds: float | None = None) -> None:
+                saved_seconds: float | None = None, prompt_tokens: int | None = None,
+                context_tokens: int | None = None) -> None:
     """One row per watched call: what tunes the limits, and which limit ended it. It can't fail a call. thinkfit1 (c):
     on a local route, a call the watch ended also gets one durable row a person can read: which limit, whole numbers."""
     if watch is not None:
@@ -129,6 +130,8 @@ def record_call(watch: "CallWatch | None", *, provider_id: str, request_id: str 
         from .failure_mark import passing_on, written
         details = {**summary, "stopped_by": stopped_by, "error_code": code,
                    **({"http_status": status} if status is not None else {}),
+                   **({} if type(prompt_tokens) is not int else {"prompt_tokens": prompt_tokens, **(
+                       {"room_left": context_tokens - prompt_tokens} if type(context_tokens) is int else {})}),
                    **({"watch_limits": watch.applied_limits()}
                       if getattr(watch, "limit_basis", None) is not None else {})}
         # STEP1-G (G-2 c): a failure a row further in already counted (the native CLI's) passes on; else this counts.

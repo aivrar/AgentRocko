@@ -7,7 +7,7 @@ import re
 NAMES = {"claude_agent_sdk": "Claude", "codex_cli": "Codex", "grok_cli": "Grok"}
 LIMITS = ("capacity", "context_tokens", "timeout_seconds", "reasoning_effort")
 KNOWN_EFFORTS = {
-    "codex_cli": {"minimal", "low", "medium", "high", "xhigh", "max", "ultra"},
+    "codex_cli": {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"},
     "claude_agent_sdk": {"low", "medium", "high", "xhigh", "max"},
     "grok_cli": {"low", "medium", "high", "xhigh"},
 }
@@ -43,7 +43,7 @@ def recommended_models(transport, models):
                 marked.add(row["model"])
     if marked or not general:
         return marked
-    efforts = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+    efforts = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
     def capability(row):
         return max((i for i, level in enumerate(efforts, 1) if level in row["reasoning_efforts"]), default=0)
     peak = max(map(capability, general))

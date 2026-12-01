@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import stat
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -16,6 +17,7 @@ from .harness_event_store import HarnessEvent, HarnessEventSpec
 from .harness_routing import HarnessRoutingBinding
 from .log_failure_note import note_failure
 from .mediated_tool_builtin import (
+    WorkspacePathMissing,
     default_mediated_tool_registry,
     mediated_tool_invocation_for_binding,
 )
@@ -100,7 +102,9 @@ def _service_failure(error, cancellation) -> dict:
             # F12: a tool handler's own LookupError (the class itself, by name, as the class table matches) is a name
             # the caller asked for that does not exist (tool.schema for a name that is no tool ID,
             # mediated_tool_builtin.py): input. Only here: elsewhere AR raises it for its own missing routes.
-            kind = "input" if type(error).__name__ == "LookupError" else class_kind(type(error).__name__)
+            # F12 also: WorkspacePathMissing (read_range/file_hash for a workspace path that does not exist) is input.
+            kind = ("input" if type(error).__name__ == "LookupError" or isinstance(error, WorkspacePathMissing)
+                    else class_kind(type(error).__name__))
             return (failure_fields(error, kind=kind, code="handler_failed",
                                    words="A tool's handler could not do the call")
                     if kind and kind != "cancelled" else {})
@@ -121,6 +125,26 @@ def _service_failure(error, cancellation) -> dict:
                               else "A tool's service refused or could not do the call")
     except Exception:
         return {}
+
+
+def _tool_failure_level(error, service_failure) -> int:
+    """LD9: the level of harness.tool.failed. WARNING only for a caller's own input mistake (service_failure kind
+    input, and a 4xx service refusal other than 429, or a LookupError / WorkspacePathMissing); else ERROR."""
+    try:
+        failure = service_failure.get("failure") if isinstance(service_failure, Mapping) else None
+        if not isinstance(failure, Mapping) or failure.get("kind") != "input":
+            return logging.ERROR
+        from .application_services import ApplicationServiceError
+        if isinstance(error, ApplicationServiceError):
+            status = error.status
+            if type(status) is int and 400 <= status < 500 and status != 429:
+                return logging.WARNING
+            return logging.ERROR
+        if type(error).__name__ in {"LookupError", "WorkspacePathMissing"}:
+            return logging.WARNING
+        return logging.ERROR
+    except Exception:
+        return logging.ERROR
 
 class _StartChangeSteps:
     """Host-only step runner for start_change (Source206). Each step is a whole call through this executor:
@@ -1131,7 +1155,7 @@ class MediatedToolExecutor:
                 self._emit(
                     invocation,
                     event_type="harness.tool.failed",
-                    level="ERROR",
+                    level=logging.getLevelName(_tool_failure_level(error, service_failure)),
                     message="Mediated tool invocation failed",
                     outcome="failed",
                     details={
