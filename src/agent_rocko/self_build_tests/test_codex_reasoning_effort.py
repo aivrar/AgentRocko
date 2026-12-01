@@ -118,7 +118,7 @@ class CodexReasoningEffortTests(unittest.TestCase):
         self.assert_command(self.direct(), "medium")
 
     def test_exact_supported_values_and_invalid_types(self):
-        for effort in (None, "minimal", "low", "medium", "high", "xhigh", "max", "ultra"):
+        for effort in (None, "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"):
             with self.subTest(effort=effort):
                 self.assert_command(self.direct(reasoning_effort=effort), effort or "medium")  # Source314a
         for effort in ("", " ", "unsupported", "Medium", " medium ", 1, True, [], {}):
@@ -133,6 +133,14 @@ class CodexReasoningEffortTests(unittest.TestCase):
                     os.environ[f"AR_HARNESS_{role}_REASONING_EFFORT"] = effort
                     with self.assertRaises(ValueError):
                         self.bootstrap(role)
+
+    def test_none_effort_is_codex_only(self):
+        from agent_rocko.account_model_pool import KNOWN_EFFORTS
+        self.assertIn("none", KNOWN_EFFORTS["codex_cli"])
+        self.assertNotIn("none", KNOWN_EFFORTS["claude_agent_sdk"])
+        self.assertNotIn("none", KNOWN_EFFORTS["grok_cli"])
+        os.environ["AR_HARNESS_WORKER_REASONING_EFFORT"] = "none"
+        self.assert_command(self.bootstrap("WORKER"), "none")
 
     def test_reasoning_preserves_mcp_configuration(self):
         command = self.assert_command(

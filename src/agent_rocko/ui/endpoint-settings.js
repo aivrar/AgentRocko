@@ -95,7 +95,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         if (key === "max_output_tokens") outputEdited = true;
         if (key === "credential_ref") keyChosen = true;
         if (key === "provider_id") showProviderLimit();
-        if (key === "provider_id" && provider.value !== "deepseek") reasoning.value = "";
+        if (key === "provider_id" && ["agent-rocko-local", "lmstudio"].includes(provider.value)) reasoning.value = "";
         if (["provider_id", "endpoint", "privacy", "credential_ref"].includes(key)) syncConnectionChoices();
         enable();
       });
@@ -117,7 +117,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     const credential = field("credential_ref", "Saved credential", "select", "The saved key must match this provider and exact base URL. No key is stored in these settings.");
     const usage = field("usage_policy", "Account usage", "select", "Your declaration, not a verified balance. Free/trial routes avoid repeated 429 attempts; configure explicit backups in the workflow.");
     for (const [value, label] of [["unknown", "Unknown"], ["free_tier", "Free tier"], ["trial", "Limited trial"], ["metered", "Metered / paid"]]) option(usage, value, label);
-    const reasoning = field("reasoning_effort", "DeepSeek reasoning", "select", "Official DeepSeek API only. Off supports agent tools. Explicit Low/High/Maximum currently support text-only requests; tool continuity is not qualified. Provider default preserves existing behavior. Reasoning shares the response token budget.");
+    const reasoning = field("reasoning_effort", "Reasoning effort", "select", "Applies to OpenAI-compatible endpoints that accept reasoning_effort; DeepSeek only on its official https://api.deepseek.com API. Not used for local/LM Studio routes. Off supports agent tools. Explicit Low/High/Maximum currently support text-only requests; tool continuity is not qualified. Provider default preserves existing behavior. Reasoning shares the response token budget.");
     for (const [value, label] of [["", "Provider default"], ["none", "Off"], ["low", "Low"], ["high", "High"], ["max", "Maximum"]]) option(reasoning, value, label);
     const context = field("context_tokens", "Context tokens", "number", "Includes messages, tools and the answer. Match the model's actual loaded context.");
     context.step = "1";
@@ -349,7 +349,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     function enable() {
       const editable = active && !busy && snapshot?.available === true && !pending && !harnessPending;
       for (const control of Object.values(fields)) control.disabled = !editable;
-      reasoning.disabled = !editable || provider.value !== "deepseek";
+      reasoning.disabled = !editable || ["agent-rocko-local", "lmstudio"].includes(provider.value);
       picker.disabled = !editable;
       const selectedKey = snapshot?.credentials?.find(row => row.credential_ref === credential.value);
       const mismatchedKey = Boolean(credential.value && (!selectedKey || !matchingCredential(selectedKey)));
@@ -506,7 +506,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
             say("Enter a whole model output limit from 1 to 2147483647, or leave it blank."); return;
           }
         }
-        if (!route.reasoning_effort || route.provider_id !== "deepseek") delete route.reasoning_effort;
+        if (!route.reasoning_effort || ["agent-rocko-local", "lmstudio"].includes(route.provider_id)) delete route.reasoning_effort;
         for (const key of ["context_tokens", "capacity", "timeout_seconds"]) route[key] = Number(route[key]);
         // Source337a: a saved key is cleared only when the person chose "No API key"; else the save keeps it.
         const saved = snapshot.saved.routes.find((row) => row.route_ref === picker.value);

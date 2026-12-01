@@ -20,6 +20,7 @@ from .model_cancellation import cancellation_deadline_unix_ns
 from .resource_governed_execution import _retry_resource_cleanup
 from .route_call_line import ADMISSION_WAIT
 from .provider_failure_receipts import PROVIDER_FAILURE_CODES, RECOVERABLE_ROUTE_CODES
+from .reviewer_contract import ReviewerVerdictError
 from .operation_debug_log import OperationDebugLog, OperationDebugLogError
 from .operation_graph_contracts import (
     DURABLE_OPERATION_GRAPH_SCHEMA_VERSION,
@@ -554,6 +555,12 @@ class RecursiveOperationSupervisor:
         if (isinstance(outcome, ModelProviderError) and type(outcome.code) is str
                 and outcome.code in PROVIDER_FAILURE_CODES):
             cause = outcome.code
+        if isinstance(outcome, ReviewerVerdictError):
+            # NEW-7: only the closed reason code is logged; the verdict text never is.
+            cause = "ReviewerVerdictError"
+            self._emit(event_type="harness.supervisor.workload.reviewer_verdict_invalid", level="INFO",
+                       message="reviewer verdict failed the strict contract", outcome="failed", run_id=run_id,
+                       details={"workload_id": workload_id, "code": outcome.reason_code})
         from .harness_reportable_errors import reportable
         limit = reportable(outcome)
         if limit is not None:

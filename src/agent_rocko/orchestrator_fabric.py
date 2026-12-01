@@ -49,6 +49,7 @@ from .reviewer_contract import (
 )
 from .orchestration_workflow_plan import (
     canonical_bytes,
+    context_tier,
     evidence_prompt,
     make_context,
 )
@@ -504,6 +505,21 @@ def _later_stages(workloads, workload_id: str) -> int:
 
 STEP_START_SECONDS = 600  # Source307b: a step's allowance before its route has 30 samples.
 MAX_STEP_BUDGET_SECONDS = 24 * 3600
+
+
+def route_reasoning_effort(adapter):
+    """LD8: the reasoning effort a loaded route runs at, for the self_model harness view.
+
+    Reads effort_sent, then reasoning_effort, on the adapter and then on the adapter it wraps (``delegate``).
+    "cli-default" is shown as "default"; None when nothing is known."""
+    for holder in (adapter, getattr(adapter, "delegate", None)):
+        if holder is None:
+            continue
+        for name in ("effort_sent", "reasoning_effort"):
+            value = getattr(holder, name, None)
+            if isinstance(value, str) and value:
+                return "default" if value == "cli-default" else value
+    return None
 
 
 def step_start_seconds(kind):
@@ -8252,6 +8268,7 @@ class OrchestratorFabric:
                 from .workflow_test_stage import has_dependent_host_test
                 host_test_scheduled = has_dependent_host_test(spec,
                     original_by_id.values() if workflow_context is not None else plan['workloads'])
+                evidence_text = None
                 if workflow_context is None:
                     prompt = self._dependency_evidence_prompt(
                         spec,
@@ -8271,14 +8288,7 @@ class OrchestratorFabric:
                                     plan['owner_capsule_id'], sources)):
                             public_research_saved_evidence = True
                         return digest, sources
-                    prompt, dependency_sha256 = evidence_prompt(
-                        original_by_id[spec["workload_id"]],
-                        {
-                            workload_id: row
-                            for workload_id, row in outputs.items()
-                            if row.get("role") == "worker"
-                        },
-                        workflow_context,
+                    evidence_kwargs = dict(
                         read_artifact=read_workflow_artifact,
                         read_public_sources=read_sources,
                         read_observations=lambda receipt, **options: observation_evidence(self, receipt, **options),
@@ -8290,6 +8300,17 @@ class OrchestratorFabric:
                             if spec['routing_phase'] == 'operation.public-research.worker'
                             and self.task_execution_authority is not None else None),
                     )
+                    evidence_text, dependency_sha256 = evidence_prompt(
+                        original_by_id[spec["workload_id"]],
+                        {
+                            workload_id: row
+                            for workload_id, row in outputs.items()
+                            if row.get("role") == "worker"
+                        },
+                        workflow_context,
+                        **evidence_kwargs,
+                    )
+                    prompt = evidence_text
                 if workspace_review_config is not None:
                     from .workflow_workspace_review import guidance
                     prompt = guidance(workspace_review_config, spec) + prompt
@@ -8352,6 +8373,10 @@ class OrchestratorFabric:
                     tools_mode = "own" if selected_tools == "both" else selected_tools
                 step_routes[context.attempt] = (getattr(provider.route, "provider_id", None),
                                                 getattr(provider.route, "model", None), tools_mode)
+                if workflow_context is not None and evidence_text is not None and not route_gone and not getattr(provider, 'native_tool_owner', False) and context_tier(getattr(provider, 'context_tokens', None)) == 'tight':
+                    compact_text, compact_sha = evidence_prompt(original_by_id[spec["workload_id"]], {workload_id: row for workload_id, row in outputs.items() if row.get("role") == "worker"}, workflow_context, **evidence_kwargs, context_tokens=provider.context_tokens)
+                    if compact_sha == dependency_sha256 and evidence_text in prompt:
+                        prompt = prompt.replace(evidence_text, compact_text, 1)
                 refused_reviewer = None
                 if spec["role"] == "reviewer":
                     from .recorded_model_identity import recorded_attempt_route, recorded_output_route
@@ -8680,6 +8705,7 @@ class OrchestratorFabric:
                                 "attempt": context.attempt,
                                 "artifact": artifact.as_dict(),
                                 "model_result_sha256": outcome.result.response_sha256,
+                                **({"wire_reasoning_effort": outcome.result.wire_reasoning_effort} if getattr(outcome.result, "wire_reasoning_effort", None) else {}),
                                 "steering": [
                                     {"steering_id": item.steering_id,
                                      "instruction_sha256": item.instruction_sha256}
@@ -9564,6 +9590,7 @@ class OrchestratorFabric:
                     "endpoint_origin": (
                         self.harness.runtime.worker.route.endpoint_origin
                     ),
+                    "reasoning_effort": route_reasoning_effort(self.harness.runtime.worker),
                 },
                 "reviewer_route": None if self.harness.runtime.reviewer is None else {
                     "provider_id": self.harness.runtime.reviewer.route.provider_id,
@@ -9572,6 +9599,7 @@ class OrchestratorFabric:
                     "endpoint_origin": (
                         self.harness.runtime.reviewer.route.endpoint_origin
                     ),
+                    "reasoning_effort": route_reasoning_effort(self.harness.runtime.reviewer),
                 },
             }
         )
