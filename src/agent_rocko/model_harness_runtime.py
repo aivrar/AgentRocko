@@ -3109,7 +3109,7 @@ class ModelHarnessRuntime:
         self._quote_memory_jobs[session.session_id] = (deferred, summarize)
         return summarize, deferred
 
-    def _run_deferred_quote_memory(self, session, request_id):
+    def _run_deferred_quote_memory(self, session, request_id, *, route=None):
         """Source208: after the reply is saved, the summary this turn's checkpoint queued, committed as its child.
         The summarizer logs its own failures; nothing here can fail the delivered reply."""
         pending = self._quote_memory_jobs.pop(session.session_id, None)
@@ -3119,15 +3119,15 @@ class ModelHarnessRuntime:
         commit, ordered, parent, budget = deferred.job
         # OW30: never spawn a doomed post-turn compaction call while the route is
         # rate-limited/out in model_route_cooling.
-        try:
-            from .model_route_cooling import held_reason
-            route = getattr(getattr(self, "chat_executor", None), "route", None)
-            if route is not None and held_reason(
-                route.provider_id, route.model, route.endpoint_origin
-            ) in ("limit", "rate_limited"):
-                return
-        except Exception:
-            pass
+        if route is not None:
+            try:
+                from .model_route_cooling import held_reason
+                if held_reason(
+                    route.provider_id, route.model, route.endpoint_origin
+                ) in ("limit", "rate_limited"):
+                    return
+            except Exception:
+                pass
         outcome, error = None, None
         try:
             memory = summarize(ordered, parent, budget)
@@ -4931,12 +4931,9 @@ class ModelHarnessRuntime:
             correlation_id=request_id,
             events=completion_events,
         )
-        # OW30: when an own-tools chat turn was cut short mid-turn by a provider
-        # rate limit, record outcome="rate_limited" and skip post-turn compaction.
-        cut_short_rate_limited = (
-            "(provider_rate_limited)" in result.content
-            and "stopped early" in result.content.lower()
-        )
+        # OW30: rely strictly on the host-set cut_short_code (never untrusted model prose)
+        # to classify mid-turn rate-limited cut-short turns and skip post-turn compaction.
+        cut_short_rate_limited = getattr(result, "cut_short_code", None) == "provider_rate_limited"
         self.debug_log.emit(
             level="WARNING" if cut_short_rate_limited else "INFO",
             event_type="harness.chat.model.completed",
@@ -4966,20 +4963,7 @@ class ModelHarnessRuntime:
         if cut_short_rate_limited:
             self._quote_memory_jobs.pop(session.session_id, None)
         else:
-            # Also check whether this exact route is currently marked out/rate-limited
-            # before running post-turn compaction.
-            route_rate_limited = False
-            try:
-                from .model_route_cooling import held_reason
-                route_rate_limited = held_reason(
-                    route.provider_id, route.model, route.endpoint_origin
-                ) in ("limit", "rate_limited")
-            except Exception:
-                route_rate_limited = False
-            if route_rate_limited:
-                self._quote_memory_jobs.pop(session.session_id, None)
-            else:
-                self._run_deferred_quote_memory(session, request_id)  # Source208: the reply is saved; now the summary.
+            self._run_deferred_quote_memory(session, request_id, route=route)  # Source208: the reply is saved; now the summary.
         self._record_completed_chat_learning(
             session=session,
             request_id=request_id,

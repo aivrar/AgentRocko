@@ -68,7 +68,7 @@ def _extract_single_json_object(content):
             break
         try:
             obj, end = decoder.raw_decode(stripped, brace)
-        except ValueError:
+        except (ValueError, RecursionError):
             pos = brace + 1
             continue
         if isinstance(obj, dict):
@@ -91,9 +91,11 @@ def _candidate_id(content, *, combined=False, allow_qualified=False, allow_note=
                 raise CandidateHandoffError('duplicate candidate handoff field')
             result[key] = value
         return result
-    candidate_json = _extract_single_json_object(content)
     try:
+        candidate_json = _extract_single_json_object(content)
         value = json.loads(candidate_json, object_pairs_hook=unique)
+    except CandidateHandoffError:
+        raise
     except (ValueError, RecursionError) as error:
         raise CandidateHandoffError('candidate handoff must be JSON with only candidate_id') from error
     fields = {'candidate_id'}
@@ -144,7 +146,7 @@ def validate_candidate_approval(fabric, spec, *, workloads, outputs):
         outcome = SelfBuildQualificationOutcome.from_dict(journal['qualification_outcome'])
         review = qualification.review
         additional_reviews = journal.get('additional_reviews') or ()
-        if any(isinstance(item, dict) and item.get('verdict') != 'approved' for item in additional_reviews):
+        if any(not isinstance(item, dict) or item.get('verdict') != 'approved' for item in additional_reviews):
             raise ValueError('workflow approval refused: an independent co-review rejected this candidate')
         if (qualification.status != 'qualified' or review is None or review.verdict != 'approved'
                 or not outcome.accepted or outcome.candidate_id != candidate_id

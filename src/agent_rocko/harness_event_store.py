@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import math
 import os
 import re
 from contextlib import closing
@@ -662,9 +663,10 @@ class HarnessEventStore:
         if max_seconds is not None and (
             isinstance(max_seconds, bool)
             or not isinstance(max_seconds, (int, float))
+            or not math.isfinite(max_seconds)
             or max_seconds <= 0
         ):
-            raise ValueError("max_seconds must be a positive number")
+            raise ValueError("max_seconds must be a positive finite number")
         cutoff_ns = time.time_ns() - stale_after_seconds * 1_000_000_000
         deadline = None if max_seconds is None else time.monotonic() + float(max_seconds)
         removed = 0
