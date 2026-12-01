@@ -1806,6 +1806,16 @@ def job_tools_python() -> str | None:
     return system_python()
 
 
+def antigravity_denied_tools(*, reviewer: bool, internet: bool) -> frozenset[str]:
+    """Built-in Antigravity tool names disallowed for this role and internet mode."""
+    denied = set(ANTIGRAVITY_JOB_DISALLOWED)
+    if reviewer:
+        denied |= ANTIGRAVITY_MUTATING_TOOLS
+    if not internet:
+        denied |= ANTIGRAVITY_WEB_TOOLS
+    return frozenset(denied)
+
+
 def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: str, sdk_cli: str | None,
                 reviewer: bool = False, hard_seconds: float | None = None, tools: str | None = None,
                 chat: bool = False) -> list[str]:
@@ -1890,11 +1900,11 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
             command += ["--job-tools", tools]  # Step 4b: AR's bridge, its only MCP server.
         return command
     if provider == "antigravity":
-        denied = set(ANTIGRAVITY_JOB_DISALLOWED)
+        denied = set(antigravity_denied_tools(reviewer=reviewer, internet=settings.internet))
         if reviewer:
-            denied |= ANTIGRAVITY_MUTATING_TOOLS
+            denied.update(("command(*)", "write_file(*)"))
         if not settings.internet:
-            denied |= ANTIGRAVITY_WEB_TOOLS
+            denied.update(("read_url(*)", "execute_url(*)"))
         agy_settings = {"permissions": {"deny": sorted(denied)}}
         limit_seconds = max(1, int(settings.limits.ceiling_seconds if hard_seconds is None else hard_seconds))
         command = [
@@ -1957,6 +1967,11 @@ def _answered_before_list(provider, document, server):
             su = document.get("step_update")
             return isinstance(su, dict) and su.get("step_type") not in (None, "user_input")
         return False
+    if provider == "grok" and getattr(server, "guard_inference", False) is not True:
+        ready = getattr(server, "catalog_ready", None)
+        if not isinstance(ready, threading.Event) or ready.is_set():
+            return False
+        return document.get("type") in ("thought", "text", "tool_call", "usage", "end")
     if getattr(server, "guard_inference", False) is not True:
         return False
     error = document.get("error")
@@ -2076,11 +2091,17 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             # this login take the same lock shared, and wait while a job runs (a Phase 3 limit).
             from .native_cli_retention import cli_login_use
             stack.enter_context(cli_login_use(login_dir, exclusive=True, cancelled=cancellation))
+        agy_denied = (
+            tuple(sorted(antigravity_denied_tools(reviewer=reviewer, internet=settings.internet)))
+            if provider == "antigravity"
+            else ()
+        )
         box = JobSandbox(provider=provider, copy=copy, job_root=job_root, program_paths=tuple(programs),
                          login_file=login_file, login_variable=login_variable,
                          protected=_protected_paths(login_dir), read_only_copy=reviewer,
                          trace_bridge=chat and tools_python is not None, job_tools=tools_python is not None, bridge_python=tools_python, hidden_files=tuple(hidden_files),
-                         extra_read_only=tuple(extra_read_only), vendor_startup_seconds=settings.vendor_startup_seconds)
+                         extra_read_only=tuple(extra_read_only), vendor_startup_seconds=settings.vendor_startup_seconds,
+                         antigravity_denied_tools=agy_denied)
         stack.callback(box.remove)  # The private home, /tmp and the socket go whatever happens; records stay.
         try:
             box.prepare()
@@ -2171,6 +2192,8 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         def capture_discovery():
             watchdog_evidence.update(discovery_evidence())
 
+        agy_denied_set = frozenset(agy_denied)
+        agy_pending_denied: dict[str, str] = {}
         def line(raw: bytes) -> None:
             nonlocal bridge_refused, sdk_event_ns
             if not raw.strip():
@@ -2239,16 +2262,36 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                             or kind == "mcp_tool_call" and (server is None or item.get("server") != "ar")):
                         watch.failure("cli_tool_boundary", "disallowed_tool", "Codex used a tool outside this role")
                         return
-                if provider == "antigravity" and document.get("event") == "step_update":
-                    su = document.get("step_update") if isinstance(document.get("step_update"), dict) else {}
-                    if su.get("step_type") == "tool" and su.get("state") == "ACTIVE":
-                        info = su.get("tool_info") if isinstance(su.get("tool_info"), dict) else {}
-                        name = str(su.get("tool_name") or info.get("name") or "")
-                        if (name in ANTIGRAVITY_JOB_DISALLOWED
-                                or (not settings.internet and name in ANTIGRAVITY_WEB_TOOLS)
-                                or (reviewer and name in ANTIGRAVITY_MUTATING_TOOLS)):
-                            watch.failure("cli_tool_boundary", "disallowed_tool", "Antigravity used a tool outside this role")
-                            return
+                if provider == "antigravity":
+                    ev = document.get("event")
+                    if ev == "step_update":
+                        su = document.get("step_update") if isinstance(document.get("step_update"), dict) else {}
+                        if su.get("step_type") == "tool":
+                            tool_state = su.get("state")
+                            info = su.get("tool_info") if isinstance(su.get("tool_info"), dict) else {}
+                            name = str(su.get("tool_name") or info.get("name") or "")
+                            step_key_id = str(su.get("step_index") if su.get("step_index") is not None else name)
+                            if name in agy_denied_set:
+                                if tool_state == "ACTIVE":
+                                    agy_pending_denied[step_key_id] = name
+                                elif tool_state in ("DONE", "ERROR", "FAILED", "CANCELED"):
+                                    agy_pending_denied.pop(step_key_id, None)
+                                    err_obj = info.get("error") if isinstance(info.get("error"), dict) else {}
+                                    err_msg = str(err_obj.get("message") or su.get("error") or "")
+                                    token = box.antigravity_hook_token
+                                    hook_denied = (
+                                        tool_state in ("ERROR", "FAILED")
+                                        and err_obj.get("type") == "TOOL_ERROR"
+                                        and "tool call denied by pre-tool hook:" in err_msg.lower()
+                                        and bool(token)
+                                        and token in err_msg
+                                    )
+                                    if not hook_denied:
+                                        watch.failure("cli_tool_boundary", "disallowed_tool", "Antigravity used a tool outside this role")
+                                        return
+                    elif ev == "result" and agy_pending_denied:
+                        watch.failure("cli_tool_boundary", "disallowed_tool", "Antigravity disallowed tool ended without hook denial")
+                        return
                 if _answered_before_list(provider, document, server):
                     watch.failure("cli_tool_bridge_unavailable", "response_before_list",
                                   "The agent began answering before AR delivered its tool list")
@@ -2296,7 +2339,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             attach_watch(cancellation, watch)
             # The proxy gives discovery a head start. A CLI may need the network to initialize MCP.
             if isinstance(getattr(server, "catalog_ready", None), threading.Event):
-                server.guard_inference = provider != "antigravity"
+                server.guard_inference = provider not in ("antigravity", "grok")
                 server.discovery_seconds = discovery_seconds
                 box.guard_catalog(sdk_worker=provider == "claude-sdk" or codex_sdk is not None,
                                   discovery_seconds=discovery_seconds)
@@ -2310,7 +2353,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 watch.catalog_delivery_failed = getattr(server, "catalog_delivery_failed", None)
                 watch.capture_discovery = capture_discovery
                 watch.on_catalog_ready = on_catalog_ready
-                watch.start_discovery(box.startup_stamps if master_chat and provider != "antigravity" else None,
+                watch.start_discovery(box.startup_stamps if master_chat and provider not in ("antigravity", "grok") else None,
                                       discovery_seconds)
             if provider == "grok":
                 job_stdin = b""
