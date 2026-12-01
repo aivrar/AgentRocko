@@ -30,7 +30,7 @@ export function cliModelRows(snapshot, transport) {
 }
 export function cliReasoningLevels(transport, model) {
   if (model?.reasoning_supported === false) return [];
-  const allowed = transport === "codex_cli" ? ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+  const allowed = transport === "codex_cli" ? ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
     : transport === "claude_agent_sdk" ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh"];
   const reported = Array.isArray(model?.reasoning_efforts) ? model.reasoning_efforts.filter(item => allowed.includes(item)) : [];
   return reported.length ? reported : allowed;

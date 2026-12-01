@@ -8,6 +8,31 @@ from .hugging_face_access import require_local_ui
 
 MAX_BYTES = 48 * 1024
 
+# One explicit whitespace class, identical to ui/endpoint-key-intake.js. It
+# deliberately excludes C0 separators such as U+001C-U+001F and NUL.
+_WS = ' \t\n\v\f\r\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
+_W = '[' + _WS + ']'
+_TRAIL = '.,;:!?)]}'
+_CUE = re.compile(r'(?i)\b(?:endpoint|base' + _W + r'+URL|API' + _W + r'+URL)' + _W + r'*(?:(?:is|at)' + _W + r'+|[:=]' + _W + r'*)?(https?://[^' + _WS + r'`"\'<>]+)')
+_COLON = re.compile(r'(?i)\bAPI' + _W + r'+key' + _W + r'*:' + _W + r'*([^' + _WS + r'`"\']+)')
+_NEW = re.compile(r'(?i)\bAPI' + _W + r'+key(?:' + _W + r'*=' + _W + r'*|' + _W + r'+is' + _W + r'+|' + _W + r'+(?!is(?:' + _W + r'|[:=]|\Z))(?!=))'
+                  r'(?![=:]|https?://)([!#-&(-_a-~]+)(?![^' + _WS + r'])')
+
+def _new_secret(match):
+    token = match[1].rstrip(_TRAIL)
+    if len(token) < 12 or not re.search(r'[A-Za-z]', token) or not re.search(r'[0-9]', token):
+        return None
+    return token
+
+def _custom_secrets(source):
+    """Return the endpoint cue and every accepted custom-endpoint key candidate."""
+    cue = _CUE.search(source)
+    if cue is None:
+        return None, []
+    found = [m[1] for m in _COLON.finditer(source)]
+    found += [token for token in map(_new_secret, _NEW.finditer(source)) if token is not None]
+    return cue, found
+
 def import_chat_keys(manager, context, prompt):
     require_local_ui(context)
     # Also reject a forged local principal on mediated/recursive calls.
@@ -30,9 +55,21 @@ def import_chat_keys(manager, context, prompt):
         if len(data) > MAX_BYTES:
             raise ValueError('API keys file exceeds 48 KiB')
         source = data.decode('utf-8-sig')
-    variables = {}
+    variables, assignments = {}, {}
     for match in re.finditer(r'(?m)^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*([^\r\n]+)', source):
         variables[match[1]] = match[2].strip().strip('"\'')
+        assignments.setdefault(match[1], []).append(variables[match[1]])
+    endpoint_match, custom_found = _custom_secrets(source)
+    if custom_found:
+        # Fail closed: every candidate, including repeated ones, must be one secret.
+        candidates = set(custom_found)
+        for row in hosted_providers():
+            candidates.update(v for v in assignments.get(row['key_variable'], ()) if v)
+            if not file_match:
+                candidates.update(m[1] for m in re.finditer(
+                    r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*([^\s`"\']+)', prompt))
+        if len(candidates) > 1:
+            raise ValueError('Multiple different API keys found; send one custom endpoint key at a time')
     selected, unavailable = [], []
     for row in hosted_providers():
         secret = variables.get(row['key_variable'])
@@ -56,13 +93,11 @@ def import_chat_keys(manager, context, prompt):
               for name in ('Provider', 'Endpoint', 'API key')}
     # A single explicit endpoint cue and key label may also appear in ordinary
     # prose. Do not treat a documentation link elsewhere as a credential target.
-    endpoint_match = re.search(r'(?i)\b(?:endpoint|base\s+URL|API\s+URL)\s*(?:(?:is|at)\s+|[:=]\s*)?(https?://[^\s`"\'<>]+)', source)
-    key_matches = list(re.finditer(r'(?i)\bAPI\s+key\s*:\s*([^\s`"\']+)', source))
-    if endpoint_match and len(key_matches) == 1:
+    if endpoint_match and custom_found:
         from .provider_credentials import normalize_provider, _bounded_secret
         endpoint = normalize_hosted_endpoint(endpoint_match[1].rstrip('.,;'))
         provider = normalize_provider(custom['Provider'][1].strip() if custom['Provider'] else provider_for_endpoint(endpoint))
-        secret = _bounded_secret(key_matches[0][1])
+        secret = _bounded_secret(custom_found[0])
         selected = [(preset, value) for preset, value in selected if value != secret]
         selected.append(({'provider_id':provider, 'endpoint':endpoint, 'key_variable':'CUSTOM_API_KEY'},secret))
     if not selected:
@@ -101,10 +136,12 @@ def import_chat_keys(manager, context, prompt):
                          row['provider_id'] + ' saved credential: ' + reference, cleaned)
         cleaned = re.sub(r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*' + re.escape(secret),
                          row['provider_id'] + ' saved credential: ' + reference, cleaned)
-        cleaned = re.sub(r'(?im)^\s*API key:\s*' + re.escape(secret) + r'\s*$',
-                         'Saved credential: ' + reference, cleaned)
-        cleaned = re.sub(r'(?i)\bAPI\s+key\s*:\s*' + re.escape(secret),
-                         'Saved credential: ' + reference, cleaned)
+        if row['key_variable'] == 'CUSTOM_API_KEY':
+            def rewrite_new(match, secret=secret, reference=reference):
+                token = _new_secret(match)
+                return match[0] if token != secret else 'Saved credential: ' + reference + match[1][len(token):]
+            cleaned = _COLON.sub(lambda m, secret=secret, reference=reference: 'Saved credential: ' + reference if m[1] == secret else m[0], cleaned)
+            cleaned = _NEW.sub(rewrite_new, cleaned)
         cleaned = cleaned.replace(secret, '[saved API key]')
         result.append({'provider_id': row['provider_id'], 'endpoint': row['endpoint'], 'credential_ref': reference})
     if file_match:

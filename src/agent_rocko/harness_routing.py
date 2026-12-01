@@ -507,6 +507,8 @@ class RoutedModelPrompt:
 def compose_routed_model_prompt(
     binding: HarnessRoutingBinding,
     base_messages: Sequence[ModelMessage],
+    *,
+    compact: bool = False,
 ) -> RoutedModelPrompt:
     """Inject one role and progressively disclosed skill envelope."""
 
@@ -562,7 +564,7 @@ def compose_routed_model_prompt(
     # receipt hashes the exact prompt that every supported provider receives.
     system_sections = (
         normalized[:leading_system]
-        + (role_message, directory_message)
+        + ((role_message,) if compact and not binding.selected_skills else (role_message, directory_message))
         + skill_messages
     )
     messages = (

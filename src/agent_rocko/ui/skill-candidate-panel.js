@@ -1,4 +1,5 @@
 // Explicit proposed procedure capture. Saving never activates a skill.
+import { createSkillLifecyclePanel } from './skill-lifecycle-panel.js';
 export function createSkillCandidatePanel({ governanceClient, owner, visible = () => true }) {
   const node = (tag, text = '') => {
     const value = document.createElement(tag); value.textContent = text; return value;
@@ -98,6 +99,8 @@ export function createSkillCandidatePanel({ governanceClient, owner, visible = (
   const next = node('button', 'Next candidates'); next.type = 'button'; next.className = 'button secondary'; next.hidden = true;
   inventory.append(field('Search saved proposals', candidateQuery), field('Include archived candidates', archived), refresh, candidates, next, inventoryStatus);
   element.append(inventory);
+  const lifecycle = createSkillLifecyclePanel({ governanceClient, owner, visible });
+  element.append(lifecycle.element);
   let inventoryController = null, inventoryEpoch = 0, cursor = null;
   candidateQuery.addEventListener('input', () => { inventoryController?.abort(); inventoryEpoch++; cursor = null; next.hidden = true; refresh.disabled = false; candidates.replaceChildren(); inventoryStatus.textContent = 'Search changed. Refresh candidates to apply.'; });
   const loadCandidates = async (after = null) => {
@@ -142,6 +145,26 @@ export function createSkillCandidatePanel({ governanceClient, owner, visible = (
             finally { archive.disabled = false; }
           });
           item.append(archive);
+          const send = node('button', 'Send ' + row.name + ' to qualification'); send.type = 'button'; send.className = 'button secondary';
+          const sendOk = node('input'); sendOk.type = 'checkbox'; send.disabled = true;
+          const sendStatus = node('p'); sendStatus.className = 'inline-notice'; sendStatus.setAttribute('aria-live', 'polite');
+          let sending = false;
+          item.append(field('Confirm sending ' + row.name + ' to qualification', sendOk));
+          sendOk.addEventListener('change', () => { send.disabled = sending || !sendOk.checked || version !== inventoryEpoch || disposed; });
+          send.addEventListener('click', async () => {
+            if (sending || !sendOk.checked) return;
+            if (version !== inventoryEpoch || disposed) { sendStatus.textContent = 'Inventory changed. Refresh before sending.'; return; }
+            sending = true; send.disabled = true; sendStatus.textContent = 'Sending ' + row.name + ' to qualification...';
+            try {
+              const saved = await governanceClient.manageOrchestrator({ action: 'propose_skill_candidate', capsule_id: owner,
+                package_id: row.package_id, expected_package_sha256: row.package_sha256 }, { signal: inventoryController.signal });
+              if (version !== inventoryEpoch || disposed) return;
+              if (typeof saved.learned_artifact_id !== 'string' || saved.activation_performed !== false) throw new Error('Qualification proposal was not confirmed. Refresh before retrying.');
+              sendStatus.textContent = `${row.name}: ${saved.learned_status} artifact ${saved.learned_artifact_id}. ${saved.next_step}`;
+            } catch (failure) { if (version === inventoryEpoch && !disposed) sendStatus.textContent = failure.message; }
+            finally { sending = false; if (version !== inventoryEpoch || disposed) { send.disabled = true; sendStatus.textContent = 'Inventory changed while sending. Refresh to see the result.'; } else send.disabled = !sendOk.checked; }
+          });
+          item.append(send, sendStatus);
         }
         if (row.archived) {
           const remove = node('button', 'Delete archived ' + row.name); remove.type = 'button'; remove.className = 'button secondary';
@@ -236,7 +259,7 @@ export function createSkillCandidatePanel({ governanceClient, owner, visible = (
       capture.hidden ||= source.options.length === 0;
       showSource(); sync();
     },
-    suspend() { inventoryEpoch++; inventoryController?.abort(); catalogController?.abort(); catalogEpoch++; search.disabled = false; catalogNext.disabled = false; refresh.disabled = false; next.disabled = false; epoch++; controller?.abort(); busy = false; if (pending) status.textContent = 'Save not confirmed. Retry the exact save when ready.'; sync(); },
-    dispose() { disposed = true; this.suspend(); },
+    suspend() { lifecycle.suspend(); inventoryEpoch++; inventoryController?.abort(); catalogController?.abort(); catalogEpoch++; search.disabled = false; catalogNext.disabled = false; refresh.disabled = false; next.disabled = false; epoch++; controller?.abort(); busy = false; if (pending) status.textContent = 'Save not confirmed. Retry the exact save when ready.'; sync(); },
+    dispose() { disposed = true; this.suspend(); lifecycle.dispose(); },
   };
 }

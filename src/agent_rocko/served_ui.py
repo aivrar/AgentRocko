@@ -460,6 +460,10 @@ _UI_ASSET_SPECS = {
         "skill-candidate-panel.js",
         "text/javascript; charset=utf-8",
     ),
+    "/ui/skill-lifecycle-panel.js": (
+        "skill-lifecycle-panel.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/ui/workspace-checkpoints.js": (
         "workspace-checkpoints.js",
         "text/javascript; charset=utf-8",

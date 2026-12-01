@@ -237,7 +237,42 @@ def make_context(workflow_id, round_index, workloads, prior_outputs, findings, *
     return _copy(context)
 
 
-def evidence_prompt(spec, outputs, context, *, read_artifact, workspace_copy=None, project_guidance=None, workspace_task=None, public_research_limit=None, read_public_sources=None, read_observations=None):
+def context_tier(t):
+    if type(t) is not int or t <= 0:
+        return 'normal'
+    if t <= 8192:
+        return 'tight'
+    if t <= 32768:
+        return 'small'
+    return 'normal'
+
+
+def compact_task_request(evidence, limit=600):
+    if not isinstance(evidence, dict):
+        return evidence
+    content = evidence.get('content')
+    if not isinstance(content, str):
+        return evidence
+    raw = content.encode('utf-8')
+    excerpt = raw[:limit]
+    while True:
+        try:
+            excerpt_text = excerpt.decode('utf-8')
+            break
+        except UnicodeDecodeError:
+            excerpt = excerpt[:-1]
+    result = dict(evidence)
+    result['content'] = excerpt_text
+    result['content_excerpt'] = True
+    result['content_bytes'] = len(raw)
+    result['content_sha256'] = hashlib.sha256(raw).hexdigest()
+    result['content_note'] = 'Full text stays in the saved assignment.'
+    if len(canonical_bytes(result)) >= len(canonical_bytes(evidence)):
+        return evidence
+    return result
+
+
+def evidence_prompt(spec, outputs, context, *, read_artifact, workspace_copy=None, project_guidance=None, workspace_task=None, public_research_limit=None, read_public_sources=None, read_observations=None, context_tokens=None):
     """Receipts contain an 'artifact' object with a lowercase 'sha256' field.
 
     The callback owns immutable artifact loading and content verification.
@@ -559,7 +594,10 @@ def evidence_prompt(spec, outputs, context, *, read_artifact, workspace_copy=Non
             'whole files. No reply, context, write, test or time limit is increased by this guidance.\n'
         )
     if 'original_request' in context:
-        payload['original_request'] = task_request_evidence(context['original_request'], read_artifact)
+        request_evidence = task_request_evidence(context['original_request'], read_artifact)
+        if context_tier(context_tokens) == 'tight':
+            request_evidence = compact_task_request(request_evidence)
+        payload['original_request'] = request_evidence
         prefix += (
             "The original user request is host-verified task context. Apply its constraints relevant "
             "to your assignment; report omissions or conflicts. Perform only your assigned work. "

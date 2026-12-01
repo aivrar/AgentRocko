@@ -2668,7 +2668,7 @@ class CodexCliModelAdapter(NativeCliModelAdapter):
     ) -> None:
         if reasoning_effort is not None and (
             not isinstance(reasoning_effort, str)
-            or reasoning_effort not in {"default", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+            or reasoning_effort not in {"default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
         ):
             raise ValueError("Invalid Codex reasoning_effort")
         self.reasoning_effort = None if reasoning_effort == "default" else sent_reasoning(reasoning_effort)

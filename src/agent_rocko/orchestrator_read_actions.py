@@ -23,6 +23,10 @@ READ_ACTIONS = (
     ReadAction("skill_catalog", "the skills an agent capsule can use"),
     ReadAction("skill_candidates", "skill candidates waiting for review, searchable and paged"),
     ReadAction("skill_candidate", "one skill candidate, by its exact package_id"),
+    ReadAction("skill_suite_run", "one saved skill suite run: its gate, results and statistical verdict, by run_id; "
+                                  "read only, from the host's own records"),
+    ReadAction("skill_artifact_state", "one skill artifact's host-recorded status, qualification, canary results and "
+                                       "current publication, by artifact_id; read only"),
     ReadAction("capsule", "one agent capsule: its identity, or its full record"),
     ReadAction("inbox", "the messages in an agent capsule's mailbox, newest last, paged"),
     ReadAction("operation", "one operation's state, with pages of its output"),
@@ -55,6 +59,8 @@ READ_ACTIONS = (
     ReadAction("project_agents", "the agents bound to one project"),
     ReadAction("workspace_tasks", "workspace task permissions for an agent capsule", people_only=True),
     ReadAction("execution_grants", "task execution grants for an agent capsule", people_only=True),
+    ReadAction("failure_cases", "admitted failure cases, development or held-out, paged; never their fixture bytes",
+               people_only=True),
     ReadAction("examples", "worked example requests for a service (orchestrators.manage unless capability_id names "
                            "another)"),
 )

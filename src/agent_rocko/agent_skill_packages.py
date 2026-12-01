@@ -795,6 +795,55 @@ class AgentSkillPackageAuthority:
             connection.rollback()
             connection.close()
 
+    def propose_owned_candidate(
+        self,
+        package_id: str,
+        learning: BenchmarkedLearningAuthority,
+        *,
+        owner: str,
+        expected_package_sha256: str,
+        version: int,
+        created_at_ns: int,
+    ) -> tuple[str, bool]:
+        """LRN1a: the person's Send to qualification; returns (learned artifact ID, replayed).
+
+        The owner's unarchived inbox row, the exact hash and replay are checked inside the same package write
+        transaction that propose_for_qualification, archive and delete take, so none can land in between.
+        """
+        if not isinstance(learning, BenchmarkedLearningAuthority):
+            raise TypeError("learning must be a BenchmarkedLearningAuthority")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT archived FROM skill_candidate_inbox WHERE owner_capsule_id=? "
+                                     "AND package_id=?", (owner, package_id)).fetchone()
+            deleting = connection.execute("SELECT 1 FROM skill_candidate_deletions WHERE package_id=?",
+                                          (package_id,)).fetchone()
+            if row is None or row["archived"] or deleting is not None:
+                raise ValueError("Only this owner's unarchived candidate can be sent to qualification")
+            size = connection.execute("SELECT length(package_json) AS n FROM skill_packages WHERE package_id=?",
+                                      (package_id,)).fetchone()
+            if size is None or size["n"] is None or size["n"] > MAX_SKILL_PACKAGE_BYTES:
+                raise ValueError("Candidate changed; reload its exact evidence")
+            stored = self._package_record(connection.execute(
+                "SELECT package_id,package_sha256,package_json FROM skill_packages WHERE package_id=?",
+                (package_id,)).fetchone())
+            if stored.package_manifest_sha256 != expected_package_sha256:
+                raise ValueError("Candidate changed; reload its exact evidence")
+            package = self.load(package_id)
+            artifact_id = f"skill.{package.skill_name}.{package.package_manifest_sha256[:16]}"
+            try:
+                self.learned_artifacts.state(artifact_id)
+                return artifact_id, True
+            except KeyError:
+                pass
+            self.ensure_absent_baseline(package.skill_name, proposer_id=owner, observed_at_ns=created_at_ns)
+            return self._propose_package(package, learning, proposer_id=owner,
+                                         version=version, created_at_ns=created_at_ns), False
+        finally:
+            connection.rollback()
+            connection.close()
+
     def _propose_package(self, package, learning, *, proposer_id, version, created_at_ns):
         baseline = self.learned_artifacts.resolve("skill", package.skill_name)
         if baseline is None:

@@ -284,7 +284,7 @@ def normalize_settings(value, *, reading_saved=False):
             raise ValueError("Model ID must be nonempty text of at most 512 characters")
         efforts = {"", "low", "medium", "high", "xhigh"}
         if row["transport"] == "codex_cli":
-            efforts |= {"minimal", "max", "ultra"}
+            efforts |= {"none", "minimal", "max", "ultra"}
         elif row["transport"] == "claude_agent_sdk":
             efforts.add("max")
         if not isinstance(row["reasoning_effort"], str) or row["reasoning_effort"] not in efforts:

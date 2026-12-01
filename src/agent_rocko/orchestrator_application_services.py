@@ -131,6 +131,18 @@ def _fields(payload: Mapping[str, Any], allowed: set[str]) -> None:
         )
 
 
+def _person_call(context) -> bool:
+    # LRN1a: the person's own call from the Skills view; never a model, agent, operation or coordination call.
+    return not (context.coordination_action is not None or context.operation_id is not None
+                or context.mediated_tool_call or context.principal.principal_id.startswith("capsule/"))
+
+
+def _discoverable_actions(context) -> list:
+    # LRN1a-r1: person-only actions stay out of what a model, agent or coordination call can discover.
+    return [name for name in ORCHESTRATOR_MANAGEMENT_ACTIONS
+            if name not in _PERSON_ONLY_MANAGEMENT_ACTIONS or _person_call(context)]
+
+
 def _self_build_authority(context) -> dict:
     """Source156: who approved preparing a self-build. A task grant is the authority, never the calling author."""
     grant = context.task_grant
@@ -223,8 +235,139 @@ def _json_value(value: Any) -> Any:
     return value
 
 
+def _admit_failure_case(controller, curriculum, *, principal_id, capsule_id, workflow_id, expected_revision, split):
+    from .harness_event_store import HarnessExecutionLeaseUnavailable
+    from .historical_failure_curriculum import (FAILURE_CURRICULUM_SPLITS, FailureCurriculumConflict,
+                                                HistoricalFailureCase, _canonical_json)
+    if split not in FAILURE_CURRICULUM_SPLITS or type(expected_revision) is not int or expected_revision < 1:
+        raise ValueError("split or expected_revision is invalid")
+    journal, case_id = controller._journal(workflow_id), "workflow/" + workflow_id
+
+    def eligible(snapshot):
+        owner = snapshot["config"]["owner_capsule_id"]
+        if owner != capsule_id:
+            raise PermissionError("Not the source workflow owner")
+        for permission in ("read_content", "publish_content"):
+            controller.fabric.require_capsule_permission(principal_id=principal_id, capsule_id=owner,
+                                                         permission=permission)
+        if snapshot["revision"] != expected_revision:
+            raise ValueError("Source workflow changed; reload it")
+        public = controller._projection(snapshot)
+        if public["status"] != "blocked" or public["resource_status"] != "clear":
+            raise ValueError("Source workflow is not blocked and clear")
+        reviews = []
+        for entry in snapshot["rounds"]:
+            for row in (controller._saved(entry["operation_id"]) or {}).get("outputs", {}).values():
+                verdict = (row.get("review") or {}).get("verdict")
+                if row.get("role") == "reviewer" and isinstance(verdict, str) and verdict not in ("", "approved"):
+                    reviews.append({"operation_id": entry["operation_id"], "workload_id": row["workload_id"],
+                                    "artifact_sha256": row["artifact"]["sha256"]})
+        if not reviews:
+            raise ValueError("No saved rejecting review")
+        fixture = _canonical_json({"schema_version": 1, "workflow_id": workflow_id,
+                                   "workflow_revision": expected_revision, "owner_capsule_id": owner,
+                                   "source_reason": public["reason"], "rejecting_reviews": reviews})
+        return reviews, fixture, hashlib.sha256(fixture).hexdigest()
+
+    def saved_case(digest):
+        connection = curriculum._connect()
+        try:
+            row = connection.execute("SELECT case_json FROM failure_cases WHERE case_id=?", (case_id,)).fetchone()
+        finally:
+            connection.close()
+        case = None if row is None else curriculum._decode_case(bytes(row["case_json"]))
+        if case is None or case.split != split or case.replay_fixture_sha256 != digest:
+            return None
+        curriculum._verify_fixture(case)
+        return case
+
+    def result(case, replayed):
+        return {"schema_version": 1, "case": case.as_dict(), "case_sha256": case.sha256(), "replayed": replayed,
+                "training_performed": False}
+
+    for attempt in range(5):
+        try:
+            lease = journal.execution_lease()
+            break
+        except HarnessExecutionLeaseUnavailable:
+            if attempt == 4:
+                case = saved_case(eligible(journal.snapshot())[2])
+                if case is None:
+                    raise
+                return result(case, True)
+            time.sleep(0.05 * (attempt + 1))
+    with lease:
+        snapshot = journal.snapshot()
+        reviews, fixture, digest = eligible(snapshot)
+        try:
+            return result(*curriculum.admit(HistoricalFailureCase(
+                schema_version=1, case_id=case_id, split=split,
+                source_trajectory_sha256=hashlib.sha256(_canonical_json(snapshot["config"])).hexdigest(),
+                failure_evidence_sha256=tuple({item["artifact_sha256"] for item in reviews}),
+                repair_evidence_sha256=None, replay_fixture_sha256=digest, created_at_ns=time.time_ns()), fixture))
+        except FailureCurriculumConflict:
+            case = saved_case(digest)
+            if case is None:
+                raise
+            return result(case, True)
+
+# LRN1b-list: the person admits a blocked workflow as a failure case and lists admitted cases read only.
+_FAILURE_ADMIT_FIELDS = frozenset({"action", "capsule_id", "workflow_id", "expected_revision", "split"})
+_FAILURE_LIST_FIELDS = frozenset({"action", "split", "cursor", "limit"})
+
+
+def _only_known_keys(payload, allowed):
+    unexpected = sorted(set(payload) - allowed)
+    if unexpected:
+        raise ValueError("Request contains unsupported fields: " + ", ".join(unexpected)
+                         + ". Allowed: " + ", ".join(sorted(allowed)))
+
+
+def _failure_curriculum(packages):
+    from .historical_failure_curriculum import HistoricalFailureCurriculum
+    if packages is None:
+        raise ValueError("Learning storage is unavailable")
+    return HistoricalFailureCurriculum(packages.root.parent.parent, operation_log=packages.operation_log)
+
+
+def _failure_state_root(packages):
+    return None if packages is None else packages.root.parent.parent
+
+
+def _list_failure_cases(state_root, *, split=None, cursor=None, limit=32):
+    # Inputs are checked before any disk access; absent storage is an empty page and is never created.
+    from pathlib import Path
+    from .historical_failure_curriculum import _ID as CASE_ID, FAILURE_CURRICULUM_SPLITS, HistoricalFailureCurriculum
+    if split is not None and split not in FAILURE_CURRICULUM_SPLITS:
+        raise ValueError("split must be development or held_out")
+    if cursor is not None and (not isinstance(cursor, str) or CASE_ID.fullmatch(cursor) is None):
+        raise ValueError("cursor must be the next_cursor of an earlier page")
+    if type(limit) is not int or not 1 <= limit <= 64:
+        raise ValueError("limit must be an integer from 1 to 64")
+    if state_root is None:
+        raise ValueError("Learning storage is unavailable")
+    page = {"schema_version": 1, "split": split, "fixture_bytes_included": False, "training_performed": False,
+            "cases": [], "next_cursor": None}
+    database = Path(state_root).absolute() / "learning" / "failures" / "curriculum.sqlite3"
+    if not database.is_file():
+        return page
+    connection = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=5)
+    try:
+        rows = connection.execute("SELECT case_json FROM failure_cases WHERE case_id>? AND (? IS NULL OR split=?) "
+                                  "ORDER BY case_id LIMIT ?", (cursor or "", split, split, limit + 1)).fetchall()
+    finally:
+        connection.close()
+    cases = [HistoricalFailureCurriculum._decode_case(bytes(row[0])) for row in rows]
+    page["cases"] = [{**case.as_dict(), "case_sha256": case.sha256()} for case in cases[:limit]]
+    page["next_cursor"] = cases[limit - 1].case_id if len(cases) > limit else None
+    return page
+
+
 # parity-1: the page's Archive and Delete of a skill candidate; a model asks for them through the effect tool.
 _CANDIDATE_DISPOSAL_ACTIONS = ("archive_skill_candidate", "delete_skill_candidate")
+_PERSON_ONLY_MANAGEMENT_ACTIONS = ("propose_skill_candidate", "admit_failure_case", "evaluate_skill_candidate",
+                                   "qualify_skill_candidate", "begin_skill_canary",
+                                   "record_skill_canary_result", "activate_skill", "publish_active_skill")
 
 # The published management action contract is also the pure mediated preflight source.
 ORCHESTRATOR_MANAGEMENT_ACTIONS = (
@@ -232,6 +375,14 @@ ORCHESTRATOR_MANAGEMENT_ACTIONS = (
     "archive_skill_candidate",
     "delete_skill_candidate",
     "capture_skill_candidate",
+    "propose_skill_candidate",
+    "admit_failure_case",
+    "evaluate_skill_candidate",
+    "qualify_skill_candidate",
+    "begin_skill_canary",
+    "record_skill_canary_result",
+    "activate_skill",
+    "publish_active_skill",
     "control_operation",
     "control_workflow",
     "recover_workflow",
@@ -720,6 +871,15 @@ def build_orchestrator_application_service_bindings(
                     capsule_id=_text(payload.get('capsule_id'), 'capsule_id'),
                     before_sequence=None if payload.get('before_sequence') is None else _integer(
                         payload['before_sequence'], 'before_sequence', minimum=1, maximum=2**63-1))
+            if action == "failure_cases":
+                from .task_workspace_authorization import _local_user
+                if not _person_call(context):
+                    raise PermissionError("Listing failure cases is the person's read")
+                _local_user(context.principal)  # LRN1b-list: people_only, like workspace_tasks.
+                _only_known_keys(payload, _FAILURE_LIST_FIELDS)
+                # Read only: passes a state root, never the curriculum object whose constructor creates storage.
+                return _list_failure_cases(_failure_state_root(fabric.skill_packages), split=payload.get("split"),
+                                           cursor=payload.get("cursor"), limit=payload.get("limit", 32))
             if action == "projects":
                 from .workspace_session_bindings import own_projects
                 _fields(payload, {"action", "capsule_id"})
@@ -744,6 +904,16 @@ def build_orchestrator_application_service_bindings(
                 return skill_catalog_page(fabric, owner, query=payload.get("query"),
                     source=payload.get("source"), status=payload.get("status"), role_id=payload.get("role_id"),
                     cursor=payload.get("cursor"), limit=_integer(payload.get("limit", 16), "limit", minimum=1, maximum=16))
+            if action in {"skill_suite_run", "skill_artifact_state"}:
+                from . import skill_host_truth_readers as truth
+                _only_known_keys(payload, truth.SUITE_RUN_FIELDS if action == "skill_suite_run"
+                                 else truth.ARTIFACT_STATE_FIELDS)
+                owner = _text(payload.get("capsule_id"), "capsule_id")
+                # Permission first: a caller without read_content never reaches storage.
+                fabric.require_capsule_permission(principal_id=context.principal.principal_id,
+                                                  capsule_id=owner, permission="read_content")
+                reader = truth.read_skill_suite_run if action == "skill_suite_run" else truth.read_skill_artifact_state
+                return reader(fabric.skill_packages, payload)
             if action in {"skill_candidates", "skill_candidate"}:
                 from .skill_candidate_inventory import read_candidates
                 _fields(payload, {"action", "capsule_id", "package_id", "after_package_id", "include_archived", "query"})
@@ -1307,6 +1477,9 @@ def build_orchestrator_application_service_bindings(
     ) -> Mapping[str, Any]:
         try:
             action = _text(payload.get("action"), "action", maximum=32)
+            if action in _PERSON_ONLY_MANAGEMENT_ACTIONS and not _person_call(context):
+                # LRN1a-r2: refuse before the shared authority check takes any graph snapshot.
+                raise PermissionError("Sending a skill candidate to qualification is the person's action")
             fabric.require_orchestrator_management_authority(
                 principal_id=context.principal.principal_id,
                 action=action,
@@ -1328,6 +1501,124 @@ def build_orchestrator_application_service_bindings(
                 disposition = delete_candidate if action == "delete_skill_candidate" else archive_candidate
                 return disposition(fabric.skill_packages, capsule_id,
                     package_id=payload.get("package_id"), expected_package_sha256=payload.get("expected_package_sha256"))
+            if action == "propose_skill_candidate":
+                from .skill_candidate_qualification import exact_request, propose_candidate
+                # LRN1a: the person's Send to qualification in the Skills view; never a model or coordination call.
+                if not _person_call(context):
+                    raise PermissionError("Sending a skill candidate to qualification is the person's action")
+                exact_request(payload)  # LRN1a-r1: exactly four fields; a stray `limit` is refused too.
+                capsule_id = _text(payload.get("capsule_id"), "capsule_id")
+                fabric.require_capsule_permission(principal_id=context.principal.principal_id,
+                                                  capsule_id=capsule_id, permission="publish_content")
+                return propose_candidate(fabric.skill_packages, capsule_id, package_id=payload.get("package_id"),
+                                         expected_package_sha256=payload.get("expected_package_sha256"))
+            if action == "admit_failure_case":
+                # LRN1b-list: the person's own admission of a blocked workflow; never a model's or agent's.
+                if not _person_call(context):
+                    raise PermissionError("Admitting a failure case is the person's action")
+                _only_known_keys(payload, _FAILURE_ADMIT_FIELDS)
+                return _admit_failure_case(workflow_controller, _failure_curriculum(fabric.skill_packages),
+                    principal_id=context.principal.principal_id,
+                    capsule_id=_text(payload.get("capsule_id"), "capsule_id"),
+                    workflow_id=_text(payload.get("workflow_id"), "workflow_id"),
+                    expected_revision=payload.get("expected_revision"), split=payload.get("split"))
+            if action == "evaluate_skill_candidate":
+                from .skill_review_binding import is_independent_reviewer_id, request_nominee
+                from .skill_suite_runs import EVALUATE_FIELDS as suite_fields, evaluate_candidate, validate_request
+                # C1b: the person's own paired suite run on one exact model route; never a model's or agent's.
+                # It saves results as evidence only and never qualifies, activates or publishes the candidate.
+                if not _person_call(context):
+                    raise PermissionError("Evaluating a skill candidate is the person's action")
+                _only_known_keys(payload, suite_fields)
+                suite_request = validate_request(payload)  # every ID and the route, by pattern, before any disk read
+                # C5: the person nominates an independent reviewer capsule; a sign-in that cannot review must.
+                nominee = request_nominee(payload)
+                if nominee is None and not is_independent_reviewer_id(context.principal.principal_id):
+                    raise PermissionError("Evaluating from this sign-in needs reviewer_capsule_id: the independent "
+                                          "reviewer capsule that will sign the gate review")
+                fabric.require_capsule_permission(principal_id=context.principal.principal_id,
+                                                  capsule_id=suite_request["capsule_id"], permission="publish_content")
+                return evaluate_candidate(fabric.skill_packages, fabric.model_route_execution_resolver,
+                                          reviewer_id=context.principal.principal_id,
+                                          reviewer_capsule_id=nominee,
+                                          cancellation=getattr(context, "effective_cancellation", None),
+                                          **suite_request)
+            if action == "qualify_skill_candidate":
+                from .skill_qualification import (QUALIFY_REVIEW_FIELDS as QUALIFY_FIELDS, qualify_candidate,
+                                                  validate_qualify_request)
+                from .skill_review_binding import read_saved_review, request_review_ref
+                # C2: the person's own gate review of one saved suite run; never a model's or agent's. A passing
+                # run qualifies the shadow candidate; it never starts a canary, activates or publishes it.
+                if not _person_call(context):
+                    raise PermissionError("Qualifying a skill candidate is the person's action")
+                _only_known_keys(payload, QUALIFY_FIELDS)
+                qualify_request = validate_qualify_request(payload)  # every ID and array, before any disk read
+                # C5: the gate's reviewer capsule signs; the person binds its host-recorded workflow review.
+                saved_review = request_review_ref(payload) or (None, None)
+                fabric.require_capsule_permission(principal_id=context.principal.principal_id,
+                                                  capsule_id=qualify_request["capsule_id"],
+                                                  permission="publish_content")
+                return qualify_candidate(
+                    fabric.skill_packages, reviewer_id=context.principal.principal_id,
+                    review_operation_id=saved_review[0], review_workload_id=saved_review[1],
+                    review_reader=lambda *ref: read_saved_review(fabric, context.principal.principal_id, *ref),
+                    **qualify_request)
+            if action == "begin_skill_canary":
+                from .skill_qualification import CANARY_FIELDS, begin_canary, validate_canary_request
+                # C2: the person starts a qualified candidate's canary for exact assignments; never a model's or
+                # agent's. It never activates or publishes the candidate.
+                if not _person_call(context):
+                    raise PermissionError("Starting a skill canary is the person's action")
+                _only_known_keys(payload, CANARY_FIELDS)
+                canary_request = validate_canary_request(payload)  # every ID and array, before any disk read
+                fabric.require_capsule_permission(principal_id=context.principal.principal_id,
+                                                  capsule_id=canary_request["capsule_id"],
+                                                  permission="publish_content")
+                return begin_canary(fabric.skill_packages, **canary_request)
+            if action == "record_skill_canary_result":
+                from .skill_activation import (CANARY_RESULT_FIELDS, record_canary_result,
+                                               validate_canary_result_request)
+                # C3: the person reports one canary assignment's result; never a model's or agent's. A failing
+                # result rejects the candidate. It never activates or publishes it.
+                if not _person_call(context):
+                    raise PermissionError("Recording a skill canary result is the person's action")
+                _only_known_keys(payload, CANARY_RESULT_FIELDS)
+                result_request = validate_canary_result_request(payload)  # every field, before any disk read
+                fabric.require_capsule_permission(principal_id=context.principal.principal_id,
+                                                  capsule_id=result_request["capsule_id"],
+                                                  permission="publish_content")
+                return record_canary_result(fabric.skill_packages, **result_request)
+            if action == "activate_skill":
+                from .skill_activation import ACTIVATE_FIELDS, activate_skill, validate_activate_request
+                # C3: the person activates a canary whose every assignment passed; never a model's or agent's.
+                # It never publishes the skill.
+                if not _person_call(context):
+                    raise PermissionError("Activating a skill is the person's action")
+                _only_known_keys(payload, ACTIVATE_FIELDS)
+                activate_request = validate_activate_request(payload)  # both IDs, before any disk read
+                fabric.require_capsule_permission(principal_id=context.principal.principal_id,
+                                                  capsule_id=activate_request["capsule_id"],
+                                                  permission="publish_content")
+                return activate_skill(fabric.skill_packages, **activate_request)
+            if action == "publish_active_skill":
+                from .skill_activation import (PUBLISH_REVIEW_FIELDS as PUBLISH_FIELDS, publish_active_skill,
+                                               validate_publish_request)
+                from .skill_review_binding import read_saved_review, request_review_ref
+                # C3: the person publishes an active skill; never a model or an agent. C5: the reviewer is the
+                # gate's reviewer capsule through its host-recorded review.
+                if not _person_call(context):
+                    raise PermissionError("Publishing a skill is the person's action")
+                _only_known_keys(payload, PUBLISH_FIELDS)
+                publish_request = validate_publish_request(payload)  # every ID and array, before any disk read
+                saved_review = request_review_ref(payload) or (None, None)
+                fabric.require_capsule_permission(principal_id=context.principal.principal_id,
+                                                  capsule_id=publish_request["capsule_id"],
+                                                  permission="publish_content")
+                return publish_active_skill(
+                    fabric.skill_packages, reviewer_id=context.principal.principal_id,
+                    review_operation_id=saved_review[0], review_workload_id=saved_review[1],
+                    review_reader=lambda *ref: read_saved_review(fabric, context.principal.principal_id, *ref),
+                    **publish_request)
             if action == "capture_skill_candidate":
                 from .workflow_skill_candidates import capture_candidate
                 if context.coordination_action is not None:
@@ -1710,7 +2001,7 @@ def build_orchestrator_application_service_bindings(
                 _fields(payload, {"action"})
                 # parity-1: every action is a model's too (candidate disposal no longer the person's only).
                 return {
-                    "actions": list(ORCHESTRATOR_MANAGEMENT_ACTIONS),
+                    "actions": _discoverable_actions(context),
                     "master_capsule_id": fabric.master_capsule_id,
                     "single_graph_authority": True,
                     "single_resource_broker": True,

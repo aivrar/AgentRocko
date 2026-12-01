@@ -43,8 +43,9 @@ class WorkflowReviewTests(unittest.TestCase):
 
     def test_identity_and_invalid_expected_arguments(self):
         for changes in ({"plan_sha256": OTHER}, {"evidence_sha256": []},
-                        {"evidence_sha256": [OTHER]}, {"evidence_sha256": [EVIDENCE] * 2}):
+                        {"evidence_sha256": [OTHER]}):
             self.invalid(dict(review(), **changes))
+        self.assertEqual(parse(dict(review(), evidence_sha256=[EVIDENCE] * 2)), review())
         for overrides in ({"plan_sha256": OTHER}, {"plan_sha256": "A" * 64},
                           {"plan_sha256": None}, {"expected_evidence_sha256": [OTHER]},
                           {"expected_evidence_sha256": [None]},

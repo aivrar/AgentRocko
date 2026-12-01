@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from .harness_artifacts import ImmutableHarnessArtifact
 from .durable_operation_graph import DurableOperationGraphConflict
-from .staged_self_build import validate_build_stages
+from .staged_self_build import AUTHOR_PHASE, COMBINED_PHASE, _candidate_id, validate_build_stages
 from .harness_event_store import HarnessExecutionLeaseUnavailable, is_sqlite_busy, operation_stream_id
 from .model_request_context import (
     bytes_for, estimate_http_context_tokens, packing_http_body, route_bytes_per_token, tokens_for,
@@ -894,8 +894,8 @@ class OrchestrationWorkflowController:
             if spec.get('reasoning_effort') is not None:
                 provider = self.fabric._capsule_model_executor(capsule, role=spec['role'],
                     dispatch_id=self.fabric._model_dispatch_id('workflow-thinking-preflight', config['workflow_id'], spec['workload_id']))
-                from .model_thinking import honours
-                if not honours(provider, spec['reasoning_effort']):  # thinkfit1: or a load that honours it
+                from .model_thinking import honours, sendable_effort
+                if not honours(provider, sendable_effort(provider, spec['reasoning_effort'])):  # thinkfit1: or a load that honours it
                     raise ValueError('reasoning_effort requires a local route that honours it: a Rocko-owned local '
                                      'HTTP route, or a load whose thinking check found a way to send it')
             workspace_task = None
@@ -980,6 +980,7 @@ class OrchestrationWorkflowController:
                 from .workflow_workspace_scopes import narrow_assignment
                 workspace_task = narrow_assignment(workspace_task, config['policy']['file_scopes'][spec['workload_id']])
             prompt, _ = evidence_prompt(spec, {}, context, read_artifact=read_artifact or self._text_artifact,
+                context_tokens=capacity,
                 read_public_sources=read_initial_sources,
                 read_observations=self._observation_evidence,
                 workspace_copy=capsule_workspace_context(self.fabric, capsule.capsule_id),
@@ -1375,7 +1376,11 @@ class OrchestrationWorkflowController:
         changed since:
         its failed test result, or the project revision its evidence names (the brief joins this with item 1). Counted
         as the repeated-target stop counts: a cancel, or model/route trouble that may clear, neither counts nor resets.
-        An editing workflow is left to the per-file repeated-target stop."""
+        An editing workflow is left to the per-file repeated-target stop.
+
+        OW33: an author workflow that sealed a candidate not named by the workflow before it did make progress, so
+        it is not refused. A seal counts only when its saved proposal verifiably binds to that round; anything
+        unreadable in the earlier workflow is unsure and never lets a follow-up through on that basis."""
         counted = []
         for snapshot in self._finished_in_request(continuation):
             if snapshot["status"] == "cancelled" or _not_an_attempt(snapshot["reason"]):
@@ -1391,6 +1396,9 @@ class OrchestrationWorkflowController:
             return
         if any(last["config"]["policy"].get("file_scopes", {}).values()):
             return
+        sealed_last, sealed_before = self._sealed_candidates(last), self._sealed_candidates(before)
+        if not sealed_before.unsure and (sealed_last.seals - sealed_before.referenced):
+            return
         if (last["config"].get("project_evidence", {}).get("selection")
                 != before["config"].get("project_evidence", {}).get("selection")):
             return
@@ -1403,6 +1411,59 @@ class OrchestrationWorkflowController:
             f"was blocked again ({'; '.join(reasons)}); its test result and project are as they were after the block "
             "before it. Another would repeat it, so none was queued. Tell the user what blocked them and stop; a new "
             "message from them can start again.", files=[], reasons=reasons)
+
+    def _sealed_candidates(self, snapshot):
+        """OW33: (seals, referenced, unsure) over the author/combined workloads of a finished workflow's final round.
+
+        A seal is a candidate its handoff names whose journal reads and whose saved proposal binds to this round,
+        workload and capsule. A candidate whose proposal has no ownership record here, or binds to another
+        operation, is referenced only (a confirmed foreign candidate). Anything else unreadable makes it unsure.
+        Never raises."""
+        from .self_build_workspace import SelfBuildProposalReferenceError
+        seals, referenced, state = set(), set(), {"unsure": False}
+        unreadable = (KeyError, ValueError, UnicodeDecodeError, TypeError, AttributeError, OSError, LookupError)
+
+        def unsure(noted):
+            state["unsure"] = True
+            note_failure("workflow.sealed_candidate_read_failed",
+                         "A finished workflow's candidate handoff could not be read; the no-progress stop does not let a follow-up through on a new candidate.",
+                         component="orchestration_workflow", error=noted, code="sealed_candidate_unreadable",
+                         correlation={"workflow_id": snapshot.get("workflow_id")})
+
+        try:
+            if snapshot["rounds"]:
+                operation_id = snapshot["rounds"][-1]["operation_id"]
+                saved = self._saved(operation_id)
+                if saved is None:
+                    state["unsure"] = True
+                else:
+                    for receipt in list(saved["outputs"].values()):
+                        try:
+                            if not isinstance(receipt, dict) or not isinstance(receipt.get("routing_phase"), str):
+                                raise TypeError("malformed workflow output receipt")
+                            phase = receipt["routing_phase"]
+                            if phase not in (AUTHOR_PHASE, COMBINED_PHASE):
+                                continue
+                            workload_id, capsule_id = receipt["workload_id"], receipt["capsule_id"]
+                            content = self.fabric.artifact_store.read(
+                                ImmutableHarnessArtifact(**receipt["artifact"])).decode("utf-8")
+                            candidate_id = _candidate_id(content, combined=phase == COMBINED_PHASE)
+                            referenced.add(candidate_id)
+                            journal = self.fabric.self_build.candidate(candidate_id)
+                            try:
+                                proposal = self.fabric.self_build.saved_proposal(
+                                    journal["request_sha256"], request_operation_id=operation_id,
+                                    request_workload_id=workload_id, proposer_capsule_id=capsule_id)
+                            except SelfBuildProposalReferenceError:
+                                continue  # No ownership record for this round: confirmed foreign.
+                            if proposal["operation_id"] == journal["operation_id"]:
+                                seals.add(candidate_id)
+                        except unreadable as noted:
+                            unsure(noted)
+        except unreadable as noted:
+            unsure(noted)
+        return SimpleNamespace(seals=frozenset(seals), referenced=frozenset(referenced | seals),
+                               unsure=state["unsure"])
 
     def _test_result(self, snapshot):
         """Source305: a finished workflow's failed host tests in its last round, without the stage names the model

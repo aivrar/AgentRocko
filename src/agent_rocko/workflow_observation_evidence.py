@@ -15,6 +15,23 @@ from .workflow_evidence_verification import mediated_turn, require
 
 EVIDENCE_LIMIT = 128 * 1024
 _TOOLS = frozenset({('application.resources.read', '1.1.1')})
+_SKILL_TOOL = 'application.orchestrators.read'
+_SKILL_ACTIONS = frozenset({'skill_suite_run', 'skill_artifact_state', 'skill_candidate'})
+# Exact copy of learned_artifact_authority.LEARNED_ARTIFACT_STATUSES.
+_STATUSES = frozenset({'shadow', 'qualified', 'canary', 'active', 'inactive', 'rejected', 'rolled_back'})
+_SUITE_KEYS = frozenset({'found', 'action', 'run_id', 'artifact_id', 'model_route_ref', 'content_sha256',
+                         'run_sha256', 'gate', 'evaluation', 'cases'})
+_STATE_KEYS = frozenset({'found', 'action', 'artifact_id', 'status', 'baseline_artifact_id', 'proposer_id',
+                         'content_sha256', 'evaluation_sha256', 'qualification', 'canary', 'current_publication'})
+_LIST_KEYS = frozenset({'schema_version', 'candidates', 'next_after_package_id', 'pending_cleanup_count',
+                        'retained_count', 'retained_limit', 'legacy_index_complete', 'query',
+                        'instructions_included', 'retention'})
+_DELETED_KEYS = frozenset({'schema_version', 'candidates', 'deleted', 'cleanup_complete', 'package_id',
+                           'package_sha256'})
+_ENTRY_KEYS = frozenset({'package_id', 'package_sha256', 'name', 'description', 'archived',
+                         'qualification_performed', 'activation_performed', 'content_verified'})
+_INSPECT_KEYS = _ENTRY_KEYS | {'instructions', 'metadata_json', 'files'}
+_PENDING_KEYS = frozenset({'package_id', 'archived', 'name', 'description', 'package_sha256', 'cleanup_pending'})
 
 
 class _UnsupportedShape(ValueError):
@@ -64,6 +81,54 @@ def _gpu(value):
         result['devices'].append(item)
     _shape(len({row['id'] for row in result['devices']}) == len(result['devices']))
     return result
+
+
+def _skill_action(invocation):
+    """The published skill action name, or None; payload fields stay unpublished."""
+    arguments = invocation.arguments
+    if invocation.tool_id != _SKILL_TOOL or not isinstance(arguments, Mapping):
+        return None
+    if set(arguments) - {'payload', 'deadline_seconds'}:
+        return None
+    payload = arguments.get('payload')
+    action = payload.get('action') if isinstance(payload, Mapping) else None
+    return action if isinstance(action, str) and action in _SKILL_ACTIONS else None
+
+
+def _skill_status(value):
+    _shape(isinstance(value, str) and value in _STATUSES)
+
+
+def _skill_entry(row):
+    _shape(type(row) is dict and set(row) in (_ENTRY_KEYS, _INSPECT_KEYS, _PENDING_KEYS))
+    _shape(isinstance(row['description'], str) and len(row['description']) <= 1024)
+    if 'instructions' in row:
+        _shape(isinstance(row['instructions'], str) and len(row['instructions']) <= 16384
+               and isinstance(row['metadata_json'], str))
+        try:
+            size = len(row['metadata_json'].encode('utf-8'))
+        except UnicodeEncodeError:
+            raise _UnsupportedShape('Unsupported saved skill observation shape') from None
+        _shape(size <= 16384)
+
+
+def _skill(action, body):
+    """Validate one skill host-truth body; nothing from it is published."""
+    _shape(type(body) is dict)
+    if action == 'skill_candidate':
+        _shape(set(body) in (_LIST_KEYS, _DELETED_KEYS) and type(body['schema_version']) is int
+               and type(body['candidates']) is list and len(body['candidates']) <= 16)
+        for row in body['candidates']:
+            _skill_entry(row)
+        return
+    if body.get('found') is False:
+        _shape(set(body) == {'found', 'status'} and body['status'] == 'not_found')
+        return
+    _shape(body.get('found') is True)
+    if 'status' in body:
+        _skill_status(body['status'])
+    _shape(set(body) == (_SUITE_KEYS if action == 'skill_suite_run' else _STATE_KEYS)
+           and body['action'] == action)
 
 
 def _hardware_arguments(arguments):
@@ -134,7 +199,8 @@ def observation_evidence(fabric, receipt, *, observed_outputs=None, include_exec
             # The saved invocation has already passed its tool schema. An
             # optional execution deadline does not change the observed action.
             # Keep unknown envelope fields and every other payload unpublished.
-            if ((invocation.tool_id, invocation.tool_version) not in _TOOLS
+            skill = _skill_action(invocation)
+            if skill is None and ((invocation.tool_id, invocation.tool_version) not in _TOOLS
                     or not (_hardware_arguments(invocation.arguments) if include_execution_deadline
                             else invocation.arguments == {'payload': {'action': 'hardware'}})):
                 value['unpublished_tool_receipt_count'] += 1
@@ -156,6 +222,19 @@ def observation_evidence(fabric, receipt, *, observed_outputs=None, include_exec
             raw = fabric.artifact_store.read(artifact)
             _require(hashlib.sha256(raw).hexdigest() == artifact.sha256)
             result = json.loads(raw)
+            if skill is not None:
+                _require(type(result) is dict and result.get('capability_id') == 'orchestrators.read'
+                         and result.get('ok') is True)
+                observation['result_artifact_sha256'] = artifact.sha256
+                observation['action'] = skill
+                try:
+                    _skill(skill, result.get('result'))
+                except _UnsupportedShape:
+                    observation['projection'] = 'unsupported_shape'
+                else:
+                    observation['projection'] = 'skill_host_truth_only'
+                value['observations'].append(observation)
+                continue
             _require(result.get('capability_id') == 'resources.read' and result.get('ok') is True
                      and type(result.get('result')) is dict)
             observation['result_artifact_sha256'] = artifact.sha256

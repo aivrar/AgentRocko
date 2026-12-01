@@ -161,7 +161,8 @@ class CountedRequestBudget:
         if count is None:
             return estimate_http_context_tokens(raw, request.max_output_tokens,
                                                 bytes_per_token=self.limits.bytes_per_token) <= limit
-        return count + request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS <= limit
+        from .model_request_context import counted_overhead_tokens
+        return count + request.max_output_tokens + counted_overhead_tokens(limit) <= limit
 
     def _configuration_changed(self):
         """Source273: another route, or a configured limit or ceiling narrower than this turn froze. A limit that only

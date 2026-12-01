@@ -123,6 +123,8 @@ def _block(content, tags):
     text, removed, unclosed = strip_thinking(content, tags)
     head = content.lstrip()
     if removed:
+        if not head.startswith(tags[0]):
+            return text, True, False, head.find(tags[1])
         return text, True, False, head.find(tags[1], len(tags[0])) - len(tags[0])
     if unclosed:
         return text, True, True, len(head) - len(tags[0])
@@ -243,6 +245,7 @@ def valid_verdict(value):
             and (tags is None or (isinstance(tags, list) and len(tags) == 2
                                   and declared_tags({"startString": tags[0], "endString": tags[1]}) is not None))
             and value["state"] in ("off", "lower", "none_honoured", "no_thinking", "unreported")
+            and all(value[key] is None or isinstance(value[key], str) for key in ("off_form", "low_form"))
             and value["off_form"] in forms | {None} and value["low_form"] in forms | {None}
             and (value["baseline_tokens"] is None or type(value["baseline_tokens"]) is int)
             and isinstance(value["seen"], dict) and len(value["seen"]) <= 8
@@ -267,21 +270,35 @@ def text_tags_from_verdict(verdict):
 
 
 def forms_from_verdict(verdict):
-    """The request thinking levels a kept verdict honours: {"none": form, "low": form}, or None."""
+    """The request thinking levels a kept verdict honours: {"none": form, "low": form}. SE2: {} when the probe found
+    no form honoured (probed, none honoured); None only when there is no valid verdict (unprobed)."""
+    if not valid_verdict(verdict):
+        return None
     forms = {effort: form_for(verdict, level) for effort, level in (("none", "off"), ("low", "low"))}
-    return {effort: form for effort, form in forms.items() if form is not None} or None
+    return {effort: form for effort, form in forms.items() if form is not None}
 
 
 def strip_thinking(content, tags):
     """(content, removed_chars, unclosed). Codex 6: by the given tags only, ONE closed thinking block at the very start
     of a reply's text is removed. A leading block that never closes is not removed (removed_chars 0, unclosed True):
-    the caller decides what it is. Any other text, a tag later in the text included, is left exactly as it is."""
+    the caller decides what it is. SE1: a closing tag with no opening tag before it ends a thinking preamble only when
+    it is the text's one closing tag and stands alone on its own line; what comes before it is then removed. Any other
+    text, a tag mentioned inside a line included, is left exactly as it is."""
     if not isinstance(content, str) or tags is None:
         return content, 0, False
     start, end = tags
     head = content.lstrip()
     if not head.startswith(start):
-        return content, 0, False
+        close = head.find(end)
+        if close < 0 or head.count(end) != 1 or head.find(start, 0, close) >= 0:
+            return content, 0, False
+        after = close + len(end)
+        line_end = head.find("\n", after)
+        if (head[head.rfind("\n", 0, close) + 1:close].strip()
+                or head[after:len(head) if line_end < 0 else line_end].strip()):
+            return content, 0, False
+        rest = head[after:].lstrip()
+        return rest, len(content) - len(rest), False
     close = head.find(end, len(start))
     if close < 0:
         return content, 0, True
@@ -449,4 +466,22 @@ def honours(executor, effort):
     if getattr(route, "provider_id", None) == "agent-rocko-local" and getattr(route, "privacy", None) == "local_only":
         return True
     forms = getattr(executor, "thinking_forms", None)
+    if (forms is None and getattr(route, 'provider_id', None) == 'lmstudio' and getattr(route, 'privacy', None) == 'local_only'
+            and effort in ('none', 'low')):
+        return True
     return isinstance(forms, dict) and forms.get(effort) in FORMS
+
+
+def sendable_effort(executor, effort):
+    if effort == 'none' and not honours(executor, 'none') and honours(executor, 'low'):
+        return 'low'
+    return effort
+
+
+def tight_slot_effort(route, slot_tokens):
+    """NEW-3: the reasoning level a local LM Studio route takes inside a tight context slot, or None when the slot is
+    not tight or the route is not a local LM Studio route."""
+    if (getattr(route, 'provider_id', None) == 'lmstudio' and getattr(route, 'privacy', None) == 'local_only'
+            and type(slot_tokens) is int and slot_tokens <= 8192):
+        return {'off': 'none', 'low': 'low', 'model_default': None}[setting_level()]
+    return None

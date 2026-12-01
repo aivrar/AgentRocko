@@ -38,9 +38,27 @@ const SELF_BUILD_ACTION_FIELDS = Object.freeze({
   promotion_readiness: ["candidate_id"],
   promotion_handoff: ["candidate_id", "checkpoint_id"]
 });
+const SKILL_LIFECYCLE_ACTIONS = new Set(["admit_failure_case", "evaluate_skill_candidate", "qualify_skill_candidate",
+  "begin_skill_canary", "record_skill_canary_result", "activate_skill", "publish_active_skill"]);
+const FAILURE_CURRICULUM_SPLITS = new Set(["development", "held_out"]);
+const SKILL_RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SKILL_LOWER_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+const SKILL_TOOL = /^[A-Za-z0-9_.-]{1,128}$/;
+const SKILL_ROUTE_PREFIX = "model-route:";
+const SKILL_RESERVED_REVIEWERS = new Set(["rocko", "user"]);
+// Optional independent-review fields: sent only when filled in, never as null.
+const SKILL_OPTIONAL_FIELDS = new Set(["reviewer_capsule_id", "review_operation_id", "review_workload_id"]);
 const ORCHESTRATOR_ACTION_FIELDS = Object.freeze({
   archive_skill_candidate: ["capsule_id", "package_id", "expected_package_sha256"],
   delete_skill_candidate: ["capsule_id", "package_id", "expected_package_sha256"],
+  propose_skill_candidate: ["capsule_id", "package_id", "expected_package_sha256"],
+  admit_failure_case: ["capsule_id", "workflow_id", "expected_revision", "split"],
+  evaluate_skill_candidate: ["capsule_id", "artifact_id", "model_route_ref", "run_id", "reviewer_capsule_id"],
+  qualify_skill_candidate: ["capsule_id", "artifact_id", "run_id", "failure_case_ids", "review_operation_id", "review_workload_id"],
+  begin_skill_canary: ["capsule_id", "artifact_id", "assignment_ids"],
+  record_skill_canary_result: ["capsule_id", "artifact_id", "assignment_id", "passed", "evidence_sha256"],
+  activate_skill: ["capsule_id", "artifact_id"],
+  publish_active_skill: ["capsule_id", "package_id", "artifact_id", "allowed_roles", "required_authorities", "approved_tools", "review_operation_id", "review_workload_id"],
   capture_skill_candidate: ["capsule_id", "workflow_id", "expected_revision", "workload_id", "expected_output_sha256", "name", "description", "procedure"],
   profiles_save: ["profiles", "default_profile_id", "expected_revision", "command_id"],
   transition: ["capsule_id", "status", "checkpoint_id", "command_id"],
@@ -204,8 +222,9 @@ function validateOperationWorkloads(value) {
 function validateOrchestratorAction(payload) {
   const source = object(payload, "orchestrator action");
   const action = text(source.action, "action", { maximum: 32 });
-  const fields = ORCHESTRATOR_ACTION_FIELDS[action];
-  if (!fields) throw new TypeError("orchestrator action is not exposed by this client");
+  const listed = ORCHESTRATOR_ACTION_FIELDS[action];
+  if (!listed) throw new TypeError("orchestrator action is not exposed by this client");
+  const fields = SKILL_LIFECYCLE_ACTIONS.has(action) ? listed.filter((name) => !SKILL_OPTIONAL_FIELDS.has(name) || Object.hasOwn(source, name)) : listed;
   const hasModelRoute = Object.prototype.hasOwnProperty.call(source, "model_route_ref");
   exactPayload(source, ["action", ...fields, ...(action === "create" && hasModelRoute ? ["model_route_ref"] : []),
     ...(action === 'create' && Object.hasOwn(source, 'share_with_creator') ? ['share_with_creator'] : []),
@@ -217,9 +236,49 @@ function validateOrchestratorAction(payload) {
     ...(action === "create_workflow" && Object.hasOwn(source, "revision_source") ? ["revision_source"] : []),
     ...(action === 'create_workflow' && Object.hasOwn(source, 'campaign') ? ['campaign'] : []),
     ...(action === 'control_workflow' && source.control === 'finish_campaign' ? ['expected_version', 'decisions', 'rationale'] : [])], "orchestrator action");
-  if (['archive_skill_candidate', 'delete_skill_candidate'].includes(action)) {
+  if (['archive_skill_candidate', 'delete_skill_candidate', 'propose_skill_candidate'].includes(action)) {
     identifier(source.capsule_id, 'Candidate owner'); identifier(source.package_id, 'Package ID');
     if (!/^[0-9a-f]{64}$/.test(source.expected_package_sha256)) throw new TypeError('Use the exact candidate hash.');
+    return source;
+  }
+  if (SKILL_LIFECYCLE_ACTIONS.has(action)) {
+    // Person-only skill lifecycle requests: the same patterns and bounds the backend validators apply.
+    identifier(source.capsule_id, 'Skill owner');
+    const run = (value, field) => { if (typeof value !== 'string' || !SKILL_RUN_ID.test(value)) throw new TypeError(`${field} must be a bounded run identifier`); };
+    const unique = (value, field, minimum, maximum, pattern) => {
+      if (!Array.isArray(value) || value.length < minimum || value.length > maximum) throw new TypeError(`${field} must be an array of ${minimum} to ${maximum} identifiers`);
+      // some() skips holes, so a sparse array would pass and be sent with null entries: require every index.
+      for (let index = 0; index < value.length; index++) if (!Object.hasOwn(value, index)) throw new TypeError(`${field} must not have missing entries`);
+      if (value.some((item) => typeof item !== 'string' || !pattern.test(item))) throw new TypeError(`${field} contains an invalid identifier`);
+      if (new Set(value).size !== value.length) throw new TypeError(`${field} must not repeat an identifier`);
+    };
+    if (action === 'admit_failure_case') {
+      identifier(source.workflow_id, 'Workflow ID'); integer(source.expected_revision, 'expected_revision', 1, Number.MAX_SAFE_INTEGER);
+      if (!FAILURE_CURRICULUM_SPLITS.has(source.split)) throw new TypeError('split must be development or held_out');
+      return source;
+    }
+    identifier(source.artifact_id, 'Artifact ID');
+    if (Object.hasOwn(source, 'reviewer_capsule_id') && (typeof source.reviewer_capsule_id !== 'string' || !SKILL_LOWER_ID.test(source.reviewer_capsule_id))) throw new TypeError('reviewer_capsule_id must be a bounded lowercase identifier');
+    if (Object.hasOwn(source, 'reviewer_capsule_id') && SKILL_RESERVED_REVIEWERS.has(source.reviewer_capsule_id)) throw new TypeError('reviewer_capsule_id must name an independent reviewer agent, not ' + source.reviewer_capsule_id);
+    if (Object.hasOwn(source, 'review_operation_id') !== Object.hasOwn(source, 'review_workload_id')) throw new TypeError('review_operation_id and review_workload_id go together');
+    if (Object.hasOwn(source, 'review_operation_id')) { identifier(source.review_operation_id, 'Review operation ID'); identifier(source.review_workload_id, 'Review task ID'); }
+    if (action === 'evaluate_skill_candidate') {
+      const route = source.model_route_ref;
+      if (typeof route !== 'string' || !ID.test(route) || !route.startsWith(SKILL_ROUTE_PREFIX) || !ID.test(route.slice(SKILL_ROUTE_PREFIX.length))) throw new TypeError('model_route_ref must be an exact configured route reference');
+      run(source.run_id, 'run_id');
+    } else if (action === 'qualify_skill_candidate') {
+      run(source.run_id, 'run_id'); unique(source.failure_case_ids, 'failure_case_ids', 1, 32, ID);
+    } else if (action === 'begin_skill_canary') {
+      unique(source.assignment_ids, 'assignment_ids', 3, 256, ID);
+    } else if (action === 'record_skill_canary_result') {
+      identifier(source.assignment_id, 'Assignment ID'); bool(source.passed, 'passed');
+      if (typeof source.evidence_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(source.evidence_sha256)) throw new TypeError('evidence_sha256 must be 64 lowercase hexadecimal characters');
+    } else if (action === 'publish_active_skill') {
+      if (typeof source.package_id !== 'string' || !SKILL_LOWER_ID.test(source.package_id)) throw new TypeError('package_id must be a bounded lowercase identifier');
+      unique(source.allowed_roles, 'allowed_roles', 1, 16, SKILL_LOWER_ID);
+      unique(source.required_authorities, 'required_authorities', 1, 16, SKILL_LOWER_ID);
+      unique(source.approved_tools, 'approved_tools', 0, 16, SKILL_TOOL);
+    }
     return source;
   }
   if (action === 'capture_skill_candidate') {
@@ -462,7 +521,7 @@ export class GovernanceClient {
   async manageOrchestrator(payload, { signal: selectedSignal = null } = {}) {
     const body = validateOrchestratorAction(payload);
     const options = { method: "POST", body, signal: signal(selectedSignal) };
-    if (body.action === "run_operation") options.timeoutMs = 15 * 60 * 1000;
+    if (body.action === "run_operation" || body.action === "evaluate_skill_candidate") options.timeoutMs = 15 * 60 * 1000;
     return object(await this._applicationClient.invoke("/orchestrators/actions", options), "orchestrator action response");
   }
 

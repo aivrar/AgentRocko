@@ -4256,6 +4256,11 @@ html[data-motion="reduced"] .conversation-current-truth::before {
 .chat-markdown .chat-markdown-table th {
   background: var(--surface-raised);
   font-weight: 600;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.chat-markdown .chat-markdown-table :is(th, td):first-child {
+  min-width: 8ch;
 }
 .chat-markdown em { font-style: italic; }
 

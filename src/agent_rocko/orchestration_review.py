@@ -174,7 +174,8 @@ def parse_workflow_review(
             raise ValueError("invalid suggestion text or scope")
     common = {key: value[key] for key in ("verdict", "summary", "evidence_sha256")}
     common["blocking_findings"] = [finding["detail"] for finding in findings]
-    parse_strict_reviewer_verdict(json.dumps(common, ensure_ascii=False), expected)
+    strict = parse_strict_reviewer_verdict(json.dumps(common, ensure_ascii=False), expected)
+    value["evidence_sha256"] = strict["evidence_sha256"]
     return value
 
 

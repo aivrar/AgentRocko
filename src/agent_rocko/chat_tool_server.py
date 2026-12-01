@@ -103,6 +103,18 @@ def held_call(capsule_id: str, request_id: str) -> str | None:
     """5b: the invocation a live own-tools turn of this chat request holds on a card now, else None."""
     with _HELD_LOCK:
         return HELD.get((capsule_id, request_id))
+TRAMPOLINE = "tool_invoke"
+TRAMPOLINE_TOOL = {
+    "name": TRAMPOLINE,
+    "description": ("Call a tool that is already in this turn's tool list, or that tool_schema just promoted, by its "
+                    "tool_id, for clients that do not refresh their tool list. It never admits a tool that "
+                    "tool_schema has not promoted."),
+    "inputSchema": {"type": "object",
+                    "properties": {"tool_id": {"type": "string", "minLength": 1, "maxLength": 256},
+                                   "arguments": {"type": "object"}},
+                    "required": ["tool_id", "arguments"], "additionalProperties": False}}
+TRAMPOLINE_REFUSAL = "Invalid tool_invoke: give exactly tool_id and arguments for a tool already in your list"
+_UNSET = object()
 PLAIN_TOKEN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
@@ -379,12 +391,14 @@ class ChatToolServer:
                 "capabilities": {"tools": {"listChanged": True}},
                 "serverInfo": {"name": "agent-rocko-chat-tools", "version": "1"},
                 "instructions": "Agent Rocko's own tools for this chat. Use tool_catalog_page and tool_schema to find "
-                                "a tool that is not listed; it is added to your list once its schema is read."})]
+                                "a tool that is not listed; it is added to your list once its schema is read. If your client does not show a tool "
+                                "after its schema is read, call tool_invoke with that tool's tool_id and its arguments."})]
         if method == "ping":
             return [_result(identity, {})]
         if method == "tools/list":
             self._advance_discovery("list_requested")
             tools = [self._listed_tool(d) for d in self._definitions.values()]
+            tools.append(copy.deepcopy(TRAMPOLINE_TOOL))
             self.counts["listed"] = len(tools)
             return [_result(identity, {"tools": tools})]
         if method == "tools/call":
@@ -402,7 +416,20 @@ class ChatToolServer:
                     return previous[1] if signature == previous[0] else [_error(identity, -32600, "Call id reused for a different request")]
                 if len(self._rpc_results) >= 512:
                     return [_error(identity, -32000, "Tool call limit reached")]
-                if not isinstance(name, str) or name not in self._bindings:
+                if name == TRAMPOLINE:
+                    resolved, inner = self._trampoline_target(arguments)
+                    if resolved is None:
+                        self.ended.add(call_key(name, arguments), NO_ROW)
+                        replies = [_error(identity, -32602, TRAMPOLINE_REFUSAL)]
+                    else:
+                        call_id = _hash_id("rpc", self._server_id, json.dumps(identity))
+                        self._rpc_results[identity] = (signature, [_error(identity, -32603, "Tool outcome unavailable")])
+                        reply, promoted = self.call(resolved, inner, rpc_id=call_id,
+                                                    ended_key=call_key(name, arguments))
+                        replies = [_result(identity, reply)]
+                        if promoted:
+                            replies.append({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+                elif not isinstance(name, str) or name not in self._bindings:
                     self.ended.add(call_key(name, arguments), NO_ROW)
                     replies = [_error(identity, -32602, "Unknown tool")]
                 else:
@@ -416,6 +443,19 @@ class ChatToolServer:
                 self._rpc_results[identity] = (signature, replies)
                 return replies
         return [_error(identity, -32601, "Method not found")]
+
+    def _trampoline_target(self, arguments: Mapping[str, Any]):
+        """(binding name, inner arguments) for a valid tool_invoke, else (None, None). Only a tool already in this
+        turn's bindings; never the trampoline itself, tool_catalog_page's catalog or a promotion by this path."""
+        if set(arguments) != {"tool_id", "arguments"}:
+            return None, None
+        wanted, inner = arguments["tool_id"], arguments["arguments"]
+        if not isinstance(wanted, str) or not 0 < len(wanted) <= 256 or not isinstance(inner, dict) or wanted == TRAMPOLINE:
+            return None, None
+        matches = [name for name, binding in self._bindings.items() if name == wanted or binding.tool_id == wanted]
+        if len(set(matches)) != 1 or matches[0] == TRAMPOLINE or self._bindings[matches[0]].tool_id == TRAMPOLINE:
+            return None, None
+        return matches[0], inner
 
     # One call through AR's executor -----------------------------------------------------------------------------------
     def _listed_tool(self, definition):
@@ -450,7 +490,7 @@ class ChatToolServer:
                 return saved["created_at_ns"]
         return self.clock_ns()
 
-    def call(self, name: str, arguments: Mapping[str, Any], *, rpc_id=None) -> tuple[dict, bool]:
+    def call(self, name: str, arguments: Mapping[str, Any], *, rpc_id=None, ended_key=_UNSET) -> tuple[dict, bool]:
         """One call; then its entry for the CLI's row of the same use (STEP1-D, F2): what the call's own row says
         (ended_entry), or NO_ROW."""
         with self._calling:
@@ -458,7 +498,8 @@ class ChatToolServer:
             try:
                 return self._call(name, arguments, rpc_id=rpc_id)
             finally:
-                self.ended.add(call_key(name, arguments), self._ended_row or NO_ROW)
+                self.ended.add(call_key(name, arguments) if ended_key is _UNSET else ended_key,
+                               self._ended_row or NO_ROW)
 
     def _call(self, name: str, arguments: Mapping[str, Any], *, rpc_id=None) -> tuple[dict, bool]:
         with self._calling:
