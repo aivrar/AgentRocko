@@ -2194,14 +2194,62 @@ class ComfyWorkflowRuntime:
         if operation_id is not None:
             if after_document_id is not None or newest_first:
                 raise ValueError("Exact Comfy history cannot combine operation_id with paging or newest_first")
-            page = (self.operation_store.load(operation_id),)
-        else:
-            page = self.operation_store.enumerate_current(after_document_id=after_document_id,
-                document_schema=COMFY_OPERATION_DOCUMENT_SCHEMA, limit=limit, newest_first=newest_first)
-        return {"operations": [self._compact_history(snapshot) if compact else
-                               self._project_snapshot(snapshot).as_dict() for snapshot in page],
-                "next_cursor": page[-1].document_id if operation_id is None and len(page) == limit else None,
-                "refreshes_runtime": False}
+            snapshot = self.operation_store.load(operation_id)
+            return {
+                "operations": [
+                    self._compact_history(snapshot) if compact else self._project_snapshot(snapshot).as_dict()
+                ],
+                "next_cursor": None,
+                "refreshes_runtime": False,
+            }
+        page = self.operation_store.enumerate_current_checked(
+            after_document_id=after_document_id,
+            document_schema=COMFY_OPERATION_DOCUMENT_SCHEMA,
+            limit=limit,
+            newest_first=newest_first,
+        )
+        operations = []
+        for row in page:
+            snapshot = row.snapshot
+            if snapshot is None:
+                note_failure(
+                    "job_document.saved_record_damaged",
+                    "A saved record failed its integrity check in history; it was left as saved and not used.",
+                    component="comfy_workflow_runtime",
+                    error=row.error,
+                    code="job_document.saved_record_damaged",
+                    correlation={"document_id": row.document_id},
+                    log=self.operation_log,
+                    collection=COMFY_OPERATION_DOCUMENT_SCHEMA,
+                )
+                continue
+            try:
+                operations.append(
+                    self._compact_history(snapshot) if compact else self._project_snapshot(snapshot).as_dict()
+                )
+            except (
+                ComfyWorkflowRuntimeError,
+                ComfyWorkflowValidationError,
+                JobDocumentError,
+                KeyError,
+                TypeError,
+                ValueError,
+            ) as exc:
+                note_failure(
+                    "comfy.history_record_skipped",
+                    "A saved Comfy operation record is malformed in history; it was left as saved and skipped.",
+                    component="comfy_workflow_runtime",
+                    error=exc,
+                    code="comfy.saved_record_malformed",
+                    correlation={"document_id": row.document_id},
+                    log=self.operation_log,
+                    collection=COMFY_OPERATION_DOCUMENT_SCHEMA,
+                )
+        return {
+            "operations": operations,
+            "next_cursor": page[-1].document_id if len(page) == limit else None,
+            "refreshes_runtime": False,
+        }
 
     def _compact_history(self, snapshot: JobDocumentSnapshot) -> Mapping[str, Any]:
         # Keep the normal projection's validation and unreconciled-state semantics.
@@ -3727,7 +3775,7 @@ class ComfyWorkflowRuntime:
             or not 1 <= limit <= MAX_JOB_DOCUMENT_ENUMERATION_PAGE
         ):
             raise ValueError("reconciliation limit is invalid")
-        page = self.operation_store.enumerate_current(
+        page = self.operation_store.enumerate_current_checked(
             after_document_id=after_document_id,
             document_schema=COMFY_OPERATION_DOCUMENT_SCHEMA,
             include_deleted=False,
@@ -3739,12 +3787,38 @@ class ComfyWorkflowRuntime:
         scanned = 0
         last_document_id: str | None = None
         stop_requested = False
-        for snapshot in page:
+        for row in page:
             if should_stop is not None and should_stop():
                 stop_requested = True
                 break
             scanned += 1
-            last_document_id = snapshot.document_id
+            # Monitor and JSON callers need a document-id string, not JobDocumentPageCursor.
+            last_document_id = row.document_id
+            if row.snapshot is None:
+                retained_on_error += 1
+                note_failure(
+                    "job_document.saved_record_damaged",
+                    "A saved record failed its integrity check during reconcile; it was left as saved and not used.",
+                    component="comfy_workflow_runtime",
+                    error=row.error,
+                    code="job_document.saved_record_damaged",
+                    correlation={"document_id": row.document_id},
+                    log=self.operation_log,
+                    collection=COMFY_OPERATION_DOCUMENT_SCHEMA,
+                )
+                self._log(
+                    "comfy.workflow.reconcile_retained",
+                    row.document_id,
+                    None,
+                    "failed",
+                    {
+                        "error_type": type(row.error).__name__
+                        if row.error is not None
+                        else "JobDocumentIntegrityError"
+                    },
+                )
+                continue
+            snapshot = row.snapshot
             try:
                 document, _failure, _lifecycle = _validate_comfy_document(snapshot)
                 operation_id = document["operation_id"]
