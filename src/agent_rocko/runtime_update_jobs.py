@@ -10,10 +10,11 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 
 from .contract_spine.json_value import thaw_json_value
 from .harness_event_store import _try_lock_descriptor
-from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
+from .job_document_store import DurableJobDocumentStore, JobDocumentConflict, JobDocumentError
 from .native_cli_startup import STARTUP_COMPONENTS, NativeCliUpdateBusy
 from .native_install_limits import native_install_timeout_limit
 from .log_failure import failure_fields
@@ -31,6 +32,27 @@ class RuntimeUpdateBusy(RuntimeError):
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
+
+
+def _record_shape_error(document):
+    """CLI25: why a verified record cannot be read as a runtime update, or None when it can.
+
+    The integrity check proves the bytes are the ones saved, not that they hold the fields a listing or
+    an eviction reads; a record without them is skipped and left as saved, never guessed at or deleted."""
+    if not isinstance(document, Mapping):
+        return ValueError('Runtime update record is not an object')
+    request = document.get('request')
+    if not isinstance(request, Mapping):
+        return ValueError('Runtime update record has no request')
+    if not isinstance(request.get('action'), str):
+        return ValueError('Runtime update record has no action')
+    if request.get('action') == 'native_install' and not isinstance(request.get('reviewed_bundle'), Mapping):
+        return ValueError('Native runtime update record has no reviewed bundle')
+    if not isinstance(document.get('owner_id'), str) or not isinstance(document.get('state'), str):
+        return ValueError('Runtime update record has no owner or state')
+    if type(document.get('created_at_ns')) is not int:
+        return ValueError('Runtime update record has no creation time')
+    return None
 
 
 def identity(value):
@@ -259,7 +281,8 @@ class RuntimeUpdateJobs:
                 return self.status(job_id)  # Never repeats a completed update or enrolls another chat.
             if self._closed or self._active is not None:
                 raise RuntimeUpdateBusy('A runtime check/update is active; other work can continue')
-            if len(self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
+            # CLI25: every stored row counts, a damaged one too; it still holds its place in the history.
+            if len(self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
                 self._make_room()
             if action == 'native_install':
                 if reviewed_bundle.get('schema_version') == 3:
@@ -417,12 +440,30 @@ class RuntimeUpdateJobs:
         return {**document, 'revision': row.revision,
                 'active': self._active is not None and self._active[0] == job_id}
 
+    def _note_unreadable(self, document_id, error):
+        note_failure('runtime_update.record_unreadable',
+                     'A saved runtime update record could not be read; it was left as saved and not used.',
+                     component='runtime_update_jobs', error=error, code='runtime_update.record_unreadable',
+                     correlation={'document_id': document_id}, log=self.operation_log)
+
     def list(self):
+        # CLI25: a damaged or malformed record is noted and skipped; the others still list. status() stays exact.
         with self._lock:
-            rows = self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
-            return {'jobs': [{k: value for k, value in self._status_from_snapshot(row).items()
-                             if k not in {'chat_delivery_origin', 'chat_delivery_receipt'}} for row in rows],
-                    'available': not self._closed, 'maximum_active': 1, 'limit': MAX_JOBS}
+            jobs = []
+            for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+                try:
+                    if checked.snapshot is None:
+                        raise checked.error or JobDocumentError('Runtime update record failed its integrity check')
+                    problem = _record_shape_error(checked.snapshot.document)
+                    if problem is not None:
+                        raise problem
+                    job = self._status_from_snapshot(checked.snapshot)
+                except (JobDocumentError, KeyError, TypeError, ValueError) as error:
+                    self._note_unreadable(checked.document_id, error)
+                    continue
+                jobs.append({k: value for k, value in job.items()
+                             if k not in {'chat_delivery_origin', 'chat_delivery_receipt'}})
+            return {'jobs': jobs, 'available': not self._closed, 'maximum_active': 1, 'limit': MAX_JOBS}
 
     def cancel(self, job_id, *, owner_id):
         with self._lock:
@@ -464,9 +505,42 @@ class RuntimeUpdateJobs:
                         raise RuntimeError('Optional preparation cleanup target is unsafe')
                     remove_managed_directory(working, self.root)
                     if latest_reference is not None:
-                        others = [thaw_json_value(row.document) for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
-                            if row.document_id != job_id]
-                        referenced = any(other['request'].get('reviewed_bundle', {}).get('upstream_review', {}).get('review_reference') == latest_reference for other in others)
+                        # CLI25: fail closed. A sibling that can't be read (damaged, or without the exact fields
+                        # that name its review) may still use this review, so the review stays.
+                        referenced = False
+                        for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+                            if checked.document_id == job_id:
+                                continue
+                            if checked.snapshot is None:
+                                self._note_unreadable(checked.document_id, checked.error)
+                                referenced = True
+                                continue
+                            document = checked.snapshot.document
+                            request = document.get('request') if isinstance(document, Mapping) else None
+                            action = request.get('action') if isinstance(request, Mapping) else None
+                            if not isinstance(action, str):
+                                self._note_unreadable(checked.document_id, ValueError('Runtime update record has no action'))
+                                referenced = True
+                                continue
+                            if action != 'native_install':
+                                continue
+                            bundle = request.get('reviewed_bundle')
+                            version = bundle.get('schema_version') if isinstance(bundle, Mapping) else None
+                            if type(version) is not int:
+                                self._note_unreadable(checked.document_id,
+                                                      ValueError('Native runtime update record has no bundle version'))
+                                referenced = True
+                                continue
+                            if version != 3:
+                                continue
+                            upstream = bundle.get('upstream_review')
+                            reference = upstream.get('review_reference') if isinstance(upstream, Mapping) else None
+                            if not isinstance(reference, str) or not reference:
+                                self._note_unreadable(checked.document_id,
+                                                      ValueError('Native runtime update record has no review reference'))
+                                referenced = True
+                            elif reference == latest_reference:
+                                referenced = True
                         if not referenced:
                             self.latest_releases.remove_review(latest_reference, owner_id=owner_id)
             self.store.delete(job_id, expected_revision=revision, command_id='runtime-update-remove-' + uuid.uuid4().hex,
@@ -496,10 +570,20 @@ class RuntimeUpdateJobs:
         No cache collection runs here: this is inside submit's lock, under the client's 15 s
         limit, and a large delete on a slow disk must not time out a switch back.
         """
-        rows = sorted((row for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
-                       if row.document['state'] in TERMINAL - {'deferred'}
-                       and row.document['request']['action'] in ROOM_ACTIONS),
-                      key=lambda row: row.document['created_at_ns'])
+        # CLI25: a damaged or malformed record is never evicted here: it is noted, skipped and left as saved.
+        rows = []
+        for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+            row = checked.snapshot
+            if row is None:
+                problem = checked.error or JobDocumentError('Runtime update record failed its integrity check')
+            else:
+                problem = _record_shape_error(row.document)
+            if problem is not None:
+                self._note_unreadable(checked.document_id, problem)
+                continue
+            if row.document['state'] in TERMINAL - {'deferred'} and row.document['request']['action'] in ROOM_ACTIONS:
+                rows.append(row)
+        rows.sort(key=lambda row: row.document['created_at_ns'])
         for row in rows:
             try:
                 self.remove(row.document_id, owner_id='user', revision=row.revision, collect_cache=False)
