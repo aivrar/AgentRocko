@@ -530,10 +530,28 @@ def _chat_stream_sender(emit):
     return stream_event
 
 
+ROUTING_STOP_MARGIN_NS = 500_000_000
+
+
 def _request_stop(context):
     """sw28: the request's own deadline or stop, for a read that can end early and be asked again."""
     signal = context.effective_cancellation
-    return None if signal is None else signal.is_set
+    if signal is None:
+        return None
+    deadline = getattr(context, "deadline_monotonic_ns", None)
+    if deadline is None:
+        return signal.is_set
+    remaining = deadline - time.monotonic_ns()
+    if remaining <= 0:
+        yield_at = deadline
+    else:
+        margin = min(ROUTING_STOP_MARGIN_NS, remaining // 4)
+        yield_at = deadline - margin
+
+    def should_yield():
+        return bool(signal.is_set() or time.monotonic_ns() >= yield_at)
+
+    return should_yield
 
 
 def _carried(translated: BaseException, error: BaseException) -> BaseException:
