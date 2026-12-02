@@ -9210,3 +9210,5 @@ html[data-editor-focus="on"] .workspace-page-guide { display: none; }
 .media-picker .creator-advanced { min-width: 0; }
 
 .media-picker > p { overflow-wrap: anywhere; }
+.ar-choice-wrap { overflow-wrap: anywhere; white-space: normal; }
+.ar-model-card-scroll { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

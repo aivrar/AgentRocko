@@ -488,6 +488,8 @@ class ObservabilityAuthority:
             connection.execute(
                 f"PRAGMA journal_size_limit={MAX_OBSERVABILITY_RETAINED_JOURNAL_BYTES}"
             )
+            # CLI12: 16 MiB page cache (default 2 MiB) so a batch keeps interior B-tree pages warm.
+            connection.execute("PRAGMA cache_size=-16384")
             yield connection
         finally:
             connection.close()
@@ -2018,9 +2020,15 @@ class OperationLogSinkQueue:
     QUEUE_ROWS = 4096
     REPORT_SECONDS = 60.0
     CLOSE_SECONDS = 2.0
+    COALESCE_SECONDS = 0.05
 
     def __init__(self, sink: Callable[[Mapping[str, Any]], None], report: Callable[..., Any] | None = None, *,
-                 maxsize: int = QUEUE_ROWS) -> None:
+                 maxsize: int = QUEUE_ROWS, coalesce_seconds: float = COALESCE_SECONDS) -> None:
+        if not (isinstance(coalesce_seconds, (int, float)) and not isinstance(coalesce_seconds, bool)
+                and math.isfinite(coalesce_seconds) and 0 <= coalesce_seconds <= 1.0):
+            raise ValueError("coalesce_seconds must be a finite number from 0 to 1")
+        # CLI12: after a row, wait this long for more so a quick pair shares one transaction; close() ends it.
+        self._coalesce_seconds = float(coalesce_seconds)
         self._sink = sink
         self._wanted = getattr(sink, "wanted", None)
         self._report = report
@@ -2063,11 +2071,23 @@ class OperationLogSinkQueue:
                 continue
             batch: list[Any] = [record]
             saw_none = record is None
+            coalesce = (authority is not None and not saw_none and self._coalesce_seconds > 0
+                        and not self._closing.is_set())
+            coalesce_deadline = time.monotonic() + self._coalesce_seconds
             while authority is not None and len(batch) < 32 and not self._abandon.is_set():
                 try:
                     nxt = self._queue.get_nowait()
                 except queue.Empty:
-                    break
+                    if not coalesce or self._closing.is_set() or saw_none or self._abandon.is_set():
+                        break
+                    remaining = coalesce_deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    try:
+                        # close() puts None, which ends this wait at once.
+                        nxt = self._queue.get(timeout=remaining)
+                    except queue.Empty:
+                        break
                 if nxt is None:
                     saw_none = True
                     self._queue.task_done()
