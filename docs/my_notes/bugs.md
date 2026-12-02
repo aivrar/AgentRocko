@@ -42,9 +42,7 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
   - If the carry-over cannot read the old store (corrupt file, I/O error), the store does not open and the start stops, as it would have with the old code. For `on-demand.sqlite3` that stops the whole server (same family as B3).
 - Later cleanup, not done: once the move is accepted, a future update can delete the old files under `models/` and the carry-over code.
 
-**B5. The drum kit name is ignored in MIDI music.**
-- Where: `src/audiogen/midi/engine.py:143-145`. `A or B if C else None` is read by Python as `(A or B) if C else None`, so when a recipe sets `drum_kit_name` and its `voices["drums"]` is not a dictionary, the kit becomes `None`.
-- Hurts: the recipes that ask for a brush or orchestra kit play the default kit. (A worker counted 10 such recipes; I did not count.)
+**B5. The drum kit name is ignored in MIDI music.** **FIXED BY ROCKO SELF-BUILD Cycle 27, LIVE & SYNCED** (`c27-b5-midi-drum-kit-precedence`, **Codex Astra 6.2** author in `63.6 s` → **Grok 4.6** validator → **Antigravity Gemini 4 Neon High** independent reviewer `approved` first shot, zero-touch autonomous guardian restart onto PID `179`, `0` ERROR/CRITICAL events, `5` warnings, `0` new `native-cli-errors.jsonl` rows). Fixed operator precedence in `src/audiogen/midi/engine.py:143-148` so `recipe.drum_kit_name` takes effect regardless of whether `recipe.voices.get("drums")` is a `dict`, falling back to `drums_spec.get("kit")` cleanly, plus `test_b5_midi_drum_kit_precedence.py` (PASS in `0.47 s`).
 
 **B6. The guardian on disk is not the one the manifest names.**
 - Where: `AgentRocko.exe` hashes to `41bb944f…f4b624fe`; `artifact-manifest.json:404` records `windows_guardian_sha256` `1AA6BBFC…1FA6F5FD`. The exe is dated 11-15, the manifest 11-16.
