@@ -12,24 +12,33 @@ the operation log keeps its own line for each audit row.
 """
 import collections
 import logging
+import math
 import threading
 import time
 
 LIMIT = 4096
 REPORT_SECONDS = 60
 STOP_SECONDS = 10
+COALESCE_SECONDS = 0.05
 logger = logging.getLogger(__name__)
 
 
 class TelemetryWriter:
-    def __init__(self, *, limit=LIMIT, report=None, report_seconds=REPORT_SECONDS):
+    def __init__(self, *, limit=LIMIT, report=None, report_seconds=REPORT_SECONDS,
+                 coalesce_seconds=COALESCE_SECONDS):
         if type(limit) is not int or limit < 1:
             raise ValueError("limit must be a positive integer")
+        if not (isinstance(coalesce_seconds, (int, float)) and not isinstance(coalesce_seconds, bool)
+                and math.isfinite(coalesce_seconds) and 0 <= coalesce_seconds <= 1.0):
+            raise ValueError("coalesce_seconds must be a finite number from 0 to 1")
         if report is not None and not callable(report):
             raise TypeError("report must be callable")
         self._limit = limit
         self._report_to = report
         self._report_seconds = report_seconds
+        # CLI12: how long the writer waits after a row for more rows to the same store, so a quick
+        # started/completed pair shares one transaction and one commit. stop() ends the wait at once.
+        self._coalesce_seconds = float(coalesce_seconds)
         self._queue = collections.deque()
         self._ready = threading.Condition()
         self._stopping = False
@@ -76,12 +85,19 @@ class TelemetryWriter:
                     batch.append(first)
                     authority = getattr(first[0], "_observability_authority", None)
                     if authority is not None:
-                        while (
-                            self._queue
-                            and len(batch) < 32
-                            and getattr(self._queue[0][0], "_observability_authority", None) is authority
-                        ):
-                            batch.append(self._queue.popleft())
+                        coalesce_deadline = time.monotonic() + self._coalesce_seconds
+                        while len(batch) < 32:
+                            if self._queue:
+                                if getattr(self._queue[0][0], "_observability_authority", None) is not authority:
+                                    break  # A row for another store stays queued for the next round.
+                                batch.append(self._queue.popleft())
+                                continue
+                            if self._stopping or self._coalesce_seconds <= 0:
+                                break
+                            remaining = coalesce_deadline - time.monotonic()
+                            if remaining <= 0:
+                                break
+                            self._ready.wait(remaining)
                 elif self._stopping:
                     return
             if batch:

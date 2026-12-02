@@ -1239,7 +1239,7 @@ export function buildImplementationBrowser(governanceClient) {
       status.textContent = files.length ? `${files.length} files · index ${result.generation}` : "No indexed files in this folder. Refresh the graph if needed.";
       for (const file of files) {
         const choice = button(file.path);
-        choice.setAttribute("style", "overflow-wrap:anywhere;white-space:normal");
+        choice.classList.add("ar-choice-wrap");
         choice.addEventListener("click", async () => {
           const selected = ++detailRevision; detailController?.abort(); detailController = new AbortController();
           detail.textContent = `Reading ${file.path}…`;

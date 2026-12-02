@@ -2255,7 +2255,7 @@ function createLibraryRenderer(context) {
         readCard.addEventListener("click",readModelCard);repository.append(readCard);
         if(state.hubCard){
           const card=el("pre","creator-field-help",state.hubCard.found?state.hubCard.content:"No README.md is present at this revision.");
-          card.setAttribute("style","max-height:24rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere");
+          card.classList.add("ar-model-card-scroll");
           repository.append(card);
           if(state.hubCard.truncated)repository.append(el("p","creator-field-help","Model card preview is limited to 256 KiB."));
         }
