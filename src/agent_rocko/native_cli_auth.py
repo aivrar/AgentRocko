@@ -63,6 +63,16 @@ def _login_present(state_root, transport, role):
         return True  # A temporary metadata read failure is not a sign-out.
 
 
+def _credential_present(state_root, transport, role):
+    """Positive evidence only: the profile's login file is a regular, non-empty file. Its content is never opened,
+    so this reports presence, not a verified or working sign-in. Any metadata failure counts as absent."""
+    try:
+        entry = _login_file(state_root, transport, role).lstat()
+    except (OSError, KeyError, ValueError):
+        return False
+    return stat.S_ISREG(entry.st_mode) and entry.st_size > 0
+
+
 def _load_completions(path):
     try:
         value = read_bounded_json(path, max_bytes=4096)
@@ -266,9 +276,16 @@ class NativeCliAuth:
                     profiles = completed.get(transport, {})
                     jobs = [self._public(job, owner) for (account, _), job in self._jobs.items()
                             if account == transport and (job["phase"] != "completed" or job["role"] in profiles)]
+                    # A guided sign-in record takes precedence; otherwise an existing login file on a default
+                    # portable profile is reported as present (unverified). It never becomes a guided completion.
+                    present = [] if profiles else [
+                        role for role in PROFILES
+                        if _guided_profile(role) and _credential_present(self.composition.state_root, transport, role)]
                     rows.append({"transport": transport, "installed": self._installed(transport),
-                        "account_status": "sign_in_completed" if profiles else "not_checked",
+                        "account_status": "sign_in_completed" if profiles else
+                            "credential_present" if present else "not_checked",
                         "completed_profiles": profiles,
+                        "credential_profiles": present,
                         "jobs": jobs})
                 return {"schema_version": 1, "available": self._available() and not self._closed,
                     "reason": None if self._available() and not self._closed else

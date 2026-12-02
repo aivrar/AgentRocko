@@ -224,13 +224,27 @@ def resolved(row):
     return values
 
 
+def _known_transports_marker(document):
+    """Saved known-transports list, or None when the file predates that marker."""
+    if not isinstance(document, dict) or "known_transports" not in document:
+        return None
+    known = document["known_transports"]
+    if not isinstance(known, list) or any(not isinstance(item, str) or not item or item != item.strip() for item in known):
+        raise ValueError("Saved CLI routes have an unknown shape")
+    return known
+
+
 def saved_routes(document):
     """Source276: (rows, {route id: fields read as automatic}) from either saved shape. Version 2 keeps null as
     automatic. A bare list (before Source276) can't tell a typed number from the default every row was given, so a
     field still equal to its old default reads as automatic: no automatic value starts below that default, and typing
     the number again keeps it fixed (auditor 214822). Nothing is rewritten here; saving writes version 2."""
     if isinstance(document, dict):
-        if set(document) != {"schema_version", "routes"} or document["schema_version"] != ROUTES_SCHEMA_VERSION:
+        keys = set(document)
+        if "known_transports" in keys:
+            _known_transports_marker(document)
+            keys.remove("known_transports")
+        if keys != {"schema_version", "routes"} or document["schema_version"] != ROUTES_SCHEMA_VERSION:
             raise ValueError("Saved CLI routes have an unknown shape")
         return document["routes"], {}
     if not isinstance(document, list):
@@ -302,6 +316,22 @@ def default_routes():
              "context_tokens": None, "capacity": None, "timeout_seconds": None, "reasoning_effort": ""}
             for name, transport in (("codex", "codex_cli"), ("grok", "grok_cli"), ("claude", "claude_agent_sdk"),
                                     ("antigravity", "antigravity_cli"))]
+
+
+def _with_pre_antigravity_default(saved, document):
+    """In-memory only: append the built-in antigravity row to saves that predate antigravity_cli."""
+    if not isinstance(saved, list) or _known_transports_marker(document) is not None:
+        return saved
+    if any(isinstance(row, dict) and row.get("transport") == "antigravity_cli" for row in saved):
+        return saved
+    taken = {row.get("id") for row in saved if isinstance(row, dict)}
+    if "antigravity" in taken:
+        return saved
+    default = next((dict(row) for row in default_routes()
+                    if row["id"] == "antigravity" and row["transport"] == "antigravity_cli"), None)
+    if default is None:
+        return saved
+    return [*saved, default]
 
 
 def portable_adapter(state_root, row, operation_log=None):
@@ -420,7 +450,11 @@ class GatewayCliRoutes:
             if self.path.exists():
                 document = read_bounded_json(self.path, max_bytes=128 * 1024)
                 if isinstance(document, dict) and document.get("schema_version") == 3:
-                    if set(document) != {"schema_version", "routes", "pool"}:
+                    keys = set(document)
+                    if "known_transports" in keys:
+                        _known_transports_marker(document)
+                        keys.remove("known_transports")
+                    if keys != {"schema_version", "routes", "pool"}:
                         raise ValueError("Invalid account pool configuration")
                     self._prefs = pool.preferences(document["pool"])
                     for changes in self._prefs["edits"].values():
@@ -428,6 +462,7 @@ class GatewayCliRoutes:
                     saved, migrated = document["routes"], {}
                 else:
                     saved, migrated = saved_routes(document)
+                saved = _with_pre_antigravity_default(saved, document)
                 self._rows = normalize_routes(saved, self.root, clamp=True)
                 self.automatic_migrated = migrated
                 limited = [r["id"] for r, s in zip(self._rows, saved)
@@ -989,7 +1024,8 @@ class GatewayCliRoutes:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         if self.path.is_symlink() or self.path.parent.is_symlink():
             raise ValueError("Gateway configuration must not be linked")
-        document = {"schema_version": ROUTES_SCHEMA_VERSION, "routes": manual}
+        document = {"schema_version": ROUTES_SCHEMA_VERSION, "routes": manual,
+                    "known_transports": sorted(TRANSPORTS)}
         if any(prefs.values()):
             document.update(schema_version=3, pool=prefs)
         write_document(self.path, document)

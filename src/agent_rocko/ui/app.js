@@ -9645,6 +9645,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const remoteChanged = remoteSignature !== renderedRemoteSignature;
     const turnsChanged = !sameConversationTurns(renderedTurns, snapshot.turns);
     const activeChanged = activeId !== renderedActiveRequestId;
+    // CLI2: a turn can change the chat's own model (orchestrators.select_model). When a turn ends, read the
+    // selection again so the header pill and the next turn's provisional line name the model now selected.
+    const turnEnded = activeChanged && activeId === null && renderedActiveRequestId !== null;
     if (activeChanged) activeStartModel = activeId === null ? null : loadedChat;
     const shouldFollow = renderedTurns === null || transcriptFollowPending ||
       transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 56;
@@ -9769,6 +9772,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         });
       }
     }
+    if (turnEnded) readChatSelection();
   };
   const updateConnectionControls = () => {
     if (!isMounted()) return;
@@ -10035,11 +10039,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     chatModelRead?.abort();
     const controller = new AbortController();
     chatModelRead = controller;
+    const readStartedIdle = renderedActiveRequestId === null;
     try {
       const query = new URLSearchParams({ action: "model_selection", capsule_id: capsule.capsuleId });
       const result = await applicationClient.invoke(`/orchestrators?${query}`, { method: "GET", signal: controller.signal });
       if (controller.signal.aborted || !isMounted() || result?.schema_version !== 1 || result.capsule_id !== capsule.capsuleId) return;
       loadedChat = conversationSelectedModel(result);
+      // CLI2: a turn sent while this read was in flight started on the selection it returns, not the older one.
+      if (readStartedIdle && renderedActiveRequestId !== null) activeStartModel = loadedChat;
       const [name, reasoning] = replyModelParts(loadedChat);
       loadedModel.textContent = name ? [name, reasoning?.slice("Reasoning: ".length)].filter(Boolean).join(" · ") : "";
       loadedModel.title = loadedChat?.observedModel ?? "";
