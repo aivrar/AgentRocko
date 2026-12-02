@@ -19,7 +19,7 @@ import time
 LIMIT = 4096
 REPORT_SECONDS = 60
 STOP_SECONDS = 10
-COALESCE_SECONDS = 0.05
+COALESCE_SECONDS = 0.25
 logger = logging.getLogger(__name__)
 
 
@@ -86,7 +86,7 @@ class TelemetryWriter:
                     authority = getattr(first[0], "_observability_authority", None)
                     if authority is not None:
                         coalesce_deadline = time.monotonic() + self._coalesce_seconds
-                        while len(batch) < 32:
+                        while len(batch) < 64:
                             if self._queue:
                                 if getattr(self._queue[0][0], "_observability_authority", None) is not authority:
                                     break  # A row for another store stays queued for the next round.

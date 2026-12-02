@@ -3641,10 +3641,48 @@ def step_tool_server(composition, capsule_id, request, cancellation=None, on_str
     return make
 
 
+_GROK_RESPONSE_BEFORE_LIST_TTL_SECONDS = 1800.0
+_TOOL_FALLBACK_CACHE_MAX = 32
+_tool_fallback_cache: dict[tuple[str, str], float] = {}
+_tool_fallback_cache_lock = threading.Lock()
+
+
+def clear_tool_fallback_cache():
+    with _tool_fallback_cache_lock:
+        _tool_fallback_cache.clear()
+
+
+def _access_tool_fallback(key, cancellation, *, store=False):
+    with _tool_fallback_cache_lock:
+        now = time.monotonic()
+        for entry, deadline in list(_tool_fallback_cache.items()):
+            if deadline <= now:
+                del _tool_fallback_cache[entry]
+        if cancellation is not None and cancellation.is_set():
+            return False
+        if store:
+            if key not in _tool_fallback_cache and len(_tool_fallback_cache) >= _TOOL_FALLBACK_CACHE_MAX:
+                del _tool_fallback_cache[min(_tool_fallback_cache, key=_tool_fallback_cache.get)]
+            _tool_fallback_cache[key] = now + _GROK_RESPONSE_BEFORE_LIST_TTL_SECONDS
+        return key in _tool_fallback_cache
+
+
 def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, cancellation, on_stream_event, *, private_copy=False):
     """Only retry a missing native boundary before any AR call and while the step is still live."""
     if composition.runner.provider_preflight:
         composition.runner.provider_preflight(1)
+    adapter = getattr(cli, "adapter", None)
+    provider = getattr(adapter, "provider_name", None)
+    key = None
+    if (mode == "both" and provider == "grok" and not getattr(cli, "own_tools_only", False)
+            and not getattr(adapter, "own_tools_only", False)):
+        key = (provider, str(getattr(adapter, "executable", "") or ""))
+        if (cancellation is None or not cancellation.is_set()) and _access_tool_fallback(key, cancellation):
+            _say(_route_log(cli), "cli_job.tool_fallback",
+                 "The sandboxed CLI step used the cached brain-mode fallback after an earlier response_before_list refusal.",
+                 provider=provider, fallback="ar", check="response_before_list", cached=True, elapsed_ms=0)
+            tool_status(cli, "ar", "Using Agent Rocko's own tools directly after an earlier Grok response_before_list fallback.")
+            return None, "ar"
     make = None
     try:
         if mode == "both":
@@ -3667,6 +3705,9 @@ def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, canc
              "The sandboxed CLI step fell back before running any AR tool call.",
              **details)
         tool_status(cli, fallback, str(error))
+        if (key is not None and getattr(cause, "check", None) == "response_before_list"
+                and (cancellation is None or not cancellation.is_set())):
+            _access_tool_fallback(key, cancellation, store=True)
         return None, fallback
 
 
