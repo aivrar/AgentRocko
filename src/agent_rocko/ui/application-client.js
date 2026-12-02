@@ -683,8 +683,8 @@ export class FirstPartyApplicationClient {
     for (const controller of [...this._activeControllers, ...this._controlControllers]) controller.abort();
   }
 
-  resetSession() {
-    this._session = null;
+  resetSession(expectedSession = null) {
+    if (expectedSession === null || this._session === expectedSession) this._session = null;
   }
 
   dispose() {
@@ -830,7 +830,7 @@ export class FirstPartyApplicationClient {
         [UI_MARKER_HEADER]: "1", [REQUEST_ID_HEADER]: id, [CSRF_HEADER]: session.csrfToken },
       body: JSON.stringify({ request_id: target })
     }, 5000, signal, { control: true });
-    if (isStaleSessionAuth(response.status, payload)) this.resetSession();
+    if (isStaleSessionAuth(response.status, payload)) this.resetSession(session);
     if (!response.ok) throw responseError(response, payload, id);
     const result = payload?.result;
     if (payload?.ok !== true || !result || Object.keys(result).sort().join(",") !== "request_id,state" ||
@@ -935,7 +935,7 @@ export class FirstPartyApplicationClient {
         );
 
         if (isStaleSessionAuth(response.status, payload)) {
-          this.resetSession();
+          this.resetSession(session);
           if (coordinatedRead && authRetries === 0 && !outerSignal?.aborted) {
             authRetries += 1;
             continue;
@@ -1057,7 +1057,7 @@ export class FirstPartyApplicationClient {
         }
       );
       if (isStaleSessionAuth(result.response.status, result.errorPayload)) {
-        this.resetSession();
+        this.resetSession(session);
         if (normalizedMethod === "GET" && retryCount === 0 && !signal?.aborted) {
           return execute(1);
         }
