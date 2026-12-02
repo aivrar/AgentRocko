@@ -18,7 +18,7 @@ SETTING = "rocko_cli_own_tools"
 ROW = "orchestrator.chat.own_tools_turn"
 OWN_TOOLS_PROVIDERS = ("claude-sdk", "codex", "grok", "antigravity")
 SCAN_ENTRIES = 20_000  # Entries the secret scan looks at; a bigger folder runs the turn as today.
-SCAN_SECONDS = 5.0
+SCAN_SECONDS = 20.0
 MAX_HIDDEN = 500  # Secret-looking files hidden from one turn; more runs the turn as today.
 # 5afix1: the master chat's snapshot of AR's src, at <state>/SOURCE_VIEW/<this process's token>. Measured once in the
 # distro: src/agent_rocko is 805 files, 24 MB, about 6 s to copy from /mnt/e (so once per process, never per turn).
@@ -273,10 +273,12 @@ def note_missing_catalog(fabric, capsule, request_id, provider, *, defer_notice=
                              defer_notice=defer_notice)
 
 
-def secret_files(folder: Path, *, entries: int = SCAN_ENTRIES, seconds: float = SCAN_SECONDS) -> tuple | None:
+def secret_files(folder: Path, *, entries: int | None = None, seconds: float | None = None) -> tuple | None:
     """The regular files in `folder` with secret-looking names (the copy-in's own rule), or None when the scan looks
     at more than `entries` entries, runs past `seconds`, finds more than MAX_HIDDEN, or fails. Links are not followed."""
     from .workspace_experiments import _looks_secret
+    entries = SCAN_ENTRIES if entries is None else entries
+    seconds = SCAN_SECONDS if seconds is None else seconds
     found, pending, seen, ends = [], [folder], 0, time.monotonic() + seconds
     try:
         while pending:
