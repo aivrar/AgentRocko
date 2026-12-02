@@ -9260,12 +9260,17 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
   };
   // Choosing a level saves it on the server for this orchestrator (a read, then a save at that revision).
+  let permissionLevelEpoch = 0;
+  let permissionLevelHydrated = false;
+  let permissionLevelInFlightEpoch = 0;
   const saveLevel = async () => {
+    permissionLevelEpoch += 1;
     const chosen = executionMode.value;
     executionMode.disabled = true;
     try {
       await conversationClient.savePermissionLevel(handle, chosen === "approval_guided" ? "ask" : chosen);
       executionMode.dataset.savedLevel = chosen;
+      permissionLevelHydrated = true;
     } catch (failure) {
       if (isMounted()) { error.textContent = `The permission level was not saved: ${failure.message}. Nothing changed.`; error.hidden = false; }
     } finally {
@@ -9276,14 +9281,28 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       }
     }
   };
-  // The saved level, read once when the chat opens.
-  Promise.resolve().then(() => conversationClient.readPermissionLevel?.(handle))
-    .then((level) => {
-      if (!isMounted() || executionMode.dataset.savedLevel || !level) return;
-      executionMode.dataset.savedLevel = executionMode.value = level === "ask" ? "approval_guided" : level;
-      saveExecutionMode();
-    })
-    .catch(() => {});
+  // Hydrate the saved level; discard a stale read if a newer save or read has started.
+  const readPermissionLevel = () => {
+    if (disposed || suspended || !isMounted() || executionMode.disabled || typeof conversationClient.readPermissionLevel !== "function") return;
+    const epoch = ++permissionLevelEpoch;
+    permissionLevelInFlightEpoch = epoch;
+    Promise.resolve().then(() => conversationClient.readPermissionLevel(handle)).then((level) => {
+      if (disposed || suspended || !isMounted() || executionMode.disabled || permissionLevelEpoch !== epoch) return;
+      permissionLevelHydrated = true;
+      if (level != null && level !== "") {
+        executionMode.dataset.savedLevel = executionMode.value = level === "ask" ? "approval_guided" : level;
+        saveExecutionMode();
+        if (executionMode.value === "full_auto") executionGrants.checkUnlocked();
+      } else if (executionMode.dataset.savedLevel) {
+        delete executionMode.dataset.savedLevel;
+        conversationClient.usePermissionLevel?.(handle, null);
+        executionMode.value = latest.executionPolicyDraft?.mode || "approval_guided";
+        saveExecutionMode();
+      }
+    }).catch(() => {}).finally(() => {
+      if (permissionLevelInFlightEpoch === epoch) permissionLevelInFlightEpoch = 0;
+    });
+  };
   previewOrigins.addEventListener("change", saveExecutionMode);
   allowResearch.addEventListener("change", saveExecutionMode);
   executionMode.addEventListener("change", saveLevel);
@@ -9773,6 +9792,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       }
     }
     if (turnEnded) readChatSelection();
+    if (turnEnded) readPermissionLevel();
   };
   const updateConnectionControls = () => {
     if (!isMounted()) return;
@@ -9793,6 +9813,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const renderState = (snapshot) => {
     if (!isMounted()) return;
     latest = snapshot;
+    if (snapshot.phase === "ready" && !permissionLevelHydrated && permissionLevelInFlightEpoch === 0 && !executionMode.dataset.savedLevel) readPermissionLevel();
     workspacePermissions.update(snapshot);
     allowBuild.checked = snapshot.isolatedBuildDraft !== null && snapshot.isolatedBuildDraft !== undefined;
     buildLimit.hidden = buildHelp.hidden = savedReview.hidden = !allowBuild.checked;
@@ -10059,6 +10080,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     clearError();
     routingPreflight.check();
     readChatSelection();
+    readPermissionLevel();
     conversationClient.refresh(handle).catch((cause) => {
       if (!isMounted() || cause?.name === "AbortError") return;
       showError(cause instanceof Error ? cause.message : "Conversation refresh failed");
@@ -10086,10 +10108,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     });
   });
 
-  const unsubscribe = conversationClient.subscribe(handle, renderState);
-  let stopWatchingActivity = null;
   let suspended = false;
   let disposed = false;
+  const unsubscribe = conversationClient.subscribe(handle, renderState);
+  let stopWatchingActivity = null;
   const routingPreflight = createConversationRoutingPreflight({
     invoke: (path, options) => applicationClient.invoke(path, options),
     capsuleId: capsule.capsuleId, sessionId: capsule.sessionId,
@@ -10104,6 +10126,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     if (!document.hidden && !suspended) {
       routingPreflight.check();
       readChatSelection();
+      readPermissionLevel();
     }
   };
   document.addEventListener("visibilitychange", routingVisibilityChanged);
@@ -10148,11 +10171,13 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     updateComposer();
     routingPreflight.check();
     readChatSelection();
+    readPermissionLevel();
     syncActivityWatch();
   };
   cleanup.onProductState = updateConnectionControls;
   routingPreflight.check();
   readChatSelection();
+  readPermissionLevel();
   syncActivityWatch();
   return cleanup;
 }
