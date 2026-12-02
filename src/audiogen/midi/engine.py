@@ -140,10 +140,12 @@ def render_recipe_midi(recipe, dur: float, key_pc: int, mode: str,
     if has_drums:
         drum_track = mido.MidiTrack()
         midi.tracks.append(drum_track)
-        kit_name = getattr(recipe, "drum_kit_name", None) \
-                   or recipe.voices.get("drums", {}).get("kit") \
-                   if isinstance(recipe.voices.get("drums"), dict) else None
-        if isinstance(kit_name, str):
+        voices = getattr(recipe, "voices", None)
+        drums_spec = voices.get("drums") if isinstance(voices, dict) else None
+        kit_name = getattr(recipe, "drum_kit_name", None) or (
+            drums_spec.get("kit") if isinstance(drums_spec, dict) else None
+        )
+        if isinstance(kit_name, str) and kit_name:
             kit_program = DRUM_KITS.get(kit_name, 0)
             drum_track.append(mido.Message("program_change",
                                             channel=9, program=kit_program, time=0))
