@@ -20,10 +20,42 @@ from .vme_ffmpeg_compiler import _clip_duration as _render_clip_duration, _clip_
 from .vme_speech_plan import canonical, fingerprint, speech_batch_plan
 from .tts_static_planning import validate_tts_worker_id
 from .product_artifacts import ProductArtifactReference, ProductArtifactError, ProductArtifactCancellationError
-from .job_document_store import JobDocumentConflict
+from .job_document_store import JobDocumentConflict, JobDocumentError
+from .log_failure_note import note_failure
 
 SCHEMA = "agent-rocko.creator-production"
 _LOG = logging.getLogger(__name__)
+_UNREADABLE = "creator_production.record_unreadable"
+# The fields status() reads from a saved production (CLI26).
+_STATUS_FIELDS = ("project", "state", "stage", "receipts", "failure", "review", "review_token")
+
+
+def _note_unreadable(checked, words):
+    """CLI26: one saved production row that failed its integrity check or lacks the fields a scan reads."""
+    note_failure(_UNREADABLE, words, component="creator_production", code=_UNREADABLE,
+                 error=checked.error, correlation={"document_id": checked.document_id})
+
+
+def _nonempty_text(value):
+    return isinstance(value, str) and bool(value)
+
+
+def _listable(checked):
+    """CLI26: the verified document of a checked row when list() can show it, else None (damaged or malformed)."""
+    row = checked.snapshot
+    if row is None:
+        return None
+    value = row.document
+    if not isinstance(value, Mapping) or not _nonempty_text(value.get("owner_id")):
+        return None
+    ident = value.get("production_id")
+    if not _nonempty_text(ident) or row.document_id != "production:" + ident:
+        return None
+    if any(name not in value for name in _STATUS_FIELDS):
+        return None
+    if not isinstance(value["project"], Mapping) or not _nonempty_text(value["state"]):
+        return None
+    return row
 
 
 def _subtitle_readability_warnings(project):
@@ -383,7 +415,13 @@ class CreatorProductionRuntime:
                     raise ApplicationServiceError("production.conflict", "Production ID was used for another plan", status=409)
                 return self.status(ident, owner)
             self._admission()
-            if len(self.store.enumerate_current(document_schema=SCHEMA, limit=100)) >= 100:
+            # CLI26: a damaged or malformed saved row still holds its slot toward the limit.
+            saved = self.store.enumerate_current_checked(document_schema=SCHEMA, limit=100)
+            for checked in saved:
+                if checked.snapshot is None:
+                    _note_unreadable(checked, "A saved production record failed its integrity check; it was left "
+                                     "as saved and still counts toward the production limit.")
+            if len(saved) >= 100:
                 raise ValueError("Forget completed production records before starting another")
             prepared = self.preview(context, payload)
             source = prepared.get("source_project")
@@ -787,7 +825,9 @@ class CreatorProductionRuntime:
     def binding(self, *, fabric=None):
         def allowed(context, row, *, control=False):
             actor = context.principal.principal_id
-            owner = row.document["owner_id"]
+            owner = row.document.get("owner_id")
+            if not _nonempty_text(owner):
+                return False
             if actor == owner:
                 return True
             # Human access to a model-created recipe uses existing explicit
@@ -827,15 +867,32 @@ class CreatorProductionRuntime:
                     # Capsules read their own indexed records. A human may also
                     # see explicitly delegated capsule work; filter each row.
                     indexed_owner = owner if fabric is None or owner.startswith("capsule/") else None
-                    page = self.store.enumerate_current(document_schema=SCHEMA, owner_id=indexed_owner,
+                    # CLI26: a damaged or malformed row is noted and skipped; the healthy ones still list.
+                    # Cursors stay plain document ids.
+                    page = self.store.enumerate_current_checked(document_schema=SCHEMA, owner_id=indexed_owner,
                         after_document_id=payload.get("after_document_id"), limit=limit)
-                    has_more = len(page) == limit and bool(self.store.enumerate_current(
+                    has_more = len(page) == limit and bool(self.store.enumerate_current_checked(
                         document_schema=SCHEMA, owner_id=indexed_owner,
                         after_document_id=page[-1].document_id, limit=1))
-                    return {"productions": [{"production_id": row.document["production_id"],
-                        "project": thaw_json_value(row.document["project"]),
-                        "state": self.status(row.document["production_id"], row.document["owner_id"])["state"]}
-                        for row in page if allowed(context, row)],
+                    productions = []
+                    for checked in page:
+                        row = _listable(checked)
+                        if row is None:
+                            _note_unreadable(checked, "A saved production record could not be read or lacks "
+                                             "required fields; it was left as saved and not listed.")
+                            continue
+                        if not allowed(context, row):
+                            continue
+                        ident = row.document["production_id"]
+                        try:
+                            state = self.status(ident, row.document["owner_id"])["state"]
+                        except (JobDocumentError, ApplicationServiceError, KeyError, TypeError, ValueError):
+                            _note_unreadable(checked, "A saved production record could not be read or lacks "
+                                             "required fields; it was left as saved and not listed.")
+                            continue
+                        productions.append({"production_id": ident,
+                            "project": thaw_json_value(row.document["project"]), "state": state})
+                    return {"productions": productions,
                         "next_cursor": page[-1].document_id if has_more else None}
                 summary = payload.get("summary", False)
                 if type(summary) is not bool:
@@ -984,8 +1041,17 @@ class CreatorProductionRuntime:
             thread.join(timeout_seconds)
         if thread is not None and thread.is_alive():
             raise RuntimeError("Production dispatcher has not stopped")
-        pending = sum(row.document['state'] == 'cleanup_required'
-                      for row in self.store.enumerate_current(document_schema=SCHEMA, limit=100))
+        # CLI26: a damaged or malformed row is noted and counted as needing cleanup (fail-closed).
+        pending = 0
+        for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=100):
+            row = checked.snapshot
+            state = row.document.get('state') if row is not None and isinstance(row.document, Mapping) else None
+            if not _nonempty_text(state):
+                _note_unreadable(checked, "A saved production record could not be read at shutdown; it was left "
+                                 "as saved and counted as needing cleanup.")
+                pending += 1
+            elif state == 'cleanup_required':
+                pending += 1
         return {"clean": True, "worker_alive": False, "cleanup_required_count": pending}
 
 
