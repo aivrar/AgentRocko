@@ -34,8 +34,10 @@ from .comfy_workflow_recovery import (
 from .job_document_store import (
     DurableJobDocumentStore,
     JobDocumentConflict,
+    JobDocumentError,
     JobDocumentSnapshot,
 )
+from .log_failure_note import note_failure
 from .operation_debug_log import OperationDebugLog
 from .product_artifacts import (
     ProductArtifactCancellationError,
@@ -739,7 +741,7 @@ class ComfyWorkflowCatalog:
             or not 1 <= limit <= MAX_COMFY_WORKFLOW_CATALOG_PAGE
         ):
             raise ValueError("catalog limit is invalid")
-        rows = self.store.enumerate_current(
+        rows = self.store.enumerate_current_checked(
             after_document_id=after_workflow_id,
             document_schema=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
             limit=limit,
@@ -748,21 +750,53 @@ class ComfyWorkflowCatalog:
         has_more = bool(
             next_cursor is not None
             and len(rows) == limit
-            and self.store.enumerate_current(
+            and self.store.enumerate_current_checked(
                 after_document_id=next_cursor,
                 document_schema=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
                 limit=1,
             )
         )
-        return {
-            "workflows": [
-                self._project(
-                    item,
-                    include_workflow=False,
-                    include_requirement_details=False,
+        workflows = []
+        for row in rows:
+            if row.snapshot is None:
+                note_failure(
+                    "job_document.saved_record_damaged",
+                    "A saved record failed its integrity check in the workflow catalog; it was left as saved and not used.",
+                    component="comfy_workflow_catalog",
+                    error=row.error,
+                    code="job_document.saved_record_damaged",
+                    correlation={"document_id": row.document_id},
+                    log=self.operation_log,
+                    collection=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
                 )
-                for item in rows
-            ],
+                continue
+            try:
+                workflows.append(
+                    self._project(
+                        row.snapshot,
+                        include_workflow=False,
+                        include_requirement_details=False,
+                    )
+                )
+            except (
+                ComfyWorkflowCatalogError,
+                JobDocumentError,
+                KeyError,
+                TypeError,
+                ValueError,
+            ) as exc:
+                note_failure(
+                    "comfy.workflow_catalog_record_skipped",
+                    "A saved workflow catalog record is malformed; it was left as saved and skipped.",
+                    component="comfy_workflow_catalog",
+                    error=exc,
+                    code="comfy.workflow_catalog_record_malformed",
+                    correlation={"document_id": row.document_id},
+                    log=self.operation_log,
+                    collection=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
+                )
+        return {
+            "workflows": workflows,
             "next_cursor": next_cursor,
             "has_more": has_more,
         }
@@ -794,7 +828,7 @@ class ComfyWorkflowCatalog:
             raise TypeError("cancel_check must be callable or null")
         _check_search_cancel(cancel_check)
 
-        rows = self.store.enumerate_current(
+        rows = self.store.enumerate_current_checked(
             after_document_id=after_workflow_id,
             document_schema=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
             limit=MAX_COMFY_WORKFLOW_CATALOG_PAGE,
@@ -807,65 +841,102 @@ class ComfyWorkflowCatalog:
         budget_exhausted = False
         next_cursor = after_workflow_id
 
-        for snapshot in rows:
+        for row in rows:
             _check_search_cancel(cancel_check)
-            document = self._validated_document(snapshot)
-            item_tags = set(document["tags"])
-            if wanted_tags and not set(wanted_tags).issubset(item_tags):
+            if row.snapshot is None:
                 scanned += 1
-                next_cursor = snapshot.document_id
+                next_cursor = row.document_id
+                note_failure(
+                    "job_document.saved_record_damaged",
+                    "A saved record failed its integrity check in the workflow catalog; it was left as saved and not used.",
+                    component="comfy_workflow_catalog",
+                    error=row.error,
+                    code="job_document.saved_record_damaged",
+                    correlation={"document_id": row.document_id},
+                    log=self.operation_log,
+                    collection=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
+                )
                 continue
+            try:
+                document = self._validated_document(row.snapshot)
+                item_tags = set(document["tags"])
+                if wanted_tags and not set(wanted_tags).issubset(item_tags):
+                    scanned += 1
+                    next_cursor = row.document_id
+                    continue
 
-            size_bytes = int(document["size_bytes"])
-            if (
-                graph_bytes + size_bytes
-                > MAX_COMFY_WORKFLOW_CATALOG_SEARCH_GRAPH_BYTES
-                or (
-                    normalized_query
-                    and MAX_COMFY_WORKFLOW_CATALOG_SEARCH_TEXT_BYTES
-                    - search_text_bytes
-                    < MAX_COMFY_WORKFLOW_CATALOG_SEARCH_ENTRY_TEXT_BYTES
-                )
-            ):
-                budget_exhausted = True
-                break
-
-            workflow = self._load_workflow(document, cancel_check=cancel_check)
-            graph_bytes += size_bytes
-            matched_fields: tuple[str, ...]
-            if normalized_query:
-                fields, used_text, truncated = _workflow_search_fields(
-                    document,
-                    workflow,
-                    cancel_check=cancel_check,
-                )
-                search_text_bytes += used_text
-                content_truncated = content_truncated or truncated
-                matched_fields = _workflow_search_matches(normalized_query, fields)
-            else:
-                matched_fields = ("tags",)
-
-            scanned += 1
-            next_cursor = snapshot.document_id
-            if matched_fields:
-                result = dict(
-                    self._project(
-                        snapshot,
-                        include_workflow=False,
-                        include_requirement_details=False,
+                size_bytes = int(document["size_bytes"])
+                if (
+                    graph_bytes + size_bytes
+                    > MAX_COMFY_WORKFLOW_CATALOG_SEARCH_GRAPH_BYTES
+                    or (
+                        normalized_query
+                        and MAX_COMFY_WORKFLOW_CATALOG_SEARCH_TEXT_BYTES
+                        - search_text_bytes
+                        < MAX_COMFY_WORKFLOW_CATALOG_SEARCH_ENTRY_TEXT_BYTES
                     )
-                )
-                result["matched_fields"] = list(matched_fields)
-                result["node_classes"] = list(document["class_types"][:30])
-                results.append(result)
-                if len(results) >= limit:
+                ):
+                    budget_exhausted = True
                     break
+
+                workflow = self._load_workflow(document, cancel_check=cancel_check)
+                graph_bytes += size_bytes
+                matched_fields: tuple[str, ...]
+                if normalized_query:
+                    fields, used_text, truncated = _workflow_search_fields(
+                        document,
+                        workflow,
+                        cancel_check=cancel_check,
+                    )
+                    search_text_bytes += used_text
+                    content_truncated = content_truncated or truncated
+                    matched_fields = _workflow_search_matches(normalized_query, fields)
+                else:
+                    matched_fields = ("tags",)
+
+                result = None
+                if matched_fields:
+                    result = dict(
+                        self._project(
+                            row.snapshot,
+                            include_workflow=False,
+                            include_requirement_details=False,
+                        )
+                    )
+                    result["matched_fields"] = list(matched_fields)
+                    result["node_classes"] = list(document["class_types"][:30])
+                scanned += 1
+                next_cursor = row.document_id
+                if result is not None:
+                    results.append(result)
+                    if len(results) >= limit:
+                        break
+            except (
+                ComfyWorkflowCatalogError,
+                JobDocumentError,
+                KeyError,
+                TypeError,
+                ValueError,
+            ) as exc:
+                scanned += 1
+                next_cursor = row.document_id
+                note_failure(
+                    "comfy.workflow_catalog_record_skipped",
+                    "A saved workflow catalog record is malformed; it was left as saved and skipped.",
+                    component="comfy_workflow_catalog",
+                    error=exc,
+                    code="comfy.workflow_catalog_record_malformed",
+                    correlation={"document_id": row.document_id},
+                    log=self.operation_log,
+                    collection=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
+                )
+                continue
 
         unprocessed_rows = scanned < len(rows)
         has_more = unprocessed_rows
         if not has_more and next_cursor is not None:
             has_more = bool(
-                self.store.enumerate_current(
+                self.store.enumerate_current_checked(
                     after_document_id=next_cursor,
                     document_schema=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
                     limit=1,
