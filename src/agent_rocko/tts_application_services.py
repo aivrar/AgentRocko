@@ -29,9 +29,11 @@ from .creative_resource_leases import (
     creative_resource_request,
 )
 from .job_document_store import (
+    MAX_JOB_DOCUMENT_ENUMERATION_PAGE,
     DurableJobDocumentStore,
     JobDocumentConflict,
     JobDocumentError,
+    JobDocumentPageCursor,
     JobDocumentSnapshot,
 )
 from .job_document_operation_projection import (
@@ -740,6 +742,72 @@ TTS_MANAGE_ACTIONS = frozenset({
     "voice_info", "voice_rename", "voice_transcribe", "voices", "whisper_load", "whisper_status", "whisper_unload",
     "worker_logs", "worker_restart", "worker_review", "worker_spawn", "worker_stop", "worker_unload", "workers",
 })
+
+
+# CLI27: Speech history scans at most this many store pages per request.
+_HISTORY_SCAN_PAGES = 32
+_HISTORY_UNREADABLE = "tts.history_record_unreadable"
+# CLI27: the public after_operation_id bound (UTF-8 bytes); a listed operation_id must fit it to be a cursor.
+_HISTORY_CURSOR_MAX_BYTES = 160
+
+
+def _note_history_unreadable(checked: Any) -> None:
+    """CLI27: one saved TTS operation row history could not read; it is left exactly as saved."""
+    note_failure(
+        _HISTORY_UNREADABLE,
+        "A saved Speech operation record could not be read or lacks required fields; "
+        "it was left as saved and not listed in history.",
+        component="tts_application_services",
+        code=_HISTORY_UNREADABLE,
+        error=getattr(checked, "error", None),
+        correlation={"document_id": checked.document_id},
+    )
+
+
+def _history_entry(
+    authority: TtsApplicationOperationAuthority, row: JobDocumentSnapshot
+) -> dict[str, Any] | None:
+    """CLI27: the history projection of one verified owned operation, else None if malformed.
+
+    Every projected field keeps its saved type: a nonempty text operation_id that names this row
+    and fits the public after_operation_id bound (so it can always be handed back as a cursor);
+    text action and state; a text or null model; a missing, null or text donor_job_id; and a
+    missing, null or list artifact_ids whose entries are all text.
+    """
+    document = row.document
+    operation_id = document.get("operation_id")
+    action = document.get("action")
+    state = document.get("state")
+    model = document.get("model")
+    donor_job_id = document.get("donor_job_id")
+    artifact_ids = document.get("artifact_ids")
+    if artifact_ids is None:
+        artifact_ids = ()
+    if (
+        not isinstance(operation_id, str)
+        or not operation_id
+        or len(operation_id.encode("utf-8")) > _HISTORY_CURSOR_MAX_BYTES
+        or authority._document_id(operation_id) != row.document_id
+        or not isinstance(action, str)
+        or not isinstance(state, str)
+        or "model" not in document
+        or (model is not None and not isinstance(model, str))
+        or (donor_job_id is not None and not isinstance(donor_job_id, str))
+        or not isinstance(artifact_ids, (list, tuple))
+        or not all(isinstance(artifact_id, str) for artifact_id in artifact_ids)
+    ):
+        return None
+    return {
+        "operation_id": operation_id,
+        "action": action,
+        "model": model,
+        "submission_state": state,
+        "private_job_confirmed": bool(donor_job_id),
+        "artifact_ids": list(artifact_ids)[:16],
+        "artifact_count": len(artifact_ids),
+        "created_at_ns": row.created_at_ns,
+        "updated_at_ns": row.updated_at_ns,
+    }
 
 
 def build_tts_application_service_bindings(
@@ -2313,28 +2381,66 @@ def build_tts_application_service_bindings(
                 if not isinstance(order, str) or order not in {"id", "newest"}:
                     raise ValueError("Speech history order must be id or newest")
                 limit = _integer(payload, "limit", default=20, minimum=1, maximum=50)
-                cursor = _optional_text(payload, "after_operation_id", maximum=160)
-                rows = authority.store.enumerate_current(
-                    document_schema=TTS_APPLICATION_OPERATION_SCHEMA,
-                    owner_id=context.principal.principal_id,
-                    after_document_id=None if cursor is None else authority._document_id(cursor),
-                    newest_first=order == "newest", limit=limit + 1,
+                cursor = _optional_text(
+                    payload, "after_operation_id", maximum=_HISTORY_CURSOR_MAX_BYTES
                 )
-                page = rows[:limit]
+                owner_id = context.principal.principal_id
+                newest_first = order == "newest"
+                # CLI27: one damaged, truncated or malformed saved operation never breaks history.
+                # Ownership is never filtered in SQL (its json_extract aborts the whole query on
+                # one row of invalid JSON); it is checked here on integrity-verified rows only.
+                page_cursor: str | JobDocumentPageCursor | None = None
+                if cursor is not None:
+                    if newest_first:
+                        # The caller's cursor must be this owner's operation (fail-closed:
+                        # a missing or damaged cursor row still raises).
+                        cursor_snap = authority.store.load(
+                            authority._document_id(cursor), include_deleted=True
+                        )
+                        if (cursor_snap.document_schema != TTS_APPLICATION_OPERATION_SCHEMA
+                                or not isinstance(cursor_snap.document, Mapping)
+                                or cursor_snap.document.get("owner_id") != owner_id):
+                            raise ValueError("enumeration cursor is outside this owner and schema")
+                        page_cursor = JobDocumentPageCursor(
+                            True, cursor_snap.created_at_ns, cursor_snap.document_id
+                        )
+                    else:
+                        page_cursor = authority._document_id(cursor)
+                matched: list[dict[str, Any]] = []
+                for _page_index in range(_HISTORY_SCAN_PAGES):
+                    raw_page = authority.store.enumerate_current_checked(
+                        document_schema=TTS_APPLICATION_OPERATION_SCHEMA,
+                        owner_id=None,
+                        after_document_id=page_cursor,
+                        newest_first=newest_first,
+                        limit=MAX_JOB_DOCUMENT_ENUMERATION_PAGE,
+                    )
+                    for checked in raw_page:
+                        row = checked.snapshot
+                        if row is None:
+                            _note_history_unreadable(checked)
+                            continue
+                        document = row.document
+                        if not isinstance(document, Mapping) or document.get("owner_id") != owner_id:
+                            continue
+                        entry = _history_entry(authority, row)
+                        if entry is None:
+                            _note_history_unreadable(checked)
+                            continue
+                        matched.append(entry)
+                        if len(matched) > limit:
+                            break
+                    if len(matched) > limit or len(raw_page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE:
+                        break
+                    # Continue after the last stored row's key; a damaged row is never loaded.
+                    page_cursor = raw_page[-1].cursor
+                operations = matched[:limit]
+                # More exists only when the lookahead found a further verified owned operation.
+                has_more = len(matched) > limit
                 return {
-                    "operations": [{
-                        "operation_id": row.document["operation_id"],
-                        "action": row.document["action"],
-                        "model": row.document["model"],
-                        "submission_state": row.document["state"],
-                        "private_job_confirmed": bool(row.document.get("donor_job_id")),
-                        "artifact_ids": list(row.document.get("artifact_ids") or [])[:16],
-                        "artifact_count": len(row.document.get("artifact_ids") or []),
-                        "created_at_ns": row.created_at_ns,
-                        "updated_at_ns": row.updated_at_ns,
-                    } for row in page],
-                    "has_more": len(rows) > limit,
-                    "next_cursor": page[-1].document["operation_id"] if len(rows) > limit else None,
+                    "operations": operations,
+                    "has_more": has_more,
+                    "next_cursor": operations[-1]["operation_id"] if has_more else None,
                     "read_only": True,
                     "polls_private_worker": False,
                     **({"order": order} if "order" in payload else {}),
