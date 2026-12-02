@@ -1990,6 +1990,12 @@ def _answered_before_list(provider, document, server):
         "agent_message", "reasoning", "todo_list", "command_execution", "file_change", "mcp_tool_call", "web_search"))
 
 
+def effective_discovery_seconds(seconds: int) -> int:
+    """CLI11: the tool-discovery wait a job uses. An explicit short override (under 20s, for fast timeout tests) is
+    kept; otherwise the wait is at least 45s, so a cold-start vendor can finish booting and list AR's tools."""
+    return seconds if seconds < 20 else max(seconds, 45)
+
+
 def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: JobSettings = JobSettings(),
                 cancellation=None, on_state: Callable[[dict], None] | None = None,
                 learned: tuple[float | None, float | None] = (None, None), reviewer: bool = False,
@@ -2016,12 +2022,9 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     if prepare := getattr(adapter, "prepare_profile", None):
         prepare()
     copy, job_root = Path(copy).absolute(), Path(job_root).absolute()
-    # Workflow steps and sub-orchestrators honor saved discovery_seconds with a 45s floor under load.
-    discovery_seconds = (
-        settings.discovery_seconds
-        if master_chat or settings.discovery_seconds < 20
-        else max(settings.discovery_seconds, 45)
-    )
+    # Master chat turns, workflow steps and sub-orchestrators all honor saved discovery_seconds with a 45s floor:
+    # a cold-start vendor (boot plus MCP tools/list) can take longer than 20s right after a restart.
+    discovery_seconds = effective_discovery_seconds(settings.discovery_seconds)
     if settings.discovery_seconds < discovery_seconds:
         settings = replace(settings, discovery_seconds=discovery_seconds)
     if reviewer and not view_only and settings.internet:

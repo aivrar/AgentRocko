@@ -75,7 +75,7 @@ def legacy_effort_unchanged(root, start, executor):
 def installation_message(worker):
     check = getattr(worker, "software_installed", None)
     if check is not None and not check():
-        account = {"claude-sdk": "Claude", "codex": "Codex", "grok": "Grok"}[worker.provider_name]
+        account = {"claude-sdk": "Claude", "codex": "Codex", "grok": "Grok", "antigravity": "Antigravity"}[worker.provider_name]
         return f"Saved. Install {account} software to use it."
     return None
 

@@ -461,6 +461,7 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
     def test_antigravity_catalog_probe_uses_auth_home_and_grok_warning_probe(self):
         import os
         import stat
+        import subprocess
         from agent_rocko.native_cli_account_catalog import probe_antigravity_models
         from agent_rocko.native_cli_compatibility import probe_grok_arguments
 
@@ -491,7 +492,20 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
             self.assertEqual(rows[0]["model"], "gemini-4-neon-high")
 
             # Grok 1.0.97 emits a --disallowed-tools warning line before Error: Not signed in.
-            if Path("/usr/bin/bwrap").is_file():
+            nested_bwrap_ok = False
+            try:
+                nested_bwrap = subprocess.run(
+                    ["/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--unshare-net", "--die-with-parent", "--bind", "/", "/", "--proc", "/proc", "--dev-bind", "/dev", "/dev", "--", sys.executable, "-c", "pass"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                    check=False,
+                )
+                nested_bwrap_ok = nested_bwrap.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                nested_bwrap_ok = False
+            if nested_bwrap_ok:
                 fake_grok = root / "grok"
                 fake_grok.write_text(
                     f"#!{sys.executable}\n"
