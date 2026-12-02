@@ -180,7 +180,10 @@ def _ns(value: Any) -> str | None:
     count = _count(value)
     if count is not None:
         return str(count)
-    return value if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 24 else None
+    if (isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 19
+            and (value == "0" or not value.startswith("0")) and int(value) < (1 << 63)):
+        return value
+    return None
 
 
 def _disk_list(value: Any) -> list[str] | None:
@@ -189,11 +192,16 @@ def _disk_list(value: Any) -> list[str] | None:
     return [disk for disk in DISKS if disk in value]
 
 
+def _parse_status_int(raw: str) -> int | None:
+    """A JSON integer; None for one too long to be a figure, without converting it (int()'s digit limit raises)."""
+    return int(raw) if len(raw.lstrip("-")) <= 32 else None
+
+
 def _read_status(folder: Path) -> dict | None:
     try:
         path = folder / STATUS
         if path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_STATUS_BYTES:
-            value = json.loads(path.read_text(encoding="utf-8"))
+            value = json.loads(path.read_text(encoding="utf-8"), parse_int=_parse_status_int)
             return value if isinstance(value, dict) else None
     except (OSError, ValueError, RecursionError):
         pass
