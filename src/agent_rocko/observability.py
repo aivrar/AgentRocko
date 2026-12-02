@@ -2043,6 +2043,7 @@ class OperationLogSinkQueue:
         self._closing = threading.Event()  # No new rows; the worker stops once the queue is empty.
         self._abandon = threading.Event()  # The close bound passed: the worker stops after the row in hand.
         self._closed_said = False
+        self._close_lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, name="ar-observability-log-sink", daemon=True)
         self._thread.start()
 
@@ -2171,21 +2172,44 @@ class OperationLogSinkQueue:
         """Source340a (R15): at shutdown. New rows are refused; the queued rows are stored, waiting at most
         `timeout`; rows still queued then are counted (never stored) in one last row, with the queue's totals. Never
         raises and never waits longer than the bound. Safe to call more than once (one last row only)."""
-        self._closing.set()
-        try:
-            self._queue.put_nowait(None)
-        except queue.Full:
-            pass  # The worker is busy and sees _closing after each row.
+        with self._close_lock:
+            was_closing = self._closing.is_set()
+            self._closing.set()
+            if not was_closing and self._thread.is_alive():
+                try:
+                    self._queue.put_nowait(None)
+                except queue.Full:
+                    pass  # The worker is busy and sees _closing after each row.
         self._thread.join(max(0.0, timeout))
         left = 0
         if self._thread.is_alive():
             self._abandon.set()
             left = self._queue.qsize()
         else:
-            left = sum(1 for item in list(self._queue.queue) if item is not None)
+            with self._close_lock:
+                while True:
+                    with self._queue.mutex:
+                        leading_none = bool(self._queue.queue) and self._queue.queue[0] is None
+                    if not leading_none:
+                        break
+                    try:
+                        item = self._queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    if item is None:
+                        self._queue.task_done()
+                    else:
+                        with self._queue.mutex:
+                            self._queue.queue.appendleft(item)
+                        break
+                left = sum(1 for item in list(self._queue.queue) if item is not None)
         totals = {**self.stats(), "left_at_close": left, "queued": left}
-        if not self._closed_said and self._report is not None:
-            self._closed_said = True
+        should_report = False
+        with self._close_lock:
+            if not self._closed_said and self._report is not None:
+                self._closed_said = True
+                should_report = True
+        if should_report:
             try:
                 self._report(level="WARNING" if left or self.dropped or self.failed else "INFO",
                              event_type="observability.log_sink_closed", component="observability.log-sink",
