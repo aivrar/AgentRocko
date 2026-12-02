@@ -1990,10 +1990,14 @@ def _answered_before_list(provider, document, server):
         "agent_message", "reasoning", "todo_list", "command_execution", "file_change", "mcp_tool_call", "web_search"))
 
 
-def effective_discovery_seconds(seconds: int) -> int:
+def effective_discovery_seconds(seconds: int, *, cold_start: bool = False) -> int:
     """CLI11: the tool-discovery wait a job uses. An explicit short override (under 20s, for fast timeout tests) is
-    kept; otherwise the wait is at least 45s, so a cold-start vendor can finish booting and list AR's tools."""
-    return seconds if seconds < 20 else max(seconds, 45)
+    kept; otherwise the wait is at least 45s, so a cold-start vendor can finish booting and list AR's tools.
+    CLI14: `cold_start` (a first Antigravity or Grok use that records startup, right after a restart, when the page
+    cache is cold) raises the floor to 120s, matching the cold budget Claude and Codex get from master discovery."""
+    if seconds < 20:
+        return seconds
+    return max(seconds, 120 if cold_start else 45)
 
 
 def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: JobSettings = JobSettings(),
@@ -2024,7 +2028,10 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     copy, job_root = Path(copy).absolute(), Path(job_root).absolute()
     # Master chat turns, workflow steps and sub-orchestrators all honor saved discovery_seconds with a 45s floor:
     # a cold-start vendor (boot plus MCP tools/list) can take longer than 20s right after a restart.
-    discovery_seconds = effective_discovery_seconds(settings.discovery_seconds)
+    # CLI14: Antigravity and Grok get no master discovery startup budget, so their cold first use (record_startup)
+    # gets a 120s floor instead.
+    cold_start = bool(record_startup and provider in ("antigravity", "grok"))
+    discovery_seconds = effective_discovery_seconds(settings.discovery_seconds, cold_start=cold_start)
     if settings.discovery_seconds < discovery_seconds:
         settings = replace(settings, discovery_seconds=discovery_seconds)
     if reviewer and not view_only and settings.internet:
