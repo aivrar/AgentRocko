@@ -14,7 +14,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -168,6 +168,9 @@ class JobDocumentPageCursor:
     newest_first: bool
     created_at_ns: Any
     document_id: Any
+    # CLI29: the page this cursor ends was read by the malformed-JSON-safe owner scan, so the next
+    # page keeps that scan and its damaged rows instead of switching predicates mid-enumeration.
+    safe_owner_scan: bool = field(default=False, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -638,7 +641,20 @@ class DurableJobDocumentStore:
             newest_first=newest_first,
             limit=limit,
         )
-        return tuple(self._snapshot_from_row(row) for row in rows)
+        snapshots: list[JobDocumentSnapshot] = []
+        for row in rows:
+            snapshot = self._snapshot_from_row(row)
+            if owner_id is not None:
+                self._require_owner(snapshot, owner_id)
+            snapshots.append(snapshot)
+        return tuple(snapshots)
+
+    @staticmethod
+    def _require_owner(snapshot: JobDocumentSnapshot, owner_id: str) -> None:
+        # CLI29: the verified document itself must name this owner; the SQL filter is not trusted alone.
+        stored_owner = snapshot.document.get("owner_id")
+        if not isinstance(stored_owner, str) or stored_owner != owner_id:
+            raise JobDocumentIntegrityError("stored job document owner_id mismatch")
 
     def enumerate_current_checked(
         self,
@@ -664,7 +680,7 @@ class DurableJobDocumentStore:
             if after_document_id.newest_first is not newest_first:
                 raise ValueError("enumeration cursor belongs to the other order")
             raw_cursor, after_document_id = after_document_id, None
-        rows = self._current_rows(
+        rows, used_safe_owner_scan = self._current_rows_with_scan_mode(
             after_document_id=after_document_id,
             document_schema=document_schema,
             owner_id=owner_id,
@@ -675,9 +691,16 @@ class DurableJobDocumentStore:
         )
         checked: list[JobDocumentRowCheck] = []
         for row in rows:
-            cursor = JobDocumentPageCursor(newest_first, row["created_at_ns"], row["document_id"])
+            cursor = JobDocumentPageCursor(
+                newest_first,
+                row["created_at_ns"],
+                row["document_id"],
+                safe_owner_scan=used_safe_owner_scan,
+            )
             try:
                 snapshot = self._snapshot_from_row(row)
+                if owner_id is not None:
+                    self._require_owner(snapshot, owner_id)
             except JobDocumentIntegrityError as exc:
                 stored_id = row["document_id"]
                 checked.append(JobDocumentRowCheck(
@@ -698,6 +721,30 @@ class DurableJobDocumentStore:
         limit: int,
         raw_cursor: JobDocumentPageCursor | None = None,
     ) -> list[sqlite3.Row]:
+        rows, _ = self._current_rows_with_scan_mode(
+            after_document_id=after_document_id,
+            document_schema=document_schema,
+            owner_id=owner_id,
+            include_deleted=include_deleted,
+            newest_first=newest_first,
+            limit=limit,
+            raw_cursor=raw_cursor,
+        )
+        return rows
+
+    def _current_rows_with_scan_mode(
+        self,
+        *,
+        after_document_id: str | None,
+        document_schema: str | None,
+        owner_id: str | None,
+        include_deleted: bool,
+        newest_first: bool,
+        limit: int,
+        raw_cursor: JobDocumentPageCursor | None = None,
+    ) -> tuple[list[sqlite3.Row], bool]:
+        """The current rows of one page, and whether the malformed-JSON-safe owner scan read them."""
+
         normalized_cursor = (
             None
             if after_document_id is None
@@ -746,23 +793,60 @@ class DurableJobDocumentStore:
         if normalized_schema is not None:
             clauses.append("document_schema COLLATE BINARY = ?")
             parameters.append(normalized_schema)
-        if owner_id is not None:
-            clauses.append("json_extract(CAST(current_json AS TEXT), '$.owner_id') COLLATE BINARY = ?")
-            parameters.append(owner_id)
         if not include_deleted:
             clauses.append("deleted=0")
-        where = "" if not clauses else " WHERE " + " AND ".join(clauses)
-        parameters.append(limit)
+        order = (" ORDER BY created_at_ns DESC, document_id COLLATE BINARY DESC LIMIT ?"
+                 if newest_first else " ORDER BY document_id COLLATE BINARY ASC LIMIT ?")
+
+        if owner_id is None:
+            where = "" if not clauses else " WHERE " + " AND ".join(clauses)
+            with self._connection() as connection:
+                rows = connection.execute(
+                    "SELECT * FROM job_documents" + where + order, [*parameters, limit]
+                ).fetchall()
+            return rows, False
+
+        # Primary (indexed) owner predicate: exactly the job_document_owner_created expression, plus a
+        # text-type guard so an object or array owner never matches its JSON text.
+        primary_clauses = [
+            *clauses,
+            "json_extract(CAST(current_json AS TEXT), '$.owner_id') COLLATE BINARY = ?",
+            "json_type(CAST(current_json AS TEXT), '$.owner_id') = 'text'",
+        ]
+        # CLI29 safe owner predicate: JSON functions only see well-formed object text; any other stored
+        # bytes (truncated, non-UTF-8, empty, embedded NUL, non-object JSON) stay in the page so the
+        # caller's integrity check reports them instead of SQLite aborting the whole SELECT.
+        safe_clauses = [
+            *clauses,
+            "CASE WHEN (typeof(current_json) = 'text'"
+            " OR (typeof(current_json) = 'blob' AND instr(current_json, X'00') = 0))"
+            " AND json_valid(CAST(current_json AS TEXT))"
+            " AND json_type(CAST(current_json AS TEXT)) = 'object'"
+            " THEN COALESCE(json_type(CAST(current_json AS TEXT), '$.owner_id') = 'text'"
+            " AND json_extract(CAST(current_json AS TEXT), '$.owner_id') COLLATE BINARY = ?, 0)"
+            " ELSE 1 END",
+        ]
+        primary_sql = "SELECT * FROM job_documents WHERE " + " AND ".join(primary_clauses) + order
+        safe_sql = "SELECT * FROM job_documents WHERE " + " AND ".join(safe_clauses) + order
+        primary_parameters = [*parameters, owner_id, limit]
+        safe_parameters = [*parameters, owner_id, limit]
 
         with self._connection() as connection:
-            rows = connection.execute(
-                "SELECT * FROM job_documents"
-                + where
-                + (" ORDER BY created_at_ns DESC, document_id COLLATE BINARY DESC LIMIT ?"
-                   if newest_first else " ORDER BY document_id COLLATE BINARY ASC LIMIT ?"),
-                parameters,
-            ).fetchall()
-        return rows
+            force_safe_scan = bool(raw_cursor is not None and raw_cursor.safe_owner_scan)
+            if not force_safe_scan:
+                owner_index = connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='index' AND tbl_name='job_documents' "
+                    "AND name='job_document_owner_created'"
+                ).fetchone()
+                # Without the owner index nothing guarantees every row's JSON parses.
+                force_safe_scan = owner_index is None
+            if not force_safe_scan:
+                try:
+                    return connection.execute(primary_sql, primary_parameters).fetchall(), False
+                except sqlite3.OperationalError as exc:
+                    if "malformed json" not in str(exc).lower():
+                        raise
+            return connection.execute(safe_sql, safe_parameters).fetchall(), True
 
     def save(
         self,
