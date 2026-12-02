@@ -1004,8 +1004,10 @@ def _job_copies(state_root, volume, limits, settings, now_ns, deadline, row, ite
 def _render_records(state_root: Path, deadline):
     """({sha256 of the operation id: that render record's facts}, unmatched) for every saved render, read whole through
     the owner's own store. unmatched: some record names no usable operation id, so it may own any file no other record
-    names (no file is then an orphan). No store file: ({}, False) (no render ever ran here). Raises when it cannot be
-    read whole in time."""
+    names (no file is then an orphan). A record that fails the store's integrity check is unmatched too (its owner
+    cannot be told); one whose stored id still names an operation also holds that operation's files as named twice, so
+    they stay owner_unreadable. The healthy records around it still read. No store file: ({}, False) (no render ever
+    ran here). Raises when the store cannot be opened or a page cannot be read in time."""
     path = state_root.joinpath(*RENDER_RECORDS)
     if not os.path.lexists(path):
         return {}, False
@@ -1018,9 +1020,23 @@ def _render_records(state_root: Path, deadline):
     while True:
         if deadline():
             raise _Stop()
-        page = store.enumerate_current(after_document_id=cursor, document_schema=VME_RENDER_OPERATION_SCHEMA,
-                                       limit=MAX_JOB_DOCUMENT_ENUMERATION_PAGE)
-        for snapshot in page:
+        page = store.enumerate_current_checked(after_document_id=cursor, document_schema=VME_RENDER_OPERATION_SCHEMA,
+                                               limit=MAX_JOB_DOCUMENT_ENUMERATION_PAGE)
+        for row in page:
+            snapshot = row.snapshot
+            if snapshot is None:
+                # Fails its integrity check: it may own any file, so no file is an orphan (fail closed).
+                unmatched = True
+                document_id = row.document_id
+                if isinstance(document_id, str) and document_id.startswith("vme-render:"):
+                    op_id = document_id.removeprefix("vme-render:")
+                    if op_id:
+                        sha = hashlib.sha256(op_id.encode("utf-8")).hexdigest()
+                        records[sha] = {"document_id": document_id, "state": None, "phase": None,
+                                        "failure_code": None, "updated_at_ns": 0, "named_twice": True}
+                        if len(records) > MAX_OWNERS:
+                            raise _Stop()
+                continue
             document = snapshot.document
             operation_id = document.get("operation_id")
             if not isinstance(operation_id, str) or not operation_id:
@@ -1034,9 +1050,13 @@ def _render_records(state_root: Path, deadline):
             records[sha] = facts
             if len(records) > MAX_OWNERS:
                 raise _Stop()
-        if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE or page[-1].document_id == cursor:
+        if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE:
             return records, unmatched
-        cursor = page[-1].document_id
+        # The stored sort key: paging never loads the row it continues after (it may be the damaged one).
+        next_cursor = getattr(page[-1], "cursor", None) or page[-1].document_id
+        if next_cursor == cursor:
+            return records, unmatched
+        cursor = next_cursor
 
 
 def _render_verdict(facts):
