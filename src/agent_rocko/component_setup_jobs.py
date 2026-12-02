@@ -6,6 +6,7 @@ silently replayed: normal component recovery and a fresh review remain required.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import json
 import os
@@ -65,10 +66,22 @@ class ComponentSetupJobs:
             if not _try_lock_descriptor(self._owner_fd):
                 raise RuntimeError("Component setup already has a live owner")
             self.store = DurableJobDocumentStore(self.root / "jobs.sqlite3")
-            for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS):
-                if row.document["state"] not in _TERMINAL:
+            for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+                row = checked.snapshot
+                document = None if row is None else row.document
+                if not isinstance(document, Mapping) or not isinstance(document.get("state"), str):
+                    # One damaged or unusable record never stops start: it is left exactly as saved,
+                    # never repaired or closed, and still blocks new work until it is resolved.
+                    note_failure("component_setup.record_unreadable",
+                                 "A saved component setup record could not be read at start; it was left as saved "
+                                 "and not used.",
+                                 component="component_setup_jobs", error=checked.error,
+                                 code="component_setup.record_unreadable",
+                                 correlation={"document_id": checked.document_id})
+                    continue
+                if document["state"] not in _TERMINAL:
                     self._update(row.document_id, state="interrupted",
-                        interrupted_from_state=row.document["state"],
+                        interrupted_from_state=document["state"],
                         message="Setup was interrupted. Inspect the saved installation, recover it if needed, then review again. Nothing was resubmitted.")
         except BaseException:
             os.close(self._owner_fd)
@@ -123,11 +136,33 @@ class ComponentSetupJobs:
                          correlation={"job_id": document.get("job_id")})
             return {"required": True, "reason": "Installer cleanup could not be verified"}
 
+    def _readable_rows(self):
+        """Current setup rows that pass the store's integrity check and carry the fields views read.
+
+        A damaged or unusable row is noted and left out; it is never repaired, deleted or shown
+        as valid. Its own status still fails, and _assert_cleanup_settled still refuses new work."""
+        rows = []
+        for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+            row = checked.snapshot
+            document = None if row is None else row.document
+            components = None if not isinstance(document, Mapping) else document.get("component_ids")
+            if (not isinstance(document, Mapping) or not isinstance(document.get("state"), str)
+                    or type(document.get("created_at_ns")) is not int
+                    or not isinstance(components, (list, tuple))
+                    or not all(isinstance(component, str) for component in components)):
+                note_failure("component_setup.record_unreadable",
+                             "A saved component setup record could not be read; it was left as saved and not shown.",
+                             component="component_setup_jobs", error=checked.error,
+                             code="component_setup.record_unreadable",
+                             correlation={"document_id": checked.document_id})
+                continue
+            rows.append(row)
+        return rows
+
     def status(self, job_id):
         with self._lock:
-            row, document = self._document(job_id)
-            rows = self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
-            return self._status_view(row, document, rows)
+            row, document = self._document(job_id)  # The selected record itself stays strict.
+            return self._status_view(row, document, self._readable_rows())
 
     def _status_view(self, row, document, rows, *, include_cleanup=True):
         # Callers hold _lock. Setup history already has the same read scope as
@@ -158,21 +193,46 @@ class ComponentSetupJobs:
 
     def list(self):
         with self._lock:
-            rows = self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
+            rows = self._readable_rows()
             jobs = []
             for row in rows:
                 # The list does not expose cleanup; avoid its dependency I/O
                 # under the controller lock. Effect paths still check freshly.
-                doc = self._status_view(row, thaw_json_value(row.document), rows, include_cleanup=False)
-                jobs.append({key: doc[key] for key in ("job_id", "owner_id", "state", "active", "revision", "updated_at_ns", "inspection_required", "message")} |
-                    {"component_ids": doc["component_ids"][:4], "component_count": len(doc["component_ids"])})
+                try:
+                    doc = self._status_view(row, thaw_json_value(row.document), rows, include_cleanup=False)
+                    entry = {key: doc[key] for key in ("job_id", "owner_id", "state", "active", "revision", "updated_at_ns", "inspection_required", "message")} | {
+                        "component_ids": doc["component_ids"][:4], "component_count": len(doc["component_ids"])}
+                except Exception as error:
+                    note_failure("component_setup.record_unreadable",
+                                 "A saved component setup record lacks the fields its list entry needs; it was left "
+                                 "as saved and not shown.",
+                                 component="component_setup_jobs", error=error,
+                                 code="component_setup.record_unreadable",
+                                 correlation={"document_id": row.document_id})
+                    continue
+                jobs.append(entry)
             return {"jobs": jobs, "limit": MAX_JOBS, "available": not self._closed,
                 "maximum_active": 1, "automatic_model_loading": False}
 
     def _assert_cleanup_settled(self):
-        for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS):
-            if row.document_id not in self._active and self._cleanup(row.document)["required"]:
-                raise RuntimeError("Component setup needs exact installer cleanup before new work or owner release")
+        # Fail closed: a record that cannot be read cannot prove its installer cleanup settled.
+        settled = True
+        for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+            row = checked.snapshot
+            document = None if row is None else row.document
+            if not isinstance(document, Mapping) or not isinstance(document.get("state"), str):
+                note_failure("component_setup.record_unreadable",
+                             "A saved component setup record could not be read, so installer cleanup cannot be "
+                             "proven and new work or owner release is refused.",
+                             component="component_setup_jobs", error=checked.error,
+                             code="component_setup.record_unreadable",
+                             correlation={"document_id": checked.document_id})
+                settled = False
+                continue
+            if settled and row.document_id not in self._active and self._cleanup(document)["required"]:
+                settled = False
+        if not settled:
+            raise RuntimeError("Component setup needs exact installer cleanup before new work or owner release")
 
     def submit_reference(self, reference, *, resolve, accepted_license_sha256, confirmed,
                          idempotency_key, owner_id, cancelled=lambda: False, origin=None):
@@ -257,7 +317,8 @@ class ComponentSetupJobs:
         if self._closed or self._active:
             raise ComponentSetupBusy("Package setup is busy: another installation is running or stopping. Wait for it to finish. No new setup started.")
         self._assert_cleanup_settled()
-        if len(self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
+        # Every stored row, damaged ones included, holds its slot until it is removed.
+        if len(self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
             raise RuntimeError("Component setup history is full; remove a finished setup record")
         if cancelled():
             raise ComponentPlanRejectedError("Component setup was cancelled before admission")
