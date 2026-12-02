@@ -2020,7 +2020,7 @@ class OperationLogSinkQueue:
     QUEUE_ROWS = 4096
     REPORT_SECONDS = 60.0
     CLOSE_SECONDS = 2.0
-    COALESCE_SECONDS = 0.05
+    COALESCE_SECONDS = 0.25
 
     def __init__(self, sink: Callable[[Mapping[str, Any]], None], report: Callable[..., Any] | None = None, *,
                  maxsize: int = QUEUE_ROWS, coalesce_seconds: float = COALESCE_SECONDS) -> None:
@@ -2075,7 +2075,7 @@ class OperationLogSinkQueue:
             coalesce = (authority is not None and not saw_none and self._coalesce_seconds > 0
                         and not self._closing.is_set())
             coalesce_deadline = time.monotonic() + self._coalesce_seconds
-            while authority is not None and len(batch) < 32 and not self._abandon.is_set():
+            while authority is not None and len(batch) < 64 and not self._abandon.is_set():
                 try:
                     nxt = self._queue.get_nowait()
                 except queue.Empty:
