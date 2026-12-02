@@ -150,6 +150,19 @@ function responseError(response, payload, fallbackRequestId, status = response.s
   });
 }
 
+// CLI16: a 401, or a 403 whose envelope says the CSRF token is stale, means the in-memory
+// session no longer matches the server. Every other 403 is an ordinary authorization denial.
+function isStaleSessionAuth(status, payload) {
+  if (status === 401) return true;
+  return status === 403 && Boolean(
+    payload &&
+    typeof payload === "object" &&
+    payload.error &&
+    typeof payload.error === "object" &&
+    payload.error.code === "ui.csrf_required"
+  );
+}
+
 function boundedStreamLimit(value, name, maximum) {
   if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
     throw new RangeError(`${name} must be within [1, ${maximum}]`);
@@ -817,6 +830,7 @@ export class FirstPartyApplicationClient {
         [UI_MARKER_HEADER]: "1", [REQUEST_ID_HEADER]: id, [CSRF_HEADER]: session.csrfToken },
       body: JSON.stringify({ request_id: target })
     }, 5000, signal, { control: true });
+    if (isStaleSessionAuth(response.status, payload)) this.resetSession();
     if (!response.ok) throw responseError(response, payload, id);
     const result = payload?.result;
     if (payload?.ok !== true || !result || Object.keys(result).sort().join(",") !== "request_id,state" ||
@@ -920,7 +934,7 @@ export class FirstPartyApplicationClient {
           { onDispatch: onRequest ? () => onRequest({ requestId: id, sessionId: session.sessionId }) : null }
         );
 
-        if (response.status === 401) {
+        if (isStaleSessionAuth(response.status, payload)) {
           this.resetSession();
           if (coordinatedRead && authRetries === 0 && !outerSignal?.aborted) {
             authRetries += 1;
@@ -1042,7 +1056,7 @@ export class FirstPartyApplicationClient {
           };
         }
       );
-      if (result.response.status === 401) {
+      if (isStaleSessionAuth(result.response.status, result.errorPayload)) {
         this.resetSession();
         if (normalizedMethod === "GET" && retryCount === 0 && !signal?.aborted) {
           return execute(1);
