@@ -13,6 +13,7 @@ import shutil
 import threading
 import time
 import wave
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .application_services import ApplicationCapabilityStatus, ApplicationServiceBinding, ApplicationServiceContext, ApplicationServiceError
@@ -30,6 +31,26 @@ BATCH_SCHEMA = "agent-rocko.vme-speech-batch"
 ITEM_SCHEMA = "agent-rocko.vme-speech-item"
 MAX_RETAINED_BATCHES = 100
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,159}\Z")
+_UNREADABLE = "vme_speech.record_unreadable"
+
+
+def _note_unreadable(checked, words):
+    """CLI27: one saved Speech batch row that failed its integrity check or lacks the fields a scan reads."""
+    note_failure(_UNREADABLE, words, component="vme_speech_runtime", code=_UNREADABLE,
+                 error=checked.error, correlation={"document_id": checked.document_id})
+
+
+def _listable(checked):
+    """CLI27: the verified batch document a list scan may read, else None."""
+    row = checked.snapshot
+    if row is None or not isinstance(row.document, Mapping):
+        return None
+    document = row.document
+    owner, batch_id, state = document.get("owner_id"), document.get("batch_id"), document.get("state")
+    if (not isinstance(owner, str) or not owner or not isinstance(batch_id, str) or not batch_id
+            or not isinstance(state, str) or not state or not isinstance(document.get("project"), Mapping)):
+        return None
+    return row
 
 
 class VmeSpeechBatchRuntime:
@@ -108,7 +129,13 @@ class VmeSpeechBatchRuntime:
                     raise ApplicationServiceError("vme.speech_conflict", "Batch ID was used for different inputs", status=409)
                 return self.status(batch_id, owner)
             self._admission()
-            if len(self.store.enumerate_current(document_schema=BATCH_SCHEMA, limit=100)) >= MAX_RETAINED_BATCHES:
+            # CLI27: a damaged saved row still holds its slot toward the retained-batch limit.
+            saved = self.store.enumerate_current_checked(document_schema=BATCH_SCHEMA, limit=100)
+            for checked in saved:
+                if checked.snapshot is None:
+                    _note_unreadable(checked, "A saved Speech batch record failed its integrity check; it was left "
+                                     "as saved and still counts toward the batch limit.")
+            if len(saved) >= MAX_RETAINED_BATCHES:
                 raise ApplicationServiceError("vme.speech_capacity", "Remove completed batch records before starting another batch", status=409)
             plan, current = self.preview(context, payload)
             document = {"batch_id": batch_id, "owner_id": owner, "request_sha256": request_hash,
@@ -205,10 +232,23 @@ class VmeSpeechBatchRuntime:
         return self.status(batch_id, owner)
 
     def list_batches(self, owner):
-        return {"batches": [{"batch_id": row.document["batch_id"], "project": thaw_json_value(row.document["project"]),
-            "state": row.document["state"] if row.document["state"] in {"completed", "project_conflict"} else ("running" if self._active == row.document["batch_id"] else "paused")}
-            for row in self.store.enumerate_current(document_schema=BATCH_SCHEMA, limit=100)
-            if row.document["owner_id"] == owner]}
+        # CLI27: a damaged or malformed saved row is noted and skipped; healthy owned batches still list.
+        # Exact status()/_load() of that row stays fail-closed.
+        batches = []
+        for checked in self.store.enumerate_current_checked(document_schema=BATCH_SCHEMA, limit=100):
+            row = _listable(checked)
+            if row is None:
+                _note_unreadable(checked, "A saved Speech batch record could not be read or lacks required "
+                                 "fields; it was left as saved and not listed.")
+                continue
+            document = row.document
+            if document["owner_id"] != owner:
+                continue
+            state = document["state"]
+            batches.append({"batch_id": document["batch_id"], "project": thaw_json_value(document["project"]),
+                "state": state if state in {"completed", "project_conflict"}
+                else ("running" if self._active == document["batch_id"] else "paused")})
+        return {"batches": batches}
 
     def forget(self, context, batch_id, confirmation):
         owner = context.principal.principal_id
