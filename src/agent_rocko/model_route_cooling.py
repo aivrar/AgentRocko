@@ -87,7 +87,8 @@ _rows = {}  # key -> mark. A login's key is its provider_id; a model's key is _m
 _ceilings = {}  # (provider_id, endpoint origin, model, login scope) -> tokens per minute (F5).
 _last_failure = {}
 # Source338a (C): what the last failure on each login was (when, code, status, its call's task IDs), so a mark for
-# repeated failures can name both failures it counted in its log row. Log only: never saved, never read for a choice.
+# repeated failures can name both failures it counted in its log row. Never saved. The code also distinguishes an unconfirmed
+# Antigravity signed-out strike from a transient call failure.
 _last_failure_facts = {}
 _COUNTED = contextvars.ContextVar("route_mark_counted_failures", default=None)
 _path = None
@@ -640,6 +641,7 @@ def note_job(provider_id, outcome, *, started_at=None, network_up=None, model=No
     - a stop of the job's own watch for what the job did (_JOB_OWN_STOPS) or a cancel: nothing.
     - (review F3) a stop for a model that could not be reached (_JOB_CONNECTION_STOPS): counted only when
       `network_up()` answers True. Down, not known, or nobody to ask: nothing.
+    - two unconfirmed Antigravity signed-out strikes within the repeat window mark the login out.
     - every other code: as note_call takes that code from a call.
     A job that never ran has no outcome and never gets here. It can't fail a job."""
     try:
@@ -657,6 +659,27 @@ def note_job(provider_id, outcome, *, started_at=None, network_up=None, model=No
         if getattr(outcome, "stopped_by", None) in _JOB_CONNECTION_STOPS and (
                 not callable(network_up) or network_up() is not True):
             return
+        if provider_id == "google.antigravity-cli" and code == "provider_account_unavailable":
+            http_status = getattr(outcome, "http_status", None)
+            status_code = http_status if type(http_status) is int else None
+            if getattr(outcome, "stopped_by", None) == "signed_out" and status_code not in _OUT_STATUS:
+                now = time.time()
+                facts = _failure_facts(now, code, status_code)
+                with _lock:
+                    last = _last_failure.pop(provider_id, None)
+                    before = _last_failure_facts.pop(provider_id, None)
+                    prior_signed_out = isinstance(before, dict) and before.get("code") == code
+                    repeated = prior_signed_out and last is not None and now - last <= REPEAT_WINDOW_SECONDS
+                    if not repeated:
+                        _last_failure[provider_id] = now
+                        _last_failure_facts[provider_id] = facts
+                if repeated:
+                    with _counting([row for row in (before, facts) if row]):
+                        mark_out(provider_id)
+                return
+            job_status = status_code if status_code in _OUT_STATUS else None
+            note_call(provider_id, _JobEnd(code, status_code=job_status), started_at=started_at)
+            return
         note_call(provider_id, _JobEnd(code), started_at=started_at)
     except Exception as noted:
         note_failure("model_route_cooling.job_note_failed",
@@ -669,8 +692,9 @@ class _JobEnd:
     """A job's end code in the shape note_call reads an error in."""
     status_code = None
 
-    def __init__(self, code):
+    def __init__(self, code, status_code=None):
         self.code = code
+        self.status_code = status_code
 
 
 def _held(provider_id, model=None, origin=None):
