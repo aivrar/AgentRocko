@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from collections import OrderedDict
+from collections.abc import Mapping
 import hashlib
 import json
 import os
@@ -21,7 +22,8 @@ import uuid
 
 from .bounded_json import read_bounded_json
 from .contract_spine.json_value import thaw_json_value
-from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
+from .job_document_store import DurableJobDocumentStore, JobDocumentConflict, JobDocumentError
+from .log_failure_note import note_failure
 from .native_cli_runtime import sync_directory
 from .native_component_usage import native_component_mutation_guard
 from .optional_components import OptionalComponentStateAuthority, validate_optional_component_catalog, optional_component_catalog_fingerprint
@@ -358,25 +360,58 @@ class OptionalReleaseScopes:
         catalog, state = base_authority.catalog, base_authority.observe()
         selected = []
         known = {r["id"] for r in catalog["components"]}
-        for row in self.store.enumerate_current(document_schema=_SCHEMA, limit=64):
-            value = thaw_json_value(row.document)
-            if value.get("component_id") not in known:
+        for checked in self.store.enumerate_current_checked(document_schema=_SCHEMA, limit=64):
+            if checked.snapshot is None:
+                note_failure(
+                    "optional_release_scopes.record_unreadable",
+                    "A saved optional release selection failed its integrity check; it was left as saved and skipped from the catalog view.",
+                    component="optional_release_scopes",
+                    error=checked.error,
+                    code="optional_release_scopes.record_unreadable",
+                    correlation={"document_id": checked.document_id},
+                )
+                continue
+            value = thaw_json_value(checked.snapshot.document)
+            component_id = value.get("component_id") if isinstance(value, Mapping) else None
+            if not isinstance(value, Mapping) or not isinstance(component_id, str) or not component_id:
+                note_failure(
+                    "optional_release_scopes.record_unreadable",
+                    "A saved optional release selection record is malformed; it was left as saved and skipped from the catalog view.",
+                    component="optional_release_scopes",
+                    error=ValueError("Selected optional release record is malformed"),
+                    code="optional_release_scopes.record_unreadable",
+                    correlation={"document_id": checked.document_id},
+                )
+                continue
+            if component_id not in known:
                 import logging
                 logging.getLogger(__name__).warning(
                     "Retaining optional release selection outside the active catalog: %.128s",
-                    str(value.get("component_id")))
+                    str(component_id))
                 continue
-            current = self.selected(value.get("component_id"))
-            if current is not None:
-                selected.append(current)
+            try:
+                current = self.selected(component_id)
+                if current is None:
+                    continue
+                component = current["prepared"]["catalog"]["components"][0]
+                entry = self.authority(current["scope_id"]).observe()["components"].get(component["id"])
+            except (JobDocumentError, ValueError, KeyError, TypeError, OSError) as exc:
+                note_failure(
+                    "optional_release_scopes.record_unreadable",
+                    "A saved optional release selection could not be read; it was left as saved and skipped from the catalog view.",
+                    component="optional_release_scopes",
+                    error=exc,
+                    code="optional_release_scopes.record_unreadable",
+                    correlation={"document_id": checked.document_id},
+                )
+                continue
+            selected.append((component, entry))
         if not selected:
             return catalog, state
         catalog, state = json.loads(json.dumps(catalog)), json.loads(json.dumps(state))
         replacements = {}
-        for current in selected:
-            component = current["prepared"]["catalog"]["components"][0]
+        for component, entry in selected:
             replacements[component["id"]] = component
-            entry = self.authority(current["scope_id"]).observe()["components"].get(component["id"])
             if entry is None:
                 state["components"].pop(component["id"], None)
             else:

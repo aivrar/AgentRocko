@@ -7,6 +7,7 @@ import re
 
 from .contract_spine.json_value import thaw_json_value
 from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
+from .log_failure_note import note_failure
 from .native_release_preparation import _NATIVE_LLAMA
 from .python_release_preparation import PYTHON_ENGINES, OptionalRuntimePreparer, validate_current_preparation_review, python_source_identity, PACK_PREPARATION_RECIPES
 from .optional_release_scopes import OptionalReleaseScopes
@@ -84,7 +85,18 @@ class OptionalNativeReleases:
                     or (ref is not None and (source["channel"] != "explicit" or source["upstream_ref"] != ref))):
                 raise JobDocumentConflict("This optional review operation already selects another component or reference")
             return self._view(reference, existing)
-        if len(self.store.enumerate_current(document_schema=_REVIEW_SCHEMA, limit=64)) >= 64:
+        saved = self.store.enumerate_current_checked(document_schema=_REVIEW_SCHEMA, limit=64)
+        for checked in saved:
+            if checked.snapshot is None:
+                note_failure(
+                    "optional_native_releases.record_unreadable",
+                    "A saved optional release review record failed its integrity check; it was left as saved and still counts toward the review history limit.",
+                    component="optional_native_releases",
+                    error=checked.error,
+                    code="optional_native_releases.record_unreadable",
+                    correlation={"document_id": checked.document_id},
+                )
+        if len(saved) >= 64:
             raise ValueError("Optional release review history is full; remove finished update records first")
         source = self.selections.get_or_resolve("optional-" + identity, component_id, ref=ref, cancelled=cancelled)
         preparation = self.preparer.review(source, architecture=self.architecture)
