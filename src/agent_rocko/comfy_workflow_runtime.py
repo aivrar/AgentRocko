@@ -65,6 +65,7 @@ from .job_document_store import (
     JobDocumentError,
     JobDocumentSnapshot,
 )
+from .log_failure_note import note_failure
 from .operation_debug_log import OperationDebugLog
 from .private_worker_lifecycle import PrivateWorkerLifecycleAuthority
 from .product_artifacts import (
@@ -1877,7 +1878,7 @@ class ComfyWorkflowRuntime:
         cleaned = 0
         after_document_id: str | None = None
         while True:
-            page = self.operation_store.enumerate_current(
+            page = self.operation_store.enumerate_current_checked(
                 after_document_id=after_document_id,
                 document_schema=COMFY_OPERATION_DOCUMENT_SCHEMA,
                 include_deleted=False,
@@ -1885,8 +1886,13 @@ class ComfyWorkflowRuntime:
             )
             if not page:
                 break
-            for snapshot in page:
-                document, _failure, _lifecycle = _validate_comfy_document(snapshot)
+            for row in page:
+                snapshot = self._checked_startup_snapshot(row)
+                if snapshot is None:
+                    continue
+                document = self._validated_startup_document(snapshot)
+                if document is None:
+                    continue
                 if (
                     document["state"] in {"completed", "failed", "cancelled"}
                     and document["cleanup_truth"] != "known"
@@ -1897,9 +1903,13 @@ class ComfyWorkflowRuntime:
                         release_reason=f"durable_comfy_{document['state']}_input_cleanup",
                     )
                     cleaned += 1
-            if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE:
+            next_cursor = getattr(page[-1], "cursor", None) or page[-1].document_id
+            if (
+                len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE
+                or next_cursor == after_document_id
+            ):
                 break
-            after_document_id = page[-1].document_id
+            after_document_id = next_cursor
         return {"enabled": True, "cleaned": cleaned}
 
     def reconcile_resource_leases(self) -> Mapping[str, Any]:
@@ -1911,7 +1921,7 @@ class ComfyWorkflowRuntime:
         released = 0
         after_document_id: str | None = None
         while True:
-            page = self.operation_store.enumerate_current(
+            page = self.operation_store.enumerate_current_checked(
                 after_document_id=after_document_id,
                 document_schema=COMFY_OPERATION_DOCUMENT_SCHEMA,
                 include_deleted=False,
@@ -1919,8 +1929,13 @@ class ComfyWorkflowRuntime:
             )
             if not page:
                 break
-            for snapshot in page:
-                document, _failure, _lifecycle = _validate_comfy_document(snapshot)
+            for row in page:
+                snapshot = self._checked_startup_snapshot(row)
+                if snapshot is None:
+                    continue
+                document = self._validated_startup_document(snapshot)
+                if document is None:
+                    continue
                 if self.resource_authority is None:
                     if document["state"] in {"completed", "failed", "cancelled"}:
                         self._persist_terminal_cleanup(snapshot,
@@ -1956,10 +1971,66 @@ class ComfyWorkflowRuntime:
                         f"durable_comfy_{document['state']}_reconciled",
                     )
                     released += 1
-            if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE:
+            next_cursor = getattr(page[-1], "cursor", None) or page[-1].document_id
+            if (
+                len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE
+                or next_cursor == after_document_id
+            ):
                 break
-            after_document_id = page[-1].document_id
+            after_document_id = next_cursor
         return {"enabled": True, "attached": attached, "released": released}
+
+    def _checked_startup_snapshot(self, row: Any) -> JobDocumentSnapshot | None:
+        """Return a checked row's snapshot, or note an integrity-damaged row and skip it.
+
+        The damaged row is left exactly as saved; startup carries on with the others.
+        """
+
+        snapshot = row.snapshot
+        if snapshot is None:
+            note_failure(
+                "job_document.saved_record_damaged",
+                "A saved record failed its integrity check at start; it was left as saved and not used.",
+                component="comfy_workflow_runtime",
+                error=row.error,
+                code="job_document.saved_record_damaged",
+                correlation={"document_id": row.document_id},
+                log=self.operation_log,
+                collection=COMFY_OPERATION_DOCUMENT_SCHEMA,
+            )
+            return None
+        return snapshot
+
+    def _validated_startup_document(
+        self, snapshot: JobDocumentSnapshot
+    ) -> Mapping[str, Any] | None:
+        """Validate one saved Comfy record at start, or note it as malformed and skip it.
+
+        The malformed record is left exactly as saved; startup carries on with the others.
+        """
+
+        try:
+            document, _failure, _lifecycle = _validate_comfy_document(snapshot)
+        except (
+            ComfyWorkflowRuntimeError,
+            ComfyWorkflowValidationError,
+            JobDocumentError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as exc:
+            note_failure(
+                "comfy.startup_record_skipped",
+                "A saved Comfy operation record is malformed at start; it was left as saved and skipped.",
+                component="comfy_workflow_runtime",
+                error=exc,
+                code="comfy.saved_record_malformed",
+                correlation={"document_id": snapshot.document_id},
+                log=self.operation_log,
+                collection=COMFY_OPERATION_DOCUMENT_SCHEMA,
+            )
+            return None
+        return document
 
     def _client(self, instance: ComfyPrivateInstance) -> ComfyPrivateApiClient:
         client = self.client_factory(instance)
@@ -2060,7 +2131,7 @@ class ComfyWorkflowRuntime:
             return
         after_document_id: str | None = None
         while True:
-            page = self.operation_store.enumerate_current(
+            page = self.operation_store.enumerate_current_checked(
                 after_document_id=after_document_id,
                 document_schema=COMFY_OPERATION_DOCUMENT_SCHEMA,
                 include_deleted=False,
@@ -2068,11 +2139,21 @@ class ComfyWorkflowRuntime:
             )
             if not page:
                 return
-            for snapshot in page:
-                self._register_source(_stored_comfy_operation_id(snapshot))
-            if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE:
+            for row in page:
+                snapshot = self._checked_startup_snapshot(row)
+                if snapshot is None:
+                    continue
+                document = self._validated_startup_document(snapshot)
+                if document is None:
+                    continue
+                self._register_source(document["operation_id"])
+            next_cursor = getattr(page[-1], "cursor", None) or page[-1].document_id
+            if (
+                len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE
+                or next_cursor == after_document_id
+            ):
                 return
-            after_document_id = page[-1].document_id
+            after_document_id = next_cursor
 
     def operation_owner(self, operation_id: str) -> str:
         """Read the validated durable actor identity; no upstream observation."""
