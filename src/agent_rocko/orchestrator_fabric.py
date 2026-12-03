@@ -132,6 +132,7 @@ from .mediated_tool_builtin import (
     tool_discovery_version_for_binding,
 )
 from .failure_mark import carried  # chat1 (C2): a translation here re-labels the same failure.
+from .log_failure_note import note_failure
 from .model_harness_runtime import (
     _chat_failure_details,  # chat1 (C2)
     _chat_failure_written,  # chat1 (C2)
@@ -1295,6 +1296,35 @@ class OrchestratorFabric:
                 command_id="bootstrap-user-rocko-grant-v1",
             )
 
+    def _recover_missing_cleanup_processes(self, *, now_ns: int) -> int:
+        """Confirm exact cleanup-held process bindings whose process is proven gone.
+
+        Runs only while the broker reports a cleanup_required lease. The broker
+        confirms each proven-missing binding in its own transaction, so a later
+        failure may leave earlier stops and finalizations committed; any hold it
+        did not resolve stays cleanup_required (fail-closed). A failure is noted
+        and this pass answers 0; the next periodic pass tries again. Returns the
+        number of process bindings confirmed stopped in this pass.
+        """
+        broker = self.resource_broker
+        if broker is None:
+            return 0
+        try:
+            if hasattr(broker, "active_lease_page"):
+                counts = broker.active_lease_page(limit=1)
+            else:
+                counts = broker.snapshot()
+            if not counts.get("cleanup_required_count"):
+                return 0
+            if not hasattr(broker, "recover_missing_local_processes"):
+                return 0
+            return len(broker.recover_missing_local_processes(now_ns=now_ns))
+        except Exception as exc:
+            note_failure("orchestrator.resource_cleanup.recovery_failed",
+                         "Periodic cleanup process recovery failed.", component="orchestrator_fabric",
+                         error=exc, code="resource_cleanup_recovery_failed", log=self.operation_log)
+            return 0
+
     def reconcile(self, *, reason: str) -> dict[str, Any]:
         reason = _text(reason, "reason", maximum=256)
         snapshot = self.agent_graph.snapshot()
@@ -1305,6 +1335,7 @@ class OrchestratorFabric:
             if self.resource_broker is None
             else self.resource_broker.recover_expired(now_ns=now_ns)
         )
+        self._recover_missing_cleanup_processes(now_ns=now_ns)
         active_leases = (
             () if self.resource_broker is None else self.resource_broker.active_leases()
         )
@@ -2750,6 +2781,7 @@ class OrchestratorFabric:
             if owner is None or owner.status not in {"active", "waiting"}:
                 raise PermissionError("Memory owner is not active")
         maintenance = run_due(store=self.memory, now_ms=observed_at_ns // 1000000, check=check_memory_policy)
+        self._recover_missing_cleanup_processes(now_ns=max(int(observed_at_ns), 1))
         return {
             "memory_cleanup": maintenance,
             "receipts": [
