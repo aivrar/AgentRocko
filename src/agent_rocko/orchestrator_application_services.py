@@ -3046,6 +3046,8 @@ def build_orchestrator_application_service_bindings(
                 view = payload.get("view", "full")
                 if not isinstance(view, str) or view not in {"full", "harness"}:
                     raise ValueError("self_model view must be full or harness")
+                if action == "self_model" and view == "harness" and hasattr(fabric, "self_model_harness"):
+                    return fabric.self_model_harness(request_id=_context.request_id)
                 model = fabric.self_model(
                     request_id=_context.request_id,
                     verify_donor_sources=action == "verify_donor_sources",
