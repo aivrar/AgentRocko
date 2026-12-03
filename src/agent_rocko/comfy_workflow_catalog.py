@@ -35,6 +35,7 @@ from .job_document_store import (
     DurableJobDocumentStore,
     JobDocumentConflict,
     JobDocumentError,
+    JobDocumentIntegrityError,
     JobDocumentSnapshot,
 )
 from .log_failure_note import note_failure
@@ -470,7 +471,7 @@ class ComfyWorkflowCatalog:
         placement_policy = normalize_policy(placement_policy) if placement_policy is not None else None
         revision = _positive(expected_revision, "expected_revision", allow_zero=True)
         key = normalize_product_idempotency_key(idempotency_key)
-        self.recover_pending_references()
+        self._recover_pending(skip_damaged=False)
         analysis = validate_comfy_api_workflow(workflow)
         workflow_bytes = _canonical_json(workflow, maximum=MAX_COMFY_WORKFLOW_BYTES)
         if hashlib.sha256(workflow_bytes).hexdigest() != analysis.workflow_sha256:
@@ -970,7 +971,7 @@ class ComfyWorkflowCatalog:
         key = normalize_product_idempotency_key(idempotency_key)
         if confirmation != f"delete:{catalog_id}:{revision}":
             raise ValueError("workflow deletion requires exact revision confirmation")
-        self.recover_pending_references()
+        self._recover_pending(skip_damaged=False)
         command_id = _delete_command_id(catalog_id, key, revision, confirmation)
         try:
             current = self.store.load(catalog_id)
@@ -1407,10 +1408,22 @@ class ComfyWorkflowCatalog:
         )
 
     def recover_pending_references(self) -> Mapping[str, int]:
-        """Reconcile only exact durable journal intents before catalog use."""
+        """Reconcile only exact durable journal intents before catalog use.
 
+        One damaged journal row, or one intent whose catalog document cannot be
+        read, is noted, left exactly as saved and skipped; the healthy intents
+        still reconcile and only they are counted.  save() and delete() keep
+        the fail-closed read so they never mutate past an unreadable intent.
+        """
+
+        return self._recover_pending(skip_damaged=True)
+
+    def _recover_pending(self, *, skip_damaged: bool) -> Mapping[str, int]:
         with self.recovery_journal.exclusive() as recovery:
-            committed, uncommitted = self._recover_pending_locked(recovery)
+            committed, uncommitted = self._recover_pending_locked(
+                recovery,
+                skip_damaged=skip_damaged,
+            )
         if committed or uncommitted:
             self._log(
                 "comfy.workflow_catalog.recovered",
@@ -1430,12 +1443,55 @@ class ComfyWorkflowCatalog:
     def _recover_pending_locked(
         self,
         recovery: ComfyWorkflowRecoveryTransaction,
+        *,
+        skip_damaged: bool = False,
     ) -> tuple[int, int]:
-        intents = recovery.pending()
         committed = 0
         uncommitted = 0
-        for intent in intents:
-            if self._reconcile_intent_locked(recovery, intent):
+        if not skip_damaged:
+            for intent in recovery.pending():
+                if self._reconcile_intent_locked(recovery, intent):
+                    committed += 1
+                else:
+                    uncommitted += 1
+            return committed, uncommitted
+        for checked in recovery.pending_checked():
+            intent = checked.intent
+            if intent is None:
+                note_failure(
+                    "comfy.workflow_catalog.recovery_intent_unreadable",
+                    "A saved workflow catalog recovery intent failed its integrity check; it was left as saved and skipped.",
+                    component="comfy_workflow_catalog",
+                    error=checked.error,
+                    code="comfy.workflow_catalog.recovery_intent_unreadable",
+                    correlation={"intent_id": checked.intent_id},
+                    log=self.operation_log,
+                    collection=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
+                )
+                continue
+            try:
+                reconciled = self._reconcile_intent_locked(recovery, intent)
+            except ComfyWorkflowCatalogConflict:
+                raise
+            except (JobDocumentIntegrityError, ComfyWorkflowCatalogError) as exc:
+                # Only the read of the intent's catalog document raises these,
+                # before any reference effect; the intent and both references
+                # stay exactly as saved for a later repair.
+                note_failure(
+                    "comfy.workflow_catalog.recovery_target_unreadable",
+                    "A workflow catalog record named by a saved recovery intent could not be read; the intent was left as saved and skipped.",
+                    component="comfy_workflow_catalog",
+                    error=exc,
+                    code="comfy.workflow_catalog.recovery_target_unreadable",
+                    correlation={
+                        "intent_id": intent.intent_id,
+                        "workflow_id": intent.workflow_id,
+                    },
+                    log=self.operation_log,
+                    collection=COMFY_WORKFLOW_CATALOG_DOCUMENT_SCHEMA,
+                )
+                continue
+            if reconciled:
                 committed += 1
             else:
                 uncommitted += 1
