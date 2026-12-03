@@ -12,11 +12,14 @@ from typing import Any
 from .bounded_json import loads_bounded_json
 from .headless_harness_api import (
     HEADLESS_HARNESS_SCHEMA_VERSION,
+    MAX_HEADLESS_EVENT_PAGE,
     MAX_HEADLESS_RESPONSE_BYTES,
     AgentRockoHeadlessApi,
     HeadlessCallerAuthority,
     HeadlessHarnessRequest,
 )
+from .historical_archive import MAX_HISTORICAL_QUERY_RESULTS
+from .implementation_graph import MAX_IMPLEMENTATION_QUERY_RESULTS
 from .operation_debug_log import OperationDebugLog
 
 
@@ -262,7 +265,7 @@ _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
         _object_schema(
             {
                 "query": {"type": "string", "minLength": 1, "maxLength": 4096},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_IMPLEMENTATION_QUERY_RESULTS},
                 "cursor": {"type": ["string", "null"], "maxLength": 4096},
                 "scope": {"enum": ["own", "vendor", "donor", "all"]},
                 "role": _NULLABLE_ID_SCHEMA,
@@ -280,7 +283,7 @@ _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
                 "relation_limit": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 1000,
+                    "maximum": MAX_IMPLEMENTATION_QUERY_RESULTS,
                 },
             },
             ("path", "relation_limit"),
@@ -300,7 +303,7 @@ _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
         _object_schema(
             {
                 "query": {"type": "string", "minLength": 1, "maxLength": 4096},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_HISTORICAL_QUERY_RESULTS},
                 "cursor": _NULLABLE_ID_SCHEMA,
                 "event_types": {
                     "type": "array",
@@ -329,7 +332,7 @@ _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
             {
                 "stream_id": _ID_SCHEMA,
                 "after_sequence": _NONNEGATIVE_SCHEMA,
-                "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_HEADLESS_EVENT_PAGE},
             },
             ("stream_id", "after_sequence", "limit"),
         ),
