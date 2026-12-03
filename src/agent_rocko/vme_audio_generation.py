@@ -25,6 +25,7 @@ from .creative_resource_leases import (
     CreativeResourceAdmissionRejected,
     CreativeResourceLeaseAuthority,
     CreativeResourceLeaseError,
+    CreativeResourceRecordCheck,
     creative_activity_id,
     creative_resource_request,
 )
@@ -648,14 +649,37 @@ class VmeAudioGenerationRuntime:
             return {"enabled": False, "released": 0}
         released = 0
         process_leases = {item.lease_id for item in self.resource_authority.broker.process_bindings(active_only=True)}
+        # Rows are read one by one, so one damaged stored row is noted and left
+        # as it is while every healthy lease is still released.
+        checked_page = getattr(self.resource_authority, "active_record_page_checked", None)
+        after_rowid: int | None = None
         after_operation_id: str | None = None
         while True:
-            page = self.resource_authority.active_record_page(
-                capability_id="vme.audio",
-                after_operation_id=after_operation_id,
-                limit=128,
-            )
-            for record in page:
+            if checked_page is not None:
+                page = tuple(checked_page(capability_id="vme.audio", after_rowid=after_rowid, limit=128))
+            else:
+                page = tuple(
+                    CreativeResourceRecordCheck(record.operation_id, record)
+                    for record in self.resource_authority.active_record_page(
+                        capability_id="vme.audio",
+                        after_operation_id=after_operation_id,
+                        limit=128,
+                    )
+                )
+            for checked in page:
+                record = checked.record
+                if record is None:
+                    note_failure(
+                        "vme.audio.restart_activity_unreadable",
+                        "A VME audio activity from before the restart could not be read at start; "
+                        "its stored row was left as it is.",
+                        component="vme_audio_generation",
+                        error=checked.error,
+                        code="vme.audio.restart_activity_unreadable",
+                        correlation={"resource_operation_id": checked.operation_id},
+                        log=self.operation_log,
+                    )
+                    continue
                 if record.receipt is not None and record.receipt.lease_id in process_leases:
                     # A contained MIDI process can outlive ingress. Its process
                     # authority must confirm stop before this activity is released.
@@ -685,7 +709,13 @@ class VmeAudioGenerationRuntime:
                 released += 1
             if len(page) < 128:
                 break
-            after_operation_id = page[-1].operation_id
+            if checked_page is None:
+                after_operation_id = page[-1].operation_id
+                continue
+            next_rowid = page[-1].rowid
+            if next_rowid is None or (after_rowid is not None and next_rowid <= after_rowid):
+                break
+            after_rowid = next_rowid
         return {"enabled": True, "released": released}
 
     def _admit_resource_activity(
