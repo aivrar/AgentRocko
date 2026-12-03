@@ -271,30 +271,72 @@ class ComfyWorkflowReferenceIntent:
         return {**self._identity_payload(), "intent_id": self.intent_id}
 
 
+@dataclass(frozen=True)
+class ComfyWorkflowRecoveryIntentCheck:
+    """One pending journal row: its intent, or why it could not be read."""
+
+    intent_id: str
+    intent: ComfyWorkflowReferenceIntent | None
+    error: ComfyWorkflowRecoveryIntegrityError | None = None
+
+
 class ComfyWorkflowRecoveryTransaction:
     """One exclusive journal transaction fencing catalog mutations."""
 
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
 
-    def pending(self) -> tuple[ComfyWorkflowReferenceIntent, ...]:
-        rows = self._connection.execute(
-            "SELECT * FROM comfy_workflow_reference_intents "
+    def _pending_rows(self) -> list[_StoredRow]:
+        rows = _select_stored_rows(
+            self._connection,
             "ORDER BY prepared_at_ns,intent_id LIMIT ?",
             (MAX_COMFY_WORKFLOW_RECOVERY_INTENTS + 1,),
-        ).fetchall()
+        )
         if len(rows) > MAX_COMFY_WORKFLOW_RECOVERY_INTENTS:
             raise ComfyWorkflowRecoveryIntegrityError(
                 "recovery journal exceeds its explicit intent bound"
             )
-        return tuple(_intent_from_row(row) for row in rows)
+        return rows
+
+    def pending(self) -> tuple[ComfyWorkflowReferenceIntent, ...]:
+        """Every pending intent; any damaged row fails the whole read closed."""
+
+        return tuple(_intent_from_stored(row) for row in self._pending_rows())
+
+    def pending_checked(self) -> tuple[ComfyWorkflowRecoveryIntentCheck, ...]:
+        """Every pending row checked on its own; a damaged row is reported, not raised.
+
+        Damaged rows stay exactly as saved: this read never resolves or edits them.
+        """
+
+        checks = []
+        for row in self._pending_rows():
+            try:
+                intent = _intent_from_stored(row)
+            except ComfyWorkflowRecoveryIntegrityError as exc:
+                checks.append(
+                    ComfyWorkflowRecoveryIntentCheck(
+                        intent_id=row.intent_label,
+                        intent=None,
+                        error=exc,
+                    )
+                )
+                continue
+            checks.append(
+                ComfyWorkflowRecoveryIntentCheck(
+                    intent_id=intent.intent_id,
+                    intent=intent,
+                )
+            )
+        return tuple(checks)
 
     def require(self, intent: ComfyWorkflowReferenceIntent) -> None:
-        row = self._connection.execute(
-            "SELECT * FROM comfy_workflow_reference_intents WHERE intent_id=?",
+        rows = _select_stored_rows(
+            self._connection,
+            "WHERE intent_id=?",
             (intent.intent_id,),
-        ).fetchone()
-        if row is None or _intent_from_row(row) != intent:
+        )
+        if not rows or _intent_from_stored(rows[0]) != intent:
             raise ComfyWorkflowRecoveryConflict(
                 "exact recovery intent is no longer pending"
             )
@@ -464,13 +506,13 @@ class ComfyWorkflowRecoveryJournal:
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
-                rows = connection.execute(
-                    "SELECT * FROM comfy_workflow_reference_intents "
+                rows = _select_stored_rows(
+                    connection,
                     "WHERE intent_id=? OR (workflow_id=? AND target_revision=?)",
                     (intent.intent_id, intent.workflow_id, intent.target_revision),
-                ).fetchall()
+                )
                 if rows:
-                    if len(rows) != 1 or _intent_from_row(rows[0]) != intent:
+                    if len(rows) != 1 or _intent_from_stored(rows[0]) != intent:
                         raise ComfyWorkflowRecoveryConflict(
                             "workflow revision has a different pending recovery intent"
                         )
@@ -543,34 +585,165 @@ class ComfyWorkflowRecoveryJournal:
         with self._connection() as connection:
             return ComfyWorkflowRecoveryTransaction(connection).pending()
 
+    def pending_checked(self) -> tuple[ComfyWorkflowRecoveryIntentCheck, ...]:
+        with self._connection() as connection:
+            return ComfyWorkflowRecoveryTransaction(connection).pending_checked()
 
-def _intent_from_row(row: sqlite3.Row) -> ComfyWorkflowReferenceIntent:
+
+# The writer's own bounds: references are canonical JSON of at most 16 KiB and
+# every other stored value is a short identifier, hash or integer.
+_MAX_STORED_REFERENCE_BYTES = 16 * 1024
+_MAX_STORED_FIELD_BYTES = 1024
+_REFERENCE_COLUMNS = frozenset({"new_reference_json", "release_reference_json"})
+
+
+@dataclass(frozen=True)
+class _StoredRow:
+    """One journal row read without decoding text or copying oversized values."""
+
+    intent_label: str
+    values: Mapping[str, Any] | None
+    error: str | None = None
+
+
+def _select_stored_rows(
+    connection: sqlite3.Connection,
+    clause: str,
+    parameters: tuple[Any, ...],
+) -> list[_StoredRow]:
+    # Text and BLOB values cross into Python as bytes only when they fit the
+    # writer's bound, so neither malformed UTF-8 nor an oversized value can
+    # abort the read or be copied whole; database errors still propagate.
+    selected = ["rowid"]
+    for column in ComfyWorkflowRecoveryJournal._COLUMNS:
+        bound = (
+            _MAX_STORED_REFERENCE_BYTES
+            if column in _REFERENCE_COLUMNS
+            else _MAX_STORED_FIELD_BYTES
+        )
+        selected.append(f"typeof({column})")
+        selected.append(
+            f"CASE WHEN typeof({column}) IN ('integer','real') THEN {column} "
+            f"WHEN typeof({column}) IN ('text','blob') "
+            f"AND length(CAST({column} AS BLOB)) <= {bound} "
+            f"THEN CAST({column} AS BLOB) END"
+        )
+    cursor = connection.execute(
+        "SELECT "
+        + ",".join(selected)
+        + " FROM comfy_workflow_reference_intents "
+        + clause,
+        parameters,
+    )
+    return [_stored_row(tuple(row)) for row in cursor.fetchall()]
+
+
+def _stored_row(raw: tuple[Any, ...]) -> _StoredRow:
+    rowid = raw[0]
+    values: dict[str, Any] = {}
+    error: str | None = None
+    label: str | None = None
+    for index, column in enumerate(ComfyWorkflowRecoveryJournal._COLUMNS):
+        kind = raw[1 + 2 * index]
+        stored = raw[2 + 2 * index]
+        if kind == "null":
+            value: Any = None
+        elif kind in ("integer", "real"):
+            value = stored
+        elif kind in ("text", "blob") and stored is None:
+            error = error or f"stored {column} exceeds its byte bound"
+            if column == "intent_id":
+                label = f"rowid:{rowid}"
+            continue
+        elif kind == "text":
+            try:
+                value = bytes(stored).decode("utf-8")
+            except UnicodeDecodeError:
+                error = error or f"stored {column} is not valid UTF-8 text"
+                if column == "intent_id":
+                    label = bytes(stored).decode("utf-8", "backslashreplace")
+                continue
+        elif kind == "blob":
+            value = bytes(stored)
+        else:
+            error = error or f"stored {column} has an unsupported type"
+            continue
+        values[column] = value
+    if label is None:
+        intent_id = values.get("intent_id")
+        label = intent_id if isinstance(intent_id, str) else str(intent_id)
+    if error is not None:
+        return _StoredRow(intent_label=label, values=None, error=error)
+    return _StoredRow(intent_label=label, values=values)
+
+
+def _intent_from_stored(row: _StoredRow) -> ComfyWorkflowReferenceIntent:
+    if row.values is None:
+        raise ComfyWorkflowRecoveryIntegrityError(
+            f"stored recovery intent is malformed: {row.error}"
+        )
+    return _intent_from_row(row.values)
+
+
+def _stored_int(value: Any, field: str) -> int:
+    # SQLite INTEGER affinity keeps a fractional REAL or a text value as is; int()
+    # would silently truncate or parse it into a different, valid-looking intent.
+    if type(value) is not int:
+        raise ValueError(f"stored {field} must be an exact integer")
+    return value
+
+
+def _stored_reference(value: Any) -> ProductArtifactReference | None:
+    if value is None:
+        return None
+    # The journal writes canonical JSON BLOBs only; bytes(<int>) would allocate.
+    if not isinstance(value, bytes):
+        raise ValueError("stored catalog reference must be a JSON BLOB")
+    if len(value) > _MAX_STORED_REFERENCE_BYTES:
+        raise ValueError("stored catalog reference exceeds its byte bound")
+    decoded = json.loads(value)
+    # An absent reference is stored as SQL NULL (handled above); the writer
+    # never stores a JSON null BLOB, so one here is damage, not absence.
+    if decoded is None:
+        raise ValueError("stored catalog reference BLOB must not be JSON null")
+    reference = _reference_from_mapping(decoded)
+    # Padding or reordering could rebuild the same typed reference from bytes
+    # the writer never produced; only the exact canonical encoding is accepted.
+    if _canonical_json(reference.as_dict()) != value:
+        raise ValueError("stored catalog reference is not canonical JSON")
+    return reference
+
+
+def _intent_from_row(row: Mapping[str, Any]) -> ComfyWorkflowReferenceIntent:
     try:
-        new_value = (
-            None
-            if row["new_reference_json"] is None
-            else json.loads(bytes(row["new_reference_json"]))
-        )
-        release_value = (
-            None
-            if row["release_reference_json"] is None
-            else json.loads(bytes(row["release_reference_json"]))
-        )
+        new_reference = _stored_reference(row["new_reference_json"])
+        release_reference = _stored_reference(row["release_reference_json"])
         return ComfyWorkflowReferenceIntent(
-            schema_version=int(row["schema_version"]),
+            schema_version=_stored_int(row["schema_version"], "schema_version"),
             intent_id=row["intent_id"],
             operation=row["operation"],
             workflow_id=row["workflow_id"],
-            expected_revision=int(row["expected_revision"]),
-            target_revision=int(row["target_revision"]),
+            expected_revision=_stored_int(
+                row["expected_revision"], "expected_revision"
+            ),
+            target_revision=_stored_int(row["target_revision"], "target_revision"),
             command_id=row["command_id"],
             document_sha256=row["document_sha256"],
-            new_reference=_reference_from_mapping(new_value),
-            release_reference=_reference_from_mapping(release_value),
-            prepared_at_ns=int(row["prepared_at_ns"]),
+            new_reference=new_reference,
+            release_reference=release_reference,
+            prepared_at_ns=_stored_int(row["prepared_at_ns"], "prepared_at_ns"),
             intent_sha256=row["intent_sha256"],
         )
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+    except ComfyWorkflowRecoveryIntegrityError:
+        raise
+    except (
+        IndexError,
+        KeyError,
+        RecursionError,
+        TypeError,
+        ValueError,
+        json.JSONDecodeError,
+    ) as exc:
         raise ComfyWorkflowRecoveryIntegrityError(
             "stored recovery intent is malformed"
         ) from exc
@@ -582,6 +755,7 @@ __all__ = [
     "ComfyWorkflowRecoveryConflict",
     "ComfyWorkflowRecoveryError",
     "ComfyWorkflowRecoveryIntegrityError",
+    "ComfyWorkflowRecoveryIntentCheck",
     "ComfyWorkflowRecoveryJournal",
     "ComfyWorkflowRecoveryTransaction",
     "ComfyWorkflowReferenceIntent",
