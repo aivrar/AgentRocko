@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .bounded_json import loads_bounded_json
+from .chat_reply import HOST_RECORD_PREFIX
 from .contract_spine import (
     AGENT_ROCKO_SERVICE_ID,
     SESSION_IDENTITY_SCHEMA_VERSION,
@@ -31,6 +32,22 @@ from .model_harness_runtime import ModelHarnessRuntime
 from .model_provider import ModelExecutionCancelled, ModelStreamEvent
 from .model_request_context import freeze_route_bytes_per_token, route_bytes_per_token
 from .operation_debug_log import OperationDebugLog
+
+
+def _trailing_stream_update(streamed: str, final_content: str) -> str:
+    if not final_content:
+        return ""
+    if not streamed:
+        return final_content
+    if final_content == streamed:
+        return ""
+    if final_content.startswith(streamed):
+        return final_content[len(streamed):]
+    prefix, sep, record = final_content.rpartition("\n\n" + HOST_RECORD_PREFIX)
+    if sep and record and "\n" not in record and streamed.startswith(prefix):
+        if not streamed.endswith(sep + record):
+            return sep + record
+    return ""
 
 
 ACP_PROTOCOL_VERSION = 1
@@ -686,18 +703,17 @@ class AgentRockoAcpServer:
             if binding.session_id in self._active:
                 raise AcpServerError("ACP session already has an active prompt")
             self._active[binding.session_id] = cancellation
-        emitted = False
+        streamed_parts: list[str] = []
 
         def stream(event: ModelStreamEvent) -> None:
-            nonlocal emitted
             if event.delta:
+                streamed_parts.append(event.delta)
                 self._message_update(
                     binding.session_id,
                     role="agent",
                     text=event.delta,
                     message_id=message_id,
                 )
-                emitted = True
 
         try:
             # The stdio reader can now deliver cancellation, including one
@@ -740,11 +756,12 @@ class AgentRockoAcpServer:
             with self._active_lock:
                 if self._active.get(binding.session_id) is cancellation:
                     del self._active[binding.session_id]
-        if not emitted and outcome.result.content:
+        trailing = _trailing_stream_update("".join(streamed_parts), outcome.result.content)
+        if trailing:
             self._message_update(
                 binding.session_id,
                 role="agent",
-                text=outcome.result.content,
+                text=trailing,
                 message_id=message_id,
             )
         self._emit_log(
