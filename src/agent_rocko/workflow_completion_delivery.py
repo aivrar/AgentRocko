@@ -692,12 +692,12 @@ class WorkflowCompletionDelivery:
             self._log(workflow_id, "orchestrator.workflow.delivery_note_failed",
                       "The chat line for a failed delivery wasn't posted", f"{type(note_error).__name__}: {note_error}"[:200])
 
-    def _log(self, workflow_id, event_type, message, detail, facts=None):
+    def _log(self, workflow_id, event_type, message, detail, facts=None, *, level="ERROR"):
         log = getattr(self.runtime, "operation_log", None)
         if log is None:
             return
         try:
-            log.emit(level="ERROR", event_type=event_type, component="orchestrator.workflow", message=message,
+            log.emit(level=level, event_type=event_type, component="orchestrator.workflow", message=message,
                      details={"detail": detail, **(facts or {})}, correlation={"workflow_id": workflow_id},
                      durable=True)
         except Exception:
@@ -1125,7 +1125,7 @@ class WorkflowCompletionDelivery:
         self.journal.decide_suggestions(workflow_id, decisions, command_id="host-closed-suggestions")
         self._log(workflow_id, "orchestrator.workflow.suggestions_closed_by_host",
                   "The lead ended its result turn with recommendations undecided; each is recorded as left",
-                  str(len(decisions)), facts={"decision_tool_shown": shown})  # Source343a: true, false or null
+                  str(len(decisions)), facts={"decision_tool_shown": shown}, level="WARNING")  # Source343a: true, false or null
         return len(decisions)
 
     def _decisions_line(self, workflow_id, config):
