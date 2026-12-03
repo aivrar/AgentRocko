@@ -1972,6 +1972,7 @@ class GlobalResourceBroker:
         now_ns = _positive_int(now_ns, "now_ns")
         active = self.process_bindings(active_only=True)
         observed_exact: list[tuple[int, str]] = []
+        observed_missing: set[tuple[str, int, str]] = set()
         indeterminate: list[GlobalResourceProcessBinding] = []
         for binding in active:
             observation = observe_process_identity(
@@ -1988,12 +1989,23 @@ class GlobalResourceBroker:
                 binding.process_start_token,
             ):
                 observed_exact.append(observation.exact_identity)
-            # An absent PID or a different start token is proven not to be the
-            # process incarnation recorded by this binding.
+            else:
+                # An absent PID or a different start token is proven not to be
+                # the process incarnation recorded by this binding.
+                observed_missing.add(
+                    (binding.lease_id, binding.pid, binding.process_start_token)
+                )
         classified = self.reconcile_process_observation(observed_exact)
+        # A binding made after the first read was never observed here; only a
+        # binding positively observed missing above may be classified missing.
+        missing = tuple(
+            binding for binding in classified["missing_process"]
+            if (binding.lease_id, binding.pid, binding.process_start_token)
+            in observed_missing
+        )
         return {
             "cleanup_required": classified["cleanup_required"],
-            "missing_process": classified["missing_process"],
+            "missing_process": missing,
             "indeterminate_process": tuple(indeterminate),
         }
 

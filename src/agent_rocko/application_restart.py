@@ -31,6 +31,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from .log_failure_note import note_failure
+
 FILE_NAME = "restart.request"
 WORDS = frozenset({"restart", "restart-check"})
 # How long the guardian has to take a request before AR withdraws it.
@@ -254,7 +256,19 @@ class ApplicationRestart:
         holder = self._cheap_holder()
         if holder is not None:
             return holder, {}
-        resources = self.fabric.resource_broker.snapshot()
+        broker = self.fabric.resource_broker
+        resources = broker.snapshot()
+        if resources["cleanup_required_count"] and hasattr(broker, "recover_missing_local_processes"):
+            # A cleanup hold whose exact processes are proven gone is confirmed stopped, then read again. On any
+            # failure the snapshot already read stays, so its resource_cleanup hold is kept (fail-closed).
+            try:
+                broker.recover_missing_local_processes(now_ns=max(time.time_ns(), 1))
+                resources = broker.snapshot()
+            except Exception as exc:
+                note_failure("application.restart.resource_cleanup.recovery_failed",
+                             "Restart cleanup process recovery failed.", component="application_restart",
+                             error=exc, code="resource_cleanup_recovery_failed",
+                             log=getattr(self.fabric, "operation_log", None))
         leases = [lease for lease in resources.get("active_leases", ()) if isinstance(lease, Mapping)]
         if resources["cleanup_required_count"]:
             return ("resource_cleanup",
