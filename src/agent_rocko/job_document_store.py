@@ -31,6 +31,13 @@ MAX_TRANSIENT_JOB_DOCUMENTS = 1024
 # Evidence kept from a discarded damaged row: past this, only its first bytes are kept (and the file says so).
 MAX_QUARANTINED_DOCUMENT_BYTES = 4 * 1024 * 1024
 
+_REQUIRED_SCHEMA_OBJECTS = frozenset({
+    ("table", "job_documents"),
+    ("table", "job_document_changes"),
+    ("index", "job_document_owner_created"),
+    ("index", "job_document_changes_time"),
+})
+
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 _SCHEMA = re.compile(r"^[a-z][a-z0-9_.-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -288,14 +295,14 @@ class DurableJobDocumentStore:
 
     def _prepare_path(self) -> None:
         self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        mode = self.database_path.parent.lstat().st_mode
-        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+        parent_mode = self.database_path.parent.lstat().st_mode
+        if stat.S_ISLNK(parent_mode) or not stat.S_ISDIR(parent_mode):
             raise JobDocumentError("job-document parent must be a real directory")
         if self.database_path.exists() or self.database_path.is_symlink():
-            mode = self.database_path.lstat().st_mode
-            if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+            db_mode = self.database_path.lstat().st_mode
+            if stat.S_ISLNK(db_mode) or not stat.S_ISREG(db_mode):
                 raise JobDocumentError("job-document database must be a regular file")
-        if os.name != "nt":
+        if os.name != "nt" and stat.S_IMODE(parent_mode) != 0o700:
             os.chmod(self.database_path.parent, 0o700)
 
     @contextmanager
@@ -317,7 +324,9 @@ class DurableJobDocumentStore:
 
     def _initialize(self) -> None:
         with self._connection() as connection:
-            mode = str(connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]).lower()
+            mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+            if mode != "delete":
+                mode = str(connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]).lower()
             if mode != "delete":
                 raise JobDocumentError("job-document database must use DELETE journal mode")
             user_version = int(
@@ -327,52 +336,65 @@ class DurableJobDocumentStore:
                 raise JobDocumentError(
                     "job-document database schema is unsupported"
                 )
-            connection.executescript(
-                """
-                BEGIN IMMEDIATE;
-                CREATE TABLE IF NOT EXISTS job_documents (
-                    document_id TEXT PRIMARY KEY,
-                    document_schema TEXT NOT NULL,
-                    document_schema_version INTEGER NOT NULL CHECK (document_schema_version > 0),
-                    revision INTEGER NOT NULL CHECK (revision > 0),
-                    generation TEXT NOT NULL,
-                    current_json BLOB NOT NULL,
-                    current_sha256 TEXT NOT NULL,
-                    deleted INTEGER NOT NULL CHECK (deleted IN (0,1)),
-                    last_known_good_revision INTEGER,
-                    created_at_ns INTEGER NOT NULL CHECK (created_at_ns > 0),
-                    updated_at_ns INTEGER NOT NULL CHECK (updated_at_ns > 0)
-                );
-                CREATE TABLE IF NOT EXISTS job_document_changes (
-                    document_id TEXT NOT NULL,
-                    revision INTEGER NOT NULL CHECK (revision > 0),
-                    command_id TEXT NOT NULL UNIQUE,
-                    command_sha256 TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    document_schema_version INTEGER NOT NULL CHECK (document_schema_version > 0),
-                    snapshot_json BLOB NOT NULL,
-                    snapshot_sha256 TEXT NOT NULL,
-                    changed_at_ns INTEGER NOT NULL CHECK (changed_at_ns > 0),
-                    migration_id TEXT,
-                    deleted INTEGER NOT NULL CHECK (deleted IN (0,1)),
-                    last_known_good_revision INTEGER,
-                    PRIMARY KEY (document_id, revision),
-                    FOREIGN KEY (document_id) REFERENCES job_documents(document_id)
-                );
-                CREATE INDEX IF NOT EXISTS job_document_owner_created
-                    ON job_documents(document_schema,
-                        json_extract(CAST(current_json AS TEXT), '$.owner_id'),
-                        created_at_ns DESC, document_id DESC);
-                CREATE INDEX IF NOT EXISTS job_document_changes_time
-                    ON job_document_changes(document_id, changed_at_ns, revision);
-                PRAGMA user_version=1;
-                COMMIT;
-                """
-            )
-            if connection.execute("PRAGMA user_version").fetchone()[0] != JOB_DOCUMENT_STORE_SCHEMA_VERSION:
-                raise JobDocumentError("job-document database schema is unsupported")
+            existing = set()
+            if user_version == JOB_DOCUMENT_STORE_SCHEMA_VERSION:
+                existing = {
+                    (row[0], row[1])
+                    for row in connection.execute(
+                        "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')"
+                    )
+                }
+            if not _REQUIRED_SCHEMA_OBJECTS.issubset(existing):
+                connection.executescript(
+                    """
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE IF NOT EXISTS job_documents (
+                        document_id TEXT PRIMARY KEY,
+                        document_schema TEXT NOT NULL,
+                        document_schema_version INTEGER NOT NULL CHECK (document_schema_version > 0),
+                        revision INTEGER NOT NULL CHECK (revision > 0),
+                        generation TEXT NOT NULL,
+                        current_json BLOB NOT NULL,
+                        current_sha256 TEXT NOT NULL,
+                        deleted INTEGER NOT NULL CHECK (deleted IN (0,1)),
+                        last_known_good_revision INTEGER,
+                        created_at_ns INTEGER NOT NULL CHECK (created_at_ns > 0),
+                        updated_at_ns INTEGER NOT NULL CHECK (updated_at_ns > 0)
+                    );
+                    CREATE TABLE IF NOT EXISTS job_document_changes (
+                        document_id TEXT NOT NULL,
+                        revision INTEGER NOT NULL CHECK (revision > 0),
+                        command_id TEXT NOT NULL UNIQUE,
+                        command_sha256 TEXT NOT NULL,
+                        action TEXT NOT NULL,
+                        document_schema_version INTEGER NOT NULL CHECK (document_schema_version > 0),
+                        snapshot_json BLOB NOT NULL,
+                        snapshot_sha256 TEXT NOT NULL,
+                        changed_at_ns INTEGER NOT NULL CHECK (changed_at_ns > 0),
+                        migration_id TEXT,
+                        deleted INTEGER NOT NULL CHECK (deleted IN (0,1)),
+                        last_known_good_revision INTEGER,
+                        PRIMARY KEY (document_id, revision),
+                        FOREIGN KEY (document_id) REFERENCES job_documents(document_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS job_document_owner_created
+                        ON job_documents(document_schema,
+                            json_extract(CAST(current_json AS TEXT), '$.owner_id'),
+                            created_at_ns DESC, document_id DESC);
+                    CREATE INDEX IF NOT EXISTS job_document_changes_time
+                        ON job_document_changes(document_id, changed_at_ns, revision);
+                    PRAGMA user_version=1;
+                    COMMIT;
+                    """
+                )
+                if connection.execute("PRAGMA user_version").fetchone()[0] != JOB_DOCUMENT_STORE_SCHEMA_VERSION:
+                    raise JobDocumentError("job-document database schema is unsupported")
         if os.name != "nt":
-            os.chmod(self.database_path, 0o600)
+            db_mode = self.database_path.lstat().st_mode
+            if stat.S_ISLNK(db_mode) or not stat.S_ISREG(db_mode):
+                raise JobDocumentError("job-document database must be a regular file")
+            if stat.S_IMODE(db_mode) != 0o600:
+                os.chmod(self.database_path, 0o600)
 
     @staticmethod
     def _command_hash(value: Mapping[str, Any]) -> str:
