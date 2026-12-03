@@ -33,9 +33,8 @@ from .application_services import (
     ApplicationServiceContext,
     ApplicationServiceRegistry,
     ApplicationServiceStreamEvent,
-    HOST_OWNED_QUIET_ENDS,
     HOST_OWNED_STREAMS,
-    NOT_READY_ANSWERS,
+    quiet_answer,
 )
 from .bounded_json import BoundedJsonError, loads_bounded_json
 from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
@@ -1881,8 +1880,7 @@ def _registry_answer(result, capability_id: str, operation: str):
     if result.ok:
         return "completed", None, None, None
     failed = "rejected" if status < 500 else "failed"
-    released = ((capability_id in HOST_OWNED_STREAMS and result.error_code in HOST_OWNED_QUIET_ENDS)
-                or result.error_code in NOT_READY_ANSWERS.get(capability_id, ()))  # L5: not ready reads completed.
+    released = quiet_answer(capability_id, result.error_code)
     failure = getattr(result, "audit_failure", None)
     counted_below = isinstance(failure, str) and getattr(result, "audit_written", None) is True
     if released and (failure is None or failure == result.error_code or counted_below):
