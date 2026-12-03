@@ -98,11 +98,13 @@ HOST_OWNED_QUIET_ENDS = frozenset({"capability.stream_disconnected", "orchestrat
 # itself, so its HTTP status and body stay as they are, but its rows are completed (the code under ended_code), never
 # an ERROR or a counted failure. A routing check still walking an agent's history after a start is one.
 NOT_READY_ANSWERS = {"orchestrators.read": frozenset({"orchestrators.read.routing_check_unfinished"})}
+QUIET_MAINTENANCE_ANSWERS = frozenset({"application.restarting"})
 
 
 def quiet_answer(capability_id, code) -> bool:
-    """A host-owned stream's quiet end, or a not-ready answer: its rows are completed, not failures."""
+    """Return whether the registry and UI should record this answer as completed."""
     return ((code in HOST_OWNED_QUIET_ENDS and capability_id in HOST_OWNED_STREAMS)
+            or code in QUIET_MAINTENANCE_ANSWERS
             or code in NOT_READY_ANSWERS.get(capability_id, ()))
 
 
@@ -1126,14 +1128,14 @@ class ApplicationServiceRegistry:
         with self._lock:
             self._application_maintenance = False
 
-    def _maintenance_invoke(self, capability_id, context, payload, invoke):
+    def _maintenance_invoke(self, capability_id, context, payload, invoke, *, audit_operation):
         with self._lock:
             allowed = ((capability_id == 'self_build.application_update' and payload.get('action') == 'status')
                        or capability_id == 'system.shutdown')
             if getattr(self, '_application_maintenance', False) and not allowed:
                 return self._error(context, capability_id, 'application.restarting',
                     'Agent Rocko is applying a checked update and restarting. Please wait.',
-                    503, time.monotonic_ns())
+                    503, time.monotonic_ns(), audit_operation=audit_operation)
             self._active_invocations = getattr(self, '_active_invocations', 0) + 1
         try:
             return invoke()
@@ -1143,11 +1145,11 @@ class ApplicationServiceRegistry:
 
     def invoke(self, capability_id, context, payload):
         return self._maintenance_invoke(capability_id, context, payload,
-            lambda: self._invoke(capability_id, context, payload))
+            lambda: self._invoke(capability_id, context, payload), audit_operation="invoke")
 
     def stream(self, capability_id, context, payload, emit):
         return self._maintenance_invoke(capability_id, context, payload,
-            lambda: self._stream(capability_id, context, payload, emit))
+            lambda: self._stream(capability_id, context, payload, emit), audit_operation="stream")
 
     def _invoke(
         self,
@@ -1628,7 +1630,8 @@ class ApplicationServiceRegistry:
                 started_ns,
                 error_code=audited_code,
                 # L5: a not-ready answer is no failure, so its row carries no exception diagnostic.
-                exception=None if audited_code in NOT_READY_ANSWERS.get(capability_id, ()) else exception,
+                exception=None if (audited_code in QUIET_MAINTENANCE_ANSWERS
+                                   or audited_code in NOT_READY_ANSWERS.get(capability_id, ())) else exception,
                 http_status=audited_status,
                 receiver_gone=receiver_gone,
                 passed_on=passed,
