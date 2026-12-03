@@ -446,6 +446,11 @@ def _kind(mode) -> str:
     return "d" if stat.S_ISDIR(mode) else "f" if stat.S_ISREG(mode) else "l" if stat.S_ISLNK(mode) else "o"
 
 
+def _note_listing(listing, relative, detail):
+    listing.update(json.dumps([relative, _kind(detail.st_mode), detail.st_size, detail.st_mtime_ns,
+                               detail.st_ino]).encode("utf-8") + b"\n")
+
+
 def _measure(path: Path, volume: _Volume, deadline, *, entries=MEASURE_ENTRIES):
     """Bytes on disk, newest modification time, whether a database-named entry is inside, and listing_sha256: a digest
     over the bounded listing itself (each entry's relative name, type, size, modification time in ns and inode, the
@@ -460,18 +465,21 @@ def _measure(path: Path, volume: _Volume, deadline, *, entries=MEASURE_ENTRIES):
         return result
     listing = hashlib.sha256()
 
-    def note(relative, detail):
-        listing.update(json.dumps([relative, _kind(detail.st_mode), detail.st_size, detail.st_mtime_ns,
-                                   detail.st_ino]).encode("utf-8") + b"\n")
-    note("", info)
+    _note_listing(listing, "", info)
     result["bytes"], result["newest_ns"] = _used(info), info.st_mtime_ns
     if stat.S_ISDIR(info.st_mode):
         seen, pending = 0, [""]
         try:
             while pending:
                 relative = pending.pop()
+                names = []
                 with os.scandir(os.path.join(str(path), relative) if relative else str(path)) as inside:
-                    names = sorted(item.name for item in inside)
+                    for item in inside:
+                        if seen + len(names) + 1 > entries or deadline():
+                            result["complete"] = False
+                            return result
+                        names.append(item.name)
+                names.sort()
                 for name in reversed(names):
                     seen += 1
                     if seen > entries or deadline():
@@ -483,7 +491,7 @@ def _measure(path: Path, volume: _Volume, deadline, *, entries=MEASURE_ENTRIES):
                     child = f"{relative}/{name}" if relative else name
                     full = os.path.join(str(path), child)
                     detail = os.lstat(full)  # Also the inode and device on Windows, where DirEntry has neither.
-                    note(child, detail)
+                    _note_listing(listing, child, detail)
                     result["bytes"] += _used(detail)
                     result["newest_ns"] = max(result["newest_ns"], detail.st_mtime_ns)
                     if stat.S_ISDIR(detail.st_mode) and not _junction(full):
@@ -524,6 +532,126 @@ def _open_folder(name, parent_fd, device):
         os.close(handle)
         return None
     return handle
+
+
+def _folder_names_match(handle, names, deadline):
+    remaining = set(names)
+    with os.scandir(handle) as inside:
+        for item in inside:
+            if deadline() or item.name not in remaining:
+                return False
+            remaining.remove(item.name)
+    return not remaining and not deadline()
+
+
+def _measure_folder_fd(top, top_info, real_path, volume, deadline, *, entries=None):
+    """Measure the open job copy in plan order and collect the entries eligible for removal."""
+    limit = MEASURE_ENTRIES if entries is None else entries
+    result = {"bytes": _used(top_info), "complete": False, "newest_ns": top_info.st_mtime_ns,
+              "database_names": False, "entries": 0, "listing_sha256": None}
+    listing = hashlib.sha256()
+    _note_listing(listing, "", top_info)
+    manifest = []
+    seen = 0
+
+    def walk(handle, relative, folder_path, folder_manifest, depth):
+        nonlocal seen
+        if depth > MAX_REMOVE_DEPTH or deadline() or folder_path in volume.mounts:
+            return False
+        names = []
+        with os.scandir(handle) as inside:
+            for item in inside:
+                if seen + len(names) + 1 > limit or deadline():
+                    return False
+                names.append(item.name)
+        names.sort()
+        # Match the path walk: note siblings in reverse order, then visit their folders in forward order.
+        for name in reversed(names):
+            if deadline():
+                return False
+            detail = os.stat(name, dir_fd=handle, follow_symlinks=False)
+            if detail.st_dev != volume.device:
+                return False
+            seen += 1
+            result["database_names"] |= bool(DATABASE.search(name))
+            result["bytes"] += _used(detail)
+            result["newest_ns"] = max(result["newest_ns"], detail.st_mtime_ns)
+            _note_listing(listing, f"{relative}{name}", detail)
+            is_dir = stat.S_ISDIR(detail.st_mode)
+            folder_manifest.append((name, is_dir, _identity(detail), [] if is_dir else None))
+        for name, is_dir, identity, child_manifest in reversed(folder_manifest):
+            if not is_dir:
+                continue
+            child_path = os.path.join(folder_path, name)
+            if depth >= MAX_REMOVE_DEPTH or child_path in volume.mounts or deadline():
+                return False
+            child = _open_folder(name, handle, volume.device)
+            if child is None:
+                return False
+            try:
+                if _identity(os.fstat(child)) != identity or not walk(
+                        child, f"{relative}{name}/", child_path, child_manifest, depth + 1):
+                    return False
+            finally:
+                os.close(child)
+        return _folder_names_match(handle, names, deadline)
+
+    try:
+        result["complete"] = walk(top, "", real_path, manifest, 1)
+    except OSError:
+        pass
+    result["entries"] = seen
+    if result["complete"]:
+        result["listing_sha256"] = listing.hexdigest()
+    return result, manifest
+
+
+def _remove_validated_folder(handle, manifest, real_path, volume, deadline, depth):
+    """Remove only measured entries through the open folder, returning bytes freed and any problem."""
+    if depth > MAX_REMOVE_DEPTH:
+        return 0, "too_deep"
+    if deadline():
+        return 0, "stopped_at_deadline"
+    changed = "contents_changed_since_plan"
+    freed = 0
+    try:
+        if not _folder_names_match(handle, (entry[0] for entry in manifest), deadline):
+            return 0, changed
+        for name, is_dir, identity, child_manifest in manifest:
+            if deadline():
+                return freed, "stopped_at_deadline"
+            detail = os.stat(name, dir_fd=handle, follow_symlinks=False)
+            if _identity(detail) != identity or stat.S_ISDIR(detail.st_mode) != is_dir:
+                return freed, changed
+            if is_dir:
+                child_path = os.path.join(real_path, name)
+                if child_path in volume.mounts:
+                    return freed, changed
+                child = _open_folder(name, handle, volume.device)
+                if child is None:
+                    return freed, changed
+                try:
+                    if _identity(os.fstat(child)) != identity:
+                        return freed, changed
+                    inner, problem = _remove_validated_folder(
+                        child, child_manifest, child_path, volume, deadline, depth + 1)
+                    freed += inner
+                    if problem:
+                        return freed, problem
+                finally:
+                    os.close(child)
+                current = os.stat(name, dir_fd=handle, follow_symlinks=False)
+                if _identity(current) != identity or not stat.S_ISDIR(current.st_mode):
+                    return freed, changed
+                os.rmdir(name, dir_fd=handle)
+            else:
+                os.unlink(name, dir_fd=handle)
+            freed += _used(detail)
+    except FileNotFoundError:
+        return freed, changed
+    except OSError:
+        return freed, "not_all_removed"
+    return freed, None
 
 
 def _empty_folder(handle, real_path, volume, deadline, depth):
@@ -982,6 +1110,8 @@ def _job_copies(state_root, volume, limits, settings, now_ns, deadline, row, ite
                 if not stat.S_ISDIR(entry.st_mode) or volume.other(path, entry):
                     reason = "not_a_real_folder"
                 reason = unread or reason
+                if reason is None and not measured["complete"]:
+                    reason = "not_fully_measured"
                 if reason is None and age is None:
                     reason = "kept_by_settings" if limits is None else "not_selected_by_limits"
                 if reason is None and now_ns - ended_at < age:
@@ -997,7 +1127,8 @@ def _job_copies(state_root, volume, limits, settings, now_ns, deadline, row, ite
                         continue
                     identity = f"cli-jobs/{first}/{second}/{name}"
                     items.append({"category": JOB_COPIES, "id": identity, "paths": [identity], "bytes": size,
-                                  "identity": _identity(entry), "ended_at_ns": ended_at})
+                                  "identity": _identity(entry), "ended_at_ns": ended_at,
+                                  "reviewed": _reviewed(measured)})
     return truncated
 
 
@@ -1637,8 +1768,36 @@ def _apply_job_copy(state_root, volume, item, deadline):
                 return {"deleted": False, "reason": verdict[0]}
             if verdict[1] != item.get("ended_at_ns"):
                 return {"deleted": False, "reason": "changed_since_plan"}
-            freed, problem = _remove_at(parent, name, item.get("identity"),
-                                        os.path.join(os.path.realpath(area), name), volume, deadline)
+            changed = {"deleted": False, "reason": "contents_changed_since_plan"}
+            reviewed = item.get("reviewed")
+            if not isinstance(reviewed, dict):
+                return changed
+            top = _open_folder(name, parent, volume.device)
+            if top is None:
+                return changed
+            try:
+                top_info = os.fstat(top)
+                if _identity(top_info) != item.get("identity"):
+                    return changed
+                real_path = os.path.join(os.path.realpath(volume.root), *target.relative_to(volume.root).parts)
+                measured, manifest = _measure_folder_fd(top, top_info, real_path, volume, deadline)
+                if not measured["complete"] or _reviewed(measured) != reviewed:
+                    return changed
+                freed, problem = _remove_validated_folder(top, manifest, real_path, volume, deadline, 1)
+            finally:
+                os.close(top)
+            if not problem:
+                try:
+                    current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                    if _identity(current) != item.get("identity") or not stat.S_ISDIR(current.st_mode):
+                        problem = "contents_changed_since_plan"
+                    else:
+                        os.rmdir(name, dir_fd=parent)
+                        freed += _used(top_info)
+                except FileNotFoundError:
+                    problem = "contents_changed_since_plan"
+                except OSError:
+                    problem = "not_all_removed"
         finally:
             os.close(parent)
     finally:
