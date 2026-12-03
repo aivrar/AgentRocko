@@ -207,7 +207,10 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     const otherAttempt = otherProfileAttempt();
     const review = authProfile.value === "reviewer";
     const running = authActive() && !authCheckAgain && !missingSoftware;
-    const savedSignIn = Boolean(authProvider?.completed_profiles?.[authProfile.value]);
+    const savedProfile = authProvider?.completed_profiles?.[authProfile.value];
+    const savedSignIn = Boolean(savedProfile);
+    // Only a saved record confirmed by a real chat reply reads as verified; older numeric records stay unverified.
+    const signInVerified = Boolean(savedSignIn && ((Array.isArray(authProvider?.verified_profiles) && authProvider.verified_profiles.includes(authProfile.value)) || (typeof savedProfile === "object" && savedProfile.verified === true)));
     const signInRecorded = !missingSoftware && (authJob?.phase === "completed" || (!authActive() && savedSignIn));
     const startTarget = signInRecorded ? authMaintenance : authActions;
     if (authStart.parentNode !== startTarget) startTarget.append(authStart);
@@ -237,8 +240,9 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       : otherAttempt ? `A sign-in for ${otherAttempt.role === "worker" ? "Primary" : "Review"} is in progress. Finish or cancel it first.`
       : authJob?.phase === "timeout" ? AUTH_TIMEOUT
       : authCheckAgain ? AUTH_CHECK : authFeedback || (
-      signInRecorded ? review ? (authFinishedNow ? "Review sign-in finished." : "A sign-in was completed earlier.") + " It is used when this account reviews work."
+      signInRecorded ? review ? (authFinishedNow ? "Review sign-in finished." : signInVerified ? "Review sign-in confirmed." : "A sign-in was completed earlier.") + " It is used when this account reviews work."
         : authFinishedNow ? "Sign-in finished. The first chat reply confirms the account."
+        : signInVerified ? "Signed in and confirmed by a chat reply."
         : "A sign-in was completed earlier; the first chat reply confirms it still works."
       : running ? authJob.requires_code ? `Finish signing in to ${name} using the steps below.`
         : authPageLate() ? "The sign-in page has not appeared yet. If this continues, cancel, update the account software and try again."
