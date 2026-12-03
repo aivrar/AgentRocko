@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .bounded_json import loads_bounded_json
 from .global_resource_broker import (
     GlobalResourceBroker,
     GlobalResourceBrokerConflict,
@@ -26,6 +27,7 @@ from .global_resource_broker import (
 )
 from .global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
+    MAX_GLOBAL_RESOURCE_JSON_BYTES,
     MAX_RESOURCE_LEASE_DURATION_NS,
     GlobalResourceLeaseReceipt,
     GlobalResourceRequest,
@@ -44,6 +46,22 @@ _CAPABILITIES = frozenset(
 )
 _ACTIVITY_KINDS = frozenset({"comfy_workflow", "media_job", "tts_job"})
 _TERMINAL_EXTERNAL_STATES = frozenset({"cancelled", "completed", "failed"})
+_RECORD_COLUMNS = (
+    "operation_id",
+    "capability_id",
+    "activity_kind",
+    "activity_id",
+    "request_json",
+    "receipt_json",
+    "external_job_id",
+    "status",
+    "terminal_reason",
+    "created_at_ns",
+    "updated_at_ns",
+)
+_JSON_COLUMNS = frozenset({"request_json", "receipt_json"})
+_INTEGER_COLUMNS = frozenset({"created_at_ns", "updated_at_ns"})
+_MAX_STORED_TEXT_BYTES = 1024
 
 
 class CreativeResourceLeaseError(RuntimeError):
@@ -186,6 +204,228 @@ class CreativeResourceRecord:
         }
 
 
+@dataclass(frozen=True)
+class CreativeResourceRecordCheck:
+    """One stored activity row: its decoded record, or why it could not be read.
+
+    ``operation_id`` is the stored ID when it is a valid identifier, otherwise
+    ``rowid:<n>``; ``rowid`` is the cursor for the next checked page.
+    """
+
+    operation_id: str
+    record: CreativeResourceRecord | None
+    error: Exception | None = None
+    rowid: int | None = None
+
+
+_CHECKED_ROW_ERRORS = (
+    CreativeResourceLeaseError,
+    KeyError,
+    TypeError,
+    ValueError,
+    json.JSONDecodeError,
+    UnicodeDecodeError,
+    RecursionError,
+)
+_REQUEST_OBJECT_FIELDS = (
+    "admission_class",
+    "requested",
+    "provider_token_budget_by_provider",
+    "provider_cost_microunits_budget_by_provider",
+)
+_VECTOR_OBJECT_FIELDS = ("vram_bytes_by_device", "provider_slots_by_provider")
+
+
+def _stored_value(column: str, kind: Any, stored: Any) -> Any:
+    # Text and BLOB values arrive as bytes only within their bound, so neither
+    # malformed UTF-8 nor an oversized value can abort the page or be copied.
+    if kind == "null":
+        return None
+    if column in _INTEGER_COLUMNS:
+        if kind != "integer" or type(stored) is not int or stored < 1:
+            raise ValueError(f"stored {column} must be a positive integer")
+        return stored
+    if column in _JSON_COLUMNS:
+        # The strict reader (used by release) accepts only BLOB JSON.
+        if kind != "blob":
+            raise TypeError(f"stored {column} must be JSON bytes")
+    elif kind != "text":
+        raise TypeError(f"stored {column} must be text")
+    if stored is None:
+        raise ValueError(f"stored {column} exceeds its byte bound")
+    value = bytes(stored)
+    if column in _JSON_COLUMNS:
+        return value
+    return value.decode("utf-8")
+
+
+def _versioned_json(value: Any, field: str) -> dict[str, Any]:
+    # The contract constructors compare schema_version by value, so JSON true
+    # or 1.0 would pass as version 1; a stored version must be an integer.
+    if not isinstance(value, dict):
+        raise TypeError(f"stored {field} must be a JSON object")
+    if type(value.get("schema_version")) is not int:
+        raise ValueError(f"stored {field} schema_version must be an integer")
+    return value
+
+
+def _object_fields(value: Mapping[str, Any], names: Sequence[str], field: str) -> None:
+    for name in names:
+        if name in value and not isinstance(value[name], dict):
+            raise TypeError(f"stored {field} {name} must be a JSON object")
+
+
+def _vector_json(value: Any, field: str) -> None:
+    if not isinstance(value, dict):
+        raise TypeError(f"stored {field} must be a JSON object")
+    _object_fields(value, _VECTOR_OBJECT_FIELDS, field)
+
+
+def _request_json(value: Any, field: str) -> dict[str, Any]:
+    # The constructors normalize with tuple() and dict(), so a stored string
+    # such as exclusive_workspace_ids="" or a list of pairs would otherwise
+    # decode as a different, valid request; stored field types must be exact.
+    document = _versioned_json(value, field)
+    _object_fields(document, _REQUEST_OBJECT_FIELDS, field)
+    if "exclusive_workspace_ids" in document and not isinstance(
+        document["exclusive_workspace_ids"], list
+    ):
+        raise TypeError(f"stored {field} exclusive_workspace_ids must be a JSON array")
+    if "requested" in document:
+        _vector_json(document["requested"], f"{field} requested")
+    return document
+
+
+def _receipt_json(value: Any, field: str) -> dict[str, Any]:
+    document = _versioned_json(value, field)
+    _request_json(document.get("request"), f"{field} request")
+    reservation = document.get("reservation_record")
+    if not isinstance(reservation, dict):
+        raise TypeError(f"stored {field} reservation_record must be a JSON object")
+    _object_fields(reservation, ("admission_class",), f"{field} reservation_record")
+    if "reserved" in reservation:
+        _vector_json(reservation["reserved"], f"{field} reservation_record reserved")
+    return document
+
+
+def _checked_record(values: Mapping[str, Any]) -> CreativeResourceRecord:
+    for column in _RECORD_COLUMNS:
+        if column in {"receipt_json", "external_job_id", "terminal_reason"}:
+            continue
+        if values[column] is None:
+            raise ValueError(f"stored {column} is missing")
+    operation_id = _identifier(values["operation_id"], "operation_id")
+    capability_id = _identifier(values["capability_id"], "capability_id")
+    if capability_id not in _CAPABILITIES:
+        raise ValueError("stored capability_id is unsupported")
+    activity_kind = values["activity_kind"]
+    if activity_kind not in _ACTIVITY_KINDS:
+        raise ValueError("stored activity_kind is unsupported")
+    activity_id = values["activity_id"]
+    if activity_id != creative_activity_id(capability_id, operation_id):
+        raise ValueError("stored activity_id is not canonical for the operation")
+    request = GlobalResourceRequest.from_dict(
+        _request_json(
+            loads_bounded_json(
+                values["request_json"], max_bytes=MAX_GLOBAL_RESOURCE_JSON_BYTES
+            ),
+            "request",
+        )
+    )
+    if request.operation_id != operation_id:
+        raise ValueError("stored request does not belong to the operation")
+    receipt: GlobalResourceLeaseReceipt | None = None
+    if values["receipt_json"] is not None:
+        receipt = GlobalResourceLeaseReceipt.from_dict(
+            _receipt_json(
+                loads_bounded_json(
+                    values["receipt_json"], max_bytes=MAX_GLOBAL_RESOURCE_JSON_BYTES
+                ),
+                "receipt",
+            )
+        )
+        if receipt.request.to_json() != request.to_json():
+            raise ValueError("stored receipt does not match the stored request")
+    external_job_id = values["external_job_id"]
+    if external_job_id is not None:
+        external_job_id = _identifier(external_job_id, "external_job_id")
+    status = values["status"]
+    if status not in {"prepared", "active"}:
+        raise ValueError("stored status is not an unreleased activity status")
+    if status == "active" and receipt is None:
+        raise CreativeResourceLeaseError(
+            "active creative resource record has no broker receipt"
+        )
+    if values["terminal_reason"] is not None:
+        raise ValueError("unreleased activity has a terminal_reason")
+    return CreativeResourceRecord(
+        operation_id=operation_id,
+        capability_id=capability_id,
+        activity_kind=activity_kind,
+        activity_id=activity_id,
+        request=request,
+        receipt=receipt,
+        external_job_id=external_job_id,
+        status=status,
+        terminal_reason=None,
+        created_at_ns=values["created_at_ns"],
+        updated_at_ns=values["updated_at_ns"],
+    )
+
+
+def _stored_text(raw: Sequence[Any], column: str) -> str | None:
+    index = _RECORD_COLUMNS.index(column)
+    try:
+        value = _stored_value(column, raw[1 + 2 * index], raw[2 + 2 * index])
+    except _CHECKED_ROW_ERRORS:
+        return None
+    return value if isinstance(value, str) else None
+
+
+def _row_capability(raw: Sequence[Any]) -> str | None:
+    """Return the supported capability a stored row belongs to, if one is known.
+
+    The canonical activity_id is a digest of the capability and operation_id,
+    so it names the owner even when the stored capability_id was changed, to
+    another supported value or to anything else. Without a canonical
+    activity_id a supported stored capability_id names it.
+    """
+
+    operation_id = _stored_text(raw, "operation_id")
+    activity_id = _stored_text(raw, "activity_id")
+    if operation_id is not None and activity_id is not None:
+        try:
+            for capability_id in sorted(_CAPABILITIES):
+                if creative_activity_id(capability_id, operation_id) == activity_id:
+                    return capability_id
+        except ValueError:
+            pass
+    stored = _stored_text(raw, "capability_id")
+    return stored if stored in _CAPABILITIES else None
+
+
+def _checked_row(raw: Sequence[Any]) -> CreativeResourceRecordCheck:
+    rowid = raw[0]
+    label = f"rowid:{rowid}"
+    try:
+        values: dict[str, Any] = {}
+        for index, column in enumerate(_RECORD_COLUMNS):
+            values[column] = _stored_value(
+                column, raw[1 + 2 * index], raw[2 + 2 * index]
+            )
+            if column == "operation_id":
+                try:
+                    label = _identifier(values[column], "operation_id")
+                except ValueError:
+                    pass
+        return CreativeResourceRecordCheck(
+            label, _checked_record(values), None, rowid=rowid
+        )
+    except _CHECKED_ROW_ERRORS as exc:
+        # The damaged row is reported, never repaired or deleted here.
+        return CreativeResourceRecordCheck(label, None, exc, rowid=rowid)
+
+
 class CreativeResourceLeaseAuthority:
     """Crash-safe activity leases shared by TTS and Comfy workflow authorities."""
 
@@ -284,17 +524,37 @@ class CreativeResourceLeaseAuthority:
 
     @staticmethod
     def _record(row: sqlite3.Row) -> CreativeResourceRecord:
+        # Stored JSON is type-checked before the contract constructors can
+        # normalize it (tuple(""), dict([]), schema_version true), so a damaged
+        # row fails closed here instead of being admitted or released as a
+        # different, valid request.
+        request = GlobalResourceRequest.from_dict(
+            _request_json(
+                loads_bounded_json(
+                    bytes(row["request_json"]),
+                    max_bytes=MAX_GLOBAL_RESOURCE_JSON_BYTES,
+                ),
+                "request",
+            )
+        )
+        receipt: GlobalResourceLeaseReceipt | None = None
+        if row["receipt_json"] is not None:
+            receipt = GlobalResourceLeaseReceipt.from_dict(
+                _receipt_json(
+                    loads_bounded_json(
+                        bytes(row["receipt_json"]),
+                        max_bytes=MAX_GLOBAL_RESOURCE_JSON_BYTES,
+                    ),
+                    "receipt",
+                )
+            )
         return CreativeResourceRecord(
             operation_id=str(row["operation_id"]),
             capability_id=str(row["capability_id"]),
             activity_kind=str(row["activity_kind"]),
             activity_id=str(row["activity_id"]),
-            request=GlobalResourceRequest.from_json(bytes(row["request_json"])),
-            receipt=(
-                None
-                if row["receipt_json"] is None
-                else GlobalResourceLeaseReceipt.from_json(bytes(row["receipt_json"]))
-            ),
+            request=request,
+            receipt=receipt,
             external_job_id=(
                 None if row["external_job_id"] is None else str(row["external_job_id"])
             ),
@@ -958,6 +1218,112 @@ class CreativeResourceLeaseAuthority:
             connection.close()
         return tuple(self._record(row) for row in rows)
 
+    def active_record_page_checked(
+        self,
+        *,
+        capability_id: str | None = None,
+        after_operation_id: str | None = None,
+        after_rowid: int | None = None,
+        limit: int = 128,
+    ) -> tuple[CreativeResourceRecordCheck, ...]:
+        """Return one page of unreleased rows, reporting each damaged row.
+
+        Without ``after_operation_id`` the page is ordered by rowid, so a row
+        whose stored operation_id is damaged never blocks the next page; pass
+        the last check's ``rowid`` as ``after_rowid`` to continue. A row whose
+        stored capability_id is damaged, or changed to another supported
+        capability, is kept in the page of the capability its canonical
+        activity_id names, or in every page when no owner is known. Rows are
+        only read, never repaired or deleted.
+        """
+
+        if after_operation_id is not None and after_rowid is not None:
+            raise ValueError("pass after_operation_id or after_rowid, not both")
+        if capability_id is not None:
+            capability_id = _identifier(capability_id, "capability_id")
+            if capability_id not in _CAPABILITIES:
+                raise ValueError("capability_id is unsupported")
+        if after_operation_id is not None:
+            after_operation_id = _identifier(after_operation_id, "after_operation_id")
+        if after_rowid is not None and (
+            isinstance(after_rowid, bool) or not isinstance(after_rowid, int)
+        ):
+            raise ValueError("after_rowid must be an integer")
+        limit = _positive(limit, "limit", maximum=512)
+        # The stored capability_id is not trusted to select rows: each row is
+        # attributed by its canonical activity_id below, so healthy rows of
+        # other capabilities stay out while a changed capability_id cannot
+        # hide a row from its owner.
+        clauses = ["status IS NOT 'released'"]
+        order = "rowid" if after_operation_id is None else "operation_id"
+        selected = ["rowid"]
+        for column in _RECORD_COLUMNS:
+            bound = (
+                MAX_GLOBAL_RESOURCE_JSON_BYTES
+                if column in _JSON_COLUMNS
+                else _MAX_STORED_TEXT_BYTES
+            )
+            selected.append(f"typeof({column})")
+            selected.append(
+                f"CASE WHEN typeof({column})='integer' THEN {column} "
+                f"WHEN typeof({column}) IN ('text','blob') "
+                f"AND length(CAST({column} AS BLOB)) <= {bound} "
+                f"THEN CAST({column} AS BLOB) END"
+            )
+        query_prefix = (
+            "SELECT "
+            + ",".join(selected)
+            + " FROM creative_resource_operations WHERE "
+            + " AND ".join(clauses)
+        )
+        checks: list[CreativeResourceRecordCheck] = []
+        last_rowid: int | None = None
+        connection = self._connect()
+        try:
+            # One read snapshot, so continuing past rows of another capability
+            # sees the same table as the first batch.
+            connection.execute("BEGIN")
+            while len(checks) < limit:
+                parameters: list[Any] = []
+                cursor_clause = ""
+                if order == "rowid":
+                    cursor = after_rowid if last_rowid is None else last_rowid
+                    if cursor is not None:
+                        cursor_clause = " AND rowid>?"
+                        parameters.append(cursor)
+                elif last_rowid is None:
+                    cursor_clause = " AND operation_id>?"
+                    parameters.append(after_operation_id)
+                else:
+                    cursor_clause = (
+                        " AND operation_id>(SELECT operation_id FROM "
+                        "creative_resource_operations WHERE rowid=?)"
+                    )
+                    parameters.append(last_rowid)
+                parameters.append(limit)
+                rows = connection.execute(
+                    query_prefix + cursor_clause + f" ORDER BY {order} LIMIT ?",
+                    tuple(parameters),
+                ).fetchall()
+                for row in rows:
+                    raw = tuple(row)
+                    last_rowid = raw[0]
+                    if capability_id is not None:
+                        owner = _row_capability(raw)
+                        if owner is not None and owner != capability_id:
+                            continue
+                    checks.append(_checked_row(raw))
+                    if len(checks) == limit:
+                        break
+                if len(rows) < limit:
+                    break
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+        return tuple(checks)
+
     def shutdown(self) -> Mapping[str, Any]:
         """Release logical jobs after private-worker participants have stopped."""
 
@@ -1046,6 +1412,7 @@ __all__ = [
     "CreativeResourceLeaseAuthority",
     "CreativeResourceLeaseError",
     "CreativeResourceRecord",
+    "CreativeResourceRecordCheck",
     "CreativeResourceShutdownParticipant",
     "creative_activity_id",
     "creative_resource_request",
