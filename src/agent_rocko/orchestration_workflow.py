@@ -25,7 +25,9 @@ from .mediated_model_tools import (
     MediatedModelToolTurnRunner, context_encoded, host_feedback_version_for_binding, mediated_model_turn_limit,
 )
 from .mediated_tool_registry import provider_tool_name
-from .orchestration_review import parse_workflow_review
+from .orchestration_review import (
+    _object as _unique_pairs, _reject_number as _reject_nonfinite, parse_workflow_review,
+)
 from .workflow_task_requirements import bind_task_request, verify_bound_task_request
 from .orchestration_workflow_journal import WorkflowControlPoll, WorkflowJournal, waiting_for_start, waiting_for_message
 from .orchestration_workflow_journal import MAX_ROUND_INDEX, round_limit
@@ -521,6 +523,35 @@ class OrchestrationWorkflowController:
 
     def _text_artifact(self, ref):
         return self._artifact(ref).decode("utf-8")
+
+    def _sealed_candidate_id_from_output(self, mapping, wid) -> str | None:
+        self_build = getattr(self.fabric, "self_build", None)
+        if not isinstance(mapping, dict) or self_build is None:
+            return None
+        row = mapping.get(wid)
+        art = row.get("artifact") if isinstance(row, dict) else None
+        size = art.get("size_bytes") if isinstance(art, dict) else None
+        if type(size) is not int or not 1 <= size <= 65536:
+            return None
+        try:
+            raw = self._artifact(art)
+            if len(raw) > 65536:
+                return None
+            content = raw.decode("utf-8").strip()
+            lines = content.split("\n")
+            opener = lines[0].strip()
+            if len(lines) >= 3 and lines[-1].strip() == "```" and (
+                opener == "```" or opener.lower() == "```json"
+            ):
+                content = "\n".join(lines[1:-1])
+            parsed = json.loads(content, object_pairs_hook=_unique_pairs, parse_constant=_reject_nonfinite)
+            cid = parsed.get("candidate_id") if type(parsed) is dict else None
+            if isinstance(cid, str) and 1 <= len(cid) <= 256:
+                self_build.candidate(cid)
+                return cid
+        except (LookupError, OSError, RecursionError, TypeError, ValueError):
+            return None
+        return None
 
     def _fingerprint(self, owner, specs, *, recovery_workflow_id=None, resolved_routes=None, seen=None):
         capsules = self.fabric._validated_operation_capsules(owner, specs)
@@ -2994,6 +3025,9 @@ class OrchestrationWorkflowController:
         return tuple(recovered)
 
     def _drive(self, journal, run_id, caller):
+        from .cli_job_fabric import EDIT_PHASE
+        from .staged_self_build import VALIDATION_PHASE
+
         initial = journal.snapshot()
         if "repeat_parent" in initial["config"]:
             if not self.fabric._workflow_repetitions.child_gate(journal):
@@ -3294,6 +3328,13 @@ class OrchestrationWorkflowController:
                 # a new candidate (e.g., max_candidates=0 review-only grant or
                 # repeated identical handoff on an already-sealed candidate).
                 selected_workers = [w for w in selected if w["role"] == "worker"]
+                if index == 0 and selected_workers and all(
+                    w.get("routing_phase") not in (AUTHOR_PHASE, COMBINED_PHASE, EDIT_PHASE, VALIDATION_PHASE)
+                    and "test_command" not in w for w in selected_workers
+                ) and isinstance(frozen, dict) and any(
+                    self._sealed_candidate_id_from_output(frozen, wid) is not None for wid in frozen
+                ):
+                    raise ValueError("review_blocked:immutable_candidate")
                 if selected_workers and all(
                     w.get("routing_phase") == COMBINED_PHASE and "test_command" not in w
                     for w in selected_workers
@@ -3327,18 +3368,21 @@ class OrchestrationWorkflowController:
                         cur_round_outputs = saved.get("outputs") or {}
 
                         def _art_sha(mapping, wid):
-                            row = mapping.get(wid)
+                            row = mapping.get(wid) if isinstance(mapping, dict) else None
                             art = row.get("artifact") if isinstance(row, dict) else None
                             sha = art.get("sha256") if isinstance(art, dict) else None
                             return sha if isinstance(sha, str) and sha else None
 
-                        if all(
-                            w["workload_id"] in cur_round_outputs
-                            and _art_sha(prev_outputs, w["workload_id"]) is not None
-                            and _art_sha(prev_outputs, w["workload_id"]) == _art_sha(frozen, w["workload_id"])
-                            for w in selected_workers
-                        ):
-                            immutable = True
+                        worker_ids = [w["workload_id"] for w in selected_workers]
+                        if isinstance(cur_round_outputs, dict) and all(wid in cur_round_outputs for wid in worker_ids):
+                            immutable = all(
+                                (sha := _art_sha(prev_outputs, wid)) is not None and sha == _art_sha(frozen, wid)
+                                for wid in worker_ids
+                            ) or all(
+                                (cid := self._sealed_candidate_id_from_output(prev_outputs, wid)) is not None
+                                and cid == self._sealed_candidate_id_from_output(frozen, wid)
+                                for wid in worker_ids
+                            )
                     if immutable:
                         raise ValueError("review_blocked:immutable_candidate")
                 if unchanged:
