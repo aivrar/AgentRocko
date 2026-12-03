@@ -7,6 +7,49 @@ from collections import defaultdict
 from .history_pages import encoded_size
 
 
+_AREA_DESCRIPTIONS: dict[tuple[str, str], str] = {
+    ("config", "own"): "Application configuration.",
+    ("config/product", "own"): "Product configuration and service definitions.",
+    ("config/product/harness-library", "own"): "Harness library definitions.",
+    ("contracts", "own"): "Application contracts.",
+    ("contracts/foundation", "own"): "Foundation contracts.",
+    ("contracts/product", "own"): "Product contracts.",
+    ("contracts/spine", "own"): "Contract spine specifications.",
+    ("engines", "own"): "Engine integrations.",
+    ("engines/comfy", "own"): "Agent Rocko's Comfy integration.",
+    ("engines/omni", "own"): "Omni engine integration.",
+    ("engines/tts_server", "own"): "Text-to-speech server integration.",
+    ("native", "own"): "Native platform components.",
+    ("native/windows_guardian", "own"): "Windows guardian implementation.",
+    ("native/windows_host", "own"): "Windows host implementation.",
+    ("packaging", "own"): "Application packaging and distribution files.",
+    ("packaging/linbox", "own"): "Linbox package and instance configuration.",
+    ("packaging/linux", "own"): "Linux packaging files.",
+    ("packaging/windows", "own"): "Windows packaging files.",
+    ("src", "own"): "Application source code.",
+    ("src/agent_rocko/contract_spine", "own"): "Contract spine implementation.",
+    ("src/agent_rocko/creator_data", "own"): "Creator data resources.",
+    ("src/agent_rocko/python_set", "own"): "Locked Python package set.",
+    ("src/agent_rocko/ui", "own"): "Application user interface.",
+    ("src/agent_rocko/self_build_tests", "own"): "Self-build regression tests.",
+    ("docs", "own"): "Project documentation.",
+    ("tests", "own"): "Application test suites.",
+    ("tests/foundation", "own"): "Foundation tests.",
+    ("tests/ui", "own"): "User interface tests.",
+    ("tests/packaging", "own"): "Packaging tests.",
+    ("engines", "vendor"): "Third-party engine sources.",
+    ("engines/comfy", "vendor"): "Third-party sources for the Comfy integration.",
+    ("engines/comfy/upstream", "vendor"): "Upstream Comfy engine code.",
+    ("src", "vendor"): "Third-party code bundled with the application.",
+    ("src/agent_rocko", "vendor"): "Third-party code bundled in the Agent Rocko package.",
+    ("src/agent_rocko/vendor", "vendor"): "Vendored application dependencies.",
+    ("config", "donor"): "Donor material bundled with configuration.",
+    ("config/product", "donor"): "Donor sources for product configuration.",
+    ("config/product/donor-source", "donor"): "Product donor source material.",
+    ("config/product/harness-library", "donor"): "Donor sources for the harness library.",
+}
+
+
 def source_kind(path):
     if path.startswith(("engines/comfy/upstream/", "src/agent_rocko/vendor/")):
         return "vendor"
@@ -69,7 +112,11 @@ def rebuild_map(db):
             directory = directory.rpartition("/")[0]
     for (path, kind), area in directories.items():
         linked = sorted(area.pop("tests"))
-        purpose = package_docs.get((path, kind)) or "Contains " + ", ".join(posixpath.basename(p) for p in area["examples"])
+        purpose = (
+            package_docs.get((path, kind))
+            or _AREA_DESCRIPTIONS.get((path, kind))
+            or "Contains " + ", ".join(posixpath.basename(p) for p in area["examples"])
+        )
         row = dict(path=path, kind=kind, purpose=purpose, **area, related_tests=linked[:3], test_count=len(linked))
         rows.append((path, kind, 1, json.dumps(row, ensure_ascii=False)))
     db.execute("DELETE FROM implementation_map")
