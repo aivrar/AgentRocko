@@ -508,6 +508,19 @@ STEP_START_SECONDS = 600  # Source307b: a step's allowance before its route has 
 MAX_STEP_BUDGET_SECONDS = 24 * 3600
 
 
+def _self_model_route(executor):
+    if executor is None:
+        return None
+    route = executor.route
+    return {
+        "provider_id": route.provider_id,
+        "model": route.model,
+        "privacy": route.privacy,
+        "endpoint_origin": route.endpoint_origin,
+        "reasoning_effort": route_reasoning_effort(executor),
+    }
+
+
 def route_reasoning_effort(adapter):
     """LD8: the reasoning effort a loaded route runs at, for the self_model harness view.
 
@@ -9512,6 +9525,36 @@ class OrchestratorFabric:
                 self.donor_feature_dispositions_error = "DonorSourceArchiveError"
             self._donor_libraries_loaded = True
 
+    def self_model_harness(self, *, request_id: str | None = None) -> dict[str, Any]:
+        started_ns = time.monotonic_ns()
+        runtime = None if self.harness is None else self.harness.runtime
+        policy = None if runtime is None else runtime.routing_policy
+        result = {
+            "view": "harness",
+            "scope": "configured_defaults_not_current_call",
+            "linux_distro": runtime_distro(),
+            "model_harness_enabled": runtime is not None and runtime.worker is not None,
+            "harness_routing": None if policy is None else {
+                "policy_id": policy.policy_id,
+                "policy_version": policy.version,
+                "policy_sha256": policy.policy_sha256,
+                "worker_route": _self_model_route(runtime.worker),
+                "reviewer_route": _self_model_route(runtime.reviewer),
+            },
+            "observed_at_ns": max(time.time_ns(), 1),
+        }
+        stage_ms = {"response_assembly": (time.monotonic_ns() - started_ns) / 1_000_000}
+        self.operation_log.emit(
+            level="INFO", event_type="orchestrator.fabric.self_model",
+            component="orchestrator.fabric",
+            message="Self-model assembly completed with measured stages.",
+            correlation={"request_id": request_id, "distro_instance_id": self.instance_id},
+            details={"view": "harness", "stage_ms": stage_ms},
+            duration_ms=(time.monotonic_ns() - started_ns) / 1_000_000,
+            outcome="completed", durable=False,
+        )
+        return result
+
     def self_model(
         self, *, request_id: str | None = None, verify_donor_sources: bool = False,
     ) -> dict[str, Any]:
@@ -9714,24 +9757,8 @@ class OrchestratorFabric:
                 "skill_ids": [item.skill_id for item in routing_policy.skills],
                 "phase_ids": [item.phase for item in routing_policy.phase_routes],
                 "reviewed_skill_routes": reviewed_skill_routes,
-                "worker_route": None if self.harness.runtime.worker is None else {
-                    "provider_id": self.harness.runtime.worker.route.provider_id,
-                    "model": self.harness.runtime.worker.route.model,
-                    "privacy": self.harness.runtime.worker.route.privacy,
-                    "endpoint_origin": (
-                        self.harness.runtime.worker.route.endpoint_origin
-                    ),
-                    "reasoning_effort": route_reasoning_effort(self.harness.runtime.worker),
-                },
-                "reviewer_route": None if self.harness.runtime.reviewer is None else {
-                    "provider_id": self.harness.runtime.reviewer.route.provider_id,
-                    "model": self.harness.runtime.reviewer.route.model,
-                    "privacy": self.harness.runtime.reviewer.route.privacy,
-                    "endpoint_origin": (
-                        self.harness.runtime.reviewer.route.endpoint_origin
-                    ),
-                    "reasoning_effort": route_reasoning_effort(self.harness.runtime.reviewer),
-                },
+                "worker_route": _self_model_route(self.harness.runtime.worker),
+                "reviewer_route": _self_model_route(self.harness.runtime.reviewer),
             }
         )
         measured("skill_routes")
