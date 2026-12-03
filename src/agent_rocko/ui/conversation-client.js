@@ -2785,29 +2785,34 @@ export class ConversationClient {
     const selected = this._resolveHandle(handle);
     const reviewedInvocationId = validateExternalIdentifier(invocationId, "invocationId");
     const reviewedHash = requireHash(expectedInvocationSha256, "expectedInvocationSha256");
-    const reviewed = await this.heldApproval(selected);
-    if (reviewed.invocation.invocationId !== reviewedInvocationId || reviewed.invocationSha256 !== reviewedHash) {
-      throw new ConversationClientError("pending approval changed after review", "conversation.approval_changed");
+    const resumeActivity = this._suspendActivity(selected);
+    try {
+      const reviewed = await this.heldApproval(selected);
+      if (reviewed.invocation.invocationId !== reviewedInvocationId || reviewed.invocationSha256 !== reviewedHash) {
+        throw new ConversationClientError("pending approval changed after review", "conversation.approval_changed");
+      }
+      const result = await this._applicationClient.invoke(CHAT_PATH, {
+        method: "POST",
+        body: { action, capsule_id: selected.capsule.capsuleId, request_id: reviewed.requestId,
+          invocation_id: reviewedInvocationId, expected_invocation_sha256: reviewedHash, ...extra },
+        timeoutMs: 30_000
+      });
+      (action === "approve" ? validateApprovalResult : validateDeclineResult)(result, reviewed, false);
+      if (selected.heldCard === reviewed.requestId) {
+        selected.heldCard = null;  // The running turn goes on; the next activity read shows any new card.
+      }
+      if (selected.remoteRequests.some((row) => row.request_id === reviewed.requestId && row.card === "held")) {
+        selected.remoteRequests = Object.freeze(selected.remoteRequests.map((row) => (
+          row.request_id === reviewed.requestId && row.card === "held"
+            ? Object.freeze({ request_id: row.request_id, status: row.status })
+            : row
+        )));
+      }
+      this._publish(selected, { immediate: true });
+      return this.state(selected);
+    } finally {
+      resumeActivity();
     }
-    const result = await this._applicationClient.invoke(CHAT_PATH, {
-      method: "POST",
-      body: { action, capsule_id: selected.capsule.capsuleId, request_id: reviewed.requestId,
-        invocation_id: reviewedInvocationId, expected_invocation_sha256: reviewedHash, ...extra },
-      timeoutMs: 30_000
-    });
-    (action === "approve" ? validateApprovalResult : validateDeclineResult)(result, reviewed, false);
-    if (selected.heldCard === reviewed.requestId) {
-      selected.heldCard = null;  // The running turn goes on; the next activity read shows any new card.
-    }
-    if (selected.remoteRequests.some((row) => row.request_id === reviewed.requestId && row.card === "held")) {
-      selected.remoteRequests = Object.freeze(selected.remoteRequests.map((row) => (
-        row.request_id === reviewed.requestId && row.card === "held"
-          ? Object.freeze({ request_id: row.request_id, status: row.status })
-          : row
-      )));
-    }
-    this._publish(selected, { immediate: true });
-    return this.state(selected);
   }
 
   async approveHeld(handle, { invocationId, expectedInvocationSha256, approvalId = null,
