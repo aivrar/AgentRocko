@@ -35,6 +35,8 @@ function download(name, text, type = "application/x-pem-file") {
   const anchor = el("a"); anchor.href = url; anchor.download = name; anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+// One status-line clause without its trailing period or spaces; empty when the note is missing.
+const clause = text => (text == null ? "" : String(text).trim().replace(/[.\s]+$/, ""));
 
 export function createServerAccessPanel({client, mode = "server"}) {
   const root = el("section", null, "panel creator-workspace-stack");
@@ -176,7 +178,22 @@ export function createServerAccessPanel({client, mode = "server"}) {
     panel.append(button("Save CLI routes", () => run("Saving explicit CLI model routes", () => request("/server/cli", {
       action: "configure", routes, confirmed: true, ...(listVersion ? {list_version: listVersion} : {})
     }), {replaceDraft: true}), busy));
-    for (const item of data.cli.status) panel.append(el("p", `${item.route_ref}: ${item.state}; ${item.context_tokens} working context tokens; ${item.available_capacity}/${item.capacity} shared profile slots (${item.automatic_capacity == null ? "saved number" : `automatic: ${item.automatic_capacity}`}); global provider limit ${item.global_resource_limit ?? "not composed"}; ${item.account_access || "not checked yet"}${item.last_call ? "; " + item.last_call : ""}${item.list_note ? "; " + item.list_note : ""}${item.cli_tools ? "; tools: " + item.cli_tools.mode + (item.cli_tools.reason ? " (" + item.cli_tools.reason + ")" : "") : ""}${item.held_note ? `; ${item.held_note}` : ""}${item.account_note ? `; ${item.account_note}` : ""}.`));
+    for (const item of data.cli.status) {
+      // Each note may end with its own period; trim it so the joined line never reads ".." or ".;".
+      const parts = [
+        `${item.route_ref}: ${item.state}`,
+        `${item.context_tokens} working context tokens`,
+        `${item.available_capacity}/${item.capacity} shared profile slots (${item.automatic_capacity == null ? "saved number" : `automatic: ${item.automatic_capacity}`})`,
+        `global provider limit ${item.global_resource_limit ?? "not composed"}`,
+        clause(item.account_access) || "not checked yet",
+        clause(item.last_call),
+        clause(item.list_note),
+        item.cli_tools ? "tools: " + item.cli_tools.mode + (item.cli_tools.reason ? " (" + item.cli_tools.reason + ")" : "") : "",
+        clause(item.held_note),
+        clause(item.account_note),
+      ];
+      panel.append(el("p", parts.filter(Boolean).join("; ") + "."));
+    }
     for (const item of data.cli.status.filter(row => row.enabled === false && !row.retiring)) {
       panel.append(button("Enable " + (item.display_name || item.model), () => run("Enabling model", () =>
         request("/server/cli", {action: "configure", confirmed: true,

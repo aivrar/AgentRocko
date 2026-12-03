@@ -156,7 +156,9 @@ class NativeCliAuth:
         self._held_notes = []  # (kind, error, transport) met under the lock: written by _write_held_notes after it.
         self._completion_path = Path(composition.state_root) / "cli-sign-in.json"
 
-    def _valid_completions(self):
+    def _valid_completion_records(self):
+        """Each guided, still-logged-in completion as {"completed_at_ns", "verified"}; records whose login file
+        is gone are pruned and saved."""
         with _COMPLETION_LOCK:
             rows = _load_completions(self._completion_path)
             visible = {}
@@ -169,10 +171,15 @@ class NativeCliAuth:
                         del profiles[role]
                         deleted = True
                     else:
-                        visible.setdefault(transport, {})[role] = record["completed_at_ns"] // 1_000_000
+                        visible.setdefault(transport, {})[role] = {
+                            "completed_at_ns": record["completed_at_ns"], "verified": record["verified"] is True}
             if deleted:
                 _save_completions(self._completion_path, rows)
             return visible
+
+    def _valid_completions(self):
+        return {transport: {role: record["completed_at_ns"] // 1_000_000 for role, record in profiles.items()}
+                for transport, profiles in self._valid_completion_records().items()}
 
     def _write_held_notes(self):
         """The failures _installed and _refresh met while the lock was held, written now. Call it only with the lock
@@ -271,9 +278,13 @@ class NativeCliAuth:
         try:
             with self._lock:
                 rows = []
-                completed = self._valid_completions()
+                records = self._valid_completion_records()
                 for transport in TRANSPORTS:
-                    profiles = completed.get(transport, {})
+                    transport_records = records.get(transport, {})
+                    profiles = {role: record["completed_at_ns"] // 1_000_000
+                                for role, record in transport_records.items()}
+                    # Only a real chat reply sets verified; a guided completion alone stays unverified.
+                    verified = [role for role in PROFILES if transport_records.get(role, {}).get("verified") is True]
                     jobs = [self._public(job, owner) for (account, _), job in self._jobs.items()
                             if account == transport and (job["phase"] != "completed" or job["role"] in profiles)]
                     # A guided sign-in record takes precedence; otherwise an existing login file on a default
@@ -285,6 +296,7 @@ class NativeCliAuth:
                         "account_status": "sign_in_completed" if profiles else
                             "credential_present" if present else "not_checked",
                         "completed_profiles": profiles,
+                        "verified_profiles": verified,
                         "credential_profiles": present,
                         "jobs": jobs})
                 return {"schema_version": 1, "available": self._available() and not self._closed,
