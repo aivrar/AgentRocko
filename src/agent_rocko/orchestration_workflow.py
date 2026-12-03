@@ -525,6 +525,8 @@ class OrchestrationWorkflowController:
         return self._artifact(ref).decode("utf-8")
 
     def _sealed_candidate_id_from_output(self, mapping, wid) -> str | None:
+        from .self_build_workspace import SelfBuildWorkspaceError
+
         self_build = getattr(self.fabric, "self_build", None)
         if not isinstance(mapping, dict) or self_build is None:
             return None
@@ -549,6 +551,13 @@ class OrchestrationWorkflowController:
             if isinstance(cid, str) and 1 <= len(cid) <= 256:
                 self_build.candidate(cid)
                 return cid
+        except SelfBuildWorkspaceError as exc:
+            note_failure("workflow.sealed_candidate_read_failed",
+                         "A workflow output's sealed candidate could not be read; "
+                         "the immutable-candidate check treats it as unreadable.",
+                         component="orchestration_workflow", error=exc, code="sealed_candidate_unreadable",
+                         correlation={"workload_id": wid}, log=getattr(self.fabric, "operation_log", None))
+            return None
         except (LookupError, OSError, RecursionError, TypeError, ValueError):
             return None
         return None
@@ -1450,9 +1459,10 @@ class OrchestrationWorkflowController:
         workload and capsule. A candidate whose proposal has no ownership record here, or binds to another
         operation, is referenced only (a confirmed foreign candidate). Anything else unreadable makes it unsure.
         Never raises."""
-        from .self_build_workspace import SelfBuildProposalReferenceError
+        from .self_build_workspace import SelfBuildProposalReferenceError, SelfBuildWorkspaceError
         seals, referenced, state = set(), set(), {"unsure": False}
-        unreadable = (KeyError, ValueError, UnicodeDecodeError, TypeError, AttributeError, OSError, LookupError)
+        unreadable = (KeyError, ValueError, UnicodeDecodeError, TypeError, AttributeError, OSError, LookupError,
+                      SelfBuildWorkspaceError)
 
         def unsure(noted):
             state["unsure"] = True
