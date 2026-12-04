@@ -7256,12 +7256,22 @@ function renderMediaPlayer() {
       element("h2", "", mediaArtifactTitle(manifest))
     );
     const family = artifactMediaFamily(manifest.media_type);
-    const download = element("a", "button secondary", `Download ${["video", "audio", "image"].includes(family) ? family : "file"}`);
-    download.href = artifactClient.nativeContentPath(manifest.artifact_id);
-    const extension = MEDIA_DOWNLOAD_EXTENSIONS[artifactBareMediaType(manifest.media_type)];
-    download.download = `artifact-${manifest.sha256.slice(0, 16)}${extension ? `.${extension}` : ""}`;
-    download.dataset.focusKey = "media.player.download";
-    download.setAttribute("aria-label", `Download ${mediaArtifactTitle(manifest)}`);
+    let download;
+    if (previewState.status === "cleaned") {
+      // The file is gone: a link would open the server's raw 410 answer in a new page.
+      download = element("button", "button secondary", "File cleaned");
+      download.type = "button";
+      download.disabled = true;
+      download.setAttribute("aria-disabled", "true");
+      download.title = "This file was cleaned by the storage keep settings and can no longer be downloaded.";
+    } else {
+      download = element("a", "button secondary", `Download ${["video", "audio", "image"].includes(family) ? family : "file"}`);
+      download.href = artifactClient.nativeContentPath(manifest.artifact_id);
+      const extension = MEDIA_DOWNLOAD_EXTENSIONS[artifactBareMediaType(manifest.media_type)];
+      download.download = `artifact-${manifest.sha256.slice(0, 16)}${extension ? `.${extension}` : ""}`;
+      download.setAttribute("aria-label", `Download ${mediaArtifactTitle(manifest)}`);
+      download.dataset.focusKey = "media.player.download";
+    }
     stageHeading.append(copy, download);
     stage.append(stageHeading);
     const kind = mediaPlayerKind(manifest);
@@ -7290,6 +7300,8 @@ function renderMediaPlayer() {
       const cleaned = element("div", "media-player-ready");
       const note = element("span", "media-cleaned", previewState.error || MEDIA_CLEANED_WORDS);
       note.dataset.mediaCleaned = "true";
+      note.dataset.focusKey = "media.player.download";
+      note.tabIndex = -1;
       note.setAttribute("role", "note");
       cleaned.append(note);
       stage.append(cleaned);
