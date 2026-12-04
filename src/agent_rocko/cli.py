@@ -89,7 +89,10 @@ from .harness_application_services import (
 from .git_publication_application_services import (
     build_git_publication_application_service_bindings,
 )
-from .git_publication_authority import ReviewedGitPublicationAuthority
+from .git_publication_authority import (
+    ReviewedGitPublicationAuthority,
+    open_git_publication_authority,
+)
 from .inference_team_adoption import (
     InferenceTeamAdoptionAuthority,
     open_inference_team_adoption_authority,
@@ -1792,7 +1795,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         max_log_bytes=256*1024, containment=composition.containment)
                 source_git_root = source_repository_root / ".git"
                 if source_git_root.is_dir() and not source_git_root.is_symlink():
-                    git_publications = ReviewedGitPublicationAuthority(
+                    git_publications = open_git_publication_authority(
                         composition.state_root
                         / "workspaces"
                         / "git-publications.sqlite3",
@@ -1800,19 +1803,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         workspace_experiments=workspace_experiments,
                         operation_log=composition.operation_log,
                     )
-                    configured_git = os.environ.get("AR_GIT_EXECUTABLE", "").strip()
-                    git_publication_executable = configured_git or shutil.which("git")
-                    if (
-                        composition.resource_broker is not None
-                        and git_publication_executable is not None
-                    ):
-                        git_publication_native_runner = (
-                            ResourceGovernedNativeProcessRunner(
-                                composition.resource_broker,
-                                composition.log_root / "publication-native",
-                                containment=composition.containment,
+                    if git_publications is not None:
+                        configured_git = os.environ.get("AR_GIT_EXECUTABLE", "").strip()
+                        git_publication_executable = configured_git or shutil.which("git")
+                        if (
+                            composition.resource_broker is not None
+                            and git_publication_executable is not None
+                        ):
+                            git_publication_native_runner = (
+                                ResourceGovernedNativeProcessRunner(
+                                    composition.resource_broker,
+                                    composition.log_root / "publication-native",
+                                    containment=composition.containment,
+                                )
                             )
-                        )
                 default_cache_root = (
                     Path("/var/cache/agent-rocko")
                     if os.name == "posix"
