@@ -135,6 +135,11 @@ class NativeRuntimeUpdate:
             environment = {key: str(Path(os.environ[key]).absolute()) for key in (
                 'AR_COMPONENT_ROOT', 'AR_CACHE_ROOT', 'AR_GLOBAL_RESOURCE_CONFIG',
                 'AGENT_ROCKO_SOURCE_UPDATE_ROOT') if key in os.environ}
+            # The payload home settings travel verbatim: the folder may be a
+            # Windows or POSIX path and the address is a URL, so neither is
+            # resolved here; payload_home reads them as it always does.
+            environment.update({key: os.environ[key] for key in (
+                'AR_PAYLOAD_FOLDER', 'AR_PAYLOAD_ADDRESS', 'AR_PAYLOAD_HOME') if key in os.environ})
             from .host_resource_pressure import windows_host_observer_environment
             environment.update(windows_host_observer_environment())
             environment.update(AR_STATE_ROOT=str(composition.state_root),
