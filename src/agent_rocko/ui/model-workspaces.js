@@ -1666,6 +1666,59 @@ function formatBytes(value) {
   return `${amount.toFixed(digits)} ${units[index]}`;
 }
 
+// Downloaded Hub repositories (diffusers, ACE-Step and similar) arrive as many
+// sibling files. Fold 2+ non-GGUF/non-.ninfer files sharing one exact
+// (repository_id, revision) into a single repository entry; every loadable
+// model file, standalone download and lone sibling stays an individual entry.
+export function groupDownloadedLocalModels(models) {
+  if (!Array.isArray(models) || models.length === 0) return [];
+  const loadable = (model) => {
+    const filename = typeof model?.filename === "string" ? model.filename : "";
+    return filename.toLowerCase().endsWith(".gguf") || filename.endsWith(".ninfer");
+  };
+  const repositoryOf = (model) => typeof model?.repository_id === "string" && model.repository_id.trim()
+    ? model.repository_id : null;
+  const keyOf = (model) => JSON.stringify([model.repository_id, model.revision || ""]);
+  const groups = new Map();
+  for (const model of models) {
+    if (loadable(model) || repositoryOf(model) === null) continue;
+    const key = keyOf(model);
+    const files = groups.get(key);
+    if (files) files.push(model);
+    else groups.set(key, [model]);
+  }
+  const result = [];
+  const emitted = new Set();
+  for (const model of models) {
+    if (loadable(model) || repositoryOf(model) === null) {
+      result.push({ kind: "file", model });
+      continue;
+    }
+    const key = keyOf(model);
+    const files = groups.get(key);
+    if (files.length < 2) {
+      result.push({ kind: "file", model });
+      continue;
+    }
+    if (emitted.has(key)) continue;
+    emitted.add(key);
+    const first = files[0];
+    const total = files.reduce((sum, file) => {
+      const size = file.size_bytes;
+      return typeof size === "number" && Number.isFinite(size) && size >= 0 ? sum + size : sum;
+    }, 0);
+    result.push({
+      kind: "repository",
+      repository_id: first.repository_id,
+      revision: first.revision || "",
+      source_origin: first.source_origin,
+      total_size_bytes: total,
+      files: files.slice()
+    });
+  }
+  return result;
+}
+
 function safeError(error, fallback) {
   if (error instanceof Error && typeof error.message === "string" && error.message) return error.message;
   return fallback;
@@ -2478,7 +2531,36 @@ function createLibraryRenderer(context) {
         const local = el("details", "panel creator-advanced");
         local.append(el("summary", "", `Downloaded local models (${state.inventory.returned}${state.inventory.has_more ? "+" : ""})`));
         const grid = el("section", "models-route-grid");
-        for (const model of state.inventory.models) {
+        for (const entry of groupDownloadedLocalModels(state.inventory.models)) {
+          if (entry.kind === "repository") {
+            const card = el("article", "panel models-route-card");
+            card.append(
+              el("h3", "", entry.repository_id),
+              stateList(el, [
+                ["Source", entry.repository_id],
+                ["Commit", entry.revision || "—"],
+                ["Files", `${entry.files.length} files`],
+                ["Total size", formatBytes(entry.total_size_bytes)],
+                ["Storage", "Shared single copy"]
+              ])
+            );
+            const files = el("details", "creator-advanced");
+            files.append(el("summary", "", `Files (${entry.files.length})`));
+            const list = el("ul", "models-token-list");
+            for (const file of entry.files) {
+              const row = el("li");
+              const remove = makeButton(el, "Remove", "button secondary");
+              remove.disabled = state.hubStatus !== "idle";
+              remove.addEventListener("click", () => removeModel(file));
+              row.append(el("span", "", `${file.filename} · ${formatBytes(file.size_bytes)}`), remove);
+              list.append(row);
+            }
+            files.append(list);
+            card.append(files);
+            grid.append(card);
+            continue;
+          }
+          const model = entry.model;
           const card = el("article", "panel models-route-card");
           const use = makeButton(el, "Use in Load local", "button primary");
           use.addEventListener("click", () => useHubBinding(model.binding));
