@@ -117,6 +117,9 @@ def _whole(*words: str) -> str:
 # unknown_cancel_action) is a cancel that did not work and is classified by its other words, else "unknown".
 CODE_KINDS = (
     (re.compile(_whole("cancelled", "canceled")), "cancelled"),
+    # CLI51: a workflow stop the caller asked for again with nothing new (orchestrators.manage no_progress_followup,
+    # repeated_target) is the caller's input, not a clock; checked before "no_progress" (a real job watchdog) below.
+    (re.compile(_whole("no_progress_followup", "repeated_target")), "input"),
     (re.compile(r"timeout|timed_out|deadline|time_up|too_long|no_progress|nothing_new|quiet|ceiling|looping|stall|"
                 + _whole("expired")), "clock"),
     (re.compile(r"context_budget|context_full|context_length|no_room|memory|vram|oom|disk_full|no_space|capacity|"
