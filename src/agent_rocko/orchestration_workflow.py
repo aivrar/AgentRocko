@@ -1725,6 +1725,7 @@ class OrchestrationWorkflowController:
         evidence that can't be read says unknown. Saved evidence never changes, so a found answer is kept."""
         from .recorded_model_identity import recorded_output_model_identity
         stages = []
+        streams = {}  # Cold start: stages of one operation share one stream read in this call, never kept after it.
         for key, receipt in sorted(outputs.items())[:16]:
             if not isinstance(receipt, dict):
                 continue
@@ -1737,7 +1738,8 @@ class OrchestrationWorkflowController:
                 found = self._stage_memo.get(memo)
             if found is None:
                 try:
-                    identity = recorded_output_model_identity(self.fabric, receipt, observed_outputs=outputs)
+                    identity = recorded_output_model_identity(self.fabric, receipt, observed_outputs=outputs,
+                                                              stream_cache=streams)
                 except Exception as noted:  # A status read never fails over this; the stage shows as unknown this time.
                     note_failure("workflow.stage_evidence_read_failed",
                                  "A stage's saved model evidence could not be read; the stage shows as unknown this time.",

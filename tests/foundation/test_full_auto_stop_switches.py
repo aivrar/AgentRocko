@@ -42,7 +42,8 @@ def test_the_switches_are_saved_settings_and_exported_only_when_chosen():
     environment = startup_environment(_snapshot(saved), {})
     assert environment[FULL_AUTO_SKIP_STOPS_ENV] == "research write_back"
     assert environment[FULL_AUTO_NEVER_ASKS_ENV] == "1"
-    for key, bad in [("full_auto_skip_stops", []), ("full_auto_skip_stops", ["downloads"]),
+    assert normalize_settings({**defaults(), "full_auto_skip_stops": []}) == normalize_settings(defaults())
+    for key, bad in [("full_auto_skip_stops", None), ("full_auto_skip_stops", ["downloads"]),
                      ("full_auto_skip_stops", ["research", "research"]), ("full_auto_skip_stops", "research"),
                      ("full_auto_never_asks", "unlock"), ("full_auto_never_asks", True), ("full_auto_never_asks", "")]:
         with pytest.raises(ValueError):

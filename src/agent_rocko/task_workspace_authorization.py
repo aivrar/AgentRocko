@@ -157,14 +157,22 @@ class TaskApprovalRouter:
         _require(self.workspace is not None, 'workspace task authority is unavailable')
         return self.workspace.admit_workspace_run(invocation, previous=previous)
 
-    def level_refusal(self, invocation):
-        """perm-levels: Read only's refusal, asked by the executor before any card or coordination call."""
+    def _level_fabric(self):
         for authority in (self.execution, self.workspace, self.build):
             fabric = getattr(authority, 'fabric', None)
             if fabric is not None:
-                from .orchestrator_levels import refusal
-                return refusal(fabric, invocation)
+                return fabric
         return None
+
+    def guard_effect_preparation(self):
+        from .orchestrator_levels import guard_effect_preparation
+        return guard_effect_preparation(self._level_fabric())
+
+    def level_refusal(self, invocation):
+        """perm-levels: Read only's refusal, asked by the executor before any card or coordination call."""
+        from .orchestrator_levels import refusal
+        fabric = self._level_fabric()
+        return refusal(fabric, invocation) if fabric is not None else None
 
 
 class TaskWorkspaceAuthorization:

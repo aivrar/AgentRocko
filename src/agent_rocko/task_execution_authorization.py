@@ -1774,6 +1774,10 @@ class TaskExecutionAuthorization:
                     'report unresolved claims instead of repeating provider refusals or searching to exhaustion. '
                     'Every effect rechecks current permission and the shared limit.'}
 
+    def guard_effect_preparation(self):
+        from .orchestrator_levels import guard_effect_preparation
+        return guard_effect_preparation(self.fabric)
+
     def level_refusal(self, invocation):
         """perm-levels: the executor asks this before any card or coordination call; words for Read only, else None."""
         from .orchestrator_levels import refusal

@@ -26,7 +26,9 @@ from .harness_event_store import (
     HarnessEventStore,
     HarnessEventStoreIntegrityError,
 )
-from .mediated_tool_contracts import MediatedToolIndeterminate, MediatedToolInvocation, MediatedToolReceipt
+from .mediated_tool_contracts import (
+    READ_ONLY_REFUSAL_CODE, MediatedToolApproval, MediatedToolIndeterminate, MediatedToolInvocation, MediatedToolReceipt,
+)
 
 
 EXECUTION_SOURCE_VERSION = "1.0.0"
@@ -238,7 +240,7 @@ class ExecutionSourceReader:
         from .mediated_tool_execution import MediatedToolExecutor
         receipt = MediatedToolExecutor._receipt_from_terminal(event, replayed=False)
         _require(receipt.decision == "deny" and receipt.status == "failed"
-                 and receipt.error_code in {"invalid_arguments", "action_limit_reached"})
+                 and receipt.error_code in {"invalid_arguments", "action_limit_reached", READ_ONLY_REFUSAL_CODE})
         _require(receipt.approval_id is None and receipt.prepared_event_hash is None
                  and receipt.result_artifact is None)
         _require(receipt.operation_id == event.operation_id)
@@ -251,9 +253,12 @@ class ExecutionSourceReader:
         terminals = [e for e in events if e.event_type in _TERMINALS]
         denied = event.payload.get("decision") == "deny"
         if denied:
-            # A declined approval has its exact request, but no effect preparation.
+            # A declined approval has its exact request, but no effect preparation. PL1: Read only may also end an
+            # approved call before preparation, so one approval may sit between the request and the refusal.
             pending = [e for e in events if e.event_type == "mediated_tool.approval_required"]
-            _require(len(events) == 2 and len(pending) == 1 and len(terminals) == 1 and not prepared)
+            approvals = [e for e in events if e.event_type == "mediated_tool.approved"]
+            _require(len(approvals) <= 1 and len(events) == 2 + len(approvals) and len(pending) == 1
+                     and len(terminals) == 1 and not prepared)
             preparation = pending[0]
         else:
             _require(len(prepared) == 1 and len(terminals) <= 1)
@@ -292,6 +297,18 @@ class ExecutionSourceReader:
         if denied:
             _require(receipt.started_at_ns >= preparation.occurred_at_ns
                      and receipt.started_at_ns == receipt.completed_at_ns)
+            if approvals:
+                approved = approvals[0]
+                _require(preparation.sequence < approved.sequence < event.sequence)
+                _require(event.event_type == "mediated_tool.failed" and receipt.error_code == READ_ONLY_REFUSAL_CODE)
+                binding_fields = ("schema_version", "invocation_sha256", "definition_sha256",
+                                  "catalog_sha256", "routing_receipt_sha256")
+                _require(set(approved.payload) == {"approval", *binding_fields}
+                         and all(approved.payload[field] == p[field] for field in binding_fields))
+                envelope = approved.payload["approval"]
+                _require(isinstance(envelope, Mapping))
+                approval = MediatedToolApproval(**dict(envelope))
+                _require(approval.as_dict() == envelope and approval.invocation_sha256 == invocation.invocation_sha256)
         else:
             _require(receipt.decision == p["decision"] and receipt.approval_id == p["approval_id"])
             _require(receipt.prepared_event_hash == preparation.event_hash)
