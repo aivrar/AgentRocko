@@ -2096,7 +2096,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 comfy_supervisors.configure_optional_releases(optional_release_scopes)
                 from .component_setup_jobs import ComponentSetupJobs
                 component_setup_jobs = ComponentSetupJobs(
-                    composition.state_root / "jobs" / "component-setup", pack_manager=component_pack_service)
+                    composition.state_root / "jobs" / "component-setup", pack_manager=component_pack_service,
+                    operation_log=composition.operation_log)
                 # Baby step 8 (W4/W5): a group install builds and selects the Python environment, and a launch repairs
                 # an unusable one once. Nothing happens until the Python set lock is on this installation.
                 from . import python_environment_use
