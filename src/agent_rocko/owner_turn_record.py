@@ -22,6 +22,7 @@ _RUN = "application.orchestrators.run_workflow"
 _START_CHANGE = "application.orchestrators.start_change"
 _TESTS = "application.workspaces.run_tests"
 _MANAGE = "application.workspaces.manage"
+_APPLICATION_UPDATE = "application.self_build.application_update"
 _ARTIFACT_ID = re.compile(r"sha256:[0-9a-f]{64}")
 _MODEL_WRITTEN = re.compile(r"^\W*Host record for this turn:.*$\n?", re.M | re.I)
 _CLAIM = re.compile(r"\b(?:queued|now running|running in the background|will run in the background|i will report|"
@@ -201,6 +202,8 @@ class TurnRecord:
         self.artifacts = []  # Source193: files a tool saved this turn, each with a link the person opens.
         self.stops = []  # Source243: host stops the person must hear about, typed on a refusal's saved detail.
         self.only_read = True  # Source313a: no call so far went to a tool that is not declared read-only.
+        # CLI52: an application update this turn's own apply call queued for the guardian to install.
+        self.queued_update = None
 
     def refused(self, failure_detail):
         """Source243: a refusal that carries a typed stop. Saved details take the same path on a resume."""
@@ -245,6 +248,8 @@ class TurnRecord:
             media = artifact.get("media_type")
             self.artifacts.append({"artifact_id": artifact["artifact_id"],
                                    "media_type": media[:80] if isinstance(media, str) and media else "file"})
+        if tool_id == _APPLICATION_UPDATE and body.get("state") == "queued":
+            self._queued(arguments, body)
         workflow_id = arguments.get("workflow_id") if isinstance(arguments, Mapping) else None
         if tool_id == _START_CHANGE and isinstance(arguments, Mapping) and isinstance(arguments.get("project"), str):
             # Source210 (P206F): start_change runs create_workflow and run_workflow as its own steps. Only a step
@@ -268,10 +273,27 @@ class TurnRecord:
         elif tool_id in TASK_BUILD_EFFECT_TOOLS:
             self.build_steps += 1
 
+    def _queued(self, arguments, body):
+        """CLI52: an apply request for one named candidate that the host answered as queued."""
+        payload = _payload(arguments)
+        action = (arguments.get("action") if isinstance(arguments, Mapping) else None) or payload.get("action")
+        if action not in (None, "apply"):
+            return
+        candidate = (arguments.get("candidate_id") if isinstance(arguments, Mapping) else None) or payload.get(
+            "candidate_id")
+        if not isinstance(candidate, str) or not candidate:
+            return
+        req = body.get("request") if isinstance(body.get("request"), Mapping) else {}
+        if isinstance(req.get("candidate_id"), str) and req["candidate_id"] != candidate:
+            return
+        rev = req.get("source_revision") or body.get("source_revision")
+        self.queued_update = {"state": "queued", "source_revision": rev if isinstance(rev, str) and rev else None}
+
     @property
     def did_work(self):
         return bool(self.update or self.accepted_as or self.patch or self.created or self.started or self.changes
-                    or self.test_runs or self.build_steps or self.write_backs or self.artifacts)
+                    or self.test_runs or self.build_steps or self.write_backs or self.artifacts
+                    or self.queued_update)
 
     def called(self, effect):
         """Source313a: the declared effect of a tool this turn called. Anything but read_only, or no declared
@@ -288,6 +310,10 @@ class TurnRecord:
         parts = []
         if self.update:
             parts.append(_UPDATE_DONE[self.update["state"]].format(revision=str(self.update.get("source_revision"))[:12]))
+        if self.queued_update:
+            revision = self.queued_update.get("source_revision")
+            parts.append(f"queued an application update (source {revision[:12]})" if revision
+                         else "queued an application update")
         if self.accepted_as:
             # Source171: only the workflow's own stages are known here; a self-build's qualification may have run tests.
             parts.append(f"workflow `{self.accepted_as[0]}` {self.accepted_as[1]}")
@@ -366,7 +392,9 @@ def unbacked_claim(text, record, work_state):
                for name in _NAMED.findall(text)):
             return True
         nothing_running = activity.get("state") == "available" and not activity.get("workflows")
-        return nothing_running and not record.started and _CLAIM.search(text) is not None
+        # CLI52: an update this turn queued backs "queued"; a named workflow above still has to exist.
+        return (nothing_running and not record.started and not getattr(record, "queued_update", None)
+                and _CLAIM.search(text) is not None)
     except Exception:
         return False
 
