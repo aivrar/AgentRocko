@@ -11,8 +11,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -477,6 +479,63 @@ def _record(
     return record
 
 
+_ADOPTION_TABLE = "inference_team_adoptions"
+_ADOPTION_COLUMNS = (
+    "adoption_id",
+    "apply_idempotency_key",
+    "record_json",
+    "updated_at_ns",
+)
+
+
+def _preflight_adoption_database(connection: sqlite3.Connection) -> None:
+    """Read-only integrity and schema checks for an existing adoption store."""
+    try:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        objects = connection.execute(
+            "SELECT type,name,sql FROM sqlite_master"
+        ).fetchall()
+        integrity = [
+            tuple(row)
+            for row in connection.execute("PRAGMA integrity_check(1)").fetchall()
+        ]
+        if integrity != [("ok",)]:
+            raise InferenceTeamAdoptionError(
+                "adoption database failed its integrity check"
+            )
+        if not objects:
+            return
+        tables = [
+            row
+            for row in objects
+            if row[1] == _ADOPTION_TABLE
+        ]
+        if (
+            len(tables) != 1
+            or tables[0][0] != "table"
+            or not isinstance(tables[0][2], str)
+            or not tables[0][2].lstrip().upper().startswith("CREATE TABLE")
+        ):
+            raise InferenceTeamAdoptionError(
+                "adoption database schema is incompatible"
+            )
+        # table_xinfo, unlike table_info, also lists generated and hidden
+        # columns, so the complete ordered column list is compared.
+        columns = connection.execute(
+            f"PRAGMA table_xinfo({_ADOPTION_TABLE})"
+        ).fetchall()
+        if tuple(row[1] for row in columns) != _ADOPTION_COLUMNS or any(
+            row[6] != 0 for row in columns
+        ):
+            raise InferenceTeamAdoptionError(
+                "adoption database schema is incompatible"
+            )
+    except sqlite3.DatabaseError as error:
+        raise InferenceTeamAdoptionError(
+            "adoption database could not be read"
+        ) from error
+
+
 class InferenceTeamAdoptionAuthority:
     """Idempotent logical-team apply/status/release with owned-only rollback."""
 
@@ -569,26 +628,87 @@ class InferenceTeamAdoptionAuthority:
             os.close(descriptor)
 
     @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
+    def _connection(self, *, durable: bool = True) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.database_path, isolation_level=None)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA trusted_schema=OFF")
-        connection.execute("PRAGMA synchronous=FULL")
         try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA trusted_schema=OFF")
+            if durable:
+                connection.execute("PRAGMA synchronous=FULL")
             yield connection
         finally:
             connection.close()
 
+    def _preflight_existing(self) -> None:
+        """Validate a saved store with reads that cannot change or add files.
+
+        The caller holds the same cross-process lock as apply and release, so
+        no adoption writer can start, commit or remove its rollback journal
+        while this runs.  Without a rollback journal or WAL file, the saved
+        store is opened through an immutable read-only URI: SQLite then takes
+        no locks, runs no recovery and creates no -wal/-shm/-journal files.
+        When such a file already exists it was left by an interrupted writer,
+        so its recovery is run on a private copy instead, and the saved store
+        and its sidecars are left exactly as found until every check passed.
+        """
+        sidecars = [
+            suffix
+            for suffix in ("-journal", "-wal")
+            if Path(f"{self.database_path}{suffix}").exists()
+        ]
+        if not sidecars:
+            uri = self.database_path.as_uri() + "?mode=ro&immutable=1"
+            connection = sqlite3.connect(uri, uri=True, isolation_level=None)
+            try:
+                _preflight_adoption_database(connection)
+            finally:
+                connection.close()
+            return
+        with tempfile.TemporaryDirectory(
+            prefix=".team-adoptions-preflight-", dir=self.root
+        ) as directory:
+            copy = Path(directory) / self.database_path.name
+            shutil.copyfile(self.database_path, copy)
+            for suffix in sidecars:
+                shutil.copyfile(
+                    Path(f"{self.database_path}{suffix}"), Path(f"{copy}{suffix}")
+                )
+            connection = sqlite3.connect(copy, isolation_level=None)
+            try:
+                _preflight_adoption_database(connection)
+            finally:
+                connection.close()
+
     def _initialize(self) -> None:
-        with self._connection() as connection:
+        # Sidecar discovery, the read-only checks and initialization all run
+        # under the lock apply and release hold for their writes, so startup
+        # never sees a writer's journal appear or vanish mid-check.
+        with self._lock, self._process_lock():
+            self._initialize_locked()
+
+    def _initialize_locked(self) -> None:
+        # A saved store is checked before any connection that could write to
+        # it is opened: a corrupt, damaged or incompatible store is left
+        # byte-for-byte as saved, with no -wal/-shm/-journal files created.
+        try:
+            existing = self.database_path.stat().st_size > 0
+        except FileNotFoundError:
+            existing = False
+        if existing:
+            self._preflight_existing()
+        with self._connection(durable=False) as connection:
             if (
-                str(connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0])
-                .lower()
+                str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+                != "delete"
+                and str(
+                    connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+                ).lower()
                 != "delete"
             ):
                 raise InferenceTeamAdoptionError(
                     "adoption database must use DELETE journal mode"
                 )
+            connection.execute("PRAGMA synchronous=FULL")
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS inference_team_adoptions("
                 "adoption_id TEXT PRIMARY KEY COLLATE BINARY,"
@@ -600,7 +720,10 @@ class InferenceTeamAdoptionAuthority:
                 "CREATE INDEX IF NOT EXISTS inference_team_adoptions_updated "
                 "ON inference_team_adoptions(updated_at_ns,adoption_id)"
             )
-        if os.name != "nt":
+        if (
+            os.name != "nt"
+            and stat.S_IMODE(self.database_path.stat().st_mode) != 0o600
+        ):
             os.chmod(self.database_path, 0o600)
 
     def _now(self) -> int:
@@ -1341,9 +1464,42 @@ class InferenceTeamAdoptionAuthority:
         }
 
 
+def open_inference_team_adoption_authority(
+    state_root: str | Path,
+    *,
+    fabric: InferenceTeamFabric,
+    operation_log: OperationDebugLog | None = None,
+    **kwargs: Any,
+) -> InferenceTeamAdoptionAuthority | None:
+    """The serve start's adoption authority, or None when its store cannot be opened.
+
+    None is what the application services already read as "inference-team
+    adoption is unavailable"; the reason goes to the failure log, the saved
+    store is left untouched, and the rest of AR starts.
+    """
+    try:
+        return InferenceTeamAdoptionAuthority(
+            state_root, fabric=fabric, operation_log=operation_log, **kwargs
+        )
+    except Exception as exc:
+        note_failure(
+            "models.team_adoption.store_unavailable",
+            "The saved inference-team adoption store could not be opened at start; "
+            "inference-team adoption is unavailable until the store is repaired or "
+            "removed.",
+            component="models.team_adoption",
+            error=exc,
+            code="models.team_adoption.store_unavailable",
+            outcome="degraded",
+            log=operation_log,
+        )
+        return None
+
+
 __all__ = [
     "INFERENCE_TEAM_ADOPTION_SCHEMA_VERSION",
     "InferenceTeamAdoptionAuthority",
     "InferenceTeamAdoptionError",
     "MAX_INFERENCE_TEAM_ADOPTIONS",
+    "open_inference_team_adoption_authority",
 ]

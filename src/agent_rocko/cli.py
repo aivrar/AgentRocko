@@ -90,7 +90,10 @@ from .git_publication_application_services import (
     build_git_publication_application_service_bindings,
 )
 from .git_publication_authority import ReviewedGitPublicationAuthority
-from .inference_team_adoption import InferenceTeamAdoptionAuthority
+from .inference_team_adoption import (
+    InferenceTeamAdoptionAuthority,
+    open_inference_team_adoption_authority,
+)
 from .inference_model_fleet import (
     InferenceModelFleetManager,
     InferenceModelFleetShutdownParticipant,
@@ -2897,7 +2900,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         composition.state_root / "controls" / "control-receipts.sqlite3"
                     ),
                 )
-                inference_team_adoptions = InferenceTeamAdoptionAuthority(
+                inference_team_adoptions = open_inference_team_adoption_authority(
                     composition.state_root / "inference-fleet",
                     fabric=orchestrator_fabric,
                     operation_log=composition.operation_log,
