@@ -315,6 +315,7 @@ if ($null -eq $refresh) {
 
 if ($null -eq $refresh) {
 foreach ($relativePath in @(
+    'agent-rocko.sh',
     'pyproject.toml',
     'src',
     'config\product',
@@ -375,8 +376,10 @@ foreach ($requiredStageFile in @(
     (Join-Path $stageRoot 'AgentRocko.exe'),
     (Join-Path $stageRoot 'AgentRockoRuntime.exe'),
     (Join-Path $stageRoot 'app.json'),
+    (Join-Path $stageRoot 'agent-rocko.sh'),
     (Join-Path $stageRoot 'pyproject.toml'),
     (Join-Path $stageRoot 'src\agent_rocko\__init__.py'),
+    (Join-Path $stageRoot 'packaging\linux\container_entry.sh'),
     (Join-Path $stageRoot 'packaging\linux\setup.sh')
 )) {
     Assert-File $requiredStageFile

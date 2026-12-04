@@ -20,7 +20,7 @@ def publish_copy_inventory(candidate: Path, sidecar: dict) -> Path | None:
                     'linux', 'release-info', 'guardian-state'}
     allowed_files = {'AgentRocko.exe', 'AgentRockoRuntime.exe', 'app.json', 'artifact-manifest.json',
         'pyproject.toml', 'webview.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll',
-        'instance.ini', 'Create another copy.cmd', 'START HERE.txt',
+        'instance.ini', 'Create another copy.cmd', 'START HERE.txt', 'agent-rocko.sh',
         'rootfs-component-build-request.json', 'rootfs-component-build-receipt.json',
         'rootfs-component-graph-receipt.json', 'rootfs-component-first-use.json'}
     skip = {'__pycache__', '.git', 'target', 'build', 'node_modules', '.pytest_cache', '.ruff_cache'}

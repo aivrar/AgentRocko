@@ -47,6 +47,7 @@ from .first_party_ui import (
     FirstPartyUiError,
     FirstPartyUiHttpAdapter,
     FirstPartyUiSessionAuthority,
+    runtime_host_platform,
     validate_unique_first_party_ui_headers,
 )
 from .model_harness_runtime import (
@@ -1275,7 +1276,8 @@ def make_server(
                     pass
 
         def _send_application_response(
-            self, response: ApplicationServiceHttpResponse
+            self, response: ApplicationServiceHttpResponse, *,
+            extra_headers: tuple[tuple[str, str], ...] = (),
         ) -> None:
             completion_pending = response.transport_completion_pending
             response_attempted = False
@@ -1283,6 +1285,8 @@ def make_server(
                 response_attempted = True
                 self.send_response(response.status)
                 for name, value in response.headers.items():
+                    self.send_header(name, value)
+                for name, value in extra_headers:
                     self.send_header(name, value)
                 self.send_header("Content-Length", str(len(response.body)))
                 self.send_header("Connection", "close")
@@ -1459,7 +1463,11 @@ def make_server(
                     },
                     b'{"error":{"code":"ui.invalid_request","message":"UI session request is malformed"},"ok":false,"schema_version":1,"status":400}',
                 )
-            return self._send_application_response(response)
+            return self._send_application_response(
+                response,
+                extra_headers=(("X-Agent-Rocko-Host-Platform", runtime_host_platform()),)
+                if method == "GET" and response.status == HTTPStatus.OK else (),
+            )
 
         def _ui_api(self, method: str, parsed_path: Any) -> None:
             if ui_adapter is None:
@@ -2871,6 +2879,8 @@ def make_server(
                             **({"source_revision": runtime_source_revision}
                                if runtime_source_revision is not None else {}),
                             **({"copy_distro": copy_distro} if copy_distro is not None else {}),
+                            # Linux portable: named only on the Linux host; absent means Windows, as before.
+                            **({"host_platform": "linux"} if runtime_host_platform() == "linux" else {}),
                         },
                         extra_headers=(("X-Agent-Rocko-Runtime", f"{build_id};{copy_distro}"),)
                             if copy_distro is not None else (),
