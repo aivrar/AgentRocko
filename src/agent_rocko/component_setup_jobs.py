@@ -49,7 +49,8 @@ class ComponentSetupBusy(RuntimeError):
 class ComponentSetupJobs:
     participant_id = "component-setup-jobs"
 
-    def __init__(self, root, *, pack_manager):
+    def __init__(self, root, *, pack_manager, operation_log=None):
+        self.operation_log = operation_log
         self.root = Path(root).absolute()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if self.root.is_symlink() or self.root.resolve() != self.root:
@@ -77,12 +78,22 @@ class ComponentSetupJobs:
                                  "and not used.",
                                  component="component_setup_jobs", error=checked.error,
                                  code="component_setup.record_unreadable",
-                                 correlation={"document_id": checked.document_id})
+                                 correlation={"document_id": checked.document_id}, log=self.operation_log)
                     continue
-                if document["state"] not in _TERMINAL:
-                    self._update(row.document_id, state="interrupted",
-                        interrupted_from_state=document["state"],
-                        message="Setup was interrupted. Inspect the saved installation, recover it if needed, then review again. Nothing was resubmitted.")
+                try:
+                    if document["state"] not in _TERMINAL:
+                        self._update(row.document_id, state="interrupted",
+                            interrupted_from_state=document["state"],
+                            message="Setup was interrupted. Inspect the saved installation, recover it if needed, then review again. Nothing was resubmitted.")
+                except Exception as exc:
+                    # A readable record that cannot be closed (its identity differs, or the save fails) never stops
+                    # start: it is left exactly as saved, its own status stays strict, and _assert_cleanup_settled
+                    # refuses new work and owner release while it remains.
+                    note_failure("component_setup.restart_record_skipped",
+                                 "A saved component setup record could not be closed at start; it was left as saved.",
+                                 component="component_setup_jobs", error=exc,
+                                 code="component_setup.restart_record_skipped",
+                                 correlation={"document_id": row.document_id}, log=self.operation_log)
         except BaseException:
             os.close(self._owner_fd)
             self._owner_fd = None
@@ -133,7 +144,7 @@ class ComponentSetupJobs:
                          "Installer cleanup for a component setup could not be verified, so the setup is reported "
                          "as needing cleanup.",
                          component="component_setup_jobs", error=error, code="component_setup.cleanup_unverified",
-                         correlation={"job_id": document.get("job_id")})
+                         correlation={"job_id": document.get("job_id")}, log=self.operation_log)
             return {"required": True, "reason": "Installer cleanup could not be verified"}
 
     def _readable_rows(self):
@@ -154,7 +165,7 @@ class ComponentSetupJobs:
                              "A saved component setup record could not be read; it was left as saved and not shown.",
                              component="component_setup_jobs", error=checked.error,
                              code="component_setup.record_unreadable",
-                             correlation={"document_id": checked.document_id})
+                             correlation={"document_id": checked.document_id}, log=self.operation_log)
                 continue
             rows.append(row)
         return rows
@@ -208,7 +219,7 @@ class ComponentSetupJobs:
                                  "as saved and not shown.",
                                  component="component_setup_jobs", error=error,
                                  code="component_setup.record_unreadable",
-                                 correlation={"document_id": row.document_id})
+                                 correlation={"document_id": row.document_id}, log=self.operation_log)
                     continue
                 jobs.append(entry)
             return {"jobs": jobs, "limit": MAX_JOBS, "available": not self._closed,
@@ -226,10 +237,23 @@ class ComponentSetupJobs:
                              "proven and new work or owner release is refused.",
                              component="component_setup_jobs", error=checked.error,
                              code="component_setup.record_unreadable",
-                             correlation={"document_id": checked.document_id})
+                             correlation={"document_id": checked.document_id}, log=self.operation_log)
                 settled = False
                 continue
-            if settled and row.document_id not in self._active and self._cleanup(document)["required"]:
+            inactive = row.document_id not in self._active
+            if (_ID.fullmatch(row.document_id) is None or document.get("job_id") != row.document_id
+                    or (inactive and document["state"] not in _TERMINAL)):
+                # A record whose identity differs, or that no worker owns yet is still unfinished (start could not
+                # close it), cannot prove its installer cleanup settled. It is left exactly as saved.
+                note_failure("component_setup.record_unsettled",
+                             "A saved component setup record has a mismatched identity or was left unfinished, so "
+                             "installer cleanup cannot be proven and new work or owner release is refused.",
+                             component="component_setup_jobs",
+                             code="component_setup.record_unsettled",
+                             correlation={"document_id": row.document_id}, log=self.operation_log)
+                settled = False
+                continue
+            if settled and inactive and self._cleanup(document)["required"]:
                 settled = False
         if not settled:
             raise RuntimeError("Component setup needs exact installer cleanup before new work or owner release")
