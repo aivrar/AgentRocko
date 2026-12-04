@@ -157,7 +157,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       try {
         const body = { action: "endpoints.models", provider_id: provider.value, endpoint: fields.endpoint.value.trim(),
           privacy: privacy.value, credential_ref: credential.value || null };
-        if (!fields.windows_python.parentNode.hidden && fields.windows_python.value.trim()) {
+        if (!linuxHost() && !fields.windows_python.parentNode.hidden && fields.windows_python.value.trim()) {
           body.transport = { kind: "windows_loopback", windows_python: fields.windows_python.value.trim() };
         }
         const catalog = await request(body, true);
@@ -256,6 +256,15 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       startRows[key] = { state, on, off };
     }
     startEditor.append(startFeedback);
+    // Linux portable: a Linux host has no Windows guardian and no Windows Python bridge, so both stay hidden and the
+    // guardian is never asked. The host is known once the UI session is open; each read checks it again.
+    const linuxHost = () => applicationClient.hostPlatform?.() === "linux";
+    function applyHostPlatform() {
+      startEditor.hidden = linuxHost();
+      if (linuxHost()) fields.windows_python.parentNode.hidden = true;
+      return startEditor.hidden;
+    }
+    startEditor.hidden = linuxHost() || typeof applicationClient.readHostPlatform === "function";
     let startAsking = false;
     const confirmedWords = {
       off: "Off.", ready: "On, confirmed by the Windows guardian.",
@@ -274,7 +283,10 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     }
     async function readStartOptions() {
       try {
+        await applicationClient.readHostPlatform?.();
+        if (!active || applyHostPlatform()) return null;
         const value = await request({ action: "endpoints.guardian_options" }, false);
+        if (applyHostPlatform()) return null;
         if (active) showStartOptions(value);
         return value;
       } catch (error) {
@@ -283,13 +295,14 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       }
     }
     async function askGuardian(option, value) {
-      if (!active || startAsking) return;
+      if (!active || startAsking || startEditor.hidden) return;
       startAsking = true;
       for (const row of Object.values(startRows)) row.on.disabled = row.off.disabled = true;
       startFeedback.textContent = "Asked the Windows guardian. Answer its question in Windows; this shows what it confirms.";
       try {
         // The guardian's last answer before this ask: only a newer one for this option is the answer.
         const before = (await readStartOptions())?.written_at_ns ?? null;
+        if (!active || linuxHost()) return;
         await request({ action: "endpoints.guardian_option", option, value }, true);
         // The guardian answers once the person has: read its confirmed state for up to 5 minutes.
         for (let round = 0; round < 100 && active; round += 1) {
@@ -333,7 +346,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         : "No saved key matches this provider and address. Add one under API keys, or choose No API key if the server needs none.";
       let bridgeAllowed = false;
       try { const url = new URL(fields.endpoint.value); bridgeAllowed = privacy.value === "local_only" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname); } catch { /* Incomplete address. */ }
-      fields.windows_python.parentNode.hidden = !bridgeAllowed;
+      fields.windows_python.parentNode.hidden = !bridgeAllowed || linuxHost();
     }
 
     function say(text) { if (active) feedback.textContent = text; }
@@ -491,6 +504,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       try {
         const value = await request({ action: "endpoints.status" }, false);
         if (!active || current !== epoch) return;
+        applyHostPlatform();
         applyStatus(value);
         say(!value.available ? "Saved connection settings are unavailable in this session."
           : pending ? "Save outcome needs checking. Check save repeats the same request safely."
@@ -523,7 +537,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         // Source337a: a saved key is cleared only when the person chose "No API key"; else the save keeps it.
         const saved = snapshot.saved.routes.find((row) => row.route_ref === picker.value);
         route.credential_ref ||= (!keyChosen && saved?.route_ref === route.route_ref && saved.credential_ref) || null;
-        const windowsPython = fields.windows_python.parentNode.hidden ? "" : route.windows_python.trim();
+        const windowsPython = linuxHost() || fields.windows_python.parentNode.hidden ? "" : route.windows_python.trim();
         delete route.windows_python;
         if (windowsPython) route.transport = { kind: "windows_loopback", windows_python: windowsPython };
         pending = { action, expected_revision: formRevision, command_id: makeIdentity("endpoint-settings"),
@@ -1005,11 +1019,13 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         control(local, "LM Studio server URL", "url", connection.endpoint,
           "Server address only, such as http://127.0.0.1:1234. Do not append /v1.",
           value => { connection.endpoint = value; }).maxLength = 2048;
-        const bridge = control(local, "Windows Python path", "text", connection.windows_python,
-          "For LM Studio on Windows, enter the absolute WSL path to Python.exe, for example /mnt/c/Users/you/AppData/Local/Programs/Python/Python313/python.exe. Leave blank for a server reachable directly from Linux.",
-          value => { connection.windows_python = value; });
-        bridge.maxLength = 4096;
-        bridge.placeholder = "/mnt/c/Users/you/…/python.exe";
+        if (!linuxHost()) {
+          const bridge = control(local, "Windows Python path", "text", connection.windows_python,
+            "For LM Studio on Windows, enter the absolute WSL path to Python.exe, for example /mnt/c/Users/you/AppData/Local/Programs/Python/Python313/python.exe. Leave blank for a server reachable directly from Linux.",
+            value => { connection.windows_python = value; });
+          bridge.maxLength = 4096;
+          bridge.placeholder = "/mnt/c/Users/you/…/python.exe";
+        }
       }
       harnessControls.append(local);
       for (const role of ["worker", "reviewer"]) {
@@ -1098,8 +1114,12 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     }
     async function writeHarness() {
       if (!active || busy || saveHarness.disabled) return;
-      harnessPending ||= { action: "endpoints.harness_save", settings: structuredClone(harnessDraft),
-        expected_revision: harnessRevision, command_id: makeIdentity("harness-settings") };
+      if (!harnessPending) {
+        const settings = structuredClone(harnessDraft);
+        if (linuxHost() && settings.lm_studio) settings.lm_studio.windows_python = "";
+        harnessPending = { action: "endpoints.harness_save", settings,
+          expected_revision: harnessRevision, command_id: makeIdentity("harness-settings") };
+      }
       const current = ++epoch;
       busy = true; enable(); harnessFeedback.textContent = "Saving harness settings…";
       let confirmed = false;
@@ -1124,7 +1144,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     return {
       onProductState() {},
       suspend() { active = false; epoch += 1; busy = false; keyFields.secret.value = ""; for (const controller of controllers) controller.abort(); enable(); },
-      resume() { if (!disposed) { active = true; readStatus(); } },
+      resume() { if (!disposed) { active = true; readStatus(); readStartOptions(); } },
       dispose() { disposed = true; active = false; epoch += 1; keyFields.secret.value = ""; for (const controller of controllers) controller.abort(); }
     };
   };

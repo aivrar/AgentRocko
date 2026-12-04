@@ -75,7 +75,9 @@
   "host_prerequisites": [
     "64-bit Windows with WSL2 enabled",
     "Microsoft Edge WebView2 Runtime",
-    "compatible host GPU driver for optional GPU capabilities"
+    "compatible host GPU driver for optional GPU capabilities",
+    "or: 64-bit x86_64 Linux with rootless Podman (working subuid/subgid user namespaces), flock, sha256sum, tar and a web browser, started with agent-rocko.sh",
+    "optional on Linux: NVIDIA driver with the NVIDIA Container Toolkit (CDI) for GPU capabilities"
   ],
   "content_policy": {
     "donor_distros_required_at_runtime": false,

@@ -4024,7 +4024,7 @@ function defaultLoadForm() {
   };
 }
 
-function buildLaunchConfiguration(form) {
+function buildLaunchConfiguration(form, allowWslPinMemory) {
   const runtime = PRESET_RUNTIME[form.presetId];
   if (!runtime) throw new TypeError("Choose a supported local inference preset");
   if (!/^\d+$/.test(form.cpuMillicores) || Number(form.cpuMillicores) < 1) throw new TypeError("CPU cores reserved must be positive, in increments of 0.001 core.");
@@ -4100,7 +4100,7 @@ function buildLaunchConfiguration(form) {
         tool_parser: form.vllmToolParser.trim() || null,
         ...(form.vllmReasoningParser.trim() ? { reasoning_parser: form.vllmReasoningParser.trim() } : {}),
         ...(form.dflashEnabled ? { dflash_tokens: inputInteger(form.dflashTokens, "DFlash tokens", 1, 16),
-          ...(form.wslPinMemory ? { wsl_pin_memory: true } : {}) } : {}),
+          ...(allowWslPinMemory && form.wslPinMemory ? { wsl_pin_memory: true } : {}) } : {}),
         trust_remote_code: form.trustRemoteCode,
         trust_remote_code_review_sha256: form.trustRemoteCode ? form.trustReviewSha.trim() : null,
         enforce_eager: form.enforceEager,
@@ -4265,6 +4265,7 @@ function createLoadRenderer(context, shared) {
   const { el, panel, client, applicationClient, makeIdentity, notify, reportError } = context;
   return function renderModelsLoad() {
     const lifecycle = activeLifecycle(reportError);
+    const linuxHost = () => applicationClient.hostPlatform?.() === "linux";
     let onDemandPanel = null;
     const initialForm = shared.loadDraft ? {...shared.loadDraft, roles:new Set(shared.loadDraft.roles)} : defaultLoadForm();
     if (shared.pendingModelBinding) {
@@ -4403,7 +4404,7 @@ function createLoadRenderer(context, shared) {
       if (!lifecycle.active || state.readStatus !== "ready" || state.actionStatus !== "idle" || state.outcomeUnknown) return;
       const name=state.savedName.trim(), existing=state.savedSetups?.find(row=>row.name===name);
       let configuration;
-      try { if(action==="save") configuration=buildLaunchConfiguration(state.form); }
+      try { if(action==="save") configuration=buildLaunchConfiguration(state.form, !linuxHost()); }
       catch(error){state.savedStatus=safeError(error,"Setup is invalid.");draw();return;}
       const request=lifecycle.begin(); state.actionStatus="saving";state.savedOpen=true;state.savedStatus="Working...";draw();
       try {
@@ -4454,7 +4455,7 @@ function createLoadRenderer(context, shared) {
       setControlsDisabled(details,state.readStatus!=="ready"||state.actionStatus!=="idle"||state.outcomeUnknown);
       container.append(details);
       onDemandPanel ||= createOnDemandSetup({invoke: (path, options) => applicationClient.invoke(path, options), makeIdentity,
-        documentRef: {createElement: tag => el(tag)}, getRecipe: () => ({backend: "local", configuration: buildLaunchConfiguration(state.form)})});
+        documentRef: {createElement: tag => el(tag)}, getRecipe: () => ({backend: "local", configuration: buildLaunchConfiguration(state.form, !linuxHost())})});
       container.append(onDemandPanel);
     }
 
@@ -4805,8 +4806,10 @@ function createLoadRenderer(context, shared) {
             field(el, "Draft repository ID", bindText(input(el, "text", state.form.draftRepositoryId, { placeholder: "owner/compatible-draft" }), "draftRepositoryId"), "Download a compatible native DFlash draft through Model Library first. Agent Rocko uses existing local files only; this does not enable remote code."),
             field(el, "Selected commit", bindText(input(el, "text", state.form.draftRevision, { placeholder: "40-character commit SHA" }), "draftRevision")),
             field(el, "DFlash tokens", bindText(input(el, "number", state.form.dflashTokens, { min: 1, max: 16 }), "dflashTokens"), "Uses the native V2 runner. Reserve RAM and VRAM for target, draft and working memory. More speculative tokens do not guarantee higher throughput."),
-            checkboxControl(el, state.form.wslPinMemory, "Allow WSL pinned memory for DFlash", (value) => { state.form.wslPinMemory = value; invalidatePlan(); }),
-            el("p", "creator-muted", "On WSL, DFlash requires this explicit pinned-memory opt-in and compatible CUDA/UVA support. Pinned memory uses host RAM. The load plan verifies both snapshots and their combined size; it cannot prove arbitrary pairs compatible.")
+            ...(linuxHost() ? [] : [
+              checkboxControl(el, state.form.wslPinMemory, "Allow WSL pinned memory for DFlash", (value) => { state.form.wslPinMemory = value; invalidatePlan(); }),
+              el("p", "creator-muted", "On WSL, DFlash requires this explicit pinned-memory opt-in and compatible CUDA/UVA support. Pinned memory uses host RAM. The load plan verifies both snapshots and their combined size; it cannot prove arbitrary pairs compatible.")
+            ])
           );
         }
         if (state.form.trustRemoteCode) {
@@ -4959,7 +4962,7 @@ function createLoadRenderer(context, shared) {
               ["Draft size", formatBytes(model.draft.size_bytes)],
               ["Combined model files", formatBytes(model.total_size_bytes)],
               ["Speculation", state.plan.configuration.engine === "tqllm" ? "DFlash2 / native default" : model.companion ? `MTP / ${state.plan.configuration.engine_options.speculation_tokens} tokens` : `DFlash / ${state.plan.configuration.engine_options.dflash_tokens} tokens / V2 runner`],
-              ["WSL pinned memory", state.plan.configuration.engine_options.wsl_pin_memory ? "Requested" : "Not requested"]
+              ...(linuxHost() ? [] : [["WSL pinned memory", state.plan.configuration.engine_options.wsl_pin_memory ? "Requested" : "Not requested"]])
             ] : []),
             ...(model.projector ? [["Projector size", formatBytes(model.projector.size_bytes)], ["Vision check", "Required after runtime load"]] : []),
             ["Private listener", `${state.plan.loopback_endpoint.host}:${state.plan.loopback_endpoint.port}`],
@@ -5095,7 +5098,8 @@ function createLoadRenderer(context, shared) {
         client.presets({ signal: request.controller.signal }),
         client.status({ signal: request.controller.signal }),
         applicationClient.invoke("/resources?action=hardware",{readOnly:true,timeoutMs:5000,signal:request.controller.signal})
-          .then(value => readSetupHardware(value).gpu.devices || []).catch(() => [])
+          .then(value => readSetupHardware(value).gpu.devices || []).catch(() => []),
+        applicationClient.readHostPlatform?.()
       ]).then(([presets, fleet, devices]) => {
         if (!lifecycle.current(request.epoch, request.controller)) return null;
         state.presets = presets;
@@ -5130,7 +5134,7 @@ function createLoadRenderer(context, shared) {
       if (!lifecycle.active || state.readStatus !== "ready" || state.actionStatus !== "idle" || state.outcomeUnknown) return Promise.resolve(null);
       let configuration;
       try {
-        configuration = buildLaunchConfiguration(state.form);
+        configuration = buildLaunchConfiguration(state.form, !linuxHost());
       } catch (error) {
         state.formError = safeError(error, "Launch configuration is invalid.");
         state.plan = null;
@@ -5166,7 +5170,7 @@ function createLoadRenderer(context, shared) {
       if (!lifecycle.active || state.readStatus !== "ready" || state.actionStatus !== "idle" || state.outcomeUnknown || !state.confirmed || state.plan === null) return Promise.resolve(null);
       let configuration;
       try {
-        configuration = buildLaunchConfiguration(state.form);
+        configuration = buildLaunchConfiguration(state.form, !linuxHost());
         if (canonicalJson(configuration) !== canonicalJson(state.plan.configuration)) {
           throw new TypeError("Configuration changed after review; run a fresh preflight");
         }

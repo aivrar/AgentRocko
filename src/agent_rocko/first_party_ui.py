@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import os
 import re
 import secrets
 import sys
@@ -43,6 +44,7 @@ from .log_failure import code_kind, failure_fields, failure_of, passed_on_fields
 
 FIRST_PARTY_UI_SCHEMA_VERSION = 1
 FIRST_PARTY_UI_SESSION_PATH = "/api/ui/session"
+HOST_PLATFORM_ENV = "AR_HOST_PLATFORM"
 FIRST_PARTY_UI_CANCEL_PATH = "/api/ui/session/cancel"
 MAX_FIRST_PARTY_UI_CANCEL_BYTES = 512
 MAX_FIRST_PARTY_UI_SHUTDOWN_BYTES = 512
@@ -61,6 +63,12 @@ FIRST_PARTY_UI_POLL_HEADER = "x-agent-rocko-poll"
 _PAGE_POLLS: "OrderedDict[str, None]" = OrderedDict()  # Marked requests in flight, by request ID (bounded).
 _PAGE_POLLS_LOCK = threading.Lock()
 MAX_PAGE_POLLS = 1024
+
+
+def runtime_host_platform(environ: Mapping[str, str] | None = None) -> str:
+    """The portable launcher identifies native Linux; the Windows guardian runs the server in WSL."""
+    value = (os.environ if environ is None else environ).get(HOST_PLATFORM_ENV, "")
+    return "linux" if value.strip().lower() == "linux" else "windows"
 
 
 def page_poll_request(request_id: Any) -> bool:
@@ -1986,5 +1994,6 @@ __all__ = [
     "FirstPartyUiNativeAdmission",
     "FirstPartyUiSessionAuthority",
     "IssuedFirstPartyUiSession",
+    "runtime_host_platform",
     "validate_unique_first_party_ui_headers",
 ]

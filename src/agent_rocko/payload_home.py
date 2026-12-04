@@ -114,15 +114,13 @@ def enabled(environ: Mapping[str, str] | None = None) -> bool:
 
 def _folder_from_setting(value: str) -> Path | None:
     """The AR payload folder as this process sees it: a Windows path under /mnt/<drive>, or an absolute POSIX path."""
-    from .harness_settings import payload_folder
-    value = value.strip()
-    if value.startswith("/"):
-        pure = PurePosixPath(value)
-        if any(part in {".", ".."} for part in pure.parts) or "\x00" in value:
-            return None
-        return Path(pure)
+    from .harness_settings import _posix_payload_folder, payload_folder
+    text = value.strip()
+    if text.startswith("/"):
+        folder = _posix_payload_folder(text, allow_tmp=True)
+        return None if folder is None else Path(folder)
     try:
-        folder = payload_folder(value)
+        folder = payload_folder(text)
     except ValueError:
         return None
     return Path("/mnt", folder[0].lower(), *folder[3:].split("\\"))
@@ -149,6 +147,28 @@ def _check_cancelled(cancelled: Callable[[], bool] | None, item: PayloadFile) ->
 def _link_refusal(error: OSError | None = None) -> PayloadRefused:
     detail = f" ({type(error).__name__})" if error is not None else ""
     return PayloadRefused("link", f"a payload store folder or file is a link, or not what it should be{detail}")
+
+
+def _open_directory(path: Path, *, create: bool = False) -> int:
+    """Walk from the filesystem root through plain directories, holding each parent while opening its child."""
+    anchor, *parts = Path(os.path.abspath(path)).parts
+    folder = os.open(anchor, _DIR)
+    try:
+        for part in parts:
+            if create:
+                try:
+                    os.mkdir(part, 0o700, dir_fd=folder)
+                except FileExistsError:
+                    pass
+                else:
+                    os.fsync(folder)
+            child = os.open(part, _DIR, dir_fd=folder)
+            os.close(folder)
+            folder = child
+    except BaseException:
+        os.close(folder)
+        raise
+    return folder
 
 
 class _Descriptors:
@@ -229,32 +249,13 @@ class PayloadHome:
     def store_path(self, item: PayloadFile) -> Path:
         return self.store_root / "sha256" / item.sha256 / item.name
 
-    @staticmethod
-    def _plain_file(root: Path, parts: tuple[str, ...]) -> Path | None:
-        """root/parts when root and every step below it is a real folder and the last a real file; None when missing.
-        A link anywhere at or below root is a refusal. (The payload folder: read only, never written.)"""
-        current = root
-        for index, part in enumerate((None, *parts)):
-            if part is not None:
-                current = current / part
-            try:
-                mode = current.lstat().st_mode
-            except FileNotFoundError:
-                return None
-            if stat.S_ISLNK(mode) or (hasattr(current, "is_junction") and current.is_junction()):
-                raise PayloadRefused("link", "a link was found where a payload file was looked for")
-            last = index == len(parts)
-            if (last and not stat.S_ISREG(mode)) or (not last and not stat.S_ISDIR(mode)):
-                return None
-        return current
-
     def _store_entry(self, item: PayloadFile) -> os.stat_result | None:
         """The store file's own status, through folder descriptors; None when any step is missing. A link is a
         refusal."""
         held = _Descriptors()
         try:
             try:
-                folder = held.keep(os.open(self.store_root, _DIR))
+                folder = held.keep(_open_directory(self.store_root))
                 for part in ("sha256", item.sha256):
                     folder = held.keep(os.open(part, _DIR, dir_fd=folder))
                 status = os.stat(item.name, dir_fd=folder, follow_symlinks=False)
@@ -277,8 +278,20 @@ class PayloadHome:
     def _folder_hit(self, item: PayloadFile) -> Path | None:
         if self.folder is None:
             return None
-        path = self._plain_file(self.folder, PurePosixPath(item.relative).parts)
-        return path if path is not None and path.lstat().st_size == item.size else None
+        path = self.folder / item.relative
+        try:
+            folder = _open_directory(path.parent)
+            try:
+                status = os.stat(path.name, dir_fd=folder, follow_symlinks=False)
+            finally:
+                os.close(folder)
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            raise PayloadRefused("link", "a payload folder is a link or could not be opened") from error
+        if stat.S_ISLNK(status.st_mode):
+            raise PayloadRefused("link", "a link was found where a payload file was looked for")
+        return path if stat.S_ISREG(status.st_mode) and status.st_size == item.size else None
 
     def locate(self, item: PayloadFile) -> Path | None:
         """The store's or the folder's copy when its size is right (no copy, no hashing); None otherwise. For the
@@ -450,13 +463,9 @@ class PayloadHome:
     def _open_beneath(root: Path, parts: tuple[str, ...]) -> Any:
         """root/parts opened one step at a time from the folder before it, never following a link at any step."""
         try:
-            folder = os.open(root, _DIR)
+            folder = _open_directory(root.joinpath(*parts[:-1]))
             try:
-                for part in parts[:-1]:
-                    inner = os.open(part, _DIR, dir_fd=folder)
-                    os.close(folder)
-                    folder = inner
-                descriptor = os.open(parts[-1], os.O_RDONLY | _NOFOLLOW | _CLOEXEC, dir_fd=folder)
+                descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | _NOFOLLOW | _CLOEXEC, dir_fd=folder)
             finally:
                 os.close(folder)
         except OSError as error:
@@ -509,18 +518,8 @@ class PayloadHome:
     def _open_store_root(self) -> int:
         """The store root, made with its missing parents when needed (each new folder's parent synced, W2a C7), then
         opened once without following a link."""
-        missing, current = [], self.store_root
-        while not os.path.lexists(current) and current != current.parent:
-            missing.append(current)
-            current = current.parent
-        for path in reversed(missing):
-            try:
-                os.mkdir(path, 0o700)
-            except FileExistsError:
-                continue
-            self._sync_folder(path.parent)
         try:
-            return os.open(self.store_root, _DIR)
+            return _open_directory(self.store_root, create=True)
         except OSError as error:
             raise _link_refusal(error) from None
 
@@ -536,14 +535,6 @@ class PayloadHome:
             return held.keep(os.open(name, _DIR, dir_fd=parent))
         except OSError as error:
             raise _link_refusal(error) from None
-
-    @staticmethod
-    def _sync_folder(path: Path) -> None:
-        descriptor = os.open(path, os.O_RDONLY | _CLOEXEC)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
 
     class _Lock:
         """W2a C3: one lock file per sha256 under .locks, opened relative to the held .locks descriptor; it must be a

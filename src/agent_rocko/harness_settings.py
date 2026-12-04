@@ -128,9 +128,47 @@ def copy_folder(value):
     return value[0].upper() + value[1:]
 
 
+_POSIX_PAYLOAD_FORBIDDEN_TOPS = frozenset({
+    "etc", "proc", "sys", "dev", "boot", "root", "bin", "sbin", "lib", "lib64", "usr", "var", "run", "tmp"})
+_POSIX_PAYLOAD_USER_TOPS = frozenset({"home", "users"})
+
+
+def _posix_payload_folder(value, *, allow_tmp=False):
+    """Linux portable (phase 1): a safe absolute POSIX folder, such as /opt/app/config/product inside the Linux
+    container or /home/alice/ar-payload. Never a system root, a credential/profile folder or a bare home folder.
+    Returns it without a closing slash, or None when it is not acceptable."""
+    if len(value) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in value) or "\\" in value:
+        return None
+    text = value.rstrip("/")
+    if not text.startswith("/"):
+        return None
+    parts = text[1:].split("/")
+    if not parts or any(part in {"", ".", ".."} for part in parts):
+        return None
+    lowered = [part.lower() for part in parts]
+    forbidden_tops = _POSIX_PAYLOAD_FORBIDDEN_TOPS - ({"tmp"} if allow_tmp and len(parts) >= 2 else set())
+    if (lowered[0] in forbidden_tops or COPY_FOLDER_FORBIDDEN_PARTS & set(lowered)
+            or (lowered[0] in _POSIX_PAYLOAD_USER_TOPS and len(parts) <= 2)):
+        return None
+    if lowered[0] == "mnt" and len(parts) >= 2 and re.fullmatch(r"[a-z]", lowered[1]):
+        try:
+            copy_folder(parts[1] + ":\\" + "\\".join(parts[2:]))
+        except ValueError:
+            return None
+    return text
+
+
 def payload_folder(value):
     """Baby step 8 (W2): the AR payload folder, a full Windows folder path under the rule of a folder Rocko may copy
-    from (never a system, profile, app-data or credential folder)."""
+    from (never a system, profile, app-data or credential folder). Linux portable: or a safe absolute POSIX folder
+    under the same rule (never a system root such as /etc, nor a bare home folder)."""
+    if isinstance(value, str) and value.startswith("/"):
+        folder = _posix_payload_folder(value)
+        if folder is not None:
+            return folder
+        raise ValueError("The AR payload folder must be a full Windows folder path, or an absolute Linux folder path, "
+                         "that is not a system, profile, app-data or credential folder, such as E:\\AR-payload or "
+                         "/home/you/ar-payload")
     try:
         return copy_folder(value)
     except ValueError:

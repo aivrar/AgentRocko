@@ -667,6 +667,7 @@ export class FirstPartyApplicationClient {
     this._setTimeout = setTimeoutImpl;
     this._clearTimeout = clearTimeoutImpl;
     this._session = null;
+    this._hostPlatform = "windows";
     this._sessionPromise = null;
     this._activeControllers = new Set();
     this._controlControllers = new Set();
@@ -677,6 +678,17 @@ export class FirstPartyApplicationClient {
 
   get disposed() {
     return this._disposed;
+  }
+
+  // Linux portable: the host the server runs on, from the UI session ("linux" or "windows", the default until a
+  // session says otherwise). Windows-only controls hide themselves when it is "linux".
+  hostPlatform() {
+    return this._hostPlatform;
+  }
+
+  async readHostPlatform() {
+    await this._ensureSession();
+    return this.hostPlatform();
   }
 
   abortActive() {
@@ -798,6 +810,8 @@ export class FirstPartyApplicationClient {
     if (!response.ok) throw responseError(response, payload, id);
     this._assertUsable();
     this._session = validateSession(payload);
+    const platform = response.headers.get("X-Agent-Rocko-Host-Platform") ?? payload.host_platform;
+    this._hostPlatform = platform === "linux" ? "linux" : "windows";
     return this._session;
   }
 

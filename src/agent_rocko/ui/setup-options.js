@@ -127,10 +127,12 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   lmPanel.append(el("h3", "", "Connect LM Studio"), el("p", "creator-help", "Rocko's LM Studio SDK support manages model loading and unloading; inference uses the server API. LM Studio itself must be installed and its server running."));
   const lmOrigin = field(lmForm, "LM Studio server URL", "url", "http://127.0.0.1:1234", "Use the server address without /v1."); lmOrigin.maxLength = 2048;
   const lmBridge = field(lmForm, "Windows Python path", "text", "", "Optional WSL bridge to LM Studio on Windows: /mnt/c/.../python.exe. Leave blank when directly reachable."); lmBridge.maxLength = 4096;
+  const linuxHost = () => applicationClient.hostPlatform?.() === "linux";
+  const lmWindowsPython = () => linuxHost() ? "" : lmBridge.value.trim();
   const lmSave = button("Save LM Studio connection", () => saveSettings("lmstudio"));
   const lmActions = el("div", "creator-actions");
   lmActions.append(lmSave, button("Open LM Studio controls", () => navigate("models", "lmstudio")), button("Use its API for chat", () => {
-    try { useLocalEndpoint(validOrigin(), lmBridge.value.trim()); } catch (error) { note.textContent = error.message; }
+    try { useLocalEndpoint(validOrigin(), lmWindowsPython()); } catch (error) { note.textContent = error.message; }
   }));
   lmPanel.append(lmForm, el("p", "creator-help", "Use its API for chat connects to a model you manage in LM Studio, including through the Windows bridge. Enter its actual loaded context; Rocko does not load or unload it. Saving SDK management separately does not select a primary model."), lmActions,
     button("Ask Rocko about LM Studio", () => help("Check my LM Studio connection and available models. Help me choose context, parallel requests and GPU settings that fit my hardware, then use the model for Chat or workers. Explain anything you cannot verify.")));
@@ -194,6 +196,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       ? `Saved; it applies when the current task finishes. Still using ${oldModel} now.` : waitingForPrimary)
       : "This is your current chat model.";
     lmSave.disabled = !ready || Boolean(pending && pending.kind !== "lmstudio");
+    lmBridge.parentNode.hidden = linuxHost();
     localSave.disabled = !ready || Boolean(pending && pending.kind !== "local") || (!pending && !localSetups.some(row => row.name === localSetup.value));
     localSave.textContent = pending?.kind === "local" ? "Check local setup save" : "Use local setup for chat";
     cliSave.textContent = pending?.kind === "cli" ? "Check model save" : "Use this model for chat";
@@ -478,7 +481,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
           const needed = Math.max(2, (settings.background_slots ?? 1) + 1);
           settings.provider_limits["agent-rocko-local"] = Math.max(needed, settings.provider_limits["agent-rocko-local"] || 0, snapshot.provider_limits["agent-rocko-local"] || 0);
         } else {
-          const endpoint = validOrigin(), bridge = lmBridge.value.trim();
+          const endpoint = validOrigin(), bridge = lmWindowsPython();
           if (bridge.length > 4096 || /[\u0000-\u001f\u007f]/.test(bridge) || (bridge && (!bridge.startsWith("/") || !bridge.toLowerCase().endsWith(".exe") || bridge.includes("\\") || bridge.split("/").includes("..") || !["127.0.0.1", "localhost"].includes(new URL(endpoint).hostname)))) throw new Error("The Windows bridge needs an absolute WSL path to Python.exe and a loopback server URL.");
           settings.lm_studio = { endpoint, windows_python: bridge };
         }

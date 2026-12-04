@@ -216,7 +216,8 @@ function Read-PortableQualifiedBaseInputs {
         $preserve += $treeFiles
     }
     }
-    foreach ($relative in @('packaging/linux/setup.sh', 'packaging/linux/verify_source_refresh.py')) {
+    foreach ($relative in @('agent-rocko.sh', 'packaging/linux/container_entry.sh',
+            'packaging/linux/setup.sh', 'packaging/linux/verify_source_refresh.py')) {
         if (-not $sourceFiles.ContainsKey($relative)) { throw "Qualified refresh recipe is missing: $relative" }
     }
     foreach ($relative in ($preserve | Select-Object -Unique)) {
@@ -355,7 +356,7 @@ function Read-PortableSourceRefresh {
 
 function Copy-PortableRefreshSource($Refresh, [string]$StageRoot) {
     foreach ($relative in $Refresh.SourceFiles.Keys) {
-        if ($relative -eq 'pyproject.toml' -or
+        if ($relative -in @('pyproject.toml', 'agent-rocko.sh') -or
             $relative -match '^(src/|config/|contracts/|engines/|packaging/)') {
             if ($relative -ceq 'config/product/native-host-build-receipt.json') { continue }
             $target = Join-Path $StageRoot $relative

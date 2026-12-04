@@ -326,6 +326,10 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     element("p", "settings-bounded-note", "Deleting files frees space inside Agent Rocko's disk files, but Windows gets it back only when a disk file is made smaller. Open this to see how much can come back from each disk and how long it takes."),
     shrinkBody);
   root.append(shrinkBox, message);
+  // Linux portable: a Linux host has no Windows disk file to give space back to; the box stays hidden and unread.
+  // The host is known once the UI session is open, so it is checked again after the first storage read.
+  const linuxHost = () => applicationClient.hostPlatform?.() === "linux";
+  shrinkBox.hidden = linuxHost() || typeof applicationClient.readHostPlatform === "function";
 
   let status = null, harness = null, keepDraft = null, keepPending = null;
   let running = null, timer = null, polls = 0, disposed = false, plan = null, inventory = null, applied = null;
@@ -635,7 +639,7 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
       if (counter?.readable) rows.push(element("p", "", `${size(counter.freed_bytes)} freed by cleanups so far. This space is free inside Agent Rocko's disk file; the file itself has not been made smaller.`));
       if (applied.counter_problem) rows.push(element("small", "", `The freed counter: ${applied.counter_problem.replaceAll("_", " ")}.`));
       // The server's offer after a cleanup: enough can now come back to Windows to be worth the wait.
-      if (typeof applied.give_back?.words === "string") {
+      if (!linuxHost() && typeof applied.give_back?.words === "string") {
         const note = element("p", "settings-bounded-note", `${applied.give_back.words} `);
         note.dataset.giveBack = "true";
         const show = button("Show how to give it back", "button secondary", "settings.system.storage.give-back");
@@ -808,6 +812,8 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
 
   async function readShrink() {
     try {
+      await applicationClient.readHostPlatform?.();
+      if (disposed || linuxHost()) { shrinkBox.hidden = true; return; }
       const value = await call({ action: "shrink_status" }, true);
       if (disposed) return;
       shrink = value;
@@ -821,7 +827,7 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
 
   // One request at a time; words: the confirmation, or null for none. True when the server took the request.
   async function askShrink(body, words) {
-    if (shrinkAsking) return false;
+    if (shrinkAsking || shrinkBox.hidden || linuxHost()) return false;
     if (words !== null && !confirm(words)) {
       say("Nothing was asked.");
       drawShrink();
@@ -890,6 +896,7 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     try {
       status = await call({ action: "status" }, true);
       if (disposed) return;
+      shrinkBox.hidden = linuxHost();
       if (status?.schema_version !== 1 || !Array.isArray(status.categories)) throw new Error("The storage status is invalid.");
       folderSizes = status.folder_sizes ?? null;
       if (status.last_inventory) { inventory = status.last_inventory; drawInventory(); followSizes(); }

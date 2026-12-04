@@ -4324,3 +4324,32 @@ test("the repo-copy level is a fifth stop switch and the warning names it", asyn
   assert.deepEqual(saved.settings.full_auto_skip_stops, ["workspace_edits"]);
   mount.dispose();
 });
+
+
+// Linux portable: the WSL pinned-memory opt-in is a WSL setting. On a Linux host (the UI session says "linux") the
+// DFlash form neither shows it nor sends it; on Windows (or a client that does not say) it shows as before.
+for (const host of ["windows", "linux", null]) {
+  test(`DFlash shows the WSL pinned-memory opt-in only off a Linux host (${host ?? "not said"})`, async () => {
+    const h=harness(async(path,{body})=>{
+      if(body.action==="presets")return presets();
+      if(body.action==="status")return fleetStatus();
+      if(body.action==="load_plan")return loadPlan(body.configuration);
+      throw new Error(`Unexpected ${path}: ${body.action}`);
+    });
+    if (host !== null) h.application.hostPlatform = () => host;
+    const mount=h.renderers.load();await settle();
+    const set=(label,value)=>{const c=fieldControl(h.workspace,label);c.value=value;c.dispatch("input");};
+    for(const [label,value]of[["Repository ID","Test/Target"],["Exact commit revision","1".repeat(40)],["Stable GPU reservations","GPU-11111111-2222-3333-4444-555555555555=6144"]])set(label,value);
+    const enableDraft=fieldControl(h.workspace,"Enable experimental DFlash");enableDraft.checked=true;enableDraft.dispatch("change");
+    for(const [label,value]of[["Draft repository ID","Test/Draft"],["Selected commit","8".repeat(40)],["DFlash tokens","6"]])set(label,value);
+    const shown=descendants(h.workspace).some(n=>n.tagName==="LABEL"&&n.textContent.includes("Allow WSL pinned memory"));
+    assert.equal(shown,host!=="linux");
+    assert.equal(/On WSL, DFlash requires/.test(h.workspace.textContent),host!=="linux");
+    if(shown){const pin=fieldControl(h.workspace,"Allow WSL pinned memory");pin.checked=true;pin.dispatch("change");}
+    byText(h.workspace,"button","Review load").click();await settle();
+    const options=h.application.calls.find(c=>c.options.body?.action==="load_plan").options.body.configuration.engine_options;
+    assert.equal(options.dflash_tokens,6);
+    assert.equal(options.wsl_pin_memory,host==="linux"?undefined:true);
+    mount.dispose();
+  });
+}

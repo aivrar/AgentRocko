@@ -31,6 +31,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     let needsRefresh = false, initialSelectionApplied = false, preferredRoute = null, preferredKey = null;
     let optionBusy = false, optionLocked = false, setupOptions = null, standaloneKey = null, discovered = [], lastCheck = null;
     let contextEdited = false, contextNeedsInput = false;
+    const linuxHost = () => applicationClient.hostPlatform?.() === "linux";
     let primaryPoll;
     function pollPrimary() {
       if (!active) return;
@@ -145,7 +146,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       provider.parentNode.hidden = kind.value !== "compatible";
       endpoint.disabled = !editable || Object.hasOwn(REMOTE_API_PRESETS, kind.value);
       endpoint.parentNode.hidden = Object.hasOwn(REMOTE_API_PRESETS, kind.value);
-      bridge.parentNode.hidden = kind.value !== "local";
+      bridge.parentNode.hidden = kind.value !== "local" || linuxHost();
       account.parentNode.hidden = kind.value !== "cloudflare";
       const directoryEntry = snapshot?.hosted_providers?.find(row => row.provider_id === kind.value);
       providerNote.textContent = directoryEntry ? directoryEntry.note + " Remaining balance is unknown unless the provider exposes it." : "";
@@ -265,6 +266,10 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       if (!active || busy || optionBusy) return;
       const current = ++epoch; busy = true; updateControls();
       try {
+        if (applicationClient.readHostPlatform) {
+          await applicationClient.readHostPlatform();
+          if (!active || current !== epoch) return;
+        }
         const value = await request({ action: "endpoints.status" }, false);
         if (!active || current !== epoch) return;
         applyStatus(value);
@@ -293,7 +298,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     }
     function endpointTransport() {
       const executable = bridge.value.trim();
-      if (kind.value !== "local" || !executable) return {};
+      if (linuxHost() || kind.value !== "local" || !executable) return {};
       const url = new URL(canonicalEndpoint(endpoint.value));
       if (url.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(url.hostname)) throw new Error("The Windows bridge requires an HTTP Windows loopback URL.");
       if (!executable.startsWith("/") || !executable.toLowerCase().endsWith(".exe") || executable.length > 4096 || /[\u0000-\u001f\u007f]/.test(executable)) throw new Error("Enter an absolute WSL path to Windows Python, ending in .exe.");
