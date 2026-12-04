@@ -293,6 +293,7 @@ _UI_ASSET_SPECS = {
         "text/javascript; charset=utf-8",
     ),
     "/ui/endpoint-key-intake.js": ("endpoint-key-intake.js", "text/javascript; charset=utf-8"),
+    "/ui/chat-token-vault.js": ("chat-token-vault.js", "text/javascript; charset=utf-8"),
     "/ui/endpoint-settings.js": (
         "endpoint-settings.js",
         "text/javascript; charset=utf-8",
