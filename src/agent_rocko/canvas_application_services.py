@@ -108,18 +108,37 @@ def _translate(error: BaseException) -> ApplicationServiceError:
     )
 
 
+_STORE_UNAVAILABLE_REASON = (
+    "The saved Canvas store could not be opened at start; Canvases are unavailable "
+    "until the store is repaired or removed"
+)
+
+
+def _store_unavailable() -> ApplicationServiceError:
+    return ApplicationServiceError(
+        "canvases.store_unavailable", _STORE_UNAVAILABLE_REASON, status=503
+    )
+
+
 def build_canvas_application_service_bindings(
-    authority: CanvasAuthority,
+    authority: CanvasAuthority | None,
     *, workspace: WorkspaceExperimentAuthority | None = None, fabric=None, previews=None,
 ) -> tuple[ApplicationServiceBinding, ...]:
-    """Bind bounded Canvas reads and mutations without assuming a frontend."""
+    """Bind bounded Canvas reads and mutations without assuming a frontend.
 
-    if not isinstance(authority, CanvasAuthority):
-        raise TypeError("authority must be CanvasAuthority")
+    authority is None when the saved Canvas store could not be opened at start
+    (open_canvas_authority): both capabilities then report unavailable and
+    their handlers fail closed with canvases.store_unavailable (HTTP 503).
+    """
+
+    if authority is not None and not isinstance(authority, CanvasAuthority):
+        raise TypeError("authority must be CanvasAuthority or null")
 
     def read(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
+        if authority is None:
+            raise _store_unavailable()
         try:
             if not isinstance(payload, Mapping):
                 raise TypeError("request must be an object")
@@ -225,6 +244,8 @@ def build_canvas_application_service_bindings(
     def manage(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
+        if authority is None:
+            raise _store_unavailable()
         try:
             if context.cancelled():
                 raise CanvasCancelled("Canvas command was cancelled before execution")
@@ -404,6 +425,15 @@ def build_canvas_application_service_bindings(
             raise _translate(exc) from None
 
     def status(capability_id: str) -> ApplicationCapabilityStatus:
+        if authority is None:
+            return ApplicationCapabilityStatus(
+                capability_id,
+                "unavailable",
+                "degraded",
+                "blocked",
+                False,
+                reason=_STORE_UNAVAILABLE_REASON,
+            )
         return ApplicationCapabilityStatus(
             capability_id,
             "available",
