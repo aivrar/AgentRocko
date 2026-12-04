@@ -34,7 +34,7 @@ from .browser_control import (
 )
 from .canvas_application_services import build_canvas_application_service_bindings
 from .canvas_preview import CanvasPreviewRuntime, CanvasPreviewShutdownParticipant
-from .canvas_authority import CanvasAuthority
+from .canvas_authority import CanvasAuthority, open_canvas_authority
 from .checkpoint_status import (
     CheckpointStatusError,
     create_status_adapter,
@@ -1665,7 +1665,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         settings_authority = None
         endpoint_configuration_manager = None
         endpoint_pool = None
-        canvas_authority = None
+        canvas_authority: CanvasAuthority | None = None
         canvas_preview_runtime = None
         browser_control_runtime = None
         connector_manager = None
@@ -2447,12 +2447,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         for grant in orchestrator_fabric.agent_graph.snapshot().grants
                     )
 
-                canvas_authority = CanvasAuthority(
+                canvas_authority = open_canvas_authority(
                     composition.state_root / "canvases" / "canvases.sqlite3",
+                    operation_log=composition.operation_log,
                     artifact_store=product_artifacts,
                     authorization_hook=_canvas_authorized,
                 )
-                if browser_control_runtime is not None:
+                if canvas_authority is not None and browser_control_runtime is not None:
                     canvas_preview_runtime = CanvasPreviewRuntime(canvas_authority, browser_control_runtime, fabric=orchestrator_fabric)
                     orchestrator_fabric.canvas_preview_runtime = canvas_preview_runtime
                 orchestrator_fabric.comfy_supervisors = comfy_supervisors  # restartsay1: a restart stops an idle ComfyUI.
