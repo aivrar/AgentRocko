@@ -9268,9 +9268,17 @@ class OrchestratorFabric:
             return {
                 "capsule_count": len(capsules),
                 "streams": results,
-                "verification": self.historical_archive.status(
-                    stream_id=session_stream_id(capsules[0].session)
-                    if capsule_id is not None else None,
+                "verification": (
+                    self.historical_archive.status(
+                        stream_ids=tuple(
+                            session_stream_id(item.session) for item in capsules
+                        )
+                    )
+                    if capsule_id is None and authority is not None
+                    else self.historical_archive.status(
+                        stream_id=session_stream_id(capsules[0].session)
+                        if capsule_id is not None else None,
+                    )
                 ),
             }
 

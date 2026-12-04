@@ -3427,12 +3427,23 @@ def build_orchestrator_application_service_bindings(
                 if not set(authority.readable_capsule_ids).issubset(current.readable_capsule_ids):
                     raise PermissionError("History permissions changed during refresh")
                 return result
-            if action == "status":
+            if action in {"status", "verify"}:
+                # Report only the conversation streams this caller may read.
                 _fields(payload, {"action"})
-                return dict(fabric.historical_archive.status(), installation_birth=fabric.installation_birth())
-            if action == "verify":
-                _fields(payload, {"action"})
-                return fabric.historical_archive.verify()
+                authority = fabric.history_authority(context.principal.principal_id)
+                if not authority.readable_capsule_ids:
+                    raise PermissionError("No conversation history is readable")
+                if action == "status":
+                    result = dict(
+                        fabric.historical_archive.status(stream_ids=authority.readable_stream_ids),
+                        installation_birth=fabric.installation_birth(),
+                    )
+                else:
+                    result = fabric.historical_archive.verify(stream_ids=authority.readable_stream_ids)
+                current = fabric.history_authority(context.principal.principal_id)
+                if not set(authority.readable_capsule_ids).issubset(current.readable_capsule_ids):
+                    raise PermissionError("History permissions changed during history read")
+                return result
             authority = fabric.history_authority(context.principal.principal_id)
             if action in {"search_execution", "recall_execution", "refresh_execution", "execution_status"}:
                 # Execution streams may contain records owned by different capsules.
