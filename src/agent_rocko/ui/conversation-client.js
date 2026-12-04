@@ -2445,7 +2445,7 @@ export class ConversationClient {
     }
   }
 
-  async _executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds = null, reviewCandidateIds = [], qualifyCandidateIds = [], workspaceTask = null, executionPolicy = null, followUpSuggestion = null) {
+  async _executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds = null, reviewCandidateIds = [], qualifyCandidateIds = [], workspaceTask = null, executionPolicy = null, followUpSuggestion = null, afterIntake = []) {
     const controller = new AbortController();
     const epoch = ++selected.epoch;
     selected.controller = controller;
@@ -2481,8 +2481,11 @@ export class ConversationClient {
     this._publish(selected, { immediate: true });
     let streamWatch = null;
     try {
-      normalizedPrompt = await prepareEndpointKeyPrompt(this._applicationClient, normalizedPrompt, controller.signal);
+      normalizedPrompt = await prepareEndpointKeyPrompt(this._applicationClient, normalizedPrompt, controller.signal, afterIntake);
       this._assertEpoch(selected, epoch);
+      if (afterIntake.length && new TextEncoder().encode(normalizedPrompt).byteLength > MAX_PROMPT_BYTES) {
+        throw new RangeError("Message exceeds its durable limit after API key intake.");
+      }
       selected.activeTurn.prompt = normalizedPrompt;
       streamWatch = this._watchOpenStream(selected, requestId, controller);
       const stream = await this._applicationClient.stream(CHAT_PATH, {
@@ -2600,7 +2603,7 @@ export class ConversationClient {
       card.suggestionId);
   }
 
-  async send(handle, prompt) {
+  async send(handle, prompt, afterIntake = []) {
     this._ensureLive();
     const selected = this._resolveHandle(handle);
     const replacesCard = selected.phase === "waiting_approval" && selected.activeTurn === null;  // approve1 (C)
@@ -2647,7 +2650,7 @@ export class ConversationClient {
     selected.qualifySavedCandidateDraft = false;
     const executionPolicy = selected.executionPolicyDraft;
     selected.executionPolicyDraft = selected.levelPolicy ?? readStandingMode(selected.capsule.capsuleId);
-    return this._executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds, reviewCandidateIds, qualifyCandidateIds, workspaceTask, executionPolicy);
+    return this._executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds, reviewCandidateIds, qualifyCandidateIds, workspaceTask, executionPolicy, null, afterIntake);
   }
 
   _sameApprovalTurn(selected, requestId, invocationId, epoch, phase) {
