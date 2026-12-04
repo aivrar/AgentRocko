@@ -79,6 +79,7 @@ from .control_application_services import (
     DurableControlReceiptStore,
     application_service_cancel_adapter,
     build_control_application_service_bindings,
+    open_control_receipt_store,
 )
 from .api_contracts import build_api_contract_application_service_binding
 from .application_services import load_application_service_catalog
@@ -2900,8 +2901,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     ),
                     composition.resource_broker,
                     owner_instance_id=composition.instance_id,
-                    receipt_store=DurableControlReceiptStore(
-                        composition.state_root / "controls" / "control-receipts.sqlite3"
+                    receipt_store=open_control_receipt_store(
+                        composition.state_root / "controls" / "control-receipts.sqlite3",
+                        operation_log=composition.operation_log,
                     ),
                 )
                 inference_team_adoptions = open_inference_team_adoption_authority(
