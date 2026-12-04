@@ -5296,6 +5296,66 @@ def _author_implementation_graph(fabric):
     return graph if graph is not None else getattr(fabric.self_build, "implementation_graph", None)
 
 
+# CLI62: right after an update restart the self-index monitor may still be finishing its startup refresh; the author
+# step waits for it (bounded) instead of refusing at once. Read when the helper runs, so they can be changed.
+_AUTHOR_SELF_INDEX_WAIT_SECONDS = 90.0
+_AUTHOR_SELF_INDEX_POLL_SECONDS = 0.25
+
+
+def _author_self_index_catching_up(monitor) -> bool:
+    """The monitor is building or has a refresh pending, has not failed and is not stopping."""
+    if monitor is None:
+        return False
+    stopping = getattr(monitor, "stopping", None)
+    if stopping is not None and stopping.is_set():
+        return False
+    if getattr(monitor, "failure", None):
+        return False
+    return bool(getattr(monitor, "building", False) or getattr(monitor, "pending", False))
+
+
+def _raise_if_author_cancelled(cancellation) -> None:
+    if cancellation is not None and cancellation.is_set():
+        from .model_provider import ModelExecutionCancelled
+        raise ModelExecutionCancelled()
+
+
+def _wait_for_author_self_index(fabric, *, cancellation=None, on_stream_event=None, provider: str = "") -> str | None:
+    """CLI62: None when the code index is current, else the index problem. When the problem shows while the
+    self-index monitor is catching up (building or pending, not failed, not stopping), waits up to
+    _AUTHOR_SELF_INDEX_WAIT_SECONDS for it, and stops at once when the refresh ends, fails or the monitor stops.
+    The monitor's flags are read before the graph each time, so a refresh that ends between the two reads is seen
+    on a graph read made after it ended. Cancellation (checked around each wait and after each graph read) raises
+    ModelExecutionCancelled, never a refusal."""
+    from .self_build_workspace import self_build_index_problem
+
+    monitor = getattr(fabric, "self_index", None)
+    catching_up = _author_self_index_catching_up(monitor)
+    reason = self_build_index_problem(_author_implementation_graph(fabric))
+    if reason is None or not catching_up:
+        return reason
+    if on_stream_event is not None:
+        _Activity(on_stream_event, "author", provider)({"state": "waiting for the code index"})
+    stopping = getattr(monitor, "stopping", None)
+    deadline = time.monotonic() + float(_AUTHOR_SELF_INDEX_WAIT_SECONDS)
+    while True:
+        _raise_if_author_cancelled(cancellation)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return reason
+        step = min(float(_AUTHOR_SELF_INDEX_POLL_SECONDS), remaining)
+        if stopping is not None and callable(getattr(stopping, "wait", None)):
+            stopping.wait(step)
+        else:
+            time.sleep(step)
+        _raise_if_author_cancelled(cancellation)
+        catching_up = _author_self_index_catching_up(monitor)
+        reason = self_build_index_problem(_author_implementation_graph(fabric))
+        _raise_if_author_cancelled(cancellation)
+        if reason is None or not catching_up:
+            return reason
+
+
 def run_self_build_author(fabric, *, executor, capsule_id: str, spec, request, prompt: str, job_context,
                           cancellation=None, on_stream_event=None, server_factory=None) -> ModelExecutionResult:
     """way2-2: a self-build's author step as a CLI job. The job writes the change in a copy of AR's installed source;
@@ -5307,12 +5367,13 @@ def run_self_build_author(fabric, *, executor, capsule_id: str, spec, request, p
     step's state.json and its marker before it starts (_begin_run), the started and ended rows, its end (_end_run, or
     _job_raised), the later look at a private folder left behind (_record_at_start, and AR's start), and recovery after
     a restart. A step that stops with no run gets its not_started row, as theirs do."""
-    from .self_build_workspace import self_build_index_problem, self_build_refresh_guidance
+    from .self_build_workspace import self_build_refresh_guidance
 
     cli = cli_route_executor(executor)
     area = _area(cli, "self-build", "workload-" + str(spec["workload_id"]))
     try:
-        reason = self_build_index_problem(_author_implementation_graph(fabric))
+        reason = _wait_for_author_self_index(fabric, cancellation=cancellation, on_stream_event=on_stream_event,
+                                             provider=cli.adapter.provider_name)
         if reason is not None:
             error = _author_refused(self_build_refresh_guidance(reason))
             error.stop_said = str(error)

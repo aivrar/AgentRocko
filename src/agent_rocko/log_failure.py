@@ -123,7 +123,7 @@ CODE_KINDS = (
     (re.compile(r"timeout|timed_out|deadline|time_up|too_long|no_progress|nothing_new|quiet|ceiling|looping|stall|"
                 + _whole("expired")), "clock"),
     (re.compile(r"context_budget|context_full|context_length|no_room|memory|vram|oom|disk_full|no_space|capacity|"
-                r"saturat|admission|lease_unavailable|busy|too_large"), "resource"),
+                r"saturat|admission|lease_unavailable|busy|too_large|candidate_limit_reached"), "resource"),
     (re.compile(r"permission|denied|forbidden|not_allowed|needs_card|needs_full_auto|approval|revoked|unauthorized|"
                 r"outside_policy|not_permitted"), "permission"),
     (re.compile(r"rate_limit|quota|usage_limit|account|signed_out|billing|server_error|overloaded|"
