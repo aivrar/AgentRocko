@@ -9,7 +9,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -113,6 +113,59 @@ def _identifiers(value: Any, field: str) -> tuple[str, ...]:
     if len(result) != len(set(result)):
         raise ValueError(f"{field} must contain unique values")
     return result
+
+
+MAX_HISTORICAL_STREAM_SCOPE = 10_000
+_SCOPE_CHUNK = 500
+
+
+def _stream_scope(value: Any) -> tuple[str, ...]:
+    """Validate a caller-readable stream scope, keeping first-seen order."""
+
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Collection):
+        raise TypeError("stream_ids must be a collection of stream identifiers")
+    result = tuple(dict.fromkeys(_identifier(item, "stream_id") for item in value))
+    if len(result) > MAX_HISTORICAL_STREAM_SCOPE:
+        raise ValueError("stream_ids exceeds its item limit")
+    return result
+
+
+def _scope_chunks(scope: tuple[str, ...]) -> Iterable[tuple[str, tuple[str, ...]]]:
+    """Yield SQL placeholder lists and arguments in SQLite-safe chunks."""
+
+    for start in range(0, len(scope), _SCOPE_CHUNK):
+        chunk = scope[start:start + _SCOPE_CHUNK]
+        yield ",".join("?" * len(chunk)), chunk
+
+
+def _scoped_bindings(connection: sqlite3.Connection, scope: tuple[str, ...]) -> list[Any]:
+    rows: list[Any] = []
+    for marks, chunk in _scope_chunks(scope):
+        rows.extend(
+            connection.execute(
+                f"SELECT * FROM historical_streams WHERE stream_id IN ({marks})", chunk
+            ).fetchall()
+        )
+    return sorted(rows, key=lambda row: row["stream_id"])
+
+
+def _scoped_counts(connection: sqlite3.Connection, scope: tuple[str, ...]) -> tuple[int, int]:
+    documents = 0
+    fts_documents = 0
+    for marks, chunk in _scope_chunks(scope):
+        documents += int(
+            connection.execute(
+                f"SELECT count(*) FROM historical_documents WHERE stream_id IN ({marks})", chunk
+            ).fetchone()[0]
+        )
+        fts_documents += int(
+            connection.execute(
+                "SELECT count(*) FROM historical_fts WHERE document_key IN "
+                f"(SELECT document_key FROM historical_documents WHERE stream_id IN ({marks}))",
+                chunk,
+            ).fetchone()[0]
+        )
+    return documents, fts_documents
 
 
 def _bounded_content(value: str) -> str:
@@ -1127,14 +1180,24 @@ class HistoricalArchiveIndex:
         finally:
             connection.close()
 
-    def verify(self) -> dict[str, Any]:
-        """Fully rescan every bound stream and compare it with the projection."""
+    def verify(self, *, stream_ids: Collection[str] | None = None) -> dict[str, Any]:
+        """Fully rescan bound streams and compare them with the projection.
 
+        ``stream_ids`` limits the rescan and every count to those streams.
+        """
+
+        scope = None if stream_ids is None else _stream_scope(stream_ids)
         connection = self._connect()
         try:
-            bindings = connection.execute(
-                "SELECT * FROM historical_streams ORDER BY stream_id"
-            ).fetchall()
+            if scope == ():
+                return {"ok": True, "generation": self._generation(connection),
+                        "streams": 0, "documents": 0}
+            bindings = (
+                connection.execute(
+                    "SELECT * FROM historical_streams ORDER BY stream_id"
+                ).fetchall()
+                if scope is None else _scoped_bindings(connection, scope)
+            )
             expected_documents = 0
             for stored in bindings:
                 binding = HistoricalStreamBinding.from_dict(
@@ -1206,9 +1269,16 @@ class HistoricalArchiveIndex:
                         "historical stream cursor differs from canonical head"
                     )
                 expected_documents += len(observed)
-            fts_count = int(
-                connection.execute("SELECT count(*) FROM historical_fts").fetchone()[0]
-            )
+            if scope is None:
+                fts_count = int(
+                    connection.execute("SELECT count(*) FROM historical_fts").fetchone()[0]
+                )
+            else:
+                document_count, fts_count = _scoped_counts(connection, scope)
+                if document_count != expected_documents:
+                    raise HistoricalArchiveIntegrityError(
+                        "historical document count differs from canonical events"
+                    )
             if fts_count != expected_documents:
                 raise HistoricalArchiveIntegrityError(
                     "historical full-text index count mismatch"
@@ -1232,20 +1302,35 @@ class HistoricalArchiveIndex:
         finally:
             connection.close()
 
-    def status(self, *, stream_id: str | None = None) -> dict[str, Any]:
-        """Verify indexed boundaries and report ordinary indexing lag separately."""
+    def status(
+        self, *, stream_id: str | None = None,
+        stream_ids: Collection[str] | None = None,
+    ) -> dict[str, Any]:
+        """Verify indexed boundaries and report ordinary indexing lag separately.
+
+        ``stream_id`` or ``stream_ids`` limits every read and count to those streams.
+        """
+        if stream_id is not None and stream_ids is not None:
+            raise ValueError("Use stream_id or stream_ids, not both")
         if stream_id is not None:
             stream_id = _identifier(stream_id, "stream_id")
+        scope = None if stream_ids is None else _stream_scope(stream_ids)
         connection = self._connect()
         try:
             connection.execute("BEGIN")
+            if scope == ():
+                return {"ok": True, "generation": self._generation(connection),
+                        "streams": 0, "documents": 0}
             pending_events = 0
-            bindings = connection.execute(
-                "SELECT * FROM historical_streams"
-                + (" WHERE stream_id=?" if stream_id is not None else "")
-                + " ORDER BY stream_id",
-                (stream_id,) if stream_id is not None else (),
-            ).fetchall()
+            bindings = (
+                _scoped_bindings(connection, scope) if scope is not None
+                else connection.execute(
+                    "SELECT * FROM historical_streams"
+                    + (" WHERE stream_id=?" if stream_id is not None else "")
+                    + " ORDER BY stream_id",
+                    (stream_id,) if stream_id is not None else (),
+                ).fetchall()
+            )
             for stored in bindings:
                 binding = HistoricalStreamBinding.from_dict(
                     loads_bounded_json(
@@ -1281,21 +1366,10 @@ class HistoricalArchiveIndex:
                         "historical stream cursor differs from canonical head"
                     )
                 pending_events += page.stream_sequence - indexed_sequence
-            documents = int(
-                connection.execute(
-                    "SELECT count(*) FROM historical_documents"
-                    + (" WHERE stream_id=?" if stream_id is not None else ""),
-                    (stream_id,) if stream_id is not None else (),
-                ).fetchone()[0]
-            )
-            fts_documents = int(
-                connection.execute(
-                    "SELECT count(*) FROM historical_fts"
-                    + (" WHERE document_key IN (SELECT document_key FROM historical_documents WHERE stream_id=?)"
-                       if stream_id is not None else ""),
-                    (stream_id,) if stream_id is not None else (),
-                ).fetchone()[0]
-            )
+            if scope is not None:
+                documents, fts_documents = _scoped_counts(connection, scope)
+            else:
+                documents, fts_documents = self._stream_counts(connection, stream_id)
             if fts_documents != documents:
                 raise HistoricalArchiveIntegrityError(
                     "historical full-text index count mismatch"
@@ -1309,6 +1383,27 @@ class HistoricalArchiveIndex:
             }
         finally:
             connection.close()
+
+    @staticmethod
+    def _stream_counts(connection: sqlite3.Connection, stream_id: str | None) -> tuple[int, int]:
+        """Count documents and full-text rows for all streams or one stream."""
+
+        documents = int(
+            connection.execute(
+                "SELECT count(*) FROM historical_documents"
+                + (" WHERE stream_id=?" if stream_id is not None else ""),
+                (stream_id,) if stream_id is not None else (),
+            ).fetchone()[0]
+        )
+        fts_documents = int(
+            connection.execute(
+                "SELECT count(*) FROM historical_fts"
+                + (" WHERE document_key IN (SELECT document_key FROM historical_documents WHERE stream_id=?)"
+                   if stream_id is not None else ""),
+                (stream_id,) if stream_id is not None else (),
+            ).fetchone()[0]
+        )
+        return documents, fts_documents
 
 
 __all__ = [
