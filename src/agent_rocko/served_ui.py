@@ -2263,10 +2263,13 @@ def make_server(
                             "failed",
                         )
                     except KeyError:
+                        # SK4: media cleaned after verify() still says so plainly (410).
+                        from .product_application_services import missing_artifact_error
+                        missing = missing_artifact_error(artifact_store, artifact_id)
                         return send_json_result(
-                            HTTPStatus.NOT_FOUND,
-                            "artifacts.not_found",
-                            "Artifact was not found",
+                            missing.status,
+                            missing.code,
+                            missing.message,
                             "rejected",
                         )
                     except (
