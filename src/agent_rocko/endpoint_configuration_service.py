@@ -13,7 +13,7 @@ from .endpoint_configuration import (
     EndpointConfigurationStore, endpoint_route_limits,
 )
 from .endpoint_model_pool import EndpointModelPool, EndpointTransportOwner
-from .model_provider import ModelProviderError, ModelRoute
+from .model_provider import ModelProviderError, ModelRoute, validate_bearer_key
 from .endpoint_model_discovery import discover_endpoint_models, EndpointModelDiscoveryError
 from .hugging_face_access import require_local_ui
 from . import guardian_options
@@ -215,6 +215,7 @@ class EndpointConfigurationManager:
         if self.override_path:
             pool = EndpointModelPool.from_file(self.override_path, self.credentials,
                                                provider_limits=self.provider_limits, transport_owner=self.transports)
+            self._loaded_route_inputs = pool._configurations
         else:
             saved = self.store.snapshot()
             primary = self.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF")
@@ -318,6 +319,54 @@ class EndpointConfigurationManager:
         self._publish_loaded_status()
         return True
 
+    def _credential_restart_reason(self, credential_ref, target, metadata):
+        restart = "Running connections use this key until Rocko restarts."
+        if metadata is None:
+            return restart
+        users = [row for row in self._loaded_route_inputs if row.get("credential_ref") == credential_ref]
+        ref = target["route_ref"] if target and target.get("credential_ref") == credential_ref else None
+        if (len(users) > 1 or any("transport" in row for row in users) or
+                ref and ("transport" in target or any(row["route_ref"] != ref for row in users)
+                         or any(row["route_ref"] == ref and "transport" in row for row in self._loaded_route_inputs))):
+            return "The API key for this shared connection changed. Restart Rocko to load the saved key."
+        if not ref:
+            return restart
+        if metadata["base_url"] != target["endpoint"].rstrip("/"):
+            return "The saved key has a different base URL. Match the connection address before restarting Rocko."
+        return None
+
+    def _follow_credential(self, credential_ref):
+        """After a key save or removal (caller holds the mutation lock): when the running routes use it.
+        Returns (apply_mode, reason)."""
+        loaded = self._loaded_route_inputs
+        if self.override_path or loaded is None or self.loaded_credential_versions is None:
+            return "restart_required", None
+        metadata = next((row for row in self.credentials.list() if row["credential_ref"] == credential_ref), None)
+        in_use = any(row.get("credential_ref") == credential_ref for row in loaded)
+        primary = self.live_primary
+        target = None
+        if primary is not None:
+            ref = self.harness_settings.snapshot()["settings"].get("primary_route_ref")
+            target = next((row for row in self.store.snapshot()["routes"] if row["route_ref"] == ref), None)
+        if not in_use:
+            # No running route holds this key; a route added later reads the saved one.
+            if metadata is None:
+                self.loaded_credential_versions.pop(credential_ref, None)
+            else:
+                self.loaded_credential_versions[credential_ref] = metadata["version"]
+            self._publish_loaded_status()
+            if target is None or target.get("credential_ref") != credential_ref:
+                return "live", None
+        reason = self._credential_restart_reason(credential_ref, target, metadata)
+        if reason:
+            return "restart_required", reason
+        primary.follow()
+        state = primary.state
+        if state.mode == "live" and not (state.route_ref == target["route_ref"]
+                                        and self.loaded_credential_versions.get(credential_ref) == metadata["version"]):
+            return "restart_required", "Running connections use this key until Rocko restarts."
+        return state.mode, state.reason
+
     def setup_authority_snapshot(self):
         """Host-only bounded metadata for additive task approval; never secrets."""
         with self._mutation_lock:
@@ -403,6 +452,15 @@ class EndpointConfigurationManager:
                 ref = live.pending_endpoint
                 other_saved = [row for row in saved["routes"] if row["route_ref"] != ref]
                 other_loaded = [row for row in self._loaded_route_inputs if row["route_ref"] != ref]
+                target = next((row for row in saved["routes"] if row["route_ref"] == ref), None)
+                key = target.get("credential_ref") if target else None
+                metadata = next((row for row in credentials if row["credential_ref"] == key), None)
+                current = {row['credential_ref']: row['version'] for row in credentials}
+                if (loaded_versions is not None and ref == harness["settings"].get("primary_route_ref")
+                        and not self._credential_restart_reason(key, target, metadata)):
+                    current.pop(key, None)
+                    loaded_versions = {name: version for name, version in loaded_versions.items() if name != key}
+                credentials_changed = current != loaded_versions
                 result["restart_required"] = credentials_changed or other_saved != other_loaded
                 result["apply_mode"] = live.mode
             primary.update(loaded_route_ref=live.route_ref, loaded_transport=live.transport,
@@ -672,18 +730,34 @@ def _handle_endpoint_configuration(manager, context, payload):
             check_active()
             expected = payload["expected_version"]
             if action == "endpoints.credential_save":
+                validate_bearer_key(payload["secret"])
                 metadata = manager.credentials.save(payload["provider"], payload["nickname"], payload["secret"],
                     base_url=payload["base_url"], expected_version=expected, before_commit=check_active)
-                return {"schema_version": 1, "credential": dict(metadata), "secret_included": False, "apply_mode": "restart_required"}
+                mode, reason = manager._follow_credential(metadata["credential_ref"])
+                return {"schema_version": 1, "credential": dict(metadata), "secret_included": False, "apply_mode": mode,
+                        **({"apply_reason": reason} if reason else {})}
             if expected is None:
                 raise ValueError("Select a saved key before removing it")
             def check_removable():
                 check_active()
-                primary = primary_endpoint(manager.harness_settings.snapshot()["settings"], manager.store.snapshot()["routes"])
-                if primary is not None and primary.get("credential_ref") == payload["credential_ref"]:
+                saved_routes = manager.store.snapshot()["routes"]
+                primary = primary_endpoint(manager.harness_settings.snapshot()["settings"], saved_routes)
+                running_ref = (manager.live_primary.state.route_ref if manager.live_primary else
+                               manager.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF"))
+                loaded_routes = manager._loaded_route_inputs
+                running = next((row for row in (saved_routes if loaded_routes is None else loaded_routes)
+                                if row["route_ref"] == running_ref), None)
+                launch_key = "AR_HARNESS_WORKER_CREDENTIAL_REF"
+                running_credential = running.get("credential_ref") if running else None
+                if not running_ref and launch_key not in (manager.loaded_settings or {}).get("applied_keys", []):
+                    running_credential = manager.startup_environment.get(launch_key, "").strip()
+                if (running_credential == payload["credential_ref"]
+                        or primary and primary.get("credential_ref") == payload["credential_ref"]):
                     raise ValueError("Clear the primary endpoint selection before removing its API key")
             manager.credentials.delete(payload["credential_ref"], expected_version=expected, before_commit=check_removable)
-            return {"schema_version": 1, "removed": True, "secret_included": False, "apply_mode": "restart_required"}
+            mode, reason = manager._follow_credential(payload["credential_ref"])
+            return {"schema_version": 1, "removed": True, "secret_included": False, "apply_mode": mode,
+                    **({"apply_reason": reason} if reason else {})}
         kind, field = {"endpoints.save": ("replace", "routes"),
                        "endpoints.update": ("update", "route"),
                        "endpoints.remove": ("remove", "route_ref")}[action]

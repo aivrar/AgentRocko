@@ -1081,6 +1081,13 @@ def recall_prompt_count(route, request):
         return _PROMPT_COUNTS.pop(key, None)
 
 
+def validate_bearer_key(api_key: str) -> None:
+    if not isinstance(api_key, str) or not api_key:
+        raise ValueError("api_key must be nonempty text when provided")
+    if any(not " " <= character <= "~" for character in api_key):
+        raise ValueError("API key contains characters that cannot be sent in an Authorization header")
+
+
 class OpenAICompatibleModelAdapter:
 
     """Normalize one OpenAI-compatible `/chat/completions` exchange."""
@@ -1103,8 +1110,8 @@ class OpenAICompatibleModelAdapter:
     ) -> None:
         if not isinstance(route, ModelRoute):
             raise TypeError("route must be a ModelRoute")
-        if api_key is not None and (not isinstance(api_key, str) or not api_key):
-            raise ValueError("api_key must be nonempty text when provided")
+        if api_key is not None:
+            validate_bearer_key(api_key)
         if (
             isinstance(timeout_seconds, bool)
             or not isinstance(timeout_seconds, (int, float))

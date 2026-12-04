@@ -72,7 +72,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     };
     const refresh = button("Refresh", () => readStatus());
     header.append(el("h2", "", "API connections"),
-      el("p", "", "Save models hosted by OpenRouter, LM Studio, or another compatible API. New hosted connections can become available immediately. Changes to existing connections or resource limits apply on restart."),
+      el("p", "", "Save models hosted by OpenRouter, LM Studio, or another compatible API. New hosted connections can become available immediately. Some changes to the chat model's direct connection can apply when current work finishes. Shared and bridged key changes, changes to other existing connections, and resource limit changes apply on restart."),
       summary, refresh, feedback);
     const form = el("section", "panel models-runtime-stack");
     const picker = el("select", "creator-input");
@@ -209,13 +209,16 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     harnessFeedback.setAttribute("role", "status");
     harnessFeedback.setAttribute("aria-live", "polite");
     const saveHarness = button("Save harness settings", () => writeHarness());
+    const saveHarnessHint = el("span", "inline-notice");
+    const harnessActions = el("div", "creator-actions");
+    harnessActions.append(saveHarness, saveHarnessHint);
     const reloadHarness = button("Reload saved harness settings", () => {
       if (!active || busy || harnessPending) return;
       harnessDirty = false; readStatus();
     });
     harnessEditor.append(el("summary", "", "Harness startup"),
-      el("p", "", "Choose coding and review models, shared limits and the LM Studio connection. The primary chat model applies when current work finishes."),
-      harnessSummary, harnessControls, saveHarness, reloadHarness, harnessFeedback);
+      el("p", "", "Choose coding and review models, shared limits and the LM Studio connection. Most settings apply when saved; the primary chat model applies when current work finishes. A save names any setting that waits for a restart."),
+      harnessSummary, harnessControls, harnessActions, reloadHarness, harnessFeedback);
     // GC (baby step 7): the Windows guardian's two options. Each button asks the guardian; it confirms with the
     // person in Windows, and this panel shows only what the guardian confirmed.
     const startEditor = el("details", "panel models-runtime-stack");
@@ -371,6 +374,9 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       for (const control of harnessControls.querySelectorAll("button")) control.disabled = !editable;
       saveHarness.disabled = !active || busy || Boolean(pending) || !snapshot?.harness || (!harnessDirty && !harnessPending);
       saveHarness.textContent = harnessPending ? "Check harness save" : "Save harness settings";
+      saveHarness.title = saveHarness.disabled && !harnessDirty && !harnessPending && !busy && snapshot?.harness ? "Change a setting above to enable saving." : "";
+      saveHarnessHint.textContent = saveHarness.title;
+      saveHarnessHint.hidden = !saveHarness.title;
       reloadHarness.disabled = !active || busy || Boolean(harnessPending) || !snapshot?.harness;
     }
     function selectKey(ref) {
@@ -389,7 +395,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       const value = snapshot.saved.routes.find((row) => row.route_ref === ref) || {
         route_ref: "", provider_id: Object.hasOwn(snapshot.provider_limits, "openrouter") ? "openrouter" : "",
         endpoint: "", model: "", privacy: "remote_allowed", credential_ref: null,
-        context_tokens: 8192, capacity: 1, timeout_seconds: 120
+        context_tokens: 16384, capacity: 1, timeout_seconds: 120
       };
       if (value.provider_id && !Object.hasOwn(snapshot.provider_limits, value.provider_id)) option(provider, value.provider_id, `${value.provider_id} (unavailable)`);
       if (value.credential_ref && !snapshot.credentials.some((row) => row.credential_ref === value.credential_ref)) option(credential, value.credential_ref, `${value.credential_ref} (unavailable)`);
@@ -566,7 +572,11 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         keyAfterRead = remove ? "" : result.credential.credential_ref;
         keyDirty = false;
         confirmed = true;
-        keyFeedback.textContent = `${remove ? "Key removed." : "Key saved."} Restart Rocko to update running connections.`;
+        const outcome = remove ? "Key removed." : "Key saved.";
+        const detail = result.apply_mode === "live" ? (remove ? "" : "Available for new connections.")
+          : result.apply_mode === "when_idle" ? "It will apply when the current task finishes."
+            : result.apply_reason || "Restart Rocko to update running connections.";
+        keyFeedback.textContent = detail ? `${outcome} ${detail}` : outcome;
       } catch (error) {
         if (active && current === epoch) keyFeedback.textContent = error.code === "models.endpoints.conflict"
           ? "This key changed. Refresh and reselect it before editing."
@@ -678,7 +688,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         }, [["", "Use launch settings"], ["2048", "2,048 tokens"], ["4096", "4,096 tokens"], ["8192", "8,192 tokens"], ["custom", "Custom"]]);
       if (customBudget) {
         const budget = control(harnessControls, "Custom chat tokens", "number", chatBudget,
-          "1-32,768 tokens. This is a ceiling, not reserved GPU memory or a guarantee the request will fit. Changes apply on restart.",
+          "1-32,768 tokens. This is a ceiling, not reserved GPU memory or a guarantee the request will fit. No restart needed: the next reply uses it; a reply already started keeps its limit.",
           value => { harnessDraft.chat_max_output_tokens = value === "" ? null : Number(value); });
         budget.min = "1"; budget.max = "32768"; budget.step = "1";
       }
@@ -1004,7 +1014,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           "Use launch settings to keep the current profile. Explicit launch profiles take precedence.",
           value => {
             if (value) {
-              harnessDraft.cli[role] = { transport: value, model: "configured-default", reasoning_effort: "", context_tokens: 8192, capacity: 1 };
+              harnessDraft.cli[role] = { transport: value, model: "configured-default", reasoning_effort: "", context_tokens: 16384, capacity: 1 };
               if (role === "worker") { harnessDraft.primary_route_ref = null; delete harnessDraft.primary_local_setup; }
             }
             else delete harnessDraft.cli[role];

@@ -169,3 +169,45 @@ def test_published_connection_examples_execute_against_the_real_saved_authority(
         result = handle_endpoint_configuration(m, context(), example["payload"])
         assert result["saved"]["revision"] == revision
     assert m.store.snapshot()["routes"] == []
+
+
+def test_endpoint_pool_readers_use_one_generation_during_publication(monkeypatch):
+    from agent_rocko.endpoint_configuration import normalize_endpoint_configurations
+    from agent_rocko.endpoint_model_pool import EndpointModelPool, _PoolExecutor
+
+    first = route()
+    second = route(route_ref="endpoint:second", model="before")
+    pool = EndpointModelPool([first, second], None, provider_limits={"example": 2})
+
+    def update(model):
+        assert not pool._publication_lock.locked()
+        row, = normalize_endpoint_configurations([{**second, "model": model}])
+        pool.update_primary_model(row, timeout=120)
+
+    class PublishWhileReading(list):
+        changed = False
+
+        def __iter__(self):
+            if not self.changed:
+                self.changed = True
+                update("after")
+            return super().__iter__()
+
+    pool._configurations = PublishWhileReading(pool._configurations)
+    monkeypatch.setattr("agent_rocko.endpoint_model_pool._endpoint_route_tools",
+                        lambda config: {"discovery_model": config["model"]})
+    old_catalog = pool.configured_model_routes()
+    assert old_catalog[1]["model"] == old_catalog[1]["discovery_model"] == "before"
+    new_catalog = pool.configured_model_routes()
+    assert new_catalog[1]["model"] == new_catalog[1]["discovery_model"] == "after"
+
+    status = _PoolExecutor.status
+
+    def publish_during_status(executor, ref):
+        if ref == first["route_ref"]:
+            update("latest")
+        return {**status(executor, ref), "model": executor.route.model}
+
+    monkeypatch.setattr(_PoolExecutor, "status", publish_during_status)
+    assert pool.route_statuses()[1]["model"] == "after"
+    assert pool.executor(second["route_ref"]).route.model == "latest"

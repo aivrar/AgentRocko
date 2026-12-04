@@ -5,6 +5,7 @@ from .harness_bootstrap import _adapter
 from .harness_settings import primary_endpoint, resource_inputs, startup_environment
 from .inference_model_contracts import InferenceModelLaunchConfiguration
 from .local_primary import LocalPrimaryExecutor
+from .log_failure_note import note_failure
 from .model_provider import review_refusal
 
 
@@ -95,7 +96,7 @@ class LivePrimary:
         saved = m.store.snapshot()
         choice = selection(snapshot["settings"], saved["routes"])
         gate = self.runtime.primary_changes
-        if choice == self.loaded:
+        if choice == self.loaded and not self._key_replaced(choice):
             gate.schedule(None)
             self.state = replace(self.state, mode="live", reason=None, pending_provider=None, pending_endpoint=None)
             return
@@ -110,16 +111,21 @@ class LivePrimary:
                     return False
                 self.state = self._install(choice, snapshot, saved)
                 self.loaded = choice
-                if m.resource_broker is not None and m.resource_config_path:
-                    from .primary_budget_transaction import clear_selection
-                    clear_selection(m.resource_config_path)
             except Exception as error:
                 reason = str(error) if isinstance(error, PrimaryUnavailable) else (
                     "The primary model could not be configured. Review the saved connection and its provider budget.")
                 self.state = replace(self.state, mode="restart_required", reason=reason, pending_provider=None, pending_endpoint=None)
-                from .log_failure_note import note_failure
                 note_failure("models.primary.apply_failed", reason, component="models.endpoints",
                              error=error, code="primary_apply_failed")
+                return True
+            if m.resource_broker is not None and m.resource_config_path:
+                from .primary_budget_transaction import clear_selection
+                try:
+                    clear_selection(m.resource_config_path)
+                except Exception as error:
+                    note_failure("models.primary.cleanup_failed",
+                                 "The primary model is live. Its budget transaction marker could not be cleared.",
+                                 component="models.endpoints", error=error, code="primary_cleanup_failed")
             return True
         if self.runtime.worker is None:
             # Explicit inference can already be running on a fresh installation. It owns no default worker.
@@ -127,6 +133,17 @@ class LivePrimary:
             apply()
         else:
             gate.schedule(apply)
+
+    def _key_replaced(self, choice):
+        """A replaced API key leaves the saved route row unchanged. Compare its version with the one loaded."""
+        endpoint = choice[2]
+        credential = endpoint.get("credential_ref") if endpoint else None
+        loaded = self.manager.loaded_credential_versions
+        if not credential or loaded is None:
+            return False
+        version = next((entry["version"] for entry in self.manager.credentials.list()
+                        if entry["credential_ref"] == credential), None)
+        return version is not None and loaded.get(credential) != version
 
     def _install(self, choice, snapshot, saved):
         m = self.manager
@@ -200,31 +217,54 @@ class LivePrimary:
             raise PrimaryUnavailable("The launch settings supply the endpoint list. Change that override and restart Rocko.")
         ref = row["route_ref"]
         loaded = next((entry for entry in m._loaded_route_inputs if entry["route_ref"] == ref), None)
+        credential = row.get("credential_ref")
+        former = loaded.get("credential_ref") if loaded else None
+        versions = {entry["credential_ref"]: entry["version"] for entry in m.credentials.list()}
+        key_replaced = bool(credential) and m.loaded_credential_versions.get(credential) != versions.get(credential)
+        if key_replaced and (
+            "transport" in row or (loaded and "transport" in loaded) or
+            any(item.get("credential_ref") == credential for item in m._loaded_route_inputs if item["route_ref"] != ref)
+        ):
+            raise PrimaryUnavailable("The API key for this shared connection changed. Restart Rocko to load the saved key.")
         if loaded is not None:
-            credential = row.get("credential_ref")
-            if credential and not any(entry["credential_ref"] == credential
-                    and m.loaded_credential_versions.get(credential) == entry["version"] for entry in m.credentials.list()):
-                raise PrimaryUnavailable("The API key for this shared connection changed. Restart Rocko to load the saved key.")
-            if loaded != row:
-                model_fields = {"model", "context_tokens", "max_output_tokens", "reasoning_effort", "timeout_seconds"}
-                changed = sorted(key for key in loaded.keys() | row.keys()
-                                 if key not in model_fields and loaded.get(key) != row.get(key))
-                if changed:
-                    labels = {"endpoint": "server address", "credential_ref": "API key", "transport": "connection method",
-                              "provider_id": "provider", "privacy": "privacy setting", "usage_policy": "usage policy"}
-                    names = ", ".join(labels.get(key, key) for key in changed)
-                    raise PrimaryUnavailable(f"Restart Rocko to apply the saved {names}. Other routes share this connection.")
+            model_fields = {"model", "context_tokens", "max_output_tokens", "reasoning_effort", "timeout_seconds"}
+            changed = sorted(key for key in loaded.keys() | row.keys()
+                             if key not in model_fields and loaded.get(key) != row.get(key))
+            # The server address and API key rebuild this one route's adapter. Other fields shape the shared
+            # admission and bridge, so they still wait for a restart.
+            restart = [key for key in changed if key not in ("endpoint", "credential_ref")]
+            if "transport" in loaded or "transport" in row:
+                restart = changed
+            if restart:
+                labels = {"endpoint": "server address", "credential_ref": "API key", "transport": "connection method",
+                          "provider_id": "provider", "privacy": "privacy setting", "usage_policy": "usage policy"}
+                names = ", ".join(labels.get(key, key) for key in restart)
+                raise PrimaryUnavailable(f"Restart Rocko to apply the saved {names}. Other routes share this connection.")
+            if changed or key_replaced:
+                m.loaded_pool.replace_primary(row, m.credentials, limits, timeout, before_publish=publish_budget)
+                m._loaded_route_inputs = [row if item["route_ref"] == ref else item for item in m._loaded_route_inputs]
+            elif loaded != row:
                 m.loaded_pool.update_primary_model(row, timeout, before_publish=publish_budget)
                 m._loaded_route_inputs = [row if item["route_ref"] == ref else item for item in m._loaded_route_inputs]
             else:
                 publish_budget()
         else:
-            m.loaded_pool.append_primary(row, m.credentials, limits, timeout, before_publish=publish_budget)
-            m._loaded_route_inputs = [*m._loaded_route_inputs, row]
-            credential = row.get("credential_ref")
-            if credential:
-                versions = {entry["credential_ref"]: entry["version"] for entry in m.credentials.list()}
-                m.loaded_credential_versions.setdefault(credential, versions[credential])
+            # Restore a missing route to its saved position if the surviving routes are in order.
+            loaded_refs = [item["route_ref"] for item in m._loaded_route_inputs]
+            saved_refs = [item["route_ref"] for item in saved["routes"]]
+            position = len(loaded_refs)
+            if [item for item in saved_refs if item in loaded_refs] == loaded_refs:
+                position = sum(item in loaded_refs for item in saved_refs[:saved_refs.index(ref)])
+            m.loaded_pool.append_primary(row, m.credentials, limits, timeout,
+                                         before_publish=publish_budget, position=position)
+            m._loaded_route_inputs = [*m._loaded_route_inputs[:position], row, *m._loaded_route_inputs[position:]]
+        if credential:
+            m.loaded_credential_versions[credential] = versions[credential]
+        if former and former != credential and not any(item.get("credential_ref") == former for item in m._loaded_route_inputs):
+            if former in versions:
+                m.loaded_credential_versions[former] = versions[former]
+            else:
+                m.loaded_credential_versions.pop(former, None)
         if m._loaded_route_inputs == saved["routes"]:
             m.load_error = None
             m.loaded_revision = saved["revision"]
