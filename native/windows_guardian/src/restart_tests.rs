@@ -5,13 +5,10 @@ use super::{ActiveState, GUARD_UNREADABLE, MAX_CONTROL_BYTES, Result, RunningOut
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use super::test_dir::TempDir;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn state() -> Result<PathBuf> {
-    let path = std::env::temp_dir().join(format!("ar-restart-{}-{}",
-        std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+fn state() -> Result<TempDir> {
+    let path = TempDir::new("ar-restart")?;
     fs::create_dir_all(path.join("application-source"))?;
     Ok(path)
 }

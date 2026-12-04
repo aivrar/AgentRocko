@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -26,6 +27,9 @@ _MIB = 1024**2
 
 class ProductResourcePolicyError(RuntimeError):
     """The host cannot support the minimum explicit product resource policy."""
+
+
+_LEGACY_UPGRADE_ERRORS = (ProductResourcePolicyError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired)
 
 
 @dataclass(frozen=True)
@@ -294,6 +298,14 @@ def _default_configuration(capacity: ProductHostCapacity, *, concurrent_chats: i
     )
 
 
+def _legacy_upgrade_unobserved(configuration, error):
+    """An unreadable or malformed host limit never blocks a start: the saved configuration stays as it is."""
+    note_failure("resources.legacy_upgrade_unobserved",
+                 "Host capacity could not be determined. Keeping the saved resource configuration without upgrading it.",
+                 component="product_resource_policy", error=error, code="resources.legacy_upgrade_unobserved")
+    return configuration
+
+
 def upgrade_generated_chat_concurrency(configuration, observe_capacity):
     """Upgrade only this host's exact old generated budget/phase defaults.
 
@@ -316,8 +328,11 @@ def upgrade_generated_chat_concurrency(configuration, observe_capacity):
             or configuration.owner_instance_id != 'agent-rocko.local-product'
             or configuration.lease_duration_seconds != DEFAULT_PRODUCT_RESOURCE_LEASE_SECONDS):
         return configuration
-    capacity = observe_capacity()
-    legacy = _default_configuration(capacity, concurrent_chats=1)
+    try:
+        capacity = observe_capacity()
+        legacy = _default_configuration(capacity, concurrent_chats=1)
+    except _LEGACY_UPGRADE_ERRORS as error:
+        return _legacy_upgrade_unobserved(configuration, error)
     # The earlier generated policy predates bounded tool-network accounting.
     # Recognize that complete historical shape too; do not broaden its network
     # permission/accounting while upgrading foreground host resources.
@@ -329,7 +344,10 @@ def upgrade_generated_chat_concurrency(configuration, observe_capacity):
                 network_receive_bytes_per_second=0, network_send_bytes_per_second=0)})
     if shape(configuration) not in (shape(legacy), shape(legacy_without_network)):
         return configuration
-    default = _default_configuration(capacity, concurrent_chats=2)
+    try:
+        default = _default_configuration(capacity, concurrent_chats=2)
+    except _LEGACY_UPGRADE_ERRORS as error:
+        return _legacy_upgrade_unobserved(configuration, error)
 
     def retaining_providers(new, old):
         return replace(new, provider_slots_by_provider=old.provider_slots_by_provider)
@@ -367,7 +385,10 @@ def add_generated_network_accounting(configuration, observe_capacity):
             or configuration.owner_instance_id != 'agent-rocko.local-product'
             or configuration.lease_duration_seconds != DEFAULT_PRODUCT_RESOURCE_LEASE_SECONDS):
         return configuration
-    default = _default_configuration(observe_capacity(), concurrent_chats=2)
+    try:
+        default = _default_configuration(observe_capacity(), concurrent_chats=2)
+    except _LEGACY_UPGRADE_ERRORS as error:
+        return _legacy_upgrade_unobserved(configuration, error)
     wanted = default.phase_resources['worker']
     without = replace(default,
         budget=replace(default.budget, total=replace(default.budget.total, network_send_bytes_per_second=0)),

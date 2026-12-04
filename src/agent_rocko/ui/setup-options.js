@@ -212,14 +212,21 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     // Only a saved record confirmed by a real chat reply reads as verified; older numeric records stay unverified.
     const signInVerified = Boolean(savedSignIn && ((Array.isArray(authProvider?.verified_profiles) && authProvider.verified_profiles.includes(authProfile.value)) || (typeof savedProfile === "object" && savedProfile.verified === true)));
     const signInRecorded = !missingSoftware && (authJob?.phase === "completed" || (!authActive() && savedSignIn));
-    const startTarget = signInRecorded ? authMaintenance : authActions;
+    // Claude shares its login between roles, while verification belongs to the selected role.
+    const otherClaudeRole = review ? "worker" : "reviewer";
+    const sharedClaudeLogin = transport.value === "claude_agent_sdk" && Boolean(authProvider?.completed_profiles?.[otherClaudeRole]);
+    const credentialFound = (!savedSignIn && sharedClaudeLogin)
+      || Boolean(Array.isArray(authProvider?.credential_profiles) && authProvider.credential_profiles.includes(authProfile.value));
+    const signInPresent = !missingSoftware && !authActive() && credentialFound;
+    const signedIn = signInRecorded || signInPresent;
+    const startTarget = signedIn ? authMaintenance : authActions;
     if (authStart.parentNode !== startTarget) startTarget.append(authStart);
-    authStart.textContent = signInRecorded ? "Sign in again" : "Sign in";
-    authStart.className = signInRecorded ? "button secondary" : "button primary";
+    authStart.textContent = signedIn ? "Sign in again" : "Sign in";
+    authStart.className = signedIn ? "button secondary" : "button primary";
     authStart.hidden = running || missingSoftware || Boolean(otherAttempt) || authNeedsRefresh || authCheckAgain;
     authStart.disabled = !ready || locked || authStart.hidden;
-    cliSave.className = (signInRecorded && !review) || pending?.kind === "cli" ? "button primary" : "button secondary";
-    const refreshTarget = running || otherAttempt || signInRecorded || authNeedsRefresh || authCheckAgain ? authActions : authMaintenance;
+    cliSave.className = (signedIn && !review) || pending?.kind === "cli" ? "button primary" : "button secondary";
+    const refreshTarget = running || otherAttempt || signedIn || authNeedsRefresh || authCheckAgain ? authActions : authMaintenance;
     if (authRefresh.parentNode !== refreshTarget) refreshTarget.append(authRefresh);
     const inputDisabled = !ready || locked || authCheckAgain;
     if (Boolean(authCode.disabled) !== inputDisabled) authCode.disabled = inputDisabled;
@@ -249,8 +256,11 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
         : grokPrefilled && authJob.phase !== "running" ? "Approve the sign-in in your browser."
         : authJob.sign_in_url && authJob.phase !== "running" ? `Finish signing in to ${name} in your browser. This page checks for completion automatically.`
         : authJob.phase === "running" ? `Finishing sign-in to ${name}…` : `Getting the ${name} sign-in page ready…`
-      : authJob?.phase === "cancelled" ? "Sign-in was cancelled."
-      : authJob?.phase === "failed" ? "The sign-in could not finish. Start again."
+      : authJob?.phase === "cancelled" ? signInPresent ? "Sign-in was cancelled. Your existing sign-in is still in place." : "Sign-in was cancelled."
+      : authJob?.phase === "failed" ? signInPresent ? "The sign-in could not finish. Your existing sign-in is still in place, or you can sign in again."
+        : "The sign-in could not finish. Start again."
+      : signInPresent ? review ? "An existing sign-in was found. It is used when this account reviews work."
+        : "An existing sign-in was found; the first chat reply confirms it still works."
       : `Sign in to ${name} if you haven't already. Your first chat reply checks model access.`);
     authScopeNote.textContent = transport.value === "claude_agent_sdk" ? "By default, Claude's portable profiles share one login. Sign-in history is shown for the selected profile." : "Codex, Grok and Antigravity use separate Primary and Review sign-in profiles.";
 

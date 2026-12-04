@@ -353,8 +353,11 @@ class GlobalResourceConfiguration:
         if type(upgrade_generated_defaults) is not bool:
             raise ValueError('upgrade_generated_defaults must be a boolean')
         if upgrade_generated_defaults:
-            self = upgrade_generated_chat_concurrency(self, observe_product_host_capacity)
-            self = add_generated_network_accounting(self, observe_product_host_capacity)  # Source201
+            def observe_capacity():
+                return observe_product_host_capacity(strict_limits=True)
+
+            self = upgrade_generated_chat_concurrency(self, observe_capacity)
+            self = add_generated_network_accounting(self, observe_capacity)  # Source201
         normalized = {
             phase: _identifier(phase_provider_ids[phase], f"{phase} provider_id")
             for phase in _PHASES

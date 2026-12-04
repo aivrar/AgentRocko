@@ -740,7 +740,7 @@ def build_storage_application_service_binding(service: StorageService | None, *,
                                           status=503)
         payload = _thaw(payload)
         action = payload.get("action", "status")
-        if action not in STORAGE_ACTIONS:
+        if not isinstance(action, str) or action not in STORAGE_ACTIONS:
             raise ApplicationServiceError("storage.action_unsupported", "Storage actions are inventory, plan, status, "
                                           "apply, shrink_status and shrink", status=400)
         unknown = set(payload) - _FIELDS[action]

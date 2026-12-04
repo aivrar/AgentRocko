@@ -56,7 +56,7 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
 
 **B10. Grok can run only one job at a time per login.** `src/agent_rocko/cli_job_sandbox.py:58` and `:192`, `cli_job_runner.py:1805`, `gateway_cli_routes.py:102`: the login is copied into each job, which forces an exclusive lock and a starting capacity of 1. A baked-in limit, not a measured one.
 
-**B11. CI tests a Python the project does not support.** `.github/workflows/linux-foundation.yml:17` runs 3.10; `pyproject.toml:9` requires 3.11 or newer.
+**B11. CI tests a Python the project does not support.** **SETTLED (already fixed in codebase).** `.github/workflows/linux-foundation.yml:17` now tests `3.11` and `3.13` (matching `pyproject.toml`).
 
 **B12. Adding a read view widens what Full auto covers.** `src/agent_rocko/task_execution_authorization.py:328-335` builds the Full auto table from the read-projection table at import. The comments say this is intended; the risk is a future projection that wrongly classes an effect as a read.
 
@@ -268,7 +268,7 @@ Found by the Codex reviewer while reviewing the one-line change that lets search
 
 **PL5. Rollback:** older code rejects the new guided grants that carry an action limit.
 
-**T9. `tests/foundation/test_service_actions_before_card.py` fails 6 tests at main** on Windows and Linux (`:345`, `'Name' object has no attribute 'value'`): the test's own source scan does not handle a call whose first argument is a name. Seen 2026-11-24 during perm-levels; not caused by it (the worker saw the same 6 on the before-code).
+**T9. `tests/foundation/test_service_actions_before_card.py` fails 6 tests at main** — **FIXED IN PRIVATE-HELPER SPRINT Track 5** (`tests/foundation/test_service_actions_before_card.py`, `src/agent_rocko/storage_application_services.py`): resolved module-level string constants and set unions in `_stated_bindings()`, allowed direct exception-message f-strings, and fixed the real non-string `action` `TypeError` bug (`{"action": []}`) that T9 uncovered in `storage_application_services.py:743` (`31/31` PASS).
 
 ## Sitting 2026-11-24 14:20-15:20 (user present): what the running app showed
 
@@ -307,7 +307,7 @@ SH6, SH7, SH8 are built (commit after 803921d): wait up to 3 minutes for the dis
 
 **SH12. A status read racing the guardian's take can show a request that was just withdrawn;** the open Storage section does not poll.
 
-**T10. Guardian tests `restart_tests`, `startup_wait_tests`, `startup_progress`, `source_fingerprint` name temp folders by process id plus a counter and never remove them;** when Windows reuses a process id about 13 fail together (seen once in 6 runs). Inside the Codex sandbox the scratch-VHDX test and two startup-monitor tests fail; they pass outside it (qualification passed).
+**T10. Guardian tests `restart_tests`, `startup_wait_tests`, `startup_progress`, `source_fingerprint` name temp folders by process id plus a counter and never remove them;** — **FIXED IN PRIVATE-HELPER SPRINT Track 5** (`native/windows_guardian/src/test_dir.rs` + all 4 test modules): replaced bare PID+counter folders with an atomic self-cleaning RAII `TempDir` using PID + timestamp nanos + atomic counter with `AlreadyExists` retry (`68/68` runnable tests PASS, `0` leftover temp folders, `cargo clippy --all-targets -- -D warnings` clean).
 
 **No "remove a downloaded model" action exists in AR** (page or tool): the shrink offer after deletes covers storage cleanup and bulk media delete only, both on the main disk. **Rocko has no tool to close AR:** a shrink he requests runs at the person's next close.
 
@@ -327,7 +327,7 @@ SH6, SH7, SH8 are built (commit after 803921d): wait up to 3 minutes for the dis
 
 **AO1. Installing a new guardian breaks approve once.** After the update to 602670f8 the start said "Approve once is on, but its Windows task is missing, changed or failed: Windows was asked instead" (`guardian.model-storage.approve-once changed {"detail":"program"}`): the helper lives in `C:\Program Files\Agent Rockottach-<id>` and the task names the old one. Repaired by turning it on again (one more Windows prompt). Every guardian update costs two prompts until this is fixed.
 
-**AO2. The start window clips that message:** two lines show, the second cut through the middle (user's screenshot).
+**AO2. The start window clips that message:** — **FIXED IN PRIVATE-HELPER SPRINT Track 5** (`native/windows_guardian/resources/startup.rc`, `native/windows_guardian/src/startup_status.rs`, `native/windows_guardian/src/main.rs`): expanded dialog `201` height (`146 → 170` DLUs) and notice control `205` height (`17 → 38` DLUs, shifting `203` to `y=99`, `206` to `y=150`, icon `204` to `y=28`) with a deterministic `.rc` layout/overlap unit test; also fixed the live-caught guardian startup ceiling cancellation message in `main.rs:2764-2843` (`startup_timeout_message`: `"Starting Agent Rocko did not finish within N minute(s)."` instead of `"stopped after 4 seconds without progress"` when hitting `ceiling`; awaits next guardian build).
 
 **SU1. "Close Agent Rocko and shrink now" is not on the page;** only "Shrink at the next close" shows in Settings > System > Storage.
 
@@ -373,7 +373,7 @@ Not seen live yet: copy speed (SH13), "finishing" wording, the button's close-an
 
 **F2 partly (updated in PRIVATE-HELPER SPRINT Track 2):** the refusal for a moved folder names repair steps, and Sprint Track 2 (Claude Opus 5.5 coder → Codex Sol 6.2 + Grok 4.6 dual review → Codex Sol 6.2 fixer) fixed the `/opt/app` copy symlink trap across BOTH GUI `setup_thread` and `--cli` `run_app_json_cli` in `native/windows_host/src/main.c` via a shared validated, shell-quoted `append_opt_app_link_script` helper (validates `GetModuleFileNameA` & drive-letter path, requires `[ -d "$ar_app_dir" ]`, repoints stale/dangling `/opt/app` symlinks without touching a real directory, propagates relink failures; MSVC C11 GUI + CLI syntax check exit `0`, Bash relink probe `8/8` PASS; awaits next native host build). The error box still cuts its text at 600 characters (`options.rs` `readable`); `last-error.log` has all of it.
 
-**F1 in source, not delivered:** `packaging/linux/configure_resources.py` is sealed in the image; a normal start never installs it. Needs a source-refresh image (or a guardian updater exception for that file). Until then the old budget stays. Also open from the review: the legacy one-chat migration path observes capacity before the fallback and exits on an unreadable cgroup (`global_resource_configuration.py:343`); SQLite is committed before the JSON file, so a crash between them leaves them disagreeing until the next good start; the new `host_capacity` field in `config.json` needs the new reader, so rolling `src` back past this commit after an image refresh would need care.
+**F1 in source, not delivered:** `packaging/linux/configure_resources.py` is sealed in the image; a normal start never installs it. Needs a source-refresh image (or a guardian updater exception for that file). Until then the old budget stays. **Legacy migration cgroup fallback FIXED IN PRIVATE-HELPER SPRINT Track 5** (`src/agent_rocko/global_resource_configuration.py:355`, `src/agent_rocko/product_resource_policy.py:297,327,384`): `upgrade_generated_chat_concurrency()` and `add_generated_network_accounting()` now observe with `strict_limits=True` and catch `(ProductResourcePolicyError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired)`, logging `resources.legacy_upgrade_unobserved` and keeping the saved configuration unchanged instead of aborting startup (`test_product_chat_concurrency.py` + `test_product_resource_policy.py` PASS). Still open: SQLite is committed before the JSON file, so a crash between them leaves them disagreeing until the next good start; the new `host_capacity` field in `config.json` needs the new reader, so rolling `src` back past this commit after an image refresh would need care.
 
 ## Model removal (2026-11-25, two review rounds): recorded, not fixed
 
@@ -470,7 +470,7 @@ The owner chose a clean first-time installation. Old installation state is set a
 
 - CS1. `tests/ui/model-workspaces.test.mjs` fails on main, all cases: `startEditor.prepend is not a function` (the test's stand-in page lacks `prepend`). Not caused by the SDK change; not fixed.
 - CS2. Codex chat: the SDK has no documented switch that removes every built-in tool. AR switches off shell, web, subagents and apps one by one, runs read-only, and rejects a turn that reports native activity (same approach as the CLI adapter before). Waits on the owner's decision about own tools plus AR's tools in chat and jobs.
-- CS3. `tests/foundation/test_native_cli_compatibility.py::test_saved_grok_help_advertises_the_current_adapter_options` reads a file under the git-ignored `artifacts/` folder, so it fails in any working copy other than the main checkout.
+- CS3. `tests/foundation/test_native_cli_compatibility.py::test_saved_grok_help_advertises_the_current_adapter_options` — **FIXED IN PRIVATE-HELPER SPRINT Track 5:** cleanly skips when the git-ignored `artifacts/maintenance/four-donor-b03-cli-20260927/grok-help.txt` file is absent in a clean checkout while preserving the full assertion when present.
 
 ## Image switch as the normal path (2026-11-25, the user's decisions)
 
@@ -636,7 +636,7 @@ Measured on 8f14b9c: warm-up cold 12.9 s (importing the Claude SDK cold 10.8 s);
 - FC4. The running line of a native reply showed "Agent Rocko · Responding" without the model on 8f14b9c (it showed the model on the fallback path); seen once.
 - FC5. Automatic context budget from the model's reported window was taken out (it could break approval resume and grow an old saved 32768): a safe version needs the turn to keep its starting budget, a bounded default and old numbers left fixed.
 - FC6. Codex and Grok setup, sign-in, pool and own-session start are tested offline only; not run live (need their software installed and the owner's sign-in).
-- FC7. The first sign-in made before the sign-in record existed still shows "Sign in" once in the form.
+- FC7. The first sign-in made before the sign-in record existed still shows "Sign in" once in the form. — **FIXED IN PRIVATE-HELPER SPRINT Track 5** (`src/agent_rocko/native_cli_auth.py`, `src/agent_rocko/ui/setup-options.js`, `test_cli4_auth_status_existing_login.py`, `tests/ui/first-connection.test.mjs`): `status()` now reports per-profile `credential_profiles` for roles whose login file is not already covered by a guided record (preserving CLI4's Claude shared-file contract), and `setup-options.js` honors `credential_profiles` AND Claude's shared login across Primary/Review — showing secondary `"Sign in again"`, highlighting Save, displaying truthful unverified existing-login copy (including after failed/cancelled re-sign-ins), and keeping `CLI41` role-specific verification intact (`146/146` UI tests PASS).
 - FC8. Old failures on Linux seen again: test_cli.py (2), test_chat_own_tools_5a.py (7, tree under /mnt), test_native_cli_automatic_updates.py (1), test_orchestrator_fabric.py self-build (2).
 
 ## Live diagnostic after launch (2026-11-28; main d34478a + 5650ced; seen live with Claude Opus 5.5 at High)

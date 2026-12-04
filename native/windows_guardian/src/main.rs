@@ -2760,6 +2760,16 @@ fn readiness_choice(child: &mut Child, active: &ActiveState, state: &Path, revis
     Ok((settled_or_ready(child, active, state, revision, copy, instance)?, keep))
 }
 
+/// Why a start was given up: a start that kept moving past its ceiling is not called silent.
+fn startup_timeout_message(reason: &str, quiet: Duration, ceiling: Duration) -> String {
+    if reason == "ceiling" {
+        let minutes = ceiling.as_secs().div_ceil(60).max(1);
+        let unit = if minutes == 1 { "minute" } else { "minutes" };
+        return format!("Starting Agent Rocko did not finish within {minutes} {unit}.");
+    }
+    format!("Starting Agent Rocko stopped after {} seconds without progress.", quiet.as_secs())
+}
+
 fn watch_readiness(
     child: &mut Child,
     active: &ActiveState,
@@ -2823,11 +2833,13 @@ fn watch_readiness(
                         helper::interactive(), &mut windows_seam::Real))?;
                 if let Some(done) = done { return Ok(done); }
                 if checker.word(instance) == backend_check::Word::Stopping { return Ok(ReadinessOutcome::UserStopped); }
-                if keep && watch.expired(Instant::now()) != Some("ceiling") {
+                let ceiling = watch.expired(Instant::now()) == Some("ceiling");
+                if keep && !ceiling {
                     watch.renew();
                     continue;
                 }
-                return Err(cancelled(format!("Starting Agent Rocko stopped after {} seconds without progress.", watch.quiet_for(now).as_secs())));
+                let ended = if ceiling { "ceiling" } else { reason };
+                return Err(cancelled(startup_timeout_message(ended, watch.quiet_for(now), watch.limits().ceiling)));
             }
             return Ok(settled_or_ready(child, active, state_root, revision.as_deref(), copy, instance)?.unwrap_or(ReadinessOutcome::HealthFailed));
         }
@@ -4460,6 +4472,9 @@ fn hex_sha256(payload: &[u8]) -> String {
     hasher.update(payload);
     hasher.finalize_hex()
 }
+
+#[cfg(test)]
+mod test_dir;
 
 #[cfg(test)]
 mod replacement_tests;

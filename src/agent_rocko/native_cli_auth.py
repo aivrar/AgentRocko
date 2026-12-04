@@ -47,9 +47,14 @@ def _portable_home(state_root, role):
     return Path(state_root).absolute() / "harness/native-cli" / role / "home"
 
 
+def _login_owner(transport, role):
+    """The profile whose home holds this role's login: Claude's portable profiles share Primary's."""
+    return "worker" if transport == "claude_agent_sdk" else role
+
+
 def _login_file(state_root, transport, role):
     from .cli_job_sandbox import LOGIN_FILES
-    home = _portable_home(state_root, "worker" if transport == "claude_agent_sdk" else role)
+    home = _portable_home(state_root, _login_owner(transport, role))
     return home / LOGIN_FILES[_PROFILE_LOGIN[transport][0]]
 
 
@@ -287,11 +292,14 @@ class NativeCliAuth:
                     verified = [role for role in PROFILES if transport_records.get(role, {}).get("verified") is True]
                     jobs = [self._public(job, owner) for (account, _), job in self._jobs.items()
                             if account == transport and (job["phase"] != "completed" or job["role"] in profiles)]
-                    # A guided sign-in record takes precedence; otherwise an existing login file on a default
-                    # portable profile is reported as present (unverified). It never becomes a guided completion.
-                    present = [] if profiles else [
+                    # A guided sign-in record takes precedence for the login file it covers (Claude's profiles share
+                    # one); any other default portable profile with an existing login file is reported as present
+                    # (unverified). It never becomes a guided completion.
+                    covered = {_login_owner(transport, role) for role in profiles}
+                    present = [
                         role for role in PROFILES
-                        if _guided_profile(role) and _credential_present(self.composition.state_root, transport, role)]
+                        if _login_owner(transport, role) not in covered and _guided_profile(role)
+                        and _credential_present(self.composition.state_root, transport, role)]
                     rows.append({"transport": transport, "installed": self._installed(transport),
                         "account_status": "sign_in_completed" if profiles else
                             "credential_present" if present else "not_checked",
