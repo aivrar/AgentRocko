@@ -8438,11 +8438,55 @@ function conversationMessage(role, content, metadata, streaming = false, artifac
   decorateAvatar(avatar, role);
   avatar.setAttribute("aria-hidden", "true");
   const body = element("div", "conversation-message-body");
-  const messageContent = element("div", "conversation-message-content", content);
+  // Fold only the exact producer-written connection intake block into a closed
+  // note; any other user text, including look-alike markers, renders unchanged.
+  let visibleText = content;
+  let intakeNote = null;
+  if (role === "user" && typeof content === "string") {
+    const intakePrefix = "\n\n[Connection intake: keys saved in the encrypted vault before model dispatch. " +
+      "Use these credential references, never ask for the key again: ";
+    const intakeTerminator = ". Check the connection with endpoints.check before saving it or claiming readiness. " +
+      "Use its verified model; on failure follow its diagnosis and official docs instead of guessing. " +
+      "Save only the connections requested and preserve the current main model unless asked. " +
+      "Account balance is unknown until verified.]";
+    const unavailablePrefix = "\nUnavailable providers (not imported): ";
+    const isJsonArray = text => {
+      if (text.includes("\n") || text.includes("\r") || !text.startsWith("[") || !text.endsWith("]")) return false;
+      try {
+        return Array.isArray(JSON.parse(text));
+      } catch {
+        return false;
+      }
+    };
+    const idx = content.lastIndexOf(intakePrefix);
+    if (idx >= 0) {
+      const intakeText = content.slice(idx + 2);
+      const intakeHead = intakePrefix.slice(2);
+      const newline = intakeText.indexOf("\n");
+      const mainLine = newline >= 0 ? intakeText.slice(0, newline) : intakeText;
+      const remainder = newline >= 0 ? intakeText.slice(newline) : "";
+      const mainValid = !mainLine.includes("\r") && mainLine.startsWith(intakeHead) &&
+        mainLine.endsWith(intakeTerminator) &&
+        mainLine.length >= intakeHead.length + intakeTerminator.length &&
+        isJsonArray(mainLine.slice(intakeHead.length, mainLine.length - intakeTerminator.length));
+      const remainderValid = remainder === "" ||
+        (remainder.startsWith(unavailablePrefix) && isJsonArray(remainder.slice(unavailablePrefix.length)));
+      if (mainValid && remainderValid) {
+        const before = content.slice(0, idx);
+        visibleText = before.trim() ? before : "Connection keys saved in the encrypted vault.";
+        intakeNote = element("details", "conversation-intake-note");
+        intakeNote.append(
+          element("summary", "", "Connection intake details (saved in encrypted vault)"),
+          element("pre", "history-message", intakeText));
+      }
+    }
+  }
+  const messageContent = element("div", "conversation-message-content", visibleText);
   if (role === "assistant" && !streaming) renderChatMarkdown(messageContent, content);
   const meta = element("small", "conversation-message-meta", metadata);
   if (modelId) meta.title = modelId;
-  body.append(messageContent, meta);
+  if (intakeNote) body.append(messageContent, intakeNote, meta);
+  else body.append(messageContent, meta);
   if (role === "assistant" && !streaming && (!artifactNavigation || artifactNavigation.open)) {
     const actions = renderChatArtifactActions(element, content,
       artifactNavigation?.open ?? (artifactId => navigate("media", "player", {artifactId})),
