@@ -17,6 +17,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import tempfile
 import threading
 import time
 import uuid
@@ -35,6 +36,7 @@ from .application_services import (
     ApplicationServiceStreamEvent,
 )
 from .bounded_json import loads_bounded_json
+from .log_failure_note import note_failure
 from .operation_debug_log import OperationDebugLog, OperationDebugLogReadError
 from .observability_segments import (
     MAX_SEGMENTS, SEGMENTED_STORE_VERSION, ObservabilityError, TelemetrySegments,
@@ -423,6 +425,292 @@ class CollectorDefinition:
         }
 
 
+# F8 P4: a saved store is checked with reads that cannot change or add files
+# before any connection that could write to it (journal-mode switch, BEGIN
+# IMMEDIATE, schema creation) is opened.  The reads take no lock, so a writer
+# may commit meanwhile; the check is repeated on a settled snapshot.
+_PREFLIGHT_SIDECAR_SUFFIXES = ("-journal", "-wal")
+_PREFLIGHT_SETTLE_SECONDS = 5.0
+_PREFLIGHT_MAX_ATTEMPTS = 64
+_PREFLIGHT_FIRST_DELAY_SECONDS = 0.005
+_PREFLIGHT_MAX_DELAY_SECONDS = 0.1
+
+# SQLite compares identifiers case-insensitively for ASCII letters only.
+_SQLITE_IDENTIFIER_FOLD = {code: code + 32 for code in range(ord("A"), ord("Z") + 1)}
+
+_OBSERVABILITY_TABLE_COLUMNS: Mapping[str, tuple[str, ...]] = MappingProxyType({
+    "observability_meta": ("singleton", "generation", "created_at_ns"),
+    "observability_collectors": (
+        "collector_id", "definition_sha256", "definition_json", "state", "freshness",
+        "completeness", "last_attempt_ns", "last_success_ns", "coverage_start_ns",
+        "coverage_end_ns", "watermark", "accepted_events", "dropped_events",
+        "rejected_events", "error_code", "updated_at_ns",
+    ),
+})
+
+_OBSERVABILITY_STORE_UNAVAILABLE_REASON = (
+    "The saved observability store could not be opened at start; telemetry history is "
+    "unavailable until the store is repaired or removed."
+)
+
+# The coordinator tables ObservabilityAuthority._initialize() creates; the
+# event table, its indexes and the segment index come from
+# observability_segments.  The start check compares a saved store with these.
+# The text (indentation included) is what earlier builds saved in sqlite_master.
+_OBSERVABILITY_SCHEMA_STATEMENTS = (
+            """
+            CREATE TABLE IF NOT EXISTS observability_meta (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                generation TEXT NOT NULL,
+                created_at_ns INTEGER NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS observability_collectors (
+                collector_id TEXT PRIMARY KEY,
+                definition_sha256 TEXT NOT NULL,
+                definition_json BLOB NOT NULL,
+                state TEXT NOT NULL,
+                freshness TEXT NOT NULL,
+                completeness TEXT NOT NULL,
+                last_attempt_ns INTEGER,
+                last_success_ns INTEGER,
+                coverage_start_ns INTEGER,
+                coverage_end_ns INTEGER,
+                watermark TEXT,
+                accepted_events INTEGER NOT NULL,
+                dropped_events INTEGER NOT NULL,
+                rejected_events INTEGER NOT NULL,
+                error_code TEXT,
+                updated_at_ns INTEGER NOT NULL
+            )
+            """,
+)
+
+_REFERENCE_SCHEMA: dict[str, tuple[str, str, str]] | None = None
+_REFERENCE_SCHEMA_LOCK = threading.Lock()
+
+
+def _sqlite_name_key(name: Any) -> Any:
+    return name.translate(_SQLITE_IDENTIFIER_FOLD) if isinstance(name, str) else name
+
+
+def _normalized_sql(sql: Any) -> str | None:
+    """Schema SQL with layout whitespace removed; every other character must match."""
+    if not isinstance(sql, str):
+        return None
+    return re.sub(r" ?([(),=]) ?", r"\1", " ".join(sql.split()))
+
+
+_SQL_NAME = r'(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|[A-Za-z_][A-Za-z0-9_$]*)'
+_SQL_PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
+_SCHEMA_SQL_NAMES = re.compile(
+    rf"^(CREATE (?:UNIQUE )?(?:TABLE|INDEX) )({_SQL_NAME})(?: (ON) ({_SQL_NAME})(?=\())?", re.IGNORECASE
+)
+
+
+def _sql_name_key(token: str) -> str:
+    """A plain or simply quoted identifier, unquoted and ASCII case-folded as SQLite resolves it."""
+    if len(token) >= 2 and (token[0], token[-1]) in {('"', '"'), ("`", "`"), ("[", "]")}:
+        if not _SQL_PLAIN_NAME.fullmatch(token[1:-1]):
+            return token
+        token = token[1:-1]
+    return _sqlite_name_key(token)
+
+
+def _schema_sql_key(sql: Any) -> str | None:
+    """Normalized schema SQL whose object and table names compare as SQLite compares them.
+
+    Only the created name and an index's ON table are folded; columns, types and
+    constraints must still match character for character.
+    """
+    normalized = _normalized_sql(sql)
+    if normalized is None:
+        return None
+
+    def fold(match: re.Match[str]) -> str:
+        head = match.group(1).upper() + _sql_name_key(match.group(2))
+        if match.group(3):
+            head += " ON " + _sql_name_key(match.group(4))
+        return head
+
+    return _SCHEMA_SQL_NAMES.sub(fold, normalized, count=1)
+
+
+def _reference_schema() -> dict[str, tuple[str, str, str]]:
+    """Folded name -> (type, folded table, normalized SQL) of what _initialize creates.
+
+    Built once in a private in-memory database from the very statements that
+    initialization runs, so the comparison cannot drift from them.
+    """
+    global _REFERENCE_SCHEMA
+    with _REFERENCE_SCHEMA_LOCK:
+        if _REFERENCE_SCHEMA is None:
+            connection = sqlite3.connect(":memory:", isolation_level=None)
+            try:
+                for statement in _OBSERVABILITY_SCHEMA_STATEMENTS:
+                    connection.execute(statement)
+                create_event_tables(connection, "main", OBSERVABILITY_IDENTITY_FIELDS)
+                initialize_segment_index(connection)
+                rows = connection.execute(
+                    "SELECT type,name,tbl_name,sql FROM sqlite_master"
+                ).fetchall()
+            finally:
+                connection.close()
+            _REFERENCE_SCHEMA = {
+                _sqlite_name_key(name): (kind, _sqlite_name_key(table), _schema_sql_key(sql))
+                for kind, name, table, sql in rows
+                if sql is not None and not _sqlite_name_key(name).startswith("sqlite_")
+            }
+        return _REFERENCE_SCHEMA
+
+
+def _preflight_table(
+    connection: sqlite3.Connection, objects: list[Any], table: str, expected: tuple[str, ...] | None
+) -> None:
+    matches = [row for row in objects if _sqlite_name_key(row[1]) == table]
+    if (
+        len(matches) != 1
+        or matches[0][0] != "table"
+        or not isinstance(matches[0][3], str)
+        or not matches[0][3].lstrip().upper().startswith("CREATE TABLE")
+    ):
+        raise ObservabilityError("observability database schema is incompatible")
+    if expected is None:
+        return
+    # table_xinfo, unlike table_info, also lists generated and hidden columns.
+    columns = connection.execute(f"PRAGMA table_xinfo({table})").fetchall()
+    if tuple(row[1] for row in columns) != expected or any(row[6] != 0 for row in columns):
+        raise ObservabilityError("observability database schema is incompatible")
+
+
+def _preflight_schema_objects(objects: list[Any]) -> None:
+    """Every saved object that initialization or later writes rely on must be the product's own.
+
+    CREATE ... IF NOT EXISTS keeps whatever already holds a product name, so a
+    saved table with missing columns or extra constraints (a CHECK, a UNIQUE)
+    would only fail once the store is open for writing.  Product tables and
+    indexes must match the reference SQL apart from layout whitespace; an
+    identity index may also be the earlier full (non-partial) index, which
+    startup deliberately does not rebuild.  Other triggers or indexes on a
+    product table are refused; unrelated objects are left alone.
+    """
+    reference = _reference_schema()
+    product_tables = {table for kind, table, _sql in reference.values() if kind == "table"}
+    for kind, name, table, sql in objects:
+        key = _sqlite_name_key(name)
+        if not isinstance(key, str) or key.startswith("sqlite_"):
+            # SQLite's own objects: constraint indexes, sqlite_sequence, statistics.
+            continue
+        expected = reference.get(key)
+        if expected is None:
+            if _sqlite_name_key(table) in product_tables:
+                raise ObservabilityError("observability database schema is incompatible")
+            continue
+        expected_kind, expected_table, expected_sql = expected
+        if kind != expected_kind or _sqlite_name_key(table) != expected_table:
+            raise ObservabilityError("observability database schema is incompatible")
+        saved_sql = _schema_sql_key(sql)
+        if saved_sql == expected_sql:
+            continue
+        partial = expected_sql.split(")WHERE ", 1)
+        if kind == "index" and len(partial) == 2 and saved_sql == partial[0] + ")":
+            continue
+        raise ObservabilityError("observability database schema is incompatible")
+
+
+def _collector_digest(definition: CollectorDefinition) -> str:
+    return hashlib.sha256(_canonical_bytes(definition.as_dict())).hexdigest()
+
+
+def _preflight_collectors(connection: sqlite3.Connection, collectors: Mapping[str, str]) -> None:
+    """The collectors this start registers must not conflict with, or overfill, the saved registry."""
+    missing = 0
+    for collector_id, digest in collectors.items():
+        row = connection.execute(
+            "SELECT definition_sha256 FROM observability_collectors WHERE collector_id=?",
+            (collector_id,),
+        ).fetchone()
+        if row is None:
+            missing += 1
+        elif row[0] != digest:
+            raise ObservabilityConflict("collector identity changed without a new collector_id")
+    if missing:
+        count = int(connection.execute("SELECT COUNT(*) FROM observability_collectors").fetchone()[0])
+        if count + missing > MAX_OBSERVABILITY_COLLECTORS:
+            raise ObservabilityError("collector registry is full")
+
+
+def _preflight_observability_database(
+    connection: sqlite3.Connection, header_path: Path, collectors: Mapping[str, str]
+) -> None:
+    """Read-only integrity, journal-format, schema and saved-collector checks for a saved store."""
+    try:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        integrity = [
+            tuple(row) for row in connection.execute("PRAGMA integrity_check(1)").fetchall()
+        ]
+        if integrity != [("ok",)]:
+            raise ObservabilityError("observability database failed its integrity check")
+        # An immutable connection reports a rollback mode even for a WAL-mode
+        # file, so the header's write/read format bytes (1: rollback, 2: WAL)
+        # are read plainly; PRAGMA journal_mode=PERSIST would rewrite them.
+        try:
+            with open(header_path, "rb") as handle:
+                header = handle.read(20)
+        except OSError as error:
+            raise ObservabilityError("observability database could not be read") from error
+        if len(header) < 20 or (header[18], header[19]) != (1, 1):
+            raise ObservabilityError("observability database must use rollback journaling")
+        objects = connection.execute("SELECT type,name,tbl_name,sql FROM sqlite_master").fetchall()
+        version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if version not in (0, OBSERVABILITY_STORE_SCHEMA_VERSION, SEGMENTED_STORE_VERSION):
+            raise ObservabilityError("observability database schema is unsupported")
+        if version == 0:
+            if objects:
+                raise ObservabilityError("observability database holds unversioned data")
+            return
+        for table, expected in _OBSERVABILITY_TABLE_COLUMNS.items():
+            _preflight_table(connection, objects, table, expected)
+        if version == SEGMENTED_STORE_VERSION:
+            # A segmented store was marked only after its event and segment tables existed.
+            for table in ("observability_events", "observability_segments"):
+                _preflight_table(connection, objects, table, None)
+        _preflight_schema_objects(objects)
+        if collectors:
+            _preflight_collectors(connection, collectors)
+    except sqlite3.DatabaseError as error:
+        raise ObservabilityError("observability database could not be read") from error
+
+
+def _preflight_check_file(
+    target: str | Path, *, uri: bool, header_path: Path, collectors: Mapping[str, str]
+) -> None:
+    try:
+        connection = sqlite3.connect(target, uri=uri, isolation_level=None)
+    except sqlite3.DatabaseError as error:
+        raise ObservabilityError("observability database could not be read") from error
+    try:
+        _preflight_observability_database(connection, header_path, collectors)
+    finally:
+        connection.close()
+
+
+def _store_file_signature(database_path: Path) -> tuple[Any, ...]:
+    """Identity, size and change times of the store and its rollback/WAL files."""
+    entries: list[Any] = []
+    for suffix in ("", *_PREFLIGHT_SIDECAR_SUFFIXES):
+        try:
+            status = os.stat(f"{database_path}{suffix}")
+        except FileNotFoundError:
+            entries.append(None)
+        else:
+            entries.append(
+                (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns)
+            )
+    return tuple(entries)
+
+
 class ObservabilityAuthority:
     """Bounded SQLite history and collector-health registry."""
 
@@ -435,10 +723,21 @@ class ObservabilityAuthority:
         max_segments: int = 1,
         max_segment_bytes: int | None = None,
         operation_log: OperationDebugLog | None = None,
+        collectors: Sequence[CollectorDefinition] = (),
     ) -> None:
         if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
             raise TypeError("operation_log must be OperationDebugLog or null")
         self._operation_log = operation_log
+        # Collectors the caller registers next: a saved store whose rows for them
+        # differ is refused by the read-only start check, before any write.
+        startup_collectors: dict[str, str] = {}
+        for definition in collectors:
+            if not isinstance(definition, CollectorDefinition):
+                raise TypeError("collectors must be CollectorDefinition values")
+            digest = _collector_digest(definition)
+            if startup_collectors.setdefault(definition.collector_id, digest) != digest:
+                raise ValueError("collectors repeat a collector_id with different definitions")
+        self._startup_collectors: Mapping[str, str] = MappingProxyType(startup_collectors)
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         self.max_events = _positive(max_events, "max_events", maximum=10_000_000)
         self.max_database_bytes = _positive(
@@ -481,7 +780,10 @@ class ObservabilityAuthority:
             connection.execute("PRAGMA trusted_schema=OFF")
             # Reuse the rollback journal instead of allocating/deleting it on
             # every audit. EXTRA preserves the strongest rollback durability.
-            mode = connection.execute("PRAGMA journal_mode=PERSIST").fetchone()[0]
+            # The mode is only switched when it does not already read PERSIST.
+            mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+            if str(mode).lower() != "persist":
+                mode = connection.execute("PRAGMA journal_mode=PERSIST").fetchone()[0]
             if str(mode).lower() != "persist":
                 raise ObservabilityError("observability rollback journal is unavailable")
             connection.execute("PRAGMA synchronous=EXTRA")
@@ -494,36 +796,85 @@ class ObservabilityAuthority:
         finally:
             connection.close()
 
-    def _initialize(self) -> None:
-        statements = (
-            """
-            CREATE TABLE IF NOT EXISTS observability_meta (
-                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-                generation TEXT NOT NULL,
-                created_at_ns INTEGER NOT NULL
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS observability_collectors (
-                collector_id TEXT PRIMARY KEY,
-                definition_sha256 TEXT NOT NULL,
-                definition_json BLOB NOT NULL,
-                state TEXT NOT NULL,
-                freshness TEXT NOT NULL,
-                completeness TEXT NOT NULL,
-                last_attempt_ns INTEGER,
-                last_success_ns INTEGER,
-                coverage_start_ns INTEGER,
-                coverage_end_ns INTEGER,
-                watermark TEXT,
-                accepted_events INTEGER NOT NULL,
-                dropped_events INTEGER NOT NULL,
-                rejected_events INTEGER NOT NULL,
-                error_code TEXT,
-                updated_at_ns INTEGER NOT NULL
-            )
-            """,
+    def _preflight_existing(self) -> None:
+        """Validate a saved store with reads that cannot change or add files.
+
+        Without a rollback journal or WAL file, the saved store is opened
+        through an immutable read-only URI (no locks, no recovery, no new
+        files).  When such a file exists, its recovery runs on a private copy
+        instead.  A snapshot is judged only when the store files were
+        unchanged across the whole attempt; otherwise it is repeated briefly.
+        """
+        deadline = time.monotonic() + _PREFLIGHT_SETTLE_SECONDS
+        delay = _PREFLIGHT_FIRST_DELAY_SECONDS
+        for _attempt in range(_PREFLIGHT_MAX_ATTEMPTS):
+            if self._preflight_attempt():
+                return
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(delay)
+            delay = min(delay * 2, _PREFLIGHT_MAX_DELAY_SECONDS)
+        raise ObservabilityError(
+            "observability database kept changing while it was checked at start"
         )
+
+    def _preflight_attempt(self) -> bool:
+        """Check one snapshot; False when the store files changed meanwhile."""
+        before = _store_file_signature(self.database_path)
+        if before[0] is None or before[0][1] == 0:
+            # Removed or emptied meanwhile: the normal initialization creates it.
+            return _store_file_signature(self.database_path) == before
+        sidecars = [
+            suffix
+            for suffix, entry in zip(_PREFLIGHT_SIDECAR_SUFFIXES, before[1:])
+            if entry is not None
+        ]
+        failure: ObservabilityError | None = None
+        try:
+            if not sidecars:
+                _preflight_check_file(
+                    self.database_path.as_uri() + "?mode=ro&immutable=1",
+                    uri=True,
+                    header_path=self.database_path,
+                    collectors=self._startup_collectors,
+                )
+            else:
+                with tempfile.TemporaryDirectory(
+                    prefix=".observability-preflight-", dir=self.database_path.parent
+                ) as directory:
+                    copy = Path(directory) / self.database_path.name
+                    try:
+                        shutil.copyfile(self.database_path, copy)
+                        for suffix in sidecars:
+                            shutil.copyfile(
+                                Path(f"{self.database_path}{suffix}"),
+                                Path(f"{copy}{suffix}"),
+                            )
+                    except FileNotFoundError:
+                        # A committing writer removed a file this attempt saw.
+                        return False
+                    _preflight_check_file(
+                        copy, uri=False, header_path=copy, collectors=self._startup_collectors
+                    )
+        except ObservabilityError as error:
+            failure = error
+        if _store_file_signature(self.database_path) != before:
+            return False
+        if failure is not None:
+            raise failure
+        return True
+
+    def _initialize(self) -> None:
+        statements = _OBSERVABILITY_SCHEMA_STATEMENTS
+        # A saved store is checked before any connection that could write to
+        # it is opened: a corrupt, damaged, WAL-mode or incompatible store is
+        # left byte-for-byte as saved, with no -wal/-shm/-journal files created.
+        try:
+            saved_size = self.database_path.stat().st_size
+        except FileNotFoundError:
+            saved_size = 0
+        if saved_size > 0:
+            self._preflight_existing()
         with self._connection() as connection:
             # Serialize initialization. Closing on failure rolls back schema
             # and metadata together.
@@ -565,7 +916,7 @@ class ObservabilityAuthority:
         if not isinstance(definition, CollectorDefinition):
             raise TypeError("definition must be a CollectorDefinition")
         raw = _canonical_bytes(definition.as_dict())
-        digest = hashlib.sha256(raw).hexdigest()
+        digest = _collector_digest(definition)
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             count = int(
@@ -2221,26 +2572,10 @@ class OperationLogSinkQueue:
         return totals
 
 
-def register_product_observability_collectors(
-    authority: ObservabilityAuthority,
-    *,
-    host_resources_available: bool,
-    global_broker_available: bool,
-    observed_at_ns: int | None = None,
-) -> None:
-    """Declare real product feeds and explicit future-source gaps.
+def product_observability_collectors() -> tuple[CollectorDefinition, ...]:
+    """The product feeds and explicit future-source gaps every serve start registers."""
 
-    This does not activate any dashboard fixture or invent observations.
-    """
-
-    if not isinstance(authority, ObservabilityAuthority):
-        raise TypeError("authority must be an ObservabilityAuthority")
-    observed = (
-        max(time.time_ns(), 1)
-        if observed_at_ns is None
-        else _positive(observed_at_ns, "observed_at_ns")
-    )
-    definitions = (
+    return (
         CollectorDefinition(
             APPLICATION_AUDIT_COLLECTOR_ID,
             "1.0.0",
@@ -2314,9 +2649,48 @@ def register_product_observability_collectors(
             "evaluation.regression.events",
         ),
     )
-    for definition in definitions:
-        authority.register_collector(definition)
 
+
+def register_product_observability_collectors(
+    authority: ObservabilityAuthority,
+    *,
+    host_resources_available: bool,
+    global_broker_available: bool,
+    observed_at_ns: int | None = None,
+) -> None:
+    """Declare real product feeds and explicit future-source gaps.
+
+    This does not activate any dashboard fixture or invent observations.
+    """
+
+    if not isinstance(authority, ObservabilityAuthority):
+        raise TypeError("authority must be an ObservabilityAuthority")
+    for definition in product_observability_collectors():
+        authority.register_collector(definition)
+    record_product_observability_collector_states(
+        authority,
+        host_resources_available=host_resources_available,
+        global_broker_available=global_broker_available,
+        observed_at_ns=observed_at_ns,
+    )
+
+
+def record_product_observability_collector_states(
+    authority: ObservabilityAuthority,
+    *,
+    host_resources_available: bool,
+    global_broker_available: bool,
+    observed_at_ns: int | None = None,
+) -> None:
+    """Record the start-time state of the already registered product collectors."""
+
+    if not isinstance(authority, ObservabilityAuthority):
+        raise TypeError("authority must be an ObservabilityAuthority")
+    observed = (
+        max(time.time_ns(), 1)
+        if observed_at_ns is None
+        else _positive(observed_at_ns, "observed_at_ns")
+    )
     states = {
         APPLICATION_AUDIT_COLLECTOR_ID: ("healthy", "fresh", "complete", None),
         "host-resource-counters": (
@@ -2427,11 +2801,13 @@ def _safe_log_record(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _host_snapshot(source: SystemResourceCounterSource | None, *, state_directory: Path) -> Mapping[str, Any]:
-    try:
-        free = shutil.disk_usage(state_directory).free
-    except OSError:
-        free = None
+def _host_snapshot(source: SystemResourceCounterSource | None, *, state_directory: Path | None) -> Mapping[str, Any]:
+    free = None
+    if state_directory is not None:
+        try:
+            free = shutil.disk_usage(state_directory).free
+        except OSError:
+            free = None
     disk = {"state_filesystem_free_bytes": free}
     if source is None:
         return {**disk, "state": "unavailable", "freshness": "unknown", "linux_distro": runtime_distro()}
@@ -2485,23 +2861,76 @@ def _hardware_probes(context) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
     return gpu["value"], headroom
 
 
+def open_observability_authority(
+    database_path: str | Path,
+    *,
+    operation_log: OperationDebugLog | None = None,
+    collectors: Sequence[CollectorDefinition] = (),
+    **kwargs: Any,
+) -> ObservabilityAuthority | None:
+    """The serve start's observability authority, or None when its store cannot be opened.
+
+    None is what the application services read as "observability history is
+    unavailable" (resources.read stays available); the reason goes to the
+    failure log, the saved store is left untouched, and the rest of AR starts.
+    The given collectors are checked against the saved registry before any
+    write and then registered here, so a conflict also yields None.
+    """
+    try:
+        collectors = tuple(collectors)
+        authority = ObservabilityAuthority(
+            database_path, operation_log=operation_log, collectors=collectors, **kwargs
+        )
+        for definition in collectors:
+            authority.register_collector(definition)
+        return authority
+    except Exception as exc:
+        # An authority holds no open connection between calls, so nothing is left to close.
+        note_failure(
+            "observability.store_unavailable",
+            "The saved observability store could not be opened at start; telemetry history is "
+            "unavailable until the store is repaired or removed.",
+            component="observability",
+            error=exc,
+            code="observability.store_unavailable",
+            outcome="degraded",
+            log=operation_log,
+        )
+        return None
+
+
 def build_observability_application_service_bindings(
-    authority: ObservabilityAuthority,
+    authority: ObservabilityAuthority | None,
     *,
     operation_log: OperationDebugLog | None = None,
     resource_provider: ResourceSnapshotProvider | None = None,
     host_counter_source: SystemResourceCounterSource | None = None,
+    state_directory: Path | None = None,
 ) -> tuple[ApplicationServiceBinding, ...]:
-    """Build read-only observability and resource bindings."""
+    """Build read-only observability and resource bindings.
 
-    if not isinstance(authority, ObservabilityAuthority):
-        raise TypeError("authority must be an ObservabilityAuthority")
+    With no authority (its saved store could not be opened at start),
+    observability.read is unavailable and its handlers fail closed, while
+    resources.read stays available.
+    """
+
+    if authority is not None and not isinstance(authority, ObservabilityAuthority):
+        raise TypeError("authority must be an ObservabilityAuthority or null")
     if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
         raise TypeError("operation_log must be OperationDebugLog or null")
+    effective_state_directory = (
+        state_directory
+        if state_directory is not None
+        else (None if authority is None else authority.database_path.parent)
+    )
 
     def observability_handle(
         _context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
+        if authority is None:
+            raise ApplicationServiceError(
+                "observability.store_unavailable", _OBSERVABILITY_STORE_UNAVAILABLE_REASON, status=503
+            )
         try:
             action = payload.get("action", "snapshot")
             if not isinstance(action, str):
@@ -2643,6 +3072,10 @@ def build_observability_application_service_bindings(
     def observability_stream(
         context: ApplicationServiceContext, payload: Mapping[str, Any], emit: Any
     ) -> Mapping[str, Any]:
+        if authority is None:
+            raise ApplicationServiceError(
+                "observability.store_unavailable", _OBSERVABILITY_STORE_UNAVAILABLE_REASON, status=503
+            )
         page = observability_handle(context, {**dict(payload), "action": "events"})
         replacement = page.get("replacement_snapshot")
         delivered = 0
@@ -2690,7 +3123,7 @@ def build_observability_application_service_bindings(
                 return {
                     "schema_version": 1,
                     "observed_at_ns": max(time.time_ns(), 1),
-                    "host": _host_snapshot(host_counter_source, state_directory=authority.database_path.parent),
+                    "host": _host_snapshot(host_counter_source, state_directory=effective_state_directory),
                     "broker": (
                         {"state": "unavailable"}
                         if resource_provider is None
@@ -2705,14 +3138,14 @@ def build_observability_application_service_bindings(
                 _request_fields(payload, {"action"})
                 from .resource_planning_advice import reservation_accounting
                 observed_at_ns = max(time.time_ns(), 1)
-                host = _host_snapshot(host_counter_source, state_directory=authority.database_path.parent)
+                host = _host_snapshot(host_counter_source, state_directory=effective_state_directory)
                 gpu, headroom = _hardware_probes(_context)
                 return {"schema_version": 1, "observed_at_ns": observed_at_ns,
                         "host": host, "gpu": gpu, "headroom": headroom,
                         "reservation_accounting": reservation_accounting(resource_provider)}
             if action == "host":
                 _request_fields(payload, {"action"})
-                return _host_snapshot(host_counter_source, state_directory=authority.database_path.parent)
+                return _host_snapshot(host_counter_source, state_directory=effective_state_directory)
             if action == "events":
                 _request_fields(payload, {"action", "after_sequence", "limit"})
                 if resource_provider is None:
@@ -2773,6 +3206,15 @@ def build_observability_application_service_bindings(
         }
 
     def status(capability_id: str) -> ApplicationCapabilityStatus:
+        if authority is None and capability_id == "observability.read":
+            return ApplicationCapabilityStatus(
+                "observability.read",
+                "unavailable",
+                "degraded",
+                "blocked",
+                False,
+                reason=_OBSERVABILITY_STORE_UNAVAILABLE_REASON,
+            )
         return ApplicationCapabilityStatus(
             capability_id,
             "available",
@@ -2827,5 +3269,8 @@ __all__ = [
     "ObservabilityError",
     "ResourceSnapshotProvider",
     "build_observability_application_service_bindings",
+    "open_observability_authority",
+    "product_observability_collectors",
+    "record_product_observability_collector_states",
     "register_product_observability_collectors",
 ]

@@ -186,7 +186,9 @@ from .observability import (
     APPLICATION_AUDIT_COLLECTOR_ID,
     ObservabilityAuthority,
     build_observability_application_service_bindings,
-    register_product_observability_collectors,
+    open_observability_authority,
+    product_observability_collectors,
+    record_product_observability_collector_states,
 )
 from .optional_components import OptionalComponentStateAuthority
 from .repository_operation_runner import run_repository_operation
@@ -1211,7 +1213,7 @@ def _audit_code(value) -> str:
 
 def _combined_application_service_audit_sink(
     operation_log: OperationDebugLog,
-    observability: ObservabilityAuthority,
+    observability: ObservabilityAuthority | None,
     writer=None,
     read_log: OperationDebugLog | None = None,
 ):
@@ -1226,10 +1228,11 @@ def _combined_application_service_audit_sink(
 
     log_sink = _application_service_audit_sink(operation_log)
     read_sink = None if read_log is None else _application_service_audit_sink(read_log)
-    observation_sink = observability.application_service_audit_sink(
+    # F8 P4: with no observability store (it could not be opened at start), audits still reach the logs.
+    observation_sink = None if observability is None else observability.application_service_audit_sink(
         APPLICATION_AUDIT_COLLECTOR_ID
     )
-    if writer is not None:
+    if writer is not None and observation_sink is not None:
         observation_sink = writer.wrap(observation_sink, stamp=True)
 
     def emit(event: Mapping[str, Any]) -> bool | None:
@@ -1290,7 +1293,7 @@ def _combined_application_service_audit_sink(
         log_written = False  # ui1 (V1)
         for name, sink in (("operation_log_ms", read_sink if read_only else log_sink),
                            ("observability_ms", observation_sink)):
-            if name == "observability_ms" and routine_poll and not log_failed:
+            if name == "observability_ms" and (sink is None or (routine_poll and not log_failed)):
                 continue
             started = time.monotonic_ns()
             try:
@@ -2182,19 +2185,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             outcome="succeeded",
                             durable=True,
                         )
-                observability_authority = ObservabilityAuthority(
+                observability_authority = open_observability_authority(
                     composition.state_root / "observability" / "observability.sqlite3",
                     max_events=DEFAULT_SEGMENT_EVENTS,
                     max_segment_bytes=DEFAULT_SEGMENT_BYTES,
                     max_segments=MAX_SEGMENTS,
                     operation_log=composition.operation_log,
+                    collectors=product_observability_collectors(),
                 )
-                from .telemetry_writer import TelemetryWriter
-                telemetry_log = composition.operation_log
-                telemetry_writer = TelemetryWriter(report=lambda details: telemetry_log.emit(
-                    level="INFO", event_type="telemetry.writer.backlog", component="observability",
-                    message="Telemetry rows queued off the caller's thread.", details=details,
-                    outcome="observed", durable=False))
+                if observability_authority is not None:
+                    from .telemetry_writer import TelemetryWriter
+                    telemetry_log = composition.operation_log
+                    telemetry_writer = TelemetryWriter(report=lambda details: telemetry_log.emit(
+                        level="INFO", event_type="telemetry.writer.backlog", component="observability",
+                        message="Telemetry rows queued off the caller's thread.", details=details,
+                        outcome="observed", durable=False))
                 try:
                     candidate_counter_source = default_resource_counter_source()
                     candidate_counter_source.read()
@@ -2209,15 +2214,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         outcome="degraded",
                         durable=True,
                     )
-                register_product_observability_collectors(
-                    observability_authority,
-                    host_resources_available=host_counter_source is not None,
-                    global_broker_available=composition.resource_broker is not None,
-                )
-                # Source340a (finding 2): its SQLite work runs on its own thread; a log write never waits on it.
-                log_sink_queue = observability_authority.queued_operation_log_event_sink(
-                    composition.operation_log.emit)
-                composition.operation_log.add_record_sink(log_sink_queue)
+                if observability_authority is not None:
+                    record_product_observability_collector_states(
+                        observability_authority,
+                        host_resources_available=host_counter_source is not None,
+                        global_broker_available=composition.resource_broker is not None,
+                    )
+                    # Source340a (finding 2): its SQLite work runs on its own thread; a log write never waits on it.
+                    log_sink_queue = observability_authority.queued_operation_log_event_sink(
+                        composition.operation_log.emit)
+                    composition.operation_log.add_record_sink(log_sink_queue)
                 log_index = _start_log_index(composition.operation_log)
                 ingress_policy, tls_context = _remote_ingress_transport(args)
                 ingress_audit_sink = _remote_ingress_audit_sink(
@@ -2498,7 +2504,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         GlobalResourceStateProvider(composition.resource_broker),
                         VmeProjectInventoryStateProvider(vme_runtime),
                         SelfBuildStatusStateProvider(orchestrator_fabric.self_build),
-                        ObservabilityTelemetryStateProvider(observability_authority),
+                        *((ObservabilityTelemetryStateProvider(observability_authority),)
+                          if observability_authority is not None else ()),
                         ModelRouteStateProvider(harness, inference_model_fleet),
                     ),
                     provider_failure_sink=_product_state_provider_failure,
@@ -2994,6 +3001,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             operation_log=composition.operation_log,
                             resource_provider=composition.resource_broker,
                             host_counter_source=host_counter_source,
+                            state_directory=composition.state_root / "observability",
                         ),
                         build_log_application_service_binding(
                             composition.operation_log,
