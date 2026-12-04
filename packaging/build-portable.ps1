@@ -49,15 +49,19 @@ function Resolve-BaseRootfs([string]$Named, [string]$FromEnvironment) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "The Ubuntu base archive was not found: $path (from $(if (-not [string]::IsNullOrWhiteSpace($Named)) { '-BaseRootfs' } else { 'AR_BASE_ROOTFS' })). Name an existing ubuntu-base.tar.gz file."
     }
-    return (Resolve-Path -LiteralPath $path).Path
+    return (Resolve-Path -LiteralPath $path).ProviderPath
 }
 $nativeHostBuild = Join-Path $repoRoot 'build\windows-host'
 $hostExe = Join-Path $nativeHostBuild 'Release\AgentRockoRuntime.exe'
 $webViewDll = Join-Path $nativeHostBuild '_deps\webview-build\core\Release\webview.dll'
 $guardianManifest = Join-Path $repoRoot 'native\windows_guardian\Cargo.toml'
 $guardianLock = Join-Path $repoRoot 'native\windows_guardian\Cargo.lock'
-$guardianExe = Join-Path $repoRoot 'native\windows_guardian\target\release\agent-rocko-guardian.exe'
-$baseRootfs = $null
+# Pin Cargo's target directory to this installation unless CARGO_TARGET_DIR is set.
+$guardianTargetDir = if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+    if ([System.IO.Path]::IsPathRooted($env:CARGO_TARGET_DIR)) { $env:CARGO_TARGET_DIR } else { Join-Path (Get-Location).ProviderPath $env:CARGO_TARGET_DIR }
+} else { Join-Path $repoRoot 'native\windows_guardian\target' }
+# PowerShell names are case-insensitive: a local $baseRootfs would overwrite the -BaseRootfs parameter.
+$resolvedBaseRootfs = $null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outputRoot = Join-Path $repoRoot 'build\portable'
 $stageRoot = Join-Path $outputRoot "AgentRocko-0.1.0-$stamp"
@@ -69,13 +73,13 @@ $rootfsBuildRequestValue = $null
 $rootfsBuildRequestPath = $null
 $nativeBuildReceipt = Join-Path $nativeHostBuild 'native-host-build.json'
 if ($null -ne $refresh) {
-    $baseRootfs = Join-Path $refresh.Base 'linux/rootfs.tar.gz'
+    $resolvedBaseRootfs = Join-Path $refresh.Base 'linux/rootfs.tar.gz'
     $hostExe = $refresh.NativeRuntimeExe
     $webViewDll = $refresh.NativeWebViewDll
     $guardianExe = $refresh.GuardianRuntimeExe
     $nativeBuildReceipt = $refresh.NativeReceipt
 }
-if ($null -eq $refresh) { $baseRootfs = Resolve-BaseRootfs $BaseRootfs $env:AR_BASE_ROOTFS }
+if ($null -eq $refresh) { $resolvedBaseRootfs = Resolve-BaseRootfs $BaseRootfs $env:AR_BASE_ROOTFS }
 
 if ([string]::IsNullOrWhiteSpace($RootfsBuildRequest) -ne [string]::IsNullOrWhiteSpace($RootfsBuildRequestFileSha256)) {
     throw "RootfsBuildRequest and RootfsBuildRequestFileSha256 must be supplied together"
@@ -242,17 +246,34 @@ if ($null -eq $refresh) {
 }
 Assert-File $hostExe
 Assert-File $webViewDll
-Assert-File $baseRootfs
+Assert-File $resolvedBaseRootfs
 Assert-File $guardianManifest
 Assert-File $guardianLock
 Assert-UnderBuild $stageRoot
 Assert-UnderBuild $importRoot
 
 if ($null -eq $refresh) {
-    & cargo.exe build --release --locked --manifest-path $guardianManifest
-    if ($LASTEXITCODE -ne 0) {
-        throw "Agent Rocko native Windows guardian build failed with exit code $LASTEXITCODE"
+    $previousOutputEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        $guardianBuildOutput = & cargo.exe build --release --locked --manifest-path $guardianManifest --target-dir $guardianTargetDir --message-format=json-render-diagnostics
+        if ($LASTEXITCODE -ne 0) {
+            throw "Agent Rocko native Windows guardian build failed with exit code $LASTEXITCODE"
+        }
+    } finally {
+        [Console]::OutputEncoding = $previousOutputEncoding
     }
+    $guardianExecutables = @($guardianBuildOutput | ForEach-Object {
+        $artifact = $_ | ConvertFrom-Json
+        if ($artifact.reason -eq 'compiler-artifact' -and $artifact.target.name -eq 'agent-rocko-guardian' -and
+            $artifact.target.kind -contains 'bin' -and -not [string]::IsNullOrWhiteSpace($artifact.executable)) {
+            $artifact.executable
+        }
+    })
+    if ($guardianExecutables.Count -ne 1) {
+        throw "Expected one guardian executable from Cargo, found $($guardianExecutables.Count)"
+    }
+    $guardianExe = $guardianExecutables[0]
 }
 Assert-File $guardianExe
 $nativeSourceRoot = if ($null -eq $refresh) { $repoRoot } else { $refresh.NativeSource }
@@ -419,7 +440,7 @@ try {
     }
 
     $importAttempted = $true
-    & wsl.exe --import $buildDistro $importRoot $baseRootfs --version 2
+    & wsl.exe --import $buildDistro $importRoot $resolvedBaseRootfs --version 2
     if ($LASTEXITCODE -ne 0) {
         throw "WSL import failed with exit code $LASTEXITCODE"
     }

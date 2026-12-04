@@ -79,6 +79,17 @@ pub fn attach(root: &Path, config: &WslDistroConfig) -> Result<()> {
     Ok(())
 }
 
+/// The elevated preparation ran and failed. A declined Windows prompt never gets here (`elevation::prepare` reports
+/// it). On a brand-new installation there is nothing to migrate and no model to keep, so say so plainly.
+const fn prepare_failed(first: bool) -> &'static str {
+    if first {
+        "Agent Rocko could not create its portable model disk, so it did not start. Nothing was removed. \
+         Open Agent Rocko again to try once more and check guardian-state/model-storage.log for details."
+    } else {
+        "Prepare/migrate portable model storage before startup; no existing models were removed"
+    }
+}
+
 /// Prepare alone can take as long as the user or the drive needs. Wait for the single elevated operation to finish.
 pub fn prepare_if_missing(root: &Path, run: impl FnOnce(bool, &mut dyn Seam) -> Result<Option<i32>>,
     seam: &mut dyn Seam) -> Result<Volume> {
@@ -97,7 +108,7 @@ pub fn prepare_if_missing(root: &Path, run: impl FnOnce(bool, &mut dyn Seam) -> 
     let before = first.then(|| super::approve_once::homes(seam));
     let code = run(first, seam)?;
     if !(code == Some(0) || first && matches!(code, Some(2 | 3))) {
-        return Err(fail("Prepare/migrate portable model storage before startup; no existing models were removed"));
+        return Err(fail(prepare_failed(first)));
     }
     let volume = read_guard()?;
     if let Some(before) = before && code != Some(3) {
