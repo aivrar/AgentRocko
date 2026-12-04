@@ -463,9 +463,22 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
       await refresh();
     });
 
+    // Dual providers: the token path (Option 1) and the registered-app sign-in (Option 2) are separate sections.
+    const dual = choice.signIn !== "token";
+    const optionOne = dual ? el("div", "settings-account-option") : form;
+    const optionTwo = dual ? el("div", "settings-account-option") : form;
+    if (dual) {
+      optionOne.append(el("h4", "settings-account-option-title", choice.provider === "github"
+        ? "Option 1: Paste a Personal Access Token (fastest — supports full permissions)"
+        : "Option 1: Paste an access token"));
+      optionTwo.append(el("h4", "settings-account-option-title", choice.provider === "github"
+        ? "Option 2: Register a GitHub OAuth / Device-Flow App"
+        : `Option 2: Register a ${choice.title} OAuth app`));
+      form.append(optionOne, optionTwo);
+    }
     if (choice.signIn === "device" && !choice.needsClient) {
-      form.append(el("p", "creator-field-help", "Sign in on github.com with a one-time code, or paste a personal access token."));
-      form.append(actionButton("Sign in with GitHub", () => run("GitHub sign-in started.", async () => {
+      optionTwo.append(el("p", "creator-field-help", "Sign in on github.com with a one-time code, or paste a personal access token."));
+      optionTwo.append(actionButton("Sign in with GitHub", () => run("GitHub sign-in started.", async () => {
         const flow = await client.manage({ action: "begin", provider: "github", account_label: label.value });
         state.activeFlow = flow;
         flowWatchNotice = null;
@@ -473,11 +486,11 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
       }, { quiet: true }), { secondary: false, disabled: state.busy }));
     }
     if (choice.signIn !== "token") {
-        const editor = choice.needsClient ? form : el("details", "settings-account-registration");
+        const editor = choice.needsClient ? optionTwo : el("details", "settings-account-registration");
         if (!choice.needsClient) {
           editor.append(el("summary", "", "Change app registration"),
             el("p", "creator-field-help", `App registered · client ID ending ${choice.registration.clientId.slice(-6)}${choice.registration.hasSecret ? " · client secret saved" : ""}.`));
-          form.append(editor);
+          optionTwo.append(editor);
         }
         const clientId = inputField("text", "OAuth client ID");
         const secret = inputField("password", choice.registration?.hasSecret ? "Leave blank to keep the saved secret" : "Client secret (if your app has one)");
@@ -506,16 +519,16 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
         }), { disabled: state.busy }));
     }
     if (choice.signIn === "browser" && !choice.needsClient) {
-        form.append(actionButton(`Sign in with ${choice.title}`, () => run("Sign-in started.", async () => {
+        optionTwo.append(actionButton(`Sign in with ${choice.title}`, () => run("Sign-in started.", async () => {
           const flow = await client.manage({ action: "begin", provider: choice.provider, account_label: label.value });
           state.activeFlow = flow;
           flowWatchNotice = null;
           pollFlow(flow.id);
         }, { quiet: true }), { secondary: false, disabled: state.busy }));
     }
-    form.append(labelled(choice.signIn === "token" ? "Bot token" : "Or paste a token", tokenInput,
+    optionOne.append(labelled(choice.signIn === "token" ? "Bot token" : "Or paste a token", tokenInput,
       "Stored encrypted in Agent Rocko and never shown again."), labelled("Account name", label));
-    form.append(actionButton("Connect with token", connectToken, { disabled: state.busy }));
+    optionOne.append(actionButton("Connect with token", connectToken, { disabled: state.busy }));
     return form;
   }
 

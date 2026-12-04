@@ -6,6 +6,7 @@ import {createConversationRoutingPreflight} from "../../src/agent_rocko/ui/conve
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "../../src/agent_rocko/ui/storage-panel.js";
 import {waitingApprovalLine} from "../../src/agent_rocko/ui/conversation-client.js";
 import {chatStartersFromSettings, createChatStarterRow} from "../../src/agent_rocko/ui/chat-starters.js";
+import {createChatTokenVault} from "../../src/agent_rocko/ui/chat-token-vault.js";
 import {conversationModelMetadata, conversationSelectedModel, conversationWaitState, replyModelParts} from "../../src/agent_rocko/ui/saved-chat-activity.js";
 
 // Use the existing shell-test pattern to mount the real conversation handlers.
@@ -39,6 +40,7 @@ class Element {
   checkValidity() { return true; }
   reportValidity() { return true; }
   setCustomValidity() {}
+  focus() {}
   click() {
     assert.equal(this.disabled, false, "a disabled control cannot be clicked");
     this.listeners.click();
@@ -64,6 +66,7 @@ const requiredReview = Object.freeze({
 
 function harness({ pendingApproval, approve, resumeApproved, clock = null,
   modelSelection = null,
+  vaultConnect = null, starters = [],
   routingStatus = async () => ({session_id:"session-owner",status:"current",rebind_required:false,snapshot_only:true}) } = {}) {
   const target = new Element("div");
   const calls = [], routingCalls = [];
@@ -79,6 +82,8 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
   const client = {
     state: exactHandle => { assert.equal(exactHandle, handle); return state; },
     refresh: async () => state,
+    setDraft: (_handle, draft) => { state = {...state, composerDraft: draft}; },
+    send: async (_handle, prompt) => { calls.push({method: "send", prompt}); },
     pendingApproval: exactHandle => {
       assert.equal(exactHandle, handle); calls.push({ method: "pendingApproval" });
       return pendingApproval();
@@ -105,19 +110,25 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
       restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords,
       applicationClient: {invoke: (...args) => {
         if (args[0].includes("action=model_selection")) return Promise.resolve(modelSelection);
+        if (args[0] === "/connectors/actions") {
+          if (args[1].body.action === "connect_token") return vaultConnect();
+          return Promise.resolve({providers: [{provider: "github", title: "GitHub"}]});
+        }
         routingCalls.push(args); return routingStatus(...args);
       }},
       createModelSwitchDialog: ({onSelected}) => ({open: onSelected, dispose() {}}),
       browserCommandId: () => "model-selection",
       navigate: (...args) => calls.push({method:"navigate",args}),
-      document: { hidden: false, createTextNode: text => new Element("#text", "", text),
+      document: { hidden: false, createElement: tag => new Element(tag), createTextNode: text => new Element("#text", "", text),
         addEventListener(type, listener) { if (type === "visibilitychange") visibilityListeners.add(listener); },
         removeEventListener(type, listener) { visibilityListeners.delete(listener); } },
       CONVERSATION_CLIENT_LIMITS: { maxPromptBytes: 32768, maxMessages: 200 },
-      chatStartersFromSettings, createChatStarterRow, uiState: {},
+      chatStartersFromSettings, createChatStarterRow,
+      uiState: {settingsSnapshot: {items: [{definition: {key: "general.first_chat_starters"}, effective_value: starters}]}},
       setupChatBridge: { take: () => null, peek: () => null },
       createWorkspaceTaskPermissions: () => ({ element: new Element("section"), update() {} }),
       createExecutionGrantPanel: () => ({ element: new Element("section"), banner: new Element("p"), checkUnlocked() {} }),
+      createChatTokenVault,
       conversationActivity: () => ({ panel: new Element("section"), render() {}, dispose() {} }),
       conversationTeamLabel: () => "", humanizeToken: value => value,
       conversationModelMetadata, conversationSelectedModel, conversationWaitState, replyModelParts,
@@ -144,6 +155,30 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
     publish: changes => { state = { ...state, ...changes }; subscriber(state); }
   };
 }
+
+test("mounted chat blocks a stale starter click during vault save and offers Vault only during a turn", async t => {
+  const slow = deferred();
+  const h = harness({starters: ["Explore"], vaultConnect: () => slow.promise});
+  t.after(h.cleanup);
+  h.publish({phase: "ready", firstChatAvailable: true, sendAllowed: true});
+  const staleStarter = h.find(node => node.textContent === "Explore");
+  h.find(node => node.textContent === "Paste token").click();
+  const target = h.find(node => node.dataset.vaultField === "target");
+  target.value = "connector:github";
+  target.listeners.change();
+  h.find(node => node.dataset.vaultField === "token").value = "exampleSecret1234";
+  h.publish({phase: "streaming", sendAllowed: false});
+  assert.equal(h.find(node => node.textContent === "Vault & send").disabled, true);
+  h.find(node => node.textContent === "Vault only").click();
+  h.publish({phase: "ready", sendAllowed: true, firstChatAvailable: true});
+  staleStarter.click();
+  await settle();
+  assert.deepEqual(h.calls.filter(call => call.method === "send"), []);
+  slow.resolve({id: "connection", policy: {allow_read: false}});
+  await settle();
+  assert.equal(h.find(node => node.className === "chat-token-vault").hidden, true);
+  assert.deepEqual(h.calls.filter(call => call.method === "send"), []);
+});
 
 test("the chat header follows selection and refresh while each reply keeps its starting route until dispatch", async t => {
   const providerId = "anthropic.claude-sdk";

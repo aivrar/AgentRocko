@@ -7,6 +7,7 @@ import {createServerAccessPanel} from "./server-access-panel.js";
 import {createModelSwitchDialog} from "./model-switch-dialog.js";
 import {createNewAgentDialog} from "./new-agent-dialog.js";
 import {createConversationRoutingPreflight} from "./conversation-routing-preflight.js";
+import {createChatTokenVault} from "./chat-token-vault.js";
 import {revealSelectedTab, observeSelectedTabVisibility} from "./secondary-tab-visibility.js";
 import {readProducingOperationInputs, OPERATION_INPUT_PAGE_SIZE} from "./media-operation-inputs.js";
 import { createSetupChatBridge } from "./setup-chat-bridge.js";
@@ -9237,7 +9238,27 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const send = element("button", "button primary", "Send");
   send.type = "submit";
   send.dataset.focusKey = "conversation.send";
-  composerFooter.append(help, byteCount, send);
+  // A token pasted in Chat goes to AR's encrypted vault; only a receipt is sent.
+  const pasteToken = element("button", "button secondary", "Paste token");
+  pasteToken.type = "button";
+  pasteToken.dataset.focusKey = "conversation.paste-token";
+  composerFooter.append(help, byteCount, pasteToken, send);
+  const vaultStatus = element("p", "conversation-help chat-token-vault-status");
+  vaultStatus.setAttribute("role", "status");
+  vaultStatus.setAttribute("aria-live", "polite");
+  vaultStatus.hidden = true;
+  const tokenVault = createChatTokenVault({
+    applicationClient, documentRef: document,
+    getCurrentAgentId: () => capsule.capsuleId,
+    getDraft: () => input.value,
+    setDraft: (text) => { input.value = text; conversationClient.setDraft(handle, text); updateComposer(); },
+    focusComposer: () => input.focus(),
+    canSend: () => composerCanSend() && !starterPending,
+    onStateChange: () => updateComposer(),
+    onNotice: (message) => { vaultStatus.textContent = message; vaultStatus.hidden = !message; },
+    onSendSanitized: (prompt, recoveryDraft, afterIntake) => sendPrompt(prompt, false, false, {recoveryDraft, afterIntake})
+  });
+  pasteToken.addEventListener("click", () => { vaultStatus.hidden = true; tokenVault.openManual(); });
   const buildOptions = element("div", "conversation-build-options conversation-isolated-build");
   const buildLabel = element("label", "conversation-help");
   const allowBuild = element("input");
@@ -9423,12 +9444,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   requestOptions.append(element("summary", "", "Message options"), researchLabel, previewLabel, modeHelp, executionGrants.element, codeOptions, workspacePermissions.element);
   executionOptions.append(requestOptions, composerFooter);
   const starterRow = createChatStarterRow(element, prompt => sendPrompt(prompt, true));
-  composer.append(starterRow.element, composerLabel, input, setupNotice, executionOptions, executionNotice, executionGrants.banner, error);
+  composer.append(starterRow.element, composerLabel, input, setupNotice, tokenVault.element, vaultStatus, executionOptions, executionNotice, executionGrants.banner, error);
   const activity = conversationActivity(isMounted);
   shell.append(header, truth, routingNotice, approvalPanel, transcriptToolbar, transcript, activity.panel, composer);
   target.replaceChildren(shell);
 
   let latest = initialState;
+  let suspended = false;
+  let disposed = false;
   // BS1/CLI55: a starter click re-reads the chat before sending. Each click is one attempt; cleanup, suspend and
   // resume end any attempt in flight, so a re-read that settles later cannot send.
   let starterPending = false;
@@ -9487,6 +9510,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     approvalInspector.error.hidden = true;
   };
   const promptBytes = () => new TextEncoder().encode(input.value.trim()).byteLength;
+  const composerCanSend = () => !disposed && !suspended && elements.connectionNotice.hidden &&
+    latest.sendAllowed && previewOrigins.checkValidity();
   const updateComposer = () => {
     // perm-levels: a saved level shows as itself; otherwise the browser's mode, as before.
     const savedLevel = executionMode.dataset?.savedLevel;
@@ -9510,10 +9535,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
       : "Enter to send · Shift+Enter for a new line");
     allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !latest.sendAllowed;
-    const canSend = elements.connectionNotice.hidden && latest.sendAllowed && previewOrigins.checkValidity();
+    const canSend = composerCanSend() && !tokenVault.isOpen();
     send.disabled = !canSend || bytes === 0 || overLimit;
     starterRow.update(chatStartersFromSettings(uiState.settingsSnapshot),
       { canSend: canSend && !starterPending, available: latest.firstChatAvailable });
+    tokenVault.render();
   };
   const cardOpen = (snapshot) => snapshot.phase === "waiting_approval" || snapshot.heldCard != null;
   const resetApproval = () => {
@@ -10005,6 +10031,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   };
 
   input.addEventListener("input", () => {
+    tokenVault.draftChanged();
     conversationClient.setDraft(handle, input.value);
     delete error.dataset.local;
     if (latest.error === null) clearError();
@@ -10140,7 +10167,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   // BS1: this tab's copy can be stale. Another tab may already have sent the first message, so a starter re-reads
   // the chat and sends only while it is still empty. A failed re-read sends nothing.
   async function sendStarterPrompt(prompt) {
-    if (starterPending || disposed || suspended || !isMounted() || latest.firstChatAvailable !== true
+    if (tokenVault.isOpen() || starterPending || disposed || suspended || !isMounted() || latest.firstChatAvailable !== true
       || elements.connectionNotice.hidden === false || !latest.sendAllowed || prompt.length === 0) return;
     if (!previewOrigins.reportValidity()) return;
     if (new TextEncoder().encode(prompt).byteLength > CONVERSATION_CLIENT_LIMITS.maxPromptBytes) {
@@ -10179,14 +10206,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       }
     }
   }
-  function sendPrompt(prompt, fromStarter = false, starterChecked = false) {
+  function sendPrompt(prompt, fromStarter = false, starterChecked = false, reviewed = null) {
     if (fromStarter && !starterChecked) {
       void sendStarterPrompt(prompt);
       return;
     }
-    if (fromStarter && !latest.firstChatAvailable) return;
+    if (tokenVault.isOpen() || (fromStarter && !latest.firstChatAvailable)) return;
     const bytes = new TextEncoder().encode(prompt).byteLength;
-    if (elements.connectionNotice.hidden === false
+    if (disposed || suspended || elements.connectionNotice.hidden === false
       || !latest.sendAllowed || prompt.length === 0) return;
     if (!previewOrigins.reportValidity()) return;
     if (bytes > CONVERSATION_CLIENT_LIMITS.maxPromptBytes) {
@@ -10194,10 +10221,12 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       showError(`Message exceeds the ${CONVERSATION_CLIENT_LIMITS.maxPromptBytes.toLocaleString()}-byte durable limit.`);
       return;
     }
+    // Pause before anything is sent when the message looks like it holds a token.
+    if (!fromStarter && !reviewed && tokenVault.intercept(input.value)) return;
     delete error.dataset.local;
     clearError();
     const submittedBuildLimit = allowBuild.checked ? Number(buildLimit.value) : null;
-    const operation = conversationClient.send(handle, prompt);
+    const operation = conversationClient.send(handle, prompt, reviewed?.afterIntake);
     allowBuild.checked = false;
     saveBuildOptions();
     if (!fromStarter) {
@@ -10210,8 +10239,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     operation.catch((cause) => {
       if (!isMounted() || cause?.name === "AbortError") return;
       if (!input.value) {
-        input.value = prompt;
-        conversationClient.setDraft(handle, prompt);
+        input.value = reviewed?.recoveryDraft ?? prompt;
+        conversationClient.setDraft(handle, input.value);
         allowBuild.checked = submittedBuildLimit !== null;
         if (submittedBuildLimit !== null) buildLimit.value = String(submittedBuildLimit);
         saveBuildOptions();
@@ -10278,8 +10307,6 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     });
   });
 
-  let suspended = false;
-  let disposed = false;
   const unsubscribe = conversationClient.subscribe(handle, renderState);
   let stopWatchingActivity = null;
   const routingPreflight = createConversationRoutingPreflight({
@@ -10319,6 +10346,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     if (disposed) return;
     disposed = true;
     invalidateStarterAttempt();
+    tokenVault.dispose();
     document.removeEventListener("visibilitychange", syncActivityWatch);
     document.removeEventListener("visibilitychange", routingVisibilityChanged);
     routingPreflight.dispose();
@@ -10333,6 +10361,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   cleanup.suspend = () => {
     suspended = true;
     invalidateStarterAttempt();
+    tokenVault.close();
     routingPreflight.suspend();
     chatModelRead?.abort();
     stopActivityWatch();

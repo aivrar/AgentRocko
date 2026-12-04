@@ -4423,6 +4423,80 @@ html[data-motion="reduced"] .conversation-current-truth::before {
   margin-top: 9px;
 }
 
+.chat-token-vault {
+  display: grid;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: var(--radius-small);
+  background: var(--recessed);
+}
+
+.chat-token-vault[hidden],
+.chat-token-vault-status[hidden],
+.chat-token-vault-field[hidden],
+.chat-token-vault-check[hidden] {
+  display: none;
+}
+
+.chat-token-vault-title {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.chat-token-vault-note,
+.chat-token-vault-help {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.chat-token-vault-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+  align-items: end;
+}
+
+.chat-token-vault-field {
+  display: grid;
+  gap: 4px;
+}
+
+.chat-token-vault-label {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.chat-token-vault-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-token-vault-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.chat-token-vault-check input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.chat-token-vault-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-token-vault-status {
+  margin: 6px 0 0;
+}
+
 .conversation-build-options {
   display: flex;
   flex-wrap: wrap;
@@ -7576,6 +7650,18 @@ video.vme-preview-media {
   display: grid;
   gap: 10px;
   max-width: 560px;
+}
+
+.settings-account-option {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-account-option-title {
+  margin: 0;
+  font-size: 0.875rem;
 }
 
 .settings-account-flow {

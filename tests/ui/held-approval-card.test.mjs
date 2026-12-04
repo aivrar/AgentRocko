@@ -380,6 +380,8 @@ test("mounted conversation UI shows Approval needed across chip, banner, turn st
       setupChatBridge: { take: () => null, peek: () => null },
       createWorkspaceTaskPermissions: () => ({ element: new Element("section"), update() {} }),
       createExecutionGrantPanel: () => ({ element: new Element("section"), banner: new Element("p"), checkUnlocked() {} }),
+      createChatTokenVault: () => ({ element: new Element("section"), intercept: () => false, isOpen: () => false,
+        openManual() {}, close() {}, dispose() {}, render() {}, draftChanged() {} }),
       conversationActivity: () => ({ panel: new Element("section"), render() {}, dispose() {} }),
       conversationTeamLabel: () => "",
       humanizeToken: (value) => value,
