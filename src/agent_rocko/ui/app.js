@@ -38,6 +38,7 @@ import {
   artifactBareMediaType,
   artifactMediaFamily,
   describeSkippedMediaItems,
+  MEDIA_CLEANED_WORDS,
   watchCleanedMedia
 } from "./artifact-client.js";
 import {
@@ -6900,6 +6901,7 @@ function renderMediaPlayer() {
   let epoch = 0;
 
   function stopMedia() {
+    epoch += 1;
     releasePlaybackControl?.();
     releasePlaybackControl = null;
     contentController?.abort();
@@ -7039,13 +7041,40 @@ function renderMediaPlayer() {
       node.loop = false;
     }
     node.dataset.artifactId = manifest.artifact_id;
-    node.addEventListener("error", () => {
+    node.addEventListener("error", async () => {
       if (!mounted || suspended || previewElement !== node) return;
       releaseMediaElement(node);
       previewElement = null;
-      previewState.status = "error";
-      previewState.error = "The browser could not decode this artifact. Metadata remains available.";
+      contentController?.abort();
+      if (typeof artifactClient?.readDetail !== "function") {
+        previewState.status = "error";
+        previewState.error = "The browser could not decode this artifact. Metadata remains available.";
+        draw();
+        return;
+      }
+      const artifactId = manifest.artifact_id;
+      const selectedEpoch = ++epoch;
+      const controller = new AbortController();
+      contentController = controller;
+      previewState.status = "loading";
+      previewState.error = null;
       draw();
+      const stale = () => !mounted || suspended || controller.signal.aborted || selectedEpoch !== epoch ||
+        uiState.media.selectedArtifactId !== artifactId || detailState.value?.manifest?.artifact_id !== artifactId;
+      try {
+        await artifactClient.readDetail(artifactId, { signal: controller.signal });
+        if (stale()) return;
+        previewState.status = "error";
+        previewState.error = "The browser could not decode this artifact. Metadata remains available.";
+      } catch (error) {
+        if (stale()) return;
+        const cleaned = error?.code === "artifacts.cleaned";
+        previewState.status = cleaned ? "cleaned" : "error";
+        previewState.error = cleaned ? MEDIA_CLEANED_WORDS : "The browser could not decode this artifact. Metadata remains available.";
+      } finally {
+        if (contentController === controller) contentController = null;
+        if (mounted && !suspended && selectedEpoch === epoch && !controller.signal.aborted) draw();
+      }
     }, { once: true });
     node.src = artifactClient.nativeContentPath(manifest.artifact_id);
     previewElement = node;
@@ -7253,8 +7282,17 @@ function renderMediaPlayer() {
     } else if (previewState.status === "loading") {
       const loading = element("div", "media-player-ready");
       loading.setAttribute("aria-busy", "true");
-      loading.append(element("span", "media-type-mark", mediaTypeMark(manifest)), element("p", "", "Loading a text preview…"));
+      loading.append(element("span", "media-type-mark", mediaTypeMark(manifest)), element("p", "", kind === "text" ? "Loading a text preview…" : "Checking media availability…"));
       stage.append(loading);
+      // While a failed native preview is checked, keep Previous, Next and Unload media (no playback controls).
+      if (kind !== "text") renderPlayerControls(stage, manifest, "checking");
+    } else if (previewState.status === "cleaned") {
+      const cleaned = element("div", "media-player-ready");
+      const note = element("span", "media-cleaned", previewState.error || MEDIA_CLEANED_WORDS);
+      note.dataset.mediaCleaned = "true";
+      note.setAttribute("role", "note");
+      cleaned.append(note);
+      stage.append(cleaned);
     } else if (previewState.status === "error") {
       const failed = element("div", "media-player-ready");
       failed.append(element("p", "inline-error", previewState.error || "This media could not be opened."));
