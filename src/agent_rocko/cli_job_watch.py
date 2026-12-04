@@ -55,6 +55,8 @@ _log = logging.getLogger(__name__)
 
 STATES = ("starting", "waiting_on_model", "model_active", "running_tool", "waiting_for_input")
 _READ_SYSCALL = "0"  # x86_64 read(2)
+# CLI65: Linux PF_FORKNOEXEC (include/linux/sched.h), /proc/<pid>/stat flags; the kernel clears it at execve().
+_PF_FORKNOEXEC = 0x40
 MODEL_ACTIVE_SECONDS = 5.0
 BYTES_ONLY_SECONDS = 60.0  # A stretch this long with model bytes as the only progress is counted.
 MAX_JOB_PROCESSES = 4096  # A walk of the job's process tree stops here (a fork bomb is still bounded by the ceiling).
@@ -297,6 +299,8 @@ class JobWatch:
         self.root_pid: int | None = None
         self._procs: dict[int, _Proc] = {}
         self._tool_pids: set[int] = set()
+        # CLI65: (pid, parent, program) of agent copies deferred for one sample as forked but not yet exec'd.
+        self._forking_agents: set[tuple[int, int, str]] = set()
         self._next_sample = now
         self.tool_activity_at: float | None = None
         self.cli_activity_at: float | None = None
@@ -841,18 +845,36 @@ class JobWatch:
             pass
         return None
 
+    def _is_fork_before_exec(self, pid: int) -> bool:
+        """CLI65: the process was forked and has not called execve() yet (PF_FORKNOEXEC). Unreadable: False."""
+        try:
+            with open(f"{self.proc_root}/{pid}/stat", "rb") as stream:
+                fields = stream.read().rsplit(b")", 1)[1].split()
+            return bool(int(fields[6]) & _PF_FORKNOEXEC)
+        except (OSError, ValueError, IndexError):
+            return False
+
     def _check_agents(self, pids):
+        detected = [(pid, program) for pid in pids if (program := self._agent_program(pid))]
+        by_pid = dict(detected)
         programs = set()
-        for pid in pids:
-            program = self._agent_program(pid)
-            if not program:
-                continue
-            if self.vendor_started_at is None and program in ("claude", "cli.js", "codex", "grok"):
-                self.vendor_started_at = self.clock()
+        next_forking: set[tuple[int, int, str]] = set()
+        for pid, program in detected:
             family = "claude" if program == "cli.js" else program.split("_")[0].split(".")[0]
             parent = getattr(self, "_parents", {}).get(pid)
-            if (program in programs or self.provider and family != self.provider.removesuffix("-sdk")
-                    or parent and parent != self.root_pid and not self._is_cli(parent)):
+            provider_mismatch = bool(self.provider and family != self.provider.removesuffix("-sdk"))
+            untrusted_parent = bool(parent and parent != self.root_pid and not self._is_cli(parent))
+            # CLI65: an agent's own fork shows the agent's exe and cmdline until its execve(). Defer that copy for
+            # one sample only; still there with PF_FORKNOEXEC on the next sample, it fails closed below.
+            if (not provider_mismatch and not untrusted_parent and parent is not None
+                    and by_pid.get(parent) == program and self._is_fork_before_exec(pid)):
+                key = (pid, parent, program)
+                if key not in self._forking_agents:
+                    next_forking.add(key)
+                    continue
+            if self.vendor_started_at is None and program in ("claude", "cli.js", "codex", "grok"):
+                self.vendor_started_at = self.clock()
+            if program in programs or provider_mismatch or untrusted_parent:
                 arg0, arg1 = self._cmdline_head(pid)
                 _log.warning(
                     "second_agent detected: pid=%s program=%s arg0=%s arg1=%s parent=%s provider=%s",
@@ -861,6 +883,7 @@ class JobWatch:
                 self.failure("cli_tool_boundary", "second_agent", "A second agent process started in the job")
                 return
             programs.add(program)
+        self._forking_agents = next_forking
 
     def _usage(self, pid: int) -> _Proc | None:
         try:
