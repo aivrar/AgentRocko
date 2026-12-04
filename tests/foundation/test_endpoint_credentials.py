@@ -78,6 +78,24 @@ def test_invalid_bearer_key_is_rejected_before_commit_and_at_adapter_constructio
     assert str(rejected.value) == message
 
 
+@pytest.mark.parametrize("secret", [" " + SECRET, SECRET + " ", "  " + SECRET + "  "])
+def test_new_key_with_a_space_at_either_end_is_refused_but_a_saved_one_still_loads(tmp_path, secret):
+    """Track 6: a pasted key's stray space is refused at save (the UI trims it first); the adapter still loads it."""
+    m = manager(tmp_path)
+    with pytest.raises(ApplicationServiceError) as rejected:
+        handle_endpoint_configuration(m, ui(), save_payload(secret=secret))
+    assert rejected.value.status == 400 and "starts or ends with a space" in str(rejected.value)
+    assert not m.credentials.vault_path.exists()
+    route = ModelRoute("example", "https://example.test/v1", "test-model", "remote_allowed")
+    OpenAICompatibleModelAdapter(route, api_key=secret)
+
+
+def test_a_key_with_an_inner_space_still_saves(tmp_path):
+    m = manager(tmp_path)
+    handle_endpoint_configuration(m, ui(), save_payload(secret="synthetic key"))
+    assert m.credentials.vault_path.exists()
+
+
 def test_cancelled_save_or_storage_failure_does_not_leak_secret(tmp_path, monkeypatch):
     m = manager(tmp_path)
     ctx = context()

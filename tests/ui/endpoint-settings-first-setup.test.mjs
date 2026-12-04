@@ -2,7 +2,7 @@
 // receipt say when a change applies, and a disabled harness save says why.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createEndpointSettingsRenderer } from "../../src/agent_rocko/ui/endpoint-settings.js";
+import { createEndpointSettingsRenderer, pastedApiKey } from "../../src/agent_rocko/ui/endpoint-settings.js";
 
 class Element {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attributes = {}; this.dataset = {}; this.listeners = {}; this.value = ""; this._text = ""; }
@@ -118,11 +118,11 @@ test("SL2: an unchanged harness save is disabled with a hint; a change enables i
   t.mount.dispose();
 });
 
-async function saveKey(receipt) {
+async function saveKey(receipt, secret = "sk-replacement") {
   const t = page({ keyReceipt: receipt }); await settle();
   t.set("Key to manage", "openrouter:main"); await settle();
   t.set("Key base URL", "https://openrouter.ai/api/v1");
-  t.set("API key", "sk-replacement");
+  t.set("API key", secret);
   t.button("Save key").click(); await settle();
   return t;
 }
@@ -148,5 +148,29 @@ test("removing an unused key confirms removal", async () => {
   t.button("Remove key").click(); await settle();
   assert.equal(t.sent.filter(body => body.action === "endpoints.credential_remove").length, 1);
   assert.ok(all(t.panel).some(node => node.textContent === "Key removed."));
+  t.mount.dispose();
+});
+
+test("Track 6: a pasted key is sent without a stray space or tab at either end; CR and LF are kept for the server", async () => {
+  assert.equal(pastedApiKey(" \tsk-key \t "), "sk-key");
+  assert.equal(pastedApiKey("sk key"), "sk key", "an inner space is not touched");
+  assert.equal(pastedApiKey("sk-key\r\n"), "sk-key\r\n", "control characters stay so the server still refuses them");
+  const t = await saveKey({ apply_mode: "live" }, "  sk-replacement\t ");
+  const sent = t.sent.filter(body => body.action === "endpoints.credential_save");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].secret, "sk-replacement");
+  t.mount.dispose();
+});
+
+test("Track 6: a blank or whitespace-only key cannot be saved", async () => {
+  const t = page(); await settle();
+  t.set("Key to manage", "openrouter:main"); await settle();
+  t.set("Key base URL", "https://openrouter.ai/api/v1");
+  for (const blank of ["", "   ", "\t \t"]) {
+    t.set("API key", blank);
+    assert.equal(t.button("Save key").disabled, true, JSON.stringify(blank));
+  }
+  t.set("API key", " sk-replacement ");
+  assert.equal(t.button("Save key").disabled, false);
   t.mount.dispose();
 });

@@ -742,8 +742,12 @@ class GatewayCliRoutes:
         self._master_accounts = {self._login_key(by_id[i]) for i, meta in metadata.items() if meta["primary"] and
                                  (not master_ref or master_ref == "model-route:worker" or
                                   aliases.get(master_ref, master_ref) == PREFIX + i)}
-        if self._primary and not selections.get("rocko"):
+        if self._primary and (not master_ref or master_ref == "model-route:worker"):
             self._master_accounts.add(self._login_key(self._primary))
+        elif master_ref and master_ref.startswith(PREFIX) and not self._master_accounts:
+            legacy = self._legacy_default_row(master_ref, metadata, aliases)
+            if legacy is not None:
+                self._master_accounts.add(self._login_key(legacy))
         if retained != self._retained:
             self._retained = retained
             self._save_retained()
@@ -838,14 +842,30 @@ class GatewayCliRoutes:
         return min(MAX_CAPACITY, limit) if type(limit) is int and limit > 0 else MAX_CAPACITY
 
     def _capacity_of(self, row):
-        """cap1: the capacity a route runs at now: its saved number, else its login's automatic value (its start
-        when none was learned), never above the bound."""
+        """Return the saved capacity or the login's bounded automatic capacity.
+
+        Automatic capacity uses the learned value or its starting value, with a floor of two up to the bound
+        while the master chat is pinned to the login.
+        """
         if row["capacity"] is not None:
             return row["capacity"]
+        bound = self._capacity_bound(row["transport"])
+        with self._lock:
+            key = self._login_key(row)
+            value = self._capacity_learned(row)
+            master = key in self._master_accounts
+        value = max(AUTOMATIC_START["capacity"], min(value, bound))
+        # CLI10: a login the master chat is pinned to keeps one slot for it, so an automatic 1 (a copied login's
+        # start, or after a refusal) would leave background work waiting forever while the chat is idle. Floor it at
+        # 2 (never above the bound) only while pinned; the learned value itself is left as it is, so it applies
+        # again once the master moves off this login. A saved number is never floored.
+        return max(value, min(2, bound)) if master else value
+
+    def _capacity_learned(self, row):
+        """CLI10: the login's learned automatic value (its start when none was learned), with no bound or floor."""
         with self._lock:
             state = self._capacity.get(capacity_group(self._login_key(row)))
-            value = capacity_start(row["transport"]) if state is None else state["value"]
-        return max(AUTOMATIC_START["capacity"], min(value, self._capacity_bound(row["transport"])))
+            return capacity_start(row["transport"]) if state is None else state["value"]
 
     def _capacity_full(self, key, row):
         """cap1: a call found this login full (it waits in the line or is answered busy)."""
@@ -858,7 +878,9 @@ class GatewayCliRoutes:
         group = capacity_group(key)
         state = self._capacity.get(group)
         if state is None:
-            state = self._capacity[group] = {"value": self._capacity_of(row), "clean": 0, "full": False}
+            # CLI10: the learned value within the bound, never the master floor (that is not learned).
+            value = max(AUTOMATIC_START["capacity"], min(self._capacity_learned(row), self._capacity_bound(row["transport"])))
+            state = self._capacity[group] = {"value": value, "clean": 0, "full": False}
         return state
 
     def _capacity_apply(self, key, row, verdict):
@@ -1324,6 +1346,15 @@ class GatewayCliRoutes:
             executor.recheck = recheck
             return executor
 
+    def _legacy_default_row(self, route_ref, metadata, aliases):
+        # Older catalogs did not identify the CLI default. Keep an already-selected legacy default
+        # executable as itself until the person picks a named model.
+        if self._stop.is_set() or route_ref in aliases:
+            return None
+        return next((r for r in self._manual if PREFIX + r["id"] == route_ref
+                     and r["model"] == "configured-default" and r["id"] not in metadata
+                     and self._prefs["automatic"].get(r["transport"], True) and self.installed(r["transport"])), None)
+
     def request_executor(self, route_ref, pin, *, owner, recheck=False):
         """A journaled chat may finish on its original row after discovery or a setting retires it."""
         with self._lock:
@@ -1332,13 +1363,8 @@ class GatewayCliRoutes:
                 try:
                     return self.executor(route_ref, owner=owner, recheck=recheck)
                 except LookupError:
-                    # Older catalogs did not identify the CLI default. Keep an already-selected legacy
-                    # default executable as itself until the person picks a named model.
-                    legacy = next((r for r in self._manual if PREFIX + r["id"] == route_ref
-                                   and r["model"] == "configured-default" and r["id"] not in self._metadata
-                                   and route_ref not in self._legacy_refs), None)
-                    if (legacy is None or self._stop.is_set() or not self.installed(legacy["transport"])
-                            or not self._prefs["automatic"].get(legacy["transport"], True)):
+                    legacy = self._legacy_default_row(route_ref, self._metadata, self._legacy_refs)
+                    if legacy is None:
                         raise
                     adapter = self.factory(self.root, legacy, self.operation_log)
                     _name_route(adapter, route_ref)

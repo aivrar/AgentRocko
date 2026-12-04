@@ -731,6 +731,10 @@ def _handle_endpoint_configuration(manager, context, payload):
             expected = payload["expected_version"]
             if action == "endpoints.credential_save":
                 validate_bearer_key(payload["secret"])
+                if payload["secret"] != payload["secret"].strip(" "):
+                    # Track 6: a new key with a stray space at either end saves, then the provider refuses it (401).
+                    # Only new saves are refused; a key saved earlier still loads (validate_bearer_key is unchanged).
+                    raise ValueError("API key starts or ends with a space; remove it and save again")
                 metadata = manager.credentials.save(payload["provider"], payload["nickname"], payload["secret"],
                     base_url=payload["base_url"], expected_version=expected, before_commit=check_active)
                 mode, reason = manager._follow_credential(metadata["credential_ref"])

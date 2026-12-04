@@ -74,6 +74,7 @@ test('LM Studio preserves idle settings and builds typed parallel, batch and tem
     await settle(); await click('Find models');
     assert.match(root.textContent, /SDK GPU 5: GPU One \(8.0 GiB\)/);
     const model = field('Downloaded model'); model.value = 'small-model'; await model.listeners.get('change')();
+    assert.equal(field('Context length').value,'16384','the default context length is 16,384');
     await click('Fit context to memory');
     assert.equal(field('Context length').value,'4096');
     assert.equal(field('Use these settings and resource reservations').checked,false);
@@ -170,5 +171,38 @@ test('owned instance actions re-enable after initialization without another Refr
     assert.equal(unload.disabled,true,'A completed action stays disabled until its status redraw, even on a slow status read');
     finishStatus({instances:[]});await settle();
     assert.equal(all(root).some(node=>node.tagName==='BUTTON'&&node.textContent==='Unload'),false);
+  }finally{mount.dispose();}
+});
+
+test("the context default and maximum respect both schema and model bounds",async()=>{
+  const root=new Node('main');
+  const options={available:true,config_schema:{properties:{contextLength:{type:'integer',minimum:512,maximum:12000}}},
+    unsupported_options:{},resource_budget:{total:{vram_bytes_by_device:{}}}};
+  const downloaded=[{modelKey:'big',type:'llm',format:'gguf',maxContextLength:131072},
+    {modelKey:'eight',type:'llm',format:'gguf',maxContextLength:8192},{modelKey:'zero',type:'llm',format:'gguf',maxContextLength:0}];
+  const client={invoke:async(path,{body})=>{
+    if(path.startsWith('/resources'))return {gpu:{devices:[]}};
+    if(body.action==='lmstudio.options')return options;
+    if(body.action==='lmstudio.status')return {instances:[]};
+    if(body.action==='lmstudio.inventory')return {downloaded};
+    assert.fail(body.action);
+  }};
+  const mount=createLMStudioRenderer({panel:()=>root,applicationClient:client,makeIdentity:()=> 'test',documentRef:{createElement:tag=>new Node(tag)}})();
+  const field=title=>{
+    const label=all(root).find(node=>['LABEL','DIV'].includes(node.tagName)&&node.children[0]?.textContent===title);
+    assert.ok(label,title);return label.children.find(node=>['INPUT','SELECT','TEXTAREA'].includes(node.tagName));
+  };
+  try{
+    await settle();
+    assert.equal(field('Context length').value,'12000');
+    assert.equal(field('Context length').max,'12000');
+    const find=all(root).find(node=>node.tagName==='BUTTON'&&node.textContent==='Find models');
+    await find.listeners.get('click')();await settle();
+    const model=field('Downloaded model');
+    for(const [key,expected] of [['big','12000'],['eight','8192'],['zero','12000']]){
+      model.value=key;await model.listeners.get('change')();await settle();
+      assert.equal(field('Context length').value,expected,key);
+      assert.equal(field('Context length').max,expected,key);
+    }
   }finally{mount.dispose();}
 });

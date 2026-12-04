@@ -462,6 +462,24 @@ for (const [label, change, error] of [
   assert.deepEqual(t.effects(), []); assert.match(t.panel.textContent, error); t.mount.dispose();
 });
 
+for (const label of ["Save API key", "Save and use for chat"]) test(`${label} trims pasted spaces and tabs and stays disabled for blank keys`, async () => {
+  const t = harness(); await settle();
+  try {
+    t.set("Model ID", "vendor/model");
+    const save = t.button(label);
+    for (const blank of ["", "   ", "\t \t"]) {
+      t.set("New API key", blank);
+      assert.equal(save.disabled, true, JSON.stringify(blank));
+      save.click();
+    }
+    assert.deepEqual(t.effects(), []);
+    t.set("New API key", " \t test-only-key \t ");
+    assert.equal(save.disabled, false);
+    save.click(); await settle();
+    assert.deepEqual(t.effects().filter(row => row.action === "endpoints.credential_save").map(row => row.secret), ["test-only-key"]);
+  } finally { t.mount.dispose(); }
+});
+
 for (const committed of [true, false]) test(`first connection reconciles uncertain key without automatic secret replay (${committed})`, async () => {
   let first = true;
   const t = harness({ hook(body, commit) {
@@ -471,9 +489,15 @@ for (const committed of [true, false]) test(`first connection reconciles uncerta
   assert.equal(t.field("New API key").value, ""); assert.equal(t.button("Continue setup").disabled, true);
   t.button("Continue setup").click(); assert.equal(t.effects().length, 1);
   t.button("Refresh saved status").click(); await settle();
-  if (!committed) { t.button("Continue setup").click(); await settle(); assert.equal(t.effects().length, 1); t.set("New API key", "reentered-test-key"); }
+  if (!committed) {
+    t.set("New API key", "\t \t");
+    assert.equal(t.button("Continue setup").disabled, true);
+    t.button("Continue setup").click(); await settle(); assert.equal(t.effects().length, 1);
+    t.set("New API key", " \treentered-test-key\t ");
+  }
   t.button("Continue setup").click(); await settle();
-  assert.equal(t.effects().filter(row => row.action === "endpoints.credential_save").length, committed ? 1 : 2);
+  assert.deepEqual(t.effects().filter(row => row.action === "endpoints.credential_save").map(row => row.secret),
+    committed ? ["test-only-key"] : ["test-only-key", "reentered-test-key"]);
   assert.equal(t.value.saved.routes.length, 1); assert.match(t.panel.textContent, /Your next message will use this model/); t.mount.dispose();
 });
 
