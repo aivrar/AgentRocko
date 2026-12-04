@@ -104,6 +104,14 @@ pub fn prepare_runtime(state: &Path, command: &mut Command) -> Result<()> {
     Ok(())
 }
 
+fn open_shared_log(path: &Path) -> Result<fs::File> {
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    // WSL stdout and stderr can have independent offsets into the same file.
+    Ok(fs::OpenOptions::new().create(true).append(true).open(path)?)
+}
+
 // Same source-helper deadlines as before. Resolve an exit racing the deadline
 // before treating it as a failed operation that can authorize rollback.
 fn wait_source(command: &mut Command, log: &Path) -> Result<Finished> {
@@ -136,7 +144,7 @@ fn execute(state: &Path, config: &WslDistroConfig, request: &Request, action: &s
     let log = root(state)?.join("transaction.log");
     checked(state, &log)?;
     super::rotate_diagnostic_log(&log, 0)?;
-    let output = fs::File::create(&log)?;
+    let output = open_shared_log(&log)?;
     command.env("WSLENV", wslenv).env("AGENT_ROCKO_SOURCE_UPDATE_HELPER", &helper)
         .creation_flags(0x0800_0000).stdin(Stdio::null())
         .stderr(output.try_clone()?).stdout(output);
@@ -309,7 +317,7 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     let log = directory.join("startup-check.log");
     checked(state, &log)?;
     super::rotate_diagnostic_log(&log, 0)?;
-    let output = fs::File::create(&log)?;
+    let output = open_shared_log(&log)?;
     let mut command = Command::new("wsl.exe");
     command.args(["-d", &config.distro_name, "-u", "root", "--exec",
         "/usr/local/bin/python3.14", "-I", "-B", "-c",
@@ -339,15 +347,24 @@ fn startup_failure(state: &Path, code: Option<i32>, log: &Path) -> Result<bool> 
         let raw = read_bounded(log, MAX_HELPER_LOG_BYTES)?;
         let notice = root(state)?.join("retained-differences.json");
         checked(state, &notice)?;
-        if let Some(reason) = raw.strip_suffix(b"\n").and_then(|s| s.rsplit(|b| *b == b'\n').next())
-            .and_then(|s| s.strip_prefix(b"AR_STARTUP_CHECKOUT_DEFERRED "))
-            .and_then(|s| std::str::from_utf8(s).ok())
-            && !reason.is_empty() && reason.len() <= 1024 && reason.bytes().all(|b| (32..=126).contains(&b))
-            && String::from_utf8_lossy(&read_bounded(&notice, 65536)?)
-                .contains(&format!(r#""startup_refusal":"{}""#, super::json_escape(reason))) {
-            append_event(state, "guardian.application-source.startup", "refused",
-                &[("reason", reason.to_owned()), log_path])?;
-            return Ok(false);
+        if let Some(complete_log) = raw.strip_suffix(b"\n") {
+            let mut reasons = complete_log.rsplit(|b| *b == b'\n')
+                .filter_map(|line| line.strip_suffix(b"\r").unwrap_or(line)
+                    .strip_prefix(b"AR_STARTUP_CHECKOUT_DEFERRED "))
+                .filter_map(|reason| std::str::from_utf8(reason).ok())
+                .filter(|reason| !reason.is_empty() && reason.len() <= 1024
+                    && reason.bytes().all(|b| (32..=126).contains(&b)))
+                .peekable();
+            if reasons.peek().is_some() {
+                let notice = read_bounded(&notice, 65536)?;
+                let notice = String::from_utf8_lossy(&notice);
+                if let Some(reason) = reasons.find(|reason| notice.contains(
+                    &format!(r#""startup_refusal":"{}""#, super::json_escape(reason)))) {
+                    append_event(state, "guardian.application-source.startup", "refused",
+                        &[("reason", reason.to_owned()), log_path])?;
+                    return Ok(false);
+                }
+            }
         }
     }
     append_event(state, "guardian.application-source.startup", "failed", &[log_path])?;
@@ -493,6 +510,50 @@ mod tests {
         assert!(!startup_failure(&state, Some(3), &log)?);
         assert!(fs::read_to_string(state.join("operations.jsonl"))?.contains("catalog needs a new image"));
         assert!(startup_failure(&state, Some(2), &log).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn startup_refusal_can_precede_or_follow_stderr_traces() -> Result<()> {
+        let state = crate::test_dir::TempDir::new("ar-source-interleaved-refusal")?;
+        let log = state.join("startup-check.log");
+        let notice = root(&state)?.join("retained-differences.json");
+        let marker = r#"AR_STARTUP_CHECKOUT_DEFERRED catalog needs a "new" image"#;
+        let trace = "{\"phase\":\"checking\"}\n{\"phase\":\"finished\"}\n";
+        fs::write(&notice, r#"{"startup_refusal":"catalog needs a \"new\" image"}"#)?;
+        for output in [format!("{marker}\n{trace}"), format!("{trace}{marker}\r\n")] {
+            fs::write(&log, output)?;
+            assert!(!startup_failure(&state, Some(3), &log)?);
+            assert!(startup_failure(&state, Some(2), &log).is_err());
+        }
+
+        fs::write(&log, format!("{trace}{marker}"))?;
+        assert!(startup_failure(&state, Some(3), &log).is_err());
+        fs::write(&log, format!("{marker}\n{}", trace.trim_end()))?;
+        assert!(startup_failure(&state, Some(3), &log).is_err());
+
+        fs::write(&log, format!("{marker}\n{trace}AR_STARTUP_CHECKOUT_DEFERRED different reason\n"))?;
+        assert!(!startup_failure(&state, Some(3), &log)?);
+        fs::write(&notice, r#"{"startup_refusal":"catalog needs a \"new\" image first"}"#)?;
+        assert!(startup_failure(&state, Some(3), &log).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn shared_log_handles_append_even_after_rewinding() -> Result<()> {
+        use std::io::{Seek, Write};
+
+        let state = crate::test_dir::TempDir::new("ar-source-shared-log")?;
+        let log = state.join("startup-check.log");
+        fs::write(&log, "stale log\n")?;
+        let mut stderr = open_shared_log(&log)?;
+        let mut stdout = stderr.try_clone()?;
+        stderr.write_all(b"stderr trace\n")?;
+        stdout.rewind()?;
+        stdout.write_all(b"stdout result\n")?;
+        stderr.rewind()?;
+        stderr.write_all(b"stderr final trace\n")?;
+        assert_eq!(fs::read(&log)?, b"stderr trace\nstdout result\nstderr final trace\n");
         Ok(())
     }
 
