@@ -190,7 +190,7 @@ class CanvasAuthority:
             os.chmod(self.database_path.parent, 0o700)
 
     @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
+    def _connection(self, *, durable: bool = True) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(
             self.database_path,
             isolation_level=None,
@@ -202,21 +202,41 @@ class CanvasAuthority:
             connection.execute("PRAGMA busy_timeout=5000")
             connection.execute("PRAGMA mmap_size=0")
             connection.execute("PRAGMA trusted_schema=OFF")
-            connection.execute("PRAGMA synchronous=FULL")
+            if durable:
+                connection.execute("PRAGMA synchronous=FULL")
             yield connection
         finally:
             connection.close()
 
     def _initialize(self) -> None:
-        with self._connection() as connection:
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.execute("PRAGMA synchronous=FULL")
+        # durable=False: neither PRAGMA journal_mode=WAL (which rewrites the header and creates -wal/-shm
+        # files) nor PRAGMA synchronous=FULL runs until the saved store is known to be a whole, supported
+        # Canvas store. Every check of an existing store below is a read, so a store that fails one of
+        # these checks is left exactly as saved.
+        with self._connection(durable=False) as connection:
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
             if version == CANVAS_STORE_SCHEMA_VERSION:
                 self._validate_schema(connection)
+                integrity = [
+                    tuple(row)
+                    for row in connection.execute(
+                        "PRAGMA integrity_check(1)"
+                    ).fetchall()
+                ]
+                if integrity != [("ok",)]:
+                    raise CanvasError("Canvas database failed its integrity check")
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("PRAGMA synchronous=FULL")
             elif version != 0:
                 raise CanvasError("Canvas database schema version is unsupported")
+            elif (
+                connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+                is not None
+            ):
+                raise CanvasError("Canvas database schema is incomplete")
             else:
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("PRAGMA synchronous=FULL")
                 try:
                     connection.executescript(
                         """
@@ -2175,6 +2195,37 @@ class CanvasAuthority:
         return {"examined": len(rows), "completed": completed, "remaining": remaining}
 
 
+def open_canvas_authority(
+    database_path: str | Path, *, operation_log: Any = None, **kwargs: Any
+) -> CanvasAuthority | None:
+    """The serve start's Canvas authority, or None when its saved store cannot be opened.
+
+    None is what the Canvas bindings read as "Canvas is unavailable": the reason goes to the
+    app's failure log and the rest of AR starts. This opener never deletes or replaces the
+    store. Byte preservation holds only for a store rejected by the pre-recovery validation in
+    CanvasAuthority._initialize (not SQLite, unsupported version, incomplete schema, failed
+    integrity check): those checks are reads that run before WAL or synchronous setup. A store
+    that passes them is switched to WAL and may have outbox recovery batches committed before a
+    later recovery failure makes this return None.
+    """
+    try:
+        return CanvasAuthority(database_path, **kwargs)
+    except Exception as exc:
+        from .log_failure_note import note_failure
+
+        note_failure(
+            "canvases.store_unavailable",
+            "The saved Canvas store could not be opened at start; Canvases are unavailable "
+            "until the store is repaired or removed.",
+            component="canvases",
+            error=exc,
+            code="canvases.store_unavailable",
+            outcome="degraded",
+            log=operation_log,
+        )
+        return None
+
+
 __all__ = [
     "CANVAS_STORE_SCHEMA_VERSION",
     "MAX_CANVAS_COMMANDS_RETAINED",
@@ -2185,4 +2236,5 @@ __all__ = [
     "CanvasCancelled",
     "CanvasConflict",
     "CanvasError",
+    "open_canvas_authority",
 ]
