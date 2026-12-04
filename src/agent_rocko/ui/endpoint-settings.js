@@ -28,6 +28,12 @@ export function harnessRestartWords(fields, saved, reasons) {
   return `${saved ? "These wait for a restart" : "Saved changes waiting for a restart"}: ${named.join(", ")}.${saved ? " The rest apply now." : ""}`;
 }
 
+// Track 6: a pasted key often carries a stray space or tab at either end, which a provider then refuses (401).
+// Only those are trimmed; a CR, LF or other control character stays in so the server refuses it as before.
+export function pastedApiKey(value) {
+  return String(value ?? "").replace(/^[ \t]+|[ \t]+$/g, "");
+}
+
 export function createEndpointSettingsRenderer({ panel, applicationClient, makeIdentity, documentRef = globalThis.document }) {
   return function renderEndpointSettings() {
     let active = true;
@@ -365,7 +371,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       for (const input of Object.values(keyFields)) input.disabled = !editable;
       keyPicker.disabled = !editable;
       keyFields.provider.disabled = keyFields.nickname.disabled = !editable || Boolean(keyPicker.value);
-      saveKey.disabled = !editable || !keyFields.secret.value || !keyFields.provider.value || !keyFields.nickname.value || !keyFields.base_url.value;
+      saveKey.disabled = !editable || !pastedApiKey(keyFields.secret.value) || !keyFields.provider.value || !keyFields.nickname.value || !keyFields.base_url.value;
       removeKey.disabled = !editable || !keyPicker.value || keyDirty;
       form.setAttribute("aria-busy", String(busy));
       keyEditor.setAttribute("aria-busy", String(busy));
@@ -557,7 +563,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       const current = ++epoch;
       const body = remove
         ? { action: "endpoints.credential_remove", credential_ref: keyPicker.value, expected_version: keyVersion }
-        : { action: "endpoints.credential_save", ...Object.fromEntries(Object.entries(keyFields).map(([name, input]) => [name, input.value])), expected_version: keyVersion };
+        : { action: "endpoints.credential_save", ...Object.fromEntries(Object.entries(keyFields).map(([name, input]) => [name, name === "secret" ? pastedApiKey(input.value) : input.value])), expected_version: keyVersion };
       busy = true; enable();
       keyFields.secret.value = "";
       keyFeedback.textContent = remove ? "Removing key…" : "Saving key…";
