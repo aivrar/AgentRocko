@@ -1,22 +1,18 @@
 //! The readiness loop end to end, with a fake child and short limits.
 use super::startup_progress::{Limits, Watch};
+use super::test_dir::TempDir;
 use super::{ActiveState, ENVELOPE_PATHS, FileIdentity, ReadinessOutcome, Result, active_content, parse_active, watch_readiness};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn state() -> Result<PathBuf> {
-    let path = std::env::temp_dir().join(format!("ar-startup-wait-{}-{}",
-        std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    fs::create_dir_all(&path)?;
-    Ok(path)
+fn state() -> Result<TempDir> {
+    Ok(TempDir::new("ar-startup-wait")?)
 }
 
 fn active() -> Result<ActiveState> {
@@ -173,6 +169,22 @@ fn an_existing_active_file_keeps_its_saved_limit() -> Result<()> {
 #[test]
 fn a_new_install_starts_with_the_full_ceiling() {
     assert_eq!(super::DEFAULT_HEALTH_TIMEOUT_MS, 900_000);
+}
+
+#[test]
+fn a_start_stopped_at_its_ceiling_is_not_called_silent() {
+    use super::startup_timeout_message as message;
+    // Live case: progress 4.9 s before the 15-minute ceiling.
+    assert_eq!(message("ceiling", Duration::from_millis(4961), Duration::from_mins(15)),
+        "Starting Agent Rocko did not finish within 15 minutes.");
+    assert_eq!(message("ceiling", Duration::from_secs(4), Duration::from_mins(1)),
+        "Starting Agent Rocko did not finish within 1 minute.");
+    assert_eq!(message("ceiling", Duration::ZERO, Duration::from_secs(61)),
+        "Starting Agent Rocko did not finish within 2 minutes.");
+    assert_eq!(message("ceiling", Duration::ZERO, Duration::from_millis(300)),
+        "Starting Agent Rocko did not finish within 1 minute.");
+    assert_eq!(message("no-progress", Duration::from_secs(421), Duration::from_mins(15)),
+        "Starting Agent Rocko stopped after 421 seconds without progress.");
 }
 
 /// A stand-in guest: answers in order, then repeats the last answer.

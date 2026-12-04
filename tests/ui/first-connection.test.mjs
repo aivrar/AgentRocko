@@ -755,12 +755,14 @@ test("a saved Claude change waiting for idle names the old loaded model", async 
 
 const finishedSignInText = "Sign-in finished. The first chat reply confirms the account.";
 const savedSignInText = "A sign-in was completed earlier; the first chat reply confirms it still works.";
-test("reopened account form shows recorded sign-in for the selected account and profile", async () => {
+const foundSignInText = "An existing sign-in was found; the first chat reply confirms it still works.";
+const foundReviewText = "An existing sign-in was found. It is used when this account reviews work.";
+test("reopened account form shows recorded sign-in and recognizes Claude's shared login", async () => {
   const providers = [
     { transport: "codex_cli", installed: true, account_status: "sign_in_completed", completed_profiles: { worker: 1792522247397 }, jobs: [] },
     { transport: "grok_cli", installed: true, account_status: "not_checked", completed_profiles: {}, jobs: [] },
     { transport: "claude_agent_sdk", installed: true, account_status: "sign_in_completed",
-      completed_profiles: { worker: 1792522247397 }, jobs: [] }
+      completed_profiles: { worker: 1792522247397 }, verified_profiles: ["worker"], credential_profiles: [], jobs: [] }
   ];
   const t = harness({ initialPath: "cli", hook: (body, commit) =>
     body.action === "cli.auth.status" ? authStatus(...providers) : commit() });
@@ -771,12 +773,78 @@ test("reopened account form shows recorded sign-in for the selected account and 
     t.set("Sign-in profile", "reviewer"); await settle();
     assert.equal(t.button("Sign in").className, "button primary");
     t.set("AI account", "claude_agent_sdk"); await settle();
-    assert.equal(t.button("Sign in").className, "button primary");
+    assert.equal(t.button("Sign in again").className, "button secondary");
+    assert.ok(t.panel.textContent.includes(foundReviewText));
+    assert.doesNotMatch(t.panel.textContent, /sign-in confirmed/i);
     t.set("Sign-in profile", "worker"); await settle();
-    assert.ok(t.panel.textContent.includes(savedSignInText));
+    assert.ok(t.panel.textContent.includes("Signed in and confirmed by a chat reply."));
     t.set("AI account", "grok_cli"); await settle();
     assert.equal(t.button("Sign in").className, "button primary");
     assert.deepEqual(t.effects(), []);
+  } finally { t.mount.dispose(); }
+});
+
+test("an existing on-disk login reads as signed in for its own profile without claiming a guided or verified sign-in", async () => {
+  const providers = [
+    { transport: "codex_cli", installed: true, account_status: "sign_in_completed", completed_profiles: { worker: 1792522247397 },
+      credential_profiles: ["reviewer"], jobs: [] },
+    { transport: "grok_cli", installed: true, account_status: "credential_present", completed_profiles: {},
+      credential_profiles: ["worker"], jobs: [] },
+    { transport: "claude_agent_sdk", installed: true, account_status: "not_checked", completed_profiles: {}, credential_profiles: [], jobs: [] }
+  ];
+  const t = harness({ initialPath: "cli", hook: (body, commit) =>
+    body.action === "cli.auth.status" ? authStatus(...providers) : commit() });
+  try {
+    await settle();
+    // The guided record keeps its own copy; the found login does not override it.
+    assert.ok(t.panel.textContent.includes(savedSignInText));
+    t.set("Sign-in profile", "reviewer"); await settle();
+    assert.ok(t.panel.textContent.includes(foundReviewText));
+    assert.equal(t.button("Sign in again").className, "button secondary");
+    assert.equal(t.button("Sign in again").parentNode.parentNode.tagName, "DETAILS");
+    assert.equal(t.button("Use this model for chat").className, "button secondary");
+    t.set("AI account", "grok_cli"); await settle();
+    assert.equal(t.button("Sign in").className, "button primary");
+    t.set("Sign-in profile", "worker"); await settle();
+    assert.ok(t.panel.textContent.includes(foundSignInText));
+    assert.equal(t.panel.textContent.includes("confirmed"), false);
+    assert.equal(t.button("Sign in again").className, "button secondary");
+    assert.equal(t.button("Use this model for chat").className, "button primary");
+    t.set("AI account", "claude_agent_sdk"); await settle();
+    assert.equal(t.button("Sign in").className, "button primary");
+    assert.equal(t.panel.textContent.includes("An existing sign-in was found"), false);
+    assert.deepEqual(t.effects(), []);
+  } finally { t.mount.dispose(); }
+});
+
+for (const [phase, action, message] of [
+  ["failed", "complete", "The sign-in could not finish. Your existing sign-in is still in place, or you can sign in again."],
+  ["cancelled", "cancel", "Sign-in was cancelled. Your existing sign-in is still in place."],
+]) test(`a ${phase} re-sign-in keeps the existing login and its secondary action`, async () => {
+  const t = harness({ initialPath: "cli", hook(body, commit) {
+    if (body.action === "cli.auth.status") return authStatus({ transport: "claude_agent_sdk", installed: true,
+      account_status: "credential_present", credential_profiles: ["worker"], jobs: [] });
+    if (body.action === "cli.auth.start") return { schema_version: 1, job: authJob() };
+    if (body.action === `cli.auth.${action}`) return { schema_version: 1,
+      job: authJob({ phase, sign_in_url: null, requires_code: false }) };
+    return commit();
+  } });
+  try {
+    await settle(); t.set("AI account", "claude_agent_sdk"); await settle();
+    t.button("Sign in again").click(); await settle();
+    if (action === "complete") {
+      t.set("Sign-in authorization code", "private-test-code");
+      t.button("3. Submit").click();
+    } else {
+      t.button("Cancel sign-in").click();
+    }
+    await settle();
+    assert.ok(t.panel.textContent.includes(message));
+    assert.doesNotMatch(t.panel.textContent, /Start again\./);
+    const retry = t.button("Sign in again");
+    assert.equal(retry.className, "button secondary");
+    assert.equal(retry.parentNode.parentNode.tagName, "DETAILS");
+    assert.equal(retry.disabled, false);
   } finally { t.mount.dispose(); }
 });
 

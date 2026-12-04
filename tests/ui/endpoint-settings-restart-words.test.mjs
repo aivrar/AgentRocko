@@ -103,7 +103,7 @@ test("an answer without the list (an older server) keeps the old words", async (
 });
 
 test("the hints of live fields say no restart is needed; restart-only ones still say restart", async () => {
-  const { panel, mount } = page();
+  const { panel, mount, field } = page();
   await settle();
   const text = panel.textContent;
   for (const live of ["When this computer loses its internet connection", "Doubling stops here", "keeps none out"]) {
@@ -111,7 +111,9 @@ test("the hints of live fields say no restart is needed; restart-only ones still
     assert.ok(at >= 0, live);
     assert.match(text.slice(at, at + 600), /No restart needed\./, live);
   }
-  const prewarm = text.indexOf("reads the programs of the CLIs its agents use into memory once");
-  assert.match(text.slice(prewarm, prewarm + 400), /Applies on restart\./);
+  const backgroundHelp = field("Agents moved in the background (days)").parentNode.children
+    .find(node => node.tagName === "SMALL");
+  assert.ok(backgroundHelp, "background routing hint");
+  assert.match(backgroundHelp.textContent, /Applies on restart\./);
   mount.dispose();
 });

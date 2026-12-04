@@ -120,16 +120,12 @@ pub fn settled(log: &[u8]) -> bool {
 mod tests {
     use super::super::Result;
     use super::*;
-    use std::path::PathBuf;
     use std::process::{Command, Stdio};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use crate::test_dir::TempDir;
     use std::time::{Duration, SystemTime};
 
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-
-    fn tree() -> Result<PathBuf> {
-        let root = std::env::temp_dir().join(format!("ar-source-fingerprint-{}-{}",
-            std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    fn tree() -> Result<TempDir> {
+        let root = TempDir::new("ar-source-fingerprint")?;
         for folder in ["src/agent_rocko/__pycache__", "contracts/spine", "engines/one/build", "config/product/library"] {
             fs::create_dir_all(root.join(folder))?;
         }
@@ -234,8 +230,10 @@ mod tests {
     #[test]
     fn a_junction_on_the_install_root_refuses_to_answer() -> Result<()> {
         let root = tree()?;
-        let link = root.with_extension("linked");
-        let made = Command::new("cmd.exe").arg("/c").arg("mklink").arg("/J").arg(&link).arg(&root)
+        // The junction lives in its own scratch folder, so it is removed with it (never followed).
+        let holder = TempDir::new("ar-source-fingerprint-link")?;
+        let link = holder.join("linked");
+        let made = Command::new("cmd.exe").arg("/c").arg("mklink").arg("/J").arg(&link).arg(&*root)
             .stdout(Stdio::null()).stderr(Stdio::null()).status()?;
         assert!(made.success());
         assert_eq!(checkout(&link), None);
