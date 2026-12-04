@@ -253,7 +253,7 @@ from .vme_transcription import (
 from .workspace_experiment_application_services import (
     build_workspace_experiment_application_service_bindings,
 )
-from .workspace_experiments import WorkspaceExperimentAuthority
+from .workspace_experiments import WorkspaceExperimentAuthority, open_workspace_experiment_authority
 
 
 logger = logging.getLogger(__name__)
@@ -1781,7 +1781,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 product_artifacts = ProductArtifactStore(
                     composition.state_root / "artifacts"
                 )
-                workspace_experiments = WorkspaceExperimentAuthority(
+                workspace_experiments = open_workspace_experiment_authority(
                     composition.state_root
                     / "workspaces"
                     / "workspace-experiments.sqlite3",
@@ -1790,12 +1790,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     operation_log=composition.operation_log,
                 )
                 source_repository_root = source_root
-                if composition.resource_broker is not None:
+                if workspace_experiments is not None and composition.resource_broker is not None:
                     workspace_native_runner = ResourceGovernedNativeProcessRunner(
                         composition.resource_broker, composition.log_root / 'workspace-commands',
                         max_log_bytes=256*1024, containment=composition.containment)
                 source_git_root = source_repository_root / ".git"
-                if source_git_root.is_dir() and not source_git_root.is_symlink():
+                if workspace_experiments is not None and source_git_root.is_dir() and not source_git_root.is_symlink():
                     git_publications = open_git_publication_authority(
                         composition.state_root
                         / "workspaces"

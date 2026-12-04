@@ -392,11 +392,30 @@ def _translate(error: BaseException) -> ApplicationServiceError:
     )
 
 
+_WORKSPACE_STORE_UNAVAILABLE_REASON = (
+    "The saved workspace experiment store could not be opened at start; workspace "
+    "experiments are unavailable until the store is repaired or removed"
+)
+
+
+def _workspace_store_unavailable() -> ApplicationServiceError:
+    return ApplicationServiceError(
+        "workspaces.store_unavailable", _WORKSPACE_STORE_UNAVAILABLE_REASON, status=503
+    )
+
+
 def build_workspace_experiment_application_service_bindings(
-    authority: WorkspaceExperimentAuthority, *, fabric=None, native_runner=None,
+    authority: WorkspaceExperimentAuthority | None, *, fabric=None, native_runner=None,
 ) -> tuple[ApplicationServiceBinding, ...]:
-    if not isinstance(authority, WorkspaceExperimentAuthority):
-        raise TypeError("authority must be WorkspaceExperimentAuthority")
+    """Bind workspace experiment reads and changes.
+
+    authority is None when the saved workspace experiment store could not be
+    opened at start (open_workspace_experiment_authority): both capabilities
+    then report unavailable and their handlers fail closed with
+    workspaces.store_unavailable (HTTP 503).
+    """
+    if authority is not None and not isinstance(authority, WorkspaceExperimentAuthority):
+        raise TypeError("authority must be WorkspaceExperimentAuthority or null")
 
     def owns_staged_receipt(actor, ident, receipt=None):
         # A creator must be able to recover its own interrupted preparation.
@@ -417,6 +436,8 @@ def build_workspace_experiment_application_service_bindings(
     def read(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
+        if authority is None:
+            raise _workspace_store_unavailable()
         try:
             action = payload.get("action")
             actor = context.principal.principal_id
@@ -574,6 +595,8 @@ def build_workspace_experiment_application_service_bindings(
     def manage(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
+        if authority is None:
+            raise _workspace_store_unavailable()
         try:
             action = payload.get("action")
             if not isinstance(action, str) or (action not in WORKSPACE_MANAGE_ACTIONS
@@ -706,6 +729,15 @@ def build_workspace_experiment_application_service_bindings(
             raise _translate(exc) from None
 
     def status(capability_id: str) -> ApplicationCapabilityStatus:
+        if authority is None:
+            return ApplicationCapabilityStatus(
+                capability_id,
+                "unavailable",
+                "degraded",
+                "blocked",
+                False,
+                reason=_WORKSPACE_STORE_UNAVAILABLE_REASON,
+            )
         return ApplicationCapabilityStatus(
             capability_id,
             "available",
