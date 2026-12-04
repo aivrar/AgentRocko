@@ -17,8 +17,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -41,6 +43,7 @@ from .global_resource_broker import (
     GlobalResourceBrokerError,
     GlobalResourceLeaseRejected,
 )
+from .log_failure_note import note_failure
 from .product_operation_contracts import (
     ProductOperationProjectionDirectory,
     ProductOperationSnapshot,
@@ -58,6 +61,28 @@ _TERMINAL_LEASE_STATES = frozenset({"released", "expired", "revoked"})
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 _CODE = re.compile(r"^[a-z][a-z0-9_.-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_CONTROL_STORE_UNAVAILABLE_REASON = (
+    "The saved control receipt store could not be opened at start; operation and "
+    "resource controls are unavailable until the store is repaired or removed."
+)
+_CONTROL_RECEIPT_COLUMNS = (
+    "capability_id",
+    "principal_id",
+    "idempotency_key",
+    "request_sha256",
+    "state",
+    "receipt_json",
+    "receipt_sha256",
+    "created_at_ns",
+    "completed_at_ns",
+)
+# A saved store whose files change while the start check reads them is being
+# written by another connection; the check is repeated on a settled snapshot
+# for about as long as the writers' own busy timeout would wait.
+_PREFLIGHT_SIDECAR_SUFFIXES = ("-journal", "-wal")
+_PREFLIGHT_MAX_ATTEMPTS = 64
+_PREFLIGHT_FIRST_DELAY_SECONDS = 0.005
+_PREFLIGHT_MAX_DELAY_SECONDS = 0.1
 
 
 class ControlApplicationServiceError(RuntimeError):
@@ -232,6 +257,124 @@ class DurableControlReceipt:
         return receipt
 
 
+def _require_delete_journal_mode(
+    connection: sqlite3.Connection, header_path: Path | None
+) -> None:
+    """Refuse a saved store that is not in DELETE journal mode, using reads only.
+
+    The store only ever runs in DELETE mode, and switching a saved store's
+    mode would write to it before its schema transaction could still fail,
+    so a store in WAL (or any other) mode is refused here instead.  An
+    ``immutable=1`` connection reports "delete" even for a WAL-mode file,
+    because it never opens the WAL; the file header's write/read format
+    version bytes (offsets 18 and 19: 1 for rollback-journal modes, 2 for
+    WAL) are therefore read too, with a plain read-only file read.
+    """
+    mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+    header = b""
+    if header_path is not None:
+        try:
+            with open(header_path, "rb") as handle:
+                header = handle.read(20)
+        except OSError as error:
+            raise ControlReceiptIntegrityError(
+                "control receipt store could not be read"
+            ) from error
+        if len(header) < 20:
+            raise ControlReceiptIntegrityError(
+                "control receipt store could not be read"
+            )
+    if mode != "delete" or (header and (header[18], header[19]) != (1, 1)):
+        raise ControlReceiptIntegrityError(
+            "control receipt database must use DELETE journal mode"
+        )
+
+
+def _preflight_control_receipt_database(
+    connection: sqlite3.Connection, header_path: Path | None = None
+) -> None:
+    """Read-only integrity, journal-mode and schema checks for an existing store."""
+    try:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        integrity = [
+            tuple(row) for row in connection.execute("PRAGMA integrity_check(1)").fetchall()
+        ]
+        if integrity != [("ok",)]:
+            raise ControlReceiptIntegrityError(
+                "control receipt store failed its integrity check"
+            )
+        # Before the unversioned-empty early return: even an empty WAL-mode
+        # store would otherwise be switched to DELETE by a writable open.
+        _require_delete_journal_mode(connection, header_path)
+        objects = connection.execute("SELECT type,name,sql FROM sqlite_master").fetchall()
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0:
+            if objects:
+                raise ControlReceiptIntegrityError(
+                    "control receipt store holds unversioned data"
+                )
+            return
+        if version != CONTROL_RECEIPT_STORE_SCHEMA_VERSION:
+            raise ControlReceiptIntegrityError(
+                "control receipt store schema is unsupported"
+            )
+        matches = [row for row in objects if row[1] == "control_receipts"]
+        if (
+            len(matches) != 1
+            or matches[0][0] != "table"
+            or not isinstance(matches[0][2], str)
+            or not matches[0][2].lstrip().upper().startswith("CREATE TABLE")
+        ):
+            raise ControlReceiptIntegrityError(
+                "control receipt store schema is incompatible"
+            )
+        # table_xinfo, unlike table_info, also lists generated and hidden
+        # columns, so the complete ordered column list is compared.
+        columns = connection.execute("PRAGMA table_xinfo(control_receipts)").fetchall()
+        if tuple(row[1] for row in columns) != _CONTROL_RECEIPT_COLUMNS or any(
+            row[6] != 0 for row in columns
+        ):
+            raise ControlReceiptIntegrityError(
+                "control receipt store schema is incompatible"
+            )
+    except sqlite3.DatabaseError as error:
+        raise ControlReceiptIntegrityError(
+            "control receipt store could not be read"
+        ) from error
+
+
+def _preflight_check_file(target: str | Path, *, uri: bool, header_path: Path) -> None:
+    try:
+        connection = sqlite3.connect(target, uri=uri, isolation_level=None)
+    except sqlite3.DatabaseError as error:
+        raise ControlReceiptIntegrityError(
+            "control receipt store could not be read"
+        ) from error
+    try:
+        _preflight_control_receipt_database(connection, header_path)
+    finally:
+        connection.close()
+
+
+def _store_file_signature(database_path: Path) -> tuple[Any, ...]:
+    """Identity, size and change times of the store and its rollback/WAL files.
+
+    A missing file is None, so a journal that a committing writer removed
+    shows up as a change, as does any page or WAL frame it wrote.
+    """
+    entries: list[Any] = []
+    for suffix in ("", *_PREFLIGHT_SIDECAR_SUFFIXES):
+        try:
+            status = os.stat(f"{database_path}{suffix}")
+        except FileNotFoundError:
+            entries.append(None)
+        else:
+            entries.append(
+                (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns)
+            )
+    return tuple(entries)
+
+
 class DurableControlReceiptStore:
     """Bounded SQLite idempotency and receipt ledger for normalized controls."""
 
@@ -273,7 +416,13 @@ class DurableControlReceiptStore:
                 )
 
     @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
+    def _connection(self, *, durable: bool = True) -> Iterator[sqlite3.Connection]:
+        """One store connection; ``durable`` selects synchronous=FULL commits.
+
+        The journal mode is only switched when it does not already read
+        DELETE, so an ordinary connection never takes the write lock just to
+        restate it; a switch that does not take effect still fails.
+        """
         connection = sqlite3.connect(
             self.database_path,
             timeout=self.busy_timeout_ms / 1000,
@@ -282,19 +431,118 @@ class DurableControlReceiptStore:
         connection.row_factory = sqlite3.Row
         try:
             connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
-            mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+            mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+            if str(mode).lower() != "delete":
+                mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
             if str(mode).lower() != "delete":
                 raise ControlApplicationServiceError(
                     "control receipt database must use DELETE journal mode"
                 )
-            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute(
+                "PRAGMA synchronous=FULL" if durable else "PRAGMA synchronous=NORMAL"
+            )
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA trusted_schema=OFF")
             yield connection
         finally:
             connection.close()
 
+    def _preflight_existing(self) -> None:
+        """Validate a saved store with reads that cannot change or add files.
+
+        Without a rollback journal or WAL file, the saved store is opened
+        through an immutable read-only URI: SQLite then takes no locks, runs
+        no recovery and creates no -wal/-shm/-journal files.  When such a file
+        exists, its recovery is run on a private copy instead, and the saved
+        store and its sidecars are left exactly as found.
+
+        These reads take no lock, so a receipt writer may commit while they
+        run: a journal can vanish before it is copied, or pages change under
+        the check.  A snapshot is therefore judged only when the store files
+        were unchanged across the whole attempt; otherwise the check is
+        repeated briefly, as a writer's own busy timeout would wait.
+        """
+        deadline = time.monotonic() + self.busy_timeout_ms / 1000
+        delay = _PREFLIGHT_FIRST_DELAY_SECONDS
+        for _attempt in range(_PREFLIGHT_MAX_ATTEMPTS):
+            if self._preflight_attempt():
+                return
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(delay)
+            delay = min(delay * 2, _PREFLIGHT_MAX_DELAY_SECONDS)
+        raise ControlApplicationServiceError(
+            "control receipt store kept changing while it was checked at start"
+        )
+
+    def _preflight_attempt(self) -> bool:
+        """Check one snapshot; False when the store files changed meanwhile."""
+        before = _store_file_signature(self.database_path)
+        if before[0] is None or before[0][1] == 0:
+            # Removed or emptied meanwhile: the normal initialization creates it.
+            return _store_file_signature(self.database_path) == before
+        sidecars = [
+            suffix
+            for suffix, entry in zip(_PREFLIGHT_SIDECAR_SUFFIXES, before[1:])
+            if entry is not None
+        ]
+        failure: ControlReceiptIntegrityError | None = None
+        try:
+            if not sidecars:
+                _preflight_check_file(
+                    self.database_path.as_uri() + "?mode=ro&immutable=1",
+                    uri=True,
+                    header_path=self.database_path,
+                )
+            else:
+                with tempfile.TemporaryDirectory(
+                    prefix=".control-receipts-preflight-", dir=self.database_path.parent
+                ) as directory:
+                    copy = Path(directory) / self.database_path.name
+                    try:
+                        shutil.copyfile(self.database_path, copy)
+                        for suffix in sidecars:
+                            shutil.copyfile(
+                                Path(f"{self.database_path}{suffix}"),
+                                Path(f"{copy}{suffix}"),
+                            )
+                    except FileNotFoundError:
+                        # A committing writer removed a file this attempt saw.
+                        return False
+                    _preflight_check_file(copy, uri=False, header_path=copy)
+        except ControlReceiptIntegrityError as error:
+            failure = error
+        if _store_file_signature(self.database_path) != before:
+            return False
+        if failure is not None:
+            raise failure
+        return True
+
+    def _restrict_permissions(self) -> None:
+        """Owner-only store permissions on POSIX, changed only when they differ."""
+        if os.name != "nt" and stat.S_IMODE(self.database_path.stat().st_mode) != 0o600:
+            os.chmod(self.database_path, 0o600)
+
     def _initialize(self) -> None:
+        # A saved store is checked before any connection that could write to
+        # it is opened: a corrupt, damaged or incompatible store is never
+        # written, locked, recovered, chmodded or deleted, and no
+        # -wal/-shm/-journal file is created beside it.  The check also
+        # refuses a saved store that is not in DELETE journal mode (a WAL-mode
+        # store even when it is empty), so no journal-mode switch is ever
+        # written to a saved store.  A saved store that passes the check gets
+        # its owner-only permissions next, still before any write, so a
+        # permission failure also leaves its bytes exactly as found.  Only
+        # then does the ordinary initialization run (the empty schema).  A new
+        # or 0-byte store is created in DELETE mode and restricted afterwards.
+        try:
+            saved = self.database_path.stat()
+        except FileNotFoundError:
+            saved = None
+        if saved is not None and saved.st_size > 0:
+            self._preflight_existing()
+        if saved is not None:
+            self._restrict_permissions()
         with self._connection() as connection:
             try:
                 connection.execute("BEGIN IMMEDIATE")
@@ -332,8 +580,7 @@ class DurableControlReceiptStore:
                 if connection.in_transaction:
                     connection.execute("ROLLBACK")
                 raise
-        if os.name != "nt":
-            os.chmod(self.database_path, 0o600)
+        self._restrict_permissions()
 
     @contextmanager
     def command_lock(
@@ -707,9 +954,14 @@ def build_control_application_service_bindings(
     resource_broker: GlobalResourceBroker | None,
     *,
     owner_instance_id: str,
-    receipt_store: DurableControlReceiptStore,
+    receipt_store: DurableControlReceiptStore | None,
 ) -> tuple[ApplicationServiceBinding, ...]:
-    """Build truthful normalized cancel and lease-release application services."""
+    """Build truthful normalized cancel and lease-release application services.
+
+    A null ``receipt_store`` is the start's "the saved control receipt store
+    could not be opened": both controls then report unavailable and refuse
+    every request, because no command can be made idempotent without it.
+    """
 
     if not isinstance(operation_directory, ProductOperationProjectionDirectory):
         raise TypeError(
@@ -721,13 +973,24 @@ def build_control_application_service_bindings(
     ):
         raise TypeError("resource_broker must be a GlobalResourceBroker or null")
     owner_instance_id = _identifier(owner_instance_id, "owner_instance_id")
-    if not isinstance(receipt_store, DurableControlReceiptStore):
-        raise TypeError("receipt_store must be a DurableControlReceiptStore")
+    if receipt_store is not None and not isinstance(
+        receipt_store, DurableControlReceiptStore
+    ):
+        raise TypeError("receipt_store must be a DurableControlReceiptStore or null")
+
+    def store_unavailable() -> ApplicationServiceError:
+        return ApplicationServiceError(
+            "controls.store_unavailable",
+            _CONTROL_STORE_UNAVAILABLE_REASON,
+            status=503,
+        )
 
     def control_operation(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
         try:
+            if receipt_store is None:
+                raise store_unavailable()
             if set(payload) != {"action", "operation_id", "idempotency_key"}:
                 raise ApplicationServiceError(
                     "operations.invalid_request",
@@ -835,6 +1098,8 @@ def build_control_application_service_bindings(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
         try:
+            if receipt_store is None:
+                raise store_unavailable()
             if resource_broker is None:  # pragma: no cover - binding omitted below
                 raise ApplicationServiceError(
                     "resources.control_unavailable",
@@ -986,6 +1251,16 @@ def build_control_application_service_bindings(
             raise _control_failure(exc, "resources.control") from None
 
     def status(capability_id: str, reason: str) -> ApplicationCapabilityStatus:
+        if receipt_store is None:
+            return ApplicationCapabilityStatus(
+                capability_id,
+                "unavailable",
+                "degraded",
+                "blocked",
+                False,
+                reason=_CONTROL_STORE_UNAVAILABLE_REASON,
+                instance_ids=(owner_instance_id,),
+            )
         return ApplicationCapabilityStatus(
             capability_id,
             "available",
@@ -1024,6 +1299,39 @@ def build_control_application_service_bindings(
     )
 
 
+def open_control_receipt_store(
+    database_path: str | Path,
+    *,
+    operation_log: Any = None,
+    **kwargs: Any,
+) -> DurableControlReceiptStore | None:
+    """The serve start's control receipt store, or None when it cannot be opened.
+
+    None is what build_control_application_service_bindings reads as "the
+    operation and resource controls are unavailable"; the reason goes to the
+    failure log and the rest of AR starts.  The store file is never deleted.
+    A store the start check rejects (corrupt, damaged, incompatible or not
+    in DELETE journal mode) keeps its exact bytes and gains no sidecar
+    files, and a saved store whose owner-only permissions cannot be set is
+    refused before anything is written to it, so it too keeps its exact
+    bytes.
+    """
+    try:
+        return DurableControlReceiptStore(database_path, **kwargs)
+    except Exception as exc:
+        note_failure(
+            "controls.store_unavailable",
+            "The saved control receipt store could not be opened at start; operation and "
+            "resource controls are unavailable until the store is repaired or removed.",
+            component="controls",
+            error=exc,
+            code="controls.store_unavailable",
+            outcome="degraded",
+            log=operation_log,
+        )
+        return None
+
+
 __all__ = [
     "CONTROL_RECEIPT_SCHEMA_VERSION",
     "CONTROL_RECEIPT_STORE_SCHEMA_VERSION",
@@ -1038,4 +1346,5 @@ __all__ = [
     "OperationControlAdapterDirectory",
     "application_service_cancel_adapter",
     "build_control_application_service_bindings",
+    "open_control_receipt_store",
 ]
