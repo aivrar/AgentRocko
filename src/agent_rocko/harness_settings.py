@@ -9,6 +9,7 @@ import json
 import math
 import re
 from collections.abc import Mapping
+from contextlib import contextmanager
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
@@ -480,10 +481,11 @@ def normalize_settings(value, *, reading_saved=False):
             value["routing_update_recent_days"], "Background routing update window", 0, 365)
     if "full_auto_skip_stops" in value:
         stops = value["full_auto_skip_stops"]
-        if (not isinstance(stops, list) or not stops or any(not isinstance(stop, str) for stop in stops)
+        if (not isinstance(stops, list) or any(not isinstance(stop, str) for stop in stops)
                 or len(set(stops)) != len(stops) or not set(stops) <= set(FULL_AUTO_STOPS)):
             raise ValueError("Full auto stops to run without asking must be a list of: " + ", ".join(FULL_AUTO_STOPS))
-        result["full_auto_skip_stops"] = sorted(stops)
+        if stops:
+            result["full_auto_skip_stops"] = sorted(stops)
     if "full_auto_never_asks" in value:
         if value["full_auto_never_asks"] != UNLOCK_WORD:
             raise ValueError("To let Full auto run every stop without asking, type UNLOCK")
@@ -624,6 +626,13 @@ class HarnessSettingsStore:
         except KeyError:
             value = defaults()
             return {"revision": 0, "settings": value, "sha256": _hash(value)}
+
+    @contextmanager
+    def guard_effect_preparation(self):
+        """Order the live permission check and preparation against SQLite settings commits."""
+        with self.store._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            yield  # Closing the connection releases the writer reservation.
 
     def save(self, settings, *, expected_revision, command_id, actor_id, before_commit=None):
         settings = normalize_settings(settings)

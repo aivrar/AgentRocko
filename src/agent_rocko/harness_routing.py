@@ -935,7 +935,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.162.0",  # Discovery 137: memory searches default to the calling capsule.
+        version="2.163.0",  # Discovery 138: fleet permission and credential guidance.
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",

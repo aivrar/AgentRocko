@@ -27,9 +27,20 @@ def _route(binding, result, *, routing_phase, prefix, model_key=None):
         raise ValueError(prefix + 'model_receipt_invalid') from exc
 
 
+def _read_operation_stream(fabric, stream_id, stream_cache):
+    """One verified read of an operation stream. A caller's stream_cache (a fresh dict for one pass over outputs
+    saved before the pass) keeps each stream to one read; a failed read is not kept, so it is read again."""
+    if stream_cache is None:
+        return fabric.event_store.read_stream(stream_id)
+    events = stream_cache.get(stream_id)
+    if events is None:
+        events = stream_cache[stream_id] = tuple(fabric.event_store.read_stream(stream_id))
+    return events
+
+
 def _recursive_record(fabric, capsule, *, operation_id, workload_id, attempt,
-                      role, routing_phase, prefix, expected_result_sha256=None):
-    events = fabric.event_store.read_stream(operation_stream_id(capsule.session, operation_id))
+                      role, routing_phase, prefix, expected_result_sha256=None, stream_cache=None):
+    events = _read_operation_stream(fabric, operation_stream_id(capsule.session, operation_id), stream_cache)
     accepted, completed = [], []
     for event in events:
         payload = event.payload
@@ -111,7 +122,7 @@ def _nested_record(fabric, capsule, receipt, *, prefix):
     return route, result, completion
 
 
-def _output_record(fabric, receipt, *, observed_outputs=None):
+def _output_record(fabric, receipt, *, observed_outputs=None, stream_cache=None):
     prefix = 'recorded_output_'
     fields = ('operation_id', 'workload_id', 'capsule_id', 'role', 'routing_phase',
               'attempt', 'model_result_sha256')
@@ -132,7 +143,8 @@ def _output_record(fabric, receipt, *, observed_outputs=None):
     record = _recursive_record(fabric, capsule, operation_id=receipt['operation_id'],
                                workload_id=receipt['workload_id'], attempt=receipt['attempt'],
                                role=receipt['role'], routing_phase=receipt['routing_phase'],
-                               prefix=prefix, expected_result_sha256=receipt['model_result_sha256'])
+                               prefix=prefix, expected_result_sha256=receipt['model_result_sha256'],
+                               stream_cache=stream_cache)
     _require(record is not None, prefix, 'model_receipt_missing_or_ambiguous')
     return record
 
@@ -142,16 +154,17 @@ def recorded_output_route(fabric, receipt):
     return _output_record(fabric, receipt)[0]
 
 
-def recorded_output_model_identity(fabric, receipt, *, observed_outputs):
+def recorded_output_model_identity(fabric, receipt, *, observed_outputs, stream_cache=None):
     """Project a verified output's model facts after the caller checks content access.
 
     Reuse the caller's verified output observation rather than replaying its
     operation journal. Missing legacy evidence stays unknown, never inferred
     from the capsule's current route. No prompts or model response bodies escape.
+    stream_cache: optional dict local to one pass over outputs (see _read_operation_stream).
     """
     try:
         route, result, completion = _output_record(
-            fabric, receipt, observed_outputs=observed_outputs,
+            fabric, receipt, observed_outputs=observed_outputs, stream_cache=stream_cache,
         )
         observed = result.get('observed_model')
         _require(observed is None or type(observed) is str and 0 < len(observed) <= 512,
