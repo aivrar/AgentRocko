@@ -295,6 +295,30 @@ fn a_missing_or_invalid_guard_never_records_the_registration_result() -> super::
 }
 
 #[test]
+fn a_failed_first_prepare_speaks_plainly_and_a_later_one_keeps_the_migration_words() -> super::Result<()> {
+    for first in [true, false] {
+        let (root, mut fake) = install("failed-prepare-words")?;
+        fs::remove_file(root.join("storage/models.guard"))?;
+        if !first { fs::write(root.join("storage/models.vhdx"), b"existing disk")?; }
+        let result = super::model_volume::prepare_if_missing(&root, |asked_first, _| {
+            assert_eq!(asked_first, first);
+            Ok(Some(1))
+        }, &mut fake);
+        let error = result.err().map(|error| error.to_string()).unwrap_or_default();
+        if first {
+            assert!(error.contains("could not create its portable model disk") && error.contains("Nothing was removed"),
+                "{error}");
+            assert!(error.contains("check guardian-state/model-storage.log for details."), "{error}");
+            assert!(!error.contains("migrate") && !error.contains("existing models"), "{error}");
+        } else {
+            assert!(error.contains("Prepare/migrate portable model storage before startup; no existing models were removed"),
+                "{error}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn an_installed_task_with_an_unsaved_option_is_confirmed_and_logged() -> super::Result<()> {
     let (root, mut fake) = install("unsaved-first-option")?;
     let guard = root.join("storage/models.guard");

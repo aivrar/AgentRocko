@@ -475,6 +475,51 @@ static void make_distro_name(const char *app_name, char *out, size_t out_size) {
     snprintf(out, out_size, "linbox-%s", safe);
 }
 
+/* Point the Linux app directory at this installation, including after a move or copy. */
+static int append_opt_app_link_script(growbuf_t *script) {
+    char edir[MAX_PATH];
+    DWORD elen = GetModuleFileNameA(NULL, edir, (DWORD)sizeof(edir));
+    if (elen == 0 || elen >= sizeof(edir)) return -1;
+
+    char *separator = strrchr(edir, '\\');
+    if (!separator) return -1;
+    *separator = '\0';
+    if (!(((edir[0] >= 'A' && edir[0] <= 'Z') || (edir[0] >= 'a' && edir[0] <= 'z')) &&
+          edir[1] == ':' && (edir[2] == '\\' || edir[2] == '\0'))) return -1;
+
+    char wpath[MAX_PATH];
+    int wn = snprintf(wpath, sizeof(wpath), "/mnt/%c%s", edir[0] | 0x20, edir + 2);
+    if (wn <= 0 || (size_t)wn >= sizeof(wpath)) return -1;
+    for (char *p = wpath; *p; p++) if (*p == '\\') *p = '/';
+
+    char *esc_wpath = shell_escape(wpath);
+    if (!esc_wpath) return -1;
+
+    char line[4 * MAX_PATH + 1024];
+    int n = snprintf(line, sizeof(line),
+        "ar_app_dir=%s\n"
+        "if { [ -L /opt/app ] || [ ! -e /opt/app ]; } && [ ! -d \"$ar_app_dir\" ]; then\n"
+        "  echo \"Cannot link /opt/app: installation directory is unavailable: $ar_app_dir\" >&2\n"
+        "  exit 1\n"
+        "fi\n"
+        "if [ -L /opt/app ]; then\n"
+        "  if [ \"$(readlink /opt/app)\" != \"$ar_app_dir\" ] &&\n"
+        "     ! { ln -sfn -T \"$ar_app_dir\" /opt/app 2>/dev/null || sudo -n ln -sfn -T \"$ar_app_dir\" /opt/app 2>/dev/null; }; then\n"
+        "    echo \"Cannot repoint /opt/app to $ar_app_dir\" >&2\n"
+        "    exit 1\n"
+        "  fi\n"
+        "elif [ ! -e /opt/app ]; then\n"
+        "  if ! { mkdir -p /opt 2>/dev/null || sudo -n mkdir -p /opt 2>/dev/null; } ||\n"
+        "     ! { ln -sfn -T \"$ar_app_dir\" /opt/app 2>/dev/null || sudo -n ln -sfn -T \"$ar_app_dir\" /opt/app 2>/dev/null ||\n"
+        "         (sudo -n mkdir /opt/app 2>/dev/null && sudo -n cp -a \"$ar_app_dir/\"* /opt/app/ 2>/dev/null); }; then\n"
+        "    echo \"Cannot create /opt/app from $ar_app_dir\" >&2\n"
+        "    exit 1\n"
+        "  fi\n"
+        "fi\n", esc_wpath);
+    free(esc_wpath);
+    return growbuf_append_printed(script, line, n, sizeof(line)) == 0 ? 0 : -1;
+}
+
 /* Forward declaration — defined below, used in both app.json GUI and setup dialog */
 #ifdef HAVE_WEBVIEW
 static void on_close_app(const char *seq, const char *req, void *arg);
@@ -757,7 +802,7 @@ static THREAD_FUNC_DECL setup_thread(THREAD_PARAM param) {
     /* Build one big setup script that does everything:
      * deps → clone → setup, all in one command streamed to a log file.
      * This avoids multiple blocking exec() calls. */
-    growbuf_t script;
+    growbuf_t script = {0};
     growbuf_init(&script, 4096);
     int script_ok = 1;  /* cleared when a script line did not fit its buffer */
     /* Use set +e so one failed step doesn't abort everything.
@@ -824,25 +869,7 @@ static THREAD_FUNC_DECL setup_thread(THREAD_PARAM param) {
         }
     }
 
-    /* Ensure /opt/app exists — symlink to the Windows mount path of the exe dir.
-     * This is needed even without a repo so setup commands can reference app files. */
-    {
-        char edir[MAX_PATH];
-        GetModuleFileNameA(NULL, edir, MAX_PATH);
-        { char *s = strrchr(edir, '\\'); if (s) *s = '\0'; }
-        char wpath[MAX_PATH];
-        snprintf(wpath, sizeof(wpath), "/mnt/%c%s", edir[0] | 0x20, edir + 2);
-        for (char *p = wpath; *p; p++) if (*p == '\\') *p = '/';
-
-        char line[MAX_PATH + 256];
-        int n = snprintf(line, sizeof(line),
-            "if [ ! -e /opt/app ]; then\n"
-            "  sudo -n mkdir -p /opt 2>/dev/null\n"
-            "  ln -sf '%s' /opt/app 2>/dev/null || "
-            "  (sudo -n mkdir -p /opt/app 2>/dev/null && sudo -n cp -a '%s/'* /opt/app/ 2>/dev/null)\n"
-            "fi\n", wpath, wpath);
-        if (growbuf_append_printed(&script, line, n, sizeof(line)) != 0) script_ok = 0;
-    }
+    int app_link_rc = append_opt_app_link_script(&script);
 
     /* Clone repo */
     if (ctx->app->repo[0]) {
@@ -878,8 +905,9 @@ static THREAD_FUNC_DECL setup_thread(THREAD_PARAM param) {
 
     /* Run the entire script through exec_with_log for real-time streaming */
     int rc;
-    if (!script_ok) {
-        push_log(ctx, "Setup script could not be built: a configured value is too long.");
+    if (!script_ok || app_link_rc != 0) {
+        push_log(ctx, app_link_rc != 0 ? "Could not build the /opt/app link script for this installation."
+                                     : "Setup script could not be built: a configured value is too long.");
         rc = -1;
     } else {
         push_status(ctx, "Installing...", "loading");
@@ -1837,22 +1865,27 @@ static int run_app_json_cli(linux_backend_t *backend, app_config_t *app) {
         printf("[deps] Done.\n\n");
     }
 
-    /* Ensure /opt/app exists — symlink to Windows mount path */
     {
-        char edir[MAX_PATH];
-        GetModuleFileNameA(NULL, edir, MAX_PATH);
-        { char *s = strrchr(edir, '\\'); if (s) *s = '\0'; }
-        char wpath[MAX_PATH];
-        snprintf(wpath, sizeof(wpath), "/mnt/%c%s", edir[0] | 0x20, edir + 2);
-        for (char *p = wpath; *p; p++) if (*p == '\\') *p = '/';
-        char cmd[MAX_PATH + 256];
-        snprintf(cmd, sizeof(cmd),
-            "if [ ! -e /opt/app ]; then "
-            "sudo -n mkdir -p /opt 2>/dev/null; "
-            "ln -sf '%s' /opt/app 2>/dev/null || "
-            "(sudo -n mkdir -p /opt/app 2>/dev/null && sudo -n cp -a '%s/'* /opt/app/ 2>/dev/null); "
-            "fi", wpath, wpath);
-        bridge_exec_print(backend, cmd);
+        growbuf_t script = {0};
+        if (append_opt_app_link_script(&script) != 0) {
+            growbuf_free(&script);
+            fputs("Could not build the /opt/app link script for this installation.\n", stderr);
+            return 1;
+        }
+        char *out = NULL;
+        char *err = NULL;
+        int link_code = -1;
+        linux_error_t rc = bridge_exec(backend, script.data, &out, &err, &link_code);
+        growbuf_free(&script);
+        int failed = rc != LINUX_OK || link_code != 0;
+        if (failed) {
+            fputs("Could not prepare /opt/app.\n", stderr);
+            if (out && out[0]) fprintf(stderr, "%s\n", out);
+            if (err && err[0]) fprintf(stderr, "%s\n", err);
+        }
+        free(out);
+        free(err);
+        if (failed) return 1;
     }
 
     /* Clone repo */

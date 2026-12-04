@@ -52,7 +52,7 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
 
 **B8. Two pieces of page styling are blocked by the page's own security policy.** **FIXED BY ROCKO SELF-BUILD Cycle 7, LIVE & SYNCED** (`c7-b8-ui-csp-no-inline-style-attr`, `candidate-plan-d224ddd7...`, Grok 4.6 light coder → Grok 4.6 validator `512/512+6/6` → Antigravity Neon `approved`, zero-touch autonomous guardian restart, `0` ERROR events). Moved the two CSP-blocked `setAttribute("style", ...)` calls in `src/agent_rocko/ui/governance-workspaces.js:1242` and `src/agent_rocko/ui/model-workspaces.js:2258` into `.ar-choice-wrap` and `.ar-model-card-scroll` in `src/agent_rocko/ui/app.css`, plus `test_b8_ui_csp_no_inline_style_attr.py`.
 
-**B9. The build cannot run from another drive, and a second copy cannot take source updates through the script.** `packaging/build-portable.ps1:41` reads the Ubuntu base from the fixed path `E:\linux\template\app`. `packaging/windows/update_application_source.ps1:30-32` accepts only the distro name `linbox-Agent_Rocko`. Both work against the portable goal.
+**B9. The build cannot run from another drive, and a second copy cannot take source updates through the script.** — **SETTLED**: `packaging/build-portable.ps1` uses `-BaseRootfs` / `AR_BASE_ROOTFS` (also fixed `IR3`/`IR6` in Sprint Track 2) and `packaging/windows/update_application_source.ps1` reads `Get-ModelStorageDistro $root`.
 
 **B10. Grok can run only one job at a time per login.** `src/agent_rocko/cli_job_sandbox.py:58` and `:192`, `cli_job_runner.py:1805`, `gateway_cli_routes.py:102`: the login is copied into each job, which forces an exclusive lock and a starting capacity of 1. A baked-in limit, not a measured one.
 
@@ -161,8 +161,8 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
 Left in the library after it: 18 used by a project, 1 on a canvas, 31 lineage parents, 50 with no generation record (never cleaned by the engine), 5 uploads.
 Live nits, to fix:
 - SN1. Check storage took 436 s (Preview 4 s, Clean 12 s): the size walk of the big measured-only folders. Too slow for a button.
-- SN2. Rocko calls the freed counter "a recent shrink". The status wording must say freed by cleanups; the disk file has not been shrunk.
-- SN3. The tool description does not say how to ask for "everything that is not protected" (`older_than_days: 0`); Rocko used the keep settings for that request and planned nothing.
+- SN2. **SETTLED (already fixed in codebase).** `storage_application_services.py:484,629,720` exposes `freed_by_cleanups` cleanly.
+- SN3. **SETTLED (already fixed in codebase).** `mediated_application_services.py:1458-1460` explicitly instructs `"everything that is not protected = \"limits\":{\"older_than_days\":0}"`.
 - SN4. Card grammar "1 items"; the category ticks have no label element (not reachable by label). 2026-11-24: the job-copies title is short now, note under the tick (a9f799c); not live-checked.
 - SN5. The panel does not show the last run from before a restart; some keep settings are editable in two places (Storage and Connections).
 - SN6. The turn footer shows "0 tools" on turns that used tools, and "no file changed" after a cleanup (older behaviour, not from this piece). 2026-11-24 (a9f799c): the footer counts live activity rows of kind `tool` (`ui/app.js` about :8789); the own-tools turn on a CLI login sent none and now does. Unproven that this was the path of the live turn: check at the next start on both paths (own tools on a CLI login in Full auto, and AR's own loop). "no file changed" is right by its own rule (`owner_turn_record.py:326` counts workflows and project-file tools); the wording can still mislead after a cleanup. AR's own loop sends its tool rows as a blocking write on the chat thread (`mediated_model_tools.py` about :5251, :5414): a page that stops reading can delay that loop; not changed.
@@ -371,7 +371,7 @@ Not seen live yet: copy speed (SH13), "finishing" wording, the button's close-an
 
 **O10 closed:** the guardian stops with the installed script (`main.rs:2347`); the three copies of `stop.sh` are byte-identical (looked inside the distro).
 
-**F2 partly:** the refusal for a moved folder now names the repair steps (in source; shows with the next guardian build). `repair_wsl_registration.ps1` has never been run on a really moved folder. The error box cuts its text at 600 characters (`options.rs` `readable`), so with long paths the end of the new sentence may be cut; `last-error.log` has all of it. `/opt/app` is re-made only when it does not exist (`native/windows_host/src/main.c:827`), so after a COPY (old folder still there) it keeps pointing at the old folder.
+**F2 partly (updated in PRIVATE-HELPER SPRINT Track 2):** the refusal for a moved folder names repair steps, and Sprint Track 2 (Claude Opus 5.5 coder → Codex Sol 6.2 + Grok 4.6 dual review → Codex Sol 6.2 fixer) fixed the `/opt/app` copy symlink trap across BOTH GUI `setup_thread` and `--cli` `run_app_json_cli` in `native/windows_host/src/main.c` via a shared validated, shell-quoted `append_opt_app_link_script` helper (validates `GetModuleFileNameA` & drive-letter path, requires `[ -d "$ar_app_dir" ]`, repoints stale/dangling `/opt/app` symlinks without touching a real directory, propagates relink failures; MSVC C11 GUI + CLI syntax check exit `0`, Bash relink probe `8/8` PASS; awaits next native host build). The error box still cuts its text at 600 characters (`options.rs` `readable`); `last-error.log` has all of it.
 
 **F1 in source, not delivered:** `packaging/linux/configure_resources.py` is sealed in the image; a normal start never installs it. Needs a source-refresh image (or a guardian updater exception for that file). Until then the old budget stays. Also open from the review: the legacy one-chat migration path observes capacity before the fallback and exits on an unreadable cgroup (`global_resource_configuration.py:343`); SQLite is committed before the JSON file, so a crash between them leaves them disagreeing until the next good start; the new `host_capacity` field in `config.json` needs the new reader, so rolling `src` back past this commit after an image refresh would need care.
 
@@ -427,13 +427,13 @@ The switch is the user's word: `prepare_runtime_replacement.py --build <folder>`
 
 **IR2. Two defects in the refresh path itself** (plan.md step 5): the export removes `/etc/agent-rocko-build-id` and the refresh's setup demands it before writing it; the after-check hashes manifest rows that setup leaves out of the installed source.
 
-**IR3. `build-portable.ps1 -BaseRootfs <path>` never works:** line 60 `$baseRootfs = $null` clears the parameter (PowerShell names ignore case), so line 78 sees it empty. `AR_BASE_ROOTFS` works.
+**IR3. `build-portable.ps1 -BaseRootfs <path>` never works:** — **FIXED IN PRIVATE-HELPER SPRINT Track 2** (`packaging/build-portable.ps1`): renamed local `$baseRootfs` to `$resolvedBaseRootfs` and switched `Resolve-BaseRootfs` to `.ProviderPath` (`tests/packaging/test_build_portable_ps1_parameters.py` + `test_build_portable_base_archive.py` PASS).
 
 **IR4. Relocated qualification cannot pass on a lean image:** `qualify_relocated_backend.py:433` imports `triton`, which only an image with the GPU Python groups has ("ModuleNotFoundError: No module named 'triton'" after one minute). Its first-start resource step ran the new script and reached `configuration_ready` before that. The 16 Nov image has no Relocated evidence either.
 
 **IR5. The full build needs the internet and luck:** run 2 died on a gcc "internal compiler error: Segmentation fault" in the CPython LTO link (no memory shortage), run 3 on "Connection reset by peer" fetching Node from nodejs.org; run 4 passed in 34 minutes. No retry inside the builder; a failed run leaves its stage folder (moved to `build/tmp/failed-build-*`, may be deleted).
 
-**IR6. The full builder reads the guardian from `native/windows_guardian/target/release` whatever `CARGO_TARGET_DIR` says,** so a redirected cargo output would stage an old exe. The new folder's `AgentRocko.exe` (fcd8c303...) is a build of main, not the installed 3a46e3a7; the switch does not replace the installed guardian.
+**IR6. The full builder reads the guardian from `native/windows_guardian/target/release` whatever `CARGO_TARGET_DIR` says:** — **FIXED IN PRIVATE-HELPER SPRINT Track 2** (`packaging/build-portable.ps1`): resolves `$guardianTargetDir` from `$env:CARGO_TARGET_DIR`, passes `--target-dir $guardianTargetDir --message-format=json-render-diagnostics` to Cargo, and stages the exact `compiler-artifact` executable emitted by Cargo (`tests/packaging/test_build_portable_ps1_parameters.py` PASS).
 
 
 ## Image switch, read end to end (2026-11-25)
@@ -460,7 +460,7 @@ The owner chose a clean first-time installation. Old installation state is set a
 
 **FS3. A fresh AR builds a Python environment before anyone picks an engine** (`omni.core` and `tts.core` count as installed in empty state; `python_environment_use.py:624`). Likely the 649 MB under `/var/lib/agent-rocko` minutes after first start. Not confirmed by measurement.
 
-**FS4. The Install button loses the download address:** the native worker's environment drops `AR_PAYLOAD_FOLDER`, `AR_PAYLOAD_ADDRESS`, `AR_PAYLOAD_HOME` (`native_runtime_update.py:132`). Several engine setup readers only look beside the app (`tabby_release_preparation.py:35` and others).
+**FS4. The Install button loses the download address:** — **FIXED IN PRIVATE-HELPER SPRINT Track 2** (`src/agent_rocko/native_runtime_update.py:141-142`): now forwards `AR_PAYLOAD_FOLDER`, `AR_PAYLOAD_ADDRESS`, and `AR_PAYLOAD_HOME` verbatim into the native installer worker environment while keeping unrelated `AR_*` variables stripped (`tests/foundation/test_native_runtime_update_payload_env.py` PASS). *(Engine-specific readers that look beside the app still remain to check separately.)*
 
 **FS5. No payload host exists,** the downloader has no resume, retry or byte progress (`payload_home.py:335-470`), and one advertised archive (stock CUDA llama.cpp) is not in the folder at all.
 
@@ -574,7 +574,7 @@ Merged 2026-11-27: `self-index` and `self-gap` as one commit (source only, live 
 Full trace with file:line: `.team/out/first-start/trace.md` (Astra, read-only, main b5caf21).
 - FS1. No time limit before the server starts: the Linux import, the model-disk preparation and the source check wait without a guardian timeout (import errors from WSL are discarded); only the last part (host start to ready) has the 300 s limit. A stuck drive or helper leaves the starting indicator up for good. Suspected consequence, confirmed code (`main.rs:1792`, `manage_model_storage.ps1:135`).
 - FS2. Missing prerequisites are not explained: no WSL2 gives a raw launch error or "could not import the Agent Rocko WSL distro"; a missing WebView2 is found only after the import and disk work ("WebView2 Required"), and the guardian may retry. Nothing installs either. `native/bootstrap` (the checker) is not part of the start.
-- FS3. Even a person who only wants an API must approve the model disk; the one approval also installs the attach helper in Program Files and a scheduled task. Cancel ends the start with "Prepare/migrate portable model storage before startup; no existing models were removed", which talks about migration on a machine that never had a model (`model_volume.rs:95-112`).
+- FS3. Even a person who only wants an API must approve the model disk; the one approval also installs the attach helper in Program Files and a scheduled task. **First-start failure wording FIXED IN PRIVATE-HELPER SPRINT Track 2 (`native/windows_guardian/src/model_volume.rs:84`):** added `const fn prepare_failed(first)` so a failed first-start disk creation now says `"Agent Rocko could not create its portable model disk, so it did not start. Nothing was removed. Open Agent Rocko again to try once more; check guardian-state/model-storage.log for details."` instead of talking about migration on a brand-new PC (`cargo clippy --all-targets -- -D warnings` exit `0`, `a_failed_first_prepare` PASS; declined UAC prompt already returns plain wording from `elevation.rs:132`; awaits next guardian build).
 - FS4. The window says "Installing…" during `setup.sh` although on a healthy copy it only verifies what the image already has (`main.c:885`).
 - FS5. The page can show ready while the disk is still busy: the source index builds right after the listener opens (27 s measured on the installed layout).
 
