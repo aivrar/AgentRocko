@@ -98,8 +98,20 @@ _OPERATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$")
 _TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
 
 
+def _input_reference_id(operation_id: str, artifact_id: str, *, legacy: bool = False) -> str:
+    """Separate component holds from earlier operation holds and from render outputs."""
+    prefix = "vme-render-input:" if legacy else "vme-render-input:component:"
+    return prefix + hashlib.sha256(
+        f"{operation_id}\0{artifact_id}".encode("utf-8")
+    ).hexdigest()[:32]
+
+
 class VmeRenderRuntimeError(RuntimeError):
     """Base failure for the VME project render authority."""
+
+
+class VmeRenderInputMissing(VmeRenderRuntimeError):
+    """An input disappeared before the render could hold it."""
 
 
 class VmeRenderConflict(VmeRenderRuntimeError):
@@ -345,6 +357,7 @@ class VmeRenderOperationAuthority:
         *,
         operation_directory: ProductOperationProjectionDirectory | None = None,
         operation_log: OperationDebugLog | None = None,
+        on_terminal: Callable[[JobDocumentSnapshot], None] | None = None,
     ) -> None:
         if not isinstance(store, DurableJobDocumentStore):
             raise TypeError("store must be DurableJobDocumentStore")
@@ -352,9 +365,13 @@ class VmeRenderOperationAuthority:
             operation_directory, ProductOperationProjectionDirectory
         ):
             raise TypeError("operation_directory has the wrong type")
+        if on_terminal is not None and not callable(on_terminal):
+            raise TypeError("on_terminal must be callable")
         self.store = store
         self.operation_directory = operation_directory
         self.operation_log = operation_log
+        # Called after a committed completed/failed/cancelled transition (never indeterminate).
+        self._on_terminal = on_terminal
         self._lock = threading.RLock()
         self._source_lock = threading.Lock()
         self._registered: set[str] = set()
@@ -693,6 +710,7 @@ class VmeRenderOperationAuthority:
                 expected_revision=current.revision,
                 command_id=f"{document['operation_id']}:{state}:{current.revision + 1}",
             )
+        try:
             self._log(
                 str(document["operation_id"]),
                 state,
@@ -702,7 +720,10 @@ class VmeRenderOperationAuthority:
                     "artifact_ids": list(artifact_ids),
                 },
             )
-            return saved
+        finally:
+            if state in _TERMINAL_STATES and self._on_terminal is not None:
+                self._on_terminal(saved)
+        return saved
 
     @staticmethod
     def project(snapshot: JobDocumentSnapshot) -> dict[str, Any]:
@@ -789,6 +810,7 @@ class VmeProjectRenderRuntime:
             operation_store,
             operation_directory=operation_directory,
             operation_log=operation_log,
+            on_terminal=self._release_input_references,
         )
         self.process_runner = process_runner
         self.owner_instance_id = _identifier(owner_instance_id, "owner_instance_id")
@@ -812,6 +834,137 @@ class VmeProjectRenderRuntime:
         self._saved_operations_blocker: str | None = None
         self._reconcile_abandoned_operations()
         self._accepting = True
+
+    @staticmethod
+    def _render_input_ids(snapshot: JobDocumentSnapshot) -> tuple[str, ...]:
+        document = snapshot.document
+        return tuple(
+            dict.fromkeys(
+                (
+                    *(document.get("dependency_artifact_ids") or ()),
+                    *(document.get("input_artifact_ids") or ()),
+                )
+            )
+        )
+
+    def _ensure_input_reference(
+        self, snapshot: JobDocumentSnapshot, artifact_id: str
+    ) -> tuple[ProductArtifactReference, bool]:
+        operation_id = str(snapshot.document["operation_id"])
+        reference = ProductArtifactReference(
+            reference_id=_input_reference_id(operation_id, artifact_id),
+            artifact_id=artifact_id,
+            owner_kind="component",
+            owner_id=f"vme-render:{operation_id}",
+            purpose="vme.render.input",
+            created_at_ns=snapshot.created_at_ns,
+            retain_until_ns=None,
+        )
+        try:
+            return self.artifacts.ensure_reference(reference)
+        except KeyError as exc:
+            raise VmeRenderInputMissing(f"VME render input artifact is missing: {artifact_id}") from exc
+
+    def _acquire_input_references(self, snapshot: JobDocumentSnapshot) -> None:
+        """Hold every input of an admitted render so storage cleanup keeps it until the render ends.
+
+        The hold stays while the render is indeterminate (waiting for Recover); a terminal
+        transition releases it. A failure part way removes the holds taken here, then raises.
+        """
+        operation_id = str(snapshot.document["operation_id"])
+        acquired: list[tuple[str, str]] = []
+        try:
+            for artifact_id in self._render_input_ids(snapshot):
+                reference, created = self._ensure_input_reference(snapshot, artifact_id)
+                if created:
+                    acquired.append((reference.reference_id, artifact_id))
+        except BaseException:
+            for reference_id, artifact_id in reversed(acquired):
+                try:
+                    self.artifacts.remove_reference(
+                        reference_id, expected_artifact_id=artifact_id
+                    )
+                except Exception as exc:
+                    note_failure(
+                        "vme.render_input_reference_rollback_failed",
+                        "A render input hold could not be removed after admission failed; the "
+                        "next start removes it once the render has ended.",
+                        component="vme_render_runtime",
+                        error=exc,
+                        code="vme.render.input_reference_rollback_failed",
+                        correlation={"operation_id": operation_id},
+                        log=self.operation_log,
+                    )
+            raise
+
+    def _backfill_input_references(self, snapshot: JobDocumentSnapshot) -> None:
+        operation_id = str(snapshot.document["operation_id"])
+        for artifact_id in self._render_input_ids(snapshot):
+            correlation = {"operation_id": operation_id, "artifact_id": artifact_id}
+            try:
+                self._ensure_input_reference(snapshot, artifact_id)
+                # Keep the input protected while replacing the earlier immutable operation hold.
+                legacy_id = _input_reference_id(operation_id, artifact_id, legacy=True)
+                if self.artifacts.get_reference(legacy_id) is not None:
+                    self.artifacts.remove_reference(legacy_id, expected_artifact_id=artifact_id)
+            except VmeRenderInputMissing as exc:
+                note_failure(
+                    "vme.render_input_missing",
+                    "An input artifact was missing at startup for a render awaiting recovery.",
+                    component="vme_render_runtime",
+                    error=exc,
+                    code="vme.render.input_missing",
+                    correlation=correlation,
+                    log=self.operation_log,
+                )
+            except Exception as exc:
+                note_failure(
+                    "vme.render_input_reference_backfill_failed",
+                    "A render awaiting recovery could not update its hold on an input at startup.",
+                    component="vme_render_runtime",
+                    error=exc,
+                    code="vme.render.input_reference_backfill_failed",
+                    correlation=correlation,
+                    log=self.operation_log,
+                )
+
+    def _release_input_references(self, snapshot: JobDocumentSnapshot) -> None:
+        """Drop the input holds of an ended render. Never raises: the terminal state is already committed."""
+        operation_id = str(snapshot.document.get("operation_id") or "")
+        try:
+            input_ids = self._render_input_ids(snapshot)
+        except Exception as exc:
+            input_ids = ()
+            note_failure(
+                "vme.render_input_reference_release_failed",
+                "The inputs of an ended render could not be read; their holds were left in place.",
+                component="vme_render_runtime",
+                error=exc,
+                code="vme.render.input_reference_release_failed",
+                correlation={"operation_id": operation_id},
+                log=self.operation_log,
+            )
+        for artifact_id in input_ids:
+            # If an old hold cannot be released, leave any component hold protecting the input.
+            for legacy in (True, False):
+                try:
+                    reference_id = _input_reference_id(operation_id, artifact_id, legacy=legacy)
+                    if self.artifacts.get_reference(reference_id) is None:
+                        continue
+                    self.artifacts.remove_reference(
+                        reference_id, expected_artifact_id=artifact_id
+                    )
+                except Exception as exc:
+                    note_failure(
+                        "vme.render_input_reference_release_failed",
+                        "An ended render's hold on one input could not be removed; the next start tries again.",
+                        component="vme_render_runtime",
+                        error=exc,
+                        code="vme.render.input_reference_release_failed",
+                        correlation={"operation_id": operation_id},
+                        log=self.operation_log,
+                    )
+                    break
 
     def _reconcile_abandoned_operations(self) -> None:
         """Close or expose every nonterminal operation from an older process.
@@ -863,6 +1016,7 @@ class VmeProjectRenderRuntime:
                     # phase: it probes a finished temporary output and imports it, or reports none.
                     # The temporary files stay for that recovery.
                     try:
+                        self._backfill_input_references(snapshot)
                         self.operations.transition(
                             snapshot,
                             "indeterminate",
@@ -914,9 +1068,12 @@ class VmeProjectRenderRuntime:
             return
         state = snapshot.document.get("state")
         if state in _TERMINAL_STATES:
+            # An earlier process may have stopped between the terminal commit and the release.
+            self._release_input_references(snapshot)
             return
         phase = snapshot.document.get("execution_phase")
         if phase == "recovery_required":
+            self._backfill_input_references(snapshot)
             return
         operation_id = str(snapshot.document.get("operation_id") or "")
         output, work = self._temporary_paths(operation_id)
@@ -932,20 +1089,15 @@ class VmeProjectRenderRuntime:
                 "cancelled",
                 failure_code="vme.render.restart_before_execution",
             )
-        elif phase == "recovery_queued":
-            self.operations.transition(
-                snapshot,
-                "indeterminate",
-                failure_code="vme.render.recovery_interrupted_by_restart",
-            )
+            return
+        if phase == "recovery_queued":
+            failure_code = "vme.render.recovery_interrupted_by_restart"
         elif phase in {None, "admitting", "queued", "running", "recovering"}:
-            self.operations.transition(
-                snapshot,
-                "indeterminate",
-                failure_code="vme.render.restart_recovery_required",
-            )
+            failure_code = "vme.render.restart_recovery_required"
         else:
             raise _UnsupportedRenderPhase("stored VME render execution phase is unsupported")
+        self._backfill_input_references(snapshot)
+        self.operations.transition(snapshot, "indeterminate", failure_code=failure_code)
 
     def _require_accepting(self) -> None:
         with self._condition:
@@ -1823,6 +1975,15 @@ class VmeProjectRenderRuntime:
             )
             if not fresh:
                 return self.operations.project(reserved)
+            try:
+                self._acquire_input_references(reserved)
+            except Exception:
+                self.operations.transition(
+                    reserved,
+                    "failed",
+                    failure_code="vme.render.input_reference_failed",
+                )
+                raise
             if self._admitted_count_locked() >= VME_RENDER_ADMITTED_CAPACITY:
                 self.operations.transition(
                     reserved,
@@ -2916,6 +3077,7 @@ __all__ = [
     "VmeProjectRenderRuntime",
     "VmeRenderCapacity",
     "VmeRenderConflict",
+    "VmeRenderInputMissing",
     "VmeRenderOperationAuthority",
     "VmeRenderRuntimeError",
     "VmeRenderShutdownParticipant",
