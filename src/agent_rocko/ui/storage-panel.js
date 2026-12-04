@@ -394,14 +394,21 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
       else keepDraft.keep_media_days = Number(mediaInput.value) || STORAGE_MEDIA_DAYS_DEFAULT;
       drawKeep();
     });
-    mediaInput.addEventListener("change", () => {
-      // A blank or 0 here is not Forever (that has its own choice): blank keeps the default.
+    const defaultNote = element("small", "", `Using the ${STORAGE_MEDIA_DAYS_DEFAULT}-day default for unreferenced generated media. Your own uploads and imports are never cleaned automatically; choose Forever to keep generated media indefinitely.`);
+    defaultNote.dataset.keepMediaDefault = "true";
+    defaultNote.hidden = keepDraft.keep_media_days != null;
+    function updateMediaDays() {
+      // A blank field uses the default. Forever has its own choice.
       if (mediaInput.value === "") delete keepDraft.keep_media_days;
       else keepDraft.keep_media_days = Number(mediaInput.value) || NaN;
-    });
+      defaultNote.hidden = keepDraft.keep_media_days != null;
+    }
+    mediaInput.addEventListener("input", updateMediaDays);
+    mediaInput.addEventListener("change", updateMediaDays);
     const mediaLabel = element("label", "", "Keep generated media for: ");
     mediaLabel.append(forever, mediaInput);
     group.append(mediaLabel, element("small", "", `1–3650 days; ${STORAGE_MEDIA_DAYS_DEFAULT} unless you change it. Only media whose work has finished goes; a running job, a project, a canvas or a pin keeps it. Forever: generated media is never cleaned for its age (a size cap, if you set one, still applies). Your own uploads never are.`));
+    group.append(defaultNote);
     const keeperBox = element("input");
     keeperBox.type = "checkbox";
     keeperBox.dataset.field = "storage_keeper";

@@ -35,6 +35,7 @@ from agent_rocko.vme_render_runtime import (
     VmeRenderConflict,
     VmeRenderRuntimeError,
     VmeRenderShutdownParticipant,
+    _input_reference_id,
 )
 
 
@@ -281,8 +282,16 @@ def _recoverable_runtime(
     *,
     operation_id: str,
     operation_log: OperationDebugLog | None = None,
+    with_inputs: bool = False,
 ):
     artifacts = ProductArtifactStore(tmp_path / "artifacts")
+    input_ids = ()
+    dependency_ids = ()
+    if with_inputs:
+        clip = artifacts.put_bytes(b"input clip", media_type="video/mp4", producer="test")
+        sidecar = artifacts.put_bytes(b"input sidecar", media_type="application/json", producer="test")
+        input_ids = (clip.artifact_id,)
+        dependency_ids = (*input_ids, sidecar.artifact_id)
     ffprobe = tmp_path / "ffprobe"
     ffprobe.write_bytes(b"fake executable")
     runner = _FakeH2Runner(tmp_path / "native-logs")
@@ -305,11 +314,13 @@ def _recoverable_runtime(
         project_sha256="2" * 64,
         project_revision=0,
         project_change_token="change-token",
-        input_artifact_ids=(),
+        input_artifact_ids=input_ids,
+        dependency_artifact_ids=dependency_ids,
         estimated_working_bytes=1,
     )
     assert fresh is True
     planned = runtime.operations.record_plan(reserved, _FINISHED_ENCODE_PLAN)
+    runtime._acquire_input_references(planned)
     output, work = runtime._temporary_paths(operation_id)
     output.write_bytes(b"recoverable output")
     return runtime, artifacts, runner, planned, output, work
@@ -1442,12 +1453,42 @@ def test_recovery_fences_each_probe_with_a_new_durable_attempt(
     assert runtime.shutdown()["clean"] is True
 
 
+def test_recovery_completion_releases_input_holds_and_keeps_output_and_receipt(tmp_path: Path):
+    operation_id = "vme-render-recovery-input-holds"
+    runtime, artifacts, _runner, planned, _output, _work = _recoverable_runtime(
+        tmp_path, operation_id=operation_id, with_inputs=True
+    )
+    input_refs = [
+        _input_reference_id(operation_id, artifact_id)
+        for artifact_id in planned.document["dependency_artifact_ids"]
+    ]
+    try:
+        assert len(input_refs) == 2
+        assert all(artifacts.get_reference(reference_id) is not None for reference_id in input_refs)
+        accepted = runtime.recover(operation_id, "vme-owner")
+        assert accepted["execution_phase"] == "recovery_queued"
+        completed = _wait_terminal(runtime, operation_id)
+        assert completed["state"] == "completed"
+        assert all(artifacts.get_reference(reference_id) is None for reference_id in input_refs)
+        result = completed["result"]
+        for artifact_id, purpose in (
+            (result["output_artifact"]["artifact_id"], "vme.render.output"),
+            (result["processing_receipt_artifact_id"], "vme.render.receipt"),
+        ):
+            [reference] = artifacts.references(artifact_id)
+            assert reference.reference_id.startswith("vme-render:")
+            assert reference.purpose == purpose
+            assert reference.owner_id == operation_id
+    finally:
+        assert runtime.shutdown()["clean"] is True
+
+
 def test_recovery_probe_cancellation_is_durable_and_discards_output(
     tmp_path: Path, monkeypatch
 ):
     operation_id = "vme-render-recovery-probe-cancel"
-    runtime, _artifacts, _runner, _planned, output, _work = _recoverable_runtime(
-        tmp_path, operation_id=operation_id
+    runtime, artifacts, _runner, planned, output, _work = _recoverable_runtime(
+        tmp_path, operation_id=operation_id, with_inputs=True
     )
     cancellation = threading.Event()
 
@@ -1457,12 +1498,18 @@ def test_recovery_probe_cancellation_is_durable_and_discards_output(
         raise VmeRenderRuntimeError("simulated cancelled recovery probe")
 
     monkeypatch.setattr(runtime, "_probe", cancel_during_probe)
+    input_refs = [
+        _input_reference_id(operation_id, artifact_id)
+        for artifact_id in planned.document["dependency_artifact_ids"]
+    ]
+    assert all(artifacts.get_reference(reference_id) is not None for reference_id in input_refs)
 
     accepted = runtime.recover(operation_id, "vme-owner")
     assert accepted["execution_phase"] == "recovery_queued"
     operation = _wait_terminal(runtime, operation_id)
     assert operation["state"] == "cancelled"
     assert operation["failure_code"] == "vme.render.recovery_cancelled"
+    assert all(artifacts.get_reference(reference_id) is None for reference_id in input_refs)
     assert not output.exists()
     assert runtime._active == {}
     assert runtime.shutdown()["clean"] is True
@@ -1584,8 +1631,8 @@ def test_successful_recovery_cleanup_failure_does_not_mask_completion(
 ))
 def test_recovery_keeps_an_output_without_a_recorded_finished_encode(tmp_path: Path, plan):
     operation_id = "vme-render-recovery-unfinished"
-    runtime, _artifacts, runner, planned, output, _work = _recoverable_runtime(
-        tmp_path, operation_id=operation_id
+    runtime, artifacts, runner, planned, output, _work = _recoverable_runtime(
+        tmp_path, operation_id=operation_id, with_inputs=True
     )
     runtime.operations.record_plan(planned, plan)
     try:
@@ -1602,6 +1649,8 @@ def test_recovery_keeps_an_output_without_a_recorded_finished_encode(tmp_path: P
         assert not refused["artifact_ids"]
         assert output.read_bytes() == b"recoverable output"
         assert runner.calls == []  # Not even probed.
+        for artifact_id in planned.document["dependency_artifact_ids"]:
+            assert artifacts.get_reference(_input_reference_id(operation_id, artifact_id)) is not None
     finally:
         assert runtime.shutdown()["clean"] is True
 

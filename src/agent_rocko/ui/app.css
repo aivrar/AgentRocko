@@ -3035,6 +3035,20 @@ audio.media-preview-native {
   color: var(--text-muted);
 }
 
+/* storage-keep: the note that replaces media the keep settings cleaned (chat, library, Media Player). */
+.media-cleaned {
+  display: inline-block;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: var(--text-meta);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .media-artifact-id {
   display: block;
   margin: 15px 0 9px;
