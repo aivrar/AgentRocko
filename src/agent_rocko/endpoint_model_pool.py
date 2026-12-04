@@ -235,9 +235,9 @@ class EndpointModelPool:
             raise ValueError("Live additions require direct remote HTTPS routes")
         self._append_routes(additions, credentials, provider_limits, before_publish)
 
-    def append_primary(self, row, credentials, provider_limits, timeout, *, before_publish=None):
+    def append_primary(self, row, credentials, provider_limits, timeout, *, before_publish=None, position=None):
         """The selected saved route may use an explicitly configured, lazily started local bridge."""
-        self._append_routes([row], credentials, provider_limits, before_publish, {row["route_ref"]: timeout})
+        self._append_routes([row], credentials, provider_limits, before_publish, {row["route_ref"]: timeout}, position)
 
     def update_primary_model(self, row, timeout, *, before_publish=None):
         """Publish a model-only change. Already-issued handles retain their adapter and share admission."""
@@ -266,15 +266,35 @@ class EndpointModelPool:
             self._catalog = catalog
             return executor
 
-    def _append_routes(self, additions, credentials, provider_limits, before_publish, ceilings=None):
+    def replace_primary(self, row, credentials, provider_limits, timeout, *, before_publish=None):
+        """Rebuild the selected direct route from its saved row and current key (a new address or API key).
+        Already-issued handles retain their adapter and share admission."""
+        ref = row["route_ref"]
+        with self._publication_lock:
+            old = self.executor(ref)
+            if "transport" in row or getattr(old.adapter, "local_transport", None) is not None:
+                raise ValueError("A bridged route keeps its bridge until restart")
+            staged = type(self)([row], credentials, provider_limits=provider_limits, adapter_factory=self._adapter_factory,
+                                transport_owner=self.transports, timeout_ceilings={ref: timeout})
+            built = staged._executors[ref]
+            executor = _PoolExecutor(built.adapter, built._capacity, built.model_output_tokens, permits=old._permits)
+            if before_publish is not None:
+                before_publish()
+            self._executors = {**self._executors, ref: executor}
+            self._configurations = [row if item["route_ref"] == ref else item for item in self._configurations]
+            self._catalog = [staged._catalog[0] if item["route_ref"] == ref else item for item in self._catalog]
+            return executor
+
+    def _append_routes(self, additions, credentials, provider_limits, before_publish, ceilings=None, position=None):
         with self._publication_lock:
             # Validate the merged count, bytes and uniqueness before constructing
             # anything. The staged pool makes no requests and owns no new bridge.
-            merged = normalize_endpoint_configurations(self._configurations + additions)
+            index = len(self._configurations) if position is None else position
+            merged = normalize_endpoint_configurations(self._configurations[:index] + additions + self._configurations[index:])
             staged = type(self)(additions, credentials, provider_limits=provider_limits,
                 adapter_factory=self._adapter_factory, transport_owner=self.transports, timeout_ceilings=ceilings)
             executors = {**self._executors, **staged._executors}
-            catalog = self._catalog + staged._catalog
+            catalog = self._catalog[:index] + staged._catalog + self._catalog[index:]
             if before_publish is not None:
                 before_publish()
             # Readers may retain either list. Publish its complete backing map first.
@@ -297,9 +317,11 @@ class EndpointModelPool:
         return self.transports.stop()
 
     def configured_model_routes(self):
-        configs = {config["route_ref"]: config for config in self._configurations}
+        with self._publication_lock:
+            configurations, catalog = self._configurations, self._catalog
+        configs = {config["route_ref"]: config for config in configurations}
         return [{**row, "supported_roles": list(row["supported_roles"]),
-                 **_endpoint_route_tools(configs.get(row["route_ref"]))} for row in self._catalog]
+                 **_endpoint_route_tools(configs.get(row["route_ref"]))} for row in catalog]
 
     def model_route_display_metadata(self):
         # Saved limits can originate in discovery or a deliberate user cap.
@@ -315,8 +337,9 @@ class EndpointModelPool:
 
     def route_statuses(self):
         """Read exact owned permits; endpoint health is deliberately unprobed."""
-        return [self._executors[row["route_ref"]].status(row["route_ref"])
-                for row in self._catalog]
+        with self._publication_lock:
+            catalog, executors = self._catalog, self._executors
+        return [executors[row["route_ref"]].status(row["route_ref"]) for row in catalog]
 
 
 def route_host(resolver, route_ref):

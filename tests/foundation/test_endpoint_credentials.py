@@ -5,8 +5,9 @@ import pytest
 
 from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext, ApplicationServiceError
 from agent_rocko.endpoint_configuration_service import handle_endpoint_configuration
+from agent_rocko.model_provider import ModelRoute, OpenAICompatibleModelAdapter
 from agent_rocko.provider_credentials import ProviderCredentialAuthority, ProviderCredentialConflict
-from .test_endpoint_configuration_service import manager, context
+from .test_endpoint_configuration_service import manager, context, route
 
 
 SECRET = 'synthetic-key-for-offline-test'
@@ -29,7 +30,8 @@ def test_save_reopen_rotate_delete_never_return_secret_or_start_inference(tmp_pa
     assert SECRET not in json.dumps(result)
     metadata = result['credential']
     assert isinstance(metadata['version'], str) and len(metadata['version']) == 32
-    assert m.status()['restart_required']
+    # SA2: no running route holds a new key, so nothing waits for a restart.
+    assert result['apply_mode'] == 'live' and not m.status()['restart_required']
     assert SECRET.encode() not in m.credentials.vault_path.read_bytes()
     reopened = ProviderCredentialAuthority(m.credentials.root)
     assert reopened.get_for_endpoint('example:personal', provider='example', base_url='https://example.test/v1') == SECRET
@@ -58,6 +60,22 @@ def test_only_local_authenticated_ui_can_write_keys(tmp_path, principal):
     assert rejected.value.status == 403
     assert 'local Connections' in str(rejected.value)
     assert m.credentials.list() == ()
+
+
+@pytest.mark.parametrize("invalid", ["\r\n", "\x00", "\t", "\x7f", "\u2028"])
+def test_invalid_bearer_key_is_rejected_before_commit_and_at_adapter_construction(tmp_path, invalid):
+    m = manager(tmp_path)
+    secret = f"{SECRET}{invalid}another-secret-fragment"
+    message = "API key contains characters that cannot be sent in an Authorization header"
+    with pytest.raises(ApplicationServiceError) as rejected:
+        handle_endpoint_configuration(m, ui(), save_payload(secret=secret))
+    assert rejected.value.status == 400 and str(rejected.value) == message
+    assert not m.credentials.vault_path.exists()
+
+    route = ModelRoute("example", "https://example.test/v1", "test-model", "remote_allowed")
+    with pytest.raises(ValueError) as rejected:
+        OpenAICompatibleModelAdapter(route, api_key=secret)
+    assert str(rejected.value) == message
 
 
 def test_cancelled_save_or_storage_failure_does_not_leak_secret(tmp_path, monkeypatch):
@@ -97,3 +115,21 @@ def test_legacy_timestamp_versions_are_text_and_recreation_cannot_reuse_version(
     assert recreated['version'] not in {first['version'], rotated['version'], legacy['version']}
     with pytest.raises(ProviderCredentialConflict):
         vault.delete('example:legacy', expected_version=rotated['version'])
+
+
+def test_remove_protects_the_effective_primary_from_a_startup_override(tmp_path, monkeypatch):
+    reference = "example:personal"
+    override = tmp_path / "override.json"
+    override.write_text(json.dumps([route(route_ref="endpoint:override", credential_ref=reference)]))
+    monkeypatch.setenv("AR_HARNESS_PRIMARY_ROUTE_REF", "endpoint:override")
+    m = manager(tmp_path, override_path=str(override))
+    first = handle_endpoint_configuration(m, ui(), save_payload())["credential"]
+    pool = m.load_pool()
+    assert pool.executor("endpoint:override").adapter._api_key == SECRET
+    assert m.harness_settings.snapshot()["settings"].get("primary_route_ref") is None
+
+    with pytest.raises(ApplicationServiceError) as refused:
+        handle_endpoint_configuration(m, ui(), {"action": "endpoints.credential_remove",
+            "credential_ref": reference, "expected_version": first["version"]})
+    assert refused.value.status == 400 and "Clear the primary endpoint" in str(refused.value)
+    assert m.credentials.get(reference) == SECRET
