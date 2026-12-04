@@ -419,9 +419,9 @@ class DurableControlReceiptStore:
     def _connection(self, *, durable: bool = True) -> Iterator[sqlite3.Connection]:
         """One store connection; ``durable`` selects synchronous=FULL commits.
 
-        The journal mode is only switched when it does not already read
-        DELETE, so an ordinary connection never takes the write lock just to
-        restate it; a switch that does not take effect still fails.
+        The journal mode is only read, never switched: a new file already
+        starts in DELETE mode, and a store some other process moved out of
+        DELETE mode (WAL, say) is refused as it is instead of rewritten.
         """
         connection = sqlite3.connect(
             self.database_path,
@@ -431,11 +431,9 @@ class DurableControlReceiptStore:
         connection.row_factory = sqlite3.Row
         try:
             connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
-            mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
-            if str(mode).lower() != "delete":
-                mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
-            if str(mode).lower() != "delete":
-                raise ControlApplicationServiceError(
+            mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+            if mode != "delete":
+                raise ControlReceiptIntegrityError(
                     "control receipt database must use DELETE journal mode"
                 )
             connection.execute(
