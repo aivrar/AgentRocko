@@ -256,7 +256,8 @@ export function createLMStudioRenderer({ panel, applicationClient, makeIdentity,
       const expert = el("details", "lmstudio-details");
       expert.append(el("summary", "", "Expert: raw engine overrides"), el("p", "creator-help", "These can override ordinary settings. Loads using engine overrides remain manageable here but are not shared with agents."));
       const expertGrid = el("div", "creator-form-grid"); expert.append(expertGrid);
-      const format = models.find(model => model.modelKey === modelSelect.value)?.format;
+      const selected = models.find(model => model.modelKey === modelSelect.value);
+      const format = selected?.format;
       if (modelSelect.value && !["gguf", ...Object.keys(FORMAT_FIELDS)].includes(format)) {
         configuration.append(el("p", "creator-help", "LM Studio has not identified a supported model format. Advanced settings are shown without assuming which engine will use them."));
       }
@@ -325,10 +326,20 @@ export function createLMStudioRenderer({ panel, applicationClient, makeIdentity,
             if (definition.maxLength) node.maxLength = definition.maxLength;
             if (node.type === "number") node.step = definition.type === "integer" ? "1" : "any";
             node.placeholder = compound ? "JSON value; blank uses the default" : definition.anyOf ? "Number or false; blank uses the default" : definition.type === "array" ? "e.g. 1, 2" : "Default";
-            if (definition.minimum !== undefined) node.min = String(definition.minimum);
-            if (definition.maximum !== undefined) node.max = String(definition.maximum);
+            if (name === "contextLength") {
+              const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
+              const minimum = positiveInteger(definition.minimum) ? definition.minimum : 0;
+              const schemaMax = positiveInteger(definition.maximum) ? definition.maximum : Infinity;
+              const modelMax = positiveInteger(selected?.maxContextLength) ? selected.maxContextLength : Infinity;
+              const effectiveMax = Math.min(schemaMax, modelMax);
+              if (minimum) node.min = String(minimum);
+              if (Number.isFinite(effectiveMax)) node.max = String(effectiveMax);
+              node.value = String(Math.min(effectiveMax, Math.max(16384, minimum)));
+            } else {
+              if (definition.minimum !== undefined) node.min = String(definition.minimum);
+              if (definition.maximum !== undefined) node.max = String(definition.maximum);
+            }
           }
-          if (name === "contextLength") node.value = "8192";
           if (name === "maxParallelPredictions") node.value = "1";
           if (name === "ratio") node.value = "off";
           if (name === "autoFit") node.value = "false";
@@ -494,11 +505,6 @@ export function createLMStudioRenderer({ panel, applicationClient, makeIdentity,
           const result = await request("options", { model_type: selected.type });
           if (!active || modelSelect.value !== selected.modelKey) return;
           options = result; drawFields();
-          const context = fields.find((item) => item.key === "contextLength");
-          if (context && Number.isSafeInteger(selected.maxContextLength)) {
-            context.node.max = String(selected.maxContextLength);
-            context.node.value = String(Math.min(8192, selected.maxContextLength));
-          }
           say("Review this model's load settings and resource reservations, then confirm to load.");
         } catch (error) { showError(error); }
         finally { busy = false; enable(); }

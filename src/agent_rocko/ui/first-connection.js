@@ -1,6 +1,7 @@
 "use strict";
 
 import { createSetupOptions, CLI_ACCOUNT_NAMES, primarySaveMessage, waitingForPrimary } from "./setup-options.js";
+import { pastedApiKey } from "./endpoint-settings.js";
 
 const REMOTE_API_PRESETS = { openrouter: "https://openrouter.ai/api/v1", deepseek: "https://api.deepseek.com/v1" };
 const ROUTE_FIELDS = ["route_ref", "provider_id", "endpoint", "model", "privacy", "context_tokens", "capacity", "credential_ref", "timeout_seconds", "transport", "usage_policy", "max_output_tokens"];
@@ -135,7 +136,8 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       selectedDetails.hidden = path.value !== "api"; budgetDetails.hidden = path.value !== "api"; save.hidden = path.value !== "api";
       newForm.hidden = saved.value !== "new";
       discoveryActions.hidden = saved.value !== "new"; discoveryNote.hidden = saved.value !== "new";
-      saveKey.hidden = keyChoice.value !== "new"; saveKey.disabled = !editable || saved.value !== "new";
+      const emptyKey = !pastedApiKey(secret.value);
+      saveKey.hidden = keyChoice.value !== "new"; saveKey.disabled = !editable || saved.value !== "new" || emptyKey;
       discover.disabled = !editable || saved.value !== "new" || keyChoice.value === "new";
       check.disabled = discover.disabled || kind.value === "local";
       modelChoices.parentNode.hidden = discovered.length === 0;
@@ -161,7 +163,8 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
         : smallWindow(Number(context.value), lastCheck?.result.minimum_chat_tokens ??
             (kind.value === "local" ? snapshot?.draft_minimum_chat_tokens : null));
       const unchangedPrimary = !plan && route && settings?.primary_route_ref === route.route_ref && !settings.cli.worker && limitFor(snapshot.provider_limits, providerId) >= needed;
-      save.disabled = !active || busy || optionBusy || optionLocked || Boolean(standaloneKey) || !snapshot?.available || needsRefresh || unchangedPrimary || Boolean(route && narrow) || plan?.steps[plan.index]?.state === "uncertain-key";
+      const keyRequired = plan ? plan.steps[plan.index]?.kind === "key" : saved.value === "new" && keyChoice.value === "new";
+      save.disabled = !active || busy || optionBusy || optionLocked || Boolean(standaloneKey) || !snapshot?.available || needsRefresh || unchangedPrimary || Boolean(route && narrow) || (keyRequired && emptyKey) || plan?.steps[plan.index]?.state === "uncertain-key";
       save.textContent = plan?.steps[plan.index]?.state === "unconfirmed" ? "Check save" : plan ? "Continue setup" : narrow ? "Save connection only" : "Save and use for chat";
       refresh.disabled = !active || busy || optionBusy; chat.disabled = !active || busy || optionBusy; advanced.disabled = !active || busy || optionBusy;
       root.setAttribute("aria-busy", String(busy || optionBusy));
@@ -195,6 +198,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     endpoint.addEventListener("input", () => { contextEdited = false; secret.value = ""; clearDiscovery(); populateKeys(""); });
     bridge.addEventListener("input", () => { clearDiscovery(); updateControls(); });
     keyChoice.addEventListener("change", () => { secret.value = ""; clearDiscovery(); updateControls(); });
+    secret.addEventListener("input", updateControls);
     model.addEventListener("input", () => { lastCheck = null; updateControls(); });
     modelChoices.addEventListener("change", () => {
       lastCheck = null;
@@ -304,17 +308,18 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     }
     async function saveDiscoveryKey() {
       if (!active || busy || optionBusy || saveKey.disabled) return;
+      const key = pastedApiKey(secret.value);
       let target, nickname;
       try {
         target = discoveryTarget();
         if (!target.endpoint.startsWith("https://")) throw new Error("A saved API key requires HTTPS.");
-        if (!secret.value || secret.value.includes("\0") || new TextEncoder().encode(secret.value).length > 16384) throw new Error("Enter an API key of at most 16 KiB without null characters.");
+        if (!key || key.includes("\0") || new TextEncoder().encode(key).length > 16384) throw new Error("Enter an API key of at most 16 KiB without null characters.");
         if (snapshot.credentials.length >= 128) throw new Error("The saved key limit is reached.");
         nickname = uniqueName("connect-key");
         if (snapshot.credentials.some(row => row.credential_ref === `${target.provider_id}:${nickname}`)) throw new Error("A setup key name already exists. Refresh before trying again.");
       } catch (error) { feedback.textContent = error.message; return; }
       standaloneKey = { ref: `${target.provider_id}:${nickname}`, provider: target.provider_id, base_url: target.endpoint };
-      const body = { action: "endpoints.credential_save", provider: target.provider_id, nickname, base_url: target.endpoint, secret: secret.value, expected_version: null };
+      const body = { action: "endpoints.credential_save", provider: target.provider_id, nickname, base_url: target.endpoint, secret: key, expected_version: null };
       secret.value = ""; const current = ++epoch; busy = true; updateControls();
       let confirmed = false;
       try {
@@ -422,7 +427,8 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
         if (credential === "new") {
           if (snapshot.credentials.length >= 128) throw new Error("The saved key limit is reached. Review keys in Advanced settings.");
           if (url.protocol !== "https:") throw new Error("A saved API key requires HTTPS. Use no key for a local server or configure a secure endpoint.");
-          if (!secret.value || secret.value.includes("\0") || new TextEncoder().encode(secret.value).length > 16384) throw new Error("Enter an API key of at most 16 KiB without null characters.");
+          const pastedKey = pastedApiKey(secret.value);
+          if (!pastedKey || pastedKey.includes("\0") || new TextEncoder().encode(pastedKey).length > 16384) throw new Error("Enter an API key of at most 16 KiB without null characters.");
           const nickname = uniqueName("connect-key"); credential = `${provider.value}:${nickname}`;
           if (snapshot.credentials.some(row => row.credential_ref === credential)) throw new Error("A setup key name already exists. Refresh before trying again.");
           key = { kind: "key", ref: credential, provider: provider.value, nickname, base_url: base, state: "ready" };
@@ -460,9 +466,10 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       try {
         while (plan.index < plan.steps.length) {
           const step = plan.steps[plan.index];
-          if (step.kind === "key" && !secret.value) { feedback.textContent = "Enter the API key to continue. Earlier setup steps remain saved."; return; }
+          const key = step.kind === "key" ? pastedApiKey(secret.value) : null;
+          if (step.kind === "key" && !key) { feedback.textContent = "Enter the API key to continue. Earlier setup steps remain saved."; return; }
           const body = step.kind === "key" ? { action: "endpoints.credential_save", provider: step.provider, nickname: step.nickname,
-            base_url: step.base_url, secret: secret.value, expected_version: null } : step.body;
+            base_url: step.base_url, secret: key, expected_version: null } : step.body;
           step.state = step.kind === "key" ? "uncertain-key" : "unconfirmed";
           if (step.kind === "key") secret.value = "";
           feedback.textContent = `Saving ${step.kind === "budget" ? "request budget" : step.kind === "key" ? "API key" : step.kind === "route" ? "connection" : "primary model choice"}...`;
