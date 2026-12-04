@@ -558,6 +558,58 @@ mod tests {
         assert_eq!(super::progress_detail(Some(0), Duration::ZERO), "Written 0.0 GB · Elapsed 0m 00s");
     }
 
+    /// `(id, [x, y, width, height])` in dialog units, for dialog 201 and each of its controls.
+    fn startup_layout() -> Result<Vec<(u32, [u32; 4])>, String> {
+        let mut found = Vec::new();
+        for line in include_str!("../resources/startup.rc").lines().map(str::trim) {
+            let (id, rest, before_rectangle) = if let Some(rest) = line.strip_prefix("201 DIALOGEX") {
+                (201, rest, 0)
+            } else if line.starts_with("LTEXT ") || line.starts_with("CONTROL ") {
+                // The control's text is the first quoted string; its id follows.
+                let after = line.splitn(3, '"').nth(2).ok_or_else(|| format!("no text: {line}"))?;
+                let (id, rest) = after.trim_start().trim_start_matches(',').split_once(',')
+                    .ok_or_else(|| format!("no id: {line}"))?;
+                // CONTROL puts the window class and style before x, y, width and height.
+                let before_rectangle = if line.starts_with("CONTROL ") { 2 } else { 0 };
+                (id.trim().parse().map_err(|error| format!("{line}: {error}"))?, rest, before_rectangle)
+            } else {
+                continue;
+            };
+            let numbers = rest.split(',').skip(before_rectangle).take(4).map(|value| value.trim().parse::<u32>())
+                .collect::<Result<Vec<_>, _>>().map_err(|error| format!("{line}: {error}"))?;
+            let rectangle = <[u32; 4]>::try_from(numbers).map_err(|_| format!("no rectangle: {line}"))?;
+            found.push((id, rectangle));
+        }
+        Ok(found)
+    }
+
+    #[test]
+    fn the_start_window_holds_a_wrapped_notice_without_overlap() -> Result<(), String> {
+        let layout = startup_layout()?;
+        let find = |id: u32| layout.iter().find(|(found, _)| *found == id).map(|(_, rectangle)| *rectangle)
+            .ok_or_else(|| format!("control {id} missing"));
+        let [_, _, width, height] = find(201)?;
+        assert_eq!(height, 170, "dialog 201 height");
+        // Two or three wrapped lines of the 14 px notice need about 36 dialog units.
+        let [_, _, notice_width, notice_height] = find(205)?;
+        assert!(notice_width >= 180 && notice_height >= 36, "notice 205 is too small to wrap");
+        let [icon_x, icon_y, icon_w, icon_h] = find(204)?;
+        let stacked = [202, 205, 203, 206];
+        for (index, &upper) in stacked.iter().enumerate() {
+            let [x, y, w, h] = find(upper)?;
+            assert!(icon_x + icon_w <= x || x + w <= icon_x || icon_y + icon_h <= y || y + h <= icon_y,
+                "icon 204 overlaps control {upper}");
+            for &lower in &stacked[index + 1..] {
+                let [_, below, _, _] = find(lower)?;
+                assert!(y + h <= below, "control {upper} overlaps control {lower}");
+            }
+        }
+        for (id, [x, y, w, h]) in layout.iter().filter(|(id, _)| *id != 201) {
+            assert!(x + w <= width && y + h <= height, "control {id} leaves the dialog");
+        }
+        Ok(())
+    }
+
     #[test]
     fn cosmetic_worker_wait_is_bounded() {
         let (release, blocked) = mpsc::channel();

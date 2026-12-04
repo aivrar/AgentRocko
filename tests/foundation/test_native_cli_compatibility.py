@@ -69,6 +69,8 @@ def test_help_rejects_empty_malformed_or_oversized_output(payload):
 
 def test_saved_grok_help_advertises_the_current_adapter_options():
     path = Path(__file__).resolve().parents[2] / "artifacts/maintenance/four-donor-b03-cli-20260927/grok-help.txt"
+    if not path.is_file():
+        pytest.skip("git-ignored historical grok-help.txt capture is absent in a clean checkout")
     # Historical PowerShell capture is UTF-16; Linux stdout is checked as UTF-8.
     evidence = compatibility.help_evidence("cli.grok", path.read_text(encoding="utf-16").encode())
     assert not compatibility.qualified([evidence], "cli.grok")  # Help alone cannot qualify Grok.

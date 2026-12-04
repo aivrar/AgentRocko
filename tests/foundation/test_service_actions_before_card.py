@@ -233,12 +233,37 @@ def _literal(node):
     return None
 
 
-def _module_constant(tree, name):
+def _module_value(tree, name):
+    """The value node of a module-level `NAME = ...` or `NAME: type = ...`, or None."""
     for statement in tree.body:
         if isinstance(statement, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name
                                                      for t in statement.targets):
-            return _literal(statement.value)
+            return statement.value
+        if (isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name)
+                and statement.target.id == name):
+            return statement.value
     return None
+
+
+def _module_constant(tree, name):
+    """A module-level literal set, also as a `|` union of such sets or of other module-level literal sets."""
+    def read(node):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            left, right = read(node.left), read(node.right)
+            return None if left is None or right is None else left | right
+        if isinstance(node, ast.Name):
+            return _module_constant(tree, node.id)
+        return _literal(node)
+    value = _module_value(tree, name)
+    return None if value is None else read(value)
+
+
+def _text_argument(tree, node):
+    """A string literal, or a module-level string constant named in its place."""
+    if isinstance(node, ast.Name):
+        node = _module_value(tree, node.id)
+    assert isinstance(node, ast.Constant) and isinstance(node.value, str),         f"capability must be a string literal or module-level string constant: {ast.dump(node) if node else None}"
+    return node.value
 
 
 def _subject(node):
@@ -252,8 +277,9 @@ def _read_actions(tree, dispatcher, stated_name):
     """(actions the dispatcher handles, its uses of the action the reader cannot place, as 'line: code').
 
     Placed: a comparison it reads (==, !=, in, not in against literals or constants; `is None`); isinstance(action,
-    str); the defining read `action = <read of the payload's "action">`; a subscript into a literal table; and any use
-    inside the body of a branch whose test has already matched the action (== or in). Anything else is unplaced."""
+    str); the defining read `action = <read of the payload's "action">`; a subscript into a literal table; the action's
+    text in a direct f-string argument to a raised exception call; and any use inside the body
+    of a branch whose test has already matched the action (== or in). Anything else is unplaced."""
     local = {}
     for node in ast.walk(dispatcher):
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
@@ -320,10 +346,34 @@ def _read_actions(tree, dispatcher, stated_name):
             if found is not None:
                 handled |= found
                 continue
+        if isinstance(parent, ast.FormattedValue) and parent.value is node:
+            message = parents.get(parent)
+            argument = parents.get(message)
+            call = parents.get(argument) if isinstance(argument, ast.keyword) else argument
+            raised = parents.get(call)
+            if (isinstance(message, ast.JoinedStr) and isinstance(call, ast.Call)
+                    and isinstance(raised, ast.Raise) and raised.exc is call
+                    and (message in call.args or (isinstance(argument, ast.keyword) and argument.arg == "message"))):
+                continue
         if in_matched_branch(node):
             continue
         unplaced.append(where)
     return handled, unplaced
+
+
+@pytest.mark.parametrize(("statement", "accepted"), [
+    ('raise ApplicationServiceError("storage.error", f"Unexpected {action}")', True),
+    ('raise ApplicationServiceError("storage.error", message=f"Unexpected {action}")', True),
+    ('raise errors[f"{action}"]', False),
+    ('raise errors[f"{action}"].error', False),
+    ('raise RuntimeError(errors[f"{action}"])', False),
+    ('raise RuntimeError() from ValueError(f"{action}")', False),
+])
+def test_the_action_reader_only_exempts_direct_exception_message_f_strings(statement, accepted):
+    tree = ast.parse(f"def dispatch(action):\n    {statement}\n")
+    handled, unplaced = _read_actions(tree, tree.body[0], "ACTIONS")
+    assert not handled
+    assert len(unplaced) == (0 if accepted else 1)
 
 
 def _stated_bindings():
@@ -342,7 +392,7 @@ def _stated_bindings():
                 if not stated or (isinstance(stated[0], ast.Constant) and stated[0].value is None):
                     continue
                 assert isinstance(stated[0], ast.Name), f"{path.name}: actions must name a module constant"
-                found.append((path, tree, call.args[0].value, call.args[1].id, stated[0].id, scope))
+                found.append((path, tree, _text_argument(tree, call.args[0]), call.args[1].id, stated[0].id, scope))
     return found
 
 

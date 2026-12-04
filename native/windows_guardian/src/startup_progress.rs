@@ -7,7 +7,7 @@
 //! finishes.
 use super::{helper::Samples, runtime_job::RuntimeJob, Path, Result};
 #[cfg(test)]
-use super::{PathBuf, read_bounded};
+use super::read_bounded;
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::fs::{self, File};
@@ -254,15 +254,10 @@ mod tests {
     use super::*;
     use std::fs::OpenOptions;
     use std::io::Write;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use crate::test_dir::TempDir;
 
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-
-    fn scratch() -> Result<PathBuf> {
-        let path = std::env::temp_dir().join(format!("ar-startup-progress-{}-{}",
-            std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        fs::create_dir_all(&path)?;
-        Ok(path)
+    fn scratch() -> Result<TempDir> {
+        Ok(TempDir::new("ar-startup-progress")?)
     }
 
     const fn limits(quiet_ms: u64, ceiling_ms: u64) -> Limits {

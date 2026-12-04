@@ -85,17 +85,39 @@ test("account tool startup controls show defaults and save the owner's choices",
   again.mount.dispose();
 });
 
-test("332a: passing over a login near its limit is on by default, can be turned off and back on", async () => {
+test("B1: a login near its limit goes last by default; each choice saves and blank clears it", async () => {
+  const label = "When a login is near its limit";
   const t = page(); await settle();
-  assert.equal(t.field("Pass over a login near its limit").value, "");
-  t.set("Pass over a login near its limit", "off");
-  assert.equal((await t.save()).cli_avoid_near_limit, false);
+  assert.equal(t.field(label).value, "");
+  assert.deepEqual(t.field(label).children.map(node => node.value), ["", "saved_last", "ar_decides", "ignore"]);
+  t.set(label, "saved_last");
+  assert.equal((await t.save()).cli_avoid_near_limit, "saved_last");
   t.mount.dispose();
   const again = page(t.value); await settle();
-  assert.equal(again.field("Pass over a login near its limit").value, "off");
-  again.set("Pass over a login near its limit", "");
-  assert.equal(Object.hasOwn(await again.save(), "cli_avoid_near_limit"), false);
+  assert.equal(again.field(label).value, "saved_last");
+  again.set(label, "ignore");
+  assert.equal((await again.save()).cli_avoid_near_limit, "ignore");
   again.mount.dispose();
+  const third = page(t.value); await settle();
+  assert.equal(third.field(label).value, "ignore");
+  third.set(label, "ar_decides");
+  assert.equal((await third.save()).cli_avoid_near_limit, "ar_decides");
+  third.mount.dispose();
+  const last = page(t.value); await settle();
+  assert.equal(last.field(label).value, "ar_decides");
+  last.set(label, "");
+  assert.equal(Object.hasOwn(await last.save(), "cli_avoid_near_limit"), false);
+  last.mount.dispose();
+});
+
+test("B1: an older saved on/off keeps its meaning in the near-limit choice", async () => {
+  const label = "When a login is near its limit";
+  const off = page(initial({ cli_avoid_near_limit: false })); await settle();
+  assert.equal(off.field(label).value, "ignore");
+  off.mount.dispose();
+  const on = page(initial({ cli_avoid_near_limit: true })); await settle();
+  assert.equal(on.field(label).value, "");
+  on.mount.dispose();
 });
 
 test("332a: the route waits are numbers with their ranges; blank keeps the default", async () => {

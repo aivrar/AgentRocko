@@ -118,6 +118,39 @@ class TestCli4AuthStatusExistingLogin(unittest.TestCase):
         self.assertEqual(row["completed_profiles"], {"worker": completed_at_ns // 1_000_000})
         self.assertEqual(row.get("credential_profiles", []), [])
 
+    def test_guided_record_for_one_role_still_reports_the_other_roles_login(self):
+        # FC7: a guided Primary record must not hide an existing Review login (or the reverse).
+        completed_at_ns = 1_700_000_000_000_000_000
+        for guided, other in (("worker", "reviewer"), ("reviewer", "worker")):
+            with self.subTest(guided=guided):
+                for role in (guided, other):
+                    self._write_login("codex_cli", role=role)
+                (self.root / "cli-sign-in.json").write_text(json.dumps({"codex_cli": {
+                    guided: {"completed_at_ns": completed_at_ns, "verified": False}}}), encoding="utf-8")
+                result, rows = self._status()
+                row = rows["codex_cli"]
+                self.assertEqual(row["account_status"], "sign_in_completed")
+                self.assertEqual(row["completed_profiles"], {guided: completed_at_ns // 1_000_000})
+                self.assertEqual(row["credential_profiles"], [other])
+                self.assertEqual(row["verified_profiles"], [])
+                self.assertNotIn(_SECRET, json.dumps(result))
+                self._login_path("codex_cli", other).unlink()
+                _, rows = self._status()
+                self.assertEqual(rows["codex_cli"]["credential_profiles"], [])
+
+    def test_claude_shared_login_is_covered_by_either_guided_record(self):
+        # Claude's portable profiles share one login file: a guided record for either role already accounts for it.
+        self._write_login("claude_agent_sdk")
+        for guided in ("worker", "reviewer"):
+            with self.subTest(guided=guided):
+                (self.root / "cli-sign-in.json").write_text(json.dumps({"claude_agent_sdk": {
+                    guided: {"completed_at_ns": 1_700_000_000_000_000_000, "verified": False}}}), encoding="utf-8")
+                _, rows = self._status()
+                row = rows["claude_agent_sdk"]
+                self.assertEqual(row["account_status"], "sign_in_completed")
+                self.assertEqual(list(row["completed_profiles"]), [guided])
+                self.assertEqual(row["credential_profiles"], [])
+
     def test_guided_record_without_login_is_still_invalidated(self):
         (self.root / "cli-sign-in.json").write_text(json.dumps({"codex_cli": {
             "worker": {"completed_at_ns": 1_700_000_000_000_000_000, "verified": True}}}), encoding="utf-8")
