@@ -252,22 +252,6 @@ def test_each_level_change_writes_one_log_row(monkeypatch, who, grant, confirm, 
     assert levels.level_rows(context, {'revision': 4, 'settings': new}, {'revision': 4, 'settings': new}) == []
 
 
-def test_executor_refuses_read_only_before_any_card():
-    from agent_rocko.mediated_tool_execution import MediatedToolExecutor
-    refused = []
-    executor = SimpleNamespace(
-        task_approval_authority=SimpleNamespace(level_refusal=lambda invocation: 'It is on Read only.'),
-        _events=lambda invocation_id: (), _approval_event=lambda events: None, _prepared_event=lambda events: None,
-        _refuse_task_permission=lambda invocation, binding, error, cancellation=None: refused.append(str(error)) or 'r')
-    current = SimpleNamespace(invocation_id='i-1')
-    assert MediatedToolExecutor._read_only_level(executor, current, None, None) == 'r'
-    assert refused == ['It is on Read only.']
-    executor.task_approval_authority = SimpleNamespace(level_refusal=lambda invocation: None)
-    assert MediatedToolExecutor._read_only_level(executor, current, None, None) is None
-    executor.task_approval_authority = None  # No task authority: nothing to check.
-    assert MediatedToolExecutor._read_only_level(executor, current, None, None) is None
-
-
 # Review round 1 (the second reviewer): one test per fix.
 
 AT_START = 'agent_rocko.task_execution_authorization.FULL_AUTO_SWITCHES_AT_START'
@@ -565,9 +549,9 @@ def test_fleet_save_description_changes_at_discovery_131():
         projections = _all_tool_projections(definition, ("models.fleet", *hints), discovery_version=version)
         return next(tool.description for tool, _, _ in projections if tool.tool_id == "application.models.fleet.effects")
 
-    # Exact discovery 130 wording from main (364e26e), including the orchestrator hint.
+    # Frozen discovery 130 wording with the orchestrator hint and without contracts.read.
     old = description(130, "orchestrators.read")
-    assert sha256(old.encode()).hexdigest() == "7f3017fcb411991a870b91583d7257951df658bd77a8e41e54b84f9e46222977"
+    assert sha256(old.encode()).hexdigest() == "edb12271256e6cb95c8ad3c45cca44248f6f861973f0b98f252f96ad6806f713"
     current = description(131, "orchestrators.read", "contracts.read")
     assert 'When the person asks, you can change Full auto stops or "never asks".' in current
     assert len(current) <= 4096

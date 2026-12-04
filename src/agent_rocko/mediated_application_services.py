@@ -1682,6 +1682,7 @@ APPLICATION_RESTART_DISCOVERY = 122
 APPLICATION_RESTART_TOOL_ID = 'application.self_build.application_restart'
 STORAGE_SHRINK_DISCOVERY = 131
 HUB_REMOVE_DISCOVERY = 132
+FLEET_PERMISSION_GUIDANCE_DISCOVERY = 138
 # parity-1 (the owner, 2026-11-24: what the person can do on a page, a model can ask for): from this discovery version
 # these page actions are open to a model, behind the approval the tool's other effects have.
 PARITY_DISCOVERY = 130
@@ -2417,7 +2418,23 @@ def _all_tool_projections(
                 'To add a missing budget use endpoints.harness_save with full edited harness.saved.settings, '
                 'expected_revision and command_id; preserve unrelated fields. Saved connections require restart after active work. '
                 'Do not change the main model unless asked. Never repeatedly retry quota failures or silently use paid backups. ')
-            if tool.effect == "external_effect" and discovery_version >= 131:
+            if tool.effect == "external_effect" and discovery_version >= FLEET_PERMISSION_GUIDANCE_DISCOVERY:
+                description = description.replace(
+                    'Never repeatedly retry quota failures or silently use paid backups. ', 'No silent paid backups. ')
+                description += (
+                    'Permission level: on request set orchestrator_levels {"<id>":"read_only|ask|ask_risky|'
+                    'full_auto"} or orchestrator_level_default via endpoints.harness_save. '
+                    'full_auto_skip_stops lists single Full auto stops that run without asking; '
+                    'full_auto_never_asks "UNLOCK" is the master switch: no stop asks. To turn off, remove the stop or '
+                    'key, or use [] for all single stops. Both apply at next start. '
+                    'Check with {"action":"endpoints.check","provider_id":"<provider>",'
+                    '"endpoint":"<HTTPS API base>","credential_ref":"<saved ref>","privacy":"remote_allowed",'
+                    '"model_ids":[]} ([] discovers, or up to 3 IDs). Use its exact endpoint/model; '
+                    'advertised context is a ceiling. 401/403: account help. 429: stop, no retries. '
+                    'Keep keys on their original origin. Protocol failures: official docs via web.read_page. '
+                    'Use web.search only to find official sources. No credentials in research; never invent an API. '
+                    'Research grants no installs or paid upgrades.')
+            elif tool.effect == "external_effect" and discovery_version >= 131:
                 description += (
                     'When the person asks, you can change Full auto stops or "never asks". '
                     'Verify connections with {"action":"endpoints.check","provider_id":"<provider>",'
@@ -2442,7 +2459,11 @@ def _all_tool_projections(
                     'Never put credentials in research, send a key to a new origin or invent an API. '
                     'Research does not authorize installs or paid upgrades.')
             if "contracts.read" in capability_ids:
-                description += ' For engine or other unknown request shapes, use contracts.read examples filtered by capability_id models.fleet and exact example_id; do not fetch all examples.'
+                if discovery_version == PARITY_DISCOVERY and tool.effect == "external_effect":
+                    # The original hint at 130 never fit the effect projection after all guidance was appended.
+                    description += ' contracts.read examples: capability_id=models.fleet and exact example_id.'
+                else:
+                    description += ' For engine or other unknown request shapes, use contracts.read examples filtered by capability_id models.fleet and exact example_id; do not fetch all examples.'
             projections.append((replace(tool, version="1.5.0", description=description,
                 argument_schema=tool.as_dict()["argument_schema"]), actions, default))
         generic = tuple(projections)
@@ -2457,7 +2478,8 @@ def _all_tool_projections(
                 if listed not in tool.description:
                     raise RuntimeError("models.fleet action words changed; update the parity-1 replacement")
                 actions = actions | _PARITY_MODEL_FLEET_ACTIONS
-                tool = replace(tool, version="1.6.0", argument_schema=tool.as_dict()["argument_schema"],
+                version = "1.7.0" if discovery_version >= FLEET_PERMISSION_GUIDANCE_DISCOVERY else "1.6.0"
+                tool = replace(tool, version=version, argument_schema=tool.as_dict()["argument_schema"],
                     description=tool.description.replace(
                         listed, 'Allowed actions: ' + ', '.join(sorted(actions)) + '. ') + _PARITY_LM_STUDIO_WORDS)
             elif tool.effect == "read_only":

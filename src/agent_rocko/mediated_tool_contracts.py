@@ -131,6 +131,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
     132: "1.9.0",  # Model Hub removal review and effect.
     133: "1.9.0",  # Paged conversation recall guidance.
     134: "1.9.0",  # Implementation map and source guidance.
+    138: "1.9.0",  # Fleet permission and credential guidance.
     137: "1.9.0",  # Caller-scoped memory search default.
     136: "1.9.0",  # Native workers use only one writable tree.
     135: "1.9.0",  # Same schema wire format for sandboxed account agents.
@@ -211,6 +212,7 @@ APPROVAL_LAPSE_REASONS = {
     "superseded": "The person sent a new message instead of answering this approval, so the call did not run.",
 }
 APPROVAL_LAPSE_CODES = frozenset("approval_" + reason for reason in APPROVAL_LAPSE_REASONS)
+READ_ONLY_REFUSAL_CODE = "permission_level_refused"
 
 
 class MediatedToolApprovalLapsed(MediatedToolError):
@@ -981,7 +983,7 @@ class MediatedToolReceipt:
             raise ValueError("terminal tool receipt decision is unsupported")
         if self.decision == "deny":
             if (self.prepared_event_hash is not None or self.status != "failed"
-                    or self.error_code not in {"invalid_arguments", "action_limit_reached", *APPROVAL_LAPSE_CODES}):
+                    or self.error_code not in {"invalid_arguments", "action_limit_reached", READ_ONLY_REFUSAL_CODE, *APPROVAL_LAPSE_CODES}):
                 raise ValueError("rejected input cannot have execution evidence")
         else:
             _hash(self.prepared_event_hash, "prepared_event_hash")

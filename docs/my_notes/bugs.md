@@ -258,7 +258,7 @@ Found by the Codex reviewer while reviewing the one-line change that lets search
 
 ## Permission levels (perm-levels, 2026-11-24): recorded, not fixed
 
-**PL1. A card approved after the orchestrator was dropped to Read only still runs** (`mediated_tool_execution.py:630`, `:765`): the person's own approval is not checked against the level. Also not stopped by Read only: a CLI job already running, work prepared before the drop, tools declared read-only that write (B12).
+**PL1. A card approved after the orchestrator was dropped to Read only still runs** — **FIXED IN PRIVATE-HELPER SPRINT Track 4** (Claude Opus 5.5 coder → Codex Sol 6.2 + Grok 4.6 dual review → Codex Sol 6.2 fixer): `src/agent_rocko/mediated_tool_execution.py` now checks terminal & `prepared` state and evaluates live `Read only` level + approval state **under the invocation lease** before appending `prepared`, refusing already-approved-but-unprepared calls with `read_only_words` while still permitting scoped lowering/tightening `endpoints.harness_save` calls; `src/agent_rocko/execution_archive_sources.py` validates the exact `approval_required → approved → failed` 3-event refusal trace with `invocation_sha256` binding (`test_permission_levels_hardening.py` + `test_execution_archive_sources.py` + `test_orchestrator_levels.py` `132/132` PASS). *(Already-`prepared` in-flight calls, running CLI jobs, and B12 read-only tools remain outside this gate as documented.)*
 
 **PL2. On Ask before actions, coordination tools run without a card** (for example `application.orchestrators.create`, `mediated_application_services.py:1559`, `:2013`), as they did in guided mode before levels. "Every action asks" is therefore not literally true for creating a child orchestrator or giving work.
 
@@ -319,7 +319,7 @@ SH6, SH7, SH8 are built (commit after 803921d): wait up to 3 minutes for the dis
 
 **PB2. Four settings stay card-only for a model** (`safety_self_install`, `windows_python`, `payload_folder`, `payload_address`): changeable from chat, always with the card. Asked the user whether they should follow the optional switch; no answer yet.
 
-**PB3. Catalog 130's `application.models.fleet.effects` description passes 4096 characters with the `contracts.read` hint;** 130 never shipped and 131 (4087) is current.
+**PB3. Catalog 130's `application.models.fleet.effects` description passes 4096 characters with the `contracts.read` hint;** — **FIXED IN PRIVATE-HELPER SPRINT Track 4** (`src/agent_rocko/mediated_application_services.py`): shortened the `contracts.read` hint for discovery `130` effect projections so `130`, `131`, and current `138` ALL stay strictly `<= 4096` characters with all 72 capabilities enabled (`107/107` catalog checks PASS).
 
 **PB4. Before parity 2 an API client with `models:manage` could turn the confirm switch off and loosen the stop switches;** now refused with 403 (behaviour change for such clients).
 
@@ -399,7 +399,7 @@ Not seen live: a sub-orchestrator's tools; Rocko's shrink action itself; "Close 
 
 **LP3. FIXED BY ROCKO SELF-BUILD Cycle 51 (`CLI53`, LIVE & SYNCED).** Added `groupDownloadedLocalModels(models)` in `src/agent_rocko/ui/model-workspaces.js` so multi-file (2+) non-GGUF / non-`.ninfer` Hugging Face repositories sharing `(repository_id, revision)` fold into a single repository card (total size, file count, closed `<details>` listing `Files (N)` with per-file `Remove` buttons) while keeping `.gguf`, `.ninfer`, and standalone/single-file downloads as individual cards (`test_cli53_downloaded_models_repo_grouping.py` 3/3 PASS; `tests/ui/model-workspaces.test.mjs` 119/119 PASS).
 
-**LP4. Rocko took "skip the remaining stops" to mean `full_auto_never_asks`,** not `full_auto_skip_stops`; the two names are not told apart in what he reads.
+**LP4. Rocko took "skip the remaining stops" to mean `full_auto_never_asks`,** — **FIXED IN PRIVATE-HELPER SPRINT Track 4** (`FLEET_PERMISSION_GUIDANCE_DISCOVERY = 138`, routing policy `2.163.0`, tool version `1.7.0` in `src/agent_rocko/mediated_application_services.py`): `application.models.fleet.effects` now explicitly distinguishes `full_auto_skip_stops` (single Full auto stops) from `full_auto_never_asks "UNLOCK"` (master switch: no stop asks) while preserving frozen `130–137` catalogs and restoring `"Keep keys on their original origin."` + official-source search guidance (`<= 4096` chars; `107/107` catalog checks PASS).
 
 OB1 again: one observability ERROR row during the pass (known). Two turns ended with "1 issue" in the footer; not looked into.
 
@@ -409,9 +409,9 @@ Seen working: model removal from the page (qwen2.5-3b-instruct-q4_k_m.gguf, 1.96
 
 Not seen live: a shrink started by Rocko and "Close Agent Rocko and shrink now" end to end (only the model disk is choosable: about 9.5 hours, cannot be cancelled; left for the user's word); the give-back note (3.1 GB deleted, under the 5 GB offer).
 
-**LP5. A second orchestrator cannot find how to set its own permission level:** it searched the catalog for "permission", "approval level", "autonomy" and found no tool (Rocko found `endpoints.harness_save` through `application.models.fleet.effects`). The tool's words do not say it holds the level.
+**LP5. A second orchestrator cannot find how to set its own permission level:** — **FIXED IN PRIVATE-HELPER SPRINT Track 4 (`FLEET_PERMISSION_GUIDANCE_DISCOVERY = 138`):** `application.models.fleet.effects` now explicitly names `"Permission level"`, `orchestrator_levels` (`read_only|ask|ask_risky|full_auto`), and `orchestrator_level_default` via `endpoints.harness_save` (`test_permission_levels_hardening.py` PASS).
 
-**LP6. Turning `full_auto_skip_stops` OFF also asks for a card,** although it tightens. The save is "restart_required": the switch does nothing until the next start, which the card does not say.
+**LP6. Turning `full_auto_skip_stops` OFF also asks for a card,** — **FIXED IN PRIVATE-HELPER SPRINT Track 4 (`src/agent_rocko/harness_settings.py`, `src/agent_rocko/mediated_application_services.py`):** `normalize_settings()` now canonicalizes `full_auto_skip_stops: []` to omission (instead of raising `ValueError` and falling out of `orchestrator_levels.level_save` into the ordinary card path), so turning off the last stop classifies as `"lower"` (`LEVEL_RULE`, no card), and the tool description states `"Both apply at next start."` (`test_full_auto_stop_switches.py` + `test_permission_levels_hardening.py` PASS). Also eliminated cold-restart N+1 `event_store.read_stream()` scans in `orchestration_workflow.py:_stages()` / `recorded_model_identity.py` via a per-call immutable `tuple` stream cache (`test_recorded_model_identity_stage_cache.py` PASS).
 
 **LP7. After a removal the main disk is "not choosable: shrunk" and the runtime disk has nothing to give,** so the only shrink that can be asked for is the 9.5 hour model disk one (SH18 estimate). A person who deletes 5 GB of models is offered a 9.5 hour wait.
 

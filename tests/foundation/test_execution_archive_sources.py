@@ -13,6 +13,7 @@ from agent_rocko.execution_archive_sources import (
     canonical_bytes,
 )
 from agent_rocko.harness_event_store import HarnessEventSpec
+from agent_rocko.mediated_tool_contracts import READ_ONLY_REFUSAL_CODE, MediatedToolApproval
 from agent_rocko.mediated_tool_execution import MediatedToolExecutionError
 from tests.foundation.test_mediated_tool_execution import _environment, _executor, _fixture_registry
 
@@ -201,5 +202,50 @@ def test_duplicate_preparation_fails_closed(tmp_path):
     env = _environment(tmp_path)
     _, prepared, terminal = _run(env)
     _append(env, "mediated_tool.prepared", dict(prepared.payload), prepared.correlation_id)
+    with pytest.raises(ExecutionArchiveIntegrityError):
+        _reader(env).resolve(terminal.stream_id, terminal.sequence)
+
+
+@pytest.mark.parametrize("defect", ["binding_hash", "envelope_hash", "early", "late", "declined", "invalid_arguments"])
+def test_approved_pre_execution_refusal_requires_an_ordered_bound_approval(tmp_path, defect):
+    env = _environment(tmp_path)
+    registry = _fixture_registry(lambda *_: pytest.fail("Archive verification ran a handler"), effect="external_effect")
+    executor = _executor(env, registry)
+    invocation = env.invocation("archive-refusal", tool_id="fixture.operation", arguments={"value": 3})
+    correlation = f"tool/{invocation.invocation_id}"
+    definition = registry.resolve(invocation.tool_id, invocation.tool_version).definition
+    binding = {
+        "schema_version": invocation.schema_version,
+        "invocation_sha256": invocation.invocation_sha256,
+        "routing_receipt_sha256": invocation.routing_receipt_sha256,
+        "definition_sha256": definition.definition_sha256,
+        "catalog_sha256": registry.catalog_sha256,
+    }
+    approval = MediatedToolApproval("card-1", invocation.invocation_sha256, "first-party-ui:user",
+                                    env.now_ns, env.now_ns + 10**12)
+    approved = {**binding, "approval": approval.as_dict()}
+    if defect == "binding_hash":
+        approved["invocation_sha256"] = "0" * 64
+    if defect == "envelope_hash":
+        approved["approval"]["invocation_sha256"] = "0" * 64
+
+    pending = {**binding, "invocation": invocation.as_dict(), "decision": "require_approval"}
+    if defect == "early":
+        _append(env, "mediated_tool.approved", approved, correlation)
+    _append(env, "mediated_tool.approval_required", pending, correlation)
+    if defect not in {"early", "late"}:
+        _append(env, "mediated_tool.approved", approved, correlation)
+    error_code = {"declined": "approval_declined", "invalid_arguments": "invalid_arguments"}.get(
+        defect, READ_ONLY_REFUSAL_CODE)
+    now = executor.clock_ns()
+    failure = executor._terminal_payload(
+        invocation, definition=definition, routing_sha256=invocation.routing_receipt_sha256,
+        decision="deny", approval_id=None, status="failed", result_artifact=None, error_code=error_code,
+        started_at_ns=now, completed_at_ns=now, prepared_event_hash=None,
+    )
+    terminal = _append(env, "mediated_tool.failed", failure, correlation)
+    if defect == "late":
+        _append(env, "mediated_tool.approved", approved, correlation)
+
     with pytest.raises(ExecutionArchiveIntegrityError):
         _reader(env).resolve(terminal.stream_id, terminal.sequence)

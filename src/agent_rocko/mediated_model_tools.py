@@ -27,6 +27,7 @@ from .harness_event_store import HarnessEvent, HarnessEventSpec
 from .harness_routing import HarnessRoutingBinding
 from .mediated_tool_builtin import mediated_tool_invocation_for_binding, tool_discovery_version_for_binding
 from .mediated_tool_contracts import (
+    READ_ONLY_REFUSAL_CODE,
     MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES,
     MEDIATED_TOOL_SCHEMA_VERSION,
     MediatedToolApprovalRequired,
@@ -185,7 +186,8 @@ def _permanent_refusal(error, *, conflicted: bool) -> str | None:
         return None
     if not isinstance(detail, dict):
         return None
-    if detail.get("failure_class") in _PERMANENT_REFUSALS or (error.code == "invalid_arguments" and not conflicted):
+    if (detail.get("failure_class") in _PERMANENT_REFUSALS or error.code == READ_ONLY_REFUSAL_CODE
+            or (error.code == "invalid_arguments" and not conflicted)):
         return str(detail.get("message") or error.code)[:400]
     return None
 

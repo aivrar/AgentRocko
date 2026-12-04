@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Mapping
+from contextlib import nullcontext
 from pathlib import Path
 
 from .mediated_tool_contracts import MediatedToolApproval, MediatedToolGrantRefused, MediatedToolPermissionDenied
@@ -317,6 +318,14 @@ def rule_approval(invocation):
     now = max(time.time_ns(), 1)
     return MediatedToolApproval("level-approval-" + invocation.invocation_sha256[:48], invocation.invocation_sha256,
                                 LEVEL_RULE, now, now + 3600 * 10**9)
+
+
+def guard_effect_preparation(fabric):
+    root = getattr(fabric, "state_root", None)
+    if root is None:
+        return nullcontext()
+    from .harness_settings import HarnessSettingsStore
+    return HarnessSettingsStore(root).guard_effect_preparation()
 
 
 def refusal(fabric, invocation):

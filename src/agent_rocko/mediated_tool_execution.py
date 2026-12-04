@@ -7,6 +7,7 @@ import logging
 import stat
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from .mediated_tool_contracts import (
     MAX_MEDIATED_TOOL_RESULT_BYTES,
     MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES,
     MEDIATED_TOOL_SCHEMA_VERSION,
+    READ_ONLY_REFUSAL_CODE,
     TOOL_EFFECTS,
     TOOL_PERMISSION_DECISIONS,
     TOOL_RECEIPT_STATUSES,
@@ -787,19 +789,18 @@ class MediatedToolExecutor:
                 )
             raise
 
-    def _read_only_level(self, invocation, binding, cancellation):
-        """perm-levels: a call that changes something (an effect or a coordination call, such as giving work to
-        another agent) by an orchestrator on Read only, or one of its workers, is refused before any card; nothing
-        asks. A call already approved or prepared keeps its own path."""
+    def _read_only_level(self, invocation, definition, routing_sha256, events, now_ns, cancellation):
+        """Record a live Read only refusal under the invocation lease, before preparation."""
         check = getattr(self.task_approval_authority, "level_refusal", None)
         words = check(invocation) if check is not None else None
-        if not words:
-            return None
-        events = self._events(invocation.invocation_id)
-        if self._approval_event(events) is not None or self._prepared_event(events) is not None:
-            return None
-        return self._refuse_task_permission(invocation, binding, MediatedToolGrantRefused(words),
-                                            cancellation=cancellation)
+        if words:
+            approved = self._approval_event(events) is not None
+            self._record_pre_execution_refusal(
+                invocation, definition, routing_sha256, now_ns,
+                MediatedToolGrantRefused(self._permission_refusal_words(words, approved=approved)),
+                READ_ONLY_REFUSAL_CODE, "permission-level-refused", "Tool refused before execution",
+                cancellation=cancellation,
+            )
 
     def _reject_input(self, invocation, binding, error, *, cancellation=None):
         return self._reject_before_execution(invocation, binding, error, cancellation=cancellation)
@@ -810,13 +811,17 @@ class MediatedToolExecutor:
         attempt limit is not that type: host test stages and the partial-work summary read that exact error."""
         if isinstance(error, MediatedToolActionLimitReached):
             return self._reject_before_execution(invocation, binding, error, cancellation=cancellation)
-        rejected = MediatedToolInvalidArguments(
-            f"Permission refused: {error}. This call was not approved or run. Do not retry it unchanged; "
-            "finish with what you have, or ask the person for the permission it needs.")
-        return self._reject_before_execution(invocation, binding, rejected, cancellation=cancellation)
+        rejected = MediatedToolInvalidArguments(self._permission_refusal_words(error))
+        return self._reject_before_execution(invocation, binding, rejected, cancellation=cancellation, check_level=True)
 
-    def _reject_before_execution(self, invocation, binding, error, *, cancellation=None):
-        """Persist a typed refusal without approval, preparation or a handler call."""
+    @staticmethod
+    def _permission_refusal_words(error, *, approved=False):
+        return (f"Permission refused: {error}. This call was "
+                + ("approved earlier but not run" if approved else "not approved or run")
+                + ". Do not retry it unchanged; finish with what you have, or ask the person for the permission it needs.")
+
+    def _reject_before_execution(self, invocation, binding, error, *, cancellation=None, check_level=False):
+        """Persist an input, grant or card refusal before approval and preparation."""
         if isinstance(error, MediatedToolActionLimitReached):
             code, suffix = "action_limit_reached", "action-limit-reached"
             message = ("Research action limit reached" if invocation.tool_id in {"web.search", "web.read_page"}
@@ -838,27 +843,38 @@ class MediatedToolExecutor:
             existing = self._existing_outcome(events, invocation, definition, routing_sha256)
             if existing is not None:
                 return existing
-            if self._prepared_event(events) is not None or self._approval_event(events) is not None:
+            prepared = self._prepared_event(events)
+            if prepared is None and check_level and definition.effect != "read_only":
+                self._read_only_level(invocation, definition, routing_sha256, events, now_ns, cancellation)
+            if prepared is not None or self._approval_event(events) is not None:
                 raise MediatedToolIndeterminate("input rejection raced with tool approval or preparation")
-            if cancellation is not None and cancellation.is_set():
-                raise ModelExecutionCancelled()
-            from .mediated_failure_progress import service_failure_detail
-            failure_detail = service_failure_detail(error)  # Source243: the one detail writer, typed facts included.
-            terminal = self._append(
-                invocation, suffix=suffix, event_type="mediated_tool.failed",
-                payload={**self._terminal_payload(
-                    invocation, definition=definition, routing_sha256=routing_sha256,
-                    decision="deny", approval_id=None, status="failed", result_artifact=None,
-                    error_code=code, started_at_ns=now_ns, completed_at_ns=now_ns,
-                    prepared_event_hash=None,
-                ), "failure_detail": failure_detail},
+            self._record_pre_execution_refusal(
+                invocation, definition, routing_sha256, now_ns, error, code, suffix, message,
+                cancellation=cancellation,
             )
-            receipt = self._receipt_from_terminal(terminal, replayed=False)
-            self._emit(invocation, event_type="harness.tool.rejected", level="WARNING",
-                message=message, outcome="rejected",
-                details={**receipt.as_dict(), "failure_detail": failure_detail})
-            raise MediatedToolExecutionError(code, "tool input rejected" if code == "invalid_arguments" else message,
-                receipt=receipt, failure_detail=failure_detail) from error
+
+    def _record_pre_execution_refusal(
+        self, invocation, definition, routing_sha256, now_ns, error, code, suffix, message, *, cancellation,
+    ):
+        if cancellation is not None and cancellation.is_set():
+            raise ModelExecutionCancelled()
+        from .mediated_failure_progress import service_failure_detail
+        failure_detail = service_failure_detail(error)  # Source243: the one detail writer, typed facts included.
+        terminal = self._append(
+            invocation, suffix=suffix, event_type="mediated_tool.failed",
+            payload={**self._terminal_payload(
+                invocation, definition=definition, routing_sha256=routing_sha256,
+                decision="deny", approval_id=None, status="failed", result_artifact=None,
+                error_code=code, started_at_ns=now_ns, completed_at_ns=now_ns,
+                prepared_event_hash=None,
+            ), "failure_detail": failure_detail},
+        )
+        receipt = self._receipt_from_terminal(terminal, replayed=False)
+        self._emit(invocation, event_type="harness.tool.rejected", level="WARNING",
+            message=message, outcome="rejected",
+            details={**receipt.as_dict(), "failure_detail": failure_detail})
+        raise MediatedToolExecutionError(code, "tool input rejected" if code == "invalid_arguments" else message,
+            receipt=receipt, failure_detail=failure_detail) from error
 
     def decline(self, invocation, binding, reason):
         """approve1: end a call that waits for a person's approval and was not approved; it never runs. Only through
@@ -902,10 +918,6 @@ class MediatedToolExecutor:
             )
             rejected.argument_type = getattr(error, "argument_type", None)  # Source248: typed in the saved detail.
             return self._reject_input(invocation, binding, rejected, cancellation=cancellation)
-        if definition.effect != "read_only":
-            refused = self._read_only_level(invocation, binding, cancellation)
-            if refused is not None:
-                return refused
         now_ns = self.clock_ns()
         self._validate_active_workload(invocation, now_ns=now_ns)
         with self.operation_graph.event_store.acquire_execution_lease(
@@ -974,22 +986,81 @@ class MediatedToolExecutor:
                 )
 
             # Exact terminal replay and uncertain preparation take precedence.
-            # A fresh invocation must not advance with an already-set signal.
             if cancellation is not None and cancellation.is_set():
                 raise ModelExecutionCancelled()
-            approval_id = self._approval_id(
-                events,
-                invocation,
-                definition,
-                routing_sha256,
-                now_ns,
-            )
-            decision = "require_approval" if definition.approval_required else "allow"
-            if definition.approval_required and approval_id is None:
-                required = self._append(
+            effectful = definition.effect != "read_only"
+            approval_event = self._approval_event(events)
+            if effectful and approval_event is not None:
+                self._read_only_level(invocation, definition, routing_sha256, events, now_ns, cancellation)
+            try:
+                approval_id = self._approval_id(
+                    events, invocation, definition, routing_sha256, now_ns,
+                )
+                run_approval = (None if approval_event is None else
+                                MediatedToolApproval(**dict(approval_event.payload['approval'])))
+                permission_save_approver = None
+                permission_message_live = None
+                if (invocation.tool_id == 'application.models.fleet.effects'
+                        and _approval_action(invocation.arguments) == 'endpoints.harness_save'
+                        and run_approval is not None and run_approval.task_grant is None
+                        and self.task_approval_authority is not None):
+                    # A card can outlive the originating message. Recheck the same rule before preparing the save.
+                    checked = self.task_approval_authority.authorize(invocation, previous=run_approval)
+                    if checked == run_approval:
+                        permission_save_approver = run_approval.approved_by
+
+                        def permission_message_live(raising):
+                            return self.task_approval_authority.permission_message_live(invocation, raising=raising)
+            except MediatedToolGrantRefused:
+                # The live level can change while an existing approval is revalidated.
+                if effectful:
+                    now_ns = self.clock_ns()
+                    self._validate_active_workload(invocation, now_ns=now_ns)
+                    self._read_only_level(invocation, definition, routing_sha256, events, now_ns, cancellation)
+                raise
+
+            # Grant revalidation can take other locks. Reserve the settings writer
+            # only for the final level check and the durable execution decision.
+            guard = getattr(self.task_approval_authority, "guard_effect_preparation", None) if effectful else None
+            with guard() if guard is not None else nullcontext():
+                now_ns = self.clock_ns()
+                self._validate_active_workload(invocation, now_ns=now_ns)
+                if effectful:
+                    self._read_only_level(invocation, definition, routing_sha256, events, now_ns, cancellation)
+                if cancellation is not None and cancellation.is_set():
+                    raise ModelExecutionCancelled()
+                decision = "require_approval" if definition.approval_required else "allow"
+                if definition.approval_required and approval_id is None:
+                    required = self._append(
+                        invocation,
+                        suffix="approval-required",
+                        event_type="mediated_tool.approval_required",
+                        payload={
+                            "schema_version": MEDIATED_TOOL_SCHEMA_VERSION,
+                            "invocation": invocation.as_dict(),
+                            "invocation_sha256": invocation.invocation_sha256,
+                            "definition_sha256": definition.definition_sha256,
+                            "catalog_sha256": self.registry.catalog_sha256,
+                            "routing_receipt_sha256": routing_sha256,
+                            "decision": "require_approval",
+                        },
+                    )
+                    self._emit(
+                        invocation,
+                        event_type="harness.tool.approval.required",
+                        level="INFO",
+                        message="Mediated tool invocation requires exact approval",
+                        outcome="waiting",
+                        details={"event_hash": required.event_hash},
+                    )
+                    raise MediatedToolApprovalRequired(
+                        "exact durable tool approval is required"
+                    )
+
+                prepared = self._append(
                     invocation,
-                    suffix="approval-required",
-                    event_type="mediated_tool.approval_required",
+                    suffix="prepared",
+                    event_type="mediated_tool.prepared",
                     payload={
                         "schema_version": MEDIATED_TOOL_SCHEMA_VERSION,
                         "invocation": invocation.as_dict(),
@@ -997,59 +1068,10 @@ class MediatedToolExecutor:
                         "definition_sha256": definition.definition_sha256,
                         "catalog_sha256": self.registry.catalog_sha256,
                         "routing_receipt_sha256": routing_sha256,
-                        "decision": "require_approval",
+                        "decision": decision,
+                        "approval_id": approval_id,
                     },
                 )
-                self._emit(
-                    invocation,
-                    event_type="harness.tool.approval.required",
-                    level="INFO",
-                    message="Mediated tool invocation requires exact approval",
-                    outcome="waiting",
-                    details={"event_hash": required.event_hash},
-                )
-                raise MediatedToolApprovalRequired(
-                    "exact durable tool approval is required"
-                )
-
-            approval_event = self._approval_event(events)
-            run_approval = (None if approval_event is None else
-                            MediatedToolApproval(**dict(approval_event.payload['approval'])))
-            permission_save_approver = None
-            permission_message_live = None
-            if (invocation.tool_id == 'application.models.fleet.effects'
-                    and _approval_action(invocation.arguments) == 'endpoints.harness_save'
-                    and run_approval is not None and run_approval.task_grant is None
-                    and self.task_approval_authority is not None):
-                # A card can outlive the originating message. Recheck the same rule before preparing the save.
-                checked = self.task_approval_authority.authorize(invocation, previous=run_approval)
-                if checked == run_approval:
-                    permission_save_approver = run_approval.approved_by
-
-                    def permission_message_live(raising):
-                        return self.task_approval_authority.permission_message_live(invocation, raising=raising)
-
-            # Approval revalidation may briefly wait for the shared grant lock.
-            # Do not prepare an effect whose cancellation/lease changed meanwhile.
-            if cancellation is not None and cancellation.is_set():
-                raise ModelExecutionCancelled()
-            self._validate_active_workload(invocation, now_ns=self.clock_ns())
-
-            prepared = self._append(
-                invocation,
-                suffix="prepared",
-                event_type="mediated_tool.prepared",
-                payload={
-                    "schema_version": MEDIATED_TOOL_SCHEMA_VERSION,
-                    "invocation": invocation.as_dict(),
-                    "invocation_sha256": invocation.invocation_sha256,
-                    "definition_sha256": definition.definition_sha256,
-                    "catalog_sha256": self.registry.catalog_sha256,
-                    "routing_receipt_sha256": routing_sha256,
-                    "decision": decision,
-                    "approval_id": approval_id,
-                },
-            )
             self._emit(
                 invocation,
                 event_type="harness.tool.prepared",
