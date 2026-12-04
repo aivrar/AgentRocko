@@ -9467,9 +9467,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const exactArguments = element("pre", "", JSON.stringify(invocation.arguments, null, 2));
     let decodedPayload = null;
     const payloadJson = invocation.arguments && invocation.arguments.payload_json;
-    if (typeof payloadJson === "string") {
+    if (typeof payloadJson === "string" || (payloadJson === undefined && invocation.arguments &&
+        Object.prototype.hasOwnProperty.call(invocation.arguments, "payload"))) {
       try {
-        const parsed = JSON.parse(payloadJson);
+        const parsed = typeof payloadJson === "string" ? JSON.parse(payloadJson) : invocation.arguments.payload;
         if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
           const pending = [{ value: parsed, depth: 0 }];
           let valueCount = 1;
