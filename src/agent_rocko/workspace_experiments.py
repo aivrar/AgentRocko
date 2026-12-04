@@ -17,11 +17,13 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Callable
 
+from .log_failure_note import note_failure
 from .operation_debug_log import OperationDebugLog, OperationDebugLogError
 from .product_artifacts import ProductArtifactConflict, ProductArtifactReference, ProductArtifactStore
 
@@ -247,6 +249,156 @@ def _hash_file(
             digest.update(chunk)
 
 
+# The exact ordered columns each store table is created with (_initialize's
+# CREATE TABLE statements; there are no ALTER TABLE upgrades).  The core
+# tables exist in every saved store; the session and command-run tables were
+# added later and are created when absent, so they are checked when present.
+_WORKSPACE_CORE_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "workspace_experiment_meta": ("singleton", "schema_version", "revision"),
+    "workspace_experiment_snapshots": (
+        "snapshot_id",
+        "snapshot_kind",
+        "snapshot_sha256",
+        "base_checkpoint_id",
+        "created_by",
+        "created_at_ns",
+        "manifest_json",
+        "manifest_sha256",
+        "revision",
+    ),
+    "workspace_experiment_reviews": (
+        "review_id",
+        "candidate_id",
+        "reviewer_id",
+        "decision",
+        "reviewed_at_ns",
+        "review_json",
+        "review_sha256",
+        "revision",
+    ),
+}
+_WORKSPACE_OPTIONAL_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "workspace_session_bindings": (
+        "capsule_id",
+        "experiment_id",
+        "request_sha256",
+        "receipt_sha256",
+        "checkpoint_sha256",
+        "created_by",
+    ),
+    "workspace_session_releases": ("capsule_id", "review_sha256", "release_json"),
+    "workspace_command_runs": (
+        "run_id",
+        "experiment_id",
+        "request_json",
+        "result_json",
+        "log_name",
+    ),
+}
+
+# A saved store whose files change while the start check reads them is being
+# written by another connection; the check is repeated on a settled snapshot
+# for about as long as the writers' own 5 s busy timeout would wait.
+_PREFLIGHT_SIDECAR_SUFFIXES = ("-journal", "-wal")
+_PREFLIGHT_SETTLE_SECONDS = 5.0
+_PREFLIGHT_MAX_ATTEMPTS = 64
+_PREFLIGHT_FIRST_DELAY_SECONDS = 0.005
+_PREFLIGHT_MAX_DELAY_SECONDS = 0.1
+
+
+# SQLite compares identifiers case-insensitively for ASCII letters only, so
+# WORKSPACE_COMMAND_RUNS is the same table as workspace_command_runs (and
+# CREATE TABLE IF NOT EXISTS would keep it); saved names are folded the same way.
+_SQLITE_IDENTIFIER_FOLD = {code: code + 32 for code in range(ord("A"), ord("Z") + 1)}
+
+
+def _sqlite_name_key(name: Any) -> Any:
+    return name.translate(_SQLITE_IDENTIFIER_FOLD) if isinstance(name, str) else name
+
+
+def _preflight_table(
+    connection: sqlite3.Connection, objects: list[Any], table: str, expected: tuple[str, ...]
+) -> None:
+    matches = [row for row in objects if _sqlite_name_key(row[1]) == table]
+    if (
+        len(matches) != 1
+        or matches[0][0] != "table"
+        or not isinstance(matches[0][2], str)
+        or not matches[0][2].lstrip().upper().startswith("CREATE TABLE")
+    ):
+        raise WorkspaceExperimentIntegrityError("workspace experiment store schema is incompatible")
+    # table_xinfo, unlike table_info, also lists generated and hidden
+    # columns, so the complete ordered column list is compared.
+    columns = connection.execute(f"PRAGMA table_xinfo({table})").fetchall()
+    if tuple(row[1] for row in columns) != expected or any(row[6] != 0 for row in columns):
+        raise WorkspaceExperimentIntegrityError("workspace experiment store schema is incompatible")
+
+
+def _preflight_workspace_experiment_database(connection: sqlite3.Connection) -> None:
+    """Read-only integrity and schema checks for an existing workspace experiment store."""
+    try:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        objects = connection.execute("SELECT type,name,sql FROM sqlite_master").fetchall()
+        integrity = [
+            tuple(row) for row in connection.execute("PRAGMA integrity_check(1)").fetchall()
+        ]
+        if integrity != [("ok",)]:
+            raise WorkspaceExperimentIntegrityError(
+                "workspace experiment store failed its integrity check"
+            )
+        if not objects:
+            return
+        for table, expected in _WORKSPACE_CORE_TABLE_COLUMNS.items():
+            _preflight_table(connection, objects, table, expected)
+        present = {_sqlite_name_key(row[1]) for row in objects}
+        for table, expected in _WORKSPACE_OPTIONAL_TABLE_COLUMNS.items():
+            if table in present:
+                _preflight_table(connection, objects, table, expected)
+        row = connection.execute(
+            "SELECT schema_version FROM workspace_experiment_meta WHERE singleton=1"
+        ).fetchone()
+        if row is not None and row[0] != WORKSPACE_EXPERIMENT_STORE_SCHEMA_VERSION:
+            raise WorkspaceExperimentIntegrityError(
+                "workspace experiment store schema is unsupported"
+            )
+    except sqlite3.DatabaseError as error:
+        raise WorkspaceExperimentIntegrityError(
+            "workspace experiment store could not be read"
+        ) from error
+
+
+def _preflight_check_file(target: str | Path, *, uri: bool) -> None:
+    try:
+        connection = sqlite3.connect(target, uri=uri, isolation_level=None)
+    except sqlite3.DatabaseError as error:
+        raise WorkspaceExperimentIntegrityError(
+            "workspace experiment store could not be read"
+        ) from error
+    try:
+        _preflight_workspace_experiment_database(connection)
+    finally:
+        connection.close()
+
+
+def _store_file_signature(database_path: Path) -> tuple[Any, ...]:
+    """Identity, size and change times of the store and its rollback/WAL files.
+
+    A missing file is None, so a journal that a committing writer removed
+    shows up as a change, as does any page or WAL frame it wrote.
+    """
+    entries: list[Any] = []
+    for suffix in ("", *_PREFLIGHT_SIDECAR_SUFFIXES):
+        try:
+            status = os.stat(f"{database_path}{suffix}")
+        except FileNotFoundError:
+            entries.append(None)
+        else:
+            entries.append(
+                (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns)
+            )
+    return tuple(entries)
+
+
 class WorkspaceExperimentAuthority:
     """Own content-addressed selected-path snapshots and independent reviews."""
 
@@ -294,7 +446,83 @@ class WorkspaceExperimentAuthority:
         connection.execute("PRAGMA trusted_schema=OFF")
         return connection
 
+    def _preflight_existing(self) -> None:
+        """Validate a saved store with reads that cannot change or add files.
+
+        Without a rollback journal or WAL file, the saved store is opened
+        through an immutable read-only URI: SQLite then takes no locks, runs
+        no recovery and creates no -wal/-shm/-journal files.  When such a file
+        exists, its recovery is run on a private copy instead, and the saved
+        store and its sidecars are left exactly as found.
+
+        These reads take no lock, so a writer may commit while they run; a
+        snapshot is therefore judged only when the store files were unchanged
+        across the whole attempt; otherwise the check is repeated briefly.
+        """
+        deadline = time.monotonic() + _PREFLIGHT_SETTLE_SECONDS
+        delay = _PREFLIGHT_FIRST_DELAY_SECONDS
+        for _attempt in range(_PREFLIGHT_MAX_ATTEMPTS):
+            if self._preflight_attempt():
+                return
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(delay)
+            delay = min(delay * 2, _PREFLIGHT_MAX_DELAY_SECONDS)
+        raise WorkspaceExperimentError(
+            "workspace experiment store kept changing while it was checked at start"
+        )
+
+    def _preflight_attempt(self) -> bool:
+        """Check one snapshot; False when the store files changed meanwhile."""
+        before = _store_file_signature(self.database_path)
+        if before[0] is None or before[0][1] == 0:
+            # Removed or emptied meanwhile: the normal initialization creates it.
+            return _store_file_signature(self.database_path) == before
+        sidecars = [
+            suffix
+            for suffix, entry in zip(_PREFLIGHT_SIDECAR_SUFFIXES, before[1:])
+            if entry is not None
+        ]
+        failure: WorkspaceExperimentIntegrityError | None = None
+        try:
+            if not sidecars:
+                _preflight_check_file(
+                    self.database_path.as_uri() + "?mode=ro&immutable=1", uri=True
+                )
+            else:
+                with tempfile.TemporaryDirectory(
+                    prefix=".workspace-experiments-preflight-", dir=self.database_path.parent
+                ) as directory:
+                    copy = Path(directory) / self.database_path.name
+                    try:
+                        shutil.copyfile(self.database_path, copy)
+                        for suffix in sidecars:
+                            shutil.copyfile(
+                                Path(f"{self.database_path}{suffix}"),
+                                Path(f"{copy}{suffix}"),
+                            )
+                    except FileNotFoundError:
+                        # A committing writer removed a file this attempt saw.
+                        return False
+                    _preflight_check_file(copy, uri=False)
+        except WorkspaceExperimentIntegrityError as error:
+            failure = error
+        if _store_file_signature(self.database_path) != before:
+            return False
+        if failure is not None:
+            raise failure
+        return True
+
     def _initialize(self) -> None:
+        # A saved store is checked before any connection that could write to
+        # it is opened: a corrupt, damaged or incompatible store is left
+        # byte-for-byte as saved, with no -wal/-shm/-journal files created.
+        try:
+            existing = self.database_path.stat().st_size > 0
+        except FileNotFoundError:
+            existing = False
+        if existing:
+            self._preflight_existing()
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
@@ -1201,6 +1429,43 @@ class WorkspaceExperimentAuthority:
             return
 
 
+def open_workspace_experiment_authority(
+    database_path: str | Path,
+    *,
+    workspace_root: str | Path,
+    artifact_store: ProductArtifactStore,
+    operation_log: OperationDebugLog | None = None,
+    **kwargs: Any,
+) -> WorkspaceExperimentAuthority | None:
+    """The serve start's workspace experiment authority, or None when its store cannot be opened.
+
+    None is what the application services read as "workspace experiments are
+    unavailable" (and reviewed Git publication, which needs them, is not
+    composed); the reason goes to the failure log, the saved store is left
+    untouched, and the rest of AR starts.
+    """
+    try:
+        return WorkspaceExperimentAuthority(
+            database_path,
+            workspace_root=workspace_root,
+            artifact_store=artifact_store,
+            operation_log=operation_log,
+            **kwargs,
+        )
+    except Exception as exc:
+        note_failure(
+            "workspaces.store_unavailable",
+            "The saved workspace experiment store could not be opened at start; workspace "
+            "experiments are unavailable until the store is repaired or removed.",
+            component="workspace-experiments",
+            error=exc,
+            code="workspaces.store_unavailable",
+            outcome="degraded",
+            log=operation_log,
+        )
+        return None
+
+
 __all__ = [
     "MAX_WORKSPACE_FILE_BYTES",
     "MAX_WORKSPACE_PAGE",
@@ -1212,4 +1477,5 @@ __all__ = [
     "WorkspaceExperimentConflict",
     "WorkspaceExperimentError",
     "WorkspaceExperimentIntegrityError",
+    "open_workspace_experiment_authority",
 ]
