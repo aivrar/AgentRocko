@@ -9379,6 +9379,18 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   target.replaceChildren(shell);
 
   let latest = initialState;
+  // BS1/CLI55: a starter click re-reads the chat before sending. Each click is one attempt; cleanup, suspend and
+  // resume end any attempt in flight, so a re-read that settles later cannot send.
+  let starterPending = false;
+  let starterAttemptEpoch = 0;
+  let settleStarterWait = null;
+  const invalidateStarterAttempt = () => {
+    starterAttemptEpoch += 1;
+    starterPending = false;
+    const settle = settleStarterWait;
+    settleStarterWait = null;
+    if (settle) settle();
+  };
   let renderedTurns = null;
   let renderedActiveRequestId = null;
   let renderedRemoteSignature = null;
@@ -9451,7 +9463,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const canSend = elements.connectionNotice.hidden && latest.sendAllowed && previewOrigins.checkValidity();
     send.disabled = !canSend || bytes === 0 || overLimit;
     starterRow.update(chatStartersFromSettings(uiState.settingsSnapshot),
-      { canSend, available: latest.firstChatAvailable });
+      { canSend: canSend && !starterPending, available: latest.firstChatAvailable });
   };
   const cardOpen = (snapshot) => snapshot.phase === "waiting_approval" || snapshot.heldCard != null;
   const resetApproval = () => {
@@ -10058,7 +10070,70 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       composer.requestSubmit();
     }
   });
-  function sendPrompt(prompt, fromStarter = false) {
+  // Resolves once the activity check that follows a re-read has settled, or when the attempt is ended.
+  const waitForStarterActivityCheck = () => new Promise((resolve) => {
+    let stopWaiting = null;
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      if (settleStarterWait === settle) settleStarterWait = null;
+      if (stopWaiting) stopWaiting();
+      resolve();
+    };
+    settleStarterWait = settle;
+    stopWaiting = conversationClient.subscribe(handle, (snapshot) => {
+      if (!["checking_activity", "reconciling"].includes(snapshot.phase)) settle();
+    });
+    if (settled) stopWaiting();
+  });
+  // BS1: this tab's copy can be stale. Another tab may already have sent the first message, so a starter re-reads
+  // the chat and sends only while it is still empty. A failed re-read sends nothing.
+  async function sendStarterPrompt(prompt) {
+    if (starterPending || disposed || suspended || !isMounted() || latest.firstChatAvailable !== true
+      || elements.connectionNotice.hidden === false || !latest.sendAllowed || prompt.length === 0) return;
+    if (!previewOrigins.reportValidity()) return;
+    if (new TextEncoder().encode(prompt).byteLength > CONVERSATION_CLIENT_LIMITS.maxPromptBytes) {
+      sendPrompt(prompt, true, true);  // Shows the size error without sending.
+      return;
+    }
+    const attemptEpoch = ++starterAttemptEpoch;
+    const current = () => attemptEpoch === starterAttemptEpoch && !disposed && !suspended && isMounted();
+    starterPending = true;
+    delete error.dataset.local;
+    clearError();
+    updateComposer();
+    try {
+      const refreshed = await conversationClient.refresh(handle);
+      if (!current()) return;
+      // refresh() returns the client's handle, not a snapshot; read the snapshot it now publishes.
+      const fresh = refreshed && typeof refreshed.sendAllowed === "boolean" ? refreshed : conversationClient.state(handle);
+      latest = fresh;
+      if (["checking_activity", "reconciling"].includes(latest.phase)) {
+        await waitForStarterActivityCheck();
+        if (!current()) return;
+        latest = conversationClient.state(handle);
+      }
+      if (elements.connectionNotice.hidden === false || latest.firstChatAvailable !== true || latest.sendAllowed !== true) return;
+      starterPending = false;
+      sendPrompt(prompt, true, true);
+    } catch (cause) {
+      if (attemptEpoch !== starterAttemptEpoch || disposed || !isMounted() || cause?.name === "AbortError") return;
+      error.dataset.local = "true";
+      showError(cause instanceof Error ? cause.message : "This chat could not be checked, so the starter was not sent");
+      reportBrowserError("conversation starter refresh", cause);
+    } finally {
+      if (attemptEpoch === starterAttemptEpoch) {
+        starterPending = false;
+        if (!disposed && isMounted()) updateComposer();
+      }
+    }
+  }
+  function sendPrompt(prompt, fromStarter = false, starterChecked = false) {
+    if (fromStarter && !starterChecked) {
+      void sendStarterPrompt(prompt);
+      return;
+    }
     if (fromStarter && !latest.firstChatAvailable) return;
     const bytes = new TextEncoder().encode(prompt).byteLength;
     if (elements.connectionNotice.hidden === false
@@ -10193,6 +10268,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
+    invalidateStarterAttempt();
     document.removeEventListener("visibilitychange", syncActivityWatch);
     document.removeEventListener("visibilitychange", routingVisibilityChanged);
     routingPreflight.dispose();
@@ -10206,12 +10282,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   };
   cleanup.suspend = () => {
     suspended = true;
+    invalidateStarterAttempt();
     routingPreflight.suspend();
     chatModelRead?.abort();
     stopActivityWatch();
   };
   cleanup.resume = () => {
     suspended = false;
+    invalidateStarterAttempt();
     applySetupDraft();
     updateComposer();
     routingPreflight.check();
