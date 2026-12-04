@@ -7,14 +7,17 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
+import tempfile
 import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable
 
+from .log_failure_note import note_failure
 from .mediated_backend_tools import MediatedBackendToolCatalog
 from .mediated_git_publication import (
     MAX_REVIEWED_GIT_PUBLICATION_FILES,
@@ -94,6 +97,117 @@ def _bounded_text(value: Any, field: str, *, maximum: int, allow_empty: bool = F
     return value
 
 
+_GIT_PUBLICATION_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "git_publication_meta": ("singleton", "schema_version", "revision"),
+    "git_publication_drafts": (
+        "draft_id",
+        "candidate_id",
+        "created_by",
+        "created_at_ns",
+        "draft_json",
+        "draft_sha256",
+        "revision",
+    ),
+    "git_publication_plans": (
+        "publication_id",
+        "draft_id",
+        "reviewed_by",
+        "reviewed_at_ns",
+        "plan_json",
+        "plan_sha256",
+        "revision",
+    ),
+}
+
+# A saved store whose files change while the start check reads them is being
+# written by another connection; the check is repeated on a settled snapshot
+# for about as long as the writers' own 5 s busy timeout would wait.
+_PREFLIGHT_SIDECAR_SUFFIXES = ("-journal", "-wal")
+_PREFLIGHT_SETTLE_SECONDS = 5.0
+_PREFLIGHT_MAX_ATTEMPTS = 64
+_PREFLIGHT_FIRST_DELAY_SECONDS = 0.005
+_PREFLIGHT_MAX_DELAY_SECONDS = 0.1
+
+
+def _preflight_git_publication_database(connection: sqlite3.Connection) -> None:
+    """Read-only integrity and schema checks for an existing Git publication store."""
+    try:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        objects = connection.execute("SELECT type,name,sql FROM sqlite_master").fetchall()
+        integrity = [
+            tuple(row) for row in connection.execute("PRAGMA integrity_check(1)").fetchall()
+        ]
+        if integrity != [("ok",)]:
+            raise GitPublicationAuthorityIntegrityError(
+                "Git publication store failed its integrity check"
+            )
+        if not objects:
+            return
+        for table, expected in _GIT_PUBLICATION_TABLE_COLUMNS.items():
+            matches = [row for row in objects if row[1] == table]
+            if (
+                len(matches) != 1
+                or matches[0][0] != "table"
+                or not isinstance(matches[0][2], str)
+                or not matches[0][2].lstrip().upper().startswith("CREATE TABLE")
+            ):
+                raise GitPublicationAuthorityIntegrityError(
+                    "Git publication store schema is incompatible"
+                )
+            # table_xinfo, unlike table_info, also lists generated and hidden
+            # columns, so the complete ordered column list is compared.
+            columns = connection.execute(f"PRAGMA table_xinfo({table})").fetchall()
+            if tuple(row[1] for row in columns) != expected or any(
+                row[6] != 0 for row in columns
+            ):
+                raise GitPublicationAuthorityIntegrityError(
+                    "Git publication store schema is incompatible"
+                )
+        row = connection.execute(
+            "SELECT schema_version FROM git_publication_meta WHERE singleton=1"
+        ).fetchone()
+        if row is not None and row[0] != GIT_PUBLICATION_AUTHORITY_STORE_SCHEMA_VERSION:
+            raise GitPublicationAuthorityIntegrityError(
+                "Git publication store schema is unsupported"
+            )
+    except sqlite3.DatabaseError as error:
+        raise GitPublicationAuthorityIntegrityError(
+            "Git publication store could not be read"
+        ) from error
+
+
+def _preflight_check_file(target: str | Path, *, uri: bool) -> None:
+    try:
+        connection = sqlite3.connect(target, uri=uri, isolation_level=None)
+    except sqlite3.DatabaseError as error:
+        raise GitPublicationAuthorityIntegrityError(
+            "Git publication store could not be read"
+        ) from error
+    try:
+        _preflight_git_publication_database(connection)
+    finally:
+        connection.close()
+
+
+def _store_file_signature(database_path: Path) -> tuple[Any, ...]:
+    """Identity, size and change times of the store and its rollback/WAL files.
+
+    A missing file is None, so a journal that a committing writer removed
+    shows up as a change, as does any page or WAL frame it wrote.
+    """
+    entries: list[Any] = []
+    for suffix in ("", *_PREFLIGHT_SIDECAR_SUFFIXES):
+        try:
+            status = os.stat(f"{database_path}{suffix}")
+        except FileNotFoundError:
+            entries.append(None)
+        else:
+            entries.append(
+                (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns)
+            )
+    return tuple(entries)
+
+
 def _resource_vector() -> ResourceVector:
     return ResourceVector(
         cpu_millicores=250,
@@ -159,7 +273,85 @@ class ReviewedGitPublicationAuthority:
         connection.execute("PRAGMA trusted_schema=OFF")
         return connection
 
+    def _preflight_existing(self) -> None:
+        """Validate a saved store with reads that cannot change or add files.
+
+        Without a rollback journal or WAL file, the saved store is opened
+        through an immutable read-only URI: SQLite then takes no locks, runs
+        no recovery and creates no -wal/-shm/-journal files.  When such a file
+        exists, its recovery is run on a private copy instead, and the saved
+        store and its sidecars are left exactly as found.
+
+        These reads take no lock, so a publication writer may commit while
+        they run: a journal can vanish before it is copied, or pages change
+        under the check.  A snapshot is therefore judged only when the store
+        files were unchanged across the whole attempt; otherwise the check is
+        repeated briefly, as a writer's own busy timeout would wait.
+        """
+        deadline = time.monotonic() + _PREFLIGHT_SETTLE_SECONDS
+        delay = _PREFLIGHT_FIRST_DELAY_SECONDS
+        for _attempt in range(_PREFLIGHT_MAX_ATTEMPTS):
+            if self._preflight_attempt():
+                return
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(delay)
+            delay = min(delay * 2, _PREFLIGHT_MAX_DELAY_SECONDS)
+        raise GitPublicationAuthorityError(
+            "Git publication store kept changing while it was checked at start"
+        )
+
+    def _preflight_attempt(self) -> bool:
+        """Check one snapshot; False when the store files changed meanwhile."""
+        before = _store_file_signature(self.database_path)
+        if before[0] is None or before[0][1] == 0:
+            # Removed or emptied meanwhile: the normal initialization creates it.
+            return _store_file_signature(self.database_path) == before
+        sidecars = [
+            suffix
+            for suffix, entry in zip(_PREFLIGHT_SIDECAR_SUFFIXES, before[1:])
+            if entry is not None
+        ]
+        failure: GitPublicationAuthorityIntegrityError | None = None
+        try:
+            if not sidecars:
+                _preflight_check_file(
+                    self.database_path.as_uri() + "?mode=ro&immutable=1", uri=True
+                )
+            else:
+                with tempfile.TemporaryDirectory(
+                    prefix=".git-publications-preflight-", dir=self.database_path.parent
+                ) as directory:
+                    copy = Path(directory) / self.database_path.name
+                    try:
+                        shutil.copyfile(self.database_path, copy)
+                        for suffix in sidecars:
+                            shutil.copyfile(
+                                Path(f"{self.database_path}{suffix}"),
+                                Path(f"{copy}{suffix}"),
+                            )
+                    except FileNotFoundError:
+                        # A committing writer removed a file this attempt saw.
+                        return False
+                    _preflight_check_file(copy, uri=False)
+        except GitPublicationAuthorityIntegrityError as error:
+            failure = error
+        if _store_file_signature(self.database_path) != before:
+            return False
+        if failure is not None:
+            raise failure
+        return True
+
     def _initialize(self) -> None:
+        # A saved store is checked before any connection that could write to
+        # it is opened: a corrupt, damaged or incompatible store is left
+        # byte-for-byte as saved, with no -wal/-shm/-journal files created.
+        try:
+            existing = self.database_path.stat().st_size > 0
+        except FileNotFoundError:
+            existing = False
+        if existing:
+            self._preflight_existing()
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
@@ -655,10 +847,48 @@ class ReviewedGitPublicationAuthority:
             return
 
 
+def open_git_publication_authority(
+    database_path: str | Path,
+    *,
+    repository_root: str | Path,
+    workspace_experiments: WorkspaceExperimentAuthority,
+    operation_log: OperationDebugLog | None = None,
+    **kwargs: Any,
+) -> ReviewedGitPublicationAuthority | None:
+    """The serve start's Git publication authority, or None when its store cannot be opened.
+
+    None is what the application services already read as "reviewed Git
+    publication is unavailable" (the same path as a source root without
+    .git); the reason goes to the failure log, the saved store is left
+    untouched, and the rest of AR starts.
+    """
+    try:
+        return ReviewedGitPublicationAuthority(
+            database_path,
+            repository_root=repository_root,
+            workspace_experiments=workspace_experiments,
+            operation_log=operation_log,
+            **kwargs,
+        )
+    except Exception as exc:
+        note_failure(
+            "git_publication.store_unavailable",
+            "The saved Git publication store could not be opened at start; reviewed Git "
+            "publication is unavailable until the store is repaired or removed.",
+            component="git-publication-authority",
+            error=exc,
+            code="git_publication.store_unavailable",
+            outcome="degraded",
+            log=operation_log,
+        )
+        return None
+
+
 __all__ = [
     "GIT_PUBLICATION_AUTHORITY_SCHEMA_VERSION",
     "GitPublicationAuthorityConflict",
     "GitPublicationAuthorityError",
     "GitPublicationAuthorityIntegrityError",
     "ReviewedGitPublicationAuthority",
+    "open_git_publication_authority",
 ]
