@@ -35,6 +35,8 @@ from .resource_governed_execution import (
 )
 
 _TERMINAL = frozenset({"accepted", "blocked", "cancelled"})
+_PENDING_SCAN_LIMIT = 32
+_MESSAGE_TRIGGER_POLL_NS = 1_000_000_000
 _DRAIN_TIMEOUT_SECONDS = 30
 _SETTLE_WAITS = (.05, .1, .25, .5, 1)  # Source310b: between re-reads of a lease that is still being released.
 # Source311a (road line 2): the dispatcher passes its loop at least every 5 seconds. A pass that comes this much
@@ -111,6 +113,8 @@ class WorkflowRuntimeIndeterminate(RuntimeError):
 
 MAX_ACTIVE_WORKFLOWS = 4  # The runtime's own bound on workflows at once (BoundedWorkflowRuntime checks it).
 DEFAULT_ACTIVE_WORKFLOWS = 2  # Without a resource configuration (H2 off).
+HOLD_FALLBACK_SECONDS = 120.0  # A held dispatcher scans history after serving(), or this long after start().
+CHAT_YIELD_SECONDS = 60.0  # The first historical scan waits at most this long per page for a foreground chat.
 
 
 def workflow_max_active(configuration):
@@ -156,9 +160,16 @@ class BoundedWorkflowRuntime:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._held = False
+        self._serving = threading.Event()
+        self._serving.set()
+        self._fallback_seconds = HOLD_FALLBACK_SECONDS
+        self.chat_yield_seconds = CHAT_YIELD_SECONDS
         self._dispatcher = None
         self._jobs = {}
         self._pending = {}
+        # Fresh requests waiting on a start condition, keyed by their next wall-clock check.
+        self._deferred = {}
         # Bounded scan hints only. Every actual action still verifies H1/H2.
         self._hint_lock = threading.Lock()
         self._directory_memo = {}
@@ -184,9 +195,39 @@ class BoundedWorkflowRuntime:
             threads.append(self._dispatcher)
         return threads
 
+    def hold(self, fallback_seconds=HOLD_FALLBACK_SECONDS):
+        """Before start(): the historical scan waits for serving(), or `fallback_seconds`. Workflows submitted
+        meanwhile still launch at once."""
+        self._held = True
+        self._fallback_seconds = float(fallback_seconds)
+        self._serving.clear()
+
+    def serving(self):
+        """AR's listener serves now; the historical scan may begin."""
+        self._serving.set()
+        self._wake.set()
+
+    def _chat_active(self):
+        active = getattr(self.controller.fabric, "has_active_chat", None)
+        return bool(active()) if callable(active) else False
+
+    def _await_serving(self):
+        deadline = time.monotonic() + self._fallback_seconds
+        while True:
+            self._wake.clear()
+            if self._serving.is_set() or self._stop.is_set():
+                break
+            self._launch_pending()  # Newly submitted workflows do not wait for the hold.
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            self._wake.wait(self._dispatch_delay(min(left, 1.0)))
+        self._serving.set()
+
     def _halt_locked(self):
         self._state = "stopping"
         self._stop.set()
+        self._serving.set()
         self._wake.set()
         for job in self._jobs.values():
             job.wake.set()
@@ -255,9 +296,14 @@ class BoundedWorkflowRuntime:
             job = self._jobs.get(workflow_id)
             if job is not None and job.thread.is_alive():
                 job.wake.set()
-            elif self._state == "running" and len(self._pending) < 32:
-                # An explicit wake (None) must not be weakened by a scan hint.
-                if workflow_id not in self._pending or self._pending[workflow_id] is not None:
+            elif self._state == "running":
+                if directory_head is None:
+                    # Accepted fresh work keeps its dispatch path even when scan entries fill the queue.
+                    self._deferred.pop(workflow_id, None)
+                    self._pending[workflow_id] = None
+                elif (len(self._pending) < _PENDING_SCAN_LIMIT
+                      and workflow_id not in self._deferred
+                      and self._pending.get(workflow_id, directory_head) is not None):
                     self._pending[workflow_id] = directory_head
             self._wake.set()
 
@@ -326,7 +372,7 @@ class BoundedWorkflowRuntime:
             return {
                 "state": "cleanup_required" if self._cleanup_required else self._state,
                 "clean": not alive and not self._cleanup_required and delivery["thread_count"] == 0,
-                "active_count": len(active), "pending_count": len(self._pending),
+                "active_count": len(active), "pending_count": len(self._pending) + len(self._deferred),
                 "active_workflows": active, "failures": list(self._failures),
                 "cleanup_workflows": sorted(key for key in self._cleanup_workflows
                                             if isinstance(key, str)),
@@ -337,7 +383,7 @@ class BoundedWorkflowRuntime:
         """Copy current ownership, without scanning saved workflow history."""
         delivery_available, rows = self.delivery.owned_workflows()
         with self._lock:
-            for key in self._pending:
+            for key in (*self._pending, *self._deferred):
                 rows[key] = 'queued'
             for key in self._jobs:
                 rows[key] = 'working'
@@ -382,6 +428,7 @@ class BoundedWorkflowRuntime:
             if not remaining:
                 self._jobs.clear()
                 self._pending.clear()
+                self._deferred.clear()
                 self._state = "stopped"
         delivery = self.delivery.stop(max(0, deadline - time.monotonic()))
         if delivery["thread_count"]:
@@ -539,6 +586,8 @@ class BoundedWorkflowRuntime:
         items, failures, failure_details, heads = [], [], [], {}
         states = {} if _scan_hints else None
         for descriptor in descriptors:
+            if _scan_hints:
+                self._launch_pending(fresh_only=True)
             try:
                 item = self._directory_item(descriptor, use_hint=_scan_hints, _state_out=states)
                 items.append(item)
@@ -764,20 +813,34 @@ class BoundedWorkflowRuntime:
         if self.completion(payload["workflow_id"]) is None:
             raise ValueError("missing workflow completion receipt")
 
-    def _eligible(self, workflow_id, *, directory_head=None, _state=None):
+    def _eligible(self, workflow_id, *, directory_head=None, _state=None, defer_fresh=False):
         from .orchestration_workflow_journal import waiting_for_start, waiting_for_message
 
         state = self.controller._journal(workflow_id).snapshot() if _state is None else _state
         cancelled_settled = True
-        if "repeat" in state["config"]:
-            if state["status"] not in _TERMINAL:
-                if not state["run_requests"]:
+        expired = False
+        if state["status"] not in _TERMINAL:
+            if not state["run_requests"]:
+                return False
+            deadline = self.nested.deadline(state["config"])
+            nested_now = self.nested.clock()
+            expired = deadline is not None and nested_now >= deadline
+            if not expired:
+                now = time.time_ns()
+                recheck = None
+                if waiting_for_start(state, now):
+                    recheck = state["latest_run_request"]["not_before_at_ms"] * 1_000_000
+                elif waiting_for_message(state) and self.controller.trigger_message(state) is None:
+                    recheck = now + _MESSAGE_TRIGGER_POLL_NS
+                if recheck is not None:
+                    if defer_fresh:
+                        if deadline is not None:
+                            recheck = min(recheck, now + deadline - nested_now)
+                        with self._lock:
+                            if self._state == "running" and workflow_id not in self._pending:
+                                self._deferred[workflow_id] = recheck
                     return False
-                if not self.nested.expired(state["config"]):
-                    if waiting_for_start(state, time.time_ns()):
-                        return False
-                    if waiting_for_message(state) and self.controller.trigger_message(state) is None:
-                        return False
+        if "repeat" in state["config"]:
             return self.repetitions.eligible(state)
         if state["status"] in _TERMINAL:
             if not state["run_requests"] and state["status"] != "cancelled":
@@ -805,14 +868,8 @@ class BoundedWorkflowRuntime:
                     if workflow_id in self._settled or len(self._settled) < 4096:
                         self._settled[workflow_id] = directory_head
             return not completed
-        if not state["run_requests"]:
-            return False
-        if self.nested.expired(state["config"]):
+        if expired:
             return True
-        if waiting_for_start(state, time.time_ns()):
-            return False
-        if waiting_for_message(state) and self.controller.trigger_message(state) is None:
-            return False
         if state["desired_control"] == "paused":
             return self.controller._projection(state, include_suggestions=False)["resource_status"] != "clear"
         if state["rounds"]:
@@ -828,8 +885,17 @@ class BoundedWorkflowRuntime:
                                 or any(self.nested.waiting_ready(operation_id, w) for w in waits))
         return True
 
-    def _launch_pending(self):
-        for _ in range(max(self.max_active, 32)):
+    def _dispatch_delay(self, seconds):
+        with self._lock:
+            if len(self._jobs) >= self.max_active:
+                return seconds
+            if self._pending:
+                return 0
+            due = min(self._deferred.values(), default=None)
+        return seconds if due is None else min(seconds, max(0, (due - time.time_ns()) / 1e9))
+
+    def _launch_pending(self, *, fresh_only=False):
+        for _ in range(max(self.max_active, _PENDING_SCAN_LIMIT)):
             with self._lock:
                 dead = [key for key, job in self._jobs.items()
                         if not job.thread.is_alive()]
@@ -845,15 +911,24 @@ class BoundedWorkflowRuntime:
                 if link is not None:
                     self._enqueue(link["workflow_id"])
             with self._lock:
-                if (self._state != "running" or not self._pending
-                        or len(self._jobs) >= self.max_active):
+                if self._state != "running" or len(self._jobs) >= self.max_active:
                     return
-                workflow_id = next(iter(self._pending))
+                now = time.time_ns()
+                ready = [key for key, due in self._deferred.items() if due <= now]
+                for key in ready:
+                    del self._deferred[key]
+                    self._pending[key] = None
+                workflow_id = next((key for key, head in self._pending.items() if head is None), None)
+                if workflow_id is None:
+                    if fresh_only or not self._pending:
+                        return
+                    workflow_id = next(iter(self._pending))
                 directory_head = self._pending.pop(workflow_id)
                 if workflow_id in self._jobs:
                     continue
             try:
-                eligible = self._eligible(workflow_id, directory_head=directory_head)
+                eligible = self._eligible(workflow_id, directory_head=directory_head,
+                                          defer_fresh=directory_head is None)
             except Exception as error:
                 self._failure(workflow_id, error)
                 continue
@@ -888,7 +963,7 @@ class BoundedWorkflowRuntime:
             return 0
         gap = now - last
         with self._lock:
-            workflows = sorted({*self._jobs, *self._pending})
+            workflows = sorted({*self._jobs, *self._pending, *self._deferred})
         roots, credited, failed = set(), [], []
         for workflow_id in workflows:
             try:
@@ -938,13 +1013,30 @@ class BoundedWorkflowRuntime:
         # Source319a: counted until both scans have reached their end once, then said in one line.
         first = {"began": time.monotonic(), "pages": dict.fromkeys(event_types, 0), "streams": 0, "queued": 0,
                  "unreadable": 0, "read_seconds": 0.0, "ended": set()}
+        yield_began = None  # When the first scan began waiting, before its next page, for a foreground chat.
         try:
+            if self._held:
+                self._await_serving()
+                first["began"] = time.monotonic()
             while not self._stop.is_set():
                 self._wake.clear()
                 self._credit_sleep()
                 self._launch_pending()
                 event_type = min(event_types, key=next_scans.__getitem__)
-                if time.monotonic() >= next_scans[event_type] and not self._stop.is_set():
+                due = time.monotonic() >= next_scans[event_type] and not self._stop.is_set()
+                if due and self._held and first is not None and self._chat_active():
+                    # The historical first scan yields between pages to a running chat turn (bounded per page).
+                    # A newly submitted workflow wakes this wait and launches at the top of the loop.
+                    yield_began = time.monotonic() if yield_began is None else yield_began
+                    left = self.chat_yield_seconds - (time.monotonic() - yield_began)
+                    if left > 0:
+                        self._wake.wait(self._dispatch_delay(min(left, 1.0)))
+                        continue
+                if due:
+                    self._launch_pending(fresh_only=True)
+                    if self._stop.is_set() or self._dispatch_delay(1.0) == 0:
+                        continue
+                    yield_began = None
                     read_began = time.monotonic()
                     try:
                         page = self._directory_page(cursors[event_type], 32, event_type, _scan_hints=True)
@@ -962,12 +1054,14 @@ class BoundedWorkflowRuntime:
                         cursors[event_type] = page["next_cursor"] if page["has_more"] else None
                         next_scans[event_type] = time.monotonic() + (0.25 if page["has_more"] else 5)
                         for index, error_type in enumerate(page["failures"]):
+                            self._launch_pending(fresh_only=True)
                             diagnostics = page.get("failure_details", ())
                             self._record_failure(None, error_type, scan_diagnostic=
                                 diagnostics[index] if index < len(diagnostics) else None)
                         for item in page["items"]:
                             if self._stop.is_set():
                                 break
+                            self._launch_pending(fresh_only=True)
                             if item["has_run_request"] or item["status"] == "cancelled":
                                 wf_id = item["workflow_id"]
                                 head = page.get("_head_hints", {}).get(wf_id)
@@ -997,11 +1091,8 @@ class BoundedWorkflowRuntime:
                                 self._first_pass_line(first)
                                 first = None
                 self._launch_pending()
-                with self._lock:
-                    runnable = bool(self._pending) and len(self._jobs) < self.max_active
-                if runnable and not self._stop.is_set():
-                    continue
-                self._wake.wait(max(0, min(next_scans.values()) - time.monotonic()))
+                delay = max(0, min(next_scans.values()) - time.monotonic())
+                self._wake.wait(self._dispatch_delay(delay))
         except Exception as error:
             self._failure(None, error)
             self._halt()

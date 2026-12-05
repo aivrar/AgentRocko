@@ -388,12 +388,12 @@ def test_startup_cache_is_connection_local_and_full_integrity_still_fails_closed
     assert status == "reused"
     assert database.read_bytes() == before
     assert "PRAGMA cache_size=-32768" in queries
-    assert "PRAGMA integrity_check" in queries
+    assert "PRAGMA quick_check(1)" in queries
     assert "PRAGMA synchronous=FULL" in queries
     with connect(database) as connection:
         assert connection.execute("PRAGMA cache_size").fetchone()[0] != -32768
         # SQLite can write a CHECK violation only with enforcement explicitly
-        # disabled. Full integrity verification must still find it at startup.
+        # disabled. The startup quick_check must still find it.
         connection.execute("CREATE TABLE integrity_fixture (value INTEGER CHECK(value > 0))")
         connection.execute("PRAGMA ignore_check_constraints=ON")
         connection.execute("INSERT INTO integrity_fixture VALUES(-1)")

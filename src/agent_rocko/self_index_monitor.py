@@ -20,12 +20,18 @@ def _retained_paths(report):
             and row["path"].isprintable() and not str(row.get("reason", "")).startswith("not compared:")]
 
 
+HOLD_FALLBACK_SECONDS = 120.0
+POST_SERVE_DELAY_SECONDS = 10.0
+CHAT_YIELD_SECONDS = 60.0
+
+
 class SelfIndexMonitor:
     participant_id = "self-index"
     interval = 5
     metadata_interval = 300
 
-    def __init__(self, fabric):
+    def __init__(self, fabric, *, post_serve_delay=POST_SERVE_DELAY_SECONDS,
+                 chat_yield_seconds=CHAT_YIELD_SECONDS):
         self.fabric = fabric
         fabric.implementation_graph.state_provider = self.state
         self.next_metadata = 0.0
@@ -35,6 +41,46 @@ class SelfIndexMonitor:
         self.pending = False
         self.failure = None
         self.refresh_lock = threading.RLock()
+        self._open_lock = threading.Lock()
+        self._held = False
+        self._serving = threading.Event()
+        self._serving.set()
+        self._fallback_seconds = HOLD_FALLBACK_SECONDS
+        self.post_serve_delay = float(post_serve_delay)
+        # A background pass waits at most this long for a foreground chat turn.
+        self.chat_yield_seconds = float(chat_yield_seconds)
+        self._wake = threading.Event()  # An explicit request: skip any hold, settle or chat yield.
+        self._nudge = threading.Event()
+
+    def hold(self, fallback_seconds=HOLD_FALLBACK_SECONDS):
+        """Before start(): no index work until serving() is called, or `fallback_seconds` pass."""
+        self._held = True
+        self._fallback_seconds = float(fallback_seconds)
+        self._serving.clear()
+
+    def serving(self):
+        """AR's listener serves now; the index may open after the post-serve settle."""
+        self._serving.set()
+        self._nudge.set()
+
+    def wake(self):
+        """Run the next background pass at once, ending a hold, settle or chat yield."""
+        self._wake.set()
+        self._nudge.set()
+
+    def _chat_active(self):
+        active = getattr(self.fabric, "has_active_chat", None)
+        return bool(active()) if callable(active) else False
+
+    def _wait(self, seconds, done):
+        """Wait up to `seconds` until done(); stop() and wake() end it at once."""
+        deadline = time.monotonic() + seconds
+        while not (self.stopping.is_set() or self._wake.is_set() or done()):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            self._nudge.wait(min(left, 1.0))
+            self._nudge.clear()  # Flags, not the nudge, decide; a cleared nudge is rechecked above.
 
     def revision(self):
         path = self.fabric.state_root / "application-updates" / "active.json"
@@ -63,6 +109,8 @@ class SelfIndexMonitor:
 
     def stop(self):
         self.stopping.set()
+        self._serving.set()
+        self._nudge.set()
         if self.worker is not None:
             self.worker.join(2)
         stopped = self.worker is None or not self.worker.is_alive()
@@ -83,8 +131,10 @@ class SelfIndexMonitor:
 
     @contextmanager
     def refresh(self):
-        if not self.refresh_lock.acquire(blocking=False):
-            raise ImplementationGraphBusy("implementation index refresh is already active")
+        # Wait for a background open to finish. Concurrent refreshes still report busy.
+        with self._open_lock:
+            if not self.refresh_lock.acquire(blocking=False):
+                raise ImplementationGraphBusy("implementation index refresh is already active")
         outer = not self.building
         self.building = True
         try:
@@ -100,6 +150,27 @@ class SelfIndexMonitor:
             if outer:
                 self.building = False
             self.refresh_lock.release()
+            if outer and threading.current_thread() is not self.worker:
+                self.wake()
+
+    def _open_for_background(self):
+        with self._open_lock:
+            if not self.refresh_lock.acquire(blocking=False):
+                return None
+            try:
+                # A successful explicit refresh clears a prior failure under this lock.
+                if self.failure:
+                    return None
+                graph = self.fabric.implementation_graph
+                graph.ensure_open()
+                return graph
+            except ImplementationGraphBusy:
+                return None
+            except Exception as exc:
+                self.fail(exc)
+                return None
+            finally:
+                self.refresh_lock.release()
 
     def _needs_refresh(self, graph, first):
         publication = graph.publication()
@@ -117,13 +188,21 @@ class SelfIndexMonitor:
         return graph.metadata_changed()
 
     def _run(self):
+        if self._held:
+            self._wait(self._fallback_seconds, self._serving.is_set)
+            self._serving.set()
+            self._wait(self.post_serve_delay, lambda: False)  # Quiet settle after the listener comes up.
         first = True
         while not self.stopping.is_set():
+            if self._held:
+                # Background work yields (bounded) to a running foreground chat turn.
+                self._wait(self.chat_yield_seconds, lambda: not self._chat_active())
+            self._wake.clear()
+            if self.stopping.is_set():
+                break
             try:
-                # Park after a failure. A successful explicit refresh clears it under refresh_lock.
-                if not self.failure and not self.building:
-                    graph = self.fabric.implementation_graph
-                    graph.ensure_open()
+                graph = self._open_for_background()
+                if graph is not None:
                     if live_env("AR_HARNESS_SELF_INDEX", "self_index") == "on_demand":
                         first = True
                     else:
@@ -138,7 +217,8 @@ class SelfIndexMonitor:
                 self.fail(exc)
             finally:
                 self.pending = False
-            self.stopping.wait(self.interval)
+            self._nudge.wait(self.interval)
+            self._nudge.clear()
 
     @cached_property
     def _retained_source_report(self):
