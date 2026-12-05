@@ -50,6 +50,8 @@ from .connector_application_services import (
     ACCOUNT_ACCESS_ACTION,
     CONNECTOR_EFFECT_ACTIONS,
     CONNECTOR_READ_ACTIONS,
+    UPSTREAM_EFFECT_ACTIONS,
+    UPSTREAM_READ_ACTIONS,
     account_access_request,
 )
 from .mediated_tool_registry import MediatedToolRegistry
@@ -179,8 +181,8 @@ MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES = {
     # and each account's own write policy.
     "connectors.invoke": {
         "default_action": "accounts",
-        "read_only": CONNECTOR_READ_ACTIONS,
-        "external_effect": CONNECTOR_EFFECT_ACTIONS,
+        "read_only": CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS,
+        "external_effect": CONNECTOR_EFFECT_ACTIONS - UPSTREAM_EFFECT_ACTIONS,
     },
     "browser.control": {
         "default_action": "status",
@@ -632,7 +634,7 @@ _SPECIALIST_READ_PROJECTIONS = (
     _SpecialistReadProjection(
         capability_id="connectors.invoke",
         tool_id="application.connectors.invoke.observe",
-        allowed_actions=CONNECTOR_READ_ACTIONS,
+        allowed_actions=CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS,
         default_action="accounts",
         required_authorities=("connectors.observe", "tool.invoke"),
         required_skill_ids=("connectors.observe",),
@@ -831,6 +833,12 @@ def _read_projections(discovery_version: int) -> tuple[_SpecialistReadProjection
         projections = tuple(
             replace(item, allowed_actions=item.allowed_actions | _TTS_MANAGE_READS_V123)
             if item.tool_id == "application.tts.manage.observe" else item
+            for item in projections
+        )
+    if discovery_version >= UPSTREAM_CONTRIBUTION_DISCOVERY:
+        projections = tuple(
+            replace(item, allowed_actions=CONNECTOR_READ_ACTIONS)
+            if item.tool_id == "application.connectors.invoke.observe" else item
             for item in projections
         )
     return projections
@@ -1629,6 +1637,9 @@ def _tool_projections(
     default_action = mixed["default_action"]
     read_actions = mixed["read_only"]
     effect_actions = mixed["external_effect"]
+    if definition.capability_id == "connectors.invoke" and discovery_version >= UPSTREAM_CONTRIBUTION_DISCOVERY:
+        read_actions = CONNECTOR_READ_ACTIONS
+        effect_actions = CONNECTOR_EFFECT_ACTIONS
     if definition.capability_id == "storage.manage" and discovery_version >= STORAGE_SHRINK_DISCOVERY:
         read_actions = read_actions | {"shrink_status"}
         effect_actions = effect_actions | {"shrink"}
@@ -1700,6 +1711,7 @@ APPLICATION_RESTART_TOOL_ID = 'application.self_build.application_restart'
 STORAGE_SHRINK_DISCOVERY = 131
 HUB_REMOVE_DISCOVERY = 132
 FLEET_PERMISSION_GUIDANCE_DISCOVERY = 138
+UPSTREAM_CONTRIBUTION_DISCOVERY = 139
 # parity-1 (the owner, 2026-11-24: what the person can do on a page, a model can ask for): from this discovery version
 # these page actions are open to a model, behind the approval the tool's other effects have.
 PARITY_DISCOVERY = 130
@@ -3088,6 +3100,15 @@ class MediatedApplicationServiceCatalog:
                 if not isinstance(action, str) or action not in allowed_actions:
                     raise _action_refusal(action, alternative_projections)
             _validate_payload_bound(payload, definition)
+            if (capability_id == "connectors.invoke" and payload.get("action") == "github.contribute_upstream_fix"
+                    and context.task_grant is None):
+                if context.expected_plan_hash is None:
+                    raise ApplicationServiceError("connectors.preview_required",
+                                                  "Review the current upstream contribution plan before approving it.",
+                                                  status=409)
+                request = payload.get("arguments")
+                if isinstance(request, Mapping):
+                    payload = {**payload, "arguments": {**request, "expected_plan_hash": context.expected_plan_hash}}
             deadline_seconds = arguments.get("deadline_seconds")
             deadline_ns = (
                 None
@@ -3111,6 +3132,7 @@ class MediatedApplicationServiceCatalog:
                 mediated_fencing_token=context.fencing_token,
                 admit_workspace_run=context.admit_workspace_run,
                 task_grant=context.task_grant,
+                local_ui_approved=context.local_ui_approved,
                 permission_save_approver=context.permission_save_approver,
                 permission_message_live=context.permission_message_live,
                 tool_argument_names=(None if typed_request is None  # Source309a

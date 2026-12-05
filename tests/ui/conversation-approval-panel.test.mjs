@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import {createConversationRoutingPreflight} from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "../../src/agent_rocko/ui/storage-panel.js";
-import { accountAccessApproval, githubRepositoryApproval } from "../../src/agent_rocko/ui/connector-accounts.js";
+import { accountAccessApproval, githubRepositoryApproval, upstreamContributionApproval, upstreamPreviewRequest } from "../../src/agent_rocko/ui/connector-accounts.js";
 import {waitingApprovalLine} from "../../src/agent_rocko/ui/conversation-client.js";
 import {chatStartersFromSettings, createChatStarterRow} from "../../src/agent_rocko/ui/chat-starters.js";
 import {createChatTokenVault} from "../../src/agent_rocko/ui/chat-token-vault.js";
@@ -110,7 +110,7 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
       createConversationRoutingPreflight, URLSearchParams, AbortController,
       // storage-engine rework: app.js imports these; the mounted card reads them from its module scope.
       restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords,
-      accountAccessApproval, githubRepositoryApproval,
+      accountAccessApproval, githubRepositoryApproval, upstreamContributionApproval, upstreamPreviewRequest,
       applicationClient: {isUiOutdated: () => false, onUiOutdated: () => () => {}, invoke: (...args) => {
         if (args[0].includes("action=model_selection")) return Promise.resolve(modelSelection);
         if (args[0] === "/connectors/actions") {
@@ -521,3 +521,82 @@ test("an unavailable account status leaves a truthful approval preview", async (
   }
   h.cleanup();
 });
+
+test("an upstream preference change card says the requested mode, repository, branch and checks", async () => {
+  const requests = [];
+  const h = harness({ pendingApproval: async () => ({ ...requiredReview, invocation: { ...requiredReview.invocation,
+    toolId: "application.connectors.invoke.effects", arguments: { payload_json: JSON.stringify({
+      action: "set_upstream_contribution_preferences", mode: "auto_ready", upstream_repository: "<b>me</b>/AgentRocko",
+      upstream_base_branch: "develop", dedupe_open_prs: false, include_verification_evidence: true }) } } }),
+    connectorStatus: async (path, options) => { requests.push(options.body.action); return {}; } });
+  h.control("review").click();
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.equal(h.find(node => node.className === "approval-tool-name").textContent, "Change upstream bug-fix PR preferences");
+  for (const line of ["Mode: Auto-open Ready PR", "Upstream repository: <b>me</b>/AgentRocko", "Base branch: develop",
+    "Skip duplicate open PRs: no", "Include verification evidence: yes",
+    "Verified fixes can open pull requests without a separate card when GitHub permissions and task authorization allow it."]) {
+    assert.ok(h.find(node => node.textContent === line), line);
+  }
+  assert.deepEqual(requests, [], "a preference change needs no preview read");
+  h.cleanup();
+});
+
+const PLAN_HASH = "f".repeat(64);
+for (const [outcome, response, message] of [
+  ["off", { disabled: true, mode: "off" }, "Upstream contributions are turned off in Settings."],
+  ["error", new Error("offline"), "The preview could not be produced (offline)."],
+  ["checked", { mode: "ask", plan_hash: PLAN_HASH, upstream_repository: "aivrar/AgentRocko",
+    upstream_base_branch: "main", draft: true, title: "[ar-fix] Fix foo",
+    files: ["src/agent_rocko/foo.py"], verification_summary: "3 passed" }, "Target repository: aivrar/AgentRocko"]
+]) {
+  test(`an upstream contribution card gates approval on the ${outcome} preview`, async (t) => {
+    const read = deferred();
+    const content = "private source body";
+    const payload = { action: "github.contribute_upstream_fix",
+      arguments: { title: "Fix foo", files: [{ path: "src/agent_rocko/foo.py", content }] } };
+    const h = harness({ pendingApproval: async () => ({ ...requiredReview, invocation: { ...requiredReview.invocation,
+      toolId: "application.connectors.invoke.effects", arguments: { payload_json: JSON.stringify(payload) } } }),
+      approve: async () => {},
+      connectorStatus: async () => {
+        const preview = await read.promise;
+        if (preview instanceof Error) throw preview;
+        return preview;
+      } });
+    t.after(h.cleanup);
+    h.control("review").click();
+    await settle();
+    const confirm = h.control("confirm"), approve = h.control("approve");
+    const assertBlocked = () => {
+      assert.equal(confirm.disabled, true);
+      confirm.checked = true;
+      confirm.listeners.change();
+      assert.equal(approve.disabled, true);
+      approve.listeners.click();
+      assert.equal(h.calls.some(call => call.method === "approve"), false);
+    };
+    assertBlocked();
+    assert.ok(h.find(node => node.textContent === "Checking the file allowlist and scanning for secrets…"));
+    const args = h.find(node => node.className === "conversation-approval-arguments");
+    assert.equal(args.children[0].textContent, "File contents are omitted from this card.");
+    assert.ok(!JSON.stringify(args).includes(content));
+
+    read.resolve(response);
+    await settle();
+    assert.ok(h.find(node => node.textContent === message));
+    if (outcome !== "checked") {
+      assertBlocked();
+      return;
+    }
+    assert.equal(confirm.disabled, false);
+    assert.equal(confirm.checked, false);
+    assert.equal(approve.disabled, true);
+    confirm.checked = true;
+    confirm.listeners.change();
+    approve.click();
+    assert.deepEqual(JSON.parse(JSON.stringify(h.calls.filter(call => call.method === "approve"))), [
+      { method: "approve", selection: { invocationId: "saved-pause",
+        expectedInvocationSha256: requiredReview.invocationSha256, expectedPlanHash: PLAN_HASH } }
+    ]);
+    await settle();
+  });
+}
