@@ -2222,3 +2222,23 @@ test("a model change notice stays with the turn that made the change", async () 
   assert.deepEqual(client.state(handle).turns[0].primaryChanges, [line]);
   client.dispose(handle);
 });
+
+test('only an explicit Send anyway adds reviewed digests, and only for that request', async () => {
+  const bodies = [];
+  const app = applicationClient({
+    async invoke() {
+      return transcript({turns:bodies.length ? [turn({requestId:bodies.at(-1).request_id, prompt:bodies.at(-1).prompt, answer:'Saved'})] : []});
+    },
+    async stream(_path, options) { bodies.push(options.body); return {result:completedOutcome(options.body.request_id, 'Saved'),eventCount:1}; }
+  });
+  const client = new ConversationClient({applicationClient:app, orchestratorClient:new FakeOrchestratorClient(), requestIdFactory:() => `secret-${bodies.length}`});
+  const handle = await client.open('rocko');
+  await client.send(handle, 'An ordinary message');
+  assert.equal(Object.hasOwn(bodies[0], 'reviewed_secret_sha256'), false);
+  const reviewedSecretSha256 = ['a'.repeat(64)];
+  await client.send(handle, 'A value the person confirmed is not a secret', [], {reviewedSecretSha256});
+  assert.deepEqual(bodies[1].reviewed_secret_sha256, reviewedSecretSha256);
+  await client.send(handle, 'The next message');
+  assert.equal(Object.hasOwn(bodies[2], 'reviewed_secret_sha256'), false);
+  client.dispose(handle);
+});
