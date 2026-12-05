@@ -89,9 +89,13 @@ CONNECTOR_EFFECT_ACTIONS = frozenset(
 )
 _ACCOUNT_ACCESS_FLAGS = ("allow_read", "allow_write", "allow_destructive")
 _ACCOUNT_ACCESS_LISTS = ("github_repositories", "discord_channels", "telegram_chats", "email_recipients")
+_GITHUB_STRICT_ARGUMENT_OPERATIONS = frozenset({
+    "list_repositories", "create_repository", "update_repository", "delete_repository",
+    "create_branch", "delete_branch", "create_or_update_file", "delete_file",
+})
 _ACCOUNT_ACCESS_FIELDS = frozenset({
     "action", "connection_id", "expected_policy_sha256", "enable_for_self", *_ACCOUNT_ACCESS_FLAGS,
-    *_ACCOUNT_ACCESS_LISTS, "allowed_tools", "allow_public_posts", "expires_at",
+    *_ACCOUNT_ACCESS_LISTS, "allowed_tools", "allow_public_posts", "allow_all_repositories", "expires_at",
 })
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -216,7 +220,8 @@ def account_access_request(payload: Mapping[str, Any]) -> AccountAccessRequest:
     if type(enable) is not bool:
         raise ApplicationServiceError("connectors.invalid_request", "enable_for_self must be true or false")
     policy = {name: payload[name] for name in (*_ACCOUNT_ACCESS_FLAGS, "allowed_tools") if name in payload}
-    supplied = {name: payload[name] for name in (*_ACCOUNT_ACCESS_LISTS, "allow_public_posts", "expires_at")
+    supplied = {name: payload[name] for name in (*_ACCOUNT_ACCESS_LISTS, "allow_public_posts",
+                                                 "allow_all_repositories", "expires_at")
                 if name in payload}
     try:
         checked = normalize_policy({**policy, "agent_access": supplied})
@@ -295,6 +300,10 @@ def _account_access(manager: ConnectorManager, context: ApplicationServiceContex
     enabled = caller.principal_id in updated["policy"]["agent_access"]["principals"]
     result = _account_stub(updated, enabled, mask_label=True)
     result["policy"]["agent_access"] = {"principals": [caller.principal_id] if enabled else []}
+    if enabled and updated["provider"] == "github":
+        # The agent may see its own repository scope; never other principals or lists.
+        result["policy"]["agent_access"]["allow_all_repositories"] = bool(
+            updated["policy"]["agent_access"].get("allow_all_repositories", False))
     return result
 
 
@@ -355,7 +364,8 @@ def accounts_summary(manager: ConnectorManager, provider: str = "", *, caller: C
             f"{len(available)} connected account(s) are not enabled for you yet (available_without_access). "
             "If the person asks, propose the change with application.connectors.invoke.effects action account_access, the exact "
             "connection_id, expected_policy_sha256 copied from that entry, and enable_for_self true; they "
-            "approve it on a card in chat. They can also use Settings -> Intelligence -> Accounts."
+            "approve it on a card in chat. For GitHub, allow_all_repositories true (with github_repositories []) "
+            "covers every repository on the account. They can also use Settings -> Intelligence -> Accounts."
         )
     summary = {
         "provider": provider,
@@ -396,12 +406,22 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
             row = CONNECTOR_OPERATIONS.get(action)
             if row is None:
                 raise ApplicationServiceError("connectors.invalid_request", "Unknown connector action")
+            if action == "github.delete_repository" and not (
+                caller.local_ui or (context.principal.transport == "internal" and context.mediated_workload_id is not None)
+            ):
+                raise ApplicationServiceError(
+                    "connectors.approval_required",
+                    "Repository deletion needs the person's approval in the local Agent Rocko chat.", status=403,
+                )
             _fields(payload, {"action", "connection_id", "arguments"})
             arguments = payload.get("arguments", {})
             if not isinstance(arguments, Mapping) or len(arguments) > _MAX_ARGUMENTS:
                 raise ApplicationServiceError("connectors.invalid_request", "arguments must be a bounded object")
             provider, operation, effect, tool_name = row
-            args = {key: value for key, value in _thaw_json(arguments).items() if value is not None}
+            args = _thaw_json(arguments)
+            # These GitHub operations distinguish omitted fields from explicit JSON null.
+            if provider != "github" or operation not in _GITHUB_STRICT_ARGUMENT_OPERATIONS:
+                args = {key: value for key, value in args.items() if value is not None}
             connection_id = _text(payload, "connection_id", required=False, maximum=64)
             if connection_id:
                 args["connection_id"] = connection_id
