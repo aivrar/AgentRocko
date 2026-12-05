@@ -48,7 +48,8 @@ from .mediated_context_rollover import (
     encoded as context_encoded,
     projection_version,
     read_artifact as read_context_artifact,
-    result_head_present, result_number_limit, store_tool_result_archive, validate_projection, without_result_heads,
+    remember_shown_reader_ends, result_head_present, result_number_limit, store_tool_result_archive,
+    validate_projection, without_result_heads,
 )
 from .model_provider import remember_prompt_count, send_shape  # ctxfit2
 from .model_provider import (
@@ -2114,7 +2115,7 @@ class MediatedModelToolTurnRunner:
                 "source_sha256": _sha256(context_encoded([message.as_dict() for message in messages])),
                 "projection_sha256": _sha256(context_encoded([message.as_dict() for message in headless]))}
 
-    def _context_messages(self, base, messages, base_request_sha256, turn, promoted_tool_ids, *, context_version=1, host_note=None, system_prefix=False, tail_status=False, final_answer_only=False, exact_catalog_options=None, counted_budget=None, task_source_reader=False):
+    def _context_messages(self, base, messages, base_request_sha256, turn, promoted_tool_ids, *, context_version=1, host_note=None, system_prefix=False, tail_status=False, final_answer_only=False, exact_catalog_options=None, counted_budget=None, task_source_reader=False, reader_ends=None):
         """Project completed tool exchanges; canonical reconstruction stays exact."""
         graph = self.tool_executor.operation_graph
         key = _hash_id("model-context", graph.stream_id, base.request_id, str(turn))
@@ -2135,7 +2136,8 @@ class MediatedModelToolTurnRunner:
                 try:
                     projected = self._context_call(base.request_id, turn, "saved_projection_validate",
                                                     validate_projection, graph.artifact_store, saved.payload,
-                                                    messages=messages, base_count=len(base.messages), version=context_version)
+                                                    messages=messages, base_count=len(base.messages), version=context_version,
+                                                    reader_ends=reader_ends)
                 except (ValueError, TypeError, KeyError, OSError) as error:
                     raise MediatedModelToolTurnIndeterminate("context rollover integrity verification failed") from error
                 return projected, True
@@ -2208,7 +2210,8 @@ class MediatedModelToolTurnRunner:
                         return messages, context_read
             try:
                 projection = self._context_call(base.request_id, turn, "projection_build", create_projection,
-                                                graph.artifact_store, messages, len(base.messages), budget, version=context_version)
+                                                graph.artifact_store, messages, len(base.messages), budget,
+                                                version=context_version, reader_ends=reader_ends)
             except ContextRolloverCapacityError as error:
                 raise ModelProviderError("context_budget_exhausted", str(error)) from error
             except (ValueError, TypeError, KeyError, OSError) as error:
@@ -2221,7 +2224,8 @@ class MediatedModelToolTurnRunner:
                        "turn": turn, "context_tokens": self.context_tokens}
             projected = self._context_call(base.request_id, turn, "projection_validate",
                                             validate_projection, graph.artifact_store, payload,
-                                            messages=messages, base_count=len(base.messages), version=context_version)
+                                            messages=messages, base_count=len(base.messages), version=context_version,
+                                            reader_ends=reader_ends)
             # Required application/discovery/read schemas must fit before committing.
             try:
                 self._context_call(base.request_id, turn, "projected_catalog_fit", self._turn_catalog,
@@ -2243,13 +2247,15 @@ class MediatedModelToolTurnRunner:
                 try:
                     fallback = self._context_call(base.request_id, turn, "fallback_projection_build",
                                                  create_projection, graph.artifact_store, messages, len(base.messages), budget,
-                                                 version=context_version, restore_original_exchanges=False)
+                                                 version=context_version, restore_original_exchanges=False,
+                                                 reader_ends=reader_ends)
                     if fallback is None:
                         raise error
                     payload = {**payload, **fallback}
                     projected = self._context_call(base.request_id, turn, "fallback_projection_validate",
                                                     validate_projection, graph.artifact_store, payload, messages=messages,
-                                                    base_count=len(base.messages), version=context_version)
+                                                    base_count=len(base.messages), version=context_version,
+                                                    reader_ends=reader_ends)
                 except ContextRolloverCapacityError as capacity_error:
                     raise ModelProviderError("context_budget_exhausted", str(capacity_error)) from capacity_error
                 except (ValueError, TypeError, KeyError, OSError) as integrity_error:
@@ -4921,6 +4927,7 @@ class MediatedModelToolTurnRunner:
         last_refusals: dict[str, str] = {}
         guard_refused: set[str] = set()  # calls the host refused without running them (not a real refusal)
         recall_counts = {}
+        reader_ends = {}
         legacy_capped_read = False
         reader_floor_pending = False
         pending_unarchived = {}
@@ -5173,6 +5180,7 @@ class MediatedModelToolTurnRunner:
                          or (context_version >= 45 and self.routing_binding.phase == 'chat'
                              and self.context_ceiling == self.context_tokens) else None),
                     counted_budget=counted_budget, task_source_reader=overflow_heads and bool(task_sources),
+                    reader_ends=reader_ends,
                 )
                 if projected_messages != messages:
                     archive_incomplete = any(
@@ -5186,6 +5194,7 @@ class MediatedModelToolTurnRunner:
                                       "original_bytes": len(context_encoded([item.as_dict() for item in messages])),
                                       "retained_bytes": len(context_encoded([item.as_dict() for item in projected_messages]))})
                 selection_messages = projected_messages if tail_status else None
+                reader_messages = projected_messages[len(base_request.messages):] if context_version >= 46 else ()
                 projected_messages = self._with_host_note(base_request, projected_messages, host_note, system_prefix=system_prefix, tail_status=tail_status)
                 definitions, binding_by_name, visibility = self._turn_catalog(
                     turn_base,
@@ -5429,6 +5438,8 @@ class MediatedModelToolTurnRunner:
                 raise
             finally:
                 WAITS.reset(waits_token)
+            if reader_messages:
+                remember_shown_reader_ends(reader_messages, reader_ends)
             if pending_unarchived:
                 # Persist only the row sent after rollover in an observed exchange.
                 graph = self.tool_executor.operation_graph
