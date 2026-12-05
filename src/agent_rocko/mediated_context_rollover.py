@@ -421,11 +421,43 @@ def _exchange_indexes(rows, base_count, *, version=5):
     return candidates
 
 
+def _compact_archived_reads(projected, base_count):
+    """Keep locators and shown ranges for completed discovery and recall under pressure.
+
+    The exact receipts stay in the archived exchanges. Live call/result pairs,
+    failures and other tools keep their full receipts in the projection.
+    """
+    compacted = list(projected)
+    changed = False
+    for index in range(base_count, len(projected)):
+        row = projected[index]
+        if row["role"] != "assistant" or row.get("tool_calls"):
+            continue
+        payload = json.loads(row["content"])
+        compacted_row = False
+        for receipt in payload.get("archived_tool_exchange", ()):
+            if (receipt.get("tool_name") not in ("tool_catalog_page", "tool_schema", READ_TOOL_NAME)
+                    or receipt.get("status") != "succeeded" or "archived_result" not in receipt):
+                continue
+            for key in ("receipt", "result", "schema_version"):
+                receipt.pop(key, None)
+            if "folded_context_reads" in receipt:
+                receipt["folded_context_reads"].pop("notice", None)
+            compacted_row = True
+        if compacted_row:
+            compacted[index] = {**row, "content": encoded(payload).decode("utf-8")}
+            changed = True
+    return compacted if changed else None
+
+
 def minimum_projection_rows(messages, base_count, *, version):
     """Preview the smallest legal projection without writing any artifacts."""
     rows = [message.as_dict() for message in messages]
     indexes = _exchange_indexes(rows, base_count, version=version)
-    return _exchange_projection(rows, base_count, indexes, version)[0]
+    projected, _ = _exchange_projection(rows, base_count, indexes, version)
+    if version >= 46:
+        return _compact_archived_reads(projected, base_count) or projected
+    return projected
 
 
 def fresh_projection_rows(messages, base_count, *, version, complete_groups=1, workspace_reads=False, workspace_read_limit=None, reserve_read_observations=False):
@@ -1196,10 +1228,15 @@ def create_projection(store, messages, base_count, budget, *, version=1, restore
     projected = list(rows)
     references = {}
     replaced = []
+    compacted_reads = None
     target = budget * 3 // 4
     if version >= 5:
         replaced = _exchange_indexes(rows, base_count, version=version)
         projected, _ = _exchange_projection(rows, base_count, replaced, version, reader_ends=reader_ends)
+        if version >= 46 and len(encoded(projected)) > budget:
+            compacted_reads = _compact_archived_reads(projected, base_count)
+            if compacted_reads is not None:
+                projected = compacted_reads
         if version >= 9 and (not protected or version >= 28):
             # Protected readers remain exact and outside replaced. V28 also
             # restores fitting non-reader siblings before older optional fillers.
@@ -1254,6 +1291,8 @@ def create_projection(store, messages, base_count, budget, *, version=1, restore
                 "replaced_indexes": replaced}
     if version >= 46 and reader_ends:
         manifest["reader_ends"] = reader_ends
+    if compacted_reads is not None:
+        manifest["compacted_archived_reads"] = True
     version_fields = {} if version == 1 else {"context_version": version}
     if version >= 21:
         version_fields["restore_original_exchanges"] = restore_original_exchanges
@@ -1290,6 +1329,11 @@ def validate_projection(store, payload, *, messages=None, base_count=None, versi
                 or any(type(end) is not int or end < 0 for end in shown_reader_ends.values())
                 or (reader_ends is not None and shown_reader_ends != reader_ends)):
             raise ValueError("context reader ranges differ from observed requests")
+    compacted_reads = version >= 46 and "compacted_archived_reads" in manifest
+    if compacted_reads:
+        fields.add("compacted_archived_reads")
+        if manifest["compacted_archived_reads"] is not True:
+            raise ValueError("context archived read compaction is invalid")
     if set(manifest) != fields or projection_version(manifest) != version:
         raise ValueError("context manifest has incorrect fields")
     sources = manifest["sources"]
@@ -1320,6 +1364,10 @@ def validate_projection(store, payload, *, messages=None, base_count=None, versi
         raise ValueError("context projection hides the latest exact reader response")
     if version >= 5:
         projected, archived = _exchange_projection(rows, count, indexes, version, reader_ends=shown_reader_ends)
+        if compacted_reads:
+            projected = _compact_archived_reads(projected, count)
+            if projected is None:
+                raise ValueError("context archived read compaction is invalid")
         for reference, row in archived.values():
             if read_artifact(store, reference, version=version) != encoded(row):
                 raise ValueError("context exchange archive differs from exact sources")

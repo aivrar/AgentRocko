@@ -1637,7 +1637,9 @@ def _tool_projections(
     default_action = mixed["default_action"]
     read_actions = mixed["read_only"]
     effect_actions = mixed["external_effect"]
-    if definition.capability_id == "connectors.invoke" and discovery_version >= UPSTREAM_CONTRIBUTION_DISCOVERY:
+    connector_guidance = (definition.capability_id == "connectors.invoke"
+                          and discovery_version >= UPSTREAM_CONTRIBUTION_DISCOVERY)
+    if connector_guidance:
         read_actions = CONNECTOR_READ_ACTIONS
         effect_actions = CONNECTOR_EFFECT_ACTIONS
     if definition.capability_id == "storage.manage" and discovery_version >= STORAGE_SHRINK_DISCOVERY:
@@ -1649,13 +1651,17 @@ def _tool_projections(
         or read_actions & effect_actions
     ):
         raise RuntimeError("mixed application-service action policy is invalid")
+    read_tool = _tool_definition(definition, effect="read_only", allowed_actions=read_actions)
+    if connector_guidance:
+        read_tool = replace(
+            read_tool, argument_schema=read_tool.as_dict()["argument_schema"],
+            description=("Read-only connected-account actions. For writes, creating GitHub repositories, branches, "
+                         "files or PRs, fork/sync, upstream bug-fix PRs, or changing account access (account_access), "
+                         "use application.connectors.invoke.effects. " + read_tool.description),
+        )
     return (
         (
-            _tool_definition(
-                definition,
-                effect="read_only",
-                allowed_actions=read_actions,
-            ),
+            read_tool,
             read_actions,
             default_action,
         ),

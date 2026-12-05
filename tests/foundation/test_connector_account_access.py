@@ -29,12 +29,15 @@ from agent_rocko.connector_application_services import (
 )
 from agent_rocko.connectors.core import ConnectorError
 from agent_rocko.chat_tool_catalog_snapshot import ExpiredTurnCatalogChanged, verify_chat_catalog
+from agent_rocko.harness_routing import default_harness_routing_policy
 from agent_rocko.mediated_application_services import _validate_connector_account_access
 from agent_rocko.mediated_tool_builtin import default_mediated_tool_registry
+from agent_rocko.mediated_tool_contracts import MediatedToolContext
 from agent_rocko.model_tool_contracts import ModelToolCall
 from agent_rocko.orchestrator_application_services import build_orchestrator_application_service_bindings
 
 from .test_connector_application_services import TOKEN, INGRESS, FakeGitHub, FakeGmail, _ui
+from .test_harness_routing import _route
 from .test_orchestrator_fabric import _ToolExecutor, _mediated_chat_fabric
 
 CATALOG = Path(__file__).resolve().parents[2] / "config" / "product" / "application-services.json"
@@ -377,3 +380,27 @@ def test_connector_action_changes_catalog_hash_without_rebinding_discovery(world
     with pytest.raises(ExpiredTurnCatalogChanged, match="tools changed"):
         verify_chat_catalog(current, frozen_before_account_access)
     verify_chat_catalog(current, {"catalog_sha256": registry_for_discovery_138().catalog_sha256})
+
+
+def test_connector_discovery_points_to_writes_and_surfaces_both_tools(world, tmp_path):
+    _manager, _manage, _invoke, services = world
+    read_tool = "application.connectors.invoke"
+    binding = default_harness_routing_policy().bind("chat", _route(), core_system_prompt="Discover tools")
+    context = MediatedToolContext(tmp_path, "operation", "workload", "invocation", "lease", 1, 1,
+                                  routing_binding=binding, result_page_bytes=1)
+
+    for version in (138, 139):
+        catalog = mediated.application_service_tool_catalog(services, principal_id=ROCKO, discovery_version=version)
+        registry = default_mediated_tool_registry(application_tool_catalog=catalog, discovery_version=version,
+                                                 include_model_discovery=True)
+        describe = registry.resolve("tool.schema", registry.schema("tool.schema", binding)["version"]).handler
+        search = registry.resolve("tool.catalog_page", registry.schema("tool.catalog_page", binding)["version"]).handler
+        description = describe(context, {"tool_id": read_tool})["tool"]["description"]
+        if version == 138:
+            assert registry.catalog_sha256 == "08d83e74261f42ad126b9463a6b9eb8dec26ad6e25c9c80b63f89fa986d87e21"
+            assert EFFECT_TOOL not in description
+            assert [row["tool_id"] for row in search(context, {"query": "connectors.invoke"})["tools"]] == [read_tool]
+        else:
+            assert f"use {EFFECT_TOOL}" in description and "For writes" in description
+            for query in ("github", "github connectors", "connectors.invoke"):
+                assert [row["tool_id"] for row in search(context, {"query": query})["tools"]] == [read_tool, EFFECT_TOOL]

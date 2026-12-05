@@ -2087,11 +2087,18 @@ def default_mediated_tool_registry(
         manifest = registry.manifest(context.routing_binding)
         rows = list(manifest["tools"])
         action_hints = {}
+        connector_matches = []
         if discovery_version >= 85:
             # Descriptions are excerpted below. Keep the exact read/action
             # distinction visible without changing definitions or permissions.
-            from .mediated_application_services import _read_projections
+            from .mediated_application_services import UPSTREAM_CONTRIBUTION_DISCOVERY, _read_projections
             visible = {row["tool_id"]: row for row in rows}
+            if discovery_version >= UPSTREAM_CONTRIBUTION_DISCOVERY and query in {
+                "github", "github connectors", "connectors github", "connectors.invoke", "application.connectors.invoke",
+            }:
+                connector_matches = [visible[tool_id] for tool_id in (
+                    "application.connectors.invoke", "application.connectors.invoke.effects",
+                ) if tool_id in visible]
             for projection in _read_projections(discovery_version):
                 observer = visible.get(projection.tool_id)
                 if (observer is None or observer["effect"] != "read_only"
@@ -2153,6 +2160,10 @@ def default_mediated_tool_registry(
                          (str(row["tool_id"]) + " " + str(row["category"])).casefold()]
                 matches = exact or named or matches
             rows = matches
+        if connector_matches:
+            # The exact read-tool query also offers its write counterpart. For a GitHub
+            # keyword search, put both ahead of incidental mentions in other tools.
+            rows = connector_matches + [row for row in rows if row not in connector_matches]
         page = rows[offset : offset + limit]
         if discovery_version >= 43:
             header = {
@@ -2169,6 +2180,9 @@ def default_mediated_tool_registry(
                               "invoking it."),
             }
             summaries = []
+            # Keep the connector pair together on its first page even under a tight soft byte budget.
+            min_page_rows = 2 if offset == 0 and len(connector_matches) == 2 else 1
+            byte_budget = 16 * 1024 if context.result_page_bytes is None else min(16 * 1024, context.result_page_bytes)
             for row in page:
                 description = str(row.get("description", ""))
                 excerpt = description.encode("utf-8")[:512].decode("utf-8", errors="ignore")
@@ -2180,12 +2194,11 @@ def default_mediated_tool_registry(
                 size = len(_canonical_json(candidate, name="tool discovery page"))
                 # ctxfit1 F5: the room the next turn leaves on this route's window, when the runner carries it,
                 # can only lower the 16 KiB bound. While rows remain a page holds at least one.
-                if size > (16 * 1024 if context.result_page_bytes is None
-                           else min(16 * 1024, context.result_page_bytes)):
+                if size > 16 * 1024:
                     if not summaries:
-                        if size > 16 * 1024:
-                            raise ValueError("one discovery summary exceeds the page byte limit")
-                        summaries.append(summary)
+                        raise ValueError("one discovery summary exceeds the page byte limit")
+                    break
+                if size > byte_budget and len(summaries) >= min_page_rows:
                     break
                 summaries.append(summary)
             count = offset + len(summaries)

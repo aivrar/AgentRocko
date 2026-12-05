@@ -147,6 +147,58 @@ def test_irreducible_required_context_still_reports_capacity(tmp_path):
         create_projection(store, _batch_transcript(), 1, 3000, version=46)
 
 
+def test_sixth_grok_batch_allocates_recall_after_mixed_discovery_history(tmp_path):
+    route = ModelRoute("xai.grok-cli", "https://x.ai/cli", "grok-4.6", "remote_allowed", native_cli=True)
+    env = _environment(tmp_path)
+    env = replace(env, binding=default_harness_routing_policy().bind(
+        env.binding.phase, route, core_system_prompt="Read the saved evidence."))
+    registry = default_mediated_tool_registry(include_model_discovery=True)
+    provider = _ScriptedProvider(route, [])
+    provider.context_tokens = 32768
+    runner, _ = _turn_runner(env, provider, registry)
+    base = replace(_request("grok-discovery-and-recall"), messages=(
+        ModelMessage("system", "Exact instructions. " + "x" * 64000),
+        ModelMessage("user", "Read the saved evidence."),
+    ), max_output_tokens=2048)
+    messages = list(base.messages)
+    for turn in range(1, 6):
+        discovery = tuple(ModelToolCall(f"turn-{turn}-discovery-{i:032d}", name, args)
+                          for i, (name, args) in enumerate((
+                              ("tool_schema", {"tool_id": "application.connectors.invoke"}),
+                              ("tool_catalog_page", {"query": "github"}),
+                              ("tool_schema", {"tool_id": "application.connectors.invoke.effects"}),
+                              ("tool_catalog_page", {"query": "connectors.invoke"}),
+                          )))
+        reads = tuple(ModelToolCall(f"turn-{turn}-recall-{i:032d}", READ_TOOL_NAME,
+                                    {"result": i + 1, "offset": 0, "limit": 8000}) for i in range(2))
+        messages.append(ModelMessage("assistant", "", (*discovery, *reads)))
+        messages.extend(_message(call, {"description": "d" * 2500}) for call in discovery)
+        messages.extend(_message(call, _page(0, 8000)) for call in reads)
+    first_tool_result = messages[3]
+    calls = tuple(ModelToolCall(f"final-recall-{i:032d}", READ_TOOL_NAME,
+                                {"result": i + 1, "offset": 8000, "limit": 8000}) for i in range(5))
+    messages.append(ModelMessage("assistant", "", calls))
+    pages = {call.call_id: _page(8000, 8000) for call in calls}
+
+    lengths = runner._allocate_reader_pages(base, messages, calls, pages, set(), context_version=46, host_note=None)
+    assert runner.context_tokens == runner.context_ceiling == 32768
+    assert len(lengths) == 5 and min(lengths.values()) > 1
+    for call in calls:
+        length = lengths[call.call_id]
+        messages.append(_message(call, _page(8000, length)))
+    budget = runner._context_message_budget(base, messages, set(), context_version=46)
+    projection = create_projection(env.artifact_store, messages, len(base.messages), budget, version=46)
+    projected = validate_projection(env.artifact_store, projection, messages=messages, version=46)
+    assert projected[-6:] == messages[-6:]
+    manifest = json.loads(read_artifact(env.artifact_store, projection["source_manifest"], version=46))
+    assert manifest["compacted_archived_reads"] is True
+    archived = validate_projection(env.artifact_store, projection, version=46)
+    assert json.loads(archived[1][1]["content"])["tool_result"] == first_tool_result.as_dict()
+    folded = next(receipt["folded_context_reads"] for row in projected if '"folded_context_reads"' in row.content
+                  for receipt in json.loads(row.content)["archived_tool_exchange"] if "folded_context_reads" in receipt)
+    assert folded["ranges"] == [[0, 8000]] and folded["next_offset"] == 8000
+
+
 def test_grok_window_reader_batch_continues_to_the_next_turn(tmp_path, monkeypatch):
     """Runner path: 32768-token window and ceiling, three parallel reads granted 32768 + 8000 + 8000
     characters by an allocation that no longer matches the next request (the live drift)."""
