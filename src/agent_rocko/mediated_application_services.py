@@ -1652,12 +1652,27 @@ def _tool_projections(
     ):
         raise RuntimeError("mixed application-service action policy is invalid")
     read_tool = _tool_definition(definition, effect="read_only", allowed_actions=read_actions)
+    effect_tool = _tool_definition(
+        definition,
+        effect="external_effect",
+        allowed_actions=effect_actions,
+        split_effect=True,
+    )
     if connector_guidance:
         read_tool = replace(
             read_tool, argument_schema=read_tool.as_dict()["argument_schema"],
-            description=("Read-only connected-account actions. For writes, creating GitHub repositories, branches, "
+            description=("Read-only connected-account actions. For provider actions (e.g. github.*), pass "
+                         "connection_id (from action 'accounts') and put operation parameters inside arguments: {...}. "
+                         "For writes, creating GitHub repositories, branches, "
                          "files or PRs, fork/sync, upstream bug-fix PRs, or changing account access (account_access), "
                          "use application.connectors.invoke.effects. " + read_tool.description),
+        )
+        effect_tool = replace(
+            effect_tool, argument_schema=effect_tool.as_dict()["argument_schema"],
+            description=("Connected-account write and effect actions. For provider actions (e.g. "
+                         "github.create_repository, github.create_or_update_file, github.contribute_upstream_fix), "
+                         "pass connection_id (from application.connectors.invoke action 'accounts') and put operation "
+                         "parameters inside arguments: {...}. " + effect_tool.description),
         )
     return (
         (
@@ -1666,12 +1681,7 @@ def _tool_projections(
             default_action,
         ),
         (
-            _tool_definition(
-                definition,
-                effect="external_effect",
-                allowed_actions=effect_actions,
-                split_effect=True,
-            ),
+            effect_tool,
             effect_actions,
             None,
         ),
