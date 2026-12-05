@@ -71,6 +71,15 @@ class ChatHistoryWindow(tuple):
         return value
 
 
+class VerifiedPolicyEvents(tuple):
+    """Verified policy snapshot events carrying the exact (revision, last_sequence, head_hash) receipt."""
+
+    def __new__(cls, events, *, receipt=None):
+        value = super().__new__(cls, events)
+        value.verified_receipt = receipt
+        return value
+
+
 @dataclass(frozen=True)
 class _Prefix:
     last_sequence: int
@@ -287,7 +296,7 @@ class ContextHistoryWindows:
             # chain and the absence of any later policy within its captured head.
             history = self.events.read_stream(stream_id)
             if not history:
-                return (), None
+                return VerifiedPolicyEvents(()), None
             policies = {}
             selected = {}
             for event in history:
@@ -301,13 +310,15 @@ class ContextHistoryWindows:
                 selected[head_event.sequence] = head_event
             if not policies and not head:
                 selected[history[0].sequence] = history[0]
-            return tuple(selected[sequence] for sequence in sorted(selected)), head_event
+            return VerifiedPolicyEvents(
+                tuple(selected[sequence] for sequence in sorted(selected)), receipt=None,
+            ), head_event
 
         first = self.events.read_stream_page(stream_id, limit=1)
         if self.events.context_history_revision() != revision:
             raise ContextCheckpointIntegrityError('history changed while its policy snapshot was read')
         if not first.events:
-            return (), None
+            return VerifiedPolicyEvents(()), None
         source = ContextSourceReceipt(stream_id, 1, first.stream_sequence,
             first.stream_sequence, first.stream_head_hash)
         self.verify(source, should_yield=should_yield)  # sw28: may stop early and keep its progress.
@@ -339,7 +350,9 @@ class ContextHistoryWindows:
             events = tuple(sorted(rows.values(), key=lambda event: event.sequence))
         if self.events.context_history_revision() != revision:
             raise ContextCheckpointIntegrityError('history changed while its policy snapshot was read')
-        return events, head_event
+        return VerifiedPolicyEvents(
+            events, receipt=(revision, source.last_sequence, source.head_event_hash),
+        ), head_event
 
     def read_checkpoint_input(self, stream_id, event_types, *, limit):
         """Source268: the events of these types within one verified prefix, and that prefix's receipt (1 to head);
