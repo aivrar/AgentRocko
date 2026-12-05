@@ -298,7 +298,7 @@ def create_conversation(fabric, *, creation: Mapping, conversation: Mapping, pri
                 experiment_id=config['experiment_id'], request_sha256=request_hash, created_by=actor)
 
         def initialize(capsule):
-            fabric.harness.runtime._ensure_session(capsule.session)
+            fabric.harness.runtime._ensure_session(capsule.session, policy_only=True)
             workspace = None
             project_options = project_origin = None
             if mode == 'new_project':

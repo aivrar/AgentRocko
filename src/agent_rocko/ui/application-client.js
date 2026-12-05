@@ -10,6 +10,17 @@ const REQUEST_ID_HEADER = "X-Agent-Rocko-Request-Id";
 const CSRF_HEADER = "X-Agent-Rocko-CSRF";
 const TIMEOUT_HEADER = "X-Agent-Rocko-Timeout-Ms";
 const TIME_ZONE_HEADER = "X-Agent-Rocko-Time-Zone";
+// The server's UI bundle identity for this start. A change means this page runs code older than the server's.
+const UI_REVISION_HEADER = "X-Agent-Rocko-UI-Revision";
+const UI_REVISION = /^[0-9a-f]{64}$/i;
+export const UI_OUTDATED_SEND_ERROR = "Agent Rocko was updated in the background. Reload this page first, then send your message.";
+
+function requiresCurrentUi(path, method, body) {
+  return method === "POST" && (
+    (path === "/orchestrators/chat" && ["send", "approve", "decline", "resume_notification"].includes(body?.action ?? "send")) ||
+    (path === "/models/fleet" && body?.action === "endpoints.chat_keys")
+  );
+}
 const SESSION_TIMEOUT_MS = 5000;
 const DEFAULT_TIMEOUT_MS = 30000;
 const MAX_TIMEOUT_MS = 15 * 60 * 1000;
@@ -674,10 +685,52 @@ export class FirstPartyApplicationClient {
     this._readCoordinator = new ReadRequestCoordinator();
     this._readGeneration = 0;
     this._disposed = false;
+    const loadedRevision = globalThis.document?.querySelector?.('meta[name="agent-rocko-ui-revision"]')?.content;
+    this._loadedUiRevision = typeof loadedRevision === "string" && UI_REVISION.test(loadedRevision)
+      ? loadedRevision.toLowerCase()
+      : null;
+    this._uiOutdated = false;
+    this._uiOutdatedListeners = new Set();
   }
 
   get disposed() {
     return this._disposed;
+  }
+
+  // Once the server reports a different revision from the loaded page, the tab needs a reload.
+  get uiOutdated() {
+    return this._uiOutdated;
+  }
+
+  isUiOutdated() {
+    return this._uiOutdated;
+  }
+
+  // Calls `listener` once when the page becomes outdated (at once when it already is). Returns an unsubscribe function.
+  onUiOutdated(listener) {
+    if (typeof listener !== "function") throw new TypeError("listener must be a function");
+    if (this._uiOutdated) {
+      listener();
+      return () => {};
+    }
+    this._uiOutdatedListeners.add(listener);
+    return () => { this._uiOutdatedListeners.delete(listener); };
+  }
+
+  _observeUiRevision(revision) {
+    if (typeof revision !== "string" || !UI_REVISION.test(revision)) return;
+    revision = revision.toLowerCase();
+    if (this._loadedUiRevision === null) {
+      this._loadedUiRevision = revision;
+      return;
+    }
+    if (this._uiOutdated || revision === this._loadedUiRevision) return;
+    this._uiOutdated = true;
+    const listeners = [...this._uiOutdatedListeners];
+    this._uiOutdatedListeners.clear();
+    for (const listener of listeners) {
+      try { listener(); } catch (error) { queueMicrotask(() => { throw error; }); }
+    }
   }
 
   // Linux portable: the host the server runs on, from the UI session ("linux" or "windows", the default until a
@@ -716,7 +769,9 @@ export class FirstPartyApplicationClient {
     }
   }
 
-  async _fetchResponse(path, init, timeoutMs, externalSignal, consume, { control = false, onDispatch = null } = {}) {
+  async _fetchResponse(path, init, timeoutMs, externalSignal, consume, {
+    control = false, onDispatch = null, currentUiRequired = false
+  } = {}) {
     this._assertUsable();
     if (typeof consume !== "function") throw new TypeError("consume must be a function");
     const controllers = control ? this._controlControllers : this._activeControllers;
@@ -742,6 +797,9 @@ export class FirstPartyApplicationClient {
       releaseTransport = await takeTransport(controller.signal, control);
       this._assertUsable();
       if (controller.signal.aborted) throw readCancellationError(controller.signal);
+      if (currentUiRequired && this.isUiOutdated()) {
+        throw new ApplicationClientError(UI_OUTDATED_SEND_ERROR, { code: "ui.outdated" });
+      }
       const remaining = Math.floor(dispatchDeadline - performance.now());
       if (remaining <= 0) { timerExpired = true; throw new Error("Dispatch deadline expired"); }
       if (init.headers && Object.hasOwn(init.headers, TIMEOUT_HEADER)) {
@@ -760,6 +818,7 @@ export class FirstPartyApplicationClient {
       });
       const sourceRevision = response.headers.get("X-Agent-Rocko-Source-Revision");
       if (/^[0-9a-f]{64}$/.test(sourceRevision ?? "")) this.diagnosticSourceRevision = sourceRevision;
+      this._observeUiRevision(response.headers.get(UI_REVISION_HEADER));
       const startupNotice = response.headers.get("X-Agent-Rocko-Startup-Notice");
       if (typeof startupNotice === "string" && startupNotice.length <= 1024 && /^[\x20-\x7e]+$/.test(startupNotice)) this.startupNotice = startupNotice;
       return await consume(response);
@@ -884,6 +943,7 @@ export class FirstPartyApplicationClient {
     const selectedTimeout = normalizeTimeout(timeoutMs, componentDownload ? COMPONENT_DOWNLOAD_TIMEOUT_MS :
       modelLoad ? MODEL_LOAD_TIMEOUT_MS : MAX_TIMEOUT_MS);
     const encodedBody = encodeBody(normalizedMethod, body);
+    const currentUiRequired = requiresCurrentUi(normalizedPath, normalizedMethod, body);
     const RETRY_DELAYS = [150, 300, 600];
 
     const invokeWithRetries = async (outerSignal) => {
@@ -945,7 +1005,7 @@ export class FirstPartyApplicationClient {
           { method: normalizedMethod, headers, body: encodedBody },
           afterSessionTime,
           outerSignal,
-          { onDispatch: onRequest ? () => onRequest({ requestId: id, sessionId: session.sessionId }) : null }
+          { currentUiRequired, onDispatch: onRequest ? () => onRequest({ requestId: id, sessionId: session.sessionId }) : null }
         );
 
         if (isStaleSessionAuth(response.status, payload)) {
@@ -1028,6 +1088,7 @@ export class FirstPartyApplicationClient {
     const chatTurn = normalizedMethod === "POST" && normalizedPath === "/orchestrators/chat" && body?.action === "send";
     const selectedTimeout = normalizeTimeout(timeoutMs, chatTurn ? CHAT_TURN_TIMEOUT_MS : MAX_TIMEOUT_MS);
     const encodedBody = encodeBody(normalizedMethod, body);
+    const currentUiRequired = requiresCurrentUi(normalizedPath, normalizedMethod, body);
     boundedStreamLimit(maxResponseBytes, "maxResponseBytes", MAX_JSON_RESPONSE_BYTES);
     boundedStreamLimit(
       maxEventBytes,
@@ -1068,7 +1129,8 @@ export class FirstPartyApplicationClient {
               onEvent
             })
           };
-        }
+        },
+        { currentUiRequired }
       );
       if (isStaleSessionAuth(result.response.status, result.errorPayload)) {
         this.resetSession(session);

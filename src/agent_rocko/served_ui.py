@@ -7,6 +7,7 @@ repository checkpoint or becomes a second workflow authority.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import http.client
 import ipaddress
@@ -839,6 +840,34 @@ def _load_ui_bundle() -> tuple[bytes, dict[str, tuple[bytes, str]]]:
     return page, assets
 
 
+UI_REVISION_HEADER = "X-Agent-Rocko-UI-Revision"
+
+
+def ui_bundle_revision(
+    page: bytes, assets: Mapping[str, tuple[bytes, str]], *source_revisions: str | None,
+) -> str:
+    """One SHA-256 identity for the UI this server start serves.
+
+    The page embeds this identity so it can detect a newer server even on its
+    first request.
+    Every part is length-prefixed so different bundles cannot share an encoding.
+    """
+    digest = hashlib.sha256(b"agent-rocko-ui-bundle/v1\0")
+
+    def part(value: bytes) -> None:
+        digest.update(len(value).to_bytes(8, "big"))
+        digest.update(value)
+
+    part(page)
+    for route, (body, content_type) in sorted(assets.items()):
+        part(route.encode("utf-8"))
+        part(content_type.encode("utf-8"))
+        part(body)
+    for revision in source_revisions:
+        part(b"" if revision is None else revision.encode("utf-8"))
+    return digest.hexdigest()
+
+
 def make_server(
     source: Any,
     host: str = DEFAULT_AGENT_ROCKO_HOST,
@@ -965,6 +994,13 @@ def make_server(
     store = _ProjectionStore(source)
     product_manifest = load_product_manifest()
     page, ui_assets = _load_ui_bundle()
+    # Read once per server start, never per request.
+    ui_revision = ui_bundle_revision(page, ui_assets, diagnostic_source_revision, runtime_source_revision)
+    page = page.replace(
+        b"<head>",
+        f'<head>\n    <meta name="agent-rocko-ui-revision" content="{ui_revision}">'.encode("ascii"),
+        1,
+    )
     if harness_runtime is not None and harness_repository_root is None:
         raise ValueError("harness_repository_root is required with harness_runtime")
     resolved_harness_root = (
@@ -1006,6 +1042,17 @@ def make_server(
 
         def log_message(self, *_: Any) -> None:
             return
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            super().send_response(code, message)
+            self._send_revision_headers()
+
+        def _send_revision_headers(self) -> None:
+            self.send_header(UI_REVISION_HEADER, ui_revision)
+            if diagnostic_source_revision is not None:
+                self.send_header("X-Agent-Rocko-Source-Revision", diagnostic_source_revision)
+            if startup_source_notice is not None:
+                self.send_header("X-Agent-Rocko-Startup-Notice", startup_source_notice)
 
         def handle_one_request(self) -> None:
             """Close quietly when a client leaves during the final HTTP flush."""
@@ -1066,10 +1113,6 @@ def make_server(
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
-            if diagnostic_source_revision is not None:
-                self.send_header("X-Agent-Rocko-Source-Revision", diagnostic_source_revision)
-            if startup_source_notice is not None:
-                self.send_header("X-Agent-Rocko-Startup-Notice", startup_source_notice)
             for name, value in extra_headers:
                 self.send_header(name, value)
             self.end_headers()
@@ -1291,10 +1334,6 @@ def make_server(
                     self.send_header(name, value)
                 self.send_header("Content-Length", str(len(response.body)))
                 self.send_header("Connection", "close")
-                if diagnostic_source_revision is not None:
-                    self.send_header("X-Agent-Rocko-Source-Revision", diagnostic_source_revision)
-                if startup_source_notice is not None:
-                    self.send_header("X-Agent-Rocko-Startup-Notice", startup_source_notice)
                 self.end_headers()
                 self.wfile.write(response.body)
                 self.wfile.flush()

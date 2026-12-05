@@ -1844,7 +1844,7 @@ class ModelHarnessRuntime:
                 "session routing policy is being used or rebound"
             ) from exc
         try:
-            self._ensure_session(session)
+            self._ensure_session(session, policy_only=True)
             correlation_id = f"recursive-model/{workload_id}/{attempt}"
             prior = self.store.read_correlation(stream_id, correlation_id)
             accepted = _latest_payload(prior, "recursive.model.accepted")
@@ -2219,10 +2219,25 @@ class ModelHarnessRuntime:
             _latest_payload(routing, "routing.policy.bound"),
         )
 
-    def _ensure_session(self, session: SessionIdentity, *, bounded=False) -> tuple[HarnessEvent, ...]:
+    def _ensure_session(
+        self, session: SessionIdentity, *, bounded: bool = False, policy_only: bool = False,
+    ) -> tuple[HarnessEvent, ...]:
+        """Validate a session's persisted policy, initializing an empty stream.
+
+        ``policy_only`` is for callers that discard the result: it returns only
+        the latest policy events (plus head) from one verified prefix instead of
+        replaying the session's whole history.
+        """
+        if bounded and policy_only:
+            raise ValueError("bounded and policy_only cannot both be set")
         stream_id = session_stream_id(session)
-        events = (self.context_checkpoint_store.read_chat_window(stream_id) if bounded
-                  else self.store.read_stream(stream_id))
+        if policy_only:
+            events, _ = self.context_checkpoint_store.history_windows.read_policy_snapshot(
+                stream_id, head=True,
+            )
+        else:
+            events = (self.context_checkpoint_store.read_chat_window(stream_id) if bounded
+                      else self.store.read_stream(stream_id))
         if events:
             self._validate_session_policy_payloads(
                 _latest_payload(events, "context.system"),
@@ -3308,6 +3323,27 @@ class ModelHarnessRuntime:
             raise ModelHarnessRuntimeError("conversation authority session mismatch")
         return state
 
+    def completed_chat_reply(self, session: SessionIdentity, request_id: str, prompt: str) -> HarnessChatOutcome | None:
+        """Read an exact durable user reply without opening a new execution path."""
+        prior = self.store.read_correlation(session_stream_id(session), request_id)
+        if any(event.event_type == "chat.notification.message" for event in prior):
+            return None
+        user = _latest_payload(prior, "chat.user.message")
+        completed = _latest_payload(prior, "model.execution.completed")
+        if user is None or user.get("content") != prompt or completed is None:
+            return None
+        return self._replay_chat_reply(session, request_id, prior, completed)
+
+    def _replay_chat_reply(self, session, request_id, prior, completed) -> HarnessChatOutcome:
+        context = _saved_reply_context(prior)
+        self._observe_context_projection(
+            context, session_id=session.session_id, operation_id=None,
+            request_id=request_id, phase="chat_replay",
+        )
+        return HarnessChatOutcome(
+            session.session_id, request_id, "completed", _completed_chat_result(completed), context, replayed=True,
+        )
+
     @using_primary
     def chat(
         self,
@@ -3643,7 +3679,7 @@ class ModelHarnessRuntime:
                 "session already has an active model executor"
             ) from exc
         try:
-            self._ensure_session(session)
+            self._ensure_session(session, policy_only=True)
             request_sha256 = hashlib.sha256(
                 json.dumps(
                     request_identity,
@@ -3901,22 +3937,7 @@ class ModelHarnessRuntime:
             )
         completed = _latest_payload(prior, "model.execution.completed")
         if completed is not None:
-            context = _saved_reply_context(prior)
-            self._observe_context_projection(
-                context,
-                session_id=session.session_id,
-                operation_id=None,
-                request_id=request_id,
-                phase="chat_replay",
-            )
-            return HarnessChatOutcome(
-                session.session_id,
-                request_id,
-                "completed",
-                _completed_chat_result(completed),
-                context,
-                replayed=True,
-            )
+            return self._replay_chat_reply(session, request_id, prior, completed)
         latest_attempt_state = next(
             (
                 event.event_type
@@ -5356,7 +5377,7 @@ class ModelHarnessRuntime:
             ) from exc
         control: _OperationControl | None = None
         try:
-            self._ensure_session(session)
+            self._ensure_session(session, policy_only=True)
             operation = self._operation_identity(session, operation_id)
             control = self._activate(session, operation_id)
             initial_events = self._initialize_operation(

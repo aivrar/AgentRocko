@@ -18,7 +18,7 @@ import {createHostedMediaPanel} from "./hosted-media-panel.js";
 import {createMediaSourceFields, installImageNavigation} from "./media-library-controls.js";
 import {createHostStoragePanel, createSpeechCachePanel, createArtifactBudgetPanel} from "./host-storage-panel.js";
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "./storage-panel.js";
-import { FirstPartyApplicationClient } from "./application-client.js";
+import { FirstPartyApplicationClient, UI_OUTDATED_SEND_ERROR } from "./application-client.js";
 import { debugReportButton, formatDebugError, rememberBrowserIncident } from "./debug-report.js";
 import { connectionNoticeState } from "./connection-notice.js";
 import { renderChatMarkdown } from "./chat-markdown.js";
@@ -387,6 +387,9 @@ const WORK_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
   timeStyle: "medium"
 });
 const applicationClient = new FirstPartyApplicationClient();
+// A tab left open across a server update keeps running its old code, without the newest protections.
+const UI_OUTDATED_NOTICE = "Agent Rocko was updated. Reload this page to use the latest interface and protections.";
+let uiOutdatedNotice = null;
 const apiClient = new ApiClient(applicationClient);
 const comfyClient = new ComfyClient(applicationClient);
 const omniClient = new OmniClient(applicationClient);
@@ -9256,7 +9259,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     canSend: () => composerCanSend() && !starterPending,
     onStateChange: () => updateComposer(),
     onNotice: (message) => { vaultStatus.textContent = message; vaultStatus.hidden = !message; },
-    onSendSanitized: (prompt, recoveryDraft, afterIntake) => sendPrompt(prompt, false, false, {recoveryDraft, afterIntake})
+    onSendSanitized: (prompt, recoveryDraft, afterIntake, {reviewedSecretSha256} = {}) =>
+      sendPrompt(prompt, false, false, {recoveryDraft, afterIntake, reviewedSecretSha256})
   });
   pasteToken.addEventListener("click", () => { vaultStatus.hidden = true; tokenVault.openManual(); });
   const buildOptions = element("div", "conversation-build-options conversation-isolated-build");
@@ -9511,7 +9515,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   };
   const promptBytes = () => new TextEncoder().encode(input.value.trim()).byteLength;
   const composerCanSend = () => !disposed && !suspended && elements.connectionNotice.hidden &&
-    latest.sendAllowed && previewOrigins.checkValidity();
+    !applicationClient.isUiOutdated() && latest.sendAllowed && previewOrigins.checkValidity();
   const updateComposer = () => {
     // perm-levels: a saved level shows as itself; otherwise the browser's mode, as before.
     const savedLevel = executionMode.dataset?.savedLevel;
@@ -9529,12 +9533,13 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     byteCount.textContent = `${bytes.toLocaleString()} / ${CONVERSATION_CLIENT_LIMITS.maxPromptBytes.toLocaleString()} bytes`;
     byteCount.classList.toggle("danger", overLimit);
     byteCount.hidden = bytes < CONVERSATION_CLIENT_LIMITS.maxPromptBytes * 0.8;
-    input.disabled = !latest.retained;
+    const outdated = applicationClient.isUiOutdated();
+    input.disabled = !latest.retained || outdated;
     // The box takes text during a reply, so say why Send is waiting.
     help.textContent = latest.chatSetupMessage || (latest.stopAllowed && !latest.sendAllowed && latest.phase !== "waiting_approval" && latest.heldCard == null
       ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
       : "Enter to send · Shift+Enter for a new line");
-    allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !latest.sendAllowed;
+    allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !latest.sendAllowed || outdated;
     const canSend = composerCanSend() && !tokenVault.isOpen();
     send.disabled = !canSend || bytes === 0 || overLimit;
     starterRow.update(chatStartersFromSettings(uiState.settingsSnapshot),
@@ -10207,6 +10212,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
   }
   function sendPrompt(prompt, fromStarter = false, starterChecked = false, reviewed = null) {
+    if (applicationClient.isUiOutdated()) {
+      error.dataset.local = "true";
+      showError(UI_OUTDATED_SEND_ERROR);
+      return;
+    }
     if (fromStarter && !starterChecked) {
       void sendStarterPrompt(prompt);
       return;
@@ -10226,7 +10236,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     delete error.dataset.local;
     clearError();
     const submittedBuildLimit = allowBuild.checked ? Number(buildLimit.value) : null;
-    const operation = conversationClient.send(handle, prompt, reviewed?.afterIntake);
+    const operation = reviewed?.reviewedSecretSha256?.length
+      ? conversationClient.send(handle, prompt, reviewed.afterIntake, {reviewedSecretSha256: reviewed.reviewedSecretSha256})
+      : conversationClient.send(handle, prompt, reviewed?.afterIntake);
     allowBuild.checked = false;
     saveBuildOptions();
     if (!fromStarter) {
@@ -10308,6 +10320,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   });
 
   const unsubscribe = conversationClient.subscribe(handle, renderState);
+  const unsubscribeUiOutdated = applicationClient.onUiOutdated(updateComposer);
   let stopWatchingActivity = null;
   const routingPreflight = createConversationRoutingPreflight({
     invoke: (path, options) => applicationClient.invoke(path, options),
@@ -10352,6 +10365,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     routingPreflight.dispose();
     chatModelRead?.abort();
     unsubscribe();
+    unsubscribeUiOutdated();
     stopActivityWatch();
     activity.dispose();
     modelSwitch?.dispose();
@@ -11299,6 +11313,24 @@ async function requestShutdown() {
   }
 }
 
+function showUiOutdatedNotice() {
+  if (uiOutdatedNotice) return;
+  const notice = document.createElement("div");
+  notice.className = "ui-outdated-notice";
+  notice.id = "ui-outdated-notice";
+  notice.setAttribute("role", "alert");
+  const message = document.createElement("strong");
+  message.textContent = UI_OUTDATED_NOTICE;
+  const reload = document.createElement("button");
+  reload.type = "button";
+  reload.className = "button primary";
+  reload.textContent = "Reload now";
+  reload.addEventListener("click", () => window.location.reload());
+  notice.append(message, reload);
+  uiOutdatedNotice = notice;
+  document.body.prepend(notice);
+}
+
 function cacheElements() {
   elements.primaryNavigation = document.getElementById("primary-navigation");
   elements.secondaryTabs = document.getElementById("secondary-tabs");
@@ -11556,6 +11588,7 @@ function start() {
     handleProductState,
     { emitCurrent: true }
   );
+  applicationClient.onUiOutdated(showUiOutdatedNotice);
   initializeServerClients().then(() => runtimeUpdateMonitor.start()).catch((error) => reportBrowserError("startup", error));
 }
 

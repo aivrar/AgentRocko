@@ -1270,7 +1270,7 @@ class TaskExecutionAuthorization:
         lease = self.store.acquire_execution_lease(stream_id) if execution_lease is None else nullcontext(
             self.store.validate_execution_lease(execution_lease, stream_id))
         with lease, self.store.acquire_execution_lease(correlation):
-            self.fabric.harness.runtime._ensure_session(capsule.session)
+            self.fabric.harness.runtime._ensure_session(capsule.session, policy_only=True)
             rows = self._records(capsule, request_id)
             policy_version = rows[0].payload['policy_version'] if rows else _POLICY_VERSION
             # Source218: a new Full auto grant records the switches on since the last start. Research on means every

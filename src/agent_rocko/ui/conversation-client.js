@@ -1,6 +1,6 @@
 "use strict";
 
-import { APPLICATION_CLIENT_LIMITS, ApplicationClientError } from "./application-client.js";
+import { APPLICATION_CLIENT_LIMITS, ApplicationClientError, UI_OUTDATED_SEND_ERROR } from "./application-client.js";
 import {maskEndpointKeys, prepareEndpointKeyPrompt} from "./endpoint-key-intake.js";
 import { parseReviewCandidateIds } from "./isolated-build-options.js";
 import { teamResultStopLines } from "./saved-chat-activity.js";
@@ -1381,6 +1381,12 @@ export class ConversationClient {
     }
   }
 
+  _ensureCurrentUi() {
+    if (this._applicationClient.isUiOutdated?.()) {
+      throw new ConversationClientError(UI_OUTDATED_SEND_ERROR, "ui.outdated");
+    }
+  }
+
   _resolveHandle(handle) {
     if (!(handle instanceof ConversationHandle) || this._handles.get(handle.key) !== handle) {
       throw new ConversationClientError(
@@ -2445,7 +2451,8 @@ export class ConversationClient {
     }
   }
 
-  async _executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds = null, reviewCandidateIds = [], qualifyCandidateIds = [], workspaceTask = null, executionPolicy = null, followUpSuggestion = null, afterIntake = []) {
+  async _executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds = null, reviewCandidateIds = [], qualifyCandidateIds = [], workspaceTask = null, executionPolicy = null, followUpSuggestion = null, afterIntake = [], reviewedSecretSha256 = []) {
+    this._ensureCurrentUi();
     const controller = new AbortController();
     const epoch = ++selected.epoch;
     selected.controller = controller;
@@ -2483,6 +2490,7 @@ export class ConversationClient {
     try {
       normalizedPrompt = await prepareEndpointKeyPrompt(this._applicationClient, normalizedPrompt, controller.signal, afterIntake);
       this._assertEpoch(selected, epoch);
+      this._ensureCurrentUi();
       if (afterIntake.length && new TextEncoder().encode(normalizedPrompt).byteLength > MAX_PROMPT_BYTES) {
         throw new RangeError("Message exceeds its durable limit after API key intake.");
       }
@@ -2499,6 +2507,7 @@ export class ConversationClient {
           ...(executionPolicy === null ? {} : { execution_policy: executionPolicy }),
           ...(executionPolicy === null || !selected.permissionLevel ? {} : { permission_level: selected.permissionLevel }),
           ...(followUpSuggestion === null ? {} : { follow_up_suggestion: followUpSuggestion }),
+          ...(reviewedSecretSha256.length ? { reviewed_secret_sha256: reviewedSecretSha256 } : {}),
           ...(isolatedBuilds === null ? {} : { isolated_builds: { max_candidates: isolatedBuilds,
             ...(reviewCandidateIds.length ? { review_candidate_ids: reviewCandidateIds } : {}),
             ...(qualifyCandidateIds.length ? { qualify_candidate_ids: qualifyCandidateIds } : {}) } }),
@@ -2520,6 +2529,7 @@ export class ConversationClient {
       });
       this._assertEpoch(selected, epoch);
       const outcome = this._validateChatOutcome(stream.result, selected, requestId);
+      if (outcome.status !== "waiting_approval") selected.reviewedSecretRequests?.delete(requestId);
       const local = this._localTurn(selected, outcome);
       if (local !== null) selected.turns = trimNewest(mergeTurns(selected.turns, [local]));
       this._finishActivity(selected, outcome.status);
@@ -2537,10 +2547,9 @@ export class ConversationClient {
       }
       const cancelling = selected.activeTurn?.cancelRequested === true;
       if (selected.epoch === epoch) {
-        if (error instanceof ApplicationClientError && error.status === 409 &&
-            POLICY_REJECTION_CODES.has(error.code)) {
-          // Only this typed host response proves no prior turn or model dispatch.
-          // Generic conflicts and transport failures still reconcile below.
+        if (error?.code === "ui.outdated" ||
+            (error instanceof ApplicationClientError && error.status === 409 && POLICY_REJECTION_CODES.has(error.code))) {
+          // These errors are known before chat dispatch. Other errors need reconciliation.
           this._finishActivity(selected, "failed");
           selected.controller = null;
           selected.activeTurn = null;
@@ -2587,6 +2596,7 @@ export class ConversationClient {
   // request id the server saved for the card, plus the card's id. The composer's own options are left alone.
   async startFollowUp(handle, suggestionId) {
     this._ensureLive();
+    this._ensureCurrentUi();
     const selected = this._resolveHandle(handle);
     if (selected.phase !== "ready" || !selected.hydrated || this._activityBlocked(selected)) {
       throw new ConversationClientError("conversation is not ready for a new turn", "conversation.busy");
@@ -2603,8 +2613,9 @@ export class ConversationClient {
       card.suggestionId);
   }
 
-  async send(handle, prompt, afterIntake = []) {
+  async send(handle, prompt, afterIntake = [], { reviewedSecretSha256 = [] } = {}) {
     this._ensureLive();
+    this._ensureCurrentUi();
     const selected = this._resolveHandle(handle);
     const replacesCard = selected.phase === "waiting_approval" && selected.activeTurn === null;  // approve1 (C)
     if ((selected.phase !== "ready" && !replacesCard) || !selected.hydrated || this._activityBlocked(selected)) {
@@ -2622,6 +2633,11 @@ export class ConversationClient {
     if (typeof prompt !== "string" || prompt.trim().length === 0) {
       throw new TypeError("prompt must be nonempty text");
     }
+    if (!Array.isArray(reviewedSecretSha256) ||
+        reviewedSecretSha256.some(digest => typeof digest !== "string" || !HASH.test(digest))) {
+      throw new TypeError("Reviewed occurrences must be SHA-256 digests");
+    }
+    const reviewed = [...reviewedSecretSha256];
     const normalizedPrompt = prompt.trim();
     if (new TextEncoder().encode(normalizedPrompt).byteLength > MAX_PROMPT_BYTES) {
       throw new RangeError(`prompt exceeds the ${MAX_PROMPT_BYTES}-byte durable limit`);
@@ -2650,7 +2666,10 @@ export class ConversationClient {
     selected.qualifySavedCandidateDraft = false;
     const executionPolicy = selected.executionPolicyDraft;
     selected.executionPolicyDraft = selected.levelPolicy ?? readStandingMode(selected.capsule.capsuleId);
-    return this._executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds, reviewCandidateIds, qualifyCandidateIds, workspaceTask, executionPolicy, null, afterIntake);
+    // The person's explicit "Send anyway" is remembered for this request only, so resuming its approved turn
+    // re-sends the same saved message under the same choice.
+    if (reviewed.length) (selected.reviewedSecretRequests ??= new Map()).set(requestId, reviewed);
+    return this._executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds, reviewCandidateIds, qualifyCandidateIds, workspaceTask, executionPolicy, null, afterIntake, reviewed);
   }
 
   _sameApprovalTurn(selected, requestId, invocationId, epoch, phase) {
@@ -2785,12 +2804,14 @@ export class ConversationClient {
 
   async _answerHeld(handle, action, invocationId, expectedInvocationSha256, extra) {
     this._ensureLive();
+    this._ensureCurrentUi();
     const selected = this._resolveHandle(handle);
     const reviewedInvocationId = validateExternalIdentifier(invocationId, "invocationId");
     const reviewedHash = requireHash(expectedInvocationSha256, "expectedInvocationSha256");
     const resumeActivity = this._suspendActivity(selected);
     try {
       const reviewed = await this.heldApproval(selected);
+      this._ensureCurrentUi();
       if (reviewed.invocation.invocationId !== reviewedInvocationId || reviewed.invocationSha256 !== reviewedHash) {
         throw new ConversationClientError("pending approval changed after review", "conversation.approval_changed");
       }
@@ -2851,6 +2872,7 @@ export class ConversationClient {
 
   async resumeApproved(handle, { requestId, invocationId }) {
     this._ensureLive();
+    this._ensureCurrentUi();
     const selected = this._resolveHandle(handle);
     const exactRequestId = requireRequestId(requestId);
     const exactInvocationId = validateExternalIdentifier(invocationId, "invocationId");
@@ -2896,6 +2918,7 @@ export class ConversationClient {
     }
   ) {
     this._ensureLive();
+    this._ensureCurrentUi();
     const selected = this._resolveHandle(handle);
     const reviewedInvocationId = validateExternalIdentifier(invocationId, "invocationId");
     const reviewedHash = requireHash(expectedInvocationSha256, "expectedInvocationSha256");
@@ -2909,6 +2932,7 @@ export class ConversationClient {
     const resumeActivity = this._suspendActivity(selected);
     try {
       const reviewed = await this.pendingApproval(selected);
+      this._ensureCurrentUi();
       if (reviewed.alreadyApproved === true) {
         throw new ConversationClientError(
           "Authorization already saved. Review request status and continue the approved request.",
@@ -2978,12 +3002,14 @@ export class ConversationClient {
 
   async decline(handle, { invocationId, expectedInvocationSha256 }) {
     this._ensureLive();
+    this._ensureCurrentUi();
     const selected = this._resolveHandle(handle);
     const reviewedInvocationId = validateExternalIdentifier(invocationId, "invocationId");
     const reviewedHash = requireHash(expectedInvocationSha256, "expectedInvocationSha256");
     const resumeActivity = this._suspendActivity(selected);
     try {
       const reviewed = await this.pendingApproval(selected);
+      this._ensureCurrentUi();
       if (reviewed.alreadyApproved === true) {
         throw new ConversationClientError("This request is already approved; it can't be declined now.",
           "conversation.approval_already_saved");
@@ -3036,6 +3062,11 @@ export class ConversationClient {
     if (!this._sameApprovalTurn(selected, requestId, turn.pause.pauseId, epoch, "reconciling")) {
       throw new ConversationClientError("The approved turn changed before continuation", "conversation.stale_result");
     }
+    if (this._applicationClient.isUiOutdated?.()) {
+      selected.phase = "waiting_approval";
+      this._publish(selected, { immediate: true });
+      this._ensureCurrentUi();
+    }
     if (turn.notification) {
       selected.phase = "reconciling";
       this._publish(selected, { immediate: true });
@@ -3060,7 +3091,8 @@ export class ConversationClient {
       await this._hydrateTail(selected, { reconcile: true });
       return this.state(selected);
     }
-    return this._executeTurn(selected, requestId, turn.user.content);
+    return this._executeTurn(selected, requestId, turn.user.content, null, [], [], null, null, null, [],
+      selected.reviewedSecretRequests?.get(requestId));
   }
 
   async cancel(handle) {

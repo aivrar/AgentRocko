@@ -155,7 +155,7 @@ def pin_request_executor(fabric, capsule, request_id, executor):
     if harness is not None:
         # A first turn must establish system/routing records before any other
         # session event; callers already hold the runtime's execution lease.
-        harness.runtime._ensure_session(capsule.session, bounded=True)
+        harness.runtime._ensure_session(capsule.session, policy_only=True)
     fabric.event_store.append_command(command_id='chat-model-route-'+token, command=payload,
         stream_id=session_stream_id(capsule.session), stream_kind='session', session=capsule.session,
         operation_id=None, correlation_id='chat-model-route/'+token, events=(HarnessEventSpec(PIN_EVENT,payload),))

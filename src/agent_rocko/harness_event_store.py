@@ -1577,6 +1577,14 @@ class HarnessEventStore:
             stream = connection.execute(
                 "SELECT * FROM harness_streams WHERE stream_id=?", (stream_id,)
             ).fetchone()
+            tail = connection.execute(
+                "SELECT sequence, event_hash FROM harness_events WHERE stream_id=? "
+                "ORDER BY sequence DESC LIMIT 1", (stream_id,),
+            ).fetchone()
+            stored_head = (0, None) if tail is None else (tail["sequence"], tail["event_hash"])
+            described_head = (0, None) if stream is None else (stream["sequence"], stream["head_hash"])
+            if stored_head != described_head:
+                raise HarnessEventStoreIntegrityError("stream descriptor does not match its last event")
             if stream is None:
                 if after_sequence:
                     raise ValueError("after_sequence exceeds the missing stream")

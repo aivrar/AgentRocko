@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 
 import {
@@ -26,6 +27,7 @@ const HF = join("hf", "_", "Ab1Cd2Ef3Gh4Ij5Kl6Mn7");
 const GEMINI = join("AI", "za", "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5");
 const CUSTOM = "Zx9Qw8Er7Ty6Ui5Op4As3";
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghij1234";
+const digest = value => createHash("sha256").update(value).digest("hex");
 
 test("detectChatSecrets catches provider formats with their vault targets", () => {
   const cases = [
@@ -91,7 +93,9 @@ test("detectChatSecrets ignores prose, hashes, UUIDs, URLs, paths and prompts ow
     "token: ./nested1/settings2025.json", "token: ../nested1/settings2025.json",
     "token: nested1/config/settings2025.py", "token: sha256:" + "abcdef01".repeat(8),
     "token: data:application/octet-stream;base64,ZXhhbXBsZTEyMzQ1Njc4OTA=",
-    "my key: short1", "token: ALLLETTERSNODIGITSATALL"
+    "my key: short1", "token: ALLLETTERSNODIGITSATALL",
+    `COMMIT_TOKEN="${sha1}",`, 'MY_TOKEN="${GITHUB_TOKEN_FROM_VAULT_2026:-UseA12Default}",',
+    "token: `$GITHUB_TOKEN_FROM_VAULT_2026`", "MY_TOKEN=%GITHUB_TOKEN_FROM_VAULT_2026%"
   ];
   for (const prompt of quiet) assert.deepEqual(detectChatSecrets(prompt), [], prompt);
   const owned = `Groq API key: ${GROQ}`;
@@ -135,7 +139,10 @@ class Node {
   replaceChildren(...nodes) { this.text = ""; this.children = []; this.append(...nodes); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   addEventListener(type, callback) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), callback]); }
-  dispatch(type, event = {}) { for (const callback of this.listeners.get(type) ?? []) callback({target: this, preventDefault() { this.prevented = true; }, ...event}); }
+  dispatch(type, event = {}) {
+    return (this.listeners.get(type) ?? []).map(callback =>
+      callback({target: this, preventDefault() { this.prevented = true; }, ...event}));
+  }
   focus() { globalThis.__focused = this; }
   all() { return [this, ...this.children.flatMap(node => node.all())]; }
 }
@@ -144,7 +151,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const visibleText = node => node.hidden ? "" : node.text + node.children.map(visibleText).join("");
 
 function harness(t, {connect = null, policy = null, fleet = null, status = null, agent = "rocko"} = {}) {
-  const calls = [], offered = [], sent = [], notices = [], drafts = [];
+  const calls = [], offered = [], sent = [], notices = [], drafts = [], sendOptions = [];
   let fleetArrival;
   let sendAllowed = true;
   const composer = new Node("textarea");
@@ -187,7 +194,8 @@ function harness(t, {connect = null, policy = null, fleet = null, status = null,
     canSend: () => sendAllowed, focusComposer: () => composer.focus(),
     getDraft: () => draft, setDraft: text => { draft = text; drafts.push(text); },
     onNotice: message => notices.push(message),
-    onSendSanitized: (prompt, _recoveryDraft, afterIntake) => {
+    onSendSanitized: (prompt, _recoveryDraft, afterIntake, options) => {
+      sendOptions.push(options);
       draft = "";
       void conversation.send(prompt, afterIntake);
     }
@@ -203,9 +211,17 @@ function harness(t, {connect = null, policy = null, fleet = null, status = null,
   const nodes = () => vault.element.all();
   const field = name => nodes().find(node => node.dataset.vaultField === name);
   const button = label => nodes().find(node => node.tagName === "BUTTON" && node.textContent === label);
-  const click = async label => { const node = button(label); assert.ok(node, `missing button ${label}`); assert.equal(node.disabled, false, `${label} disabled`); node.dispatch("click"); await tick(); await tick(); };
+  const click = async label => {
+    const node = button(label);
+    assert.ok(node, `missing button ${label}`);
+    assert.equal(node.disabled, false, `${label} disabled`);
+    const results = node.dispatch("click");
+    if (label === "Send anyway (not a secret)") await Promise.all(results);
+    await tick();
+    await tick();
+  };
   const choose = value => { const select = field("target"); assert.ok(select.children.some(option => option.value === value), value); select.value = value; select.dispatch("change"); };
-  return {vault, calls, offered, sent, notices, drafts, field, button, click, choose, submit, composer,
+  return {vault, calls, offered, sent, notices, drafts, sendOptions, field, button, click, choose, submit, composer,
     setDraft: text => { draft = text; vault.draftChanged(); }, getDraft: () => draft,
     setCanSend: value => { sendAllowed = value; vault.render(); },
     nextFleet: () => new Promise(resolve => { fleetArrival = resolve; })};
@@ -656,4 +672,74 @@ test("48,000 characters of trailing punctuation are scanned in under 50 ms", () 
   const elapsed = performance.now() - start;
   assert.equal(found[0].token, CUSTOM);
   assert.ok(elapsed < 50, "took " + elapsed.toFixed(2) + " ms");
+});
+
+const NL = String.fromCharCode(10);
+
+test("a comma-separated assignment reviews both provider tokens separately", async t => {
+  const prompt = `GITHUB_TOKEN=${GH},${ANTHROPIC}`;
+  for (const draft of [prompt, `GITHUB_TOKEN="${GH}","${ANTHROPIC}"`, `GITHUB_TOKEN="${GH},${ANTHROPIC}"`]) {
+    assert.deepEqual(detectChatSecrets(draft).map(row => row.token), [GH, ANTHROPIC]);
+  }
+  const h = harness(t);
+  assert.equal(h.submit(prompt), false);
+  assert.equal(h.field("target").value, "connector:github");
+  await h.click("Send anyway (not a secret)");
+  assert.deepEqual(h.offered, []);
+  assert.equal(h.field("target").value, "endpoint:anthropic");
+  await h.click("Vault & send");
+  assert.equal(h.calls.find(call => call.options.body.action === "endpoints.credential_save").options.body.secret, ANTHROPIC);
+  assert.equal(h.sent[0].includes(ANTHROPIC), false);
+  assert.match(h.sent[0], new RegExp(GH));
+  assert.deepEqual(h.sendOptions, [{reviewedSecretSha256: [digest(GH)]}]);
+});
+
+test("a duplicate value receives a separate review for each occurrence", async t => {
+  const h = harness(t);
+  const prompt = `myservice token: ${CUSTOM}\nmyservice token: ${CUSTOM}`;
+  h.submit(prompt);
+  await h.click("Send anyway (not a secret)");
+  assert.deepEqual(h.offered, []);
+  await h.click("Send anyway (not a secret)");
+  assert.equal(h.sent[0], prompt);
+  assert.deepEqual(h.sendOptions, [{reviewedSecretSha256: [digest(CUSTOM), digest(CUSTOM)]}]);
+});
+
+test("only an explicit Send anyway includes a reviewed digest in the request", async t => {
+  const vaulted = harness(t);
+  vaulted.submit(`Please list my open pull requests. ${GH}`);
+  await vaulted.click("Vault & send");
+  assert.deepEqual(vaulted.sendOptions, [{reviewedSecretSha256: []}]);
+
+  const anyway = harness(t);
+  anyway.submit(`myservice token: ${CUSTOM}`);
+  await anyway.click("Send anyway (not a secret)");
+  assert.deepEqual(anyway.sendOptions, [{reviewedSecretSha256: [digest(CUSTOM)]}]);
+
+  // A mixed prompt carries the digest of the reviewed value that remains.
+  const mixed = harness(t);
+  mixed.submit([GH, "myservice token: " + CUSTOM, DISCORD].join(NL));
+  await mixed.click("Vault & send");
+  await mixed.click("Send anyway (not a secret)");
+  await mixed.click("Vault & send");
+  assert.deepEqual(mixed.sendOptions, [{reviewedSecretSha256: [digest(CUSTOM)]}]);
+
+  // Explicit API key intake is vaulted by endpoints.chat_keys first; the prompt Chat receives holds no key.
+  const intake = harness(t);
+  intake.submit(["GROQ_API_KEY=" + GROQ, "example JWT: " + JWT].join(NL));
+  await intake.click("Send anyway (not a secret)");
+  await tick();
+  assert.deepEqual(intake.sendOptions, [{reviewedSecretSha256: [digest(JWT)]}]);
+  assert.equal(intake.sent[0].includes(GROQ), false);
+});
+
+test("an approval removed from the draft no longer marks the send as allowed", async t => {
+  const h = harness(t);
+  h.submit(["myservice token: " + CUSTOM, DISCORD].join(NL));
+  await h.click("Send anyway (not a secret)");
+  // The person deletes the allowed value, then vaults the remaining token.
+  h.setDraft(h.getDraft().split(NL).at(-1));
+  await h.click("Vault & send");
+  assert.deepEqual(h.sendOptions, [{reviewedSecretSha256: []}]);
+  assert.equal(h.sent[0].includes(CUSTOM), false);
 });

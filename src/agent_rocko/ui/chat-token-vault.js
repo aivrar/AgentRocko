@@ -20,6 +20,9 @@ export const VAULT_PLACEHOLDER = "[token vaulted securely]";
 const SETTINGS_ACCOUNTS = "Settings → Intelligence → Accounts";
 const REMOVED_TOKEN = "[token removed]";
 const PUNCTUATION = ".,;:!?)]}";
+const SHELL_PUNCTUATION = PUNCTUATION.replace("}", "");
+const QUOTES = "\"'\u0060";
+const SHELL_REFERENCE = /^(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*(?::-[^{}\s]*)?\}|%[A-Za-z_]\w*%)$/;
 const SAVE_ERROR = "Could not save or verify that token with the provider. Check the token and try again.";
 
 const CONNECTOR_TITLES = Object.freeze({
@@ -96,6 +99,7 @@ function entropy(value) {
 // A labeled value must look like a credential, never a URL, hash, UUID or path.
 export function plausibleSecret(raw) {
   const text = String(raw ?? "");
+  if (SHELL_REFERENCE.test(text.slice(0, punctuationEnd(text, SHELL_PUNCTUATION)))) return null;
   const end = punctuationEnd(text);
   if (end < 16 || end > MAX_TOKEN_CHARS) return null;
   const value = text.slice(0, end);
@@ -111,9 +115,9 @@ export function plausibleSecret(raw) {
   return null;
 }
 
-function punctuationEnd(text) {
+function punctuationEnd(text, punctuation = PUNCTUATION) {
   let end = text.length;
-  while (end && PUNCTUATION.includes(text[end - 1])) end--;
+  while (end && punctuation.includes(text[end - 1])) end--;
   return end;
 }
 
@@ -140,26 +144,42 @@ function secretSpans(prompt) {
         start: match.index, end: match.index + match[0].length});
     }
   }
-  const owned = new Map(endpointKeySpans(prompt).map(row => [row.start, row]));
+  const commaBoundary = (value, start) => {
+    for (let comma = value.indexOf(","); comma !== -1; comma = value.indexOf(",", comma + 1)) {
+      let next = start + comma + 1;
+      if (prompt[next] && QUOTES.includes(prompt[next])) next++;
+      if (known.has(next) || prompt.startsWith(VAULT_PLACEHOLDER, next) || prompt.startsWith(REMOVED_TOKEN, next)) {
+        return comma;
+      }
+    }
+    return value.length;
+  };
+  const owned = new Map(endpointKeySpans(prompt)
+    .filter(row => commaBoundary(row.token, row.start) === row.token.length)
+    .map(row => [row.start, row]));
   const found = [...known.values()];
-  const labeled = (match, name, raw, assigned = false) => {
-    const valueEnd = assigned ? raw.length : punctuationEnd(raw);
-    const quoted = valueEnd > 1 && "\"'\u0060".includes(raw[0]) && raw[valueEnd - 1] === raw[0];
-    const value = raw.slice(quoted ? 1 : 0, quoted ? valueEnd - 1 : valueEnd);
-    const start = match.index + match[0].length - raw.length + Number(quoted);
+  const labeled = (match, name, raw) => {
+    const rawStart = match.index + match[0].length - raw.length;
+    const boundary = commaBoundary(raw, rawStart);
+    const part = raw.slice(0, boundary);
+    const valueEnd = punctuationEnd(part);
+    const startsWithQuote = valueEnd > 0 && QUOTES.includes(part[0]);
+    const closedQuote = startsWithQuote && valueEnd > 1 && part[valueEnd - 1] === part[0];
+    const quoted = startsWithQuote && (closedQuote || boundary < raw.length);
+    const value = quoted ? part.slice(1, valueEnd - Number(closedQuote)) : part;
+    const start = rawStart + Number(quoted);
     const format = known.get(start);
     const endpoint = owned.get(start);
-    const token = endpoint && (endpoint.token === value || (!quoted && endpoint.token === raw)) ? endpoint.token
-      : plausibleSecret(value) || format ? value : null;
+    const token = endpoint?.token === value ? endpoint.token : plausibleSecret(value) ?? format?.token;
     if (!token) return;
     const namedTarget = serviceTarget(name);
     const suggestedTarget = format && !namedTarget.startsWith("connector:") ? format.suggestedTarget : namedTarget;
-    const end = start + token.length + Number(quoted);
+    const end = closedQuote ? rawStart + valueEnd : start + token.length;
     const label = suggestedTarget === format?.suggestedTarget ? format.label : targetLabel(suggestedTarget, name);
     found.push({token, suggestedTarget, label,
       start: match.index, end});
   };
-  for (const match of prompt.matchAll(ASSIGNED)) labeled(match, match[1], match[2], true);
+  for (const match of prompt.matchAll(ASSIGNED)) labeled(match, match[1], match[2]);
   for (const match of prompt.matchAll(LABELED)) {
     const name = match[1] && !FILLER.has(match[1].toLowerCase()) ? match[1] : "";
     labeled(match, name, match[2]);
@@ -312,7 +332,7 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
   const button = (text, primary, action) => {
     const node = make("button", primary ? "button primary" : "button secondary", text);
     node.type = "button";
-    node.addEventListener("click", () => { void action(); });
+    node.addEventListener("click", action);
     return node;
   };
 
@@ -355,14 +375,14 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
   fields.append(field("Target", target), tokenField, accountField, baseField, cloudflareField, allowField);
   const primary = button("Vault & send", true, () => submit(true));
   const vaultOnly = button("Vault only", false, () => submit(false));
-  const secondary = button("Send anyway (not a secret)", false, () => allowCandidate());
+  const secondary = button("Send anyway (not a secret)", false, allowCandidate);
   const cancel = button("Cancel", false, () => close({restoreFocus: true}));
   const actions = make("div", "chat-token-vault-actions");
   actions.append(primary, vaultOnly, secondary, cancel);
   root.append(heading, note, error, fields, actions);
 
   const state = {open: false, mode: "manual", busy: false, disposed: false, pending: null, spans: [],
-    receipts: [], handled: new Map(), ignored: new Set(), providers: null, epoch: 0, markerId: 0, prioritizeConnectors: false};
+    receipts: [], handled: new Map(), ignored: new Map(), providers: null, epoch: 0, markerId: 0, prioritizeConnectors: false};
   const knownSecrets = (...extra) => tokensOf([...state.spans, ...state.handled.keys(), token.value, ...extra]);
   function showError(message, secrets = knownSecrets()) {
     error.textContent = safeVaultError({message}, secrets);
@@ -498,8 +518,8 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
     for (const row of state.spans) {
       const replacement = state.handled.has(row.token) ? (state.handled.get(row.token) ? VAULT_PLACEHOLDER : REMOVED_TOKEN)
         : send && row.endpointOwned ? row.original
-        : send === true && state.ignored.has(row.token) ? row.original
-        : send === "endpoint" && state.ignored.has(row.token) ? row.marker : REMOVED_TOKEN;
+        : send === true && state.ignored.has(row.marker) ? row.original
+        : send === "endpoint" && state.ignored.has(row.marker) ? row.marker : REMOVED_TOKEN;
       text = text.replaceAll(row.marker, () => replacement);
     }
     return text;
@@ -550,7 +570,7 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
     const draft = String(getDraft() ?? "");
     const present = state.spans.filter(row => draft.includes(row.marker));
     forgetRemovedChoices(present);
-    const unreviewed = present.filter(row => !row.endpointOwned && !state.handled.has(row.token) && !state.ignored.has(row.token));
+    const unreviewed = present.filter(row => !row.endpointOwned && !state.handled.has(row.token) && !state.ignored.has(row.marker));
     const pending = (state.prioritizeConnectors && unreviewed.find(row => !row.suggestedTarget.startsWith("endpoint:"))) || unreviewed[0];
     if (pending && (send || state.mode === "auto")) {
       state.pending = pending;
@@ -565,28 +585,43 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
     const cleaned = resolveDraft(draft, true);
     // False positives may be included in chat, but never in a legacy intake request.
     const recovery = resolveDraft(draft, false);
-    const deferAllowed = needsEndpointKeyIntake(cleaned) && state.ignored.size > 0;
+    const reviewed = present.filter(row => state.ignored.has(row.marker) && !state.handled.has(row.token));
+    const deferAllowed = needsEndpointKeyIntake(cleaned) && reviewed.length > 0;
     const prompt = deferAllowed ? resolveDraft(draft, "endpoint") : cleaned;
-    const allowed = deferAllowed
-      ? present.filter(row => state.ignored.has(row.token) && !state.handled.has(row.token))
-        .map(({marker, original}) => [marker, original])
-      : [];
+    const allowed = deferAllowed ? reviewed.map(({marker, original}) => [marker, original]) : [];
     const message = receipt ? sanitizePromptWithVaultReceipt(prompt, [], receipt) : prompt;
     const safeDraft = receipt ? [recovery, receipt].filter(Boolean).join("\n\n") : recovery;
+    const reviewedSecretSha256 = reviewed.map(({marker}) => state.ignored.get(marker));
     setDraft(safeDraft);
     reset(true);
-    if (message.trim()) onSendSanitized(message, safeDraft, allowed);
+    if (message.trim()) onSendSanitized(message, safeDraft, allowed, {reviewedSecretSha256});
   }
 
-  function allowCandidate() {
+  async function allowCandidate() {
     if (!state.open || state.busy || !state.pending || !canSend()) return;
-    state.ignored.add(state.pending.token);
+    const {marker, token: value} = state.pending;
+    const epoch = state.epoch;
+    state.busy = true;
+    render();
+    let digest;
+    try {
+      digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    } catch {
+      if (epoch !== state.epoch) return;
+      state.busy = false;
+      showError("Could not confirm that value. Try again or remove it from the message.");
+      return;
+    }
+    if (epoch !== state.epoch) return;
+    state.busy = false;
+    state.ignored.set(marker, Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join(""));
     advance(true);
   }
 
   function forgetRemovedChoices(present) {
-    for (const ignored of state.ignored) {
-      if (!present.some(row => row.token === ignored)) state.ignored.delete(ignored);
+    const markers = new Set(present.map(row => row.marker));
+    for (const marker of state.ignored.keys()) {
+      if (!markers.has(marker)) state.ignored.delete(marker);
     }
   }
 
