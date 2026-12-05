@@ -1898,14 +1898,37 @@ class HarnessEventStore:
             if connection.execute("SELECT EXISTS(SELECT 1 FROM harness_events WHERE stream_id=? AND sequence>?)",
                                   (stream_id, int(stream["sequence"]))).fetchone()[0]:
                 raise HarnessEventStoreIntegrityError("events exist past the stream head")
-            rows = []
+            upper = before_sequence
+            sequences: list[int] = []
             for event_type in types:
-                rows.extend(connection.execute(
-                    "SELECT * FROM harness_events WHERE stream_id=? AND event_type=? AND sequence>? AND sequence<? "
+                if upper <= after_sequence + 1:
+                    break
+                fetched = connection.execute(
+                    "SELECT sequence FROM harness_events "
+                    "WHERE stream_id=? AND event_type=? AND sequence>? AND sequence<? "
                     "ORDER BY sequence LIMIT ?",
-                    (stream_id, event_type, after_sequence, before_sequence, limit),
-                ).fetchall())
-            rows = sorted(rows, key=lambda row: int(row["sequence"]))[:limit]
+                    (stream_id, event_type, after_sequence, upper, limit),
+                ).fetchall()
+                if not fetched:
+                    continue
+                sequences.extend(int(row[0]) for row in fetched)
+                if len(sequences) >= limit:
+                    sequences.sort()
+                    del sequences[limit:]
+                    upper = sequences[-1]
+            sequences.sort()
+            rows: list[sqlite3.Row] = []
+            for offset in range(0, len(sequences), 256):
+                chunk = sequences[offset:offset + 256]
+                placeholders = ",".join("?" for _ in chunk)
+                rows.extend(
+                    connection.execute(
+                        "SELECT * FROM harness_events WHERE stream_id=? AND sequence IN ("
+                        + placeholders
+                        + ") ORDER BY sequence",
+                        (stream_id, *chunk),
+                    ).fetchall()
+                )
             return self._decode_selected_snapshot(connection, stream, rows)
         except BaseException:
             if connection.in_transaction:
@@ -1952,6 +1975,76 @@ class HarnessEventStore:
             raise
         finally:
             connection.close()
+
+    def session_routing_fingerprint(
+        self,
+        session: SessionIdentity | Mapping[str, Any],
+        *,
+        include_operations: bool = False,
+    ) -> tuple[Any, int, str | None, str | None]:
+        """Return (history_revision, session_sequence, session_head_hash, operations_digest).
+
+        Read-only snapshot used to validate an in-memory routing-status cache entry and
+        coalesce concurrent status checks with zero staleness. Runs in one WAL read
+        snapshot so revision, session head, and operation heads come from one connection
+        and one consistent point in time.
+        """
+        normalized_session = _session(session)
+        stream_id = session_stream_id(normalized_session)
+        session_json = normalized_session.to_json() if include_operations else None
+        with self.read_snapshot():
+            revision = self.context_history_revision()
+            connection = self._connect()
+            stream = connection.execute(
+                "SELECT sequence, head_hash FROM harness_streams WHERE stream_id=?",
+                (stream_id,),
+            ).fetchone()
+            tail = connection.execute(
+                "SELECT sequence, event_hash FROM harness_events WHERE stream_id=? "
+                "ORDER BY sequence DESC LIMIT 1",
+                (stream_id,),
+            ).fetchone()
+            stored_head = (0, None) if tail is None else (int(tail["sequence"]), tail["event_hash"])
+            described_head = (
+                (0, None)
+                if stream is None
+                else (int(stream["sequence"]), stream["head_hash"])
+            )
+            if stored_head != described_head:
+                raise HarnessEventStoreIntegrityError(
+                    "stream descriptor does not match its last event"
+                )
+            ops_digest: str | None = None
+            if include_operations:
+                hasher = hashlib.sha256()
+                op_rows = connection.execute(
+                    "SELECT s.stream_id, s.sequence, s.head_hash, "
+                    "(SELECT e.sequence FROM harness_events e "
+                    " WHERE e.stream_id = s.stream_id ORDER BY e.sequence DESC LIMIT 1) AS tail_sequence, "
+                    "(SELECT e.event_hash FROM harness_events e "
+                    " WHERE e.stream_id = s.stream_id ORDER BY e.sequence DESC LIMIT 1) AS tail_hash "
+                    "FROM harness_streams s "
+                    "WHERE s.session_json=? AND s.stream_kind='operation' "
+                    "ORDER BY s.stream_id COLLATE BINARY ASC",
+                    (session_json,),
+                ).fetchall()
+                hasher.update(f"count={len(op_rows)}\n".encode("ascii"))
+                for row in op_rows:
+                    described_op = (int(row["sequence"]), row["head_hash"])
+                    stored_op = (
+                        (0, None)
+                        if row["tail_sequence"] is None
+                        else (int(row["tail_sequence"]), row["tail_hash"])
+                    )
+                    if stored_op != described_op:
+                        raise HarnessEventStoreIntegrityError(
+                            "operation stream descriptor does not match its last event"
+                        )
+                    hasher.update(
+                        f"{row['stream_id']}:{described_op[0]}:{described_op[1] or ''}\n".encode("utf-8")
+                    )
+                ops_digest = hasher.hexdigest()
+        return (revision, described_head[0], described_head[1], ops_digest)
 
     def routing_scan_records(self, stream_ids, revision) -> dict[str, tuple]:
         """Source261: saved routing blockers per operation stream, for this exact history revision only.

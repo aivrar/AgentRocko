@@ -912,11 +912,22 @@ class MediatedToolExecutor:
         except (TypeError, ValueError) as error:
             # Catch only input validation. Routing, fencing, storage and handler
             # failures retain their own classifications and recovery rules.
+            argument_type = getattr(error, "argument_type", None)
+            extra = (
+                f" If this tool's schema is not loaded yet, call tool.schema with "
+                f'{{"tool_id": "{definition.tool_id}"}} first so your client has its exact '
+                f"schema, then pass {argument_type['argument']!r} as a JSON object rather "
+                "than an encoded string."
+                if isinstance(argument_type, Mapping)
+                and argument_type.get("expected") == "object"
+                and argument_type.get("received") == "string"
+                else ""
+            )
             rejected = MediatedToolInvalidArguments(
                 f"{error}. Nothing was approved or executed. Correct the arguments "
-                "using this tool's schema before making a new call."
+                f"using this tool's schema before making a new call.{extra}"
             )
-            rejected.argument_type = getattr(error, "argument_type", None)  # Source248: typed in the saved detail.
+            rejected.argument_type = argument_type  # Source248: typed in the saved detail.
             return self._reject_input(invocation, binding, rejected, cancellation=cancellation)
         now_ns = self.clock_ns()
         self._validate_active_workload(invocation, now_ns=now_ns)

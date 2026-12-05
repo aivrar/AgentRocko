@@ -81,14 +81,33 @@ def _line_length(status):
     return queued if type(queued) is int and queued >= 0 else 0
 
 
-def select_model_route(selection, *, routes, statuses, minimum_context_by_route=None):
+def _valid_context(value):
+    return value if type(value) is int and 512 <= value <= 2_097_152 else None
+
+
+def select_model_route(
+    selection,
+    *,
+    routes,
+    statuses,
+    minimum_context_by_route=None,
+    prefer_context_above=None,
+    prefer_native_tool_owner=False,
+    context_ceiling_by_route=None,
+    native_tool_owner_by_route=None,
+):
     """Choose the first free preference, or else the shortest line, retaining why each other one lost.
 
     A full route that queues stays eligible: a call waits for its turn there.
+    When `prefer_context_above` is set (for example after `context_budget_exhausted`), eligible routes with a
+    strictly larger effective context ceiling (or same ceiling with native tool ownership when the failed route
+    did not own its tools) are preferred ahead of equal- or smaller-window eligible routes; equal-window eligible
+    routes remain the fallback when no larger-window eligible route exists.
     This snapshot is not a lease, route binding, health probe or quality rating.
     Existing creation/execution authorities must still validate and admit work.
     """
     criteria = normalize_selection(selection)
+    prefer_above = _valid_context(prefer_context_above)
     def index(rows):
         if not isinstance(rows, (list, tuple)) or len(rows) > 128:
             raise ValueError("Route selection inventory exceeded its bound")
@@ -102,9 +121,8 @@ def select_model_route(selection, *, routes, statuses, minimum_context_by_route=
         return result
     catalog, observations = index(routes), index(statuses)
     candidates = []
-    selected = None
-    shortest_line = None
-    for ref in criteria["candidate_route_refs"]:
+    best_choice = None
+    for position, ref in enumerate(criteria["candidate_route_refs"]):
         route, status = catalog.get(ref), observations.get(ref)
         reasons = []
         context = None
@@ -129,8 +147,7 @@ def select_model_route(selection, *, routes, statuses, minimum_context_by_route=
             raw_context = (None if status is None else status.get("request_context_tokens")) if (
                 route.get("provider_id") == "agent-rocko-local"
             ) else route.get("context_tokens")
-            if type(raw_context) is int and 512 <= raw_context <= 2_097_152:
-                context = raw_context
+            context = _valid_context(raw_context)
             if context is None:
                 reasons.append("context_unknown")
             elif context < (minimum_context_by_route or {}).get(ref, criteria["minimum_context_tokens"]):
@@ -177,10 +194,34 @@ def select_model_route(selection, *, routes, statuses, minimum_context_by_route=
                 if queued is None:
                     reasons.append("resource_admission_busy")
         eligible = not reasons
-        if eligible and queued is None and selected is None:
-            selected = ref
-        if eligible and queued is not None and (shortest_line is None or queued < shortest_line[0]):
-            shortest_line = (queued, ref)
+        if eligible:
+            if prefer_above is not None:
+                ceiling = _valid_context((context_ceiling_by_route or {}).get(ref))
+                if ceiling is None and route is not None and route.get("provider_id") != "agent-rocko-local":
+                    ceiling = (
+                        _valid_context(route.get("context_ceiling"))
+                        or _valid_context(route.get("model_context_tokens"))
+                        or _valid_context(None if status is None else status.get("context_ceiling"))
+                        or _valid_context(None if status is None else status.get("model_context_tokens"))
+                    )
+                if ceiling is None:
+                    ceiling = context
+                native = bool((native_tool_owner_by_route or {}).get(ref)) or bool(
+                    route is not None and route.get("native_tool_owner")
+                )
+                if ceiling is not None and ceiling > prefer_above:
+                    bucket = 0
+                elif ceiling is not None and ceiling == prefer_above and native and not prefer_native_tool_owner:
+                    bucket = 1
+                elif ceiling is not None and ceiling == prefer_above:
+                    bucket = 2
+                else:
+                    bucket = 3
+            else:
+                bucket = 0
+            rank = (bucket, 0 if queued is None else 1, 0 if queued is None else queued, position)
+            if best_choice is None or rank < best_choice[0]:
+                best_choice = (rank, ref, queued is not None)
         candidates.append({"route_ref": ref, "eligible": eligible, "reasons": reasons,
                            "context_tokens": context, "available_capacity": available,
                            **({"queued_invocation_count": queued} if queued is not None else {}),
@@ -188,9 +229,8 @@ def select_model_route(selection, *, routes, statuses, minimum_context_by_route=
                            "active_health": health,
                            **({'cooldown_seconds': status['cooldown_seconds']}
                               if status is not None and 'cooldown_seconds' in status else {})})
-    waits_in_line = selected is None and shortest_line is not None
-    if waits_in_line:
-        selected = shortest_line[1]
+    selected = None if best_choice is None else best_choice[1]
+    waits_in_line = False if best_choice is None else best_choice[2]
     result = {"schema_version": 1, "scope": "pre_dispatch", "criteria": criteria,
               "state": "selected" if selected else "unavailable", "selected_route_ref": selected,
               "selected_waits_in_line": waits_in_line,

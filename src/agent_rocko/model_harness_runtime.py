@@ -56,6 +56,7 @@ from .context_checkpoint import (
     ContextCheckpointStore,
     check_chat_history_capacity,
 )
+from .context_history_window import HistoryCheckUnfinished
 from .evidence_authority import EvidenceAuthorityState, record_evidence
 from .harness_artifacts import (
     ImmutableHarnessArtifact,
@@ -852,6 +853,36 @@ ROUTING_BLOCKER_EVENT_TYPES = frozenset({
     "operation.cancelled", "operation.completed",
 })
 MAX_ROUTING_BLOCKER_MEMO = 32_768  # Source214: streams whose blockers are kept per head; about 6 MB at most.
+MAX_ROUTING_STATUS_CACHE = 256
+_UNSET_SCAN_REVISION = object()
+
+
+class _RoutingStatusFingerprintChanged(Exception):
+    """Internal signal that history moved while a singleflight status scan was running."""
+
+
+@dataclass(frozen=True)
+class _RoutingStatusCacheEntry:
+    revision: Any
+    session_sequence: int
+    session_head_hash: str | None
+    ops_digest: str | None
+    policy_sha256: str
+    system_prompt_sha256: str
+    rebind_required: bool
+    operation_streams: int
+    payload: Mapping[str, Any]
+
+
+class _RoutingStatusFlight:
+    """In-flight singleflight coordinator for one stale/blocked routing status computation."""
+
+    def __init__(self, *, stream_id: str) -> None:
+        self.stream_id = stream_id
+        self.done = threading.Event()
+        self.result: dict[str, Any] | None = None
+        self.operation_streams: int = 0
+        self.error: BaseException | None = None
 
 
 def _routing_policy_rebind_blockers(
@@ -1084,11 +1115,17 @@ class ModelHarnessRuntime:
                 max_bytes=DEFAULT_CONTEXT_MAX_BYTES,
             )
         self.debug_log = debug_log or OperationDebugLog(root / "logs")
-        # Source214: each operation stream's routing blockers, keyed by the stream head they were folded at.
+        # Source214: each stream's routing blockers, keyed by (head, revision) they were verified at.
         self._routing_blocker_memo: OrderedDict[str, tuple] = OrderedDict()
+        self._routing_blocker_memo_revision: Any = None
         self._routing_blocker_lock = threading.Lock()
+        self._routing_scan_revision = threading.local()
         # Source261: one blocker scan per session at a time; a second caller waits and reads the warm memo.
         self._routing_scan_locks: dict[str, threading.Lock] = {}
+        # Thread-safe singleflight + immutable-revision cache for session_routing_policy_status.
+        self._routing_status_lock = threading.Lock()
+        self._routing_status_cache: OrderedDict[str, _RoutingStatusCacheEntry] = OrderedDict()
+        self._routing_status_flights: dict[tuple[Any, ...], _RoutingStatusFlight] = {}
         self.system_prompt = system_prompt
         self.routing_policy = routing_policy
         self.resource_governor = resource_governor
@@ -2301,48 +2338,74 @@ class ModelHarnessRuntime:
                 break
         return tuple(sorted(streams, key=lambda item: item.stream_id))
 
+    def _sync_routing_blocker_memo_revision(self, revision: Any) -> None:
+        """Invalidate all in-memory blocker memo entries whenever history_revision changes or is absent."""
+        with self._routing_blocker_lock:
+            if revision is None or self._routing_blocker_memo_revision != revision:
+                self._routing_blocker_memo.clear()
+                self._routing_blocker_memo_revision = revision
+
     def _operation_stream_blockers(
         self, descriptor: HarnessStreamDescriptor, timing: dict[str, int],
     ) -> tuple[tuple[dict[str, Any], ...], int]:
         """Source214: one operation stream's routing blockers and head time, read and verified once per head.
 
-        Streams are append-only and hash-chained, so a head (sequence, hash) seen before names exactly the events
-        verified then. A stream that moved is read and verified again.
+        Memo entries are strictly bound to the exact history_revision that verified them.
+        A revision change or missing revision tracking disables memo reuse and forces a full read.
         """
+        revision = getattr(self._routing_scan_revision, "value", _UNSET_SCAN_REVISION)
+        if revision is _UNSET_SCAN_REVISION:
+            revision = self.store.context_history_revision()
+        self._sync_routing_blocker_memo_revision(revision)
         head = (descriptor.sequence, descriptor.head_hash)
-        with self._routing_blocker_lock:
-            cached = self._routing_blocker_memo.get(descriptor.stream_id)
-        if cached is not None and cached[0] == head:
-            return cached[2], cached[1]
+        if revision is not None:
+            with self._routing_blocker_lock:
+                cached = self._routing_blocker_memo.get(descriptor.stream_id)
+            if (
+                cached is not None
+                and len(cached) == 4
+                and cached[0] == head
+                and cached[3] == revision
+            ):
+                return cached[2], cached[1]
         events = self.store.read_stream(descriptor.stream_id)
         blockers = _routing_policy_rebind_blockers(events)
         timing["streams_read"] += 1
         timing["events_read"] += len(events)
         read_head = (len(events), events[-1].event_hash if events else None)
         head_at_ns = events[-1].occurred_at_ns if events else 0
-        with self._routing_blocker_lock:
-            self._routing_blocker_memo[descriptor.stream_id] = (read_head, head_at_ns, blockers)
-            self._routing_blocker_memo.move_to_end(descriptor.stream_id)
-            while len(self._routing_blocker_memo) > MAX_ROUTING_BLOCKER_MEMO:
-                self._routing_blocker_memo.popitem(last=False)
+        if revision is not None and self.store.context_history_revision() == revision:
+            with self._routing_blocker_lock:
+                if self._routing_blocker_memo_revision == revision:
+                    self._routing_blocker_memo[descriptor.stream_id] = (
+                        read_head, head_at_ns, blockers, revision,
+                    )
+                    self._routing_blocker_memo.move_to_end(descriptor.stream_id)
+                    while len(self._routing_blocker_memo) > MAX_ROUTING_BLOCKER_MEMO:
+                        self._routing_blocker_memo.popitem(last=False)
         return blockers, head_at_ns
 
     def _warm_routing_memo(self, streams, timing):
         """Source261: put saved blockers whose head and history revision still match into the memo, so a scan after a
         restart reads only streams that moved. Returns what _save_routing_memo needs, or None without a revision."""
         revision = self.store.context_history_revision()
+        self._sync_routing_blocker_memo_revision(revision)
         timing["records_used"] = 0
         if revision is None or not streams:
             return None
         records = self.store.routing_scan_records([item.stream_id for item in streams], revision)
         with self._routing_blocker_lock:
+            if self._routing_blocker_memo_revision != revision:
+                return None
             for descriptor in streams:
                 record = records.get(descriptor.stream_id)
                 if record is None or record[0] != (descriptor.sequence, descriptor.head_hash):
                     continue
                 cached = self._routing_blocker_memo.get(descriptor.stream_id)
-                if cached is None or cached[0] != record[0]:
-                    self._routing_blocker_memo[descriptor.stream_id] = record
+                if cached is None or len(cached) != 4 or cached[0] != record[0] or cached[3] != revision:
+                    self._routing_blocker_memo[descriptor.stream_id] = (
+                        record[0], record[1], record[2], revision,
+                    )
                     self._routing_blocker_memo.move_to_end(descriptor.stream_id)
                 timing["records_used"] += 1
             while len(self._routing_blocker_memo) > MAX_ROUTING_BLOCKER_MEMO:
@@ -2355,9 +2418,14 @@ class ModelHarnessRuntime:
             return
         revision, records = warmed
         with self._routing_blocker_lock:
-            rows = [(item.stream_id, *cached) for item in streams
-                    if (cached := self._routing_blocker_memo.get(item.stream_id)) is not None
-                    and records.get(item.stream_id, (None,))[0] != cached[0]]
+            rows = [
+                (item.stream_id, cached[0], cached[1], cached[2])
+                for item in streams
+                if (cached := self._routing_blocker_memo.get(item.stream_id)) is not None
+                and len(cached) == 4
+                and cached[3] == revision
+                and records.get(item.stream_id, (None,))[0] != cached[0]
+            ]
         if rows and self.store.context_history_revision() == revision:
             self.store.save_routing_scan_records(rows, revision)
 
@@ -2413,6 +2481,7 @@ class ModelHarnessRuntime:
         operation_streams: Sequence[HarnessStreamDescriptor] | None = None,
         timing: dict[str, int] | None = None,
         should_yield: Callable[[], bool] | None = None,
+        session_blockers: Sequence[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], ...]:
         """Project unfinished attempts across the exact session and its operations."""
 
@@ -2425,7 +2494,11 @@ class ModelHarnessRuntime:
                 else tuple(operation_streams)
             )
             timing["stream_listing_ns"] = timing.get("stream_listing_ns", 0) + time.monotonic_ns() - listing_started
-            blockers = list(_routing_policy_rebind_blockers(session_events))
+            blockers = (
+                list(session_blockers)
+                if session_blockers is not None
+                else list(_routing_policy_rebind_blockers(session_events))
+            )
             timing["operation_streams"] = len(streams)
             started = time.monotonic_ns()
             for descriptor in streams:
@@ -2434,10 +2507,34 @@ class ModelHarnessRuntime:
                         "routing-policy operation stream differs from its session"
                     )
             warmed = self._warm_routing_memo(streams, timing)
-            for descriptor in streams:
-                if should_yield is not None and should_yield():
-                    raise RoutingScanYielded("routing check yielded to a waiting caller")  # Source266
-                blockers.extend(self._operation_stream_blockers(descriptor, timing)[0])  # Source214: once per head.
+            scan_rev = None if warmed is None else warmed[0]
+            previous_scan_rev = getattr(self._routing_scan_revision, "value", _UNSET_SCAN_REVISION)
+            self._routing_scan_revision.value = scan_rev
+            try:
+                for descriptor in streams:
+                    if should_yield is not None and should_yield():
+                        raise RoutingScanYielded("routing check yielded to a waiting caller")  # Source266
+                    blockers.extend(self._operation_stream_blockers(descriptor, timing)[0])  # Source214: once per head.
+            finally:
+                self._routing_scan_revision.value = previous_scan_rev
+            if scan_rev is not None and self.store.context_history_revision() != scan_rev:
+                self._sync_routing_blocker_memo_revision(None)
+                # History changed mid-scan: re-verify operation streams fresh without stale memo entries.
+                blockers = (
+                    list(session_blockers)
+                    if session_blockers is not None
+                    else list(_routing_policy_rebind_blockers(session_events))
+                )
+                warmed = self._warm_routing_memo(streams, timing)
+                scan_rev = None if warmed is None else warmed[0]
+                self._routing_scan_revision.value = scan_rev
+                try:
+                    for descriptor in streams:
+                        if should_yield is not None and should_yield():
+                            raise RoutingScanYielded("routing check yielded to a waiting caller")
+                        blockers.extend(self._operation_stream_blockers(descriptor, timing)[0])
+                finally:
+                    self._routing_scan_revision.value = previous_scan_rev
             self._save_routing_memo(streams, warmed)
             timing["operation_streams_ns"] += time.monotonic_ns() - started
         return tuple(
@@ -2451,49 +2548,196 @@ class ModelHarnessRuntime:
             )
         )
 
-    def session_routing_policy_status(
-        self, session: SessionIdentity, *, timing: dict[str, int] | None = None,
-        should_yield: Callable[[], bool] | None = None,
-    ) -> dict[str, Any]:
-        """Project the exact persisted/current policy boundary without mutating it."""
+    @staticmethod
+    def _clone_routing_status(template: Mapping[str, Any]) -> dict[str, Any]:
+        cloned = dict(template)
+        cloned["blockers"] = [dict(item) for item in template.get("blockers", ())]
+        cloned["observed_at_ns"] = str(max(time.time_ns(), 1))
+        return cloned
 
-        if not isinstance(session, SessionIdentity):
-            raise TypeError("session must be a SessionIdentity")
-        # This is a frequent UI read, not a request to replay lifetime bodies
-        # under one SQLite transaction. The existing history window verifies
-        # the entire canonical prefix in short pages and retains latest policy
-        # events. Its guarded proof cache never substitutes for source hashes.
-        policy_started = time.monotonic_ns()  # Source220: the verified prefix read, in pages.
-        events = self.context_checkpoint_store.history_windows.read_policy_events(
-            session_stream_id(session), should_yield=should_yield)  # sw28: a caller's deadline ends it early.
-        policy_events_ns = time.monotonic_ns() - policy_started
-        current_policy = self.routing_policy.as_dict()
-        current_policy_sha256 = self.routing_policy.policy_sha256
+    def _prefix_verified_through(
+        self, stream_id: str, revision: Any, sequence: int, head_hash: str | None = None,
+    ) -> bool:
+        if revision is None or sequence < 1:
+            return False
+        windows = self.context_checkpoint_store.history_windows
+        with windows.lock:
+            prefix = windows.prefixes.get((stream_id, 1))
+        if prefix is None or prefix.revision != revision or prefix.last_sequence < sequence:
+            return False
+        if head_hash is not None and prefix.last_sequence == sequence and prefix.head_hash != head_hash:
+            return False
+        return True
+
+    def _try_cached_routing_status(
+        self,
+        session: SessionIdentity,
+        stream_id: str,
+        policy_sha256: str,
+        system_prompt_sha256: str,
+        revision: Any,
+        session_sequence: int,
+        session_head_hash: str | None,
+        ops_digest: str | None,
+        timing: dict[str, int] | None,
+    ) -> dict[str, Any] | None:
+        if revision is None or session_sequence < 1:
+            return None
+        with self._routing_status_lock:
+            entry = self._routing_status_cache.get(stream_id)
+        if entry is None:
+            return None
+        if (
+            entry.revision != revision
+            or entry.session_sequence != session_sequence
+            or entry.session_head_hash != session_head_hash
+            or entry.policy_sha256 != policy_sha256
+            or entry.system_prompt_sha256 != system_prompt_sha256
+        ):
+            return None
+        if not self._prefix_verified_through(stream_id, revision, session_sequence, session_head_hash):
+            return None
+        if entry.rebind_required:
+            if entry.operation_streams > 0:
+                with self._routing_blocker_lock:
+                    if not self._routing_blocker_memo or self._routing_blocker_memo_revision != revision:
+                        return None
+            if ops_digest is None:
+                rev2, seq2, head2, ops_digest = self.store.session_routing_fingerprint(
+                    session, include_operations=True,
+                )
+                if rev2 != revision or seq2 != session_sequence or head2 != session_head_hash:
+                    return None
+            if entry.ops_digest != ops_digest:
+                return None
+        with self._routing_status_lock:
+            if self._routing_status_cache.get(stream_id) is entry:
+                self._routing_status_cache.move_to_end(stream_id)
+        if timing is not None:
+            timing.update(
+                streams_read=0,
+                events_read=0,
+                operation_streams_ns=0,
+                operation_streams=entry.operation_streams,
+                session_stream_ns=0,
+                policy_events_ns=0,
+                stream_listing_ns=0,
+                records_used=0,
+            )
+        return self._clone_routing_status(entry.payload)
+
+    def _store_routing_status_cache(
+        self,
+        session: SessionIdentity,
+        *,
+        stream_id: str,
+        revision: Any,
+        session_sequence: int,
+        session_head_hash: str | None,
+        ops_digest: str | None,
+        policy_sha256: str,
+        system_prompt_sha256: str,
+        rebind_required: bool,
+        operation_streams: int,
+        result: Mapping[str, Any],
+    ) -> bool:
+        if revision is None or session_sequence < 1:
+            return False
+        rev_after, seq_after, head_after, ops_after = self.store.session_routing_fingerprint(
+            session, include_operations=rebind_required,
+        )
+        if (
+            rev_after == revision
+            and seq_after == session_sequence
+            and head_after == session_head_hash
+            and (not rebind_required or ops_after == ops_digest)
+            and self._prefix_verified_through(stream_id, revision, session_sequence, session_head_hash)
+        ):
+            entry = _RoutingStatusCacheEntry(
+                revision=revision,
+                session_sequence=session_sequence,
+                session_head_hash=session_head_hash,
+                ops_digest=ops_after if rebind_required else None,
+                policy_sha256=policy_sha256,
+                system_prompt_sha256=system_prompt_sha256,
+                rebind_required=rebind_required,
+                operation_streams=operation_streams,
+                payload=self._clone_routing_status(result),
+            )
+            with self._routing_status_lock:
+                self._routing_status_cache[stream_id] = entry
+                self._routing_status_cache.move_to_end(stream_id)
+                while len(self._routing_status_cache) > MAX_ROUTING_STATUS_CACHE:
+                    self._routing_status_cache.popitem(last=False)
+            return True
+        return False
+
+    def _compute_stale_routing_policy_status(
+        self,
+        session: SessionIdentity,
+        events: tuple[HarnessEvent, ...],
+        *,
+        stream_id: str,
+        policy_events_ns: int,
+        timing: dict[str, int] | None,
+        should_yield: Callable[[], bool] | None,
+        revision: Any,
+        session_sequence: int,
+        session_head_hash: str | None,
+        ops_digest: str | None,
+        current_policy: dict[str, Any],
+        current_policy_sha256: str,
+        system_prompt_sha256: str,
+    ) -> tuple[dict[str, Any], bool]:
         session_stream_ns = 0
-        if events:
-            candidate = _latest_payload(events, 'routing.policy.bound')
-            if (candidate is None or candidate.get('policy_sha256') != current_policy_sha256
-                    or candidate.get('policy') != current_policy):
-                # An actual upgrade still needs all paused/unfinished attempts;
-                # a bounded working selection cannot decide those blockers.
-                session_started = time.monotonic_ns()
-                # Source266: every event the blocker fold reads, in the same verified prefix, not the whole history.
-                events, _head = self.context_checkpoint_store.history_windows.read_policy_snapshot(
-                    session_stream_id(session), every=ROUTING_BLOCKER_EVENT_TYPES, should_yield=should_yield)
-                session_stream_ns = time.monotonic_ns() - session_started
-        if not events:
-            return {
-                "session_id": session.session_id,
-                "status": "uninitialized",
-                "observed_at_ns": str(max(time.time_ns(), 1)),
-                "persisted_policy_sha256": None,
-                "current_policy_sha256": current_policy_sha256,
-                "exact_policy_match": False,
-                "rebind_required": False,
-                "rebind_allowed": False,
-                "blockers": [],
-                "snapshot_only": True,
-            }
+        session_blockers: tuple[dict[str, Any], ...] | None = None
+        snapshot_receipt = getattr(events, "verified_receipt", None)
+        memo_hit = None
+        if revision is not None and session_sequence >= 1:
+            self._sync_routing_blocker_memo_revision(revision)
+            if (
+                snapshot_receipt == (revision, session_sequence, session_head_hash)
+                and self._prefix_verified_through(stream_id, revision, session_sequence, session_head_hash)
+            ):
+                with self._routing_blocker_lock:
+                    memo = self._routing_blocker_memo.get(stream_id)
+                if (
+                    memo is not None
+                    and len(memo) == 4
+                    and memo[0] == (session_sequence, session_head_hash)
+                    and memo[3] == revision
+                ):
+                    memo_hit = memo[2]
+        if memo_hit is not None:
+            session_blockers = memo_hit
+        else:
+            # An actual upgrade still needs all paused/unfinished attempts;
+            # a bounded working selection cannot decide those blockers.
+            session_started = time.monotonic_ns()
+            # Source266: every event the blocker fold reads, in the same verified prefix, not the whole history.
+            events, _head = self.context_checkpoint_store.history_windows.read_policy_snapshot(
+                stream_id, every=ROUTING_BLOCKER_EVENT_TYPES, should_yield=should_yield)
+            session_stream_ns = time.monotonic_ns() - session_started
+            snapshot_receipt = getattr(events, "verified_receipt", None)
+            session_blockers = _routing_policy_rebind_blockers(events)
+            if (
+                revision is not None
+                and session_sequence >= 1
+                and snapshot_receipt == (revision, session_sequence, session_head_hash)
+                and self.store.context_history_revision() == revision
+            ):
+                self._sync_routing_blocker_memo_revision(revision)
+                with self._routing_blocker_lock:
+                    if self._routing_blocker_memo_revision == revision:
+                        self._routing_blocker_memo[stream_id] = (
+                            (session_sequence, session_head_hash),
+                            0,
+                            session_blockers,
+                            revision,
+                        )
+                        self._routing_blocker_memo.move_to_end(stream_id)
+                        while len(self._routing_blocker_memo) > MAX_ROUTING_BLOCKER_MEMO:
+                            self._routing_blocker_memo.popitem(last=False)
         system = _latest_payload(events, "context.system")
         routing = _latest_payload(events, "routing.policy.bound")
         system_matches = (
@@ -2505,15 +2749,23 @@ class ModelHarnessRuntime:
             and routing.get("policy") == current_policy
         )
         rebind_required = not exact_policy_match
-        # Blockers govern an upgrade, not an already-current session. Avoid
-        # reading every operation journal for routine Chat/Manage status reads.
-        # Source214: a caller that passes timing learns where this scan spent its time. A status read writes nothing.
         timing = {} if timing is None else timing
-        timing.update(streams_read=0, events_read=0, operation_streams_ns=0, operation_streams=0,
-                      session_stream_ns=session_stream_ns, policy_events_ns=policy_events_ns, stream_listing_ns=0)
-        blockers = (self._session_routing_policy_blockers(session, events, timing=timing, should_yield=should_yield)
-                    if rebind_required else [])
-        return {
+        timing.update(
+            streams_read=0, events_read=0, operation_streams_ns=0, operation_streams=0,
+            session_stream_ns=session_stream_ns, policy_events_ns=policy_events_ns, stream_listing_ns=0,
+        )
+        blockers = (
+            self._session_routing_policy_blockers(
+                session,
+                events,
+                timing=timing,
+                should_yield=should_yield,
+                session_blockers=session_blockers,
+            )
+            if rebind_required
+            else []
+        )
+        result = {
             "session_id": session.session_id,
             "status": (
                 "current"
@@ -2536,6 +2788,291 @@ class ModelHarnessRuntime:
             "snapshot_only": True,
             "observed_at_ns": str(max(time.time_ns(), 1)),
         }
+        verified_cached = (
+            snapshot_receipt == (revision, session_sequence, session_head_hash)
+            and self._store_routing_status_cache(
+                session,
+                stream_id=stream_id,
+                revision=revision,
+                session_sequence=session_sequence,
+                session_head_hash=session_head_hash,
+                ops_digest=ops_digest,
+                policy_sha256=current_policy_sha256,
+                system_prompt_sha256=system_prompt_sha256,
+                rebind_required=rebind_required,
+                operation_streams=timing.get("operation_streams", 0),
+                result=result,
+            )
+        )
+        return result, verified_cached
+
+    def session_routing_policy_status(
+        self, session: SessionIdentity, *, timing: dict[str, int] | None = None,
+        should_yield: Callable[[], bool] | None = None,
+    ) -> dict[str, Any]:
+        """Project the exact persisted/current policy boundary without mutating it."""
+
+        if not isinstance(session, SessionIdentity):
+            raise TypeError("session must be a SessionIdentity")
+
+        stream_id = session_stream_id(session)
+        current_policy = self.routing_policy.as_dict()
+        current_policy_sha256 = self.routing_policy.policy_sha256
+        system_prompt_sha256 = hashlib.sha256(self.system_prompt.encode("utf-8")).hexdigest()
+        mismatch_retries = 0
+
+        while True:
+            # Fast immutable-revision cache lookup before reading any event payloads.
+            # Avoid opening a SQLite connection at all on a cold cache miss.
+            with self._routing_status_lock:
+                cached_entry = self._routing_status_cache.get(stream_id)
+            if cached_entry is not None:
+                revision, session_sequence, session_head_hash, ops_digest = (
+                    self.store.session_routing_fingerprint(
+                        session, include_operations=cached_entry.rebind_required,
+                    )
+                )
+                cached = self._try_cached_routing_status(
+                    session,
+                    stream_id,
+                    current_policy_sha256,
+                    system_prompt_sha256,
+                    revision,
+                    session_sequence,
+                    session_head_hash,
+                    ops_digest,
+                    timing,
+                )
+                if cached is not None:
+                    return cached
+
+            # This is a frequent UI read, not a request to replay lifetime bodies
+            # under one SQLite transaction. The existing history window verifies
+            # the entire canonical prefix in short pages and retains latest policy
+            # events. Its guarded proof cache never substitutes for source hashes.
+            policy_started = time.monotonic_ns()  # Source220: the verified prefix read, in pages.
+            events = self.context_checkpoint_store.history_windows.read_policy_events(
+                stream_id, should_yield=should_yield)  # sw28: a caller's deadline ends it early.
+            policy_events_ns = time.monotonic_ns() - policy_started
+            if not events:
+                return {
+                    "session_id": session.session_id,
+                    "status": "uninitialized",
+                    "observed_at_ns": str(max(time.time_ns(), 1)),
+                    "persisted_policy_sha256": None,
+                    "current_policy_sha256": current_policy_sha256,
+                    "exact_policy_match": False,
+                    "rebind_required": False,
+                    "rebind_allowed": False,
+                    "blockers": [],
+                    "snapshot_only": True,
+                }
+
+            candidate = _latest_payload(events, "routing.policy.bound")
+            exact_candidate = bool(
+                candidate is not None
+                and candidate.get("policy_sha256") == current_policy_sha256
+                and candidate.get("policy") == current_policy
+            )
+            if exact_candidate:
+                system = _latest_payload(events, "context.system")
+                system_matches = (
+                    system is not None and system.get("content") == self.system_prompt
+                )
+                local_timing = {} if timing is None else timing
+                local_timing.update(
+                    streams_read=0, events_read=0, operation_streams_ns=0, operation_streams=0,
+                    session_stream_ns=0, policy_events_ns=policy_events_ns, stream_listing_ns=0,
+                )
+                result = {
+                    "session_id": session.session_id,
+                    "status": "current" if system_matches else "blocked",
+                    "persisted_policy_sha256": candidate.get("policy_sha256"),
+                    "current_policy_sha256": current_policy_sha256,
+                    "exact_policy_match": True,
+                    "system_policy_match": system_matches,
+                    "rebind_required": False,
+                    "rebind_allowed": False,
+                    "blockers": [],
+                    "snapshot_only": True,
+                    "observed_at_ns": str(max(time.time_ns(), 1)),
+                }
+                # Use the exact verified receipt from this read_policy_events snapshot; never
+                # pair an older snapshot with a newer head from the shared prefix LRU.
+                receipt = getattr(events, "verified_receipt", None)
+                if receipt is not None:
+                    rev_snap, seq_snap, head_snap = receipt
+                    self._store_routing_status_cache(
+                        session,
+                        stream_id=stream_id,
+                        revision=rev_snap,
+                        session_sequence=seq_snap,
+                        session_head_hash=head_snap,
+                        ops_digest=None,
+                        policy_sha256=current_policy_sha256,
+                        system_prompt_sha256=system_prompt_sha256,
+                        rebind_required=False,
+                        operation_streams=0,
+                        result=result,
+                    )
+                return result
+
+            # Stale/blocked session: coalesce concurrent callers across both the session
+            # blocker read (read_policy_snapshot every=...) and operation-stream blocker scan.
+            rev_ops, seq_ops, head_ops, ops_digest = (
+                self.store.session_routing_fingerprint(session, include_operations=True)
+            )
+            cached = self._try_cached_routing_status(
+                session,
+                stream_id,
+                current_policy_sha256,
+                system_prompt_sha256,
+                rev_ops,
+                seq_ops,
+                head_ops,
+                ops_digest,
+                timing,
+            )
+            if cached is not None:
+                return cached
+
+            if rev_ops is None or seq_ops < 1:
+                result, _verified = self._compute_stale_routing_policy_status(
+                    session,
+                    events,
+                    stream_id=stream_id,
+                    policy_events_ns=policy_events_ns,
+                    timing=timing,
+                    should_yield=should_yield,
+                    revision=rev_ops,
+                    session_sequence=seq_ops,
+                    session_head_hash=head_ops,
+                    ops_digest=None,
+                    current_policy=current_policy,
+                    current_policy_sha256=current_policy_sha256,
+                    system_prompt_sha256=system_prompt_sha256,
+                )
+                return result
+
+            flight_key = (
+                stream_id,
+                rev_ops,
+                seq_ops,
+                head_ops,
+                ops_digest,
+                current_policy_sha256,
+                system_prompt_sha256,
+            )
+            leader = False
+            with self._routing_status_lock:
+                flight = self._routing_status_flights.get(flight_key)
+                if flight is None:
+                    flight = _RoutingStatusFlight(stream_id=stream_id)
+                    self._routing_status_flights[flight_key] = flight
+                    leader = True
+
+            if leader:
+                mismatch_result: dict[str, Any] | None = None
+                try:
+                    cached = self._try_cached_routing_status(
+                        session,
+                        stream_id,
+                        current_policy_sha256,
+                        system_prompt_sha256,
+                        rev_ops,
+                        seq_ops,
+                        head_ops,
+                        ops_digest,
+                        timing,
+                    )
+                    if cached is not None:
+                        flight.result = cached
+                        flight.operation_streams = (
+                            0 if timing is None else timing.get("operation_streams", 0)
+                        )
+                        return cached
+                    local_timing: dict[str, int] = {}
+                    result, verified_cached = self._compute_stale_routing_policy_status(
+                        session,
+                        events,
+                        stream_id=stream_id,
+                        policy_events_ns=policy_events_ns,
+                        timing=local_timing,
+                        should_yield=should_yield,
+                        revision=rev_ops,
+                        session_sequence=seq_ops,
+                        session_head_hash=head_ops,
+                        ops_digest=ops_digest,
+                        current_policy=current_policy,
+                        current_policy_sha256=current_policy_sha256,
+                        system_prompt_sha256=system_prompt_sha256,
+                    )
+                    if not verified_cached:
+                        # History or operation streams moved while this scan ran.
+                        # Never publish an unverified/mismatched result to followers.
+                        mismatch_result = result
+                        if timing is not None:
+                            timing.update(local_timing)
+                        raise _RoutingStatusFingerprintChanged()
+                    if timing is not None:
+                        timing.update(local_timing)
+                    flight.result = result
+                    flight.operation_streams = local_timing.get("operation_streams", 0)
+                    return self._clone_routing_status(result)
+                except _RoutingStatusFingerprintChanged as exc:
+                    flight.error = exc
+                    if should_yield is not None and should_yield():
+                        raise RoutingScanYielded(
+                            "routing check yielded while history advanced"
+                        ) from None
+                    mismatch_retries += 1
+                    if mismatch_retries <= 4:
+                        continue
+                    assert mismatch_result is not None
+                    return self._clone_routing_status(mismatch_result)
+                except BaseException as exc:
+                    flight.error = exc
+                    raise
+                finally:
+                    with self._routing_status_lock:
+                        if self._routing_status_flights.get(flight_key) is flight:
+                            del self._routing_status_flights[flight_key]
+                    flight.done.set()
+
+            if should_yield is not None and should_yield():
+                raise RoutingScanYielded(
+                    "routing check yielded while another check of this agent ran"
+                )
+            while not flight.done.wait(timeout=0.05):
+                if should_yield is not None and should_yield():
+                    raise RoutingScanYielded(
+                        "routing check yielded while another check of this agent ran"
+                    )
+            if should_yield is not None and should_yield():
+                raise RoutingScanYielded(
+                    "routing check yielded while another check of this agent ran"
+                )
+
+            if flight.error is not None:
+                if isinstance(
+                    flight.error,
+                    (HistoryCheckUnfinished, RoutingScanYielded, _RoutingStatusFingerprintChanged),
+                ):
+                    continue
+                raise flight.error
+
+            if timing is not None:
+                timing.update(
+                    streams_read=0,
+                    events_read=0,
+                    operation_streams_ns=0,
+                    operation_streams=flight.operation_streams,
+                    session_stream_ns=0,
+                    policy_events_ns=policy_events_ns,
+                    stream_listing_ns=0,
+                    records_used=0,
+                )
+            return self._clone_routing_status(flight.result)
 
     def rebind_session_routing_policy(
         self,
@@ -2702,13 +3239,22 @@ class ModelHarnessRuntime:
             timing = {"streams_read": 0, "events_read": 0, "operation_streams_ns": 0, "stream_listing_ns": listing_ns}
             scan_started = time.monotonic_ns()
             warmed = self._warm_routing_memo(confirmed_streams, timing)  # Source261
-            for descriptor in confirmed_streams:
-                if should_yield is not None and should_yield():
-                    raise RoutingScanYielded("routing rebind yielded to a waiting caller")  # Source266
-                # Source214: a stream whose head is unchanged since the status scan is not read and folded again.
-                stream_blockers, head_at_ns = self._operation_stream_blockers(descriptor, timing)
-                latest_operation_head = max(latest_operation_head, head_at_ns)
-                blockers.extend(stream_blockers)
+            scan_rev = None if warmed is None else warmed[0]
+            previous_scan_rev = getattr(self._routing_scan_revision, "value", _UNSET_SCAN_REVISION)
+            self._routing_scan_revision.value = scan_rev
+            try:
+                for descriptor in confirmed_streams:
+                    if should_yield is not None and should_yield():
+                        raise RoutingScanYielded("routing rebind yielded to a waiting caller")  # Source266
+                    # Source214: a stream whose head is unchanged since the status scan is not read and folded again.
+                    stream_blockers, head_at_ns = self._operation_stream_blockers(descriptor, timing)
+                    latest_operation_head = max(latest_operation_head, head_at_ns)
+                    blockers.extend(stream_blockers)
+            finally:
+                self._routing_scan_revision.value = previous_scan_rev
+            if scan_rev is not None and self.store.context_history_revision() != scan_rev:
+                self._sync_routing_blocker_memo_revision(None)
+                raise RoutingPolicyRebindBlocked("history changed during routing-policy rebind")
             self._save_routing_memo(confirmed_streams, warmed)
             timing["operation_streams_ns"] = time.monotonic_ns() - scan_started
             self._log_routing_scan("rebind", session, session_stream_ns, lease_probe_ns, timing, len(confirmed_streams))

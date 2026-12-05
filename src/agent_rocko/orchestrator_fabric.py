@@ -986,6 +986,7 @@ class OrchestratorFabric:
         message: str,
         details: Mapping[str, Any],
         outcome: str,
+        duration_ms: float | int | None = None,
     ) -> None:
         from .operation_debug_log import TASK_ID_KINDS, TASK_ID_QUALIFIERS
         # Source338a (B2): the task IDs a row names in its details go in its correlation too, so a search on any of
@@ -1005,8 +1006,24 @@ class OrchestratorFabric:
             },
             details=details,
             outcome=outcome,
+            duration_ms=duration_ms,
             durable=True,
         )
+
+    @staticmethod
+    def _tag_context_failure(exc: BaseException, provider: Any) -> None:
+        if (isinstance(exc, ModelProviderError) and exc.code == "context_budget_exhausted"
+                and provider is not None):
+            if getattr(exc, "failed_context_ceiling", None) is None:
+                try:
+                    from .model_context_budget import context_limits
+                    ceiling = context_limits(provider).ceiling
+                    if type(ceiling) is int and 512 <= ceiling <= 2_097_152:
+                        exc.failed_context_ceiling = ceiling
+                except Exception:
+                    pass
+            if getattr(exc, "failed_native_tool_owner", None) is None:
+                exc.failed_native_tool_owner = bool(getattr(provider, "native_tool_owner", False))
 
     def _ledger_check_failed(self, reason: str) -> None:
         self._emit(
@@ -4978,6 +4995,7 @@ class OrchestratorFabric:
     def cancel_chat(self, *, capsule_id: str, request_id: str) -> dict[str, Any]:
         """Signal an active turn or durably close paused/restart-orphaned work."""
 
+        started = time.monotonic()
         if self.harness is None:
             raise RuntimeError("the optional model harness is not enabled")
         capsule = self._chat_capsule(capsule_id)
@@ -5116,6 +5134,7 @@ class OrchestratorFabric:
                 "request_id": request_id,
             },
             outcome="cancelled",
+            duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
         )
         return {
             "capsule_id": capsule.capsule_id,
@@ -5708,6 +5727,7 @@ class OrchestratorFabric:
         explicit_cancellation = threading.Event()
         registered = False
         execution_entered = False
+        provider = None
         primary_error: BaseException | None = None
         event_status = "failed"
         event_details = {
@@ -5883,6 +5903,7 @@ class OrchestratorFabric:
             event_details["error_type"] = type(exc).__name__
             self._close_changed_chat_settings(capsule, request_id, exc)
             if not explicit_cancellation.is_set():  # B1: a Stop the person gave this turn wins over any backup.
+                self._tag_context_failure(exc, provider)
                 self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
             raise
         finally:
@@ -6048,6 +6069,7 @@ class OrchestratorFabric:
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
         prepare_task: Callable[[HarnessExecutionLease], None] | None = None,
     ) -> dict[str, Any]:
+        started = time.monotonic()
         if self.harness is None:
             raise RuntimeError("the optional model harness is not enabled")
         request_id = _identifier(request_id, "request_id", maximum=128)
@@ -6201,6 +6223,7 @@ class OrchestratorFabric:
                     "reason": exc.reason,
                 },
                 outcome="waiting",
+                duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
             )
             return {
                 "session_id": capsule.session.session_id,
@@ -6258,10 +6281,12 @@ class OrchestratorFabric:
                     if isinstance(exc, ModelExecutionCancelled)
                     else "failed"
                 ),
+                duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
             )
             if failed_row is not None:  # chat1 (C2): written; the error carries this row's failure, if it counts.
                 _chat_failure_written(exc, "orchestrator.chat.failed", {"outcome": "failed", "details": turn_details})
             if not explicit_cancellation.is_set():  # B1: a Stop the person gave this turn wins over any backup.
+                self._tag_context_failure(exc, provider)
                 self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
             raise
         finally:
@@ -6300,6 +6325,7 @@ class OrchestratorFabric:
                 **archive_details,
             },
             outcome="completed",
+            duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
         )
         from .chat_native_turn import present_reply
         return present_reply(self, capsule_id, outcome)

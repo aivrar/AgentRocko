@@ -102,6 +102,9 @@ EXACT_CODE_KINDS = {
     # failure; the same set as mediated_tool_contracts.APPROVAL_LAPSE_CODES. A card that could not be asked, or a
     # decline that failed, has another code and stays a failure.
     "approval_declined": "cancelled", "approval_not_answered": "cancelled", "approval_superseded": "cancelled",
+    # Local UI session/auth rejections (HTTP 401/403): auth/session permission, never a "clock" timeout.
+    "ui.session_expired": "permission", "ui.session_required": "permission", "ui.csrf_required": "permission",
+    "session_expired": "permission",
 }
 
 
@@ -120,6 +123,9 @@ CODE_KINDS = (
     # CLI51: a workflow stop the caller asked for again with nothing new (orchestrators.manage no_progress_followup,
     # repeated_target) is the caller's input, not a clock; checked before "no_progress" (a real job watchdog) below.
     (re.compile(_whole("no_progress_followup", "repeated_target")), "input"),
+    # Session expiry (e.g. ui.session_expired, HTTP 401) is an auth/session rejection, not a clock timeout; checked
+    # before the generic "expired" clock pattern below while keeping approval_expired / real timeouts as "clock".
+    (re.compile(_whole("session_expired")), "permission"),
     (re.compile(r"timeout|timed_out|deadline|time_up|too_long|no_progress|nothing_new|quiet|ceiling|looping|stall|"
                 + _whole("expired")), "clock"),
     (re.compile(r"context_budget|context_full|context_length|no_room|memory|vram|oom|disk_full|no_space|capacity|"
@@ -372,11 +378,15 @@ def failure_of(row) -> dict | None:
 
     kind = declared.get("kind") if declared.get("kind") not in (None, "unknown") else None
     kind = (kind or FAILURE_KIND_KINDS.get(failure_kind) or code_kind(code) or class_kind(error_class)
-            or class_kind(_class_value(error.get("type"))) or code_kind(facts.get("stopped_by"))
-            or _event_kind(row.get("event_type")))
+            or class_kind(_class_value(error.get("type"))) or code_kind(facts.get("stopped_by")))
+    if kind is None and event_type.startswith("ui.request.") and status in (401, 403):
+        kind = "permission"
+    kind = kind or _event_kind(row.get("event_type"))
     if kind is None:
         if status is not None and (status == 429 or status >= 500):
             kind = "provider"
+        elif status in (401, 403):
+            kind = "permission"
         elif signal is not None or (returncode is not None and returncode != 0):
             kind = "process"
     kind = kind or OUTCOME_KINDS.get(row.get("outcome")) or "unknown"

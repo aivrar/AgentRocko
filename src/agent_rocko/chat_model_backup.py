@@ -96,6 +96,41 @@ def needed_tokens(error):
     return value if type(value) is int and 512 <= value <= 2_097_152 else None
 
 
+def _valid_context(value):
+    return value if type(value) is int and 512 <= value <= 2_097_152 else None
+
+
+def _route_context_info(resolver, capsule, row, status=None):
+    """Return (effective_context_ceiling, native_tool_owner) for a configured route without loading or executing."""
+    if row is None:
+        return None, False
+    native = bool(row.get('native_tool_owner'))
+    local_owned = row.get('provider_id') == 'agent-rocko-local'
+    row_context = (_valid_context(None if status is None else status.get('request_context_tokens'))
+                   if local_owned else _valid_context(row.get('context_tokens')))
+    explicit_ceiling = None if local_owned else (
+        _valid_context(row.get('context_ceiling'))
+        or _valid_context(row.get('model_context_tokens'))
+        or _valid_context(None if status is None else status.get('context_ceiling'))
+        or _valid_context(None if status is None else status.get('model_context_tokens'))
+    )
+    ceiling = explicit_ceiling or row_context
+    preview_fn = None if resolver is None else getattr(resolver, 'chat_window_executor', None)
+    if callable(preview_fn):
+        try:
+            preview = preview_fn(row, capsule.capsule_id)
+            if preview is not None:
+                native = native or bool(getattr(preview, 'native_tool_owner', False))
+                if not local_owned:
+                    from .model_context_budget import context_limits
+                    preview_ceiling = _valid_context(context_limits(preview).ceiling)
+                    if preview_ceiling is not None:
+                        ceiling = preview_ceiling
+        except Exception:
+            pass
+    return ceiling, native
+
+
 # The note a backup turn adds to the failed turn's system context (system_context below).
 CARRY_ON_NOTE = (
     '\n\nCurrent host turn: the model working on this request stopped before finishing, and you are carrying on '
@@ -304,7 +339,9 @@ class ChatModelBackups:
         return bool(rows) and rows[0].payload['options']['mode'] == 'full_auto'
 
     def next_route(self, capsule, *, failed_ref, tried, money, turn=(), needed=None, facts=None,
-                   request_need=None, note_bytes=0):
+                   request_need=None, note_bytes=0, failure_code=None,
+                   failed_context_ceiling=None, failed_context_tokens=None,
+                   failed_native_tool_owner=None):
         """The first free route in the default order, or else the shortest line. None if there's nowhere to go.
 
         Other CLI logins, then free hosted, unlabelled hosted, paid hosted when the money rule allows, then local.
@@ -312,6 +349,10 @@ class ChatModelBackups:
         replaces this order and its money rule (a paid entry is the person's consent); "as today" keeps it. When its
         wait entry is taken, the row returned carries `backup_wait_until`; `turn` names this chat turn's requests, so
         it waits at most once for a login (second review N1).
+        When `failure_code == 'context_budget_exhausted'`, eligible candidates with a strictly larger effective
+        context ceiling (or same ceiling with `native_tool_owner` when the failed route did not own tools) are
+        preferred ahead of equal- or smaller-window candidates; equal-window eligible candidates remain the fallback
+        when no larger-window eligible candidate exists. Non-context failures keep the default order unchanged.
         `needed`: the failed request's estimated size (needed_tokens). It can only widen the choice: the floor is the
         smaller of it and the shared floor, since the backup turn re-packs a longer history to its own window
         (model_harness_runtime._chat_context_projector). `facts` (a dict, optional) gets the floor used and the routes
@@ -335,7 +376,10 @@ class ChatModelBackups:
                 minimum_by_route[ref] = min(MINIMUM_CONTEXT_TOKENS,
                     backup_window(None, note_bytes, bytes_per_token=rate, request_need=request_need))
         for index, row in enumerate(routes):
-            fit = _chat_fit(self.fabric, capsule, row)
+            try:
+                fit = _chat_fit(self.fabric, capsule, row)
+            except Exception:
+                fit = {}
             if fit.get("chat_window_message"):
                 ref, window = row["route_ref"], fit["chat_window_tokens"]
                 routes[index] = {**row, "context_tokens": window}
@@ -348,6 +392,43 @@ class ChatModelBackups:
         role = ('reviewer' if capsule.capsule_kind == 'reviewer' else
                 'orchestrator' if capsule.capsule_kind in {'master_orchestrator', 'sub_orchestrator'} else 'worker')
         entries = backup_order.saved(self.fabric)  # Source333a: None is "as today".
+        prefer_larger = failure_code == 'context_budget_exhausted'
+        status_by_ref = {row['route_ref']: row for row in statuses} if prefer_larger else {}
+        failed_ceiling = None
+        failed_native = False
+        ceiling_by_route = {}
+        native_by_route = {}
+        if prefer_larger:
+            failed_ceiling = _valid_context(failed_context_ceiling) or _valid_context(failed_context_tokens)
+            inferred_ceiling, inferred_native = _route_context_info(
+                resolver, capsule, failed, None if failed is None else status_by_ref.get(failed['route_ref']))
+            if failed_ceiling is None:
+                failed_ceiling = inferred_ceiling
+            failed_native = (bool(failed_native_tool_owner) if failed_native_tool_owner is not None
+                             else inferred_native)
+            if isinstance(facts, dict) and failed_ceiling is not None:
+                facts['failed_context_ceiling'] = failed_ceiling
+            for row in routes:
+                ref = row['route_ref']
+                cand_ceiling, cand_native = _route_context_info(resolver, capsule, row, status_by_ref.get(ref))
+                if cand_ceiling is not None:
+                    ceiling_by_route[ref] = cand_ceiling
+                if cand_native:
+                    native_by_route[ref] = True
+
+        def context_bucket(row):
+            if not prefer_larger or failed_ceiling is None:
+                return 0
+            ref = row['route_ref']
+            cand_ceiling = ceiling_by_route.get(ref)
+            if cand_ceiling is not None and cand_ceiling > failed_ceiling:
+                return 0
+            if (cand_ceiling is not None and cand_ceiling == failed_ceiling
+                    and native_by_route.get(ref, False) and not failed_native):
+                return 1
+            if cand_ceiling is not None and cand_ceiling == failed_ceiling:
+                return 2
+            return 3
 
         def tier(row):
             if entries is not None:
@@ -370,29 +451,56 @@ class ChatModelBackups:
                 return False
             return True
 
-        order = sorted((row for row in routes if usable(row)), key=tier)[:16]
+        order_key = (lambda row: (context_bucket(row), tier(row))) if (prefer_larger and failed_ceiling is not None) else tier
+        ranked = sorted((row for row in routes if usable(row)), key=order_key)
         waits = None if entries is None or private else backup_order.wait_entry(entries)
         if entries is not None and private:
             backup_order.not_waited(entries, 'local_only', for_what='chat')  # Z5: one wait row, as in recovery.
-        if not order and waits is None:
+        if not ranked and waits is None:
             return None
-        selection = select_model_route({'candidate_route_refs': [row['route_ref'] for row in order], 'role': role,
-            'minimum_context_tokens': floor, 'privacy': 'local_only' if private else 'remote_allowed'},
-            routes=routes, statuses=statuses, minimum_context_by_route=minimum_by_route) if order else None
-        chosen = None if selection is None else selection['selected_route_ref']
-        if isinstance(facts, dict) and selection is not None:
-            models = {row['route_ref']: row.get('model') for row in order}
-            facts['context_refused'] = [
-                {'route_ref': row['route_ref'], 'needed_tokens': minimum, 'context_tokens': row['context_tokens'],
-                 'line': context_line(minimum, {**row, 'model': models.get(row['route_ref'])})}
-                for row in selection['candidates'] if 'context_too_small' in row['reasons']
-                for minimum in (minimum_by_route.get(row['route_ref'], floor),)][:8]
-        target = next((row for row in order if row['route_ref'] == chosen), None)
+        target = None
+        best_rank = None
+        refused = []
+        by_ref_ranked = {row['route_ref']: (idx, row) for idx, row in enumerate(ranked)}
+        for start in range(0, len(ranked), 16):
+            chunk = ranked[start:start + 16]
+            if best_rank is not None and context_bucket(chunk[0]) > best_rank[0]:
+                break
+            selection = select_model_route({'candidate_route_refs': [row['route_ref'] for row in chunk], 'role': role,
+                'minimum_context_tokens': floor, 'privacy': 'local_only' if private else 'remote_allowed'},
+                routes=routes, statuses=statuses, minimum_context_by_route=minimum_by_route,
+                prefer_context_above=failed_ceiling if prefer_larger else None,
+                prefer_native_tool_owner=failed_native if prefer_larger else False,
+                context_ceiling_by_route=ceiling_by_route if prefer_larger else None,
+                native_tool_owner_by_route=native_by_route if prefer_larger else None)
+            if isinstance(facts, dict) and len(refused) < 8:
+                models = {row['route_ref']: row.get('model') for row in chunk}
+                for cand in selection['candidates']:
+                    if 'context_too_small' in cand['reasons'] and len(refused) < 8:
+                        minimum = minimum_by_route.get(cand['route_ref'], floor)
+                        refused.append({'route_ref': cand['route_ref'], 'needed_tokens': minimum,
+                            'context_tokens': cand['context_tokens'],
+                            'line': context_line(minimum, {**cand, 'model': models.get(cand['route_ref'])})})
+            chosen = selection['selected_route_ref']
+            if chosen is not None:
+                pos, row = by_ref_ranked[chosen]
+                cand_row = next(c for c in selection['candidates'] if c['route_ref'] == chosen)
+                queued = cand_row.get('queued_invocation_count')
+                rank = (context_bucket(row), 0 if queued is None else 1, 0 if queued is None else queued, pos)
+                if best_rank is None or rank < best_rank:
+                    best_rank, target = rank, row
+                if best_rank[1] == 0:
+                    break
+        if isinstance(facts, dict) and ranked:
+            facts['context_refused'] = refused
         if waits is not None and (target is None or tier(target) > waits[0]):
             # Source333a: nothing before the order's wait entry can take it now; wait for a CLI login due back.
             def fits(row):
                 # Second review B2: recovery's checks for a held login (role, context, privacy), its hold the only
                 # refusal. N1: the login that just failed may be waited for too.
+                if (prefer_larger and failed_ceiling is not None and target is not None
+                        and context_bucket(row) > context_bucket(target)):
+                    return False
                 minimum = minimum_by_route.get(row['route_ref'], floor)
                 if not usable(row, () if row is failed and failed_exact else tried) or (route_ceiling(row.get('provider_id'),
                         row.get('model')) or minimum) < minimum:
@@ -499,9 +607,24 @@ class ChatModelBackups:
             # As the projector measures it: inside a JSON message.
             note_bytes = len(json.dumps(note).encode()) + _WAIT_WORDS_BYTES
             needed = min(backup_window(needed, note_bytes, request_need=request_need), 2_097_152)
+        failed_ceiling = None
+        failed_native = None
+        if error.code == 'context_budget_exhausted':
+            pin_exec = pin.get('executor') or {}
+            failed_ceiling = (
+                _valid_context(getattr(error, 'failed_context_ceiling', None))
+                or _valid_context(getattr(error, 'failed_context_tokens', None))
+                or _valid_context(pin_exec.get('context_ceiling'))
+                or _valid_context(pin_exec.get('context_tokens'))
+            )
+            raw_native = getattr(error, 'failed_native_tool_owner', None)
+            if type(raw_native) is bool:
+                failed_native = raw_native
         target = self.next_route(capsule, failed_ref=ref, tried=tried, money=money,
                                  turn=(request_id, *(n.as_dict()['backup']['failed_request_id'] for n in chain)),
-                                 needed=needed, request_need=request_need, note_bytes=note_bytes, facts=facts)
+                                 needed=needed, request_need=request_need, note_bytes=note_bytes, facts=facts,
+                                 failure_code=error.code, failed_context_ceiling=failed_ceiling,
+                                 failed_native_tool_owner=failed_native)
         if target is None:
             return self._skip(capsule, request_id, 'no_next_route', request_tokens=needed_tokens(error), **facts)
         payload = dict(owner_capsule_id=capsule.capsule_id, failed_request_id=request_id, failed_event_id=failed.event_id,
