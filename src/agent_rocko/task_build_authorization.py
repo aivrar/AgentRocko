@@ -138,7 +138,7 @@ class TaskBuildAuthorization:
         with session_lease, self.store.acquire_execution_lease(correlation):
             # Initialize the canonical session through its existing owner before
             # writing task metadata. A grant must not become its first record.
-            self.fabric.harness.runtime._ensure_session(capsule.session)
+            self.fabric.harness.runtime._ensure_session(capsule.session, policy_only=True)
             records = self._records(capsule, request_id)
             now = max(time.time_ns(), 1)
             grant = dict(schema_version=1, capsule_id=capsule_id, request_id=request_id,
@@ -238,7 +238,7 @@ class TaskBuildAuthorization:
                     'build permission must be granted before the manual workflow or its continuations run')
                 _require(now < grant['expires_at_ns'], 'manual workflow continuation expired')
                 _require(self.fabric.harness is not None, 'isolated builds require the active model harness')
-                self.fabric.harness.runtime._ensure_session(owner.session)
+                self.fabric.harness.runtime._ensure_session(owner.session, policy_only=True)
                 events = self.store.append_command(command_id=correlation, command=grant,
                     stream_id=session_stream_id(owner.session), stream_kind='session',
                     session=owner.session, operation_id=None, correlation_id=correlation,

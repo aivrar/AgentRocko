@@ -281,12 +281,35 @@ class ContextHistoryWindows:
         they lie inside the prefix verify() just proved, and the history revision (changed by SQL trigger on any
         update or delete) must be the same before and after they were read."""
         from .context_checkpoint import ContextSourceReceipt, ContextCheckpointIntegrityError
+        revision = self.events.context_history_revision()
+        if revision is None:
+            # Without reliable invalidation, only one SQLite snapshot can prove the
+            # chain and the absence of any later policy within its captured head.
+            history = self.events.read_stream(stream_id)
+            if not history:
+                return (), None
+            policies = {}
+            selected = {}
+            for event in history:
+                if event.event_type in ('context.system', 'routing.policy.bound'):
+                    policies[event.event_type] = event
+                if event.event_type in every:
+                    selected[event.sequence] = event
+            selected.update((event.sequence, event) for event in policies.values())
+            head_event = history[-1] if head else None
+            if head_event is not None:
+                selected[head_event.sequence] = head_event
+            if not policies and not head:
+                selected[history[0].sequence] = history[0]
+            return tuple(selected[sequence] for sequence in sorted(selected)), head_event
+
         first = self.events.read_stream_page(stream_id, limit=1)
+        if self.events.context_history_revision() != revision:
+            raise ContextCheckpointIntegrityError('history changed while its policy snapshot was read')
         if not first.events:
             return (), None
         source = ContextSourceReceipt(stream_id, 1, first.stream_sequence,
             first.stream_sequence, first.stream_head_hash)
-        revision = self.events.context_history_revision()
         self.verify(source, should_yield=should_yield)  # sw28: may stop early and keep its progress.
         selected = []
         for event_type in ('context.system', 'routing.policy.bound'):
@@ -304,24 +327,18 @@ class ContextHistoryWindows:
         found = self.verify(source, {event.event_id: event.event_hash for event in events})
         if tuple(sorted(found.values(), key=lambda event: event.sequence)) != events:
             raise ContextCheckpointIntegrityError('Policy differs from its verified source')
-        if not every:
-            return events, head_event
-        rows, cursor = dict(checked), 0
-        while True:
-            page = self.events.read_stream_events_of_types(stream_id, every, after_sequence=cursor,
-                before_sequence=source.last_sequence + 1, limit=1000)
-            rows.update((event.event_id, event) for event in page)
-            if len(page) < 1000:
-                break
-            cursor = page[-1].sequence
-        events = tuple(sorted(rows.values(), key=lambda event: event.sequence))
-        if revision is None:
-            # No revision to compare: check each typed row against the verified prefix, as the policies are.
-            found = self.verify(source, {event.event_id: event.event_hash for event in events})
-            if tuple(sorted(found.values(), key=lambda event: event.sequence)) != events:
-                raise ContextCheckpointIntegrityError('Routing events differ from their verified source')
-        elif self.events.context_history_revision() != revision:
-            raise ContextCheckpointIntegrityError('history changed while its routing events were read')
+        if every:
+            rows, cursor = dict(checked), 0
+            while True:
+                page = self.events.read_stream_events_of_types(stream_id, every, after_sequence=cursor,
+                    before_sequence=source.last_sequence + 1, limit=1000)
+                rows.update((event.event_id, event) for event in page)
+                if len(page) < 1000:
+                    break
+                cursor = page[-1].sequence
+            events = tuple(sorted(rows.values(), key=lambda event: event.sequence))
+        if self.events.context_history_revision() != revision:
+            raise ContextCheckpointIntegrityError('history changed while its policy snapshot was read')
         return events, head_event
 
     def read_checkpoint_input(self, stream_id, event_types, *, limit):

@@ -26,6 +26,7 @@ from .orchestration_workflow import OrchestrationWorkflowController, RepeatedTar
 from .orchestration_workflow_runtime import BoundedWorkflowRuntime
 from .workflow_delivery_origin import resolve_workflow_continuation
 from .chat_activity import activity_event
+from .chat_secret_guard import detect_unvaulted_secret
 from .orchestrator_read_actions import visible_read_actions
 from .workflow_directory import workflow_directory_page
 from .history_pages import encoded_size
@@ -2749,7 +2750,12 @@ def build_orchestrator_application_service_bindings(
         if action != "send":
             raise ValueError("orchestrator chat action is unsupported")
         _fields(payload, {"action", "capsule_id", "request_id", "prompt", "stream", "isolated_builds", "workspace_task", "execution_policy",
-                          "follow_up_suggestion", "permission_level"})
+                          "follow_up_suggestion", "permission_level", "reviewed_secret_sha256"})
+        reviewed = payload.get("reviewed_secret_sha256", ())
+        if not isinstance(reviewed, (list, tuple)) or any(
+            not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None for digest in reviewed
+        ):
+            raise ValueError("reviewed_secret_sha256 must be a list of SHA-256 digests")
         requested_stream = _boolean(payload.get("stream"), "stream")
         if requested_stream is not (emit is not None):
             raise ValueError("stream must match the selected invocation transport")
@@ -2758,6 +2764,19 @@ def build_orchestrator_application_service_bindings(
 
         request_id = _text(payload.get("request_id"), "request_id")
         prompt = _text(payload.get("prompt"), "prompt", maximum=48 * 1024)
+        secret_label = detect_unvaulted_secret(prompt, tuple(reviewed))
+        saved_reply = None
+        if secret_label is not None:
+            # A completed exact replay can only read a reply. Keep it out of the
+            # execution path even if the underlying request changes concurrently.
+            saved_reply = fabric.completed_chat_reply(capsule_id, request_id, prompt)
+            if saved_reply is None:
+                raise ApplicationServiceError(
+                    "orchestrators.chat.secret_detected",
+                    f"This message looks like it contains an unvaulted {secret_label}. Nothing was saved or sent. "
+                    "Reload the page and use Paste token beside Send (or Settings → Intelligence → Accounts).",
+                    status=400,
+                )
         pressed_id, press_switches = None, None
         if "follow_up_suggestion" not in payload and _PRESS_ID.fullmatch(request_id):
             # A press's request id names its suggestion and attempt. No other message may take that shape.
@@ -2766,7 +2785,7 @@ def build_orchestrator_application_service_bindings(
             # Source309b: the person pressed Start it. The page sends only the suggestion's id with the saved
             # message; the server checks it here, and records the press after the chat admits the message.
             pressed_id = _text(payload.get("follow_up_suggestion"), "follow_up_suggestion", maximum=64)
-            if set(payload) & {"isolated_builds", "workspace_task", "execution_policy"}:
+            if set(payload) & {"isolated_builds", "workspace_task", "execution_policy", "reviewed_secret_sha256"}:
                 raise ValueError("a follow-up press carries no options of its own")
             from .task_workspace_authorization import _local_user
             _local_user(context.principal)  # A press is the person's own act, never a model's.
@@ -2861,7 +2880,7 @@ def build_orchestrator_application_service_bindings(
             )
         )
         try:
-            outcome = fabric.chat(
+            outcome = saved_reply if saved_reply is not None else fabric.chat(
                 capsule_id=capsule_id,
                 request_id=request_id,
                 prompt=prompt,

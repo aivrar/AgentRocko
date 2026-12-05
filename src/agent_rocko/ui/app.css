@@ -387,6 +387,37 @@ input:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Shown once a newer server answers this older page; it stays until the page reloads. */
+.ui-outdated-notice {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: min(720px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+  transform: translateX(-50%);
+}
+
+.ui-outdated-notice strong {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.ui-outdated-notice .button {
+  flex: 0 0 auto;
+}
+
 .topbar {
   position: relative;
   z-index: 30;

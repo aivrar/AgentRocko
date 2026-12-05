@@ -360,6 +360,8 @@ test("mounted conversation UI shows Approval needed across chip, banner, turn st
       storageApprovalTitle,
       storageApprovalWords,
       applicationClient: {
+        isUiOutdated: () => false,
+        onUiOutdated: () => () => {},
         invoke: async (path) => path.includes("model_selection")
           ? null
           : ({ session_id: "session-owner", status: "current", rebind_required: false, snapshot_only: true })

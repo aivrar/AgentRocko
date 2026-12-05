@@ -108,7 +108,7 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
       createConversationRoutingPreflight, URLSearchParams, AbortController,
       // storage-engine rework: app.js imports these; the mounted card reads them from its module scope.
       restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords,
-      applicationClient: {invoke: (...args) => {
+      applicationClient: {isUiOutdated: () => false, onUiOutdated: () => () => {}, invoke: (...args) => {
         if (args[0].includes("action=model_selection")) return Promise.resolve(modelSelection);
         if (args[0] === "/connectors/actions") {
           if (args[1].body.action === "connect_token") return vaultConnect();

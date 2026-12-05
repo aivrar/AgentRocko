@@ -6019,6 +6019,17 @@ class OrchestratorFabric:
         from .conversation_auto_recall import recall_conversation
         return recall_conversation(self, capsule, prompt, snapshot, check)
 
+    def completed_chat_reply(self, capsule_id: str, request_id: str, prompt: str) -> dict[str, Any] | None:
+        if self.harness is None:
+            return None
+        capsule = self._chat_capsule(capsule_id)
+        request_id = _identifier(request_id, "request_id", maximum=128)
+        outcome = self.harness.runtime.completed_chat_reply(capsule.session, request_id, prompt)
+        if outcome is None:
+            return None
+        from .chat_native_turn import present_reply
+        return present_reply(self, capsule.capsule_id, outcome)
+
     @using_primary
     def chat(
         self,

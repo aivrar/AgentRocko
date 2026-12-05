@@ -346,7 +346,7 @@ class TaskWorkspaceAuthorization:
         session_lease = (self.store.acquire_execution_lease(stream_id) if execution_lease is None
                          else nullcontext(self.store.validate_execution_lease(execution_lease, stream_id)))
         with session_lease, self._mutation_lock, self.store.acquire_execution_lease(correlation):
-            self.fabric.harness.runtime._ensure_session(capsule.session)
+            self.fabric.harness.runtime._ensure_session(capsule.session, policy_only=True)
             _require(not self._continuation_rows(capsule, request_id),
                 'request already has continued workspace authority')
             rows = self._records(capsule, request_id)
