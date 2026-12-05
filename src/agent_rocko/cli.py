@@ -3105,6 +3105,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 _startup_milestone("application_bindings")
                 self_index_monitor = orchestrator_fabric.prepare_self_index(application_services)
                 schedule_dispatch_service.start()
+                # The historical workflow scan waits until AR serves (serving() below the listener); new
+                # submissions still launch at once.
+                workflow_runtime.hold()
                 workflow_runtime.start()
                 _startup_milestone("capability_recovery_and_schedulers")
                 server_arguments["application_services"] = application_services
@@ -3153,6 +3156,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if orchestrator_fabric is not None:
                 # Source214: move idle chat agents to a routing update off the chat path, once the listener is up.
                 if self_index_monitor is not None:
+                    # No index open (and its database check) until AR serves, then a short quiet settle.
+                    self_index_monitor.hold()
                     participants = (self_index_monitor.start(), *participants)
                 orchestrator_fabric.start_idle_routing_rebind()
                 # A1 (2026-11-16): AR clears the project copies of conversations unused past the setting by itself,
@@ -3199,6 +3204,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"Agent Rocko ingress: {scheme}://{host}:{port}", flush=True)
             if log_index is not None:
                 log_index.ready()  # Source342a (X1): AR serves from here; the log index may begin its passes.
+            if self_index_monitor is not None:
+                self_index_monitor.serving()  # The same point; the implementation index opens after its settle.
+            if workflow_runtime is not None:
+                workflow_runtime.serving()  # The same point; the historical workflow scan may begin.
             if runtime_update_jobs is not None:
                 runtime_update_jobs.serving()  # Source350a F2: the same point; its one start-up sweep may begin.
             if python_environment_follow is not None:

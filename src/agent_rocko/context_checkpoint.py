@@ -8,7 +8,7 @@ import re
 import time
 from contextlib import nullcontext
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -703,6 +703,7 @@ def build_verified_context_checkpoint(
     selected_event_ids: Sequence[str] = (),
     source_receipts: Sequence[ContextSourceReceipt] = (),
     retain_recent: bool = True,
+    omit_recent_event_ids: Collection[str] = (),
     new_chat=None,
 ) -> VerifiedContextCheckpoint:
     """Build a smaller exact-message checkpoint with group-safe omissions."""
@@ -805,7 +806,8 @@ def build_verified_context_checkpoint(
     floor = max((item.payload["through_sequence"] for item in ordered if item.event_type == NEW_CHAT_EVENT), default=0)
     for group_id in group_order if retain_recent else ():
         indexes = groups[group_id]
-        if any(index in selected or candidates[index][0].sequence <= floor for index in indexes):
+        if any(index in selected or candidates[index][0].sequence <= floor
+               or candidates[index][0].event_id in omit_recent_event_ids for index in indexes):
             continue
         group_bytes = sum(candidates[index][2] for index in indexes)
         if (used + group_bytes <= max_projected_bytes
@@ -1306,6 +1308,29 @@ class CheckpointAwareContextProjector:
             working_target_bytes=working_target_bytes,
         )
 
+    def _answered_notice_ids(self, ordered, original, *, stream_id, request_id, window):
+        terminal_types = {"chat.assistant.message", "model.execution.completed"}
+        answers = {event.correlation_id for event in ordered if event.event_type in terminal_types}
+        notices = [event for event in ordered if event.event_type == "chat.notification.message"]
+        if original is not None and window is not None:
+            # The restored parent can project messages outside the working selection.
+            missing = set(original.selected_event_ids) - {event.event_id for event in ordered}
+            if missing:
+                notices.extend(event for event in self.checkpoint_store.event_store.read_events(stream_id, missing)
+                               if event.event_type == "chat.notification.message"
+                               and event.sequence <= window.sources[0].last_sequence)
+        correlations = {event.correlation_id for event in notices
+                        if event.correlation_id != request_id}
+        missing_answers = correlations - answers
+        if window is not None:
+            for correlation_id in sorted(missing_answers):
+                evidence = self.checkpoint_store.event_store.read_correlation(stream_id, correlation_id)
+                if any(event.event_type in terminal_types and event.sequence <= window.sources[0].last_sequence
+                       for event in evidence):
+                    answers.add(correlation_id)
+        answers.discard(request_id)
+        return {event.event_id for event in notices if event.correlation_id in answers}
+
     def _project_automatic_checkpoint(
         self,
         ordered: tuple[HarnessEvent, ...],
@@ -1327,13 +1352,20 @@ class CheckpointAwareContextProjector:
         original_count = 0 if original is None else len(original.messages)
         count_checkpoint = original_count * 4 >= message_limit * 3
         count_overflow = original_count > message_limit
+        stream_id = session_stream_id(session)
+        stale_notice_ids = self._answered_notice_ids(
+            ordered, original, stream_id=stream_id, request_id=request_id, window=window)
         # Recent delivery/recovery evidence keeps exact job/file references.
         # Its existing evidence prefix never turns dispatch into completion.
+        # A notification whose turn already finished was reported; pinning it
+        # again would re-inject it as an unanswered user message every turn.
         extra = []
         room = min(4096, self.max_bytes // 4)
         for event in reversed(ordered):
             if event.event_type not in {'chat.work.saved', 'chat.runtime.result',
                     'chat.media.result', 'chat.notification.message'}:
+                continue
+            if event.event_id in stale_notice_ids:
                 continue
             message = _event_message(event)
             size = 0 if message is None else _message_bytes(message)
@@ -1343,6 +1375,7 @@ class CheckpointAwareContextProjector:
             if len(extra) == 2:
                 break
         retained_ids = tuple(dict.fromkeys(item.event_id for item in (*retained_events, *extra)))
+        previous = newest_checkpoint_commit(ordered)
         recovering_missing_input = False
         low_occupancy = False
         if window is not None and window.truncated:
@@ -1366,7 +1399,6 @@ class CheckpointAwareContextProjector:
                 # Low occupancy can mean one large message was omitted, not
                 # that history fits. Loss a prior checkpoint already recorded,
                 # with or without quotes, is not summarized again every turn.
-                previous = newest_checkpoint_commit(ordered)  # Source272: by sequence within the stream.
                 recorded = False
                 if previous is not None:
                     reference = ContextCheckpointArtifact.from_dict({key: previous.payload[key]
@@ -1377,9 +1409,12 @@ class CheckpointAwareContextProjector:
                     original = None
                     byte_checkpoint = True
                     low_occupancy = True
-        if not byte_checkpoint and not count_checkpoint:
+        projected_stale = (
+            stale_notice_ids.intersection(original.selected_event_ids)
+            if previous is not None and original is not None else set()
+        )
+        if not byte_checkpoint and not count_checkpoint and not projected_stale:
             return original
-        stream_id = session_stream_id(session)
         if window is not None:
             self.checkpoint_store.history_windows.validate(window)
             canonical = ordered
@@ -1399,23 +1434,36 @@ class CheckpointAwareContextProjector:
         )):
             raise ContextCheckpointIntegrityError("chat checkpoint input differs from canonical history")
 
-        commits = tuple(
-            item for item in ordered if item.event_type == "context.checkpoint.committed"
-        )
         parent_id = None
         parent = None
         required_ids = ()
-        if commits:
-            commit = newest_checkpoint_commit(commits)  # Source272: the parent, by sequence within the stream.
+        if previous is not None:
             reference = ContextCheckpointArtifact.from_dict({
-                "checkpoint_id": commit.payload["checkpoint_id"],
-                "checkpoint_sha256": commit.payload["checkpoint_sha256"],
-                "artifact": commit.payload["artifact"],
+                "checkpoint_id": previous.payload["checkpoint_id"],
+                "checkpoint_sha256": previous.payload["checkpoint_sha256"],
+                "artifact": previous.payload["artifact"],
             })
             parent = self.checkpoint_store.load(reference)
             self.checkpoint_store.restore(reference)
             parent_id = parent.checkpoint_id
             required_ids = parent.required_event_ids
+
+        # A parent may explicitly require a notice or its whole group.
+        eviction_required = False
+        if projected_stale:
+            protected_ids = set(required_ids) | set(retained_ids)
+            protected_groups = {
+                item.payload["context_group_id"] for item in ordered
+                if item.payload.get("context_group_id") is not None
+                and (item.event_id in protected_ids or item.event_type in _DEFAULT_REQUIRED_EVENT_TYPES)
+            }
+            protected_ids.update(item.event_id for item in ordered
+                                 if item.payload.get("context_group_id") in protected_groups)
+            eviction_required = bool(projected_stale - protected_ids)
+            if not byte_checkpoint and not count_checkpoint:
+                if not eviction_required:
+                    return original
+                low_occupancy = True
 
         capsule_id = session.session_id
         if capsule_id.startswith("capsule-"):
@@ -1477,7 +1525,7 @@ class CheckpointAwareContextProjector:
             return result
 
         candidates = _candidates_for(budgets, retained_ids)
-        if original is None:
+        if original is None or eviction_required:
             # Mandatory pre-dispatch compaction: allow up to hard_ceiling (preserving
             # reserve >= 1024) and then drop optional extra pins if needed so a
             # route/system-context shrink cannot wedge a genuinely fittable turn.
@@ -1518,6 +1566,7 @@ class CheckpointAwareContextProjector:
                     selected_event_ids=candidate_retained_ids,
                     source_receipts=() if window is None else window.sources,
                     retain_recent=retain_recent,
+                    omit_recent_event_ids=stale_notice_ids,
                 )
             except ContextMessageCapacityError as exc:
                 if max_messages == message_limit:
@@ -1546,7 +1595,8 @@ class CheckpointAwareContextProjector:
                     raise ContextCheckpointIntegrityError("checkpoint did not retain the exact requested input")
             # Recovering omitted input need not discard other canonical messages.
             # Canonical, pin, byte, and restore checks still apply to this candidate.
-            if not checkpoint.omitted_count and not recovering_missing_input and not (window is not None and window.truncated):
+            if (not checkpoint.omitted_count and not recovering_missing_input and not eviction_required
+                    and not (window is not None and window.truncated)):
                 continue
             if use_memory:
                 if extract_quotes and not summary_attempted:
@@ -1567,6 +1617,7 @@ class CheckpointAwareContextProjector:
                             max_projected_bytes=budget, max_projected_messages=max_messages,
                             required_event_ids=required_ids, selected_event_ids=candidate_retained_ids,
                             retain_recent=retain_recent,
+                            omit_recent_event_ids=stale_notice_ids,
                             source_receipts=() if window is None else window.sources)
                         break
                     except ContextCapacityError:
@@ -1620,11 +1671,11 @@ class CheckpointAwareContextProjector:
                     committed, ordered, memory, scoped=scoped, budget=attempt_budget, ceiling=attempt_ceiling,
                     max_messages=max_messages, retain_recent=retain_recent,
                     capsule_id=capsule_id, required_ids=required_ids,
-                    retained_ids=attempt_retained_ids, window=window,
+                    retained_ids=attempt_retained_ids, window=window, stale_notice_ids=stale_notice_ids,
                     session=session, execution_lease=execution_lease, checkpoint_prefix=checkpoint_prefix),
                     *quotes_later)
             return restored
-        if original is not None and not count_overflow:
+        if original is not None and not count_overflow and not eviction_required:
             return original
         if count_error is not None:
             raise count_error
@@ -1633,7 +1684,8 @@ class CheckpointAwareContextProjector:
         raise ContextCapacityError("automatic checkpoint cannot fit required chat context")
 
     def _commit_quotes(self, committed, ordered, memory, *, scoped, budget, ceiling, max_messages, retain_recent,
-                       capsule_id, required_ids, retained_ids, window, session, execution_lease, checkpoint_prefix):
+                       capsule_id, required_ids, retained_ids, window, stale_notice_ids, session, execution_lease,
+                       checkpoint_prefix):
         """Source208: after the reply, the selection `committed` made, now with verified quotes, as its child.
         False when the quotes do not fit; the committed checkpoint then stays the latest, as before."""
         checkpoint_id = checkpoint_prefix + "quotes-" + hashlib.sha256(json.dumps(
@@ -1647,6 +1699,7 @@ class CheckpointAwareContextProjector:
                 max_projected_messages=max_messages,
                 required_event_ids=required_ids, selected_event_ids=retained_ids,
                 retain_recent=retain_recent,
+                omit_recent_event_ids=stale_notice_ids,
                 source_receipts=() if window is None else window.sources)
         except ContextCapacityError:
             return False

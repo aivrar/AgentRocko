@@ -648,7 +648,9 @@ def _preflight_observability_database(
     try:
         connection.execute("PRAGMA trusted_schema=OFF")
         integrity = [
-            tuple(row) for row in connection.execute("PRAGMA integrity_check(1)").fetchall()
+            # quick_check verifies B-tree/page structure and CHECK constraints.
+            # It skips UNIQUE checks and cross-checks of indexes against table contents.
+            tuple(row) for row in connection.execute("PRAGMA quick_check(1)").fetchall()
         ]
         if integrity != [("ok",)]:
             raise ObservabilityError("observability database failed its integrity check")
