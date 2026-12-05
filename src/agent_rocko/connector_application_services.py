@@ -189,8 +189,12 @@ def _caller(context: ApplicationServiceContext) -> ConnectorCaller:
 def _fields(payload: Mapping[str, Any], allowed: set[str]) -> None:
     extra = set(payload) - allowed
     if extra:
+        hint = (
+            ". Pass provider operation parameters inside 'arguments': {...} alongside 'action' and 'connection_id'."
+            if "arguments" in allowed and "connection_id" in allowed else ""
+        )
         raise ApplicationServiceError(
-            "connectors.invalid_request", f"Unsupported fields: {', '.join(sorted(extra))}"
+            "connectors.invalid_request", f"Unsupported fields: {', '.join(sorted(extra))}{hint}"
         )
 
 
