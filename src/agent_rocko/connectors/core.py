@@ -18,9 +18,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 
@@ -282,6 +283,31 @@ class ConnectorStore:
             ).fetchone()
         return self._connection_dict(row, include_refs) if row else None
 
+    def update_policy(self, connection_id: str, change: Callable[[dict], dict]) -> dict:
+        conflict = "Account permissions changed. Refresh accounts before saving your changes."
+        with self._connect() as db:
+            db.execute("BEGIN")
+            row = db.execute("SELECT * FROM connector_connections WHERE id=?", (connection_id,)).fetchone()
+            if row is None:
+                raise ConnectorError("Connection not found")
+            policy = change(self._connection_dict(row, include_refs=False))
+            try:
+                cursor = db.execute(
+                    "UPDATE connector_connections SET policy_json=?, updated_at=? WHERE id=? AND policy_json=? RETURNING *",
+                    (compact_json(policy), utc_now(), connection_id, row["policy_json"]),
+                )
+                updated = cursor.fetchone()
+                cursor.close()
+            except sqlite3.OperationalError as error:
+                # In WAL mode a different connection may commit after our read.
+                # SQLite refuses to promote that stale snapshot into a writer.
+                if getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY:
+                    raise ConnectorError(conflict) from error
+                raise
+            if updated is None:
+                raise ConnectorError(conflict)
+            return self._connection_dict(updated, include_refs=False)
+
     def list_connections(self, provider: str = "", include_refs: bool = False,
                          include_superseded: bool = False) -> list[dict]:
         query = "SELECT * FROM connector_connections"
@@ -393,20 +419,23 @@ def default_policy() -> dict:
     }
 
 
-def normalize_policy(value: dict | None) -> dict:
+def normalize_policy(value: Mapping[str, Any] | None) -> dict:
     from .access_rules import normalize_access_rules
 
     base = default_policy()
     value = {} if value is None else value
-    if not isinstance(value, dict) or set(value) - set(base):
+    # Application-service payloads arrive frozen (MappingProxyType / tuple).
+    if not isinstance(value, Mapping) or set(value) - set(base):
         raise ConnectorPolicyError("Unsupported account policy fields")
     for key in ("allow_read", "allow_write", "allow_destructive"):
         if key in value:
             if type(value[key]) is not bool:
                 raise ConnectorPolicyError(f"{key} must be true or false")
             base[key] = value[key]
+    if not base["allow_write"]:
+        base["allow_destructive"] = False
     tools = value.get("allowed_tools", [])
-    if (not isinstance(tools, list) or len(tools) > 200
+    if (not isinstance(tools, (list, tuple)) or len(tools) > 200
             or any(not isinstance(item, str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,119}', item) for item in tools)):
         raise ConnectorPolicyError("Allowed tools must be a bounded list of connector tool names")
     base["allowed_tools"] = sorted(set(tools))
