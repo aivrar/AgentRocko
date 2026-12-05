@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { ConversationClient, waitingApprovalLine } from "../../src/agent_rocko/ui/conversation-client.js";
 import { createConversationRoutingPreflight } from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
 import { STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords } from "../../src/agent_rocko/ui/storage-panel.js";
+import { accountAccessApproval } from "../../src/agent_rocko/ui/connector-accounts.js";
 import { chatStartersFromSettings, createChatStarterRow } from "../../src/agent_rocko/ui/chat-starters.js";
 import { conversationModelMetadata, conversationSelectedModel, conversationWaitState, replyModelParts } from "../../src/agent_rocko/ui/saved-chat-activity.js";
 
@@ -359,6 +360,7 @@ test("mounted conversation UI shows Approval needed across chip, banner, turn st
       STORAGE_APPLY_TOOL,
       storageApprovalTitle,
       storageApprovalWords,
+      accountAccessApproval,
       applicationClient: {
         isUiOutdated: () => false,
         onUiOutdated: () => () => {},

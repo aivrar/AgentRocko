@@ -25,7 +25,10 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from .mediated_tool_contracts import MediatedToolInvocation
 
 from .live_primary import using_primary
 from .agent_graph_contracts import (
@@ -5134,6 +5137,7 @@ class OrchestratorFabric:
         approval_id: str | None = None,
         approved_by: str | None = None,
         expires_at_ns: int | None = None,
+        check_approval: Callable[[MediatedToolInvocation], None] | None = None,
     ) -> dict[str, Any]:
         if self.harness is None:
             raise RuntimeError("the optional model harness is not enabled")
@@ -5233,6 +5237,7 @@ class OrchestratorFabric:
                 approval_id=str(approval_id),
                 approved_by=str(approved_by),
                 expires_at_ns=int(expires_at_ns),
+                check_approval=check_approval,
             )
             # 5b: a call the running turn holds on this card goes on in that turn; the page does not resume it.
             return {**result, "resume_required": not held}

@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import {createConversationRoutingPreflight} from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "../../src/agent_rocko/ui/storage-panel.js";
+import { accountAccessApproval } from "../../src/agent_rocko/ui/connector-accounts.js";
 import {waitingApprovalLine} from "../../src/agent_rocko/ui/conversation-client.js";
 import {chatStartersFromSettings, createChatStarterRow} from "../../src/agent_rocko/ui/chat-starters.js";
 import {createChatTokenVault} from "../../src/agent_rocko/ui/chat-token-vault.js";
@@ -67,6 +68,7 @@ const requiredReview = Object.freeze({
 function harness({ pendingApproval, approve, resumeApproved, clock = null,
   modelSelection = null,
   vaultConnect = null, starters = [],
+  connectorStatus = async () => ({providers: [{provider: "github", title: "GitHub"}]}),
   routingStatus = async () => ({session_id:"session-owner",status:"current",rebind_required:false,snapshot_only:true}) } = {}) {
   const target = new Element("div");
   const calls = [], routingCalls = [];
@@ -108,11 +110,12 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
       createConversationRoutingPreflight, URLSearchParams, AbortController,
       // storage-engine rework: app.js imports these; the mounted card reads them from its module scope.
       restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords,
+      accountAccessApproval,
       applicationClient: {isUiOutdated: () => false, onUiOutdated: () => () => {}, invoke: (...args) => {
         if (args[0].includes("action=model_selection")) return Promise.resolve(modelSelection);
         if (args[0] === "/connectors/actions") {
           if (args[1].body.action === "connect_token") return vaultConnect();
-          return Promise.resolve({providers: [{provider: "github", title: "GitHub"}]});
+          return connectorStatus(...args);
         }
         routingCalls.push(args); return routingStatus(...args);
       }},
@@ -478,4 +481,43 @@ test("model removal approval waits for every file, total and reference from the 
       assert.equal(h.calls.filter(c => c.method === "approve").length, 1);
     }
   }
+});
+
+test("the account approval card fetches live policy without blocking and renders account text literally", async () => {
+  const args = { payload: { action: "account_access", connection_id: "conn-1", expected_policy_sha256: HASH,
+    enable_for_self: true, github_repositories: ["aivrar/my-repo"] } };
+  let resolveStatus;
+  const status = new Promise(resolve => { resolveStatus = resolve; });
+  const requests = [];
+  const h = harness({ pendingApproval: async () => ({ ...requiredReview, invocation: { ...requiredReview.invocation,
+    toolId: "application.connectors.invoke.effects", arguments: args } }), approve: async () => {}, resumeApproved: async () => {},
+    connectorStatus: (path, options) => { requests.push([path, options.method, options.body.action, options.readOnly]); return status; } });
+  h.control("review").click();
+  for (let i = 0; i < 5; i += 1) await settle();
+  const card = h.find(node => node.className === "conversation-approval-changes");
+  assert.equal(h.find(node => node.className === "approval-tool-name").textContent, "Change connected account access");
+  const words = node => [node.textContent, ...node.children.map(words)].join("|");
+  assert.ok(words(card).includes("Loading current account permissions"));
+  assert.deepEqual(requests, [["/connectors/actions", "POST", "status", true]]);
+  resolveStatus({providers: [{provider: "github", title: "GitHub"}], connections: [{id: "conn-1", provider: "github",
+    account_label: "<img src=x onerror=alert(1)>", policy_sha256: HASH,
+    policy: {allow_read: true, allow_write: true, allow_destructive: true, agent_access: {allow_public_posts: false}}}]});
+  await settle();
+  for (const line of ["Enable this agent", "Account: GitHub (<img src=x onerror=alert(1)>)", "Agent: Owner (capsule/owner)",
+    "Write: allowed", "Destructive (merge, delete): allowed", "Allowed GitHub repositories: aivrar/my-repo"]) {
+    assert.ok(words(card).includes(line), line);
+  }
+  h.cleanup();
+});
+
+test("an unavailable account status leaves a truthful approval preview", async () => {
+  const h = harness({pendingApproval: async () => ({...requiredReview, invocation: {...requiredReview.invocation,
+    toolId: "application.connectors.invoke.effects", arguments: {payload: {action: "account_access", connection_id: "conn-2"}}}}),
+    connectorStatus: async () => { throw new Error("status unavailable"); }});
+  h.control("review").click();
+  for (let i = 0; i < 5; i += 1) await settle();
+  for (const line of ["Account: conn-2", "Could not load current account permissions", "Write: unknown"]) {
+    assert.ok(h.find(node => node.textContent === line), line);
+  }
+  h.cleanup();
 });

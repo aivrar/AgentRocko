@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  ACCOUNT_ACCESS_TOOL,
+  accountAccessApproval,
   ConnectorAccountsClient,
   createConnectorAccountsPanel,
   connectorPanelModel,
@@ -308,4 +310,49 @@ test('a stale access draft cannot restore a revoked write permission and saves c
   field().value='allowed@example.com';await h.button('Save account access').listeners.get('click')();
   const last=h.calls.filter(row=>row.action==='set_policy').at(-1);
   assert.equal(last.policy.allow_write,false);assert.equal(last.expected_policy_sha256,'b'.repeat(64));
+});
+
+const approvalAgent = {capsuleId: "rocko", name: "Rocko"};
+const approvalHash = "a".repeat(64);
+const approvalRequest = {action: "account_access", connection_id: "conn-1", expected_policy_sha256: approvalHash};
+const approvalStatus = {providers: [{provider: "discord", title: "Discord"}], connections: [{
+  id: "conn-1", provider: "discord", account_label: "team", policy_sha256: approvalHash,
+  policy: {allow_read: true, allow_write: true, allow_destructive: true, allowed_tools: ["discord_get_channel"],
+    agent_access: {allow_public_posts: true, github_repositories: ["octo/docs"], discord_channels: ["123"],
+      telegram_chats: ["-1001"], email_recipients: ["old@example.com"], expires_at: 2000000000}}
+}]};
+
+test("account approval previews inherited permissions and every rule across providers", () => {
+  const args = { payload_json: JSON.stringify({ ...approvalRequest, github_repositories: [], discord_channels: [],
+    telegram_chats: [], email_recipients: ["new@example.com"], allowed_tools: ["discord_list_channel_messages"] }) };
+  const card = accountAccessApproval(ACCOUNT_ACCESS_TOOL, args, approvalAgent, approvalStatus);
+  assert.equal(card.title, "Change connected account access");
+  assert.match(card.summary, /Enable this agent/);
+  assert.deepEqual(card.lines, ["Account: Discord (team)", "Agent: Rocko (capsule/rocko)", "Read: allowed",
+    "Write: allowed", "Destructive (merge, delete): allowed", "Public posting: allowed",
+    "Changes to these permissions and rules apply to all agents allowed on this account.",
+    "Allowed GitHub repositories: any repository for reads when read access is allowed. Writes require explicit entries.",
+    "Allowed Discord channels: any channel for reads when read access is allowed. Writes require explicit entries.",
+    "Allowed Telegram chats: any chat for reads when read access is allowed. Writes require explicit entries.",
+    "Allowed email recipients: new@example.com", "Allowed tools: discord_list_channel_messages",
+    "Account access ends: 2033-05-18T03:33:20.000Z"]);
+});
+
+test("account approval shows inherited lists and enforces the write prerequisite", () => {
+  const off = accountAccessApproval("application.connectors.invoke", { payload: { ...approvalRequest,
+    enable_for_self: false, allow_write: false, allow_destructive: true, allowed_tools: [], expires_at: null } },
+    approvalAgent, approvalStatus);
+  assert.match(off.summary, /Disable this agent/);
+  for (const line of ["Destructive (merge, delete): not allowed",
+    "Public posting: not allowed (enabled by the rule, but write is disabled)",
+    "Allowed GitHub repositories: octo/docs", "Allowed Discord channels: 123", "Allowed Telegram chats: -1001",
+    "Allowed email recipients: old@example.com", "Allowed tools: no tool allowlist restriction", "Account access does not expire"]) {
+    assert.ok(off.lines.includes(line), line);
+  }
+  const args = {payload: approvalRequest};
+  assert.ok(accountAccessApproval(ACCOUNT_ACCESS_TOOL, args, approvalAgent).lines.includes("Loading current account permissions…"));
+  assert.ok(accountAccessApproval(ACCOUNT_ACCESS_TOOL, args, approvalAgent, null).lines.includes("Could not load current account permissions"));
+  assert.equal(accountAccessApproval(ACCOUNT_ACCESS_TOOL, { payload: { action: "github.create_issue" } }), null);
+  assert.equal(accountAccessApproval("application.storage.manage.effects", args), null);
+  assert.equal(accountAccessApproval(ACCOUNT_ACCESS_TOOL, { payload_json: "{not json" }), null);
 });

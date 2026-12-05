@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -367,6 +367,7 @@ class MediatedToolControlAuthority:
         approval_id: str,
         approved_by: str,
         expires_at_ns: int,
+        check_approval: Callable[[MediatedToolInvocation], None] | None = None,
     ) -> dict[str, Any]:
         events = self._group(invocation_id)
         pending = self._pending_from_group(events)
@@ -375,6 +376,8 @@ class MediatedToolControlAuthority:
         invocation = pending.invocation
         if invocation.invocation_sha256 != expected_invocation_sha256:
             raise ValueError("expected invocation hash differs")
+        if check_approval is not None:
+            check_approval(invocation)
         granted_at_ns = self.executor.clock_ns()
         approval = MediatedToolApproval(
             approval_id,

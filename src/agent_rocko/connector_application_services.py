@@ -16,9 +16,10 @@ Tokens live only in AR's encrypted connector vault; SQLite holds safe metadata.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .application_services import (
     ApplicationCapabilityStatus,
@@ -33,6 +34,7 @@ from .connectors.core import (
     ConnectorPermissionError,
     ConnectorPolicyError,
     ConnectorStore,
+    normalize_policy,
 )
 from .connectors.providers import CONNECTOR_TOOL_EFFECTS, GITHUB_TOOL_OPERATIONS
 from .connectors.runtime import ConnectorManager
@@ -77,9 +79,21 @@ CONNECTOR_OPERATIONS = _operations()
 CONNECTOR_READ_ACTIONS = frozenset(
     {"accounts", "health"} | {name for name, row in CONNECTOR_OPERATIONS.items() if row[2] == "read"}
 )
+# account_access changes which agent may use a connected account. It is an
+# effect on connectors.invoke so it always carries the person's approval card
+# (card-only even in Full auto, see task_execution_authorization).
+ACCOUNT_ACCESS_ACTION = "account_access"
 CONNECTOR_EFFECT_ACTIONS = frozenset(
-    name for name, row in CONNECTOR_OPERATIONS.items() if row[2] in {"write", "destructive"}
+    {ACCOUNT_ACCESS_ACTION}
+    | {name for name, row in CONNECTOR_OPERATIONS.items() if row[2] in {"write", "destructive"}}
 )
+_ACCOUNT_ACCESS_FLAGS = ("allow_read", "allow_write", "allow_destructive")
+_ACCOUNT_ACCESS_LISTS = ("github_repositories", "discord_channels", "telegram_chats", "email_recipients")
+_ACCOUNT_ACCESS_FIELDS = frozenset({
+    "action", "connection_id", "expected_policy_sha256", "enable_for_self", *_ACCOUNT_ACCESS_FLAGS,
+    *_ACCOUNT_ACCESS_LISTS, "allowed_tools", "allow_public_posts", "expires_at",
+})
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
 class ConnectorVault:
@@ -159,6 +173,131 @@ def _text(payload: Mapping[str, Any], name: str, *, required: bool = True, maxim
     return value.strip()
 
 
+def _thaw_json(value: Any, max_depth: int = 32) -> Any:
+    """Plain dict/list copies of a frozen application-service payload (MappingProxyType/tuple)."""
+    if max_depth < 0:
+        raise ApplicationServiceError("connectors.invalid_request", "Connector JSON is nested too deeply")
+    if isinstance(value, Mapping):
+        return {key: _thaw_json(item, max_depth - 1) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_thaw_json(item, max_depth - 1) for item in value]
+    return value
+
+
+def _scopes(payload: Mapping[str, Any]) -> list[str] | None:
+    scopes = payload.get("scopes")
+    if scopes is None:
+        return None
+    if not isinstance(scopes, (list, tuple)) or not all(isinstance(s, str) for s in scopes):
+        raise ApplicationServiceError("connectors.invalid_request", "scopes must be strings")
+    return list(scopes)
+
+
+class AccountAccessRequest(NamedTuple):
+    connection_id: str
+    expected_policy_sha256: str
+    enable_for_self: bool
+    policy: dict[str, Any]
+    agent_access: dict[str, Any]
+
+
+def account_access_request(payload: Mapping[str, Any]) -> AccountAccessRequest:
+    """Validate an account_access request completely, before any approval card is shown."""
+    _fields(payload, set(_ACCOUNT_ACCESS_FIELDS))
+    payload = _thaw_json(payload)
+    connection_id = _text(payload, "connection_id", maximum=64)
+    expected = payload.get("expected_policy_sha256")
+    if not isinstance(expected, str) or not _SHA256.fullmatch(expected):
+        raise ApplicationServiceError(
+            "connectors.invalid_request",
+            "expected_policy_sha256 must be the account's current policy_sha256 from action accounts",
+        )
+    enable = payload.get("enable_for_self", True)
+    if type(enable) is not bool:
+        raise ApplicationServiceError("connectors.invalid_request", "enable_for_self must be true or false")
+    policy = {name: payload[name] for name in (*_ACCOUNT_ACCESS_FLAGS, "allowed_tools") if name in payload}
+    supplied = {name: payload[name] for name in (*_ACCOUNT_ACCESS_LISTS, "allow_public_posts", "expires_at")
+                if name in payload}
+    try:
+        checked = normalize_policy({**policy, "agent_access": supplied})
+    except ConnectorPolicyError as error:
+        raise ApplicationServiceError("connectors.invalid_request", str(error)) from error
+    # The transaction normalizes flags after merging with the existing policy.
+    if "allowed_tools" in policy:
+        policy["allowed_tools"] = checked["allowed_tools"]
+    return AccountAccessRequest(connection_id, expected, enable, policy,
+                                {name: checked["agent_access"][name] for name in supplied})
+
+
+def _account_stub(row: Mapping[str, Any], enabled: bool, *, mask_label: bool = False) -> dict[str, Any]:
+    policy = row.get("policy") or {}
+    label = row.get("account_label", "")
+    if mask_label:
+        label = re.sub(r"([^\s<>@,;])[^\s<>@,;]*(@[^\s<>@,;]+)", r"\1***\2", label)
+    return {
+        "id": row["id"],
+        "provider": row["provider"],
+        "account_label": label,
+        "status": row.get("status", ""),
+        "policy_sha256": row.get("policy_sha256", ""),
+        "policy": {
+            "allow_read": bool(policy.get("allow_read", True)),
+            "allow_write": bool(policy.get("allow_write", False)),
+            "allow_destructive": bool(policy.get("allow_destructive", False)),
+            "agent_access_enabled": enabled,
+        },
+    }
+
+
+def _account_view(row: Mapping[str, Any], caller: ConnectorCaller) -> dict[str, Any]:
+    """Account details for a caller who can already use this connection."""
+    access = dict(row["policy"]["agent_access"])
+    if not caller.local_ui:
+        access["principals"] = [caller.principal_id]
+    view = _account_stub(row, True)
+    view["policy"]["agent_access"] = access
+    return view
+
+
+def _can_request_account_access(context: ApplicationServiceContext) -> bool:
+    principal = context.principal
+    return (principal.authenticated and principal.transport == "internal" and not principal.remote
+            and principal.principal_id.startswith("capsule/") and "connectors:invoke" in principal.scopes
+            and context.mediated_workload_id is not None)
+
+
+def _account_access(manager: ConnectorManager, context: ApplicationServiceContext,
+                    caller: ConnectorCaller, payload: Mapping[str, Any]) -> dict[str, Any]:
+    # Only the local app, or an internal mediated workload whose call the
+    # executor holds for the person's exact approval card. Never remote/API.
+    if not (caller.local_ui or _can_request_account_access(context)):
+        raise ApplicationServiceError(
+            "connectors.approval_required",
+            "Account access changes need the person's approval in the local Agent Rocko chat.", status=403,
+        )
+    request = account_access_request(payload)
+
+    def change(current: dict) -> dict:
+        access = {**current["agent_access"], **request.agent_access}
+        if not caller.local_ui:
+            principals = set(access["principals"])
+            if request.enable_for_self:
+                principals.add(caller.principal_id)
+            else:
+                principals.discard(caller.principal_id)
+            access["principals"] = sorted(principals)
+        return {**current, **request.policy, "agent_access": access}
+
+    updated = manager.update_policy(request.connection_id, change,
+                                    expected_policy_sha256=request.expected_policy_sha256)
+    if caller.local_ui:
+        return _account_view(updated, caller)
+    enabled = caller.principal_id in updated["policy"]["agent_access"]["principals"]
+    result = _account_stub(updated, enabled, mask_label=True)
+    result["policy"]["agent_access"] = {"principals": [caller.principal_id] if enabled else []}
+    return result
+
+
 def _translate(error: Exception) -> ApplicationServiceError:
     if isinstance(error, ApplicationServiceError):
         return error
@@ -185,7 +324,8 @@ def _status(capability_id: str, manager: ConnectorManager) -> ApplicationCapabil
     )
 
 
-def accounts_summary(manager: ConnectorManager, provider: str = "", *, caller: ConnectorCaller) -> dict[str, Any]:
+def accounts_summary(manager: ConnectorManager, provider: str = "", *, caller: ConnectorCaller,
+                     can_request_access: bool = False) -> dict[str, Any]:
     """Donor connector_list_accounts semantics; never includes credentials."""
     connections = manager.store.list_connections(provider)
     all_connections = manager.store.list_connections(provider, include_superseded=True)
@@ -195,11 +335,29 @@ def accounts_summary(manager: ConnectorManager, provider: str = "", *, caller: C
             return True
         except ConnectorPolicyError:
             return False
+    # Ready accounts this agent could be given, so it can propose an approval card.
+    available = [
+        _account_stub(row, False, mask_label=True)
+        for row in connections
+        if str(row.get("status") or "").lower() == "ready"
+        and caller.principal_id not in ((row.get("policy") or {}).get("agent_access") or {}).get("principals", ())
+    ] if can_request_access else []
     connections = [row for row in connections if visible(row)]
     all_connections = [row for row in all_connections if visible(row)]
     manifests = [row for row in manager.manifests() if not provider or row.get("provider") == provider]
     ready = sum(1 for row in connections if str(row.get("status") or "").lower() == "ready")
-    return {
+    action_required = "" if ready else (
+        f"No ready {provider or 'external account'} connection is available. Open "
+        "Settings -> Intelligence -> Accounts to connect one."
+    )
+    if not ready and available:
+        action_required = (
+            f"{len(available)} connected account(s) are not enabled for you yet (available_without_access). "
+            "If the person asks, propose the change with application.connectors.invoke.effects action account_access, the exact "
+            "connection_id, expected_policy_sha256 copied from that entry, and enable_for_self true; they "
+            "approve it on a card in chat. They can also use Settings -> Intelligence -> Accounts."
+        )
+    summary = {
         "provider": provider,
         "connection_count": len(connections),
         "superseded_connection_count": max(0, len(all_connections) - len(connections)),
@@ -207,13 +365,13 @@ def accounts_summary(manager: ConnectorManager, provider: str = "", *, caller: C
         "automatic_selection_available": ready == 1,
         "provider_tools_available": ready > 0,
         "provider_configured": any(bool(row.get("configured")) for row in manifests),
-        "action_required": "" if ready else (
-            f"No ready {provider or 'external account'} connection is available. Open "
-            "Settings -> Intelligence -> Accounts to connect one."
-        ),
+        "action_required": action_required,
         "connections": connections,
         "providers": manifests,
     }
+    if can_request_access:
+        summary["available_without_access"] = available
+    return summary
 
 
 def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServiceBinding:
@@ -226,12 +384,15 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
             caller = _caller(context)
             if action == "accounts":
                 _fields(payload, {"action", "provider"})
-                return accounts_summary(manager, _text(payload, "provider", required=False, maximum=64), caller=caller)
+                return accounts_summary(manager, _text(payload, "provider", required=False, maximum=64), caller=caller,
+                                        can_request_access=_can_request_account_access(context))
             if action == "health":
                 _fields(payload, {"action", "connection_id"})
                 connection_id = _text(payload, "connection_id", maximum=64)
                 require_account_access(manager._connection(connection_id), caller)
                 return manager.health(connection_id, caller=caller)
+            if action == ACCOUNT_ACCESS_ACTION:
+                return _account_access(manager, context, caller, payload)
             row = CONNECTOR_OPERATIONS.get(action)
             if row is None:
                 raise ApplicationServiceError("connectors.invalid_request", "Unknown connector action")
@@ -240,7 +401,7 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
             if not isinstance(arguments, Mapping) or len(arguments) > _MAX_ARGUMENTS:
                 raise ApplicationServiceError("connectors.invalid_request", "arguments must be a bounded object")
             provider, operation, effect, tool_name = row
-            args = {key: value for key, value in arguments.items() if value is not None}
+            args = {key: value for key, value in _thaw_json(arguments).items() if value is not None}
             connection_id = _text(payload, "connection_id", required=False, maximum=64)
             if connection_id:
                 args["connection_id"] = connection_id
@@ -279,13 +440,11 @@ def build_connector_manage_binding(manager: ConnectorManager) -> ApplicationServ
                     _text(payload, "provider", maximum=64), _text(payload, "client_id", maximum=512),
                     tenant=_text(payload, "tenant", required=False, maximum=128),
                     client_secret=_text(payload, "client_secret", required=False),
-                    clear_secret=payload.get("clear_secret") is True, config=dict(config),
+                    clear_secret=payload.get("clear_secret") is True, config=_thaw_json(config),
                 )
             if action == "begin":
                 _fields(payload, {"action", "provider", "scopes", "account_label"})
-                scopes = payload.get("scopes")
-                if scopes is not None and (not isinstance(scopes, list) or not all(isinstance(s, str) for s in scopes)):
-                    raise ApplicationServiceError("connectors.invalid_request", "scopes must be strings")
+                scopes = _scopes(payload)
                 return manager.begin_authorization(
                     _text(payload, "provider", maximum=64), scopes=scopes,
                     account_label=_text(payload, "account_label", required=False, maximum=128),
@@ -298,9 +457,7 @@ def build_connector_manage_binding(manager: ConnectorManager) -> ApplicationServ
                 return manager.cancel_flow(_text(payload, "flow_id", maximum=64))
             if action == "connect_token":
                 _fields(payload, {"action", "provider", "token", "refresh_token", "scopes", "account_label"})
-                scopes = payload.get("scopes")
-                if scopes is not None and (not isinstance(scopes, list) or not all(isinstance(s, str) for s in scopes)):
-                    raise ApplicationServiceError("connectors.invalid_request", "scopes must be strings")
+                scopes = _scopes(payload)
                 return manager.connect_with_token(
                     _text(payload, "provider", maximum=64), _text(payload, "token", maximum=8192),
                     refresh_token=_text(payload, "refresh_token", required=False, maximum=8192),
@@ -314,7 +471,7 @@ def build_connector_manage_binding(manager: ConnectorManager) -> ApplicationServ
                 expected = payload.get('expected_policy_sha256')
                 if 'expected_policy_sha256' in payload and expected is None:
                     raise ConnectorPolicyError('Expected account permission hash must not be null')
-                return manager.set_policy(_text(payload, "connection_id", maximum=64), dict(policy),
+                return manager.set_policy(_text(payload, "connection_id", maximum=64), _thaw_json(policy),
                                           expected_policy_sha256=expected)
             if action == "health":
                 _fields(payload, {"action", "connection_id"})

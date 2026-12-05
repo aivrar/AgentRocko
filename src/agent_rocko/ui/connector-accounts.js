@@ -84,6 +84,83 @@ export function policyPatch(current, changes) {
   return next;
 }
 
+// An agent asking, in chat, to change its own access to a connected account
+// (connectors.invoke action account_access). The card says the exact change.
+export const ACCOUNT_ACCESS_TOOL = "application.connectors.invoke.effects";
+const ACCOUNT_ACCESS_TOOLS = new Set([ACCOUNT_ACCESS_TOOL, "application.connectors.invoke"]);
+const ACCOUNT_ACCESS_LISTS = Object.freeze([
+  ["github_repositories", "Allowed GitHub repositories", "repository"],
+  ["discord_channels", "Allowed Discord channels", "channel"],
+  ["telegram_chats", "Allowed Telegram chats", "chat"],
+  ["email_recipients", "Allowed email recipients"],
+  ["allowed_tools", "Allowed tools"]
+]);
+const ACCOUNT_ACCESS_FLAGS = ["allow_read", "allow_write", "allow_destructive"];
+const SHARED_POLICY_FIELDS = [...ACCOUNT_ACCESS_FLAGS, ...ACCOUNT_ACCESS_LISTS.map(([name]) => name),
+  "allow_public_posts", "expires_at"];
+
+function approvalPayload(args) {
+  let payload = args?.payload;
+  if (typeof args?.payload_json === "string") {
+    try { payload = JSON.parse(args.payload_json); } catch (_error) { payload = null; }
+  }
+  return payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
+}
+
+export function accountAccessApproval(toolId, args, agent, status) {
+  if (!ACCOUNT_ACCESS_TOOLS.has(toolId)) return null;
+  const payload = approvalPayload(args);
+  if (payload?.action !== "account_access") return null;
+  const enable = payload.enable_for_self !== false;
+  const connection = status ? connectorPanelModel(status).connections.find((row) => row.id === payload.connection_id) : null;
+  const current = connection?.policy;
+  const rules = current?.agent_access;
+  const loaded = current && ACCOUNT_ACCESS_FLAGS.every((name) => typeof current[name] === "boolean")
+    && typeof rules?.allow_public_posts === "boolean";
+  const effective = { ...rules, ...current, ...payload };
+  const permission = (value) => value === true ? "allowed" : value === false ? "not allowed" : "unknown";
+  const needsWrite = (value) => effective.allow_write === false || value === false ? false
+    : effective.allow_write === true ? value : undefined;
+  const principal = `capsule/${agent.capsuleId}`;
+  const lines = [
+    `Account: ${connection ? `${connection.title} (${connection.account})` : text(payload.connection_id)}`,
+    `Agent: ${agent.name ? `${agent.name} (${principal})` : principal}`
+  ];
+  if (!loaded) {
+    lines.push(status === undefined ? "Loading current account permissions…" : "Could not load current account permissions");
+  } else if (connection.policyHash && connection.policyHash !== payload.expected_policy_sha256) {
+    lines.push("The account permissions changed after this request was made. Ask for a new request before approving.");
+  }
+  lines.push(
+    `Read: ${permission(effective.allow_read)}`,
+    `Write: ${permission(effective.allow_write)}`,
+    `Destructive (merge, delete): ${permission(needsWrite(effective.allow_destructive))}`,
+    `Public posting: ${permission(needsWrite(effective.allow_public_posts))}${
+      effective.allow_public_posts === true && effective.allow_write === false ? " (enabled by the rule, but write is disabled)" : ""}`
+  );
+  if (SHARED_POLICY_FIELDS.some((name) => Object.hasOwn(payload, name))) {
+    lines.push("Changes to these permissions and rules apply to all agents allowed on this account.");
+  }
+  for (const [name, label, destination] of ACCOUNT_ACCESS_LISTS) {
+    const items = effective[name];
+    if (!Array.isArray(items) || (!items.length && !Object.hasOwn(payload, name))) continue;
+    const value = items.length ? items.join(", ") : destination
+      ? `any ${destination} for reads when read access is allowed. Writes require explicit entries.`
+      : name === "allowed_tools" ? "no tool allowlist restriction" : "none. Creating or sending mail requires explicit recipients.";
+    lines.push(`${label}: ${value}`);
+  }
+  if (effective.expires_at != null || Object.hasOwn(payload, "expires_at")) {
+    const when = Number.isSafeInteger(effective.expires_at) ? new Date(effective.expires_at * 1000) : null;
+    lines.push(when && !Number.isNaN(when.getTime()) ? `Account access ends: ${when.toISOString()}` : "Account access does not expire");
+  }
+  return {
+    title: "Change connected account access",
+    summary: enable ? "Enable this agent for the connected account" : "Disable this agent for the connected account",
+    permissionsTitle: "Account permissions after approval",
+    lines
+  };
+}
+
 export class ConnectorAccountsClient {
   constructor(applicationClient) {
     if (!applicationClient || typeof applicationClient.invoke !== "function") {

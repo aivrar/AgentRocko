@@ -46,7 +46,12 @@ from .mediated_component_tools import (COMPONENT_TYPED_REQUESTS, COMPONENT_SETUP
 from .mediated_canvas_tools import CANVAS_FILE_REQUESTS, canvas_file_projections, canvas_file_scopes
 from .workspace_task_tools import IMAGE_TOOLS, WORKSPACE_TASK_REQUESTS, workspace_task_projections, workspace_task_request
 from .workspace_experiment_application_services import WORKSPACE_MANAGE_ACTIONS
-from .connector_application_services import CONNECTOR_EFFECT_ACTIONS, CONNECTOR_READ_ACTIONS
+from .connector_application_services import (
+    ACCOUNT_ACCESS_ACTION,
+    CONNECTOR_EFFECT_ACTIONS,
+    CONNECTOR_READ_ACTIONS,
+    account_access_request,
+)
 from .mediated_tool_registry import MediatedToolRegistry
 from .settings_application_services import HARNESS_SETTINGS_ELSEWHERE  # sw22
 from .start_change import (START_CHANGE_DESCRIPTION, START_CHANGE_DISCOVERY, START_CHANGE_SCHEMA, START_CHANGE_TOOL_ID,
@@ -938,6 +943,18 @@ def _validate_model_removal(arguments):
         raise ValueError("Run application.models.hub.remove_review and supply its review_sha256.")
 
 
+def _validate_connector_account_access(arguments):
+    """A malformed account-access change is refused before its approval card, in the service's own words."""
+    payload = _decode_payload_json(arguments["payload_json"])
+    if payload.get("action") != ACCOUNT_ACCESS_ACTION:
+        return
+    try:
+        account_access_request(payload)
+    except ApplicationServiceError as error:
+        raise ValueError(f"{error}. Read connectors.invoke action accounts for the exact connection_id "
+                         "and policy_sha256") from error
+
+
 def _with_action_check(check, validator):
     """The tool's own argument validator first, then the action check; either may be absent."""
     if check is None or validator is None:
@@ -974,7 +991,7 @@ def _decode_payload_json(value: Any) -> Mapping[str, Any]:
             f"payload_json must contain finite JSON: {exc.msg} at line {exc.lineno}, "
             f"column {exc.colno} (character {exc.pos})"
         ) from exc
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("payload_json must contain finite JSON") from exc
     if not isinstance(payload, Mapping):
         raise ValueError("payload_json must contain one JSON object")
@@ -3296,6 +3313,8 @@ class MediatedApplicationServiceCatalog:
                     ),
                     argument_validator=wrap_validator(tool, _with_action_check(action_check, (
                         _validate_model_removal if tool.tool_id == "application.models.hub.remove" else
+                        _validate_connector_account_access
+                        if tool.tool_id == "application.connectors.invoke.effects" else
                         _model_fleet_argument_validator
                         if capability_id == 'models.fleet' and tool.effect == 'external_effect' else
                         _finished_media_argument_validator(definition, allowed_actions, default_action)

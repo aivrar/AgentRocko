@@ -42,7 +42,8 @@ class ConnectorCaller:
 
 
 def _values(value: Any, name: str) -> list[str]:
-    if not isinstance(value, list) or len(value) > MAX_RULE_ITEMS:
+    # Lists or the tuples a frozen application-service payload carries; never text or sets.
+    if not isinstance(value, (list, tuple)) or len(value) > MAX_RULE_ITEMS:
         raise ConnectorPolicyError(f'{name} must be a list of at most {MAX_RULE_ITEMS} entries')
     pattern = re.compile(r'[!-~]{1,320}\Z') if name == 'email_recipients' else _ID
     if any(not isinstance(item, str) or not pattern.fullmatch(item) for item in value):
@@ -52,9 +53,9 @@ def _values(value: Any, name: str) -> list[str]:
 
 def addresses(value: Any) -> list[str]:
     """Parse all mailboxes and return the exact canonical addresses sent onward."""
-    if value is None or value == '' or value == []:
+    if value is None or value == '' or value == [] or value == ():
         return []
-    parts = value if isinstance(value, list) else [value]
+    parts = list(value) if isinstance(value, (list, tuple)) else [value]
     if len(parts) > 100 or any(not isinstance(x, str) or len(x) > 4096 or '\r' in x or '\n' in x for x in parts):
         raise ConnectorPolicyError('Invalid email recipients')
     parsed = email.utils.getaddresses(parts)
