@@ -13,11 +13,13 @@ import hashlib
 import hmac
 import html
 import re
+import unicodedata
 import urllib.parse
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Any
 
+from .access_rules import valid_github_repository
 from .core import (
     AuthTokens,
     BoundedHttpClient,
@@ -64,6 +66,10 @@ GITHUB_TOOL_OPERATIONS: dict[str, tuple[str, str]] = {
     "github_list_code_scanning_alerts": ("list_code_scanning_alerts", "read"),
     "github_list_secret_scanning_alerts": ("list_secret_scanning_alerts", "read"),
     "github_create_private_repository": ("create_private_repository", "write"),
+    "github_create_repository": ("create_repository", "write"),
+    "github_update_repository": ("update_repository", "write"),
+    "github_create_branch": ("create_branch", "write"),
+    "github_create_or_update_file": ("create_or_update_file", "write"),
     "github_create_issue": ("create_issue", "write"),
     "github_update_issue": ("update_issue", "write"),
     "github_comment_issue": ("comment_issue", "write"),
@@ -85,6 +91,9 @@ GITHUB_TOOL_OPERATIONS: dict[str, tuple[str, str]] = {
     "github_revert_pull_request_head_commit": ("revert_pull_request_head_commit", "write"),
     "github_merge_pull_request": ("merge_pull_request", "destructive"),
     "github_merge_pull_requests": ("merge_pull_requests", "destructive"),
+    "github_delete_repository": ("delete_repository", "destructive"),
+    "github_delete_branch": ("delete_branch", "destructive"),
+    "github_delete_file": ("delete_file", "destructive"),
 }
 
 # Tool effects are an authorization input, not descriptive UI metadata.  The
@@ -311,7 +320,8 @@ class GitHubAdapter(ProviderAdapter):
             "contents", "branches", "commits", "releases", "actions",
             "dependabot_alerts", "code_scanning_alerts", "secret_scanning_alerts",
             "notifications", "review_requests", "discussions",
-            "private_repository_creation",
+            "private_repository_creation", "repository_creation",
+            "repository_administration", "file_writes",
         ),
         documentation_url="https://docs.github.com/en/apps",
         api_hosts=("api.github.com",),
@@ -430,13 +440,208 @@ class GitHubAdapter(ProviderAdapter):
             raise ConnectorError("GitHub GraphQL response did not contain data")
         return data
 
+    def _create_repository(self, headers: dict, args: dict) -> dict:
+        _github_fields(args, {
+            "private", "description", "homepage", "license_template", "gitignore_template",
+            "has_issues", "has_projects", "has_wiki", "has_discussions", "initialize", "auto_init",
+        })
+        owner, repo = required_repo(args)
+        if not _GITHUB_OWNER.fullmatch(owner):
+            raise ConnectorError("A valid GitHub user or organization owner is required")
+        if repo.startswith("-"):
+            raise ConnectorError("A safe repository name is required")
+        private = _github_flag(args, "private", True)
+        description = _clip(args.get("description"), 350).strip()
+        homepage = _github_homepage(args.get("homepage"))
+        gitignore_template = _github_gitignore(args.get("gitignore_template"))
+        license_template = args.get("license_template", "")
+        if not isinstance(license_template, str) or (license_template and not _GITHUB_LICENSE.fullmatch(license_template)):
+            raise ConnectorError("license_template must be a GitHub license keyword such as mit or apache-2.0")
+        initialize = _github_flag(args, "initialize", True)
+        if "auto_init" in args:
+            auto_init = _github_flag(args, "auto_init", True)
+            if "initialize" in args and auto_init != initialize:
+                raise ConnectorError("initialize and auto_init disagree")
+            initialize = auto_init
+        if not initialize and (gitignore_template or license_template):
+            raise ConnectorError(
+                "An empty repository requires empty gitignore_template and license_template values"
+            )
+        body: dict[str, Any] = {
+            "name": repo,
+            "description": description,
+            "private": private,
+            "has_issues": _github_flag(args, "has_issues", True),
+            "has_projects": _github_flag(args, "has_projects", False),
+            "has_wiki": _github_flag(args, "has_wiki", True),
+            "has_discussions": _github_flag(args, "has_discussions", False),
+            "auto_init": initialize,
+        }
+        if homepage:
+            body["homepage"] = homepage
+        if gitignore_template:
+            body["gitignore_template"] = gitignore_template
+        if license_template:
+            body["license_template"] = license_template
+        _, identity, _ = self.api.request("GET", f"{self.API}/user", headers=headers)
+        login = str(identity.get("login") or "").strip()
+        if not login:
+            raise ConnectorPermissionError("GitHub did not return the authenticated account")
+        personal = login.casefold() == owner.casefold()
+        target = f"{self.API}/user/repos" if personal else f"{self.API}/orgs/{_ref_path(owner)}/repos"
+        _, created, _ = self.api.request("POST", target, headers=headers, json_body=body)
+        expected = f"{login if personal else owner}/{repo}"
+        slug = str(created.get("full_name") or "").strip()
+        if slug.casefold() != expected.casefold():
+            raise ConnectorError("GitHub created an unexpected repository identity; do not retry blindly")
+        actual_private = bool(created.get("private"))
+        warnings = []
+        if actual_private != private:
+            warnings.append(
+                f"GitHub reports the repository as {'private' if actual_private else 'PUBLIC'}, not as requested"
+            )
+        return _untrusted({
+            "created": True,
+            "repository": slug,
+            "owner_type": "user" if personal else "organization",
+            "private": actual_private,
+            "visibility": str(created.get("visibility") or ("private" if actual_private else "public")),
+            "html_url": created.get("html_url"),
+            "clone_url": created.get("clone_url"),
+            "default_branch": created.get("default_branch"),
+            "requested": {
+                "private": private, "readme": initialize, "license_template": license_template,
+                "gitignore_template": gitignore_template,
+            },
+            "warnings": warnings,
+            "retry_safe": False,
+        })
+
+    def _update_repository(self, headers: dict, args: dict) -> dict:
+        flags = ("private", "archived", "has_issues", "has_projects", "has_wiki", "has_discussions")
+        _github_fields(args, {"description", "homepage", "default_branch", "topics", "visibility", *flags})
+        owner, repo = required_repo(args)
+        body: dict[str, Any] = {}
+        if "description" in args:
+            body["description"] = _clip(args.get("description"), 350).strip()
+        if "homepage" in args:
+            body["homepage"] = _github_homepage(args.get("homepage"))
+        if "default_branch" in args:
+            body["default_branch"] = _github_branch(args["default_branch"], "default_branch")
+        for name in flags:
+            if name in args:
+                body[name] = _github_flag(args, name, False)
+        if "visibility" in args:
+            visibility = str(args.get("visibility") or "").strip().lower()
+            if visibility not in {"public", "private"}:
+                raise ConnectorError("visibility must be public or private")
+            if "private" in body and body["private"] != (visibility == "private"):
+                raise ConnectorError("private and visibility disagree")
+            body["private"] = visibility == "private"
+        topics = _github_topics(args["topics"]) if "topics" in args else None
+        if not body and topics is None:
+            raise ConnectorError("Supply at least one repository field to update")
+        base = self._repository_url(owner, repo)
+        data = {}
+        if not body:
+            _, data, _ = self.api.request("GET", base, headers=headers)
+        applied_topics = None
+        if topics is not None:
+            _, topic_data, _ = self.api.request(
+                "PUT", f"{base}/topics", headers=headers, json_body={"names": topics},
+            )
+            names = topic_data.get("names")
+            applied_topics = [str(x)[:50] for x in names[:20]] if isinstance(names, list) else topics
+        if body:
+            try:
+                _, data, _ = self.api.request("PATCH", base, headers=headers, json_body=body)
+            except ConnectorError as error:
+                if applied_topics is None:
+                    raise
+                detail = ("GitHub rejected the credentials for the repository update."
+                          if isinstance(error, ConnectorAuthError)
+                          else "GitHub did not confirm the repository update.")
+                return _untrusted({
+                    "partial": True, "updated": False, "repository_updated": False, "topics_updated": True,
+                    "repository": {"full_name": f"{owner}/{repo}", "topics": applied_topics},
+                    "changed": ["topics"], "error": detail, "retry_safe": False,
+                })
+        summary = repo_summary(data)
+        if applied_topics is not None:
+            summary["topics"] = applied_topics
+        warnings = []
+        if "private" in body and summary["private"] != body["private"]:
+            warnings.append("GitHub did not confirm the requested visibility change")
+        return _untrusted({
+            "updated": True,
+            "repository_updated": bool(body),
+            "topics_updated": applied_topics is not None,
+            "repository": summary,
+            "changed": sorted([*body, *(["topics"] if topics is not None else [])]),
+            "warnings": warnings,
+        })
+
+    def _repository_url(self, owner: str, repo: str) -> str:
+        return f"{self.API}/repos/{_ref_path(owner)}/{_ref_path(repo)}"
+
+    def _default_branch(self, headers: dict, base: str) -> str:
+        _, info, _ = self.api.request("GET", base, headers=headers)
+        return _github_branch(info.get("default_branch"), "default_branch")
+
+    def _file_blob_sha(self, headers: dict, base: str, branch: str, path: str, *, may_create: bool) -> str | None:
+        try:
+            _, info, _ = self.api.request(
+                "GET", f"{base}/branches/{urllib.parse.quote(branch, safe='')}", headers=headers,
+            )
+        except ConnectorNotFoundError:
+            if may_create and branch == self._default_branch(headers, base):
+                _, branches, _ = self.api.request("GET", f"{base}/branches?per_page=1", headers=headers)
+                if branches.get("items") == []:
+                    return None  # The pinned default branch has no commits yet.
+            raise ConnectorError("The target branch does not exist or could not be verified") from None
+        if info.get("name") != branch:
+            raise ConnectorError("GitHub did not confirm the target branch")
+        branch_commit = info.get("commit")
+        commit = branch_commit.get("commit") if isinstance(branch_commit, dict) else None
+        tree = commit.get("tree") if isinstance(commit, dict) else None
+        tree_sha = tree.get("sha") if isinstance(tree, dict) else None
+        # Contents lookups can follow symlinks. Read tree entries and their Git modes directly.
+        parts = path.split("/")
+        for index, part in enumerate(parts):
+            if not isinstance(tree_sha, str) or not _GITHUB_SHA.fullmatch(tree_sha):
+                raise ConnectorError("GitHub did not return the file's Git tree SHA")
+            _, data, _ = self.api.request("GET", f"{base}/git/trees/{_ref_path(tree_sha)}", headers=headers)
+            entries = data.get("tree")
+            if not isinstance(entries, list) or data.get("truncated") is not False:
+                raise ConnectorError("GitHub did not return the complete Git tree for the file path")
+            entry = next((row for row in entries if isinstance(row, dict) and row.get("path") == part), None)
+            if entry is None:
+                return None
+            mode = entry.get("mode")
+            if index == len(parts) - 1:
+                if entry.get("type") != "blob" or mode not in ("100644", "100755"):
+                    raise ConnectorError("path must name a regular file")
+                sha = entry.get("sha")
+                if not isinstance(sha, str) or not _GITHUB_SHA.fullmatch(sha):
+                    raise ConnectorError("GitHub did not return the current file SHA")
+                return sha
+            if entry.get("type") != "tree" or mode != "040000":
+                raise ConnectorError("A parent component of path is outside a regular directory")
+            tree_sha = entry.get("sha")
+
     def execute(self, operation: str, access_token: str, args: dict) -> dict:
         headers = self._headers(access_token)
         limit = _limit(args.get("limit"), 20)
         if operation == "list_repositories":
             page = _page(args.get("page"))
+            sort = args.get("sort", "updated")
+            if sort not in ("updated", "pushed", "created", "full_name"):
+                raise ConnectorError("sort must be updated, pushed, created, or full_name")
+            direction = args.get("direction", "desc")
+            if direction not in ("asc", "desc"):
+                raise ConnectorError("direction must be asc or desc")
             query = urllib.parse.urlencode({
-                "per_page": limit, "page": page, "sort": "updated",
+                "per_page": limit, "page": page, "sort": sort, "direction": direction,
             })
             _, data, response_headers = self.api.request(
                 "GET", f"{self.API}/user/repos?{query}", headers=headers
@@ -453,7 +658,7 @@ class GitHubAdapter(ProviderAdapter):
             })
         if operation == "create_private_repository":
             owner, repo = required_repo(args)
-            if repo.startswith((".", "-")) or repo.endswith((".", ".git")):
+            if repo.startswith("-"):
                 raise ConnectorError("A safe repository name is required")
             description = _clip(args.get("description"), 350).strip()
             gitignore_template = str(
@@ -526,14 +731,14 @@ class GitHubAdapter(ProviderAdapter):
                 )
 
             _, verified, _ = self.api.request(
-                "GET", f"{self.API}/repos/{authenticated_login}/{repo}",
+                "GET", self._repository_url(owner, repo),
                 headers=headers,
             )
             verified_empty = False
             if not initialize:
                 _, branches, _ = self.api.request(
                     "GET",
-                    f"{self.API}/repos/{authenticated_login}/{repo}/branches?per_page=1",
+                    f"{self._repository_url(owner, repo)}/branches?per_page=1",
                     headers=headers,
                 )
                 branch_items = (
@@ -578,6 +783,117 @@ class GitHubAdapter(ProviderAdapter):
                 "warnings": warnings,
                 "retry_safe": False,
             })
+        if operation == "create_repository":
+            return self._create_repository(headers, args)
+        if operation == "update_repository":
+            return self._update_repository(headers, args)
+        if operation == "delete_repository":
+            _github_fields(args, {"confirm_repository"})
+            owner, repo = required_repo(args)
+            confirm = args.get("confirm_repository")
+            if not isinstance(confirm, str) or confirm != f"{owner}/{repo}":
+                raise ConnectorError(
+                    "confirm_repository must repeat the exact owner/repository being deleted; nothing was deleted"
+                )
+            self.api.request(
+                "DELETE", self._repository_url(owner, repo), headers=headers,
+            )
+            return {"deleted": True, "repository": f"{owner}/{repo}", "retry_safe": False}
+        if operation == "create_branch":
+            _github_fields(args, {"branch", "from_sha", "from_branch"})
+            owner, repo = required_repo(args)
+            base = self._repository_url(owner, repo)
+            branch = _github_branch(args.get("branch"))
+            from_branch = _github_branch(args["from_branch"], "from_branch") if "from_branch" in args else None
+            if "from_sha" in args and from_branch is not None:
+                raise ConnectorError("Supply from_sha or from_branch, not both")
+            if "from_sha" in args:
+                from_sha = args["from_sha"]
+                if not isinstance(from_sha, str) or not _GITHUB_SHA.fullmatch(from_sha.lower()):
+                    raise ConnectorError("from_sha must be a full commit SHA")
+                source = from_sha.lower()
+            else:
+                if from_branch is None:
+                    from_branch = self._default_branch(headers, base)
+                _, ref, _ = self.api.request(
+                    "GET", f"{base}/git/ref/heads/{_ref_path(from_branch)}",
+                    headers=headers,
+                )
+                source = str((ref.get("object") or {}).get("sha") or "").lower()
+                if not _GITHUB_SHA.fullmatch(source):
+                    raise ConnectorError("GitHub did not return the source branch commit")
+            _, created, _ = self.api.request(
+                "POST", f"{base}/git/refs", headers=headers,
+                json_body={"ref": f"refs/heads/{branch}", "sha": source},
+            )
+            if str(created.get("ref") or "") != f"refs/heads/{branch}":
+                raise ConnectorError("GitHub created an unexpected branch reference; do not retry blindly")
+            return {
+                "created": True, "repository": f"{owner}/{repo}", "branch": branch,
+                "sha": (created.get("object") or {}).get("sha") or source,
+                "from_branch": from_branch,
+            }
+        if operation == "delete_branch":
+            _github_fields(args, {"branch"})
+            owner, repo = required_repo(args)
+            base = self._repository_url(owner, repo)
+            branch = _github_branch(args.get("branch"))
+            if branch == self._default_branch(headers, base):
+                raise ConnectorError("The repository's default branch cannot be deleted; nothing was deleted")
+            self.api.request(
+                "DELETE", f"{base}/git/refs/heads/{_ref_path(branch)}",
+                headers=headers,
+            )
+            return {"deleted": True, "repository": f"{owner}/{repo}", "branch": branch}
+        if operation in {"create_or_update_file", "delete_file"}:
+            deleting = operation == "delete_file"
+            _github_fields(args, {"path", "message", "branch", "sha"} | (set() if deleting else {"content"}))
+            owner, repo = required_repo(args)
+            path = _github_content_path(args.get("path"))
+            message = _clip(args.get("message"), 4000).strip()
+            if not message:
+                raise ConnectorError("A commit message is required")
+            branch = _github_branch(args["branch"]) if "branch" in args else None
+            expected_sha = args.get("sha")
+            if "sha" in args and (not isinstance(expected_sha, str) or not _GITHUB_SHA.fullmatch(expected_sha.lower())):
+                raise ConnectorError("sha must be the file's full blob SHA")
+            body: dict[str, Any] = {"message": message}
+            if not deleting:
+                content = args.get("content")
+                if not isinstance(content, str):
+                    raise ConnectorError("content must be text")
+                raw = content.encode("utf-8")
+                if len(raw) > MAX_GITHUB_FILE_BYTES:
+                    raise ConnectorError("content is larger than the 1 MiB file limit")
+                body["content"] = base64.b64encode(raw).decode("ascii")
+            base = self._repository_url(owner, repo)
+            if branch is None:
+                branch = self._default_branch(headers, base)
+            body["branch"] = branch
+            sha = self._file_blob_sha(headers, base, branch, path, may_create=not deleting and expected_sha is None)
+            if expected_sha is not None and sha != expected_sha.lower():
+                raise ConnectorError("The supplied sha does not match the current file")
+            if sha is None and deleting:
+                raise ConnectorError("The file does not exist; nothing was deleted")
+            if sha is not None:
+                body["sha"] = sha
+            _, data, _ = self.api.request(
+                "DELETE" if deleting else "PUT", f"{base}/contents/{_ref_path(path)}",
+                headers=headers, json_body=body,
+            )
+            content_row = data.get("content") if isinstance(data.get("content"), dict) else {}
+            commit = data.get("commit") if isinstance(data.get("commit"), dict) else {}
+            result = {
+                "repository": f"{owner}/{repo}", "path": path, "branch": branch,
+                "commit_sha": commit.get("sha"), "commit_url": commit.get("html_url"),
+            }
+            if deleting:
+                result.update(deleted=True, previous_sha=sha)
+            else:
+                result.update(created=sha is None, updated=sha is not None, previous_sha=sha,
+                              content_sha=content_row.get("sha"), html_url=content_row.get("html_url"),
+                              size=len(raw))
+            return result
         if operation == "get_repository":
             owner, repo = required_repo(args)
             try:
@@ -2608,12 +2924,92 @@ def token_payload(payload: dict, fallback_refresh: str = "") -> AuthTokens:
 
 
 def required_repo(args: dict) -> tuple[str, str]:
-    owner = str(args.get("owner") or "").strip()
-    repo = str(args.get("repo") or "").strip()
-    safe = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
-    if not safe.fullmatch(owner) or not safe.fullmatch(repo):
+    owner, repo = args.get("owner"), args.get("repo")
+    if not valid_github_repository(owner, repo):
         raise ConnectorError("A valid owner and repository name are required")
     return owner, repo
+
+
+_GITHUB_OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\Z")
+_GITHUB_LICENSE = re.compile(r"(?=.{1,64}\Z)[a-z0-9]+(?:[.-][a-z0-9]+)*\Z")
+_GITHUB_TOPIC = re.compile(r"[a-z0-9][a-z0-9-]{0,49}\Z")
+_GITHUB_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
+MAX_GITHUB_FILE_BYTES = 1024 * 1024
+# Metadata the runtime or a caller may add that never reaches GitHub.
+_GITHUB_COMMON_FIELDS = frozenset({"owner", "repo", "limit", "page"})
+
+
+def _github_fields(args: dict, allowed: set[str]) -> None:
+    """Write operations refuse unknown fields instead of silently ignoring them."""
+    extra = set(args) - _GITHUB_COMMON_FIELDS - set(allowed)
+    if extra:
+        raise ConnectorError("Unsupported fields for this GitHub action: " + ", ".join(sorted(extra)[:10]))
+
+
+def _github_flag(args: dict, key: str, default: bool) -> bool:
+    value = args.get(key, default)
+    if type(value) is not bool:
+        raise ConnectorError(f"{key} must be a boolean")
+    return value
+
+
+def _github_homepage(value: Any) -> str:
+    if value is None or value == "":
+        return ""
+    message = "homepage must be an http or https URL"
+    if not isinstance(value, str) or len(value) > 255 or any(
+        ch.isspace() or unicodedata.category(ch) == "Cc" for ch in value
+    ):
+        raise ConnectorError(message)
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ConnectorError(message)
+        _ = parsed.port  # Invalid port syntax is checked lazily by urlsplit.
+    except ValueError:
+        raise ConnectorError(message) from None
+    return value
+
+
+def _github_gitignore(value: Any) -> str:
+    text = str(value or "").strip()
+    if len(text) > 100 or (text and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._+()-]*", text)):
+        raise ConnectorError("A valid GitHub gitignore template name is required")
+    return text
+
+
+def _github_branch(value: Any, name: str = "branch") -> str:
+    if (not isinstance(value, str) or not value or len(value) > 255 or value.startswith("-")
+            or value.endswith(".") or ".." in value or "@{" in value or value == "@"
+            or any(ch.isspace() or unicodedata.category(ch) in {"Cc", "Cs"} or ch in "~^:?*[\\" for ch in value)
+            or any(not part or part.startswith(".") or part.endswith(".lock") for part in value.split("/"))):
+        raise ConnectorError(f"A safe {name} name is required")
+    return value
+
+
+def _github_content_path(value: Any) -> str:
+    if (not isinstance(value, str) or not value or len(value) > 2000 or "\\" in value
+            or any(unicodedata.category(ch) in {"Cc", "Cs"} for ch in value)
+            or any(part in {"", ".", ".."} for part in value.split("/"))):
+        raise ConnectorError("A safe repository-relative file path is required")
+    return value
+
+
+def _ref_path(value: str) -> str:
+    return "/".join(urllib.parse.quote(part, safe="") for part in value.split("/"))
+
+
+def _github_topics(value: Any) -> list[str]:
+    if not isinstance(value, (list, tuple)) or len(value) > 20:
+        raise ConnectorError("topics must be a list of at most 20 topics")
+    topics: list[str] = []
+    for item in value:
+        topic = str(item or "").strip().lower() if isinstance(item, str) else ""
+        if not _GITHUB_TOPIC.fullmatch(topic):
+            raise ConnectorError("Topics must be lowercase letters, digits and hyphens, at most 50 characters")
+        if topic not in topics:
+            topics.append(topic)
+    return topics
 
 
 def required_pull_number(args: dict) -> int:
@@ -2667,7 +3063,14 @@ def repo_summary(item: dict) -> dict:
             "has_issues": bool(item.get("has_issues")),
             "has_wiki": bool(item.get("has_wiki")),
             "has_discussions": bool(item.get("has_discussions")),
-            "permissions": item.get("permissions") or {}}
+            "permissions": item.get("permissions") or {},
+            "pushed_at": item.get("pushed_at"), "fork": bool(item.get("fork")),
+            "archived": bool(item.get("archived")),
+            "stargazers_count": item["stargazers_count"]
+            if type(item.get("stargazers_count")) is int else 0,
+            "topics": [_clip(topic, 50) for topic in (item.get("topics") or [])[:20]
+                       if isinstance(topic, str)]
+            if isinstance(item.get("topics"), list) else []}
 
 
 def issue_summary(item: dict, detailed: bool = False) -> dict:

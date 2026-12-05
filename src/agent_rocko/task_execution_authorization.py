@@ -421,10 +421,13 @@ _SWITCH_TEXT = MappingProxyType({
 
 # These destructive effects require the person’s card even with every Full auto switch enabled.
 _CARD_ONLY = frozenset({'application.storage.manage.effects', 'application.models.hub.remove'})
-# Changing which agent may use a connected account is the person's decision on its card, never a Full auto grant.
 # The effect projection is .effects; the bare id is listed too so a renamed projection can't drop the rule.
-_CARD_ONLY_ACTIONS = frozenset({('application.connectors.invoke.effects', 'account_access'),
-                                ('application.connectors.invoke', 'account_access')})
+_CARD_ONLY_ACTIONS = frozenset({
+    ('application.connectors.invoke.effects', 'account_access'),
+    ('application.connectors.invoke', 'account_access'),
+    ('application.connectors.invoke.effects', 'github.delete_repository'),
+    ('application.connectors.invoke', 'github.delete_repository'),
+})
 _CARD_ONLY_ACTION_TOOLS = frozenset(tool for tool, _action in _CARD_ONLY_ACTIONS)
 
 

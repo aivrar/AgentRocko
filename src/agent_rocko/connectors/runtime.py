@@ -387,29 +387,34 @@ class ConnectorManager:
                 result = scoped_read_result(require_account_access(current, caller), provider, operation, result)
             return result
 
+        refreshed = False
         try:
-            result = dispatch(token)
-            elapsed = int((time.monotonic() - started) * 1000)
-            self.store.audit(provider, operation, "success", connection["id"], tool_name, elapsed)
-            return {
-                "ok": True, "provider": provider, "connection_id": connection["id"],
-                "account": connection.get("account_label") or connection.get("display_name"),
-                "effect": effect, "result": result,
-            }
-        except ConnectorAuthError:
-            # One bounded refresh/retry. The retry repeats only the exact same operation.
-            connection = self._admit_operation(provider, connection["id"], tool_name, effect, caller)
-            token = self._refresh_connection(connection)
-            result = dispatch(token)
-            elapsed = int((time.monotonic() - started) * 1000)
-            self.store.audit(provider, operation, "success_after_refresh", connection["id"], tool_name, elapsed)
-            return {"ok": True, "provider": provider, "connection_id": connection["id"],
-                    "account": connection.get("account_label") or connection.get("display_name"),
-                    "effect": effect, "refreshed": True, "result": result}
+            try:
+                result = dispatch(token)
+            except ConnectorAuthError:
+                # One bounded refresh/retry. An implicit branch cannot safely be resolved again.
+                if provider == "github" and operation in {"create_or_update_file", "delete_file"} and "branch" not in original_args:
+                    raise
+                connection = self._admit_operation(provider, connection["id"], tool_name, effect, caller)
+                token = self._refresh_connection(connection)
+                refreshed = True
+                result = dispatch(token)
         except ConnectorError:
             self.store.audit(provider, operation, "error", connection["id"], tool_name,
                              int((time.monotonic() - started) * 1000))
             raise
+        partial = result.get("partial") is True
+        outcome = "partial" if partial else "success_after_refresh" if refreshed else "success"
+        self.store.audit(provider, operation, outcome, connection["id"], tool_name,
+                         int((time.monotonic() - started) * 1000))
+        response = {
+            "ok": not partial, "provider": provider, "connection_id": connection["id"],
+            "account": connection.get("account_label") or connection.get("display_name"),
+            "effect": effect, "result": result,
+        }
+        if refreshed:
+            response["refreshed"] = True
+        return response
 
     def _admit_operation(self, provider: str, connection_id: str, tool_name: str, effect: str,
                          caller: ConnectorCaller) -> dict:
