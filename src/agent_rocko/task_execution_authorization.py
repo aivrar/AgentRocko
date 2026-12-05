@@ -421,12 +421,46 @@ _SWITCH_TEXT = MappingProxyType({
 
 # These destructive effects require the person’s card even with every Full auto switch enabled.
 _CARD_ONLY = frozenset({'application.storage.manage.effects', 'application.models.hub.remove'})
+# Changing which agent may use a connected account is the person's decision on its card, never a Full auto grant.
+# The effect projection is .effects; the bare id is listed too so a renamed projection can't drop the rule.
+_CARD_ONLY_ACTIONS = frozenset({('application.connectors.invoke.effects', 'account_access'),
+                                ('application.connectors.invoke', 'account_access')})
+_CARD_ONLY_ACTION_TOOLS = frozenset(tool for tool, _action in _CARD_ONLY_ACTIONS)
+
+
+def _card_only_payload(invocation):
+    """The call's payload for a tool with card-only actions, read even when no grant table lists the tool."""
+    try:
+        arguments = invocation.arguments
+        if 'payload' in arguments:
+            payload = arguments['payload'] if 'payload_json' not in arguments else None
+        else:
+            payload = json.loads(arguments.get('payload_json', '{}'))
+    except (ValueError, TypeError, RecursionError, AttributeError):
+        return None
+    return payload if isinstance(payload, Mapping) else None
+
+
+def _card_only_action(tool_id, action):
+    return tool_id in _CARD_ONLY_ACTION_TOOLS and (
+        not isinstance(action, str) or (tool_id, action) in _CARD_ONLY_ACTIONS)
+
+
+def requires_local_tool_approval(invocation):
+    if invocation.tool_id not in _CARD_ONLY_ACTION_TOOLS:
+        return False
+    payload = _card_only_payload(invocation)
+    return _card_only_action(invocation.tool_id, payload.get('action') if payload is not None else None)
 
 
 def _lifting_switch(tool_id, payload):
     action = payload.get('action') if isinstance(payload, Mapping) else None
-    if (tool_id, action) in _FULL_AUTO_REFUSALS or tool_id in _CARD_ONLY:
+    if _card_only_action(tool_id, action) or tool_id in _CARD_ONLY:
+        return None
+    if isinstance(action, str) and (tool_id, action) in _FULL_AUTO_REFUSALS:
         return None  # Source207's redirects aren't stops: the covered way stays the way.
+    if not isinstance(action, str):
+        action = None
     return _SWITCHED_STOPS.get((tool_id, action), _NEVER_ASKS)
 
 
@@ -1824,6 +1858,11 @@ class TaskExecutionAuthorization:
         from . import orchestrator_levels as _levels
         current = _levels.read_store(self.fabric)  # One read: the caller's level and a level save are decided on it.
         level, orchestrator = _levels.caller_level(self.fabric, invocation, current['settings'])
+        if requires_local_tool_approval(invocation):
+            _levels.check(level, orchestrator, previous)
+            _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),
+                    'Changing account access requires approval on its own card')
+            return None
         decided = _levels.save_decision(self.fabric, invocation, level, orchestrator, previous, current)
         if decided is not None:
             if not self.permission_message_live(invocation, raising=decided != 'lower'):
@@ -1907,7 +1946,8 @@ class TaskExecutionAuthorization:
                     return None
         # Source218: a stop runs on only when the switch that lifts it was on at start; below, the message's grant must
         # have recorded it too. Every other check of the call is as before.
-        lift = None if stop is None else _lifting_switch(invocation.tool_id, payload)
+        lift = None if stop is None else _lifting_switch(invocation.tool_id, _card_only_payload(invocation)
+            if payload is None and invocation.tool_id in _CARD_ONLY_ACTION_TOOLS else payload)
         if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START:
             _refuse(previous is None, stop)
             return None

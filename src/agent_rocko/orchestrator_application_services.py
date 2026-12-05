@@ -2661,6 +2661,20 @@ def build_orchestrator_application_service_bindings(
                 invocation_id=payload.get("invocation_id"),
             )
         if action == "approve":
+            from .mediated_tool_contracts import MediatedToolPermissionDenied
+            from .task_execution_authorization import requires_local_tool_approval
+            from .task_workspace_authorization import _local_user
+
+            def check_approval(invocation):
+                if requires_local_tool_approval(invocation):
+                    try:
+                        _local_user(context.principal)
+                    except MediatedToolPermissionDenied as error:
+                        raise ApplicationServiceError(
+                            "connectors.local_ui_required",
+                            "Approve account access in the local Agent Rocko app.", status=403,
+                        ) from error
+
             _fields(
                 payload,
                 {
@@ -2685,6 +2699,7 @@ def build_orchestrator_application_service_bindings(
                 ),
                 approval_id=_text(payload.get("approval_id"), "approval_id"),
                 approved_by=context.principal.principal_id,
+                check_approval=check_approval,
                 expires_at_ns=_integer(
                     payload.get("expires_at_ns"),
                     "expires_at_ns",

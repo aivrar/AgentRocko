@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import logging
+import math
 import re
 import secrets
 import threading
@@ -114,29 +115,37 @@ class ConnectorManager:
         client_id = str(client_id or "").strip()
         if not client_id or len(client_id) > 512:
             raise ConnectorError("A valid OAuth client ID is required")
-        current_ref = self.store.registration_secret_ref(provider)
-        secret_ref = current_ref
-        if clear_secret and current_ref:
-            self._delete_secret(current_ref)
-            secret_ref = ""
-        if client_secret:
-            if len(client_secret) > 8192:
-                raise ConnectorError("Client secret is too large")
-            secret_ref = current_ref or f"connector-registration:{provider}:client-secret"
-            self._set_secret(secret_ref, client_secret)
+        if not isinstance(client_secret, str) or len(client_secret) > 8192:
+            raise ConnectorError("A valid client secret is required")
+        if config is not None and not isinstance(config, dict):
+            raise ConnectorError("Connector config must be an object")
         safe_config = {}
         for key, value in (config or {}).items():
             safe_key = str(key)[:80]
+            if (not isinstance(value, (str, int, float, bool, type(None)))
+                    or isinstance(value, float) and not math.isfinite(value)):
+                raise ConnectorError("Connector config values must be simple JSON scalars")
             if safe_key in {"authorization_endpoint", "token_endpoint", "api_base"}:
                 # First-party endpoints are code-owned and cannot be redirected by UI data.
                 continue
             if re.search(r"secret|token|password|authorization|cookie|credential", safe_key, re.I):
                 raise ConnectorError("Connector config secrets must use the credential vault")
-            if not isinstance(value, (str, int, float, bool, type(None))):
-                raise ConnectorError("Connector config values must be simple JSON scalars")
             safe_config[safe_key] = value[:2000] if isinstance(value, str) else value
         # The redirect is AR-owned (see oauth_redirect_uri), never UI data.
         safe_config.pop("redirect_uri", None)
+        # Validate serialization before changing the existing secret.
+        try:
+            compact_json(safe_config)
+        except ValueError as error:
+            raise ConnectorError("Connector config values must be simple JSON scalars") from error
+        current_ref = self.store.registration_secret_ref(provider)
+        secret_ref = current_ref
+        if client_secret:
+            secret_ref = current_ref or f"connector-registration:{provider}:client-secret"
+            self._set_secret(secret_ref, client_secret)
+        elif clear_secret and current_ref:
+            self._delete_secret(current_ref)
+            secret_ref = ""
         record = self.store.save_registration(
             provider, client_id, tenant=str(tenant or "")[:128],
             secret_ref=secret_ref, config=safe_config,
@@ -256,17 +265,23 @@ class ConnectorManager:
             raise
 
     def set_policy(self, connection_id: str, policy: dict, *, expected_policy_sha256: str | None = None) -> dict:
-        normalized = normalize_policy(policy)
-        with self._flow_lock:
-            connection = self._connection(connection_id, include_refs=True)
+        return self.update_policy(connection_id, lambda _current: policy,
+                                  expected_policy_sha256=expected_policy_sha256)
+
+    def update_policy(self, connection_id: str, change: Callable[[dict], dict], *,
+                      expected_policy_sha256: str | None = None) -> dict:
+        def checked_change(connection: dict) -> dict:
             if expected_policy_sha256 is not None:
                 if not isinstance(expected_policy_sha256, str) or not re.fullmatch(r'[0-9a-f]{64}', expected_policy_sha256):
                     raise ConnectorPolicyError('Expected account permission hash is invalid')
                 if not hmac.compare_digest(expected_policy_sha256, connection['policy_sha256']):
                     raise ConnectorError('Account permissions changed. Refresh accounts before saving your changes.')
-            updated = self.store.update_connection(connection_id, policy_json=compact_json(normalized))
-            self.store.audit(connection["provider"], "policy_update", "success", connection_id)
-        return self._public_connection(updated)
+            return normalize_policy(change(connection["policy"]))
+
+        with self._flow_lock:
+            updated = self.store.update_policy(connection_id, checked_change)
+            self.store.audit(updated["provider"], "policy_update", "success", connection_id)
+        return updated
 
     def health(self, connection_id: str, *, caller: ConnectorCaller | None = None) -> dict:
         connection = self._connection(connection_id, include_refs=True)

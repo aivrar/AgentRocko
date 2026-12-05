@@ -18,6 +18,7 @@ import {createHostedMediaPanel} from "./hosted-media-panel.js";
 import {createMediaSourceFields, installImageNavigation} from "./media-library-controls.js";
 import {createHostStoragePanel, createSpeechCachePanel, createArtifactBudgetPanel} from "./host-storage-panel.js";
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "./storage-panel.js";
+import {accountAccessApproval} from "./connector-accounts.js";
 import { FirstPartyApplicationClient, UI_OUTDATED_SEND_ERROR } from "./application-client.js";
 import { debugReportButton, formatDebugError, rememberBrowserIncident } from "./debug-report.js";
 import { connectionNoticeState } from "./connection-notice.js";
@@ -9729,6 +9730,23 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         storageWords.replaceChildren(element("strong", "", words));
       });
     }
+    // An agent asking to change its own access to a connected account: the exact change, said plainly.
+    const accountAccess = accountAccessApproval(invocation.toolId, invocation.arguments, capsule);
+    const accountWords = element("div", "conversation-approval-changes");
+    if (accountAccess) {
+      approvalTitle = accountAccess.title;
+      const renderAccount = (preview) => {
+        if (approvalReview !== review) return;
+        const list = element("ul", "");
+        for (const line of preview.lines) list.append(element("li", "", line));
+        accountWords.replaceChildren(element("strong", "", preview.summary),
+          element("p", "", preview.permissionsTitle), list);
+      };
+      renderAccount(accountAccess);
+      const resolved = (status) => renderAccount(accountAccessApproval(invocation.toolId, invocation.arguments, capsule, status));
+      applicationClient.invoke("/connectors/actions", { method: "POST", body: { action: "status" }, readOnly: true })
+        .then((status) => resolved(status ?? null)).catch(() => resolved(null));
+    }
     const modelRemove = invocation.toolId === "application.models.hub.remove";
     const removalWords = element("div", "conversation-approval-changes");
     if (modelRemove) {
@@ -9775,7 +9793,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
     approvalDetails.replaceChildren(element("strong", "approval-tool-name", approvalTitle),
       ...(settingsSave ? [settingsChanges] : []), ...(storageClean ? [storageWords] : []),
-      ...(modelRemove ? [removalWords] : []), argumentsPanel, technical);
+      ...(accountAccess ? [accountWords] : []), ...(modelRemove ? [removalWords] : []), argumentsPanel, technical);
     reviewApproval.disabled = false;
     reviewApproval.textContent = "Review request";
     approvalConfirmLabel.hidden = false;
