@@ -4105,6 +4105,10 @@ html[data-motion="reduced"] .conversation-current-truth::before {
   overflow-wrap: anywhere;
 }
 
+.conversation-approval-github-path {
+  white-space: break-spaces;
+}
+
 .conversation-approval-confirm {
   display: flex;
   align-items: flex-start;

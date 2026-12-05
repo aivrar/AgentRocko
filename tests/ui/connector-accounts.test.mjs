@@ -7,6 +7,7 @@ import {
   ConnectorAccountsClient,
   createConnectorAccountsPanel,
   connectorPanelModel,
+  githubOperationApproval,
   githubRepositoryApproval,
   policyPatch,
   UPSTREAM_MODE_CHOICES,
@@ -428,24 +429,41 @@ test("GitHub repository cards state visibility and the exact repository", () => 
     {payload_json: JSON.stringify({action, connection_id: "conn-1", arguments: args})});
   const pub = card("github.create_repository", {owner: "octo", repo: "site", private: false, license_template: "apache-2.0"});
   assert.equal(pub.title, "Create a GitHub repository");
-  assert.deepEqual(pub.lines, ["Repository: octo/site", "Visibility: PUBLIC (anyone on the internet can see it)",
-    "License: apache-2.0"]);
+  // Visibility leads as the summary and is never repeated in the list below it.
+  assert.deepEqual(pub.lines, ["Repository: octo/site", "License: apache-2.0"]);
   assert.equal(pub.summary, "Visibility: PUBLIC (anyone on the internet can see it)");
-  assert.ok(card("github.create_repository", {owner: "octo", repo: "p"}).lines.includes("Visibility: private"));
+  const priv = card("github.create_repository", {owner: "aivrar", repo: "agent-rocko"});
+  assert.equal(priv.summary, "Visibility: private");
+  assert.deepEqual(priv.lines, ["Repository: aivrar/agent-rocko", "License: none"]);
   for (const value of [null, "false", 0, 1]) {
-    assert.ok(card("github.create_repository", {owner: "octo", repo: "p", private: value}).lines
-      .includes("Visibility: private must be true or false"));
-    assert.deepEqual(card("github.update_repository", {owner: "o", repo: "r", private: value, archived: value}).lines,
-      ["Repository: o/r", "Visibility: private must be true or false", "Archived: must be true or false"]);
+    assert.equal(card("github.create_repository", {owner: "octo", repo: "p", private: value}).summary,
+      "Visibility: private must be true or false");
+    const invalid = card("github.update_repository", {owner: "o", repo: "r", private: value, archived: value});
+    assert.equal(invalid.summary, "Visibility: private must be true or false");
+    assert.deepEqual(invalid.lines, ["Repository: o/r", "Archived: must be true or false"]);
   }
-  assert.ok(card("github.create_private_repository", {owner: "octo", repo: "p"}).lines.includes("License: mit"));
+  const bootstrap = card("github.create_private_repository", {owner: "octo", repo: "p"});
+  assert.equal(bootstrap.summary, "Visibility: private");
+  assert.deepEqual(bootstrap.lines, ["Repository: octo/p", "License: mit"]);
   const update = card("github.update_repository", {owner: "octo", repo: "site", private: false, archived: true});
-  assert.deepEqual(update.lines, ["Repository: octo/site", "Visibility: change to PUBLIC (anyone on the internet can see it)",
-    "Archived: yes (read-only)"]);
-  assert.ok(card("github.update_repository", {owner: "o", repo: "r", visibility: "private"}).lines
-    .includes("Visibility: change to private"));
+  assert.equal(update.summary, "Visibility: change to PUBLIC (anyone on the internet can see it)");
+  assert.deepEqual(update.lines, ["Repository: octo/site", "Archived: yes (read-only)"]);
+  assert.equal(card("github.update_repository", {owner: "o", repo: "r", visibility: "private"}).summary,
+    "Visibility: change to private");
+  const topics = card("github.update_repository", {owner: "o", repo: "r", topics: ["a"]});
+  assert.equal(topics.summary, "Repository: o/r");
+  assert.deepEqual(topics.lines, ["Topics: a"]);
+  for (const action of ["github.create_repository", "github.create_private_repository", "github.update_repository",
+    "github.delete_repository"]) {
+    const shown = card(action, {owner: "o", repo: "r", private: true, confirm_repository: "o/r"});
+    const all = [shown.summary, ...shown.lines];
+    assert.equal(new Set(all).size, all.length, `${action} repeats a line`);
+    assert.ok(all.filter((line) => line.startsWith("Visibility: ")).length <= 1);
+  }
   const del = card("github.delete_repository", {owner: "octo", repo: "site", confirm_repository: "octo/site"});
   assert.equal(del.title, "Permanently delete a GitHub repository");
+  assert.equal(del.summary, "Repository: octo/site");
+  assert.ok(!del.lines.includes("Repository: octo/site"));
   assert.ok(del.lines.includes("Confirmed name: octo/site"));
   for (const confirm_repository of ["octo/other", "Octo/Site", " octo/site", "octo/site ", null, 123]) {
     assert.ok(card("github.delete_repository", {owner: "octo", repo: "site", confirm_repository}).lines
@@ -456,6 +474,56 @@ test("GitHub repository cards state visibility and the exact repository", () => 
   assert.ok(exact.lines.includes("Confirmed name: Octo/.GitHub"));
   assert.equal(card("github.create_issue", {owner: "o", repo: "r"}), null);
   assert.equal(githubRepositoryApproval("application.storage.manage.effects", {payload: {action: "github.create_repository"}}), null);
+});
+
+test("GitHub file, branch, fork and sync cards say what changes where, without dumping content", () => {
+  const card = (action, args) => githubRepositoryApproval(ACCOUNT_ACCESS_TOOL,
+    {payload_json: JSON.stringify({action, connection_id: "conn-1", arguments: args})});
+  const readme = "# Agent Rocko\n\n<script>alert(1)</script>\n" + "x".repeat(4000);
+  const file = card("github.create_or_update_file", {owner: "aivrar", repo: "agent-rocko", path: "README.md",
+    message: "Add README", content: readme, branch: "main"});
+  assert.deepEqual(file, {title: "Create or update a GitHub file", summary: "Repository: aivrar/agent-rocko",
+    lines: ["Branch: main", "Path: README.md", "Commit message: Add README", `Content: ${readme.length} characters`]});
+  assert.ok(![file.summary, ...file.lines].some((line) => line.includes("<script>") || line.includes("x".repeat(50))));
+  assert.equal(card("github.create_or_update_file", {owner: "o", repo: "r", path: "a.txt", message: "m", content: ""})
+    .lines[0], "Branch: default branch");
+  assert.equal(card("github.create_or_update_file", {owner: "o", repo: "r", path: "a.txt", message: "m"}).lines[3],
+    "Content: missing");
+  assert.deepEqual(card("github.delete_file", {owner: "o", repo: "r", path: "old.md", message: "Remove old notes",
+    branch: "docs"}), {title: "Delete a GitHub file", summary: "Repository: o/r",
+    lines: ["Branch: docs", "Path: old.md", "Commit message: Remove old notes"]});
+  for (const action of ["github.create_or_update_file", "github.delete_file"]) {
+    assert.equal(card(action, {path: " README.md "}).lines[1], "Path:  README.md ");
+  }
+  assert.deepEqual(card("github.create_branch", {owner: "o", repo: "r", branch: "ar-fix/1", from_branch: "main"}),
+    {title: "Create a GitHub branch", summary: "Repository: o/r", lines: ["New branch: ar-fix/1", "From: main"]});
+  assert.deepEqual(card("github.create_branch", {owner: "o", repo: "r", branch: "b"}).lines, ["New branch: b", "From: default branch"]);
+  assert.deepEqual(card("github.create_branch", {owner: "o", repo: "r", branch: "b", from_sha: "a".repeat(40)}).lines,
+    ["New branch: b", `From: commit ${"a".repeat(40)}`]);
+  assert.deepEqual(card("github.delete_branch", {owner: "o", repo: "r", branch: "stale"}),
+    {title: "Delete a GitHub branch", summary: "Repository: o/r", lines: ["Branch: stale"]});
+  assert.deepEqual(card("github.fork_repository", {owner: "aivrar", repo: "AgentRocko"}),
+    {title: "Fork a GitHub repository", summary: "Source repository: aivrar/AgentRocko",
+      lines: ["Destination: Your GitHub account", "Default branch only: yes"]});
+  assert.deepEqual(card("github.fork_repository", {owner: "aivrar", repo: "AgentRocko", organization: "team",
+    name: "rocko", default_branch_only: false}).lines, ["Destination: team/rocko", "Default branch only: no"]);
+  assert.deepEqual(card("github.fork_repository", {owner: "aivrar", repo: "AgentRocko", name: "rocko"}).lines[0],
+    "Destination: your GitHub account/rocko");
+  assert.equal(card("github.fork_repository", {owner: "o", repo: "r", default_branch_only: "no"}).lines[1],
+    "Default branch only: must be true or false");
+  assert.deepEqual(card("github.sync_fork", {owner: "me", repo: "AgentRocko", branch: "main"}),
+    {title: "Sync a GitHub fork", summary: "Repository: me/AgentRocko", lines: ["Branch: main"]});
+  for (const action of ["github.create_or_update_file", "github.delete_file", "github.create_branch",
+    "github.delete_branch", "github.fork_repository", "github.sync_fork"]) {
+    const shown = card(action, {owner: "o", repo: "r", branch: "b", path: "p", message: "m", content: "c"});
+    assert.ok(!shown.lines.includes(shown.summary), `${action} repeats its summary`);
+    assert.deepEqual(githubOperationApproval(ACCOUNT_ACCESS_TOOL,
+      {payload: {action, arguments: {owner: "o", repo: "r", branch: "b", path: "p", message: "m", content: "c"}}}), shown);
+    assert.equal(githubOperationApproval("application.storage.manage.effects", {payload: {action}}), null);
+  }
+  assert.equal(card("github.fork_repository", null).summary, "Source repository: ?/?");
+  assert.equal(githubOperationApproval(ACCOUNT_ACCESS_TOOL, {payload: {action: "github.create_issue"}}), null);
+  assert.equal(githubOperationApproval(ACCOUNT_ACCESS_TOOL, {payload: {action: "toString"}}), null);
 });
 
 // --- Upstream Bugfix PRs ---------------------------------------------------------------------------------------

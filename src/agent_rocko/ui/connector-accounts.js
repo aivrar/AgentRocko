@@ -185,6 +185,7 @@ const GITHUB_REPOSITORY_ACTIONS = new Set(["github.create_repository", "github.c
 export function githubRepositoryApproval(toolId, args) {
   if (!ACCOUNT_ACCESS_TOOLS.has(toolId)) return null;
   const payload = approvalPayload(args);
+  if (Object.hasOwn(GITHUB_OPERATION_CARDS, payload?.action ?? "")) return githubOperationApproval(toolId, args);
   if (!GITHUB_REPOSITORY_ACTIONS.has(payload?.action)) return null;
   const request = payload.arguments && typeof payload.arguments === "object" ? payload.arguments : {};
   const slug = `${text(request.owner, "?")}/${text(request.repo, "?")}`;
@@ -218,7 +219,61 @@ export function githubRepositoryApproval(toolId, args) {
       ? "mit" : text(request.license_template);
     lines.push(`License: ${license || "none"}`);
   }
-  return { title, summary: lines.find((line) => line.startsWith("Visibility: ")) ?? lines[0], lines };
+  // Visibility leads the card when it is stated; the card shows the summary once, never again in the list.
+  const summary = lines.find((line) => line.startsWith("Visibility: ")) ?? lines[0];
+  return { title, summary, lines: lines.filter((line) => line !== summary) };
+}
+
+// GitHub file, branch, fork and sync changes on the approval card: what changes where, said plainly.
+// A file's content is counted, never shown here; the exact arguments stay under "Exact arguments".
+const GITHUB_OPERATION_CARDS = Object.freeze({
+  "github.create_or_update_file": (request, slug) => ({
+    title: "Create or update a GitHub file", summary: `Repository: ${slug}`,
+    lines: [`Branch: ${text(request.branch, "default branch")}`,
+      `Path: ${typeof request.path === "string" && request.path.length > 0 ? request.path : "?"}`,
+      `Commit message: ${text(request.message, "(none)")}`,
+      `Content: ${typeof request.content === "string" ? `${request.content.length} characters` : "missing"}`]
+  }),
+  "github.delete_file": (request, slug) => ({
+    title: "Delete a GitHub file", summary: `Repository: ${slug}`,
+    lines: [`Branch: ${text(request.branch, "default branch")}`,
+      `Path: ${typeof request.path === "string" && request.path.length > 0 ? request.path : "?"}`,
+      `Commit message: ${text(request.message, "(none)")}`]
+  }),
+  "github.create_branch": (request, slug) => ({
+    title: "Create a GitHub branch", summary: `Repository: ${slug}`,
+    lines: [`New branch: ${text(request.branch, "?")}`,
+      `From: ${text(request.from_sha) ? `commit ${text(request.from_sha)}` : text(request.from_branch, "default branch")}`]
+  }),
+  "github.delete_branch": (request, slug) => ({
+    title: "Delete a GitHub branch", summary: `Repository: ${slug}`,
+    lines: [`Branch: ${text(request.branch, "?")}`]
+  }),
+  "github.fork_repository": (request, slug) => {
+    const organization = text(request.organization), name = text(request.name);
+    const destination = organization || name
+      ? `${organization || "your GitHub account"}/${name || text(request.repo, "?")}` : "Your GitHub account";
+    const branchOnly = request.default_branch_only;
+    return {
+      title: "Fork a GitHub repository", summary: `Source repository: ${slug}`,
+      lines: [`Destination: ${destination}`, `Default branch only: ${branchOnly === undefined || branchOnly === true
+        ? "yes" : branchOnly === false ? "no" : "must be true or false"}`]
+    };
+  },
+  "github.sync_fork": (request, slug) => ({
+    title: "Sync a GitHub fork", summary: `Repository: ${slug}`,
+    lines: [`Branch: ${text(request.branch, "?")}`]
+  })
+});
+
+export function githubOperationApproval(toolId, args) {
+  if (!ACCOUNT_ACCESS_TOOLS.has(toolId)) return null;
+  const payload = approvalPayload(args);
+  const action = payload?.action;
+  if (typeof action !== "string" || !Object.hasOwn(GITHUB_OPERATION_CARDS, action)) return null;
+  const request = payload.arguments && typeof payload.arguments === "object" && !Array.isArray(payload.arguments)
+    ? payload.arguments : {};
+  return GITHUB_OPERATION_CARDS[action](request, `${text(request.owner, "?")}/${text(request.repo, "?")}`);
 }
 
 // Community self-healing: upstream bug-fix pull requests. The person and AR
