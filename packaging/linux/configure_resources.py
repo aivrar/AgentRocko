@@ -131,7 +131,11 @@ def _reconcile_resource_database(
         connection.execute("BEGIN IMMEDIATE")
         if observe_stage is not None:
             observe_stage("database_opened")
-        if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+        # Startup uses quick_check: it verifies every page, cell, overflow
+        # chain and CHECK/NOT NULL constraint without the random-seek index
+        # cross-check that took minutes on USB disks. The broker's on-demand
+        # integrity_check() audit still runs the full PRAGMA.
+        if connection.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
             raise RuntimeError("resource database integrity check failed")
         if observe_stage is not None:
             observe_stage("integrity_checked")

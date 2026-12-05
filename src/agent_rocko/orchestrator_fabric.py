@@ -7136,6 +7136,11 @@ class OrchestratorFabric:
         newest = self.event_store.newest_event_times(streams, ("chat.user.message", "chat.notification.message"))
         return {capsule_id: newest.get(stream, 0) for stream, capsule_id in streams.items()}
 
+    def has_active_chat(self) -> bool:
+        """A foreground chat or notification turn runs in this process; background scans yield to it."""
+        with self._active_chat_lock:
+            return bool(self._active_chat_cancellations)
+
     def _work_running(self) -> bool:
         """Source216: a chat turn in this process, or any unexpired active resource lease (chats, model calls,
         workflow steps, builds, tools and media jobs all hold one while they run)."""
