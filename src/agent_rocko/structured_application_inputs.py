@@ -10,12 +10,13 @@ import hashlib
 import json
 
 
-def structured_payload_limit(capability_id, effect):
+def structured_payload_limit(capability_id, effect, *, discovery_version=0):
     # These are the existing generic string-envelope limits, not new grants.
     return (
         32768
         if capability_id == "orchestrators.read"
         or (capability_id == "self_build.manage" and effect == "external_effect")
+        or (capability_id == "connectors.invoke" and effect == "external_effect" and discovery_version >= 139)
         else 4096
     )
 
