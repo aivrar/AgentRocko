@@ -260,16 +260,26 @@ def test_depth_bounded_connector_payloads_are_rejected_cleanly(world):
         assert error.value.code == "connectors.invalid_request"
 
 
-def test_full_auto_account_access_needs_local_chat_approval(world, tmp_path, monkeypatch):
+@pytest.mark.parametrize("action", ["account_access", "github.delete_repository"])
+def test_full_auto_connector_card_needs_local_chat_approval(world, tmp_path, monkeypatch, action):
     manager, manage, invoke, _registry = world
     connection = _connect(manage)
-    payload = {"action": "account_access", "connection_id": connection["id"],
-               "expected_policy_sha256": connection["policy_sha256"], "allowed_tools": ["github_list_issues"]}
+    payload = {"action": action, "connection_id": connection["id"]}
+    invalid_calls = ()
+    if action == "account_access":
+        payload.update(expected_policy_sha256=connection["policy_sha256"], allowed_tools=["github_list_issues"])
+        invalid_calls = (("", (ModelToolCall("invalid", "application_connectors_invoke_effects",
+                                            {"payload": {**payload, "allowed_tools": ["invalid.tool"]}}),)),)
+        prompt = "Enable this account with the issue-listing tool."
+    else:
+        manager.set_policy(connection["id"], {"allow_write": True, "allow_destructive": True,
+                                             "agent_access": {"principals": [ROCKO], "allow_all_repositories": True}})
+        payload["arguments"] = {"owner": "octo", "repo": "retired", "confirm_repository": "octo/retired"}
+        prompt = "Delete the retired repository."
     worker = _ToolExecutor((
         ("", (ModelToolCall("schema", "tool_schema", {"tool_id": EFFECT_TOOL}),)),
-        ("", (ModelToolCall("invalid", "application_connectors_invoke_effects",
-                            {"payload": {**payload, "allowed_tools": ["invalid.tool"]}}),)),
-        ("", (ModelToolCall("access", "application_connectors_invoke_effects", {"payload": payload}),)),
+        *invalid_calls,
+        ("", (ModelToolCall("connector-action", "application_connectors_invoke_effects", {"payload": payload}),)),
         ("Saved.", ()),
     ))
     fabric, broker, _calls = _mediated_chat_fabric(tmp_path / "chat", worker)
@@ -288,7 +298,7 @@ def test_full_auto_account_access_needs_local_chat_approval(world, tmp_path, mon
     monkeypatch.setattr(authorization, "FULL_AUTO_SWITCHES_AT_START", authorization._switches_at_start(os.environ))
     # Even a later grant table that lists this exact action cannot enable automatic approval.
     for name in ("_ACTIONS_V1", "_ACTIONS_V82"):
-        monkeypatch.setattr(authorization, name, {**getattr(authorization, name), EFFECT_TOOL: {"account_access"}})
+        monkeypatch.setattr(authorization, name, {**getattr(authorization, name), EFFECT_TOOL: {action}})
 
     def context(principal_id, *, remote=False):
         return ApplicationServiceContext("chat-account-access", ApplicationPrincipal(
@@ -299,13 +309,15 @@ def test_full_auto_account_access_needs_local_chat_approval(world, tmp_path, mon
     fabric.grant_visibility(grant_id="remote-chat", subject_capsule_id="rocko", grantee_kind="user",
         grantee_id=remote.principal.principal_id, scope_kind="capsule", scope_id="rocko",
         permissions=("read_content", "publish_content"), expires_at_ns=None, command_id="grant-remote-chat")
-    prompt, request_id = "Enable this account with the issue-listing tool.", "connector-full-auto"
+    request_id = "connector-full-auto"
     fabric.task_execution_authority.grant(local.principal, capsule_id="rocko", request_id=request_id, prompt=prompt,
         options={"mode": "full_auto", "max_effects": 3})
     turn = fabric.chat(capsule_id="rocko", request_id=request_id, prompt=prompt)
     assert turn["status"] == "waiting_approval"
-    assert len(worker.requests) == 3, "invalid tools were rejected before the valid request's approval card"
-    assert manager._connection(connection["id"])["policy"]["agent_access"]["principals"] == []
+    assert len(worker.requests) == 2 + len(invalid_calls)
+    assert manager.adapters["github"].calls == []
+    if action == "account_access":
+        assert manager._connection(connection["id"])["policy"]["agent_access"]["principals"] == []
 
     capability = registry.capability_for_route("POST", "/api/v1/orchestrators/chat")
     pending_request = {"action": "pending", "capsule_id": "rocko", "request_id": request_id}
@@ -317,21 +329,26 @@ def test_full_auto_account_access_needs_local_chat_approval(world, tmp_path, mon
                 "expires_at_ns": time.time_ns() + 60_000_000_000}
     refused = registry.invoke(capability, remote, approval)
     assert (refused.status, refused.error_code) == (403, "connectors.local_ui_required")
+    assert manager.adapters["github"].calls == []
     assert registry.invoke(capability, local, pending_request).as_dict()["result"]["pending"] == [pending]
     approved = registry.invoke(capability, local, approval)
     assert approved.ok, approved.as_dict()
     assert fabric.chat(capsule_id="rocko", request_id=request_id, prompt=prompt)["status"] == "completed"
-    saved = manager._connection(connection["id"])["policy"]
-    assert saved["agent_access"]["principals"] == [ROCKO] and saved["allowed_tools"] == ["github_list_issues"]
+    if action == "account_access":
+        saved = manager._connection(connection["id"])["policy"]
+        assert saved["agent_access"]["principals"] == [ROCKO] and saved["allowed_tools"] == ["github_list_issues"]
+    else:
+        assert manager.adapters["github"].calls == [("delete_repository", payload["arguments"])]
     assert broker.snapshot()["active_count"] == 0
 
 
-def test_account_access_is_a_card_only_effect_even_in_full_auto():
-    assert "account_access" in CONNECTOR_EFFECT_ACTIONS
+@pytest.mark.parametrize("action", ["account_access", "github.delete_repository"])
+def test_connector_action_is_a_card_only_effect_even_in_full_auto(action):
+    assert action in CONNECTOR_EFFECT_ACTIONS
     assert CONNECTOR_READ_ACTIONS.isdisjoint(CONNECTOR_EFFECT_ACTIONS)
     for tool in ("application.connectors.invoke", "application.connectors.invoke.effects"):
-        assert authorization._lifting_switch(tool, {"action": "account_access"}) is None
-        assert authorization._lifting_switch(tool, MappingProxyType({"action": "account_access"})) is None
+        assert authorization._lifting_switch(tool, {"action": action}) is None
+        assert authorization._lifting_switch(tool, MappingProxyType({"action": action})) is None
         assert authorization._lifting_switch(tool, None) is None, "an unreadable payload cannot skip the card"
     assert authorization._lifting_switch("application.connectors.invoke.effects",
                                          {"action": "github.create_issue"}) == "never_asks"

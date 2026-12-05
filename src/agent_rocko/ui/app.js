@@ -18,7 +18,7 @@ import {createHostedMediaPanel} from "./hosted-media-panel.js";
 import {createMediaSourceFields, installImageNavigation} from "./media-library-controls.js";
 import {createHostStoragePanel, createSpeechCachePanel, createArtifactBudgetPanel} from "./host-storage-panel.js";
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "./storage-panel.js";
-import {accountAccessApproval} from "./connector-accounts.js";
+import {accountAccessApproval, githubRepositoryApproval} from "./connector-accounts.js";
 import { FirstPartyApplicationClient, UI_OUTDATED_SEND_ERROR } from "./application-client.js";
 import { debugReportButton, formatDebugError, rememberBrowserIncident } from "./debug-report.js";
 import { connectionNoticeState } from "./connection-notice.js";
@@ -9747,6 +9747,15 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       applicationClient.invoke("/connectors/actions", { method: "POST", body: { action: "status" }, readOnly: true })
         .then((status) => resolved(status ?? null)).catch(() => resolved(null));
     }
+    // A GitHub repository create/change/delete: the exact repository and its visibility, said plainly.
+    const githubRepository = githubRepositoryApproval(invocation.toolId, invocation.arguments);
+    const githubWords = element("div", "conversation-approval-changes");
+    if (githubRepository) {
+      approvalTitle = githubRepository.title;
+      const list = element("ul", "");
+      for (const line of githubRepository.lines) list.append(element("li", "", line));
+      githubWords.replaceChildren(element("strong", "", githubRepository.summary), list);
+    }
     const modelRemove = invocation.toolId === "application.models.hub.remove";
     const removalWords = element("div", "conversation-approval-changes");
     if (modelRemove) {
@@ -9793,7 +9802,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
     approvalDetails.replaceChildren(element("strong", "approval-tool-name", approvalTitle),
       ...(settingsSave ? [settingsChanges] : []), ...(storageClean ? [storageWords] : []),
-      ...(accountAccess ? [accountWords] : []), ...(modelRemove ? [removalWords] : []), argumentsPanel, technical);
+      ...(accountAccess ? [accountWords] : []), ...(githubRepository ? [githubWords] : []),
+      ...(modelRemove ? [removalWords] : []), argumentsPanel, technical);
     reviewApproval.disabled = false;
     reviewApproval.textContent = "Review request";
     approvalConfirmLabel.hidden = false;

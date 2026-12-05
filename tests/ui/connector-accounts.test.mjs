@@ -7,6 +7,7 @@ import {
   ConnectorAccountsClient,
   createConnectorAccountsPanel,
   connectorPanelModel,
+  githubRepositoryApproval,
   policyPatch
 } from "../../src/agent_rocko/ui/connector-accounts.js";
 
@@ -318,7 +319,7 @@ const approvalRequest = {action: "account_access", connection_id: "conn-1", expe
 const approvalStatus = {providers: [{provider: "discord", title: "Discord"}], connections: [{
   id: "conn-1", provider: "discord", account_label: "team", policy_sha256: approvalHash,
   policy: {allow_read: true, allow_write: true, allow_destructive: true, allowed_tools: ["discord_get_channel"],
-    agent_access: {allow_public_posts: true, github_repositories: ["octo/docs"], discord_channels: ["123"],
+    agent_access: {allow_public_posts: true, allow_all_repositories: false, github_repositories: ["octo/docs"], discord_channels: ["123"],
       telegram_chats: ["-1001"], email_recipients: ["old@example.com"], expires_at: 2000000000}}
 }]};
 
@@ -355,4 +356,100 @@ test("account approval shows inherited lists and enforces the write prerequisite
   assert.equal(accountAccessApproval(ACCOUNT_ACCESS_TOOL, { payload: { action: "github.create_issue" } }), null);
   assert.equal(accountAccessApproval("application.storage.manage.effects", args), null);
   assert.equal(accountAccessApproval(ACCOUNT_ACCESS_TOOL, { payload_json: "{not json" }), null);
+});
+
+test('GitHub access saves the all-repositories switch and keeps it off by default',async t=>{
+  const h=accountsHarness(t,{set_policy:async(body,data)=>{data.connections[0].policy=structuredClone(body.policy);return {};}});
+  await tick();
+  h.data.connections=[{id:'gh',provider:'github',status:'ready',account_label:'octo',
+    policy:{allow_read:true,allow_write:true,agent_access:{principals:['capsule/rocko']}}}];
+  await h.panel.refresh();
+  const all=()=>findPanel(h.panel.element,node=>node.dataset.accountsField==='gh:access-all-repositories');
+  assert.equal(all().checked,false);
+  assert.match(h.panel.element.textContent,/Allow all repositories on this account \(skip per-repo allowlist\)/);
+  all().checked=true;
+  await h.button('Save account access').listeners.get('click')();
+  const saved=h.calls.find(row=>row.action==='set_policy').policy;
+  assert.equal(saved.agent_access.allow_all_repositories,true);
+  assert.deepEqual(saved.agent_access.principals,['capsule/rocko']);
+  assert.equal(all().checked,true,'the saved switch is shown after refresh');
+});
+
+test('the all-repositories switch is GitHub-only',async t=>{
+  const h=accountsHarness(t,{set_policy:async()=>({})});await tick();
+  h.data.connections=[{id:'mail',provider:'gmail',status:'ready',policy:{agent_access:{principals:['capsule/rocko']}}}];
+  await h.panel.refresh();
+  assert.equal(findPanel(h.panel.element,node=>node.dataset.accountsField==='mail:access-all-repositories'),undefined);
+  await h.button('Save account access').listeners.get('click')();
+  assert.equal(Object.hasOwn(h.calls.find(row=>row.action==='set_policy').policy.agent_access,'allow_all_repositories'),false);
+});
+
+const githubStatus = {providers: [{provider: "github", title: "GitHub"}], connections: [{
+  id: "conn-1", provider: "github", account_label: "octo", policy_sha256: approvalHash,
+  policy: {allow_read: true, allow_write: true, allow_destructive: false, allowed_tools: [],
+    agent_access: {allow_public_posts: false, allow_all_repositories: false, github_repositories: []}}}]};
+
+test("account approval says plainly when every GitHub repository is allowed", () => {
+  const on = accountAccessApproval(ACCOUNT_ACCESS_TOOL, {payload: {...approvalRequest, allow_all_repositories: true,
+    github_repositories: []}}, approvalAgent, githubStatus);
+  assert.ok(on.lines.includes("All GitHub repositories: allowed (any repository on this account)"), on.lines.join(" | "));
+  assert.ok(on.lines.includes("Allowed GitHub repositories: none listed (the all-repositories rule applies)"));
+  assert.ok(on.lines.includes("Changes to these permissions and rules apply to all agents allowed on this account."));
+  const listed = accountAccessApproval(ACCOUNT_ACCESS_TOOL, {payload: {...approvalRequest, allow_all_repositories: true,
+    github_repositories: ["octo/docs"]}}, approvalAgent, githubStatus);
+  assert.ok(listed.lines.some(line => /still limits access until it is cleared/.test(line)));
+  const off = accountAccessApproval(ACCOUNT_ACCESS_TOOL, {payload: {...approvalRequest, allow_all_repositories: false}},
+    approvalAgent, githubStatus);
+  assert.ok(off.lines.includes("All GitHub repositories: not allowed (only listed repositories)"));
+  const untouched = accountAccessApproval(ACCOUNT_ACCESS_TOOL, {payload: approvalRequest}, approvalAgent, githubStatus);
+  assert.ok(!untouched.lines.some(line => line.startsWith("All GitHub repositories")));
+});
+
+test("account approval identifies unknown inherited repository scope", () => {
+  const args = {payload_json: {...approvalRequest, allow_all_repositories: true}};
+  for (const [status, label] of [[undefined, "Loading current rules…"], [null, "Current account rules unavailable"]]) {
+    const card = accountAccessApproval(ACCOUNT_ACCESS_TOOL, args, approvalAgent, status);
+    assert.ok(card.lines.includes(`Effective repository scope: ${label}`));
+    assert.ok(!card.lines.some(line => line.includes("any repository on this account")));
+  }
+  const resolved = accountAccessApproval(ACCOUNT_ACCESS_TOOL, args, approvalAgent, githubStatus);
+  assert.ok(resolved.lines.includes("All GitHub repositories: allowed (any repository on this account)"));
+  const explicit = accountAccessApproval(ACCOUNT_ACCESS_TOOL,
+    {payload_json: {...args.payload_json, github_repositories: []}}, approvalAgent);
+  assert.ok(explicit.lines.includes("All GitHub repositories: allowed (any repository on this account)"));
+});
+
+test("GitHub repository cards state visibility and the exact repository", () => {
+  const card = (action, args) => githubRepositoryApproval(ACCOUNT_ACCESS_TOOL,
+    {payload_json: JSON.stringify({action, connection_id: "conn-1", arguments: args})});
+  const pub = card("github.create_repository", {owner: "octo", repo: "site", private: false, license_template: "apache-2.0"});
+  assert.equal(pub.title, "Create a GitHub repository");
+  assert.deepEqual(pub.lines, ["Repository: octo/site", "Visibility: PUBLIC (anyone on the internet can see it)",
+    "License: apache-2.0"]);
+  assert.equal(pub.summary, "Visibility: PUBLIC (anyone on the internet can see it)");
+  assert.ok(card("github.create_repository", {owner: "octo", repo: "p"}).lines.includes("Visibility: private"));
+  for (const value of [null, "false", 0, 1]) {
+    assert.ok(card("github.create_repository", {owner: "octo", repo: "p", private: value}).lines
+      .includes("Visibility: private must be true or false"));
+    assert.deepEqual(card("github.update_repository", {owner: "o", repo: "r", private: value, archived: value}).lines,
+      ["Repository: o/r", "Visibility: private must be true or false", "Archived: must be true or false"]);
+  }
+  assert.ok(card("github.create_private_repository", {owner: "octo", repo: "p"}).lines.includes("License: mit"));
+  const update = card("github.update_repository", {owner: "octo", repo: "site", private: false, archived: true});
+  assert.deepEqual(update.lines, ["Repository: octo/site", "Visibility: change to PUBLIC (anyone on the internet can see it)",
+    "Archived: yes (read-only)"]);
+  assert.ok(card("github.update_repository", {owner: "o", repo: "r", visibility: "private"}).lines
+    .includes("Visibility: change to private"));
+  const del = card("github.delete_repository", {owner: "octo", repo: "site", confirm_repository: "octo/site"});
+  assert.equal(del.title, "Permanently delete a GitHub repository");
+  assert.ok(del.lines.includes("Confirmed name: octo/site"));
+  for (const confirm_repository of ["octo/other", "Octo/Site", " octo/site", "octo/site ", null, 123]) {
+    assert.ok(card("github.delete_repository", {owner: "octo", repo: "site", confirm_repository}).lines
+      .some(line => /does not match/.test(line)));
+  }
+  const exact = githubRepositoryApproval(ACCOUNT_ACCESS_TOOL, {payload_json: {action: "github.delete_repository",
+    arguments: {owner: "Octo", repo: ".GitHub", confirm_repository: "Octo/.GitHub"}}});
+  assert.ok(exact.lines.includes("Confirmed name: Octo/.GitHub"));
+  assert.equal(card("github.create_issue", {owner: "o", repo: "r"}), null);
+  assert.equal(githubRepositoryApproval("application.storage.manage.effects", {payload: {action: "github.create_repository"}}), null);
 });

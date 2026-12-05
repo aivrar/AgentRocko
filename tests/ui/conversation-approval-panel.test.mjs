@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import {createConversationRoutingPreflight} from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "../../src/agent_rocko/ui/storage-panel.js";
-import { accountAccessApproval } from "../../src/agent_rocko/ui/connector-accounts.js";
+import { accountAccessApproval, githubRepositoryApproval } from "../../src/agent_rocko/ui/connector-accounts.js";
 import {waitingApprovalLine} from "../../src/agent_rocko/ui/conversation-client.js";
 import {chatStartersFromSettings, createChatStarterRow} from "../../src/agent_rocko/ui/chat-starters.js";
 import {createChatTokenVault} from "../../src/agent_rocko/ui/chat-token-vault.js";
@@ -110,7 +110,7 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
       createConversationRoutingPreflight, URLSearchParams, AbortController,
       // storage-engine rework: app.js imports these; the mounted card reads them from its module scope.
       restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords,
-      accountAccessApproval,
+      accountAccessApproval, githubRepositoryApproval,
       applicationClient: {isUiOutdated: () => false, onUiOutdated: () => () => {}, invoke: (...args) => {
         if (args[0].includes("action=model_selection")) return Promise.resolve(modelSelection);
         if (args[0] === "/connectors/actions") {

@@ -2672,7 +2672,7 @@ def build_orchestrator_application_service_bindings(
                     except MediatedToolPermissionDenied as error:
                         raise ApplicationServiceError(
                             "connectors.local_ui_required",
-                            "Approve account access in the local Agent Rocko app.", status=403,
+                            "Approve this connector action in the local Agent Rocko app.", status=403,
                         ) from error
 
             _fields(

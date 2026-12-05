@@ -97,12 +97,12 @@ const ACCOUNT_ACCESS_LISTS = Object.freeze([
 ]);
 const ACCOUNT_ACCESS_FLAGS = ["allow_read", "allow_write", "allow_destructive"];
 const SHARED_POLICY_FIELDS = [...ACCOUNT_ACCESS_FLAGS, ...ACCOUNT_ACCESS_LISTS.map(([name]) => name),
-  "allow_public_posts", "expires_at"];
+  "allow_public_posts", "allow_all_repositories", "expires_at"];
 
 function approvalPayload(args) {
-  let payload = args?.payload;
-  if (typeof args?.payload_json === "string") {
-    try { payload = JSON.parse(args.payload_json); } catch (_error) { payload = null; }
+  let payload = args?.payload_json === undefined ? args?.payload : args.payload_json;
+  if (typeof payload === "string") {
+    try { payload = JSON.parse(payload); } catch (_error) { payload = null; }
   }
   return payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
 }
@@ -138,13 +138,29 @@ export function accountAccessApproval(toolId, args, agent, status) {
     `Public posting: ${permission(needsWrite(effective.allow_public_posts))}${
       effective.allow_public_posts === true && effective.allow_write === false ? " (enabled by the rule, but write is disabled)" : ""}`
   );
+  const allRepositories = effective.allow_all_repositories;
+  const listedRepositories = Array.isArray(effective.github_repositories) ? effective.github_repositories : null;
+  if ((connection?.provider === "github" || !connection || allRepositories === true || Object.hasOwn(payload, "github_repositories")
+      || Object.hasOwn(payload, "allow_all_repositories")) &&
+      (!listedRepositories || (!listedRepositories.length && typeof allRepositories !== "boolean"))) {
+    lines.push(`Effective repository scope: ${status === undefined ? "Loading current rules…" : "Current account rules unavailable"}`);
+  } else if (allRepositories === true || Object.hasOwn(payload, "allow_all_repositories")) {
+    lines.push(allRepositories !== true ? "All GitHub repositories: not allowed (only listed repositories)"
+      : listedRepositories.length
+        ? "All GitHub repositories: allowed, but the allowed repository list below still limits access until it is cleared"
+        : `All GitHub repositories: allowed (any repository on this account)${
+          effective.allow_write === false ? ", read only while write is disabled" : ""}`);
+  }
   if (SHARED_POLICY_FIELDS.some((name) => Object.hasOwn(payload, name))) {
     lines.push("Changes to these permissions and rules apply to all agents allowed on this account.");
   }
   for (const [name, label, destination] of ACCOUNT_ACCESS_LISTS) {
     const items = effective[name];
     if (!Array.isArray(items) || (!items.length && !Object.hasOwn(payload, name))) continue;
-    const value = items.length ? items.join(", ") : destination
+    const value = items.length ? items.join(", ")
+      : name === "github_repositories" && allRepositories === true ? "none listed (the all-repositories rule applies)"
+      : name === "github_repositories" && typeof allRepositories !== "boolean" ? "none listed"
+      : destination
       ? `any ${destination} for reads when read access is allowed. Writes require explicit entries.`
       : name === "allowed_tools" ? "no tool allowlist restriction" : "none. Creating or sending mail requires explicit recipients.";
     lines.push(`${label}: ${value}`);
@@ -159,6 +175,50 @@ export function accountAccessApproval(toolId, args, agent, status) {
     permissionsTitle: "Account permissions after approval",
     lines
   };
+}
+
+// A GitHub repository change on the approval card: the exact repository and,
+// above all, whether it becomes public.
+const GITHUB_REPOSITORY_ACTIONS = new Set(["github.create_repository", "github.create_private_repository",
+  "github.update_repository", "github.delete_repository"]);
+
+export function githubRepositoryApproval(toolId, args) {
+  if (!ACCOUNT_ACCESS_TOOLS.has(toolId)) return null;
+  const payload = approvalPayload(args);
+  if (!GITHUB_REPOSITORY_ACTIONS.has(payload?.action)) return null;
+  const request = payload.arguments && typeof payload.arguments === "object" ? payload.arguments : {};
+  const slug = `${text(request.owner, "?")}/${text(request.repo, "?")}`;
+  const has = (name) => Object.hasOwn(request, name);
+  const visibility = (isPrivate) => isPrivate ? "private" : "PUBLIC (anyone on the internet can see it)";
+  const lines = [`Repository: ${slug}`];
+  let title = "Change a GitHub repository";
+  if (payload.action === "github.delete_repository") {
+    title = "Permanently delete a GitHub repository";
+    const confirm = request.confirm_repository;
+    const matches = typeof confirm === "string" && typeof request.owner === "string"
+      && typeof request.repo === "string" && confirm === `${request.owner}/${request.repo}`;
+    lines.push("This deletes the repository, its issues, pull requests and history. It cannot be undone.",
+      matches ? `Confirmed name: ${confirm}`
+        : `Confirmed name does not match (${typeof confirm === "string" && confirm ? confirm : "missing"}); GitHub will not be asked to delete anything.`);
+  } else if (payload.action === "github.update_repository") {
+    const target = has("visibility") ? String(request.visibility).trim().toLowerCase() !== "public"
+      : has("private") ? request.private : undefined;
+    if (has("private") && typeof request.private !== "boolean") lines.push("Visibility: private must be true or false");
+    else if (target !== undefined) lines.push(`Visibility: change to ${visibility(target)}`);
+    if (has("archived")) lines.push(`Archived: ${typeof request.archived !== "boolean" ? "must be true or false"
+      : request.archived ? "yes (read-only)" : "no"}`);
+    if (text(request.default_branch)) lines.push(`Default branch: ${text(request.default_branch)}`);
+    if (Array.isArray(request.topics)) lines.push(`Topics: ${request.topics.join(", ") || "none"}`);
+  } else {
+    title = "Create a GitHub repository";
+    const privateBootstrap = payload.action === "github.create_private_repository";
+    const isPrivate = privateBootstrap || !has("private") ? true : request.private;
+    lines.push(`Visibility: ${typeof isPrivate === "boolean" ? visibility(isPrivate) : "private must be true or false"}`);
+    const license = privateBootstrap && request.license_template == null
+      ? "mit" : text(request.license_template);
+    lines.push(`License: ${license || "none"}`);
+  }
+  return { title, summary: lines.find((line) => line.startsWith("Visibility: ")) ?? lines[0], lines };
 }
 
 export class ConnectorAccountsClient {
@@ -268,7 +328,10 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
       fields[key] = control; parent.append(labelled(label, control, help)); return control;
     };
     if (["gmail", "microsoft_mail"].includes(row.provider)) listField("email_recipients", "Allowed email recipients", "Exact email addresses, one per line. All To, Cc and Bcc recipients must be allowed, including when sending a saved draft.");
-    if (row.provider === "github") listField("github_repositories", "Allowed repositories", "owner/repository, one per line. Required for changes. When set, reads are restricted too; unscopable account-wide operations are refused.");
+    if (row.provider === "github") listField("github_repositories", "Allowed repositories", "owner/repository, one per line. Required for changes unless all repositories are allowed below. When set, reads are restricted too; unscopable account-wide operations are refused.");
+    const allRepositories = inputField(); allRepositories.type = "checkbox"; allRepositories.checked = rules.allow_all_repositories === true;
+    allRepositories.dataset.accountsField = `${row.id}:access-all-repositories`;
+    if (row.provider === "github") body.append(labelled("Allow all repositories on this account (skip per-repo allowlist)", allRepositories, "Off by default. Selected agents may read and change any repository on this account without listing each one. A non-empty allowed repositories list above still takes precedence. Write permission and approval cards still apply."));
     if (row.provider === "discord") listField("discord_channels", "Allowed Discord channels", "Numeric channel IDs, one per line. Required for sending; when set, reads are restricted too.");
     if (row.provider === "telegram") listField("telegram_chats", "Allowed Telegram chats", "Chat IDs or @channel names, one per line. Account-wide update/acknowledgement operations cannot be restricted to one chat and are refused when restricted.");
     const publicPosts = inputField(); publicPosts.type = "checkbox"; publicPosts.checked = rules.allow_public_posts === true;
@@ -304,6 +367,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
       for (const [key, control] of Object.entries(fields)) next[key] = split(control.value);
       next.principals = [...new Set([...agents.querySelectorAll("option")].filter(option => option.selected).map(option => option.value).concat(split(clients.value)))];
       next.allow_public_posts = publicPosts.checked;
+      if (row.provider === "github") next.allow_all_repositories = allRepositories.checked;
       const seconds = expiry.value ? Math.floor(Date.parse(expiry.value) / 1000) : null;
       if (expiry.value && (!Number.isSafeInteger(seconds) || seconds <= 0)) throw new Error("Choose a valid access expiry.");
       next.expires_at = seconds;

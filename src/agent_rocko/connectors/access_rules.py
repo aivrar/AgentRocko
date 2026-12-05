@@ -11,15 +11,16 @@ from .core import ConnectorPolicyError
 
 MAX_RULE_ITEMS = 64
 _ID = re.compile(r"[!-~]{1,256}\Z")
-_REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
+_REPO_SEGMENT = re.compile(r"[A-Za-z0-9_.-]{1,100}\Z")
 _MAIL = re.compile(r"[^\s<>@,;]+@[^\s<>@,;]+\Z")
 _RULE_LISTS = ('principals', 'task_ids', 'email_recipients', 'github_repositories',
                'discord_channels', 'telegram_chats')
 # These reviewed adapter operations actually use owner/repo in their provider
 # path/query. An ignored extra argument must never manufacture a target scope.
 GITHUB_REPOSITORY_OPERATIONS = frozenset({
-    'cancel_workflow', 'comment_issue', 'create_issue', 'create_private_repository',
-    'create_pull_request_review', 'create_release', 'dispatch_workflow', 'get_content',
+    'cancel_workflow', 'comment_issue', 'create_branch', 'create_issue', 'create_or_update_file',
+    'create_private_repository', 'create_pull_request_review', 'create_release', 'create_repository',
+    'delete_branch', 'delete_file', 'delete_repository', 'dispatch_workflow', 'get_content',
     'get_discussion', 'get_issue', 'get_pull_request', 'get_pull_request_checks',
     'get_repository', 'get_workflow_job_logs', 'list_branches', 'list_code_scanning_alerts',
     'list_commits', 'list_dependabot_alerts', 'list_discussion_categories', 'list_discussions',
@@ -29,7 +30,7 @@ GITHUB_REPOSITORY_OPERATIONS = frozenset({
     'mark_notifications_read', 'mark_pull_request_ready', 'merge_pull_request', 'merge_pull_requests',
     'open_file_patch_pull_request', 'open_pull_request', 'request_pull_request_reviewers', 'rerun_workflow',
     'revert_pull_request_head_commit', 'search_code', 'update_issue', 'update_pull_request',
-    'update_pull_request_branch',
+    'update_pull_request_branch', 'update_repository',
 })
 
 
@@ -64,8 +65,15 @@ def addresses(value: Any) -> list[str]:
     return sorted(set(address.casefold() for _, address in parsed))
 
 
+def valid_github_repository(owner: Any, repo: Any) -> bool:
+    return (isinstance(owner, str) and isinstance(repo, str)
+            and bool(_REPO_SEGMENT.fullmatch(owner)) and bool(_REPO_SEGMENT.fullmatch(repo))
+            and owner not in {'.', '..'} and not repo.lower().endswith(('.', '.git')))
+
+
 def normalize_access_rules(value: Mapping[str, Any]) -> dict[str, Any]:
-    if not isinstance(value, Mapping) or set(value) - {*_RULE_LISTS, 'expires_at', 'allow_public_posts'}:
+    if not isinstance(value, Mapping) or set(value) - {*_RULE_LISTS, 'expires_at', 'allow_public_posts',
+                                                       'allow_all_repositories'}:
         raise ConnectorPolicyError('Unsupported account access rule fields')
     result = {key: _values(value.get(key, []), key) for key in _RULE_LISTS}
     recipients = result['email_recipients']
@@ -73,7 +81,8 @@ def normalize_access_rules(value: Mapping[str, Any]) -> dict[str, Any]:
         raise ConnectorPolicyError('Allowed recipients must be exact email addresses, without wildcards')
     result['email_recipients'] = sorted(set(x.casefold() for x in recipients))
     repositories = result['github_repositories']
-    if any(not _REPO.fullmatch(item) or '..' in item.split('/') for item in repositories):
+    if any(not valid_github_repository(owner, repo)
+           for owner, _, repo in (item.partition('/') for item in repositories)):
         raise ConnectorPolicyError('Allowed repositories must be exact owner/repository names')
     result['github_repositories'] = sorted(set(x.casefold() for x in repositories))
     if any(not re.fullmatch(r'[0-9]{1,32}', x) for x in result['discord_channels']):
@@ -87,7 +96,12 @@ def normalize_access_rules(value: Mapping[str, Any]) -> dict[str, Any]:
     public = value.get('allow_public_posts', False)
     if type(public) is not bool:
         raise ConnectorPolicyError('Public posting permission must be true or false')
-    result.update(expires_at=expires, allow_public_posts=public)
+    # Opt-in only: lets selected agents act on any repository of this GitHub
+    # account without an exact list. An explicit list still wins when set.
+    every_repository = value.get('allow_all_repositories', False)
+    if type(every_repository) is not bool:
+        raise ConnectorPolicyError('All-repositories permission must be true or false')
+    result.update(expires_at=expires, allow_public_posts=public, allow_all_repositories=every_repository)
     return result
 
 
@@ -138,11 +152,15 @@ def scoped_arguments(connection: Mapping[str, Any], caller: ConnectorCaller, pro
     elif provider == 'github':
         allowed = rules['github_repositories']
         owner, repo = args.get('owner'), args.get('repo')
-        targets = [f'{owner}/{repo}'.casefold()] if isinstance(owner, str) and isinstance(repo, str) else []
         if (writing or allowed) and operation not in GITHUB_REPOSITORY_OPERATIONS:
             raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed repositories')
-        if (writing or allowed) and (not allowed or not targets or not set(targets) <= set(allowed)):
-            raise ConnectorPolicyError('Repository operation is outside the allowed repository list; use an exact permitted repository')
+        all_repositories = rules['allow_all_repositories'] and not allowed
+        if (writing or allowed) and (
+            not valid_github_repository(owner, repo) or (not all_repositories and f'{owner}/{repo}'.casefold() not in allowed)
+        ):
+            raise ConnectorPolicyError('Repository operation is outside the allowed repository list; use an exact permitted repository'
+                                       ' (or propose account_access with allow_all_repositories true and'
+                                       ' github_repositories [] if the person wants every repository allowed)')
     elif provider in {'discord', 'telegram'}:
         key, rule = ('channel_id', 'discord_channels') if provider == 'discord' else ('chat_id', 'telegram_chats')
         allowed = rules[rule]
