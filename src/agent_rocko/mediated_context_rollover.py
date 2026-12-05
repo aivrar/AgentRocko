@@ -265,9 +265,9 @@ def without_result_heads(messages, base_count):
     return projected if projected != list(messages) else None
 
 
-def _read_pages(assistant, group_rows):
+def _read_pages(assistant, group_rows, reader_ends=None):
     """ctxfit1 (v44): for a finished group made only of successful context reads of ONE saved text, its identity
-    (number, view) and each page's (start, end, total, next) in characters; else None. Reads only offsets and counts.
+    (number, view) and each page's shown bounds, total, continuation, and shortening flag; else None.
     The view picks the namespace and the text: task_source numbers are separate from archived results, and auto and
     exchange are different texts of one result, so only reads with the same number AND view are the same text."""
     calls = assistant["tool_calls"]
@@ -286,7 +286,12 @@ def _read_pages(assistant, group_rows):
                 or (target is not None and identity != target) or type(start) is not int or not isinstance(text, str):
             return None
         target = identity
-        pages.append((start, start + len(text), page.get("total_characters"), page.get("next_offset")))
+        end = start + len(text)
+        shown_end = reader_ends.get(call["id"]) if reader_ends else None
+        if shown_end is not None and not start <= shown_end < end:
+            raise ValueError("shortened context reader range differs from exact source")
+        pages.append((start, end if shown_end is None else shown_end,
+                      page.get("total_characters"), page.get("next_offset"), shown_end is not None))
     return target, pages
 
 
@@ -294,12 +299,18 @@ def _fold_details(target, pages, version):
     """ctxfit1 (v44): one model-visible row for consecutive reads of one archived result: which result, how many
     reads, the character ranges read (merged), and where the next unread character is. No page text."""
     ranges = []
-    for start, end, _total, _next in sorted(pages):
+    for start, end, *_ in sorted(pages, key=lambda page: page[:2]):
         if ranges and start <= ranges[-1][1]:
             ranges[-1][1] = max(ranges[-1][1], end)
         else:
             ranges.append([start, end])
     total, following = pages[-1][2], pages[-1][3]
+    shortened_end = min((end for _, end, _, _, shortened in pages if shortened), default=None)
+    if shortened_end is not None:
+        # A later read can cover a shortened page's gap or start past it.
+        following = next(end for start, end in ranges if start <= shortened_end <= end)
+        if following == total:
+            following = None
     number, view = target
     return {
         "result": number, "view": view, "reads": len(pages), "ranges": ranges,
@@ -318,8 +329,10 @@ def _fold_row(target, pages, version):
     return {"role": "assistant", "content": encoded({"folded_context_reads": details}).decode("utf-8")}
 
 
-def _exchange_projection(rows, base_count, indexes, version):
+def _exchange_projection(rows, base_count, indexes, version, *, reader_ends=None):
     """Deterministically replace whole finished groups; never synthesize calls."""
+    if version < 46:
+        reader_ends = None
     eligible = eligible_indexes(rows, base_count)
     numbers = {index: number for number, index in enumerate(eligible, 1)}
     selected = set(indexes)
@@ -364,7 +377,7 @@ def _exchange_projection(rows, base_count, indexes, version):
                 receipts.append({"tool_call_id": rows[index]["tool_call_id"],
                                  "tool_name": assistant["tool_calls"][index - start - 1]["function"]["name"],
                                  **receipt})
-            reads = (_read_pages(assistant, rows[start + 1:end])
+            reads = (_read_pages(assistant, rows[start + 1:end], reader_ends)
                      if version >= 44 and not latest and group.issubset(selected) else None)
             if reads is not None:
                 # ctxfit1: every finished read of the same result, back to back, is one row. A read's exchange is
@@ -380,7 +393,7 @@ def _exchange_projection(rows, base_count, indexes, version):
                 if version >= 46:
                     # Mixed batches cannot fold as a group. Identify each omitted page on its receipt.
                     for call, row, receipt in zip(assistant["tool_calls"], rows[start + 1:end], receipts):
-                        read = _read_pages({"tool_calls": [call]}, [row])
+                        read = _read_pages({"tool_calls": [call]}, [row], reader_ends)
                         if read is not None:
                             target, pages = read
                             receipt["folded_context_reads"] = _fold_details(target, pages, version)
@@ -544,6 +557,76 @@ def _restore_latest_results(projected, rows, replaced, base_count, budget):
             projected[position] = rows[index]
             replaced.remove(index)
             size += delta
+
+
+SHORTENED_PAGE_NOTE = "Shortened to fit this request. Continue this result at next_offset."
+
+
+def remember_shown_reader_ends(messages, reader_ends):
+    """Keep the end offsets of shortened pages from observed model requests."""
+    reader_ids = set()
+    for message in messages:
+        if message.role == "assistant":
+            reader_ids.update(call.call_id for call in message.tool_calls if call.name == READ_TOOL_NAME)
+        elif (message.role == "tool" and message.tool_call_id in reader_ids
+              and (SHORTENED_PAGE_NOTE in message.content or message.tool_call_id in reader_ends)):
+            page = json.loads(message.content).get("result")
+            if not isinstance(page, dict) or not isinstance(page.get("text"), str) or type(page.get("offset")) is not int:
+                continue
+            if page.get("context_note") == SHORTENED_PAGE_NOTE:
+                reader_ends[message.tool_call_id] = page["offset"] + len(page["text"])
+            else:
+                reader_ends.pop(message.tool_call_id, None)
+
+
+def _shortened_reader_pages(projected, rows, base_count, budget):
+    """V46: fit a just-completed batch of exact reader pages that no longer fits the next request.
+
+    Pages are sized when they run, but the following request can have less room (a longer host
+    note, a different reply ceiling, several large pages in one batch). Rather than failing the
+    turn, every protected page keeps its receipt and its leading text up to one shared character
+    ceiling when doing so saves space. next_offset names the first unshown character of the
+    same saved result, so the model continues there. The saved result stays exact.
+    Deterministic from (rows, budget) so validation rebuilds it identically. None when even
+    empty pages cannot fit, or when no page can be shortened.
+    """
+    pages = []
+    for index in sorted(protected_reader_indexes(rows, base_count)):
+        payload = json.loads(rows[index]["content"])
+        page = payload.get("result")
+        if (payload.get("status") != "succeeded" or "result_overflow" in payload or not isinstance(page, dict)
+                or not isinstance(page.get("text"), str) or type(page.get("offset")) is not int
+                or type(page.get("total_characters")) is not int):
+            continue
+        pages.append((index - len(rows), rows[index], len(encoded(rows[index])), payload, page))
+    if not pages:
+        return None
+
+    def candidate(limit):
+        shortened = list(projected)
+        for position, row, full_size, payload, page in pages:
+            text = page["text"]
+            if len(text) <= limit:
+                continue
+            end = page["offset"] + limit
+            body = {**payload, "result": {**page, "text": text[:limit], "complete": False,
+                                          "next_offset": end if end < page["total_characters"] else None,
+                                          "context_note": SHORTENED_PAGE_NOTE}}
+            clipped = {**row, "content": encoded(body).decode("utf-8")}
+            if len(encoded(clipped)) < full_size:
+                shortened[position] = clipped
+        return shortened
+
+    if len(encoded(candidate(0))) > budget:
+        return None
+    low, high = 0, max(len(page["text"]) for *_, page in pages)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(encoded(candidate(middle))) <= budget:
+            low = middle
+        else:
+            high = middle - 1
+    return candidate(low)
 
 
 def partial_fresh_projection_rows(messages, base_count, budget, *, version):
@@ -1100,7 +1183,8 @@ def _with_public_page_observations(projected, rows, base_count, budget):
     return result
 
 
-def create_projection(store, messages, base_count, budget, *, version=1, restore_original_exchanges=True):
+def create_projection(store, messages, base_count, budget, *, version=1, restore_original_exchanges=True,
+                      reader_ends=None):
     content_type = media_type(version)
     if type(restore_original_exchanges) is not bool or (version < 21 and not restore_original_exchanges):
         raise ValueError("unsupported context restoration choice")
@@ -1115,7 +1199,7 @@ def create_projection(store, messages, base_count, budget, *, version=1, restore
     target = budget * 3 // 4
     if version >= 5:
         replaced = _exchange_indexes(rows, base_count, version=version)
-        projected, _ = _exchange_projection(rows, base_count, replaced, version)
+        projected, _ = _exchange_projection(rows, base_count, replaced, version, reader_ends=reader_ends)
         if version >= 9 and (not protected or version >= 28):
             # Protected readers remain exact and outside replaced. V28 also
             # restores fitting non-reader siblings before older optional fillers.
@@ -1137,12 +1221,17 @@ def create_projection(store, messages, base_count, budget, *, version=1, restore
                 references[index] = reference
             projected[index] = candidate
             replaced.append(index)
+    shortened = None
+    if version >= 46 and protected and len(encoded(projected)) > budget:
+        shortened = _shortened_reader_pages(projected, rows, base_count, budget)
+        if shortened is not None:
+            projected = shortened
     if len(encoded(projected)) > budget:
         if protected:
             raise ContextRolloverCapacityError(
                 "latest exact reader response and required instructions, calls and receipts exceed context capacity")
         raise ContextRolloverCapacityError("required instructions, exact tool calls and receipts exceed context capacity")
-    if not replaced:
+    if not replaced and shortened is None:
         return None
     if version >= 16:
         projected = _with_completion_observations(projected, rows, base_count, budget, version=version)
@@ -1163,6 +1252,8 @@ def create_projection(store, messages, base_count, budget, *, version=1, restore
                for index, row in enumerate(rows)]
     manifest = {"base_message_count": base_count, "sources": sources,
                 "replaced_indexes": replaced}
+    if version >= 46 and reader_ends:
+        manifest["reader_ends"] = reader_ends
     version_fields = {} if version == 1 else {"context_version": version}
     if version >= 21:
         version_fields["restore_original_exchanges"] = restore_original_exchanges
@@ -1177,7 +1268,7 @@ def create_projection(store, messages, base_count, budget, *, version=1, restore
     }
 
 
-def validate_projection(store, payload, *, messages=None, base_count=None, version=None):
+def validate_projection(store, payload, *, messages=None, base_count=None, version=None, reader_ends=None):
     observed_version = projection_version(payload)
     if version is not None and (type(version) is not int or version != observed_version):
         raise ValueError("context projection version differs from run policy")
@@ -1191,6 +1282,14 @@ def validate_projection(store, payload, *, messages=None, base_count=None, versi
         restoration = manifest.get("restore_original_exchanges")
         if type(restoration) is not bool or type(payload.get("restore_original_exchanges")) is not bool or payload["restore_original_exchanges"] != restoration:
             raise ValueError("context restoration choice differs from exact manifest")
+    shown_reader_ends = None
+    if version >= 46 and "reader_ends" in manifest:
+        fields.add("reader_ends")
+        shown_reader_ends = manifest["reader_ends"]
+        if (not isinstance(shown_reader_ends, dict)
+                or any(type(end) is not int or end < 0 for end in shown_reader_ends.values())
+                or (reader_ends is not None and shown_reader_ends != reader_ends)):
+            raise ValueError("context reader ranges differ from observed requests")
     if set(manifest) != fields or projection_version(manifest) != version:
         raise ValueError("context manifest has incorrect fields")
     sources = manifest["sources"]
@@ -1209,14 +1308,18 @@ def validate_projection(store, payload, *, messages=None, base_count=None, versi
         raise ValueError("context result count exceeds its bound")
     result_numbers = {index: number for number, index in enumerate(eligible, 1)}
     indexes = manifest["replaced_indexes"]
-    if (not isinstance(indexes, list) or not indexes
+    budget = payload["message_budget_bytes"]
+    if type(budget) is not int or budget < 1:
+        raise ValueError("context projection message budget is invalid")
+    # V46 may save a projection that only shortens the latest exact reader pages.
+    if (not isinstance(indexes, list) or (not indexes and version < 46)
             or any(type(index) is not int or index not in eligible for index in indexes)
             or indexes != sorted(set(indexes))):
         raise ValueError("context replacement indexes are invalid")
     if version >= 3 and set(indexes).intersection(protected_reader_indexes(rows, count)):
         raise ValueError("context projection hides the latest exact reader response")
     if version >= 5:
-        projected, archived = _exchange_projection(rows, count, indexes, version)
+        projected, archived = _exchange_projection(rows, count, indexes, version, reader_ends=shown_reader_ends)
         for reference, row in archived.values():
             if read_artifact(store, reference, version=version) != encoded(row):
                 raise ValueError("context exchange archive differs from exact sources")
@@ -1233,9 +1336,13 @@ def validate_projection(store, payload, *, messages=None, base_count=None, versi
                 number = result_numbers[index]
                 projected[index] = reference_row(row, reference, version=version, result_number=number, payload=body)
                 archived[reference["artifact_id"] if version == 1 else number] = (reference, row)
-    budget = payload["message_budget_bytes"]
-    if type(budget) is not int or budget < 1:
-        raise ValueError("context projection message budget is invalid")
+    shortened = None
+    if version >= 46 and len(encoded(projected)) > budget:
+        shortened = _shortened_reader_pages(projected, rows, count, budget)
+        if shortened is not None:
+            projected = shortened
+    if not indexes and shortened is None:
+        raise ValueError("context replacement indexes are invalid")
     if version >= 16:
         projected = _with_completion_observations(projected, rows, count, budget, version=version)
     if version >= 35:

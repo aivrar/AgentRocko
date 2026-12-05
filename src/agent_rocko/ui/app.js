@@ -9607,13 +9607,19 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const previewRequest = upstreamPreviewRequest(invocation.toolId, invocation.arguments);
     const exactArguments = previewRequest ? null : element("pre", "", JSON.stringify(invocation.arguments, null, 2));
     let decodedPayload = null;
+    let githubFileWrite = false;
     const payloadJson = invocation.arguments && invocation.arguments.payload_json;
     if (typeof payloadJson === "string" || (payloadJson === undefined && invocation.arguments &&
         Object.prototype.hasOwnProperty.call(invocation.arguments, "payload"))) {
       try {
         const parsed = typeof payloadJson === "string" ? JSON.parse(payloadJson) : invocation.arguments.payload;
         if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-          const pending = [{ value: parsed, depth: 0 }];
+          githubFileWrite = parsed.action === "github.create_or_update_file";
+          const content = parsed.arguments?.content;
+          const preview = githubFileWrite && typeof content === "string"
+            ? { ...parsed, arguments: { ...parsed.arguments, content: `[content omitted: ${content.length} characters]` } }
+            : parsed;
+          const pending = [{ value: preview, depth: 0 }];
           let valueCount = 1;
           let safePreview = true;
           while (pending.length && safePreview) {
@@ -9638,7 +9644,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
               }
             }
           }
-          if (safePreview) decodedPayload = parsed;
+          if (safePreview) decodedPayload = preview;
         }
       } catch (_error) {
         decodedPayload = null;
@@ -9646,12 +9652,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
     if (previewRequest) {
       argumentsPanel.append(element("p", "", "File contents are omitted from this card."));
-    } else if (decodedPayload !== null) {
-      argumentsPanel.append(
-        element("strong", "", "Request details"),
-        element("p", "", "Request preview. Open Exact arguments to inspect the original."),
-        element("pre", "", JSON.stringify(decodedPayload, null, 2))
-      );
+    } else if (decodedPayload !== null || githubFileWrite) {
+      if (decodedPayload !== null) {
+        argumentsPanel.append(
+          element("strong", "", "Request details"),
+          element("p", "", "Request preview. Open Exact arguments to inspect the original."),
+          element("pre", "", JSON.stringify(decodedPayload, null, 2))
+        );
+      }
       const exactDisclosure = element("details", "conversation-approval-exact");
       exactDisclosure.append(element("summary", "", "Exact arguments"), exactArguments);
       argumentsPanel.append(exactDisclosure);
@@ -9758,7 +9766,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     if (githubRepository) {
       approvalTitle = githubRepository.title;
       const list = element("ul", "");
-      for (const line of githubRepository.lines) list.append(element("li", "", line));
+      for (const line of githubRepository.lines) {
+        list.append(element("li", line.startsWith("Path: ") ? "conversation-approval-github-path" : "", line));
+      }
       githubWords.replaceChildren(element("strong", "", githubRepository.summary), list);
     }
     // An upstream bug-fix pull request or a change to its preferences: target, PR type, files and verification.

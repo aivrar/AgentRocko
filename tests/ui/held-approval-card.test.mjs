@@ -512,6 +512,81 @@ test("a held upstream bug-fix PR card shows the checked target, PR type, files a
   await flush();
 });
 
+// Mounts a held connectors.invoke card for one GitHub action and returns its title and plain card words.
+async function heldGithubCard(t, action, args, { serialized = false } = {}) {
+  const payload = { action, connection_id: "conn-1", arguments: args };
+  const { find } = mountHeldConversation(t, {
+    invocation: { ...HELD_FLEET_INVOCATION, toolId: "application.connectors.invoke.effects",
+      arguments: serialized ? { payload_json: JSON.stringify(payload) } : { payload } }
+  });
+  find((n) => n.dataset.focusKey === "conversation.approval.review").click();
+  await flush();
+  const words = (node) => [node.textContent, ...node.children.map(words)];
+  const card = find((n) => n.className === "conversation-approval-changes" && n.children.length === 2
+    && n.children[1].tagName === "ul");
+  return {
+    title: find((n) => n.className === "approval-tool-name").textContent,
+    summary: card.children[0].textContent,
+    lines: card.children[1].children.map((item) => item.textContent),
+    cardWords: words(card).join("|"),
+    argumentsPanel: find((n) => n.className === "conversation-approval-arguments")
+  };
+}
+
+test("a held GitHub repository card shows its visibility once", async (t) => {
+  const shown = await heldGithubCard(t, "github.create_repository", { owner: "aivrar", repo: "agent-rocko", private: true });
+  assert.equal(shown.title, "Create a GitHub repository");
+  assert.equal(shown.summary, "Visibility: private");
+  assert.deepEqual(shown.lines, ["Repository: aivrar/agent-rocko", "License: none"]);
+  assert.equal(shown.cardWords.split("Visibility: ").length, 2);
+});
+
+test("held GitHub file, branch, fork and sync cards are human-readable and never show file content", async (t) => {
+  const readme = "# Agent Rocko\n\n<img src=x onerror=alert(1)>\n" + "Long body. ".repeat(400);
+  const cases = [
+    ["github.create_or_update_file", { owner: "aivrar", repo: "agent-rocko", path: "README.md", message: "Add README",
+      content: readme, branch: "main" }, "Create or update a GitHub file", "Repository: aivrar/agent-rocko",
+    ["Branch: main", "Path: README.md", "Commit message: Add README", `Content: ${readme.length} characters`]],
+    ["github.delete_file", { owner: "o", repo: "r", path: "old.md", message: "Remove" }, "Delete a GitHub file",
+      "Repository: o/r", ["Branch: default branch", "Path: old.md", "Commit message: Remove"]],
+    ["github.create_branch", { owner: "o", repo: "r", branch: "feature", from_branch: "main" }, "Create a GitHub branch",
+      "Repository: o/r", ["New branch: feature", "From: main"]],
+    ["github.delete_branch", { owner: "o", repo: "r", branch: "feature" }, "Delete a GitHub branch",
+      "Repository: o/r", ["Branch: feature"]],
+    ["github.fork_repository", { owner: "aivrar", repo: "AgentRocko" }, "Fork a GitHub repository",
+      "Source repository: aivrar/AgentRocko", ["Destination: Your GitHub account", "Default branch only: yes"]],
+    ["github.sync_fork", { owner: "me", repo: "AgentRocko", branch: "main" }, "Sync a GitHub fork",
+      "Repository: me/AgentRocko", ["Branch: main"]]
+  ];
+  for (const [action, args, title, summary, lines] of cases) {
+    const shown = await heldGithubCard(t, action, args);
+    assert.equal(shown.title, title, action);
+    assert.notEqual(shown.title, "application.connectors.invoke.effects");
+    assert.equal(shown.summary, summary, action);
+    assert.deepEqual(shown.lines, lines, action);
+    assert.ok(!shown.lines.includes(shown.summary), action);
+    assert.ok(!shown.cardWords.includes("onerror") && !shown.cardWords.includes("Long body."), action);
+  }
+});
+
+test("a held GitHub file write redacts its body in Request details and keeps it in Exact arguments", async (t) => {
+  const content = "# Private file body\n".repeat(200);
+  for (const serialized of [false, true]) {
+    const { argumentsPanel } = await heldGithubCard(t, "github.create_or_update_file",
+      { owner: "o", repo: "r", path: "README.md", content }, { serialized });
+    assert.equal(argumentsPanel.children[0].textContent, "Request details");
+    const preview = argumentsPanel.children.find((n) => n.tagName === "pre").textContent;
+    assert.doesNotMatch(preview, /Private file body/);
+    assert.deepEqual(JSON.parse(preview).arguments,
+      { owner: "o", repo: "r", path: "README.md", content: `[content omitted: ${content.length} characters]` });
+    const disclosure = argumentsPanel.children.find((n) => n.tagName === "details");
+    assert.equal(disclosure.open, false);
+    assert.equal(disclosure.children[0].textContent, "Exact arguments");
+    const exact = JSON.parse(disclosure.children[1].textContent);
+    assert.equal((serialized ? JSON.parse(exact.payload_json) : exact.payload).arguments.content, content);
+  }
+});
+
 test("approval panel CSS pins sticky opaque header at top of conversation panel", () => {
   const css = readFileSync(new URL("../../src/agent_rocko/ui/app.css", import.meta.url), "utf8");
   assert.match(css, /\.conversation-approval-panel\s*\{[^}]*position:\s*sticky;\s*top:\s*0;\s*z-index:\s*2;[^}]*background:\s*var\(--surface\)/);
