@@ -567,6 +567,8 @@ _CONTEXT_FAILURE_REASONS = {
     "exact final answer request and reserve exceed context capacity": "final_request_reply_capacity",
     "This route cannot fit required instructions, tools and answer reserve; choose a larger loaded context or a narrower role.": "required_route_capacity",
     "Request, tool schemas and answer reserve exceed this route's estimated context budget": "estimated_request_capacity",
+    "The routed instructions and tool reservation leave less than 1,024 bytes for chat history.": "history_window_capacity",
+    "Saved reply allowance exceeds the current model output limit.": "saved_reply_allowance_capacity",
 }
 
 
@@ -3233,9 +3235,11 @@ class ModelHarnessRuntime:
                 minimum_applied = cap > requested
                 scaled = True
             if cap < MIN_HISTORY_BYTES:
-                message = "The routed instructions and tool reservation leave less than 1,024 bytes for chat history."
-                error = ModelProviderError("context_budget_exhausted", message)
-                error.chat_window_message = message
+                error = ModelProviderError(
+                    "context_budget_exhausted",
+                    "The routed instructions and tool reservation leave less than 1,024 bytes for chat history.",
+                )
+                error.chat_window_message = "The routed instructions and tool reservation leave less than 1,024 bytes for chat history."
                 raise error
             if scaled:
                 target = max(MIN_HISTORY_BYTES, cap * 3 // 4)
