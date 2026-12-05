@@ -1667,8 +1667,11 @@ def _tool_projections(
                          "files or PRs, fork/sync, upstream bug-fix PRs, or changing account access (account_access), "
                          "use application.connectors.invoke.effects. " + read_tool.description),
         )
+        effect_schema = effect_tool.as_dict()["argument_schema"]
+        if "payload_json" in effect_schema.get("properties", {}):
+            effect_schema["properties"]["payload_json"]["maxLength"] = 32768
         effect_tool = replace(
-            effect_tool, argument_schema=effect_tool.as_dict()["argument_schema"],
+            effect_tool, argument_schema=effect_schema,
             description=("Connected-account write and effect actions. For provider actions (e.g. "
                          "github.create_repository, github.create_or_update_file, github.contribute_upstream_fix), "
                          "pass connection_id (from application.connectors.invoke action 'accounts') and put operation "
@@ -3345,7 +3348,8 @@ class MediatedApplicationServiceCatalog:
                             if candidate.tool_id != tool.tool_id and candidate.tool_id not in excluded_tool_ids),
                         structured_payload=has_structured_payload(tool),
                         additional_scopes=canvas_file_scopes(tool.tool_id, discovery_version=self.discovery_version),
-                        payload_limit=structured_payload_limit(capability_id, tool.effect),
+                        payload_limit=structured_payload_limit(
+                            capability_id, tool.effect, discovery_version=self.discovery_version),
                         effect=tool.effect,
                         typed_request=typed_request,
                     ),
