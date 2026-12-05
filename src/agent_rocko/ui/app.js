@@ -18,7 +18,7 @@ import {createHostedMediaPanel} from "./hosted-media-panel.js";
 import {createMediaSourceFields, installImageNavigation} from "./media-library-controls.js";
 import {createHostStoragePanel, createSpeechCachePanel, createArtifactBudgetPanel} from "./host-storage-panel.js";
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "./storage-panel.js";
-import {accountAccessApproval, githubRepositoryApproval} from "./connector-accounts.js";
+import {accountAccessApproval, githubRepositoryApproval, upstreamContributionApproval, upstreamPreviewRequest} from "./connector-accounts.js";
 import { FirstPartyApplicationClient, UI_OUTDATED_SEND_ERROR } from "./application-client.js";
 import { debugReportButton, formatDebugError, rememberBrowserIncident } from "./debug-report.js";
 import { connectionNoticeState } from "./connection-notice.js";
@@ -9481,6 +9481,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   let activeStartModel = null;
   let chatModelRead = null;
   let approvalReview = null;
+  let upstreamApprovalPlanHash = null;
   let approvalLoading = false;
   let approvalSubmitting = false;
   let approvalDeadlineTimer = null;
@@ -9553,6 +9554,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     approvalConfirm.disabled = false;
     approvalInspector.close();
     approvalReview = null;
+    upstreamApprovalPlanHash = null;
     approvalLoading = false;
     approvalSubmitting = false;
     approvalDetails.replaceChildren();
@@ -9602,7 +9604,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       facts.append(element("dt", "", label), element("dd", "", String(value)));
     }
     const argumentsPanel = element("div", "conversation-approval-arguments");
-    const exactArguments = element("pre", "", JSON.stringify(invocation.arguments, null, 2));
+    const previewRequest = upstreamPreviewRequest(invocation.toolId, invocation.arguments);
+    const exactArguments = previewRequest ? null : element("pre", "", JSON.stringify(invocation.arguments, null, 2));
     let decodedPayload = null;
     const payloadJson = invocation.arguments && invocation.arguments.payload_json;
     if (typeof payloadJson === "string" || (payloadJson === undefined && invocation.arguments &&
@@ -9641,7 +9644,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         decodedPayload = null;
       }
     }
-    if (decodedPayload !== null) {
+    if (previewRequest) {
+      argumentsPanel.append(element("p", "", "File contents are omitted from this card."));
+    } else if (decodedPayload !== null) {
       argumentsPanel.append(
         element("strong", "", "Request details"),
         element("p", "", "Request preview. Open Exact arguments to inspect the original."),
@@ -9756,6 +9761,39 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       for (const line of githubRepository.lines) list.append(element("li", "", line));
       githubWords.replaceChildren(element("strong", "", githubRepository.summary), list);
     }
+    // An upstream bug-fix pull request or a change to its preferences: target, PR type, files and verification.
+    const upstreamCard = upstreamContributionApproval(invocation.toolId, invocation.arguments, undefined);
+    const upstreamWords = element("div", "conversation-approval-changes");
+    if (upstreamCard) {
+      approvalTitle = upstreamCard.title;
+      const renderUpstream = (preview) => {
+        if (approvalReview !== review) return;
+        if (previewRequest) {
+          const hash = preview?.disabled !== true && preview?.error == null
+            && /^[a-f0-9]{64}$/.test(preview?.plan_hash ?? "") ? preview.plan_hash : null;
+          upstreamApprovalPlanHash = hash;
+          approvalConfirm.checked = false;
+          approvalConfirm.disabled = approvalExpired() || hash === null;
+          approve.disabled = true;
+          if (hash === null && preview != null && !(preview instanceof Error) && preview.disabled !== true) {
+            preview = new Error("The preview could not be bound to this request");
+          }
+        }
+        const card = upstreamContributionApproval(invocation.toolId, invocation.arguments, preview);
+        const list = element("ul", "");
+        for (const line of card.lines) list.append(element("li", "", line));
+        const files = element("ul", "");
+        for (const path of card.files) files.append(element("li", "", path));
+        upstreamWords.replaceChildren(element("strong", "", card.summary), list,
+          ...(card.files.length ? [element("p", "", "Files in this pull request:"), files] : []));
+      };
+      renderUpstream(previewRequest ? undefined : null);
+      if (previewRequest) {
+        applicationClient.invoke("/connectors/actions", { method: "POST", body: previewRequest, readOnly: true })
+          .then((preview) => renderUpstream(preview ?? null))
+          .catch((error) => renderUpstream(error instanceof Error ? error : null));
+      }
+    }
     const modelRemove = invocation.toolId === "application.models.hub.remove";
     const removalWords = element("div", "conversation-approval-changes");
     if (modelRemove) {
@@ -9803,12 +9841,13 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     approvalDetails.replaceChildren(element("strong", "approval-tool-name", approvalTitle),
       ...(settingsSave ? [settingsChanges] : []), ...(storageClean ? [storageWords] : []),
       ...(accountAccess ? [accountWords] : []), ...(githubRepository ? [githubWords] : []),
+      ...(upstreamCard ? [upstreamWords] : []),
       ...(modelRemove ? [removalWords] : []), argumentsPanel, technical);
     reviewApproval.disabled = false;
     reviewApproval.textContent = "Review request";
     approvalConfirmLabel.hidden = false;
     approve.hidden = false;
-    approve.disabled = !approvalConfirm.checked;
+    approve.disabled = approvalConfirm.disabled || !approvalConfirm.checked;
     decline.hidden = false;
     decline.disabled = approvalSubmitting;
     updateApprovalDeadline();
@@ -10114,10 +10153,12 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       ? "Continuing saved request..." : "Approving exact request...";
     delete error.dataset.local;
     clearError();
+    const expectedPlanHash = upstreamApprovalPlanHash ?? undefined;
     const continuation = approvalReview.held === true
       ? conversationClient.approveHeld(handle, {
         invocationId: approvalReview.invocation.invocationId,
-        expectedInvocationSha256: approvalReview.invocationSha256
+        expectedInvocationSha256: approvalReview.invocationSha256,
+        ...(expectedPlanHash === undefined ? {} : { expectedPlanHash })
       })
       : approvalReview.alreadyApproved === true
       ? conversationClient.resumeApproved(handle, {
@@ -10125,7 +10166,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       })
       : conversationClient.approve(handle, {
         invocationId: approvalReview.invocation.invocationId,
-        expectedInvocationSha256: approvalReview.invocationSha256
+        expectedInvocationSha256: approvalReview.invocationSha256,
+        ...(expectedPlanHash === undefined ? {} : { expectedPlanHash })
       });
     continuation.catch((cause) => {
       if (!isMounted() || cause?.name === "AbortError") return;

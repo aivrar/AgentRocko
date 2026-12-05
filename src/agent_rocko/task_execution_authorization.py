@@ -444,7 +444,16 @@ def _card_only_payload(invocation):
     return payload if isinstance(payload, Mapping) else None
 
 
-def _card_only_action(tool_id, action):
+# Community self-healing (upstream bug-fix PRs): card-only depending on the person's saved preferences. A contribution
+# needs the card unless the mode is auto_draft/auto_ready; an agent's preference change needs it when it turns automatic
+# PRs on or points them at another repository. Unknown state fails closed (card).
+_UPSTREAM_CARD_ACTIONS = frozenset({'github.contribute_upstream_fix', 'set_upstream_contribution_preferences'})
+
+
+def _card_only_action(tool_id, action, payload=None):
+    if tool_id in _CARD_ONLY_ACTION_TOOLS and isinstance(action, str) and action in _UPSTREAM_CARD_ACTIONS:
+        from .upstream_bugfix_contribution import upstream_action_needs_card
+        return upstream_action_needs_card(action, payload)
     return tool_id in _CARD_ONLY_ACTION_TOOLS and (
         not isinstance(action, str) or (tool_id, action) in _CARD_ONLY_ACTIONS)
 
@@ -453,12 +462,12 @@ def requires_local_tool_approval(invocation):
     if invocation.tool_id not in _CARD_ONLY_ACTION_TOOLS:
         return False
     payload = _card_only_payload(invocation)
-    return _card_only_action(invocation.tool_id, payload.get('action') if payload is not None else None)
+    return _card_only_action(invocation.tool_id, payload.get('action') if payload is not None else None, payload)
 
 
 def _lifting_switch(tool_id, payload):
     action = payload.get('action') if isinstance(payload, Mapping) else None
-    if _card_only_action(tool_id, action) or tool_id in _CARD_ONLY:
+    if _card_only_action(tool_id, action, payload) or tool_id in _CARD_ONLY:
         return None
     if isinstance(action, str) and (tool_id, action) in _FULL_AUTO_REFUSALS:
         return None  # Source207's redirects aren't stops: the covered way stays the way.
@@ -1864,7 +1873,8 @@ class TaskExecutionAuthorization:
         if requires_local_tool_approval(invocation):
             _levels.check(level, orchestrator, previous)
             _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),
-                    'Changing account access requires approval on its own card')
+                    'This connector action (account access, repository deletion or an upstream contribution in '
+                    'ask mode) requires approval on its own card')
             return None
         decided = _levels.save_decision(self.fabric, invocation, level, orchestrator, previous, current)
         if decided is not None:

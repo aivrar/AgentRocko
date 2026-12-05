@@ -5,24 +5,26 @@ import vm from "node:vm";
 import { ConversationClient, waitingApprovalLine } from "../../src/agent_rocko/ui/conversation-client.js";
 import { createConversationRoutingPreflight } from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
 import { STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords } from "../../src/agent_rocko/ui/storage-panel.js";
-import { accountAccessApproval, githubRepositoryApproval } from "../../src/agent_rocko/ui/connector-accounts.js";
+import { accountAccessApproval, githubRepositoryApproval, upstreamContributionApproval, upstreamPreviewRequest } from "../../src/agent_rocko/ui/connector-accounts.js";
 import { chatStartersFromSettings, createChatStarterRow } from "../../src/agent_rocko/ui/chat-starters.js";
 import { conversationModelMetadata, conversationSelectedModel, conversationWaitState, replyModelParts } from "../../src/agent_rocko/ui/saved-chat-activity.js";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const HEAD = "a".repeat(64);
 const SHA = "b".repeat(64);
+const PLAN_HASH = "f".repeat(64);
 const INVOCATION = Object.freeze({
   schema_version: "1.0.0",
   invocation_id: "inv-held-1",
   operation_id: "op-held-1",
   workload_id: "w-held-1",
   workload_attempt: 1,
-  tool_id: "application.models.fleet.effects",
+  tool_id: "application.connectors.invoke.effects",
   tool_version: "1.0.0",
   role_id: "primary",
   selected_skill_ids: [],
-  arguments: { action: "check" },
+  arguments: { payload: { action: "github.contribute_upstream_fix",
+    arguments: { title: "Fix foo", files: [{ path: "src/agent_rocko/foo.py", content: "VALUE = 2\n" }] } } },
   created_at_ns: 1,
   lease_id: "lease-1",
   fencing_token: 1,
@@ -166,7 +168,8 @@ test("refreshed or second tab detects held card via _pollActivity, answers it, a
             invocation_sha256: SHA,
             approved_by: "user",
             granted_at_ns: 2,
-            expires_at_ns: 3
+            expires_at_ns: 3,
+            expected_plan_hash: PLAN_HASH
           },
           invocation: INVOCATION,
           invocation_sha256: SHA,
@@ -191,13 +194,15 @@ test("refreshed or second tab detects held card via _pollActivity, answers it, a
 
     const afterApprove = await f.client.approveHeld(handle, {
       invocationId: "inv-held-1",
-      expectedInvocationSha256: SHA
+      expectedInvocationSha256: SHA,
+      expectedPlanHash: PLAN_HASH
     });
     assert.equal(handle.heldCard, null);
     assert.equal(afterApprove.heldCard, null);
     assert.equal(f.snapshots.at(-1).heldCard, null);
     assert.deepEqual(f.posts.map((p) => p.body.action), ["pending", "pending", "approve"]);
     assert.equal(f.posts[2].body.request_id, "remote-1");
+    assert.equal(f.posts[2].body.expected_plan_hash, PLAN_HASH);
     await assert.rejects(f.client.heldApproval(handle), /no held approval/);
 
     // 4. Subsequent held card can be declined cleanly and clears heldCard.
@@ -272,7 +277,21 @@ class Element {
   }
 }
 
-test("mounted conversation UI shows Approval needed across chip, banner, turn status, and composer for heldCard", async (t) => {
+const HELD_FLEET_INVOCATION = Object.freeze({
+  invocationId: "inv-held-1",
+  operationId: "op-held-1",
+  roleId: "primary",
+  toolId: "application.models.fleet.effects",
+  toolVersion: "1.0.0",
+  selectedSkillIds: [],
+  arguments: { action: "check" }
+});
+const heldRoutingInvoke = async (path) => path.includes("model_selection")
+  ? null
+  : ({ session_id: "session-owner", status: "current", rebind_required: false, snapshot_only: true });
+
+// Mounts the real conversation handlers with one held card awaiting the person's answer.
+function mountHeldConversation(t, { invocation = HELD_FLEET_INVOCATION, invoke = heldRoutingInvoke } = {}) {
   const target = new Element("div");
   const handle = Object.freeze({ capsuleId: "owner" });
   const calls = [];
@@ -314,15 +333,7 @@ test("mounted conversation UI shows Approval needed across chip, banner, turn st
       return {
         requestId: "r-1",
         held: true,
-        invocation: {
-          invocationId: "inv-held-1",
-          operationId: "op-held-1",
-          roleId: "primary",
-          toolId: "application.models.fleet.effects",
-          toolVersion: "1.0.0",
-          selectedSkillIds: [],
-          arguments: { action: "check" }
-        },
+        invocation,
         invocationSha256: SHA,
         definitionSha256: "d".repeat(64),
         catalogSha256: "e".repeat(64)
@@ -360,13 +371,11 @@ test("mounted conversation UI shows Approval needed across chip, banner, turn st
       STORAGE_APPLY_TOOL,
       storageApprovalTitle,
       storageApprovalWords,
-      accountAccessApproval, githubRepositoryApproval,
+      accountAccessApproval, githubRepositoryApproval, upstreamContributionApproval, upstreamPreviewRequest,
       applicationClient: {
         isUiOutdated: () => false,
         onUiOutdated: () => () => {},
-        invoke: async (path) => path.includes("model_selection")
-          ? null
-          : ({ session_id: "session-owner", status: "current", rebind_required: false, snapshot_only: true })
+        invoke
       },
       createModelSwitchDialog: ({ onSelected }) => ({ open: onSelected, dispose() {} }),
       browserCommandId: () => "model-selection",
@@ -413,6 +422,11 @@ test("mounted conversation UI shows Approval needed across chip, banner, turn st
     const visit = (node) => predicate(node) ? node : node.children.map(visit).find(Boolean);
     return visit(target);
   };
+  return { find, calls, phaseLabel, phaseTone };
+}
+
+test("mounted conversation UI shows Approval needed across chip, banner, turn status, and composer for heldCard", async (t) => {
+  const { find, calls, phaseLabel, phaseTone } = mountHeldConversation(t);
 
   const approvalPanel = find((n) => n.className === "conversation-approval-panel");
   const chip = find((n) => n.className.startsWith("status-chip"));
@@ -446,6 +460,56 @@ test("mounted conversation UI shows Approval needed across chip, banner, turn st
   assert.equal(chip.textContent, phaseLabel("working"));
   assert.equal(chip.className, `status-chip ${phaseTone("working")}`);
   assert.equal(find((n) => n.className.startsWith("conversation-turn-state")).children[0].textContent, "Working");
+});
+
+test("a held upstream bug-fix PR card shows the checked target, PR type, files and verification", async (t) => {
+  const requests = [];
+  const verificationSummary = "pytest tests/foundation/test_foo.py: 1 passed";
+  const content = "VALUE = 2\n";
+  const contribution = { title: "Fix crash when foo is empty", summary: "Foo crashed.", root_cause: "Unchecked index.",
+    verification_passed: true, verification_summary: verificationSummary,
+    files: [{ path: "src/agent_rocko/foo.py", action: "upsert", content },
+      { path: "src/agent_rocko/old.py", action: "delete" }] };
+  const { find, calls } = mountHeldConversation(t, {
+    invocation: { ...HELD_FLEET_INVOCATION, toolId: "application.connectors.invoke.effects",
+      arguments: { payload: { action: "github.contribute_upstream_fix", arguments: contribution } } },
+    invoke: async (path, options) => {
+      if (path !== "/connectors/actions") return heldRoutingInvoke(path);
+      requests.push([options.body.action, options.readOnly, options.body.arguments]);
+      return { upstream_repository: "aivrar/AgentRocko", upstream_base_branch: "main", draft: true,
+        title: "[ar-fix] Fix crash when foo is empty", files: ["src/agent_rocko/foo.py", "src/agent_rocko/old.py"],
+        file_actions: { "src/agent_rocko/foo.py": "upsert", "src/agent_rocko/old.py": "delete" },
+        verification_passed: true, verification_summary: verificationSummary, plan_hash: PLAN_HASH, disabled: false };
+    }
+  });
+  find((n) => n.dataset.focusKey === "conversation.approval.review").click();
+  for (let i = 0; i < 5; i += 1) await flush();
+  assert.equal(find((n) => n.className === "approval-tool-name").textContent, "Open an upstream bug-fix pull request");
+  assert.deepEqual(requests, [["upstream_contribution_preview", true, contribution]]);
+  const card = find((n) => n.className === "conversation-approval-changes" &&
+    n.children[0]?.textContent === "Offer this verified fix to the Agent Rocko project from your GitHub fork");
+  const words = (node) => [node.textContent, ...node.children.map(words)].join("|");
+  for (const line of ["Target repository: aivrar/AgentRocko", "Base branch: main", "Pull request type: Draft PR",
+    "Pull request title: [ar-fix] Fix crash when foo is empty", "Changed files: 2",
+    `Verification: Passed (${verificationSummary})`, "src/agent_rocko/old.py (delete)"]) {
+    assert.ok(words(card).includes(line), line);
+  }
+  assert.ok(!words(card).includes(content.trim()));
+  const args = find((n) => n.className === "conversation-approval-arguments");
+  assert.match(words(args), /File contents are omitted from this card/);
+  assert.ok(!words(args).includes(content.trim()));
+
+  const confirm = find((n) => n.dataset.focusKey === "conversation.approval.confirm");
+  const approve = find((n) => n.dataset.focusKey === "conversation.approval.approve");
+  assert.equal(confirm.disabled, false);
+  assert.equal(approve.disabled, true);
+  confirm.checked = true;
+  confirm.listeners.change();
+  approve.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), ["heldApproval", ["approveHeld", {
+    invocationId: HELD_FLEET_INVOCATION.invocationId, expectedInvocationSha256: SHA, expectedPlanHash: PLAN_HASH
+  }]]);
+  await flush();
 });
 
 test("approval panel CSS pins sticky opaque header at top of conversation panel", () => {

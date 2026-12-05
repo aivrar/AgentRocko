@@ -221,6 +221,122 @@ export function githubRepositoryApproval(toolId, args) {
   return { title, summary: lines.find((line) => line.startsWith("Visibility: ")) ?? lines[0], lines };
 }
 
+// Community self-healing: upstream bug-fix pull requests. The person and AR
+// choose the same preferences (Settings -> Accounts, or chat with a card).
+const READ_UPSTREAM_ACTION = "upstream_contribution_preferences";
+const SET_UPSTREAM_ACTION = "set_upstream_contribution_preferences";
+const PREVIEW_UPSTREAM_ACTION = "upstream_contribution_preview";
+const CONTRIBUTE_UPSTREAM_ACTION = "github.contribute_upstream_fix";
+const DEFAULT_UPSTREAM_REPOSITORY = "aivrar/AgentRocko";
+const DEFAULT_UPSTREAM_BRANCH = "main";
+export const UPSTREAM_MODE_CHOICES = Object.freeze([
+  ["off", "Off"],
+  ["ask", "Ask before opening PR (Approval card)"],
+  ["auto_draft", "Auto-open Draft PR"],
+  ["auto_ready", "Auto-open Ready PR"]
+]);
+const UPSTREAM_MODE_WORDS = Object.freeze({ off: "Off", ask: "Ask before PR", auto_draft: "Auto-open Draft PR", auto_ready: "Auto-open Ready PR" });
+const UPSTREAM_PREFERENCE_NAMES = ["mode", "upstream_repository", "upstream_base_branch", "dedupe_open_prs",
+  "include_verification_evidence", "account_id"];
+
+// The tool's own arguments: connectors.invoke carries {action, arguments}; the
+// agent tools github_contribute_upstream_fix / github_set_upstream_contribution_preferences carry them directly.
+function upstreamRequest(toolId, args) {
+  if (ACCOUNT_ACCESS_TOOLS.has(toolId)) {
+    const payload = approvalPayload(args);
+    if (payload?.action === CONTRIBUTE_UPSTREAM_ACTION) {
+      const request = payload.arguments;
+      return { kind: "contribute", request: request && typeof request === "object" && !Array.isArray(request) ? request : {},
+        connectionId: payload.connection_id };
+    }
+    if (payload?.action === SET_UPSTREAM_ACTION) return { kind: "preferences", request: payload.arguments ?? payload };
+    return null;
+  }
+  const name = typeof toolId === "string" ? toolId.split(/[.:/]/).pop() : "";
+  const request = approvalPayload({ payload: args?.arguments ?? args }) ?? {};
+  if (name === "github_contribute_upstream_fix" || name === "contribute_upstream_fix") return { kind: "contribute", request };
+  if (name === "github_set_upstream_contribution_preferences" || name === SET_UPSTREAM_ACTION) return { kind: "preferences", request };
+  return null;
+}
+
+// Only a checked contribution preview supplies fields for the card.
+export function upstreamContributionApproval(toolId, args, preview) {
+  const found = upstreamRequest(toolId, args);
+  if (!found) return null;
+  const request = found.request;
+  if (found.kind === "preferences") {
+    const has = (name) => Object.hasOwn(request, name);
+    const yesNo = (value) => value === true ? "yes" : value === false ? "no" : "must be true or false";
+    const lines = [
+      `Mode: ${has("mode") ? UPSTREAM_MODE_WORDS[request.mode] ?? `unknown (${String(request.mode)})` : "unchanged"}`,
+      `Upstream repository: ${has("upstream_repository") ? text(request.upstream_repository, "(empty)") : "unchanged"}`,
+      `Base branch: ${has("upstream_base_branch") ? text(request.upstream_base_branch, "(empty)") : "unchanged"}`,
+      `Skip duplicate open PRs: ${has("dedupe_open_prs") ? yesNo(request.dedupe_open_prs) : "unchanged"}`,
+      `Include verification evidence: ${has("include_verification_evidence") ? yesNo(request.include_verification_evidence) : "unchanged"}`
+    ];
+    if (has("account_id")) lines.push(`GitHub account: ${text(request.account_id, "Auto (connected GitHub account)")}`);
+    if (request.mode === "auto_draft" || request.mode === "auto_ready") {
+      lines.push("Verified fixes can open pull requests without a separate card when GitHub permissions and task authorization allow it.");
+    }
+    return { title: "Change upstream bug-fix PR preferences", summary: "Upstream Bugfix PRs preferences after approval", lines, files: [] };
+  }
+  const card = {
+    title: "Open an upstream bug-fix pull request",
+    summary: "Offer this verified fix to the Agent Rocko project from your GitHub fork",
+    files: []
+  };
+  if (preview === undefined) return { ...card, lines: ["Checking the file allowlist and scanning for secrets…"] };
+  if (preview?.disabled === true) return { ...card, lines: ["Upstream contributions are turned off in Settings."] };
+  if (!preview || preview instanceof Error || !Array.isArray(preview.files)) {
+    return { ...card, lines: [preview instanceof Error && text(preview.message)
+      ? `The preview could not be produced (${text(preview.message)}).`
+      : "The checked preview is unavailable."] };
+  }
+  const evidence = text(preview.verification_summary);
+  const account = text(preview.account_label, preview.account_id);
+  return { ...card, lines: [
+    `Target repository: ${preview.upstream_repository}`,
+    `Base branch: ${preview.upstream_base_branch}`,
+    ...(account ? [`GitHub account: ${account}`] : []),
+    `Pull request type: ${preview.draft ? "Draft PR" : "Ready PR"}`,
+    `Pull request title: ${preview.title}`,
+    `Changed files: ${preview.files.length}`,
+    `Verification: Passed${evidence ? ` (${evidence.length > 240 ? `${evidence.slice(0, 239)}…` : evidence})` : ""}`
+  ], files: preview.files.map((path) => preview.file_actions?.[path] === "delete" ? `${path} (delete)` : path) };
+}
+
+// The checked preview read for a contribution card, or null for any other request.
+export function upstreamPreviewRequest(toolId, args) {
+  const found = upstreamRequest(toolId, args);
+  return found?.kind === "contribute" ? { action: PREVIEW_UPSTREAM_ACTION, arguments: found.request,
+    ...(found.connectionId ? { connection_id: found.connectionId } : {}) } : null;
+}
+
+export function upstreamPreferencesModel(view) {
+  const saved = view?.preferences && typeof view.preferences === "object" ? view.preferences : {};
+  const defaults = view?.defaults && typeof view.defaults === "object" ? view.defaults : {};
+  const accounts = (Array.isArray(view?.github_accounts) ? view.github_accounts : [])
+    .filter((row) => row && typeof row.id === "string" && row.id)
+    .map((row) => ({ id: row.id, label: text(row.account_label, row.id), status: text(row.status, "unknown") }));
+  const mode = UPSTREAM_MODE_CHOICES.some(([value]) => value === saved.mode) ? saved.mode : "ask";
+  const notes = {
+    none: "No GitHub account is connected. Connect one above before AR can open pull requests.",
+    ambiguous: "Several GitHub accounts are ready. Choose the one AR should use.",
+    missing: "The chosen GitHub account is no longer connected. Choose another or use Auto."
+  };
+  return {
+    mode,
+    upstreamRepository: text(saved.upstream_repository, text(defaults.upstream_repository, DEFAULT_UPSTREAM_REPOSITORY)),
+    upstreamBaseBranch: text(saved.upstream_base_branch, text(defaults.upstream_base_branch, DEFAULT_UPSTREAM_BRANCH)),
+    dedupeOpenPrs: saved.dedupe_open_prs !== false,
+    includeVerificationEvidence: saved.include_verification_evidence !== false,
+    accountId: typeof saved.account_id === "string" ? saved.account_id : "",
+    accounts,
+    note: notes[view?.account_resolution] ?? "",
+    loadError: text(view?.load_error)
+  };
+}
+
 export class ConnectorAccountsClient {
   constructor(applicationClient) {
     if (!applicationClient || typeof applicationClient.invoke !== "function") {
@@ -235,6 +351,10 @@ export class ConnectorAccountsClient {
 
   manage(body, { signal = null } = {}) {
     return this._client.invoke(MANAGE_PATH, { method: "POST", body, timeoutMs: EFFECT_TIMEOUT_MS, signal });
+  }
+
+  upstreamPreferences({ signal = null } = {}) {
+    return this._client.invoke(MANAGE_PATH, { method: "POST", body: { action: READ_UPSTREAM_ACTION }, timeoutMs: READ_TIMEOUT_MS, signal, readOnly: true });
   }
 }
 
@@ -282,6 +402,174 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
   let formCache = null, formKey = null, mountedForm = null;
   let active=true,disposed=false,flowEpoch=0,statusEpoch=0,statusController=null;
   const accessForms = new Map();
+
+  // Upstream Bugfix PRs: read when first opened, saved with the person's own authority.
+  const upstream = { loaded: false, busy: false, epoch: 0, baseline: null, revision: "" };
+  const upstreamSection = el("details", "creator-details settings-upstream-prs");
+  upstreamSection.append(el("summary", "", "Upstream Bugfix PRs"));
+  const upstreamBody = el("div", "creator-grid");
+  upstreamSection.append(upstreamBody);
+  const upstreamStatus = el("p", "creator-field-help");
+  upstreamStatus.setAttribute("role", "status");
+  upstreamStatus.setAttribute("aria-live", "polite");
+  const upstreamNote = el("p", "inline-warning");
+  upstreamNote.hidden = true;
+  const upstreamMode = el("select", "creator-input");
+  upstreamMode.dataset.accountsField = "upstream:mode";
+  for (const [value, label] of UPSTREAM_MODE_CHOICES) {
+    const option = el("option", "", label); option.value = value; upstreamMode.append(option);
+  }
+  const upstreamRepository = inputField("text", DEFAULT_UPSTREAM_REPOSITORY);
+  upstreamRepository.maxLength = 200; upstreamRepository.dataset.accountsField = "upstream:repository";
+  const upstreamBranch = inputField("text", DEFAULT_UPSTREAM_BRANCH);
+  upstreamBranch.maxLength = 255; upstreamBranch.dataset.accountsField = "upstream:branch";
+  const upstreamAccount = el("select", "creator-input");
+  upstreamAccount.dataset.accountsField = "upstream:account";
+  const upstreamDedupe = inputField("checkbox");
+  upstreamDedupe.dataset.accountsField = "upstream:dedupe";
+  const upstreamEvidence = inputField("checkbox");
+  upstreamEvidence.dataset.accountsField = "upstream:evidence";
+  const upstreamSave = actionButton("Save preferences", () => saveUpstream(),
+    { secondary: false, focusKey: "upstream:save", disabled: true });
+  upstreamBody.append(
+    el("p", "creator-field-help", "AR can offer a verified fix as a pull request. Automatic modes skip the separate approval card when GitHub write permission and task authorization allow the contribution."),
+    upstreamNote,
+    labelled("Submission mode", upstreamMode),
+    labelled("Upstream repository", upstreamRepository, "owner/repository that receives the pull request."),
+    labelled("Base branch", upstreamBranch),
+    labelled("GitHub account", upstreamAccount, "The account whose fork opens the pull request."),
+    labelled("Skip duplicate open PRs", upstreamDedupe),
+    labelled("Include verification evidence", upstreamEvidence, "Adds the passing test summary to the pull request."),
+    upstreamSave,
+    upstreamStatus
+  );
+  const upstreamControls = [upstreamMode, upstreamRepository, upstreamBranch, upstreamAccount, upstreamDedupe, upstreamEvidence, upstreamSave];
+  const upstreamFields = {
+    mode: upstreamMode, upstream_repository: upstreamRepository, upstream_base_branch: upstreamBranch,
+    account_id: upstreamAccount, dedupe_open_prs: upstreamDedupe, include_verification_evidence: upstreamEvidence
+  };
+  // The connect form mounts into its slot, so these preferences stay last.
+  const formSlot = el("div");
+  root.append(formSlot, upstreamSection);
+
+  function upstreamMessage(message, error = false) {
+    upstreamStatus.className = error ? "inline-error" : "creator-field-help";
+    upstreamStatus.textContent = message;
+  }
+
+  function upstreamFieldProperty(control) {
+    return control.type === "checkbox" ? "checked" : "value";
+  }
+
+  function upstreamEdits() {
+    return Object.fromEntries(Object.entries(upstreamFields).flatMap(([key, control]) => {
+      const value = control[upstreamFieldProperty(control)];
+      return upstream.baseline?.[key] === value ? [] : [[key, value]];
+    }));
+  }
+
+  function fillUpstream(view, { keepEdits = false, acceptRevision = false } = {}) {
+    const model = upstreamPreferencesModel(view);
+    const saved = {
+      mode: model.mode, upstream_repository: model.upstreamRepository, upstream_base_branch: model.upstreamBaseBranch,
+      account_id: model.accountId, dedupe_open_prs: model.dedupeOpenPrs,
+      include_verification_evidence: model.includeVerificationEvidence
+    };
+    const edits = keepEdits && upstream.loaded ? upstreamEdits() : {};
+    const baseline = upstream.baseline;
+    const overlaps = Object.keys(edits).filter(key => baseline[key] !== saved[key] && edits[key] !== saved[key]);
+    if (acceptRevision || overlaps.length === 0) upstream.revision = text(view?.revision);
+    upstream.baseline = { ...saved };
+    if (!acceptRevision) for (const key of overlaps) upstream.baseline[key] = baseline[key];
+    const values = { ...saved, ...edits };
+    const choices = [["", "Auto (connected GitHub account)"],
+      ...model.accounts.map((row) => [row.id, row.status === "ready" ? row.label : `${row.label} (${row.status.replaceAll("_", " ")})`])];
+    if (values.account_id && !model.accounts.some((row) => row.id === values.account_id)) {
+      choices.push([values.account_id, `Account (${values.account_id}) is disconnected`]);
+    }
+    upstreamAccount.replaceChildren(...choices.map(([value, label]) => {
+      const option = el("option", "", label); option.value = value; return option;
+    }));
+    for (const [key, control] of Object.entries(upstreamFields)) control[upstreamFieldProperty(control)] = values[key];
+    upstreamSave.disabled = upstream.busy;
+    const note = model.loadError ? `Saved preferences could not be read (${model.loadError}); defaults are shown.` : model.note;
+    upstreamNote.textContent = note;
+    upstreamNote.hidden = !note;
+  }
+
+  function upstreamBusy(busy) {
+    upstream.busy = busy;
+    for (const control of upstreamControls) control.disabled = busy;
+    upstreamSave.disabled = busy || !upstream.loaded;
+  }
+
+  async function loadUpstream({ acceptRevision = false, quiet = false } = {}) {
+    if (!active || disposed || upstream.busy) return;
+    const epoch = ++upstream.epoch;
+    if (!upstream.loaded) {
+      upstreamSave.disabled = true;
+      upstreamMessage("Loading upstream preferences…");
+    }
+    try {
+      const view = await client.upstreamPreferences();
+      if (!active || disposed || epoch !== upstream.epoch) return;
+      fillUpstream(view, { keepEdits: true, acceptRevision });
+      upstream.loaded = true;
+      if (!quiet) upstreamMessage("");
+    } catch (error) {
+      if (!active || disposed || epoch !== upstream.epoch) return;
+      if (!quiet) upstreamMessage(`Upstream preferences could not be loaded. ${error?.message ?? String(error)}`, true);
+      reportError("settings.accounts.upstream", error);
+    }
+  }
+
+  async function saveUpstream() {
+    if (!active || disposed || upstream.busy || !upstream.loaded) return;
+    const changes = upstreamEdits();
+    if (!Object.keys(changes).length) {
+      upstreamMessage("No preference changes to save.");
+      return;
+    }
+    if (Object.hasOwn(changes, "upstream_repository")) {
+      changes.upstream_repository = changes.upstream_repository.trim() || DEFAULT_UPSTREAM_REPOSITORY;
+    }
+    if (Object.hasOwn(changes, "upstream_base_branch")) {
+      changes.upstream_base_branch = changes.upstream_base_branch.trim() || DEFAULT_UPSTREAM_BRANCH;
+    }
+    const epoch = ++upstream.epoch;
+    const focused = document.activeElement;
+    const body = { action: SET_UPSTREAM_ACTION, ...changes,
+      ...(upstream.revision ? { expected_revision: upstream.revision } : {}) };
+    let conflict = false;
+    upstreamBusy(true);
+    upstreamMessage("Saving upstream preferences…");
+    try {
+      const view = await client.manage(body);
+      if (disposed || epoch !== upstream.epoch) return;
+      fillUpstream(view);
+      upstream.loaded = true;
+      upstreamMessage("Upstream preferences saved.");
+      notify("Upstream bug-fix PR preferences saved.");
+    } catch (error) {
+      if (disposed || epoch !== upstream.epoch) return;
+      conflict = error?.code === "connectors.preferences_conflict";
+      upstreamMessage(`Upstream preferences were not saved. ${error?.message ?? String(error)}`, true);
+      reportError("settings.accounts.upstream", error);
+    } finally {
+      if (!disposed && epoch === upstream.epoch) {
+        upstreamBusy(false);
+        if (active && (document.activeElement === focused || document.activeElement === document.body ||
+            upstreamControls.includes(document.activeElement))) {
+          (upstreamControls.includes(focused) ? focused : upstreamSave).focus();
+        }
+      }
+    }
+    if (conflict) await loadUpstream({ acceptRevision: true, quiet: true });
+  }
+
+  upstreamSection.addEventListener("toggle", () => {
+    if (upstreamSection.open) loadUpstream();
+  });
 
   function accessForm(row) {
     const rules = row.policy.agent_access ?? {};
@@ -479,6 +767,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
     if(statusController===controller)statusController=null;
     draw();
     if (isPending(state.activeFlow) && !pollTimer && !flowReads && !flowWatchNotice) pollFlow(state.activeFlow.id);
+    if (upstreamSection.open || upstream.loaded) await loadUpstream({ quiet: upstream.loaded });
   }
 
   function pollFlow(flowId, polls = 0) {
@@ -743,7 +1032,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
     const form = state.model ? connectForm(state.model) : null;
     if (mountedForm !== form) {
       mountedForm?.remove();
-      if (form) root.append(form);
+      if (form) formSlot.append(form);
       mountedForm = form;
     }
     restoreFocus(previous, previousKey);
@@ -751,7 +1040,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
 
   draw();
   refresh();
-  return { element: root, refresh,
+  return { element: root, refresh, loadUpstreamPreferences: loadUpstream,
     suspend(){if(disposed||!active)return;active=false;statusEpoch++;statusController?.abort();stopPolling();},
     resume(){if(disposed||active)return;active=true;refresh();},
     dispose(){disposed=true;active=false;statusEpoch++;statusController?.abort();stopPolling();

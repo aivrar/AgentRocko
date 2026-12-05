@@ -18,9 +18,9 @@ _RULE_LISTS = ('principals', 'task_ids', 'email_recipients', 'github_repositorie
 # These reviewed adapter operations actually use owner/repo in their provider
 # path/query. An ignored extra argument must never manufacture a target scope.
 GITHUB_REPOSITORY_OPERATIONS = frozenset({
-    'cancel_workflow', 'comment_issue', 'create_branch', 'create_issue', 'create_or_update_file',
+    'cancel_workflow', 'comment_issue', 'contribute_upstream_fix', 'create_branch', 'create_issue', 'create_or_update_file',
     'create_private_repository', 'create_pull_request_review', 'create_release', 'create_repository',
-    'delete_branch', 'delete_file', 'delete_repository', 'dispatch_workflow', 'get_content',
+    'delete_branch', 'delete_file', 'delete_repository', 'dispatch_workflow', 'fork_repository', 'get_content',
     'get_discussion', 'get_issue', 'get_pull_request', 'get_pull_request_checks',
     'get_repository', 'get_workflow_job_logs', 'list_branches', 'list_code_scanning_alerts',
     'list_commits', 'list_dependabot_alerts', 'list_discussion_categories', 'list_discussions',
@@ -29,7 +29,7 @@ GITHUB_REPOSITORY_OPERATIONS = frozenset({
     'list_secret_scanning_alerts', 'list_workflow_jobs', 'list_workflow_runs', 'list_workflows',
     'mark_notifications_read', 'mark_pull_request_ready', 'merge_pull_request', 'merge_pull_requests',
     'open_file_patch_pull_request', 'open_pull_request', 'request_pull_request_reviewers', 'rerun_workflow',
-    'revert_pull_request_head_commit', 'search_code', 'update_issue', 'update_pull_request',
+    'revert_pull_request_head_commit', 'search_code', 'sync_fork', 'update_issue', 'update_pull_request',
     'update_pull_request_branch', 'update_repository',
 })
 
@@ -127,6 +127,17 @@ def check_recipients(rules: Mapping[str, Any], recipients: Any) -> list[str]:
     return actual
 
 
+def require_github_repository(rules: Mapping[str, Any], owner: Any, repo: Any) -> None:
+    allowed = rules['github_repositories']
+    all_repositories = rules['allow_all_repositories'] and not allowed
+    if not valid_github_repository(owner, repo) or (
+        not all_repositories and f'{owner}/{repo}'.casefold() not in allowed
+    ):
+        raise ConnectorPolicyError('Repository operation is outside the allowed repository list; use an exact permitted repository'
+                                   ' (or propose account_access with allow_all_repositories true and'
+                                   ' github_repositories [] if the person wants every repository allowed)')
+
+
 def scoped_arguments(connection: Mapping[str, Any], caller: ConnectorCaller, provider: str,
                      operation: str, effect: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
     rules = require_account_access(connection, caller)
@@ -152,15 +163,20 @@ def scoped_arguments(connection: Mapping[str, Any], caller: ConnectorCaller, pro
     elif provider == 'github':
         allowed = rules['github_repositories']
         owner, repo = args.get('owner'), args.get('repo')
+        if operation == 'contribute_upstream_fix':
+            # The pull request targets upstream_repository (the person's fork is
+            # derived from their own login); scope that exact repository.
+            upstream = args.get('upstream_repository')
+            if not isinstance(upstream, str) or upstream.count('/') != 1:
+                raise ConnectorPolicyError('An exact upstream_repository is required to contribute a fix')
+            target_owner, _, target_repo = upstream.partition('/')
+            if (owner is not None or repo is not None) and f'{owner}/{repo}'.casefold() != upstream.casefold():
+                raise ConnectorPolicyError('owner/repo must name the upstream repository the fix is offered to')
+            owner, repo = target_owner, target_repo
         if (writing or allowed) and operation not in GITHUB_REPOSITORY_OPERATIONS:
             raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed repositories')
-        all_repositories = rules['allow_all_repositories'] and not allowed
-        if (writing or allowed) and (
-            not valid_github_repository(owner, repo) or (not all_repositories and f'{owner}/{repo}'.casefold() not in allowed)
-        ):
-            raise ConnectorPolicyError('Repository operation is outside the allowed repository list; use an exact permitted repository'
-                                       ' (or propose account_access with allow_all_repositories true and'
-                                       ' github_repositories [] if the person wants every repository allowed)')
+        if writing or allowed:
+            require_github_repository(rules, owner, repo)
     elif provider in {'discord', 'telegram'}:
         key, rule = ('channel_id', 'discord_channels') if provider == 'discord' else ('chat_id', 'telegram_chats')
         allowed = rules[rule]

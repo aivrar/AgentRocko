@@ -13,10 +13,12 @@ import hashlib
 import hmac
 import html
 import re
+import time
 import unicodedata
 import urllib.parse
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+from collections.abc import Mapping
 from typing import Any
 
 from .access_rules import valid_github_repository
@@ -25,6 +27,7 @@ from .core import (
     BoundedHttpClient,
     ConnectorAuthError,
     ConnectorError,
+    ConnectorHTTPError,
     ConnectorManifest,
     ConnectorNotFoundError,
     ConnectorPermissionError,
@@ -88,6 +91,9 @@ GITHUB_TOOL_OPERATIONS: dict[str, tuple[str, str]] = {
     "github_mark_notification_thread_done": ("mark_notification_thread_done", "write"),
     "github_publish_workspace_changes": ("publish_workspace_changes", "write"),
     "github_open_file_patch_pull_request": ("open_file_patch_pull_request", "write"),
+    "github_fork_repository": ("fork_repository", "write"),
+    "github_sync_fork": ("sync_fork", "write"),
+    "github_contribute_upstream_fix": ("contribute_upstream_fix", "write"),
     "github_revert_pull_request_head_commit": ("revert_pull_request_head_commit", "write"),
     "github_merge_pull_request": ("merge_pull_request", "destructive"),
     "github_merge_pull_requests": ("merge_pull_requests", "destructive"),
@@ -125,10 +131,21 @@ CONNECTOR_TOOL_EFFECTS: dict[str, str] = {
 }
 
 
+# Community self-healing preferences are AR settings, not GitHub API calls: these
+# tools map to connectors.invoke service actions (no adapter, no account token).
+UPSTREAM_PREFERENCE_TOOLS: dict[str, tuple[str, str]] = {
+    "github_get_upstream_contribution_preferences": ("upstream_contribution_preferences", "read"),
+    "github_set_upstream_contribution_preferences": ("set_upstream_contribution_preferences", "write"),
+}
+
+
 def connector_tool_effect(tool_name: object) -> str:
     """Return the maintained connector effect, or an empty string."""
 
-    return CONNECTOR_TOOL_EFFECTS.get(str(tool_name or "").strip(), "")
+    name = str(tool_name or "").strip()
+    if name in UPSTREAM_PREFERENCE_TOOLS:
+        return UPSTREAM_PREFERENCE_TOOLS[name][1]
+    return CONNECTOR_TOOL_EFFECTS.get(name, "")
 
 
 def _limit(value: Any, default: int = 20) -> int:
@@ -338,6 +355,8 @@ class GitHubAdapter(ProviderAdapter):
             opener=opener,
         )
         self.token = BoundedHttpClient(self.manifest.token_hosts, opener=opener)
+        # A new fork's branches appear a moment after GitHub accepts it; tests replace this.
+        self._sleep = time.sleep
 
     @staticmethod
     def _headers(token: str) -> dict:
@@ -516,6 +535,194 @@ class GitHubAdapter(ProviderAdapter):
             "warnings": warnings,
             "retry_safe": False,
         })
+
+    def _fork_repository(self, headers: dict, args: dict) -> dict:
+        args = dict(args)
+        require_destination = args.pop("_require_destination", None)
+        _github_fields(args, {"organization", "name", "default_branch_only"})
+        owner, repo = required_repo(args)
+        body: dict[str, Any] = {"default_branch_only": _github_flag(args, "default_branch_only", True)}
+        if "organization" in args:
+            organization = args["organization"]
+            if not isinstance(organization, str) or not _GITHUB_OWNER.fullmatch(organization):
+                raise ConnectorError("organization must be a GitHub organization name")
+            body["organization"] = organization
+        if "name" in args:
+            name = args["name"]
+            if not valid_github_repository(owner, name):
+                raise ConnectorError("name must be a valid repository name")
+            body["name"] = name
+        if require_destination is not None:
+            destination_owner = body.get("organization") or self._authenticated_login(headers)
+            require_destination(destination_owner, body.get("name", repo))
+        _, data, _ = self.api.request(
+            "POST", f"{self._repository_url(owner, repo)}/forks", headers=headers, json_body=body,
+        )
+        return {**github_fork_summary(data), "created": True, "upstream_repository": f"{owner}/{repo}"}
+
+    def _authenticated_login(self, headers: dict) -> str:
+        _, user, _ = self.api.request("GET", f"{self.API}/user", headers=headers)
+        login = user.get("login")
+        if not isinstance(login, str) or not _GITHUB_OWNER.fullmatch(login):
+            raise ConnectorError("GitHub did not return the signed-in account name")
+        return login
+
+    def _sync_fork(self, headers: dict, args: dict) -> dict:
+        _github_fields(args, {"branch"})
+        owner, repo = required_repo(args)
+        branch = _github_branch(args.get("branch"))
+        _, data, _ = self.api.request(
+            "POST", f"{self._repository_url(owner, repo)}/merge-upstream", headers=headers,
+            json_body={"branch": branch},
+        )
+        return {"synced": True, "repository": f"{owner}/{repo}", "branch": branch,
+                "message": _clip(data.get("message"), 500), "merge_type": data.get("merge_type"),
+                "base_branch": data.get("base_branch")}
+
+    def _branch_sha(self, headers: dict, base: str, branch: str, *, attempts: int = 1) -> str:
+        for attempt in range(attempts):
+            try:
+                _, ref, _ = self.api.request(
+                    "GET", f"{base}/git/ref/heads/{_ref_path(branch)}", headers=headers,
+                )
+            except ConnectorNotFoundError:
+                if attempt + 1 >= attempts:
+                    raise ConnectorError(f"The fork has no {branch} branch yet; try again in a minute") from None
+                self._sleep(2.0)
+                continue
+            sha = str((ref.get("object") or {}).get("sha") or "").lower()
+            if not _GITHUB_SHA.fullmatch(sha):
+                raise ConnectorError("GitHub did not return the base branch commit")
+            return sha
+        raise ConnectorError("GitHub did not return the base branch commit")
+
+    def _contribute_upstream_fix(self, access_token: str, headers: dict, args: dict) -> dict:
+        """Offer a verified local fix upstream: fork, fresh ar-fix branch, cross-fork PR. Never merges."""
+        from ..upstream_bugfix_contribution import find_duplicate_open_pr
+
+        args = dict(args)
+        plan = args.pop("_upstream_plan", None)
+        require_destination = args.pop("_require_destination", None)
+        if not isinstance(plan, Mapping) or require_destination is None:
+            raise ConnectorPolicyError("Upstream contribution plan or destination authorization is missing")
+        _github_fields(args, {
+            "title", "summary", "root_cause", "files", "verification_passed", "verification_summary",
+            "source_revision", "upstream_repository", "upstream_base_branch", "draft", "bug_key", "expected_plan_hash",
+        })
+        upstream = plan["upstream_repository"]
+        if ("owner" in args or "repo" in args) and f"{args.get('owner')}/{args.get('repo')}".casefold() != upstream.casefold():
+            raise ConnectorError("owner/repo must name the upstream repository the fix is offered to")
+        up_owner, up_repo = upstream.split("/", 1)
+        base_branch = plan["upstream_base_branch"]
+        upstream_url = self._repository_url(up_owner, up_repo)
+        summary = {"upstream_repository": upstream, "upstream_base_branch": base_branch,
+                   "fix_fingerprint": plan["fix_fingerprint"], "files": plan["paths"], "draft": plan["draft"]}
+        if plan["dedupe_open_prs"]:
+            query = urllib.parse.urlencode({"state": "open", "base": base_branch, "per_page": 100})
+            for page in range(1, 4):
+                suffix = f"&page={page}" if page > 1 else ""
+                _, pulls, response_headers = self.api.request(
+                    "GET", f"{upstream_url}/pulls?{query}{suffix}", headers=headers,
+                )
+                items = pulls.get("items")
+                if not isinstance(items, list):
+                    raise ConnectorError("GitHub did not return the open pull requests")
+                duplicate = find_duplicate_open_pr(items, fingerprint=plan["fix_fingerprint"],
+                                                   title=plan["title"], paths=plan["paths"])
+                if duplicate is not None:
+                    return {**summary, "submitted": False, "duplicate_found": True,
+                            "existing_pull_request": issue_summary(duplicate)}
+                if len(items) < 100 and 'rel="next"' not in response_headers.get("link", ""):
+                    break
+        login = self._authenticated_login(headers)
+        fork_created, fork_sync = False, "not_needed"
+        same_owner = login.casefold() == up_owner.casefold()
+        if same_owner:
+            fork_owner, fork_repo = up_owner, up_repo  # The person owns upstream: a branch there, never main.
+        else:
+            require_destination(login, up_repo)
+            fork_url = self._repository_url(login, up_repo)
+            try:
+                _, existing, _ = self.api.request("GET", fork_url, headers=headers)
+            except ConnectorNotFoundError:
+                existing = None
+            if existing is None:
+                default_branch = self._default_branch(headers, upstream_url)
+                _, created, _ = self.api.request(
+                    "POST", f"{upstream_url}/forks", headers=headers,
+                    json_body={"default_branch_only": base_branch == default_branch},
+                )
+                fork_created = True
+                full_name = str(created.get("full_name") or f"{login}/{up_repo}")
+            else:
+                parent = existing.get("parent") if isinstance(existing.get("parent"), dict) else {}
+                source = existing.get("source") if isinstance(existing.get("source"), dict) else {}
+                origins = {str(row.get("full_name") or "").casefold() for row in (parent, source)} - {""}
+                if existing.get("fork") is not True or upstream.casefold() not in origins:
+                    raise ConnectorError(
+                        f"{login}/{up_repo} exists but is not a fork of {upstream}; rename it or fork manually. "
+                        "Nothing was sent")
+                full_name = str(existing.get("full_name") or f"{login}/{up_repo}")
+            fork_owner, _, fork_repo = full_name.partition("/")
+            if (fork_owner.casefold() != login.casefold() or fork_repo.casefold() != up_repo.casefold()
+                    or not valid_github_repository(fork_owner, fork_repo)):
+                raise ConnectorError("GitHub returned an unexpected fork name; nothing was changed upstream")
+            if not fork_created:
+                try:
+                    sync = self._sync_fork(headers, {"owner": fork_owner, "repo": fork_repo, "branch": base_branch})
+                    fork_sync = "already_up_to_date" if sync["merge_type"] == "none" else "synced"
+                except ConnectorHTTPError as error:
+                    if error.status == 409:
+                        raise ConnectorError(
+                            f"The fork's {base_branch} branch conflicts with upstream. Reconcile it on GitHub, then retry."
+                        ) from None
+                    if error.status != 422 or not re.fullmatch(r"(?:branch is )?already up[ -]to[ -]date[.]?",
+                                                               str(error).strip(), re.IGNORECASE):
+                        raise
+                    fork_sync = "already_up_to_date"
+        fork_url = self._repository_url(fork_owner, fork_repo)
+        base_sha = self._branch_sha(headers, fork_url, base_branch, attempts=5 if fork_created else 1)
+        for attempt in range(1, 6):
+            branch = plan["branch"] if attempt == 1 else f"{plan['branch']}-{attempt}"
+            if branch == base_branch:
+                continue
+            try:
+                _, ref, _ = self.api.request(
+                    "POST", f"{fork_url}/git/refs", headers=headers,
+                    json_body={"ref": f"refs/heads/{branch}", "sha": base_sha},
+                )
+                break
+            except ConnectorHTTPError as error:
+                if error.status != 422:
+                    raise
+        else:
+            raise ConnectorError("GitHub refused the contribution branch and its retry names. Check the fork's branches and retry.")
+        if str(ref.get("ref") or "") != f"refs/heads/{branch}":
+            raise ConnectorError("GitHub created an unexpected branch reference; do not retry blindly")
+        commits: list[dict] = []
+        for row in plan["files"]:
+            deleting = row["action"] == "delete"
+            file_args = {"owner": fork_owner, "repo": fork_repo, "path": row["path"], "branch": branch,
+                         "message": f"{plan['title']} ({'delete' if deleting else 'update'} {row['path']})"[:4000]}
+            if not deleting:
+                file_args["content"] = row["content"]
+            try:
+                done = self.execute("delete_file" if deleting else "create_or_update_file", access_token, file_args)
+            except ConnectorError as error:
+                raise ConnectorError(
+                    f"Changing {row['path']} on {fork_owner}/{fork_repo} branch {branch} failed ({_clip(error, 300)}); "
+                    "no pull request was opened") from error
+            commits.append({"path": row["path"], "action": row["action"], "commit_sha": done.get("commit_sha")})
+        head = branch if same_owner else f"{fork_owner}:{branch}"
+        _, pull, _ = self.api.request(
+            "POST", f"{upstream_url}/pulls", headers=headers,
+            json_body={"title": plan["title"], "head": head, "base": base_branch, "body": plan["body"],
+                       "draft": plan["draft"], "maintainer_can_modify": True},
+        )
+        return {**summary, "submitted": True, "duplicate_found": False, "merged": False,
+                "pull_request": issue_summary(pull), "fork": f"{fork_owner}/{fork_repo}",
+                "fork_created": fork_created, "fork_sync": fork_sync, "branch": branch, "head": head,
+                "commits": commits}
 
     def _update_repository(self, headers: dict, args: dict) -> dict:
         flags = ("private", "archived", "has_issues", "has_projects", "has_wiki", "has_discussions")
@@ -783,6 +990,12 @@ class GitHubAdapter(ProviderAdapter):
                 "warnings": warnings,
                 "retry_safe": False,
             })
+        if operation == "fork_repository":
+            return self._fork_repository(headers, args)
+        if operation == "sync_fork":
+            return self._sync_fork(headers, args)
+        if operation == "contribute_upstream_fix":
+            return self._contribute_upstream_fix(access_token, headers, args)
         if operation == "create_repository":
             return self._create_repository(headers, args)
         if operation == "update_repository":
@@ -3071,6 +3284,15 @@ def repo_summary(item: dict) -> dict:
             "topics": [_clip(topic, 50) for topic in (item.get("topics") or [])[:20]
                        if isinstance(topic, str)]
             if isinstance(item.get("topics"), list) else []}
+
+
+def github_fork_summary(item: dict) -> dict:
+    owner = item.get("owner") if isinstance(item.get("owner"), dict) else {}
+    parent = item.get("parent") if isinstance(item.get("parent"), dict) else {}
+    return {"full_name": item.get("full_name"), "owner": owner.get("login"), "name": item.get("name"),
+            "default_branch": item.get("default_branch"), "html_url": item.get("html_url"),
+            "fork": bool(item.get("fork")), "private": bool(item.get("private")),
+            "parent": parent.get("full_name")}
 
 
 def issue_summary(item: dict, detailed: bool = False) -> dict:

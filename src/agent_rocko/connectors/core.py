@@ -42,6 +42,12 @@ class ConnectorError(RuntimeError):
     """Safe connector error suitable for bridge/tool responses."""
 
 
+class ConnectorHTTPError(ConnectorError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
 class ConnectorAuthError(ConnectorError):
     pass
 
@@ -534,7 +540,7 @@ class BoundedHttpClient:
                 raise ConnectorPermissionError(safe_message)
             if status == 404:
                 raise ConnectorNotFoundError(safe_message)
-            raise ConnectorError(safe_message)
+            raise ConnectorHTTPError(status, safe_message)
         return status, payload, response_headers
 
     def request_one_redirect_bytes(

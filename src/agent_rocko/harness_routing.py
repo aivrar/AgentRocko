@@ -935,7 +935,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.163.0",  # Discovery 138: fleet permission and credential guidance.
+        version="2.164.0",  # Discovery 138: built-in upstream bug-fix PR skill (no tool change).
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",
@@ -1099,6 +1099,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "orchestration.delegate",
                     "publication.execute",
                     "repository.tool-inspect",
+                    "engineering.upstream-bugfix-pr",
                 ),
             ),
             HarnessRoleProfile(
@@ -2054,6 +2055,35 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                 required_authorities=("connectors.observe", "tool.invoke"),
             ),
             HarnessSkill(
+                skill_id="engineering.upstream-bugfix-pr",
+                version="1.0.0",
+                description=(
+                    "Offer a verified local Agent Rocko bug fix upstream as a pull request "
+                    "from the person's GitHub fork, following their saved preferences."
+                ),
+                instructions=(
+                    "Use only after a local Agent Rocko bug fix is implemented and its tests pass "
+                    "with a receipt. Read the connected GitHub accounts and upstream_contribution_preferences "
+                    "with the read projection application.connectors.invoke. Change preferences with "
+                    "application.connectors.invoke.effects action set_upstream_contribution_preferences and "
+                    "pass expected_revision from the read. The person's card is required to enable automatic "
+                    "PRs, change the upstream repository, base branch or account, or change duplicate checks "
+                    "or verification evidence in automatic mode. If mode is off or no GitHub account is "
+                    "connected, report that and point to Settings > Accounts > Upstream Bugfix PRs. "
+                    "Use application.connectors.invoke.effects action github.contribute_upstream_fix with a "
+                    "one-line title, a clear bug summary, the root cause, only the allowlisted "
+                    "repository-relative changed files, verification_passed true and the passing "
+                    "test evidence as verification_summary. It handles forking and synchronization. For "
+                    "standalone fork management use github.fork_repository or github.sync_fork on the same "
+                    "effects projection. GitHub account permissions and task authorization apply in every mode. "
+                    "Never bypass the secret scan, file "
+                    "allowlist or duplicate open-PR check, never push to the upstream base branch "
+                    "or merge, and report the PR link or the exact refusal."
+                ),
+                allowed_roles=("orchestrator.primary",),
+                required_authorities=("tool.invoke",),
+            ),
+            HarnessSkill(
                 skill_id="computer.control",
                 version="1.0.0",
                 description="Use exact approved bounded computer-control operations.",
@@ -2102,6 +2132,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "vme-media.observe",
                     "publication.execute",
                     "repository.tool-inspect",
+                    "engineering.upstream-bugfix-pr",
                 ),
             ),
             HarnessPhaseRoute(

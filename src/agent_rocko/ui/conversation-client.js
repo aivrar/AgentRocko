@@ -943,7 +943,7 @@ function validateDeclineResult(value, reviewed, resume = true) {
   return Object.freeze({ declined: true });
 }
 
-function validateApprovalResult(value, reviewed, resume = true) {
+function validateApprovalResult(value, reviewed, resume = true, expectedPlanHash = null) {
   const response = exactFields(
     value,
     ["approval", "invocation", "invocation_sha256", "resume_required"],
@@ -967,14 +967,16 @@ function validateApprovalResult(value, reviewed, resume = true) {
       "invocation_sha256",
       "approved_by",
       "granted_at_ns",
-      "expires_at_ns"
+      "expires_at_ns",
+      ...(expectedPlanHash === null ? [] : ["expected_plan_hash"])
     ],
     "approval response.approval"
   );
   if (
     approval.schema_version !== MEDIATED_TOOL_SCHEMA_VERSION ||
     requireHash(approval.invocation_sha256, "approval response.approval.invocation_sha256") !== reviewed.invocationSha256 ||
-    response.resume_required !== resume
+    response.resume_required !== resume ||
+    (expectedPlanHash !== null && approval.expected_plan_hash !== expectedPlanHash)
   ) {
     throw new ConversationClientError(
       "approval response differs from the reviewed authority",
@@ -2821,7 +2823,8 @@ export class ConversationClient {
           invocation_id: reviewedInvocationId, expected_invocation_sha256: reviewedHash, ...extra },
         timeoutMs: 30_000
       });
-      (action === "approve" ? validateApprovalResult : validateDeclineResult)(result, reviewed, false);
+      if (action === "approve") validateApprovalResult(result, reviewed, false, extra.expected_plan_hash ?? null);
+      else validateDeclineResult(result, reviewed, false);
       if (selected.heldCard === reviewed.requestId) {
         selected.heldCard = null;  // The running turn goes on; the next activity read shows any new card.
       }
@@ -2839,14 +2842,15 @@ export class ConversationClient {
     }
   }
 
-  async approveHeld(handle, { invocationId, expectedInvocationSha256, approvalId = null,
+  async approveHeld(handle, { invocationId, expectedInvocationSha256, expectedPlanHash = null, approvalId = null,
     lifetimeMs = DEFAULT_APPROVAL_LIFETIME_MS }) {
     if (!Number.isSafeInteger(lifetimeMs) || lifetimeMs < 1_000 || lifetimeMs > MAX_APPROVAL_LIFETIME_MS) {
       throw new RangeError(`lifetimeMs must be within [1000, ${MAX_APPROVAL_LIFETIME_MS}]`);
     }
     return this._answerHeld(handle, "approve", invocationId, expectedInvocationSha256, {
       approval_id: approvalId === null ? createApprovalId() : validateExternalIdentifier(approvalId, "approvalId"),
-      expires_at_ns: Math.trunc((this._now() + lifetimeMs) * 1_000_000)
+      expires_at_ns: Math.trunc((this._now() + lifetimeMs) * 1_000_000),
+      ...(expectedPlanHash === null ? {} : { expected_plan_hash: requireHash(expectedPlanHash, "expectedPlanHash") })
     });
   }
 
@@ -2913,6 +2917,7 @@ export class ConversationClient {
     {
       invocationId,
       expectedInvocationSha256,
+      expectedPlanHash = null,
       approvalId = null,
       lifetimeMs = DEFAULT_APPROVAL_LIFETIME_MS
     }
@@ -2922,6 +2927,7 @@ export class ConversationClient {
     const selected = this._resolveHandle(handle);
     const reviewedInvocationId = validateExternalIdentifier(invocationId, "invocationId");
     const reviewedHash = requireHash(expectedInvocationSha256, "expectedInvocationSha256");
+    if (expectedPlanHash !== null) requireHash(expectedPlanHash, "expectedPlanHash");
     if (
       !Number.isSafeInteger(lifetimeMs) ||
       lifetimeMs < 1_000 ||
@@ -2968,11 +2974,12 @@ export class ConversationClient {
             invocation_id: reviewedInvocationId,
             expected_invocation_sha256: reviewedHash,
             approval_id: exactApprovalId,
-            expires_at_ns: expiresAtNs
+            expires_at_ns: expiresAtNs,
+            ...(expectedPlanHash === null ? {} : { expected_plan_hash: expectedPlanHash })
           },
           timeoutMs: 30_000
         });
-        validateApprovalResult(result, reviewed);
+        validateApprovalResult(result, reviewed, true, expectedPlanHash);
       } catch (error) {
         let status = null;
         try {

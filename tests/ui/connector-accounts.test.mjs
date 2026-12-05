@@ -8,7 +8,11 @@ import {
   createConnectorAccountsPanel,
   connectorPanelModel,
   githubRepositoryApproval,
-  policyPatch
+  policyPatch,
+  UPSTREAM_MODE_CHOICES,
+  upstreamContributionApproval,
+  upstreamPreferencesModel,
+  upstreamPreviewRequest
 } from "../../src/agent_rocko/ui/connector-accounts.js";
 
 class PanelNode {
@@ -452,4 +456,163 @@ test("GitHub repository cards state visibility and the exact repository", () => 
   assert.ok(exact.lines.includes("Confirmed name: Octo/.GitHub"));
   assert.equal(card("github.create_issue", {owner: "o", repo: "r"}), null);
   assert.equal(githubRepositoryApproval("application.storage.manage.effects", {payload: {action: "github.create_repository"}}), null);
+});
+
+// --- Upstream Bugfix PRs ---------------------------------------------------------------------------------------
+const UPSTREAM_REVISION = "a".repeat(64);
+const NEXT_UPSTREAM_REVISION = "b".repeat(64);
+const UPSTREAM_VIEW = Object.freeze({
+  revision: UPSTREAM_REVISION,
+  preferences: { mode: "ask", upstream_repository: "aivrar/AgentRocko", upstream_base_branch: "main",
+    dedupe_open_prs: true, include_verification_evidence: true, account_id: "" },
+  defaults: { mode: "ask", upstream_repository: "aivrar/AgentRocko", upstream_base_branch: "main" },
+  modes: ["off", "ask", "auto_draft", "auto_ready"], saved: false,
+  github_accounts: [{ id: "gh-1", account_label: "alice", status: "ready" }, { id: "gh-2", account_label: "work", status: "needs_reauth" }],
+  resolved_account_id: "gh-1", account_resolution: "automatic"
+});
+
+function upstreamHarness(t, overrides = {}) {
+  const saved = [];
+  const h = accountsHarness(t, {
+    upstream_contribution_preferences: async () => structuredClone(UPSTREAM_VIEW),
+    set_upstream_contribution_preferences: async (body) => {
+      saved.push(body);
+      const { action: _action, expected_revision: _revision, ...changes } = body;
+      return { ...structuredClone(UPSTREAM_VIEW), revision: NEXT_UPSTREAM_REVISION,
+        preferences: { ...UPSTREAM_VIEW.preferences, ...changes }, saved: true };
+    },
+    ...overrides
+  });
+  const field = (key) => findPanel(h.panel.element, (node) => (node.dataset.accountsField ?? node.dataset.accountsAction) === key);
+  const section = findPanel(h.panel.element, (node) => node.className?.includes("settings-upstream-prs"));
+  const open = async () => {
+    if (section.open) return;
+    section.open = true;
+    section.listeners.get("toggle")();
+    await tick();
+  };
+  return { ...h, saved, field, section, open };
+}
+
+test("Upstream Bugfix PRs loads only when opened and shows every preference and connected account", async (t) => {
+  const h = upstreamHarness(t); await tick();
+  assert.equal(h.calls.filter((row) => row.action === "upstream_contribution_preferences").length, 0);
+  assert.match(h.section.textContent, /Upstream Bugfix PRs/);
+  await h.open(); await h.open();
+  assert.equal(h.calls.filter((row) => row.action === "upstream_contribution_preferences").length, 1);
+  assert.deepEqual(h.field("upstream:mode").querySelectorAll("option").map((node) => [node.value, node.textContent]),
+    [["off", "Off"], ["ask", "Ask before opening PR (Approval card)"], ["auto_draft", "Auto-open Draft PR"], ["auto_ready", "Auto-open Ready PR"]]);
+  assert.equal(h.field("upstream:mode").value, "ask");
+  assert.equal(h.field("upstream:repository").value, "aivrar/AgentRocko");
+  assert.equal(h.field("upstream:repository").placeholder, "aivrar/AgentRocko");
+  assert.equal(h.field("upstream:branch").value, "main");
+  assert.equal(h.field("upstream:branch").placeholder, "main");
+  assert.equal(h.field("upstream:dedupe").checked, true);
+  assert.equal(h.field("upstream:evidence").checked, true);
+  assert.deepEqual(h.field("upstream:account").querySelectorAll("option").map((node) => [node.value, node.textContent]),
+    [["", "Auto (connected GitHub account)"], ["gh-1", "alice"], ["gh-2", "work (needs reauth)"]]);
+  assert.equal(h.field("upstream:save").disabled, false);
+});
+
+for (const [mode] of UPSTREAM_MODE_CHOICES) {
+  test(`Upstream Bugfix PRs saves mode ${mode} with repository, branch, checkboxes and account`, async (t) => {
+    const h = upstreamHarness(t); await tick(); await h.open();
+    h.field("upstream:mode").value = mode;
+    h.field("upstream:repository").value = "  me/AgentRocko ";
+    h.field("upstream:branch").value = "develop";
+    h.field("upstream:dedupe").checked = false;
+    h.field("upstream:evidence").checked = mode !== "auto_ready";
+    h.field("upstream:account").value = "gh-1";
+    await h.field("upstream:save").listeners.get("click")(); await tick();
+    assert.deepEqual(h.saved, [{ action: "set_upstream_contribution_preferences", expected_revision: UPSTREAM_REVISION,
+      ...(mode === "ask" ? {} : { mode }), upstream_repository: "me/AgentRocko", upstream_base_branch: "develop",
+      dedupe_open_prs: false, ...(mode === "auto_ready" ? { include_verification_evidence: false } : {}), account_id: "gh-1" }]);
+    assert.equal(h.field("upstream:mode").value, mode);
+    assert.equal(h.field("upstream:account").value, "gh-1");
+    assert.match(h.section.textContent, /Upstream preferences saved\./);
+    assert.ok(h.notices.includes("Upstream bug-fix PR preferences saved."));
+  });
+}
+
+test("Upstream Bugfix PRs preserves a dirty field through a conflicting refresh and retries with the latest revision", async (t) => {
+  let view = structuredClone(UPSTREAM_VIEW);
+  const h = upstreamHarness(t, {
+    upstream_contribution_preferences: async () => structuredClone(view),
+    set_upstream_contribution_preferences: async ({ expected_revision, upstream_base_branch }) => {
+      if (expected_revision !== view.revision) {
+        throw Object.assign(new Error("Upstream preferences changed."), { code: "connectors.preferences_conflict" });
+      }
+      view.preferences.upstream_base_branch = upstream_base_branch;
+      return structuredClone(view);
+    }
+  });
+  await tick();
+  await h.open();
+  h.field("upstream:branch").value = "draft-branch";
+  view = { ...view, revision: NEXT_UPSTREAM_REVISION, preferences: { ...view.preferences,
+    upstream_repository: "team/AgentRocko", upstream_base_branch: "release" } };
+  await h.panel.refresh();
+  assert.equal(h.field("upstream:branch").value, "draft-branch");
+  assert.equal(h.field("upstream:repository").value, "team/AgentRocko");
+
+  const save = h.field("upstream:save").listeners.get("click");
+  await save();
+  assert.match(h.section.textContent, /were not saved\. Upstream preferences changed/);
+  assert.equal(view.preferences.upstream_base_branch, "release");
+  assert.equal(h.field("upstream:branch").value, "draft-branch");
+  assert.equal(h.field("upstream:repository").value, "team/AgentRocko");
+  await save();
+  assert.deepEqual(h.calls.filter(row => row.action === "set_upstream_contribution_preferences"), [
+    { action: "set_upstream_contribution_preferences", expected_revision: UPSTREAM_REVISION, upstream_base_branch: "draft-branch" },
+    { action: "set_upstream_contribution_preferences", expected_revision: NEXT_UPSTREAM_REVISION, upstream_base_branch: "draft-branch" }
+  ]);
+  assert.match(h.section.textContent, /Upstream preferences saved\./);
+  assert.equal(view.preferences.upstream_base_branch, "draft-branch");
+  assert.equal(view.preferences.upstream_repository, "team/AgentRocko");
+});
+
+test("Upstream Bugfix PRs keeps the draft and says why when saving or loading fails", async (t) => {
+  const h = upstreamHarness(t, {
+    set_upstream_contribution_preferences: async () => { throw new Error("upstream_repository must be an exact owner/repository name"); }
+  });
+  await tick(); await h.open();
+  h.field("upstream:repository").value = "not a repo";
+  h.field("upstream:branch").value = "";
+  await h.field("upstream:save").listeners.get("click")(); await tick();
+  const status = findPanel(h.section, (node) => node.className === "inline-error");
+  assert.match(status.textContent, /were not saved\. upstream_repository must be an exact owner\/repository name/);
+  assert.equal(h.field("upstream:repository").value, "not a repo");
+  assert.equal(h.field("upstream:save").disabled, false);
+  assert.equal(h.calls.find((row) => row.action === "set_upstream_contribution_preferences").upstream_base_branch, "main");
+
+  const failing = upstreamHarness(t, { upstream_contribution_preferences: async () => { throw new Error("service offline"); } });
+  await tick(); await failing.open();
+  assert.match(failing.section.textContent, /could not be loaded\. service offline/);
+});
+
+test("Upstream Bugfix PRs explains a missing GitHub account and keeps a saved account choice visible", () => {
+  const none = upstreamPreferencesModel({ preferences: { mode: "bogus" }, github_accounts: [], account_resolution: "none" });
+  assert.equal(none.mode, "ask");
+  assert.equal(none.upstreamRepository, "aivrar/AgentRocko");
+  assert.match(none.note, /No GitHub account is connected/);
+  const missing = upstreamPreferencesModel({ preferences: { ...UPSTREAM_VIEW.preferences, account_id: "gone" },
+    github_accounts: [], account_resolution: "missing" });
+  assert.equal(missing.accountId, "gone");
+  assert.match(missing.note, /no longer connected/);
+});
+
+test("upstream approval previews cover agent tools, partial preference changes and the loading state", () => {
+  const prefs = upstreamContributionApproval("github_set_upstream_contribution_preferences", { mode: "off" });
+  assert.equal(prefs.title, "Change upstream bug-fix PR preferences");
+  assert.deepEqual(prefs.lines, ["Mode: Off", "Upstream repository: unchanged", "Base branch: unchanged",
+    "Skip duplicate open PRs: unchanged", "Include verification evidence: unchanged"]);
+  assert.equal(upstreamPreviewRequest("github_set_upstream_contribution_preferences", { mode: "off" }), null);
+  const args = { title: "Fix foo", draft: true, verification_passed: false, files: [{ path: "src/a.py", content: "x" }] };
+  const loading = upstreamContributionApproval("github_contribute_upstream_fix", args);
+  assert.deepEqual(loading.lines, ["Checking the file allowlist and scanning for secrets…"]);
+  assert.deepEqual(loading.files, []);
+  assert.deepEqual(upstreamPreviewRequest("github_contribute_upstream_fix", args),
+    { action: "upstream_contribution_preview", arguments: args });
+  assert.equal(upstreamContributionApproval(ACCOUNT_ACCESS_TOOL, { payload: { action: "account_access" } }), null);
+  assert.equal(upstreamContributionApproval("application.models.fleet.effects", { action: "check" }), null);
 });

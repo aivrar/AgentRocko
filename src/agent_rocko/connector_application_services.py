@@ -40,6 +40,18 @@ from .connectors.providers import CONNECTOR_TOOL_EFFECTS, GITHUB_TOOL_OPERATIONS
 from .connectors.runtime import ConnectorManager
 from .connectors.access_rules import ConnectorCaller, require_account_access
 from .provider_credentials import ProviderCredentialAuthority
+from .upstream_bugfix_contribution import (
+    MODES as UPSTREAM_MODES,
+    PREFERENCE_FIELDS as UPSTREAM_PREFERENCE_FIELDS,
+    READ_PREFERENCES_ACTION,
+    SET_PREFERENCES_ACTION,
+    UpstreamContributionError,
+    UpstreamPreferencesConflict,
+    UpstreamContributionPreferencesStore,
+    preference_action_fields,
+    preference_change_needs_card,
+    register_active_preferences_store,
+)
 
 CONNECTOR_OAUTH_CALLBACK_PATH = "/api/connectors/oauth/callback"
 _VAULT_PROVIDER = "connector"
@@ -76,15 +88,23 @@ def _operations() -> dict[str, tuple[str, str, str, str]]:
 
 
 CONNECTOR_OPERATIONS = _operations()
+# Community self-healing: AR settings actions (no provider call). Changing them
+# to automatic PRs or another upstream needs the person's card unless the local app does it.
+UPSTREAM_PREVIEW_ACTION = "upstream_contribution_preview"
+UPSTREAM_READ_ACTIONS = frozenset({READ_PREFERENCES_ACTION, UPSTREAM_PREVIEW_ACTION})
+UPSTREAM_EFFECT_ACTIONS = frozenset({
+    SET_PREFERENCES_ACTION, "github.contribute_upstream_fix", "github.fork_repository", "github.sync_fork",
+})
 CONNECTOR_READ_ACTIONS = frozenset(
-    {"accounts", "health"} | {name for name, row in CONNECTOR_OPERATIONS.items() if row[2] == "read"}
+    {"accounts", "health", READ_PREFERENCES_ACTION, UPSTREAM_PREVIEW_ACTION}
+    | {name for name, row in CONNECTOR_OPERATIONS.items() if row[2] == "read"}
 )
 # account_access changes which agent may use a connected account. It is an
 # effect on connectors.invoke so it always carries the person's approval card
 # (card-only even in Full auto, see task_execution_authorization).
 ACCOUNT_ACCESS_ACTION = "account_access"
 CONNECTOR_EFFECT_ACTIONS = frozenset(
-    {ACCOUNT_ACCESS_ACTION}
+    {ACCOUNT_ACCESS_ACTION, SET_PREFERENCES_ACTION}
     | {name for name, row in CONNECTOR_OPERATIONS.items() if row[2] in {"write", "destructive"}}
 )
 _ACCOUNT_ACCESS_FLAGS = ("allow_read", "allow_write", "allow_destructive")
@@ -129,12 +149,16 @@ def build_connector_manager(state_root: str | Path, *, ingress_origin: str) -> C
     root = Path(state_root) / "connectors"
     root.mkdir(parents=True, exist_ok=True)
     vault = ConnectorVault(ProviderCredentialAuthority(root / "vault"))
+    preferences = UpstreamContributionPreferencesStore(Path(state_root))
+    # The approval-card rules read the running app's preferences through this registration.
+    register_active_preferences_store(preferences)
     return ConnectorManager(
         ConnectorStore(root / "connectors.sqlite3"),
         get_secret=vault.get,
         set_secret=vault.set,
         delete_secret=vault.delete,
         oauth_redirect_uri=f"{ingress_origin.rstrip('/')}{CONNECTOR_OAUTH_CALLBACK_PATH}",
+        upstream_preferences=preferences,
     )
 
 
@@ -307,9 +331,106 @@ def _account_access(manager: ConnectorManager, context: ApplicationServiceContex
     return result
 
 
+def _card_approved(context: ApplicationServiceContext) -> bool:
+    """An internal mediated call the person approved on its own card (not a Full auto task grant)."""
+    return _can_request_account_access(context) and context.local_ui_approved and context.task_grant is None
+
+
+def _upstream_preferences_view(manager: ConnectorManager, caller: ConnectorCaller,
+                               preferences: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    if preferences is None:
+        preferences = manager.upstream_contribution_preferences()
+    accounts = []
+    for row in manager.store.list_connections("github"):
+        try:
+            require_account_access(row, caller)
+        except ConnectorPolicyError:
+            continue
+        accounts.append({"id": row["id"], "account_label": row.get("account_label", ""),
+                         "status": row.get("status", "")})
+    ready = [row["id"] for row in accounts if str(row["status"]).lower() == "ready"]
+    chosen = preferences["account_id"]
+    if chosen:
+        resolved, resolution = (chosen, "selected") if chosen in {row["id"] for row in accounts} else ("", "missing")
+    else:
+        resolved = ready[0] if len(ready) == 1 else ""
+        resolution = "automatic" if resolved else ("ambiguous" if ready else "none")
+    view = {
+        "preferences": {name: preferences[name] for name in UPSTREAM_PREFERENCE_FIELDS},
+        "revision": preferences["revision"],
+        "defaults": manager.upstream_preferences.defaults(),
+        "modes": list(UPSTREAM_MODES),
+        "saved": bool(preferences.get("saved")),
+        "source_revision": preferences.get("source_revision", ""),
+        "github_accounts": accounts,
+        "resolved_account_id": resolved,
+        "account_resolution": resolution,
+        "approval_rules": ("ask: every upstream pull request needs the person's card. auto_draft/auto_ready: "
+                           "verified fixes still require GitHub write permission and task authorization. "
+                           "An agent needs the person's card to enable automatic mode or change routing preferences, "
+                           "and to change duplicate checks or evidence while automatic mode is active."),
+    }
+    if preferences.get("load_error"):
+        view["load_error"] = preferences["load_error"]
+    return view
+
+
+def _set_upstream_preferences(manager: ConnectorManager, context: ApplicationServiceContext,
+                              caller: ConnectorCaller, payload: Mapping[str, Any]) -> dict[str, Any]:
+    fields = preference_action_fields(payload)
+    if fields is None:
+        raise ApplicationServiceError("connectors.invalid_request", "Pass preference fields either directly or in arguments")
+    _fields(fields, {*UPSTREAM_PREFERENCE_FIELDS, "expected_revision"})
+    expected = fields.pop("expected_revision", "")
+    if not isinstance(expected, str) or (expected and not re.fullmatch(r"[0-9a-f]{64}", expected)):
+        raise ApplicationServiceError("connectors.invalid_request", "expected_revision must be the saved preference revision")
+    changes = _thaw_json(fields)
+    if not changes:
+        raise ApplicationServiceError("connectors.invalid_request", "Name at least one preference to change")
+    def authorize(current, checked):
+        if preference_change_needs_card(current, checked) and not (caller.local_ui or _card_approved(context)):
+            raise ApplicationServiceError(
+                "connectors.approval_required",
+                "This upstream preference change needs the person's approval on its own card in the local Agent Rocko chat.",
+                status=403,
+            )
+        if account := checked.get("account_id"):
+            row = manager.store.get_connection(account)
+            if row is None or row.get("provider") != "github":
+                raise ApplicationServiceError("connectors.invalid_request", "account_id must be a connected GitHub account")
+            require_account_access(row, caller)
+    preferences = manager.upstream_preferences.save(changes, expected_revision=expected or None, authorize=authorize)
+    manager.store.audit("github", "upstream_preferences_update", "success", "", "", 0)
+    return _upstream_preferences_view(manager, caller, {**preferences, "source_revision": manager.upstream_preferences.source_revision()})
+
+
+def _read_upstream_preferences(manager: ConnectorManager, caller: ConnectorCaller,
+                               payload: Mapping[str, Any]) -> dict[str, Any]:
+    if preference_action_fields(payload) != {}:
+        raise ApplicationServiceError("connectors.invalid_request", "Reading upstream preferences takes no arguments")
+    return _upstream_preferences_view(manager, caller)
+
+
+def _preview_upstream_contribution(manager: ConnectorManager, caller: ConnectorCaller,
+                                   payload: Mapping[str, Any]) -> dict[str, Any]:
+    _fields(payload, {"action", "arguments", "connection_id"})
+    arguments = payload.get("arguments", {})
+    if not isinstance(arguments, Mapping) or len(arguments) > _MAX_ARGUMENTS:
+        raise ApplicationServiceError("connectors.invalid_request", "arguments must be a bounded object")
+    args = _thaw_json(arguments)
+    connection_id = _text(payload, "connection_id", required=False, maximum=64)
+    if connection_id:
+        args["connection_id"] = connection_id
+    return manager.upstream_contribution_preview(args, caller)
+
+
 def _translate(error: Exception) -> ApplicationServiceError:
     if isinstance(error, ApplicationServiceError):
         return error
+    if isinstance(error, UpstreamContributionError):
+        return ApplicationServiceError("connectors.invalid_request", str(error))
+    if isinstance(error, UpstreamPreferencesConflict):
+        return ApplicationServiceError("connectors.preferences_conflict", str(error), status=409)
     if isinstance(error, ConnectorPolicyError):
         return ApplicationServiceError("connectors.policy_denied", str(error), status=403)
     if isinstance(error, ConnectorPermissionError):
@@ -403,6 +524,12 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
                 return manager.health(connection_id, caller=caller)
             if action == ACCOUNT_ACCESS_ACTION:
                 return _account_access(manager, context, caller, payload)
+            if action == READ_PREFERENCES_ACTION:
+                return _read_upstream_preferences(manager, caller, payload)
+            if action == SET_PREFERENCES_ACTION:
+                return _set_upstream_preferences(manager, context, caller, payload)
+            if action == UPSTREAM_PREVIEW_ACTION:
+                return _preview_upstream_contribution(manager, caller, payload)
             row = CONNECTOR_OPERATIONS.get(action)
             if row is None:
                 raise ApplicationServiceError("connectors.invalid_request", "Unknown connector action")
@@ -425,6 +552,11 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
             connection_id = _text(payload, "connection_id", required=False, maximum=64)
             if connection_id:
                 args["connection_id"] = connection_id
+            if operation == "contribute_upstream_fix":
+                # Preferences are host state; a caller can never supply them.
+                args = {key: value for key, value in args.items() if not key.startswith("_")}
+                return manager.execute(provider, operation, args, tool_name=tool_name, effect=effect, caller=caller,
+                                       upstream_card_approved=_card_approved(context))
             return manager.execute(provider, operation, args, tool_name=tool_name, effect=effect, caller=caller)
         except Exception as error:  # translated to safe, typed service errors
             raise _translate(error) from error
@@ -496,6 +628,13 @@ def build_connector_manage_binding(manager: ConnectorManager) -> ApplicationServ
             if action == "health":
                 _fields(payload, {"action", "connection_id"})
                 return manager.health(_text(payload, "connection_id", maximum=64))
+            if action == READ_PREFERENCES_ACTION:
+                return _read_upstream_preferences(manager, _caller(context), payload)
+            if action == SET_PREFERENCES_ACTION:
+                # The person's own Settings page: applies immediately.
+                return _set_upstream_preferences(manager, context, _caller(context), payload)
+            if action == UPSTREAM_PREVIEW_ACTION:
+                return _preview_upstream_contribution(manager, _caller(context), payload)
             if action == "disconnect":
                 _fields(payload, {"action", "connection_id"})
                 return manager.disconnect(_text(payload, "connection_id", maximum=64))
