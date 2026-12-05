@@ -34,7 +34,10 @@ from .core import (
 )
 from .providers import GmailAdapter, GitHubAdapter, XAdapter, PROVIDERS
 from .sdk import registered_connector_factories
-from .access_rules import ConnectorCaller, check_recipients, require_account_access, scoped_arguments, scoped_read_result
+from .access_rules import (
+    ConnectorCaller, check_recipients, require_account_access, require_github_repository,
+    scoped_arguments, scoped_read_result,
+)
 
 log = logging.getLogger("bridge.connectors")
 
@@ -80,7 +83,8 @@ class ConnectorManager:
                  set_secret: Callable[[str, str], None],
                  delete_secret: Callable[[str], bool],
                  oauth_redirect_uri: str,
-                 adapters: dict[str, Any] | None = None):
+                 adapters: dict[str, Any] | None = None,
+                 upstream_preferences: Any | None = None):
         if not isinstance(store, ConnectorStore):
             raise ConnectorError("An AR connector store is required")
         self.store = store
@@ -93,6 +97,11 @@ class ConnectorManager:
             factories.update(registered_connector_factories())
             adapters = {name: factory() for name, factory in factories.items()}
         self.adapters = adapters
+        # Community self-healing preferences; a manager built without one keeps them beside its store.
+        if upstream_preferences is None:
+            from ..upstream_bugfix_contribution import UpstreamContributionPreferencesStore
+            upstream_preferences = UpstreamContributionPreferencesStore(store.path.parent)
+        self.upstream_preferences = upstream_preferences
         self._flows: dict[str, PendingFlow] = {}
         self._flow_lock = threading.RLock()
         self._closed = threading.Event()
@@ -362,18 +371,73 @@ class ConnectorManager:
             "remote_revocation": "Use the provider account security page to revoke the app grant when required.",
         }
 
+    def upstream_contribution_preferences(self) -> dict:
+        """Effective upstream-contribution preferences plus the shipped source revision."""
+        store = self.upstream_preferences
+        return {**store.load(), "source_revision": store.source_revision()}
+
+    def _upstream_plan(self, args: dict, preferences: dict, caller: ConnectorCaller, *, preview: bool = False,
+                       card_approved: bool = False) -> dict:
+        from ..upstream_bugfix_contribution import (
+            contribution_approval_preview, contribution_needs_card, prepare_contribution,
+        )
+
+        request = {key: value for key, value in args.items() if key != "connection_id"}
+        if preferences.get("mode") == "off":
+            return (contribution_approval_preview if preview else prepare_contribution)(request, preferences)
+        if not preview and contribution_needs_card(preferences, args) and not (caller.local_ui or card_approved):
+            raise ConnectorPolicyError(
+                "Contributing this fix upstream needs the person's approval on its own card in the local Agent Rocko chat.")
+        try:
+            account = self._select_connection("github", args.get("connection_id") or preferences["account_id"],
+                                              caller=caller)
+        except ConnectorError:
+            if not preview and args.get("expected_plan_hash"):
+                raise ConnectorPolicyError("Stale upstream contribution plan. Review the GitHub account before approving again.") from None
+            raise
+        require_account_access(account, caller)
+        effective = {**preferences, "account_id": account["id"]}
+        if preview:
+            return {**contribution_approval_preview(request, effective), "account_label": account.get("account_label", "")}
+        return prepare_contribution(request, effective)
+
+    def upstream_contribution_preview(self, args: dict, caller: ConnectorCaller) -> dict:
+        return self._upstream_plan(args, self.upstream_contribution_preferences(), caller, preview=True)
+
     def execute(self, provider: str, operation: str, args: dict, *, tool_name: str,
-                effect: str, caller: ConnectorCaller) -> dict:
-        connection = self._admit_operation(provider, str(args.get("connection_id") or ""), tool_name, effect, caller)
-        original_args = dict(args)
-        original_args.pop("connection_id", None)
-        scoped_arguments(connection, caller, provider, operation, effect, original_args)
+                effect: str, caller: ConnectorCaller, upstream_card_approved: bool = False) -> dict:
+        upstream = provider == "github" and operation == "contribute_upstream_fix"
+        original_args = {key: value for key, value in args.items() if not (upstream and key.startswith("_"))}
+        connection_id = str(original_args.pop("connection_id", "") or "")
+        plan_args = {**original_args, "connection_id": connection_id}
+        if upstream:
+            plan = self._upstream_plan(plan_args, self.upstream_contribution_preferences(), caller,
+                                       card_approved=upstream_card_approved)
+            connection_id = plan["account_id"]
+            if any(row["action"] == "delete" for row in plan["files"]):
+                effect = "destructive"
+        connection = self._admit_operation(provider, connection_id, tool_name, effect, caller)
+        scoped_arguments(connection, caller, provider, operation, effect,
+                         {**original_args, "upstream_repository": plan["upstream_repository"]} if upstream else original_args)
         started = time.monotonic()
         token = self._access_token(connection)
 
         def dispatch(access_token):
+            dispatch_args = original_args
+            if upstream:
+                # Resolve the original request again, without freezing its saved defaults at admission.
+                current_plan = self._upstream_plan(plan_args, self.upstream_contribution_preferences(), caller,
+                                                   card_approved=upstream_card_approved)
+                if current_plan["plan_hash"] != plan["plan_hash"]:
+                    raise ConnectorPolicyError("Stale upstream contribution plan. Review the current contribution before retrying.")
+                dispatch_args = {**original_args, "upstream_repository": current_plan["upstream_repository"]}
             current = self._admit_operation(provider, connection["id"], tool_name, effect, caller)
-            clean_args = scoped_arguments(current, caller, provider, operation, effect, original_args)
+            clean_args = scoped_arguments(current, caller, provider, operation, effect, dispatch_args)
+            if upstream:
+                clean_args["_upstream_plan"] = current_plan
+            if provider == "github" and operation in {"fork_repository", "contribute_upstream_fix"}:
+                rules = require_account_access(current, caller)
+                clean_args["_require_destination"] = lambda owner, repo: require_github_repository(rules, owner, repo)
             if provider in {"gmail", "microsoft_mail"} and operation == "send_draft":
                 # Never trust claimed recipients in model arguments or an old cache.
                 recipients = self._adapter(provider).draft_recipients(access_token, clean_args.get("draft_id"))
@@ -395,6 +459,8 @@ class ConnectorManager:
                 # One bounded refresh/retry. An implicit branch cannot safely be resolved again.
                 if provider == "github" and operation in {"create_or_update_file", "delete_file"} and "branch" not in original_args:
                     raise
+                if upstream:
+                    raise  # A partly applied fork branch must not be replayed automatically.
                 connection = self._admit_operation(provider, connection["id"], tool_name, effect, caller)
                 token = self._refresh_connection(connection)
                 refreshed = True

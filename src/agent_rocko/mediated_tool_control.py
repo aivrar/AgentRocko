@@ -367,7 +367,8 @@ class MediatedToolControlAuthority:
         approval_id: str,
         approved_by: str,
         expires_at_ns: int,
-        check_approval: Callable[[MediatedToolInvocation], None] | None = None,
+        check_approval: Callable[[MediatedToolInvocation], bool] | None = None,
+        expected_plan_hash: str | None = None,
     ) -> dict[str, Any]:
         events = self._group(invocation_id)
         pending = self._pending_from_group(events)
@@ -376,8 +377,7 @@ class MediatedToolControlAuthority:
         invocation = pending.invocation
         if invocation.invocation_sha256 != expected_invocation_sha256:
             raise ValueError("expected invocation hash differs")
-        if check_approval is not None:
-            check_approval(invocation)
+        local_ui_approved = check_approval is not None and check_approval(invocation) is True
         granted_at_ns = self.executor.clock_ns()
         approval = MediatedToolApproval(
             approval_id,
@@ -385,10 +385,12 @@ class MediatedToolControlAuthority:
             approved_by,
             granted_at_ns,
             expires_at_ns,
+            expected_plan_hash=expected_plan_hash,
+            local_ui_approved=local_ui_approved,
         )
         self.executor.approve(invocation, self.binding, approval)
         return {
-            "approval": approval.as_dict(),
+            "approval": {key: value for key, value in approval.as_dict().items() if key != "local_ui_approved"},
             "invocation": invocation.as_dict(),
             "invocation_sha256": invocation.invocation_sha256,
         }

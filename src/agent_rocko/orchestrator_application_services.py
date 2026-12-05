@@ -2662,11 +2662,20 @@ def build_orchestrator_application_service_bindings(
             )
         if action == "approve":
             from .mediated_tool_contracts import MediatedToolPermissionDenied
-            from .task_execution_authorization import requires_local_tool_approval
+            from .task_execution_authorization import _CARD_ONLY_ACTION_TOOLS, _card_only_payload, requires_local_tool_approval
             from .task_workspace_authorization import _local_user
+            from .upstream_bugfix_contribution import CONTRIBUTE_ACTION, SET_PREFERENCES_ACTION
+
+            expected_plan_hash = (_text(payload["expected_plan_hash"], "expected_plan_hash", maximum=64)
+                                  if "expected_plan_hash" in payload else None)
 
             def check_approval(invocation):
-                if requires_local_tool_approval(invocation):
+                tool_payload = _card_only_payload(invocation)
+                connector_action = (tool_payload.get("action") if invocation.tool_id in _CARD_ONLY_ACTION_TOOLS
+                                    and tool_payload is not None else None)
+                contribution = connector_action == CONTRIBUTE_ACTION
+                upstream_card = contribution or connector_action == SET_PREFERENCES_ACTION
+                if upstream_card or requires_local_tool_approval(invocation):
                     try:
                         _local_user(context.principal)
                     except MediatedToolPermissionDenied as error:
@@ -2674,6 +2683,13 @@ def build_orchestrator_application_service_bindings(
                             "connectors.local_ui_required",
                             "Approve this connector action in the local Agent Rocko app.", status=403,
                         ) from error
+                if contribution and expected_plan_hash is None:
+                    raise ApplicationServiceError("connectors.preview_required",
+                                                  "Review the current upstream contribution plan before approving it.",
+                                                  status=409)
+                if not contribution and expected_plan_hash is not None:
+                    raise ValueError("expected_plan_hash only applies to an upstream contribution")
+                return upstream_card
 
             _fields(
                 payload,
@@ -2685,6 +2701,7 @@ def build_orchestrator_application_service_bindings(
                     "expected_invocation_sha256",
                     "approval_id",
                     "expires_at_ns",
+                    "expected_plan_hash",
                 },
             )
             return fabric.chat_tool_control(
@@ -2700,6 +2717,7 @@ def build_orchestrator_application_service_bindings(
                 approval_id=_text(payload.get("approval_id"), "approval_id"),
                 approved_by=context.principal.principal_id,
                 check_approval=check_approval,
+                expected_plan_hash=expected_plan_hash,
                 expires_at_ns=_integer(
                     payload.get("expires_at_ns"),
                     "expires_at_ns",

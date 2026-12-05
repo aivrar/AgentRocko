@@ -132,6 +132,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
     133: "1.9.0",  # Paged conversation recall guidance.
     134: "1.9.0",  # Implementation map and source guidance.
     138: "1.9.0",  # Fleet permission and credential guidance.
+    139: "1.9.0",  # Upstream contribution actions.
     137: "1.9.0",  # Caller-scoped memory search default.
     136: "1.9.0",  # Native workers use only one writable tree.
     135: "1.9.0",  # Same schema wire format for sandboxed account agents.
@@ -904,6 +905,8 @@ class MediatedToolApproval:
     expires_at_ns: int
     schema_version: str = MEDIATED_TOOL_SCHEMA_VERSION
     task_grant: Mapping[str, str] | None = None
+    expected_plan_hash: str | None = None
+    local_ui_approved: bool = False
 
     def __post_init__(self) -> None:
         if self.schema_version != MEDIATED_TOOL_SCHEMA_VERSION:
@@ -930,6 +933,12 @@ class MediatedToolApproval:
         if self.expires_at_ns - self.granted_at_ns > MAX_MEDIATED_TOOL_APPROVAL_NS:
             raise ValueError("tool approval lifetime exceeds its supported limit")
         object.__setattr__(self, "task_grant", freeze_task_grant_reference(self.task_grant))
+        if self.expected_plan_hash is not None:
+            if self.task_grant is not None:
+                raise ValueError("Only an operator approval can bind a reviewed plan")
+            object.__setattr__(self, "expected_plan_hash", _hash(self.expected_plan_hash, "expected_plan_hash"))
+        if type(self.local_ui_approved) is not bool or (self.local_ui_approved and self.task_grant is not None):
+            raise ValueError("Local UI approval must come from the operator")
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -940,6 +949,8 @@ class MediatedToolApproval:
             "granted_at_ns": self.granted_at_ns,
             "expires_at_ns": self.expires_at_ns,
             **({} if self.task_grant is None else {'task_grant': dict(self.task_grant)}),
+            **({} if self.expected_plan_hash is None else {"expected_plan_hash": self.expected_plan_hash}),
+            **({"local_ui_approved": True} if self.local_ui_approved else {}),
         }
 
 
@@ -1109,6 +1120,8 @@ class MediatedToolContext:
     # Host approval of a scoped settings save, rechecked against its originating message before execution.
     permission_save_approver: str | None = None
     permission_message_live: Callable[[bool], bool] | None = None
+    expected_plan_hash: str | None = None
+    local_ui_approved: bool = False
 
     def __post_init__(self):
         object.__setattr__(self, "task_grant", freeze_task_grant_reference(self.task_grant))

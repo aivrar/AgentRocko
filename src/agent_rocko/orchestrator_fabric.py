@@ -5137,7 +5137,8 @@ class OrchestratorFabric:
         approval_id: str | None = None,
         approved_by: str | None = None,
         expires_at_ns: int | None = None,
-        check_approval: Callable[[MediatedToolInvocation], None] | None = None,
+        check_approval: Callable[[MediatedToolInvocation], bool] | None = None,
+        expected_plan_hash: str | None = None,
     ) -> dict[str, Any]:
         if self.harness is None:
             raise RuntimeError("the optional model harness is not enabled")
@@ -5238,6 +5239,7 @@ class OrchestratorFabric:
                 approved_by=str(approved_by),
                 expires_at_ns=int(expires_at_ns),
                 check_approval=check_approval,
+                expected_plan_hash=expected_plan_hash,
             )
             # 5b: a call the running turn holds on this card goes on in that turn; the page does not resume it.
             return {**result, "resume_required": not held}

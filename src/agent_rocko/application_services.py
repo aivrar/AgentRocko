@@ -614,6 +614,7 @@ class ApplicationServiceContext:
     # Host-only approval of a settings save checked against a live originating message.
     permission_save_approver: str | None = field(default=None, compare=False)
     permission_message_live: Callable[[bool], bool] | None = field(default=None, compare=False, repr=False)
+    local_ui_approved: bool = field(default=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.principal, ApplicationPrincipal):

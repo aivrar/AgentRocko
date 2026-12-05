@@ -1117,6 +1117,8 @@ class MediatedToolExecutor:
                 routing_binding=binding,
                 admit_workspace_run=admit_workspace_run,
                 task_grant=None if run_approval is None else run_approval.task_grant,
+                expected_plan_hash=None if run_approval is None else run_approval.expected_plan_hash,
+                local_ui_approved=run_approval is not None and run_approval.local_ui_approved,
                 permission_save_approver=permission_save_approver,
                 permission_message_live=permission_message_live,
                 start_change=(_StartChangeSteps(self, invocation, binding, cancellation)
