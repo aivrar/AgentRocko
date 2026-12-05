@@ -70,7 +70,7 @@ from .model_tool_contracts import ModelToolCall, ModelToolDefinition
 from .route_call_line import route_call_class
 from .model_cancellation import cancellation_deadline_unix_ns, raise_model_cancellation, model_cancellation_cause
 from .model_request_context import (
-    HTTP_CONTEXT_OVERHEAD_TOKENS, HTTP_STREAM_ALLOWANCE_BYTES, bytes_for,
+    HTTP_CONTEXT_OVERHEAD_TOKENS, HTTP_STREAM_ALLOWANCE_BYTES, bytes_for, counted_overhead_tokens,
     encode_http_model_request, estimate_http_context_tokens, freeze_route_bytes_per_token,
     packing_http_body, route_bytes_per_token, tokens_for,
 )
@@ -444,6 +444,12 @@ class MediatedModelToolTurnError(RuntimeError):
 
 class MediatedModelToolTurnIndeterminate(MediatedModelToolTurnError):
     """A provider exchange was prepared but has no durable observation."""
+
+
+class _ContextRequestCapacityError(ModelProviderError):
+    def __init__(self, message, excess_bytes):
+        super().__init__("context_budget_exhausted", message)
+        self.excess_bytes = excess_bytes
 
 
 class MediatedModelTaskPreflightRefused(PermissionError):
@@ -1193,6 +1199,21 @@ class MediatedModelToolTurnRunner:
     def _budget_body(self, request):
         return packing_http_body(self.provider.route, request, wire_allowance=self._wire_allowance)
 
+    def _request_context_excess(self, request, raw, counted_budget):
+        """Measure request overflow in the same byte units used for projection."""
+        ceiling = int(self.context_ceiling) if counted_budget is None else counted_budget.ceiling
+        size = len(raw)
+        wire_excess = size - MAX_MODEL_REQUEST_BYTES
+        if counted_budget is not None and wire_excess > 0:
+            # The counted admission path skips token counting past the wire limit.
+            return wire_excess
+        count = counted_budget.count(request) if counted_budget is not None else None
+        if count is not None:
+            excess_tokens = count + request.max_output_tokens + counted_overhead_tokens(ceiling) - ceiling
+            return self._context_bytes(excess_tokens)
+        return max(wire_excess,
+                   size - self._context_bytes(ceiling - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS))
+
     def _limits_narrowed(self):
         """Source273: whether the route's configured limit or ceiling narrowed since this runner froze them. Checked
         before each request: counted turns also check it in their budget, but estimated ones (the Claude SDK's) would
@@ -1884,7 +1905,8 @@ class MediatedModelToolTurnRunner:
                      MAX_MODEL_REQUEST_BYTES - reserve - 4096)
         if context_version >= 3:
             # Reserve the exact required schemas and actual route envelope.
-            # Optional schemas can use remaining space after projection.
+            # The final catalog can still add schemas for restored calls or
+            # extend tool.schema with the deferred tools notice.
             required = ()
             if not final_answer_only:
                 budget_messages = messages
@@ -2060,9 +2082,9 @@ class MediatedModelToolTurnRunner:
             return replace(request, max_output_tokens=allowance), count
 
     def _context_call(self, run_id, turn, phase, function, *args, recovers=None, caught_as="recovered", **kwargs):
-        """Time existing calls without logging source text or changing saved events. sv1 (K2): `recovers`, the code
-        of a ModelProviderError the caller catches and goes on from another way: that phase ended `caught_as`, not
-        failed (INFO, its code as ended_code, no failure block). "recovered" where the caller never raises that error
+        """Time existing calls without logging source text or changing saved events. sv1 (K2): `recovers` is the code
+        or type of a ModelProviderError the caller catches. That phase ends `caught_as` (INFO, its code as
+        ended_code, no failure block). "recovered" where the caller never raises that error
         again; review L3: "fallback_tried" where the caller tries a fallback that may end in raising the same error,
         so the word is true on every way out (and the error, unmarked, counts once further out). A phase whose error
         goes on counts once: after its row was written the error carries the mark (failure_mark), so the rows above
@@ -2082,7 +2104,7 @@ class MediatedModelToolTurnRunner:
             # Slice 6 fix round B7: a Stop or a shutdown ends the phase as cancelled, no failure.
             stopped = isinstance(error, ModelExecutionCancelled) or not isinstance(error, Exception)
             recovered = (not stopped and recovers is not None and isinstance(error, ModelProviderError)
-                         and error.code == recovers)
+                         and (isinstance(error, recovers) if isinstance(recovers, type) else error.code == recovers))
             outcome = "cancelled" if stopped else caught_as if recovered else "failed"
             try:  # Slice 5 (e): why, as the error's own code or class (never its text). Review round (10): guarded,
                 from .log_failure import failure_fields  # so the original error is the one raised.
@@ -2208,63 +2230,59 @@ class MediatedModelToolTurnRunner:
                 else:
                     if reserved is None or not page[2].get("deferred_known_tool_ids"):
                         return messages, context_read
-            try:
-                projection = self._context_call(base.request_id, turn, "projection_build", create_projection,
-                                                graph.artifact_store, messages, len(base.messages), budget,
-                                                version=context_version, reader_ends=reader_ends)
-            except ContextRolloverCapacityError as error:
-                raise ModelProviderError("context_budget_exhausted", str(error)) from error
-            except (ValueError, TypeError, KeyError, OSError) as error:
-                raise MediatedModelToolTurnIndeterminate("context source integrity verification failed") from error
-            if projection is None:
-                return messages, context_read
-            payload = {**self._budget_binding(base_request_sha256), **projection,
-                       "workload_id": self.workload.workload_id,
-                       "workload_attempt": self.workload.workload_attempt,
-                       "turn": turn, "context_tokens": self.context_tokens}
-            projected = self._context_call(base.request_id, turn, "projection_validate",
-                                            validate_projection, graph.artifact_store, payload,
-                                            messages=messages, base_count=len(base.messages), version=context_version,
-                                            reader_ends=reader_ends)
-            # Required application/discovery/read schemas must fit before committing.
-            try:
-                self._context_call(base.request_id, turn, "projected_catalog_fit", self._turn_catalog,
-                                   base, self._with_host_note(base, projected, host_note, system_prefix=system_prefix, tail_status=tail_status),
-                                   promoted_tool_ids, context_read=True, context_version=context_version,
-                                   selection_messages=projected if tail_status else None, final_answer_only=final_answer_only,
-                                   counted_budget=counted_budget,
-                                   # sv1 review L1/L3: from v21 the fallback below takes this refusal; the row says
-                                   # only that ("fallback_tried"): with no fallback the same error is raised again and
-                                   # counts once further out; a failing fallback counts on its own phase.
-                                   recovers="context_budget_exhausted" if context_version >= 21 else None,
-                                   caught_as="fallback_tried")
-            except ModelProviderError as error:
-                if context_version < 21 or error.code != "context_budget_exhausted":
-                    raise
-                # One bounded fallback: keep exact archives/results without
-                # reviving completed calls and their additional schema needs.
-                # Save this choice so reconstruction never changes old requests.
+            restore_original_exchanges = True
+            tightening_steps = 4 if context_version >= 46 else 0
+            catalog_error = None
+            while True:
+                prefix = "" if restore_original_exchanges else "fallback_"
                 try:
-                    fallback = self._context_call(base.request_id, turn, "fallback_projection_build",
-                                                 create_projection, graph.artifact_store, messages, len(base.messages), budget,
-                                                 version=context_version, restore_original_exchanges=False,
-                                                 reader_ends=reader_ends)
-                    if fallback is None:
-                        raise error
-                    payload = {**payload, **fallback}
-                    projected = self._context_call(base.request_id, turn, "fallback_projection_validate",
-                                                    validate_projection, graph.artifact_store, payload, messages=messages,
-                                                    base_count=len(base.messages), version=context_version,
-                                                    reader_ends=reader_ends)
-                except ContextRolloverCapacityError as capacity_error:
-                    raise ModelProviderError("context_budget_exhausted", str(capacity_error)) from capacity_error
-                except (ValueError, TypeError, KeyError, OSError) as integrity_error:
-                    raise MediatedModelToolTurnIndeterminate("context source integrity verification failed") from integrity_error
-                self._context_call(base.request_id, turn, "fallback_catalog_fit", self._turn_catalog,
-                                   base, self._with_host_note(base, projected, host_note, system_prefix=system_prefix, tail_status=tail_status),
-                                   promoted_tool_ids, context_read=True, context_version=context_version,
-                                   selection_messages=projected if tail_status else None, final_answer_only=final_answer_only,
-                                   counted_budget=counted_budget)
+                    projection = self._context_call(base.request_id, turn, prefix + "projection_build",
+                        create_projection, graph.artifact_store, messages, len(base.messages), budget,
+                        version=context_version, restore_original_exchanges=restore_original_exchanges,
+                        reader_ends=reader_ends)
+                except ContextRolloverCapacityError as error:
+                    raise ModelProviderError("context_budget_exhausted", str(error)) from error
+                except (ValueError, TypeError, KeyError, OSError) as error:
+                    raise MediatedModelToolTurnIndeterminate("context source integrity verification failed") from error
+                if projection is None:
+                    if catalog_error is not None:
+                        raise catalog_error
+                    return messages, context_read
+                payload = {**self._budget_binding(base_request_sha256), **projection,
+                           "workload_id": self.workload.workload_id,
+                           "workload_attempt": self.workload.workload_attempt,
+                           "turn": turn, "context_tokens": self.context_tokens}
+                projected = self._context_call(base.request_id, turn, prefix + "projection_validate",
+                    validate_projection, graph.artifact_store, payload, messages=messages,
+                    base_count=len(base.messages), version=context_version, reader_ends=reader_ends)
+                can_drop_restoration = restore_original_exchanges and context_version >= 21
+                recovers = "context_budget_exhausted" if can_drop_restoration else (
+                    _ContextRequestCapacityError if tightening_steps else None)
+                try:
+                    self._context_call(base.request_id, turn,
+                        "projected_catalog_fit" if restore_original_exchanges else "fallback_catalog_fit",
+                        self._turn_catalog, base, self._with_host_note(base, projected, host_note,
+                            system_prefix=system_prefix, tail_status=tail_status),
+                        promoted_tool_ids, context_read=True, context_version=context_version,
+                        selection_messages=projected if tail_status else None, final_answer_only=final_answer_only,
+                        counted_budget=counted_budget, recovers=recovers, caught_as="fallback_tried")
+                except ModelProviderError as error:
+                    if tightening_steps and isinstance(error, _ContextRequestCapacityError):
+                        # Subtract the exact request excess from the bytes actually
+                        # retained, so unused projection budget cannot absorb the cut.
+                        projected_bytes = len(context_encoded([message.as_dict() for message in projected]))
+                        tighter_budget = min(budget, projected_bytes) - error.excess_bytes
+                        if not 0 < tighter_budget < budget:
+                            raise
+                        budget = tighter_budget
+                        tightening_steps -= 1
+                    elif not can_drop_restoration or error.code != "context_budget_exhausted":
+                        raise
+                    # Completed exchanges can stay archived, freeing their schemas.
+                    catalog_error = error
+                    restore_original_exchanges = False
+                else:
+                    break
             self._context_call(base.request_id, turn, "rollover_persist", self._append,
                                base.request_id, suffix=f"turn:{turn}:context", event_type=ROLLOVER_EVENT, payload=payload)
             self._fresh_archive_row(base, messages, payload, turn, budget, graph.artifact_store)
@@ -3354,13 +3372,11 @@ class MediatedModelToolTurnRunner:
             # the actual tool-free envelope rather than schemas discarded later.
             rows, _bindings, _forced = self._catalog_rows(messages, promoted_tool_ids,
                 context_read=context_read, context_version=context_version)
-            raw = self._budget_body(
-                replace(base, messages=tuple(messages), tools=()))
-            if (not counted_budget.admits(replace(base, messages=tuple(messages), tools=())) if counted_budget is not None else
-                    (len(raw) > MAX_MODEL_REQUEST_BYTES
-                     or self._estimate_tokens(raw, base.max_output_tokens) > int(self.context_ceiling))):
-                raise ModelProviderError("context_budget_exhausted",
-                                         "exact final answer request and reserve exceed context capacity")
+            request = replace(base, messages=tuple(messages), tools=())
+            raw = self._budget_body(request)
+            excess = self._request_context_excess(request, raw, counted_budget)
+            if excess > 0:
+                raise _ContextRequestCapacityError("exact final answer request and reserve exceed context capacity", excess)
             hidden = [binding.tool_id for binding, _ in rows]
             return (), MappingProxyType({}), MappingProxyType({
                 "tool_surface_owner": "agent_rocko", "native_tools_external": False,
@@ -3681,15 +3697,6 @@ class MediatedModelToolTurnRunner:
                 return (len(raw) <= MAX_MODEL_REQUEST_BYTES
                         and self._estimate_tokens(raw, base.max_output_tokens) <= context_tokens)
 
-            def page_admitted(request):
-                # Source273: whether the route accepts the required-only page at all (its ceiling). Optional schemas
-                # are still trimmed to the working size by page_fits.
-                if counted_budget is not None:
-                    return counted_budget.admits(request)
-                raw = self._budget_body(request)
-                return (len(raw) <= MAX_MODEL_REQUEST_BYTES
-                        and self._estimate_tokens(raw, base.max_output_tokens) <= int(self.context_ceiling))
-
             request = candidate_page()
             if not page_fits(request) and lookup_choice_count:
                 # The optional lookup index loses room before useful schemas.
@@ -3706,9 +3713,13 @@ class MediatedModelToolTurnRunner:
                 # Confirm the required-only page once, then binary-search a
                 # deterministic priority prefix. Never spend one count per
                 # evicted schema on a crowded small-context request.
-                if not page_fits(request) and not page_admitted(request):
-                    raise ModelProviderError('context_budget_exhausted',
-                        'exact request, required schemas and answer reserve exceed context capacity')
+                if not page_fits(request):
+                    # Required-only pages can use the ceiling. Optional schemas
+                    # are trimmed to the working size by page_fits.
+                    excess = self._request_context_excess(request, self._budget_body(request), counted_budget)
+                    if excess > 0:
+                        raise _ContextRequestCapacityError(
+                            'exact request, required schemas and answer reserve exceed context capacity', excess)
                 best_rows, best_request = list(selected), request
                 low, high = 1, len(optional)-1
                 while low <= high:

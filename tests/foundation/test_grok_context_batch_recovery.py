@@ -10,12 +10,15 @@ from dataclasses import replace
 
 import pytest
 
+from agent_rocko.harness_routing import default_harness_routing_policy
 from agent_rocko.mediated_context_rollover import (
     READ_TOOL_NAME, ROLLOVER_EVENT, SHORTENED_PAGE_NOTE, ContextRolloverCapacityError,
     create_projection, encoded, read_artifact, remember_shown_reader_ends, validate_projection,
 )
 from agent_rocko.mediated_model_tools import MediatedModelToolTurnRunner
-from agent_rocko.model_provider import ModelMessage
+from agent_rocko.mediated_tool_builtin import default_mediated_tool_registry
+from agent_rocko.mediated_tool_registry import MediatedToolRegistry
+from agent_rocko.model_provider import ModelMessage, ModelProviderError, ModelRoute
 from agent_rocko.model_tool_contracts import ModelToolCall
 from .test_mediated_context_rollover import _call, _registry, _request
 from .test_mediated_tool_execution import _environment, _ScriptedProvider, _turn_runner
@@ -189,3 +192,110 @@ def test_grok_window_reader_batch_continues_to_the_next_turn(tmp_path, monkeypat
     restarted, _ = _turn_runner(env, provider, registry)
     assert restarted.run(request).replayed
     assert len(provider.requests) == 4 and effects == [1]
+
+
+def test_grok_recall_page_tightens_projection_after_exact_request_overflow(tmp_path, monkeypatch):
+    route = ModelRoute("xai.grok-cli", "https://x.ai/cli", "grok-4.6", "remote_allowed", native_cli=True)
+    env = _environment(tmp_path)
+    env = replace(env, binding=default_harness_routing_policy().bind(
+        env.binding.phase, route, core_system_prompt="Read the saved evidence and report."))
+    registry = MediatedToolRegistry()
+    discovery = default_mediated_tool_registry(include_model_discovery=True)
+    catalog = discovery.resolve("tool.catalog_page", "1.0.0")
+    registry.register(catalog.definition, catalog.handler)
+    lookup = discovery.resolve("tool.schema", "1.0.0")
+    registry.register(lookup.definition,
+                      lambda ctx, args: {"tool": registry.schema(args["tool_id"], ctx.routing_binding)})
+    source = ('evidence \\"\n' + "x" * 25) * 1250
+    results = ["x" * 12000] * 4 + [source, "ok", "ok"]
+    evidence = _registry(lambda _ctx, args: {"text": results[args["value"] - 1]})
+    entry = evidence.resolve("fixture.operation", "1.0.0")
+    schema = entry.definition.as_dict()["argument_schema"]
+    schema["properties"].update({f"extra{i}": {"type": "string", "description": "x" * 1000} for i in range(13)})
+    registry.register(replace(entry.definition, argument_schema=schema), entry.handler)
+    registry.register(replace(entry.definition, tool_id="fixture.large", argument_schema={
+        "type": "object", "additionalProperties": False,
+        "properties": {f"field{i}": {"type": "string", "description": "x" * 1000} for i in range(10)},
+        "required": [],
+    }), entry.handler)
+    registry.seal()
+    recall = ModelToolCall("recall", READ_TOOL_NAME, {"limit": 32768, "offset": 0, "result": 5, "view": "auto"})
+    lookup_call = ModelToolCall("lookup", "tool_schema", {"tool_id": "fixture.large"})
+    provider = _ScriptedProvider(route, [("", tuple(_call(i) for i in range(1, 6))),
+                                        ("", (recall, lookup_call, _call(6), _call(7))), ("done", ())])
+    provider.context_tokens = provider.model_context_tokens = 32768
+    runner, _ = _turn_runner(env, provider, registry)
+    runner.required_tool_ids = ("fixture.operation",)
+    # Keep the live allocation and a stable status length while exercising the real catalog and serializer.
+    host_note = ModelMessage("user", "Host status. " + "n" * 1044)
+    monkeypatch.setattr(runner, "_execution_host_note", lambda *args, **kwargs: host_note)
+    monkeypatch.setattr(runner, "_allocate_reader_pages", lambda _base, _messages, _calls, pages, _promoted, **kwargs:
+                        {call_id: len(page["text"]) for call_id, page in pages.items()})
+    request = replace(_request("grok-recall-request-capacity"), messages=(
+        ModelMessage("system", "Exact task and constraints. " + "x" * 12930),
+        ModelMessage("user", "Read the saved evidence and report."),
+    ), max_output_tokens=2048)
+    phase_call = runner._context_call
+    budget_body = runner._budget_body
+    wire_request = None
+    projections = {}
+    refused = []
+
+    def track_budget_body(candidate):
+        nonlocal wire_request
+        raw = budget_body(candidate)
+        wire_request = candidate, raw
+        return raw
+
+    def track_projection(run_id, turn, phase, function, *args, **kwargs):
+        try:
+            result = phase_call(run_id, turn, phase, function, *args, **kwargs)
+        except ModelProviderError as error:
+            if turn == 3 and phase in {"projected_catalog_fit", "fallback_catalog_fit"}:
+                refused.append((phase, error, wire_request))
+            raise
+        if turn == 3 and phase in {"projection_validate", "fallback_projection_validate"}:
+            projections[phase] = (args[1], kwargs["messages"], result)
+        return result
+
+    monkeypatch.setattr(runner, "_budget_body", track_budget_body)
+    monkeypatch.setattr(runner, "_context_call", track_projection)
+    outcome = runner.run(request)
+    assert outcome.final_result.content == "done" and outcome.tool_call_count == 9
+    assert len(provider.requests) == 3
+
+    phase, error, (rejected_request, raw) = refused[0]
+    assert phase == "projected_catalog_fit" and error.code == "context_budget_exhausted"
+    assert str(error) == "exact request, required schemas and answer reserve exceed context capacity"
+    assert rejected_request.messages[-1] == host_note
+    assert rejected_request.max_output_tokens == request.max_output_tokens
+    assert runner._estimate_tokens(raw, rejected_request.max_output_tokens) > 32768
+    assert runner.context_tokens == runner.context_ceiling == 32768
+
+    initial, messages, projected = projections["projection_validate"]
+    assert initial["message_budget_bytes"] == 72757
+    assert len(encoded([message.as_dict() for message in projected])) <= 72757
+    original = next(json.loads(message.content) for message in projected if message.tool_call_id == recall.call_id)
+    assert len(original["result"]["text"]) == 32768
+
+    turn_two, turn_three = [event.payload for event in runner._events(request.request_id)
+                            if event.event_type == ROLLOVER_EVENT]
+    accepted, _, shown = projections["fallback_projection_validate"]
+    assert turn_two["turn"] == 2 and turn_two["message_budget_bytes"] == 72757
+    assert turn_three == accepted and turn_three["turn"] == 3
+    assert 0 < turn_three["message_budget_bytes"] < 72757
+    assert validate_projection(env.artifact_store, turn_three, messages=messages,
+                               base_count=len(request.messages), version=46) == shown
+    assert tuple(shown) + (host_note,) == provider.requests[2].messages
+    shortened = next(json.loads(message.content) for message in shown if message.tool_call_id == recall.call_id)
+    page = shortened["result"]
+    assert page["context_note"] == SHORTENED_PAGE_NOTE and 0 < page["next_offset"] < 32768
+    assert page["text"] == original["result"]["text"][:page["next_offset"]]
+    assert shortened["receipt"] == original["receipt"]
+    outgoing = provider.requests[2]
+    assert runner._estimate_tokens(budget_body(outgoing), outgoing.max_output_tokens) <= 32768
+
+    restarted, _ = _turn_runner(env, provider, registry)
+    restarted.required_tool_ids = runner.required_tool_ids
+    assert restarted.run(request).replayed
+    assert len(provider.requests) == 3
