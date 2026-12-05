@@ -5,6 +5,6 @@ pre-1.0 aggregate export module ``legacy_api`` has been removed; normal package
 import must not initialize the whole product graph.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = ["__version__"]

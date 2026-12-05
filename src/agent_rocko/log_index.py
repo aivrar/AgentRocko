@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import gc
 import gzip
 import hashlib
 import json
@@ -175,8 +176,11 @@ JOURNAL_SIZE_LIMIT_BYTES = 64 * 1024 * 1024  # The WAL is cut back to this after
 TRIM_ROUND_SECONDS = 1.0
 TRIM_FIRST_ROUND_ROWS = 250
 TRIM_MIN_ROUND_ROWS = 50
-TRIM_MAX_ROUND_ROWS = 5000
+TRIM_MAX_ROUND_ROWS = 2000
 TRIM_MIN_PACE_SECONDS = 0.05  # bf2 (B2): a round shorter than this (or of under TRIM_MIN_ROUND_ROWS) is no pace.
+TRIM_INTERVAL_SECONDS = 900.0  # Routine retention runs at most once per 15 min unless byte/row pressure is high.
+TRIM_PRESSURE_ROWS = 50_000  # High-water ingested rows since the last retention sweep that bypasses the interval.
+TRIM_PASS_BUDGET_SECONDS = 0.75  # Routine retention budget per pass, well under the 2s reader IndexTimeout budget.
 REST_PAID_SECONDS = 0.001  # bf2 (B1): a rest owed under this is paid.
 FAILURE_COVER_SQL = ("CREATE INDEX IF NOT EXISTS rows_failed_cover ON rows(store, occurred_ns, failure_kind, "
                      "failure_code, event_type, component) WHERE failed = 1")
@@ -500,6 +504,10 @@ class LogIndex:
         self._backfill_trimmed = 0
         self._upkeep_done = False  # bf2 (B5): the per-file row counts are exact (rows_exact read, or the recount
         # committed and said).
+        self._last_retain_mono: float | None = None  # Monotonic time the last routine retention sweep completed.
+        self._last_retain_clock_ns: int | None = None  # Logical clock time of that completed retention sweep.
+        self._retain_pending = False  # True when a retention sweep yielded before finishing and must resume.
+        self._rows_since_retain = 0  # Rows inserted since the last completed retention sweep.
 
     # --- The writer thread ------------------------------------------------------------------------------------------
 
@@ -555,7 +563,7 @@ class LogIndex:
             self._wake.clear()
             self._asked.clear()
             try:
-                self.run_pass()
+                self.run_pass(force_retain=False)
             except Exception as error:  # Anything at all: counted, and the next pass tries again.
                 self._count("pass", error)
                 self._close()
@@ -577,8 +585,11 @@ class LogIndex:
             self._backfill_rested += min(owed, time.monotonic() - rest_began)
         self._report_trimmed(final=True)  # Removals not yet said are said once as the thread stops.
 
-    def run_pass(self) -> None:
-        """One pass over every store: new lines, files gone, retention. On the index's own thread (tests call it)."""
+    def run_pass(self, *, force_retain: bool = True) -> None:
+        """One pass over every store: new lines, files gone, retention. On the index's own thread (tests call it).
+        Direct calls force retention immediately (`force_retain=True`); the background loop passes `force_retain=False`
+        so routine retention is throttled to `TRIM_INTERVAL_SECONDS` unless high-water pressure or unfinished work
+        requires an immediate sweep."""
         with self._passed:
             serving = self._asks  # Every search that asked before this point is answered by this pass.
         pass_began = time.monotonic()
@@ -618,7 +629,10 @@ class LogIndex:
                 # them again from their committed offsets.
                 behind = {store: max(1, left) for store, left in behind.items()}
             if not backfill:  # bf3 (R1): until caught_up is said a pass reads and does nothing else: no retention
-                self._retain(db, deadline)  # round, recount, vacuum or checkpoint; they begin with the next pass.
+                if self._should_retain(db, force=force_retain):
+                    retain_deadline = deadline if force_retain else min(deadline,
+                                                                        time.monotonic() + TRIM_PASS_BUDGET_SECONDS)
+                    self._retain(db, retain_deadline)  # round, recount, vacuum or checkpoint; they begin with the next pass.
         finally:
             if backfill:
                 self._backfill_longest = max(self._backfill_longest, time.monotonic() - pass_began)
@@ -784,6 +798,10 @@ class LogIndex:
         self._behind = {}
         self._last_pass_ns = 0
         self._last_pass_mono = None
+        self._last_retain_mono = None
+        self._last_retain_clock_ns = None
+        self._retain_pending = False
+        self._rows_since_retain = 0
 
     def _old_standing(self, db: sqlite3.Connection) -> tuple[dict[str, int], list[tuple], list[tuple]]:
         """lf7: where an index of another format stood: its floor per store, the files it had read whole (a file's
@@ -858,10 +876,17 @@ class LogIndex:
 
     def _remove_files(self) -> None:
         for suffix in ("", "-wal", "-shm", "-journal"):
+            target = str(self.path) + suffix
             try:
-                os.unlink(str(self.path) + suffix)
+                os.unlink(target)
             except FileNotFoundError:
                 pass
+            except PermissionError:
+                gc.collect()
+                try:
+                    os.unlink(target)
+                except FileNotFoundError:
+                    pass
 
     def _open_schema(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=0.05, isolation_level=None, check_same_thread=False)
@@ -1076,6 +1101,8 @@ class LogIndex:
                        (offset, 1 if complete else 0, path.name, inserted, oldest, oldest, oldest, file_id))
             if aged is not None:
                 self._raise_floor(db, store, aged + 1)  # Rows older than the history days were not taken in.
+        if inserted:
+            self._rows_since_retain += inserted
         if inside:  # Source342a (X1c): said once, at the first catch-up. B3: counted once committed.
             self._pending_rows += len(rows)
         else:
@@ -1151,6 +1178,45 @@ class LogIndex:
                    "value=CAST(max(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
                    ("floor:" + store, str(int(floor_ns))))
 
+    def _should_retain(self, db: sqlite3.Connection, *, force: bool) -> bool:
+        """Whether this pass should run retention.
+        Explicit/forced passes and unfinished upkeep/trim/vacuum/checkpoint always run immediately. Routine background
+        passes are throttled to at most once every `TRIM_INTERVAL_SECONDS` unless byte or row pressure crosses its
+        high-water threshold."""
+        if force or not self._upkeep_done or self._trim is not None or self._retain_pending:
+            return True
+        if self._vacuum_owed or self._checkpoint_owed:
+            return True
+        if self._last_retain_mono is None or self._last_retain_clock_ns is None:
+            return True
+        if self._rows_since_retain >= TRIM_PRESSURE_ROWS:
+            return True
+        if self._disk_pressure_bytes(db) > max(self.cap_bytes, self._trim_from or 0):
+            return True
+        if time.monotonic() - self._last_retain_mono >= TRIM_INTERVAL_SECONDS:
+            return True
+        if self._clock() - self._last_retain_clock_ns >= int(TRIM_INTERVAL_SECONDS * 10**9):
+            return True
+        return False
+
+    def _has_retention_work(self, db: sqlite3.Connection, cutoff: int) -> bool:
+        """Cheap read-only check before taking any write lock or starting retention rounds."""
+        if not self._upkeep_done or self._trim is not None or self._checkpoint_owed:
+            return True
+        if self._vacuum_owed:
+            if db.execute("PRAGMA freelist_count").fetchone()[0] > 0:
+                return True
+            self._vacuum_owed = False
+        if self._disk_pressure_bytes(db) > max(self.cap_bytes, self._trim_from or 0):
+            return True
+        for store in STORE_FOLDERS:
+            if db.execute("SELECT 1 FROM rows WHERE store=? AND occurred_ns < ? LIMIT 1",
+                          (store, cutoff)).fetchone() is not None:
+                return True
+        if db.execute("SELECT 1 FROM task_links WHERE seen_ns < ? LIMIT 1", (cutoff,)).fetchone() is not None:
+            return True
+        return False
+
     def _retain(self, db: sqlite3.Connection, deadline: float | None = None) -> None:
         """Rows older than the history days go; past the cap (pages in use), the oldest rows by time go; ties age out
         too; each store's floor rises with what left. bf2:
@@ -1172,16 +1238,29 @@ class LogIndex:
           log_index.trim row at its end (B8).
         - Each round's removals are counted as it commits (B6); retain_ms counts the passes that removed rows."""
         work = {"removed": 0, "busy": 0.0}
+        finished = False
         try:
-            self._retain_steps(db, deadline, work)
+            cutoff = self._clock() - self.history_ns
+            if not self._has_retention_work(db, cutoff):
+                finished = True
+                return
+            finished = self._retain_steps(db, deadline, work) is not False
         finally:
             if work["removed"]:
                 self._retain_s += work["busy"]
                 self._trimmed["passes"] += 1
             if not self._caught_up_said:
                 self._backfill_retain_s += work["busy"]
+            if (finished and self._upkeep_done and self._trim is None
+                    and not self._vacuum_owed and not self._checkpoint_owed):
+                self._retain_pending = False
+                self._last_retain_mono = time.monotonic()
+                self._last_retain_clock_ns = self._clock()
+                self._rows_since_retain = 0
+            else:
+                self._retain_pending = True
 
-    def _retain_steps(self, db: sqlite3.Connection, deadline: float | None, work: dict) -> None:
+    def _retain_steps(self, db: sqlite3.Connection, deadline: float | None, work: dict) -> bool:
         self._pass_steps = 0
 
         def may_go() -> bool:
@@ -1193,13 +1272,13 @@ class LogIndex:
             return self._pay_rest()
 
         if not self._upkeep_done and not self._recount(db, may_go):
-            return  # B5: the counts are not exact yet: the recount goes on in the next pass; retention waits for it.
+            return False  # B5: the counts are not exact yet: the recount goes on in the next pass; retention waits for it.
         cutoff = self._clock() - self.history_ns
         aged_found = False
         for store in STORE_FOLDERS:
             while True:
                 if not may_go():
-                    return
+                    return False
                 asked = self._aged_rounds.size
                 began = time.monotonic()
                 batch = db.execute("SELECT row_id, occurred_ns FROM rows WHERE store=? AND occurred_ns < ? "
@@ -1216,9 +1295,14 @@ class LogIndex:
             self._aged_rounds.reset()
         while True:  # Aged ties, in rounds sized like the others (B4), each its own statement.
             if not may_go():
-                return
+                return False
             asked = self._tie_rounds.size
             began = time.monotonic()
+            # Cheap read-only probe so we never take a write lock via DELETE when no aged ties exist.
+            if db.execute("SELECT 1 FROM task_links WHERE seen_ns < ? LIMIT 1", (cutoff,)).fetchone() is None:
+                self._work(time.monotonic() - began, work)
+                self._tie_rounds.reset()
+                break
             gone = db.execute("DELETE FROM task_links WHERE (a, a_kind, b, b_kind) IN (SELECT a, a_kind, b, b_kind "
                               "FROM task_links WHERE seen_ns < ? LIMIT ?)", (cutoff, asked)).rowcount
             took = time.monotonic() - began
@@ -1231,19 +1315,34 @@ class LogIndex:
                 if not gone:
                     self._tie_rounds.reset()
                 break
+        checkpoint_tried = False
+        cap_limit = max(self.cap_bytes, self._trim_from or 0)
+        wal = self._wal_bytes()
+        if wal > 0 and self._used_bytes(db) + wal > cap_limit:
+            # First reclaim unblocked WAL bytes via non-blocking checkpoint before trimming live rows.
+            if not may_go():
+                return False
+            checkpoint_tried = not self._checkpoint_wal(db, work)
+            wal = self._wal_bytes()
         used = self._used_bytes(db)
-        if self._trim is None and used > max(self.cap_bytes, self._trim_from or 0):
-            self._trim = {"used_before": used, "target": self._trim_target(), "rows": 0, "rounds": 0, "busy": 0.0,
-                          "freed": 0, "unfreed": 0,
-                          "rows_before": db.execute("SELECT COALESCE(SUM(rows), 0) FROM files").fetchone()[0]}
-            self._cap_rounds.reset()  # B2: every trim's first round is the small one.
+        if self._trim is not None:
+            self._trim["target"] = max(0, self._trim_target() - wal)
+        elif used + wal > cap_limit:
+            if wal > 0:
+                self._checkpoint_owed = True
+            target = max(0, self._trim_target() - wal)
+            if used > target:
+                self._trim = {"used_before": used, "target": target, "rows": 0, "rounds": 0, "busy": 0.0,
+                              "freed": 0, "unfreed": 0,
+                              "rows_before": db.execute("SELECT COALESCE(SUM(rows), 0) FROM files").fetchone()[0]}
+                self._cap_rounds.reset()  # B2: every trim's first round is the small one.
         while self._trim is not None:
             trim = self._trim
             if used <= trim["target"]:
                 self._end_trim("below_target", used)
                 break
             if not may_go():
-                return  # The trim goes on in the next pass.
+                return False  # The trim goes on in the next pass.
             began = time.monotonic()
             # At most about the rows over the target (exact counts; the average row's share of the pages in use,
             # measured again every round), so a round grown to twice the last does not run past the target.
@@ -1288,7 +1387,7 @@ class LogIndex:
                     break
         while self._vacuum_owed:  # B4: the free pages given back in time-sized steps, each fetched whole.
             if not may_go():
-                return
+                return False
             asked = self._vacuum_rounds.size
             began = time.monotonic()
             free = db.execute("PRAGMA freelist_count").fetchone()[0]
@@ -1306,16 +1405,31 @@ class LogIndex:
             if not left or left >= free:
                 self._vacuum_owed = False
                 self._vacuum_rounds.reset()
-        if self._checkpoint_owed:
+        if self._checkpoint_owed and not checkpoint_tried:
             if not may_go():
-                return
-            began = time.monotonic()
-            try:
-                db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-            except sqlite3.Error:
-                pass  # A reader holds the WAL: a later checkpoint cuts it back.
-            self._work(time.monotonic() - began, work)
-            self._checkpoint_owed = False
+                return False
+            self._checkpoint_wal(db, work)
+        return True
+
+    def _checkpoint_wal(self, db: sqlite3.Connection, work: dict | None = None) -> bool:
+        """Non-blocking PASSIVE checkpoint; clears `_checkpoint_owed` only when every WAL frame is checkpointed
+        (`busy == 0` and `checkpointed >= log`), then truncates the flushed WAL file. Partial checkpoints (pinned
+        reader) or SQLite errors keep `_checkpoint_owed = True` for retry and count any error."""
+        began = time.monotonic()
+        done = False
+        try:
+            row = db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+            if row is not None and row[0] == 0 and (row[1] < 0 or row[2] >= row[1]):
+                if self._wal_bytes() > 0:
+                    trunc = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                    done = trunc is not None and trunc[0] == 0 and (trunc[1] < 0 or trunc[2] >= trunc[1])
+                else:
+                    done = True
+        except sqlite3.Error as error:
+            self._count("checkpoint", error)
+        self._work(time.monotonic() - began, work)
+        self._checkpoint_owed = not done
+        return done
 
     def _round(self, db: sqlite3.Connection, by_store: Mapping[str, list[tuple[int, int]]], work: dict, kind: str,
                began: float) -> int:
@@ -1344,7 +1458,7 @@ class LogIndex:
         where it ended: never a trim at every pass. Those three are counted too (rows_cannot_reach as lf7's cap)."""
         trim, self._trim = self._trim, None
         share = self.cap_bytes - self._trim_target()
-        self._trim_from = None if reason == "below_target" else used + share
+        self._trim_from = None if reason == "below_target" else used + self._wal_bytes() + share
         if reason == "rows_cannot_reach":
             self._count("cap", _CapNotRows("rows can't bring the index under its target"))
         elif reason != "below_target":
@@ -1491,6 +1605,17 @@ class LogIndex:
             self._count("counts", _CountsDrifted("a file's kept row count did not match its rows"))
             self._upkeep_done, self._recount_left = False, None
         return len(ids)
+
+    def _wal_bytes(self) -> int:
+        """Current on-disk size of the SQLite WAL file (0 when absent)."""
+        try:
+            return os.stat(str(self.path) + "-wal").st_size
+        except OSError:
+            return 0
+
+    def _disk_pressure_bytes(self, db: sqlite3.Connection) -> int:
+        """Live database pages plus the WAL file, so WAL growth under a pinned reader cannot bypass `cap_bytes`."""
+        return self._used_bytes(db) + self._wal_bytes()
 
     @staticmethod
     def _used_bytes(db: sqlite3.Connection) -> int:
