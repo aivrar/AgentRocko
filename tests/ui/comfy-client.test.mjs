@@ -899,3 +899,40 @@ test("library audio and video bindings pass through without accepting paths or u
   }
   assert.equal(calls.length, count);
 });
+
+test("model_bind uses longer bind timeout for verified publication while keeping dry-run short", async () => {
+  const timeouts = [];
+  const source = {
+    kind: "huggingface_file",
+    repository_id: "stabilityai/sdxl-turbo",
+    revision: "a".repeat(40),
+    filename: "sd_xl_turbo_1.0_fp16.safetensors",
+    sha256: "b".repeat(64)
+  };
+  const bindingId = "c".repeat(64);
+  const client = new ComfyClient({
+    invoke: async (_path, { body, timeoutMs }) => {
+      timeouts.push({ dryRun: body.dry_run, timeoutMs });
+      return {
+        binding: {
+          binding_id: bindingId,
+          category: "checkpoints",
+          name: `ar-hub/${bindingId}/sd_xl_turbo_1.0_fp16.safetensors`,
+          source,
+          size_bytes: 6_617_000_000
+        },
+        status: body.dry_run ? "planned" : "bound",
+        verified: !body.dry_run,
+        single_copy: true,
+        loads_weights: false,
+        downloads: false
+      };
+    }
+  });
+  await client.bindModel("checkpoints", source, { dryRun: true });
+  await client.bindModel("checkpoints", source, { dryRun: false });
+  assert.deepEqual(timeouts, [
+    { dryRun: true, timeoutMs: 30_000 },
+    { dryRun: false, timeoutMs: 300_000 }
+  ]);
+});

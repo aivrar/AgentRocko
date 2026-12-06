@@ -6,6 +6,8 @@ const MANAGE_PATH = "/comfy/actions";
 const WORKFLOWS_PATH = "/comfy/workflows";
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_EFFECT_TIMEOUT_MS = 30_000;
+// Binding a downloaded multi-GB checkpoint verifies its exact SHA-256 on disk.
+const DEFAULT_MODEL_BIND_TIMEOUT_MS = 300_000;
 // The private supervisor permits 600 s for readiness; retain time for its cleanup.
 // Status and other controls keep their short, independent request deadlines.
 const DEFAULT_START_TIMEOUT_MS = 660_000;
@@ -738,11 +740,13 @@ function validateCatalogEvents(value, expected) {
 
 export class ComfyClient {
   constructor(applicationClient, { requestTimeoutMs = DEFAULT_TIMEOUT_MS, effectTimeoutMs = DEFAULT_EFFECT_TIMEOUT_MS,
+    bindTimeoutMs = DEFAULT_MODEL_BIND_TIMEOUT_MS,
     startTimeoutMs = DEFAULT_START_TIMEOUT_MS } = {}) {
     if (!applicationClient || typeof applicationClient.invoke !== "function") throw new TypeError("applicationClient must provide invoke()");
     this._applicationClient = applicationClient;
     this._requestTimeoutMs = requestTimeout(requestTimeoutMs, "requestTimeoutMs");
     this._effectTimeoutMs = requestTimeout(effectTimeoutMs, "effectTimeoutMs");
+    this._bindTimeoutMs = requestTimeout(bindTimeoutMs, "bindTimeoutMs");
     this._startTimeoutMs = requestTimeout(startTimeoutMs, "startTimeoutMs");
   }
 
@@ -1051,7 +1055,8 @@ export class ComfyClient {
     inputIdentifier(category, "category", /^[a-z_]{1,32}$/u);
     modelFileSource(source);
     if (typeof dryRun !== "boolean") throw new TypeError("dryRun must be boolean");
-    const result = await this._applicationClient.invoke(MANAGE_PATH, requestOptions({ action: "model_bind", category, source, dry_run: dryRun }, this._effectTimeoutMs, signal));
+    const timeoutMs = dryRun ? this._effectTimeoutMs : this._bindTimeoutMs;
+    const result = await this._applicationClient.invoke(MANAGE_PATH, requestOptions({ action: "model_bind", category, source, dry_run: dryRun }, timeoutMs, signal));
     return checkedResponse(result, (value) => {
       const effect = exactRecord(value, "Comfy model binding result", ["binding", "status", "verified", "single_copy", "loads_weights", "downloads", ...(Object.hasOwn(value ?? {}, "retention") ? ["retention"] : [])]);
       modelFileBinding(effect.binding);
