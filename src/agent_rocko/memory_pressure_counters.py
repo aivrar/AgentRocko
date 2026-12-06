@@ -58,11 +58,15 @@ def windows_commit_details():
     function.restype = ctypes.c_int
     if not function(ctypes.byref(info), info.cb) or not info.PageSize:
         raise OSError("Windows system commit counters are unavailable")
-    return checked_memory_details({
+    details = {
         "commit_limit_bytes": info.CommitLimit * info.PageSize,
         "commit_used_bytes": info.CommitTotal * info.PageSize,
-        "cache_bytes": info.SystemCache * info.PageSize,
-    })
+    }
+    # Windows 11 GetPerformanceInfo.SystemCache can underflow (e.g. 0xffffffffffffxxxx)
+    # after heavy standby/VHDX reclamation; omit the diagnostic field when out of range.
+    if info.PhysicalTotal and info.SystemCache <= info.PhysicalTotal:
+        details["cache_bytes"] = info.SystemCache * info.PageSize
+    return checked_memory_details(details)
 
 
 def psutil_pressure(psutil):
