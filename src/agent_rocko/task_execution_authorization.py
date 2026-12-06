@@ -447,7 +447,11 @@ def _card_only_payload(invocation):
 # Community self-healing (upstream bug-fix PRs): card-only depending on the person's saved preferences. A contribution
 # needs the card unless the mode is auto_draft/auto_ready; an agent's preference change needs it when it turns automatic
 # PRs on or points them at another repository. Unknown state fails closed (card).
-_UPSTREAM_CARD_ACTIONS = frozenset({'github.contribute_upstream_fix', 'set_upstream_contribution_preferences'})
+_UPSTREAM_CARD_ACTIONS = frozenset({
+    'github.contribute_upstream_fix',
+    'github.report_upstream_bug',
+    'set_upstream_contribution_preferences',
+})
 
 
 def _card_only_action(tool_id, action, payload=None):

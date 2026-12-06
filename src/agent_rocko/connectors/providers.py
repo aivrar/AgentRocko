@@ -94,6 +94,7 @@ GITHUB_TOOL_OPERATIONS: dict[str, tuple[str, str]] = {
     "github_fork_repository": ("fork_repository", "write"),
     "github_sync_fork": ("sync_fork", "write"),
     "github_contribute_upstream_fix": ("contribute_upstream_fix", "write"),
+    "github_report_upstream_bug": ("report_upstream_bug", "write"),
     "github_revert_pull_request_head_commit": ("revert_pull_request_head_commit", "write"),
     "github_merge_pull_request": ("merge_pull_request", "destructive"),
     "github_merge_pull_requests": ("merge_pull_requests", "destructive"),
@@ -596,6 +597,73 @@ class GitHubAdapter(ProviderAdapter):
             return sha
         raise ConnectorError("GitHub did not return the base branch commit")
 
+    def _report_upstream_bug(self, headers: dict, args: dict) -> dict:
+        """File a sanitized bug report on the upstream issue tracker, or comment on an existing matching thread."""
+        from ..upstream_bugfix_contribution import find_duplicate_open_bug_issue
+
+        args = dict(args)
+        plan = args.pop("_upstream_plan", None)
+        if not isinstance(plan, Mapping):
+            raise ConnectorPolicyError("Upstream bug report plan is missing")
+        _github_fields(args, {
+            "title", "summary", "repro_steps", "expected_behavior", "actual_behavior",
+            "diagnostics", "component", "issue_number", "labels", "dedupe_open_issues",
+            "source_revision", "upstream_repository", "bug_key", "expected_plan_hash",
+        })
+        upstream = plan["upstream_repository"]
+        if ("owner" in args or "repo" in args) and f"{args.get('owner')}/{args.get('repo')}".casefold() != upstream.casefold():
+            raise ConnectorError("owner/repo must name the upstream repository receiving the bug report")
+        up_owner, up_repo = upstream.split("/", 1)
+        upstream_url = self._repository_url(up_owner, up_repo)
+        target_issue_number = plan.get("issue_number")
+        existing_issue = None
+        if target_issue_number is None and plan.get("dedupe_open_issues", True):
+            query = urllib.parse.urlencode({"state": "open", "per_page": 100})
+            for page in range(1, 4):
+                suffix = f"&page={page}" if page > 1 else ""
+                _, issues_resp, response_headers = self.api.request(
+                    "GET", f"{upstream_url}/issues?{query}{suffix}", headers=headers,
+                )
+                items = issues_resp.get("items")
+                if not isinstance(items, list):
+                    raise ConnectorError("GitHub did not return the open issues")
+                match = find_duplicate_open_bug_issue(items, fingerprint=plan["bug_fingerprint"], title=plan["title"])
+                if match is not None:
+                    existing_issue = match
+                    target_issue_number = match.get("number")
+                    break
+                if len(items) < 100 and 'rel="next"' not in response_headers.get("link", ""):
+                    break
+        if target_issue_number is not None:
+            _, comment, _ = self.api.request(
+                "POST", f"{upstream_url}/issues/{int(target_issue_number)}/comments",
+                headers=headers, json_body={"body": plan["comment_body"]},
+            )
+            return {
+                "submitted": True,
+                "action_taken": "commented_existing_thread",
+                "duplicate_found": existing_issue is not None,
+                "upstream_repository": upstream,
+                "bug_fingerprint": plan["bug_fingerprint"],
+                "issue_number": int(target_issue_number),
+                "issue_url": str((existing_issue or {}).get("html_url") or f"https://github.com/{upstream}/issues/{int(target_issue_number)}"),
+                "comment": github_comment_summary(comment),
+                "retry_safe": False,
+            }
+        payload: dict[str, Any] = {"title": plan["title"], "body": plan["body"]}
+        if plan.get("labels"):
+            payload["labels"] = list(plan["labels"])
+        _, created, _ = self.api.request("POST", f"{upstream_url}/issues", headers=headers, json_body=payload)
+        return {
+            "submitted": True,
+            "action_taken": "opened_new_issue",
+            "duplicate_found": False,
+            "upstream_repository": upstream,
+            "bug_fingerprint": plan["bug_fingerprint"],
+            "issue": issue_summary(created),
+            "retry_safe": False,
+        }
+
     def _contribute_upstream_fix(self, access_token: str, headers: dict, args: dict) -> dict:
         """Offer a verified local fix upstream: fork, fresh ar-fix branch, cross-fork PR. Never merges."""
         from ..upstream_bugfix_contribution import find_duplicate_open_pr
@@ -996,6 +1064,8 @@ class GitHubAdapter(ProviderAdapter):
             return self._sync_fork(headers, args)
         if operation == "contribute_upstream_fix":
             return self._contribute_upstream_fix(access_token, headers, args)
+        if operation == "report_upstream_bug":
+            return self._report_upstream_bug(headers, args)
         if operation == "create_repository":
             return self._create_repository(headers, args)
         if operation == "update_repository":

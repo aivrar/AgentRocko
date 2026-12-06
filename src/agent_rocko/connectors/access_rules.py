@@ -18,7 +18,7 @@ _RULE_LISTS = ('principals', 'task_ids', 'email_recipients', 'github_repositorie
 # These reviewed adapter operations actually use owner/repo in their provider
 # path/query. An ignored extra argument must never manufacture a target scope.
 GITHUB_REPOSITORY_OPERATIONS = frozenset({
-    'cancel_workflow', 'comment_issue', 'contribute_upstream_fix', 'create_branch', 'create_issue', 'create_or_update_file',
+    'cancel_workflow', 'comment_issue', 'contribute_upstream_fix', 'report_upstream_bug', 'create_branch', 'create_issue', 'create_or_update_file',
     'create_private_repository', 'create_pull_request_review', 'create_release', 'create_repository',
     'delete_branch', 'delete_file', 'delete_repository', 'dispatch_workflow', 'fork_repository', 'get_content',
     'get_discussion', 'get_issue', 'get_pull_request', 'get_pull_request_checks',
@@ -163,15 +163,14 @@ def scoped_arguments(connection: Mapping[str, Any], caller: ConnectorCaller, pro
     elif provider == 'github':
         allowed = rules['github_repositories']
         owner, repo = args.get('owner'), args.get('repo')
-        if operation == 'contribute_upstream_fix':
-            # The pull request targets upstream_repository (the person's fork is
-            # derived from their own login); scope that exact repository.
+        if operation in {'contribute_upstream_fix', 'report_upstream_bug'}:
+            # The PR or bug report targets upstream_repository; scope that exact repository.
             upstream = args.get('upstream_repository')
             if not isinstance(upstream, str) or upstream.count('/') != 1:
-                raise ConnectorPolicyError('An exact upstream_repository is required to contribute a fix')
+                raise ConnectorPolicyError('An exact upstream_repository is required for upstream submissions')
             target_owner, _, target_repo = upstream.partition('/')
             if (owner is not None or repo is not None) and f'{owner}/{repo}'.casefold() != upstream.casefold():
-                raise ConnectorPolicyError('owner/repo must name the upstream repository the fix is offered to')
+                raise ConnectorPolicyError('owner/repo must name the upstream repository targeted')
             owner, repo = target_owner, target_repo
         if (writing or allowed) and operation not in GITHUB_REPOSITORY_OPERATIONS:
             raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed repositories')

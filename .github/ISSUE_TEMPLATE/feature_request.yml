@@ -1,0 +1,26 @@
+name: Feature Request
+description: Suggest a new capability, engine, workflow, or UI improvement for Agent Rocko
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What are you trying to accomplish?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the feature, UX, or workflow you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, model/engine notes, or related issues.
+    validations:
+      required: false

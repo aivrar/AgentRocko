@@ -91,12 +91,14 @@ CONNECTOR_OPERATIONS = _operations()
 # Community self-healing: AR settings actions (no provider call). Changing them
 # to automatic PRs or another upstream needs the person's card unless the local app does it.
 UPSTREAM_PREVIEW_ACTION = "upstream_contribution_preview"
-UPSTREAM_READ_ACTIONS = frozenset({READ_PREFERENCES_ACTION, UPSTREAM_PREVIEW_ACTION})
+UPSTREAM_BUG_PREVIEW_ACTION = "upstream_bug_report_preview"
+UPSTREAM_READ_ACTIONS = frozenset({READ_PREFERENCES_ACTION, UPSTREAM_PREVIEW_ACTION, UPSTREAM_BUG_PREVIEW_ACTION})
 UPSTREAM_EFFECT_ACTIONS = frozenset({
-    SET_PREFERENCES_ACTION, "github.contribute_upstream_fix", "github.fork_repository", "github.sync_fork",
+    SET_PREFERENCES_ACTION, "github.contribute_upstream_fix", "github.report_upstream_bug",
+    "github.fork_repository", "github.sync_fork",
 })
 CONNECTOR_READ_ACTIONS = frozenset(
-    {"accounts", "health", READ_PREFERENCES_ACTION, UPSTREAM_PREVIEW_ACTION}
+    {"accounts", "health", READ_PREFERENCES_ACTION, UPSTREAM_PREVIEW_ACTION, UPSTREAM_BUG_PREVIEW_ACTION}
     | {name for name, row in CONNECTOR_OPERATIONS.items() if row[2] == "read"}
 )
 # account_access changes which agent may use a connected account. It is an
@@ -428,6 +430,19 @@ def _preview_upstream_contribution(manager: ConnectorManager, caller: ConnectorC
     return manager.upstream_contribution_preview(args, caller)
 
 
+def _preview_upstream_bug_report(manager: ConnectorManager, caller: ConnectorCaller,
+                                 payload: Mapping[str, Any]) -> dict[str, Any]:
+    _fields(payload, {"action", "arguments", "connection_id"})
+    arguments = payload.get("arguments", {})
+    if not isinstance(arguments, Mapping) or len(arguments) > _MAX_ARGUMENTS:
+        raise ApplicationServiceError("connectors.invalid_request", "arguments must be a bounded object")
+    args = _thaw_json(arguments)
+    connection_id = _text(payload, "connection_id", required=False, maximum=64)
+    if connection_id:
+        args["connection_id"] = connection_id
+    return manager.upstream_bug_report_preview(args, caller)
+
+
 def _translate(error: Exception) -> ApplicationServiceError:
     if isinstance(error, ApplicationServiceError):
         return error
@@ -534,6 +549,8 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
                 return _set_upstream_preferences(manager, context, caller, payload)
             if action == UPSTREAM_PREVIEW_ACTION:
                 return _preview_upstream_contribution(manager, caller, payload)
+            if action == UPSTREAM_BUG_PREVIEW_ACTION:
+                return _preview_upstream_bug_report(manager, caller, payload)
             row = CONNECTOR_OPERATIONS.get(action)
             if row is None:
                 raise ApplicationServiceError("connectors.invalid_request", "Unknown connector action")
@@ -556,7 +573,7 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
             connection_id = _text(payload, "connection_id", required=False, maximum=64)
             if connection_id:
                 args["connection_id"] = connection_id
-            if operation == "contribute_upstream_fix":
+            if operation in {"contribute_upstream_fix", "report_upstream_bug"}:
                 # Preferences are host state; a caller can never supply them.
                 args = {key: value for key, value in args.items() if not key.startswith("_")}
                 return manager.execute(provider, operation, args, tool_name=tool_name, effect=effect, caller=caller,
@@ -639,6 +656,8 @@ def build_connector_manage_binding(manager: ConnectorManager) -> ApplicationServ
                 return _set_upstream_preferences(manager, context, _caller(context), payload)
             if action == UPSTREAM_PREVIEW_ACTION:
                 return _preview_upstream_contribution(manager, _caller(context), payload)
+            if action == UPSTREAM_BUG_PREVIEW_ACTION:
+                return _preview_upstream_bug_report(manager, _caller(context), payload)
             if action == "disconnect":
                 _fields(payload, {"action", "connection_id"})
                 return manager.disconnect(_text(payload, "connection_id", maximum=64))

@@ -36,12 +36,15 @@ from .connectors.access_rules import valid_github_repository
 from .connectors.core import ConnectorError, ConnectorPolicyError
 
 __all__ = [
-    "AUTO_MODES", "CONTRIBUTE_ACTION", "MODES", "PREFERENCES_FILE", "READ_PREFERENCES_ACTION",
-    "SET_PREFERENCES_ACTION", "UpstreamContributionError", "UpstreamContributionPreferencesStore",
-    "active_preferences", "build_upstream_pr_body", "compute_fix_fingerprint", "contribution_approval_preview",
-    "contribution_needs_card", "extract_workspace_allowlisted_changes", "find_duplicate_open_pr",
-    "normalize_preference_changes", "preference_change_needs_card", "register_active_preferences_store",
-    "scan_and_scrub_contribution", "scrub_local_paths", "upstream_action_needs_card", "validate_contribution_files",
+    "AUTO_MODES", "BUG_FINGERPRINT_MARKER", "BUG_TITLE_PREFIX", "CONTRIBUTE_ACTION", "MODES", "PREFERENCES_FILE",
+    "READ_PREFERENCES_ACTION", "REPORT_BUG_ACTION", "SET_PREFERENCES_ACTION", "UpstreamContributionError",
+    "UpstreamContributionPreferencesStore", "active_preferences", "bug_report_approval_preview",
+    "build_upstream_bug_body", "build_upstream_bug_comment", "build_upstream_pr_body",
+    "compute_bug_fingerprint", "compute_fix_fingerprint", "contribution_approval_preview",
+    "contribution_needs_card", "extract_workspace_allowlisted_changes", "find_duplicate_open_bug_issue",
+    "find_duplicate_open_pr", "normalize_preference_changes", "preference_change_needs_card",
+    "prepare_bug_report", "register_active_preferences_store", "scan_and_scrub_contribution",
+    "scrub_local_paths", "upstream_action_needs_card", "validate_contribution_files",
 ]
 
 MODES = ("off", "ask", "auto_draft", "auto_ready")
@@ -55,6 +58,7 @@ PREFERENCE_FIELDS = ("mode", "upstream_repository", "upstream_base_branch", "ded
 
 # Connector service action names (connectors.invoke / connectors.manage).
 CONTRIBUTE_ACTION = "github.contribute_upstream_fix"
+REPORT_BUG_ACTION = "github.report_upstream_bug"
 READ_PREFERENCES_ACTION = "upstream_contribution_preferences"
 SET_PREFERENCES_ACTION = "set_upstream_contribution_preferences"
 
@@ -63,11 +67,18 @@ ALLOWED_ROOT_FILES = ("agent-rocko.sh", "pyproject.toml", "README.md")
 MAX_FILE_BYTES = 256 * 1024
 MAX_FILES = 30
 MAX_TEXT = {"title": 200, "summary": 8000, "root_cause": 8000, "verification_summary": 8000}
+MAX_BUG_TEXT = {
+    "title": 200, "summary": 8000, "repro_steps": 8000, "expected_behavior": 4000,
+    "actual_behavior": 4000, "diagnostics": 8000, "component": 120,
+}
 
 FINGERPRINT_MARKER = "<!-- ar-fix-fingerprint:{} -->"
 FILES_MARKER = "<!-- ar-fix-files:{} -->"
 TITLE_PREFIX = "[ar-fix]"
+BUG_FINGERPRINT_MARKER = "<!-- ar-bug-fingerprint:{} -->"
+BUG_TITLE_PREFIX = "[ar-bug]"
 _FINGERPRINT_IN_BODY = re.compile(r"<!-- ar-fix-fingerprint:([0-9a-f]{12}) -->")
+_BUG_FINGERPRINT_IN_BODY = re.compile(r"<!-- ar-bug-fingerprint:([0-9a-f]{12}) -->")
 _FILES_IN_BODY = re.compile(r"<!-- ar-fix-files:([^>\n]*) -->")
 _BLOCKED_COMPONENTS = frozenset({".git", "linux-state", "linux-runtime"})
 _BLOCKED_SUFFIXES = (".key", ".pem", ".pfx", ".log", ".vhdx")
@@ -326,6 +337,8 @@ def upstream_action_needs_card(action: Any, payload: Any) -> bool:
     if action == CONTRIBUTE_ACTION:
         arguments = payload.get("arguments") if isinstance(payload, Mapping) else None
         return contribution_needs_card(preferences, arguments)
+    if action == REPORT_BUG_ACTION:
+        return True
     if action == SET_PREFERENCES_ACTION:
         if not isinstance(payload, Mapping):
             return True
@@ -719,3 +732,184 @@ def contribution_approval_preview(arguments: Mapping[str, Any], preferences: Map
             "verification_passed": True, "verification_summary": plan["verification_summary"],
             "fix_fingerprint": plan["fix_fingerprint"], "branch": plan["branch"],
             "mode": plan["mode"], "account_id": plan["account_id"], "plan_hash": plan["plan_hash"], "disabled": False}
+
+
+# --- sanitized upstream bug reports (open new issue or comment on existing thread) ------------------------------
+
+def _normalize_bug_report_title(value: Any) -> str:
+    text = str(value or "").strip()
+    for prefix in (BUG_TITLE_PREFIX, TITLE_PREFIX):
+        if text.lower().startswith(prefix):
+            text = text[len(prefix):]
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", text.casefold()).split())
+
+
+def compute_bug_fingerprint(component: Any, bug_key: Any) -> str:
+    """12 hex characters from the normalized component and bug title/key."""
+    material = json.dumps({
+        "component": _normalize_bug_report_title(component),
+        "bug": _normalize_bug_report_title(bug_key),
+    }, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
+
+
+def find_duplicate_open_bug_issue(open_issues: Any, *, fingerprint: str, title: str) -> dict | None:
+    """An open non-PR issue carrying this bug fingerprint or the same normalized [ar-bug] title."""
+    wanted_title = _normalize_bug_report_title(title)
+    for issue in open_issues if isinstance(open_issues, (list, tuple)) else ():
+        if not isinstance(issue, Mapping) or issue.get("pull_request") is not None:
+            continue
+        body = str(issue.get("body") or "")
+        issue_title = str(issue.get("title") or "")
+        if fingerprint in _BUG_FINGERPRINT_IN_BODY.findall(body):
+            return dict(issue)
+        if issue_title.strip().lower().startswith(BUG_TITLE_PREFIX) and wanted_title:
+            if _normalize_bug_report_title(issue_title) == wanted_title:
+                return dict(issue)
+    return None
+
+
+def bug_report_title(title: str) -> str:
+    cleaned = " ".join(str(title or "").split())
+    return cleaned if cleaned.lower().startswith(BUG_TITLE_PREFIX) else f"{BUG_TITLE_PREFIX} {cleaned}"
+
+
+def build_upstream_bug_body(*, summary: str, repro_steps: str = "", expected_behavior: str = "",
+                            actual_behavior: str = "", diagnostics: str = "", component: str = "",
+                            fingerprint: str, source_revision: str = "") -> str:
+    lines = ["## Summary", "", summary.strip() or "_Not provided._", ""]
+    if component.strip():
+        lines += ["## Component", "", f"`{component.strip()}`", ""]
+    if repro_steps.strip():
+        lines += ["## Steps to Reproduce", "", repro_steps.strip(), ""]
+    if expected_behavior.strip() or actual_behavior.strip():
+        lines += ["## Expected vs. Actual Behavior", ""]
+        if expected_behavior.strip():
+            lines += [f"**Expected:** {expected_behavior.strip()}", ""]
+        if actual_behavior.strip():
+            lines += [f"**Actual:** {actual_behavior.strip()}", ""]
+    if diagnostics.strip():
+        lines += ["## Sanitized Diagnostics", "", diagnostics.strip(), ""]
+    if source_revision:
+        lines += ["## Shipped Revision", "", f"`source_revision`: `{source_revision}`", ""]
+    lines += [
+        "_Reported from Agent Rocko with automatic secret scanning and local-path scrubbing._",
+        "",
+        BUG_FINGERPRINT_MARKER.format(fingerprint),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def build_upstream_bug_comment(*, summary: str, repro_steps: str = "", diagnostics: str = "",
+                               component: str = "", fingerprint: str, source_revision: str = "") -> str:
+    lines = ["### Additional Sanitized Report from Agent Rocko", "", summary.strip() or "_Not provided._", ""]
+    if component.strip():
+        lines += [f"- **Component:** `{component.strip()}`"]
+    if source_revision:
+        lines += [f"- **Shipped revision:** `{source_revision}`"]
+    if component.strip() or source_revision:
+        lines.append("")
+    if repro_steps.strip():
+        lines += ["**Reproduction notes:**", "", repro_steps.strip(), ""]
+    if diagnostics.strip():
+        lines += ["**Sanitized diagnostics:**", "", diagnostics.strip(), ""]
+    lines += [BUG_FINGERPRINT_MARKER.format(fingerprint)]
+    return "\n".join(lines) + "\n"
+
+
+def prepare_bug_report(arguments: Mapping[str, Any], preferences: Mapping[str, Any], *,
+                       repo_roots: Any = None) -> dict[str, Any]:
+    """Validate, secret-scan, and path-scrub a github.report_upstream_bug request."""
+    args = _thaw(arguments)
+    expected_hash = args.get("expected_plan_hash")
+    if "expected_plan_hash" in args and (
+        not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
+    ):
+        raise UpstreamContributionError("expected_plan_hash must be a SHA-256 digest")
+    texts: dict[str, str] = {}
+    for name, cap in MAX_BUG_TEXT.items():
+        value = args.get(name, "")
+        if not isinstance(value, str) or len(value) > cap:
+            raise UpstreamContributionError(f"{name} must be text of at most {cap} characters")
+        texts[name] = value.strip()
+    if not texts["title"] or "\n" in texts["title"] or "\r" in texts["title"]:
+        raise UpstreamContributionError("title must be one non-empty line")
+    if not texts["summary"]:
+        raise UpstreamContributionError("summary is required")
+    issue_number = args.get("issue_number")
+    if issue_number is not None:
+        if type(issue_number) is not int or not 1 <= issue_number <= 10_000_000:
+            raise UpstreamContributionError("issue_number must be a positive integer")
+    raw_labels = args.get("labels", ["bug"])
+    if not isinstance(raw_labels, list) or len(raw_labels) > 5 or not all(
+        isinstance(item, str) and 1 <= len(item.strip()) <= 50 for item in raw_labels
+    ):
+        raise UpstreamContributionError("labels must be a list of up to 5 short label names")
+    labels = [item.strip() for item in raw_labels]
+    dedupe = args.get("dedupe_open_issues", True)
+    if type(dedupe) is not bool:
+        raise UpstreamContributionError("dedupe_open_issues must be true or false")
+    upstream = _repository(args.get("upstream_repository", preferences.get("upstream_repository")))
+    revision = args.get("source_revision", preferences.get("source_revision", ""))
+    if not isinstance(revision, str) or (revision and not re.fullmatch(r"[0-9a-fA-F]{7,64}", revision)):
+        raise UpstreamContributionError("source_revision must be a commit or manifest hash")
+    bug_key = args.get("bug_key", "")
+    if not isinstance(bug_key, str) or len(bug_key) > 200:
+        raise UpstreamContributionError("bug_key must be short text")
+
+    # Secret scan + local path scrub on every text field
+    combined_root = "\n".join(filter(None, (texts["repro_steps"], texts["expected_behavior"], texts["actual_behavior"])))
+    scan_and_scrub_contribution(
+        title=texts["title"],
+        summary=texts["summary"],
+        files=[],
+        root_cause=combined_root,
+        verification_summary=texts["diagnostics"],
+        pr_body=texts["component"],
+        repo_roots=repo_roots,
+    )
+    scrubbed = {k: scrub_local_paths(v, repo_roots) for k, v in texts.items()}
+    fingerprint = compute_bug_fingerprint(scrubbed["component"], bug_key or scrubbed["title"])
+    title = bug_report_title(scrubbed["title"])
+    body = build_upstream_bug_body(
+        summary=scrubbed["summary"], repro_steps=scrubbed["repro_steps"],
+        expected_behavior=scrubbed["expected_behavior"], actual_behavior=scrubbed["actual_behavior"],
+        diagnostics=scrubbed["diagnostics"], component=scrubbed["component"],
+        fingerprint=fingerprint, source_revision=revision.lower(),
+    )
+    comment_body = build_upstream_bug_comment(
+        summary=scrubbed["summary"], repro_steps=scrubbed["repro_steps"],
+        diagnostics=scrubbed["diagnostics"], component=scrubbed["component"],
+        fingerprint=fingerprint, source_revision=revision.lower(),
+    )
+    scan_and_scrub_contribution(title=title, summary="", files=[], pr_body=body + "\n" + comment_body, repo_roots=repo_roots)
+    account_id = preferences.get("account_id", "")
+    plan_hash = _sha256_json({
+        "kind": "upstream_bug_report",
+        "upstream_repository": upstream, "account_id": account_id,
+        "issue_number": issue_number, "title": title, "body": body,
+        "comment_body": comment_body, "labels": labels, "dedupe_open_issues": dedupe,
+    })
+    if expected_hash is not None and expected_hash != plan_hash:
+        raise ConnectorPolicyError("Stale upstream bug report plan. Review the current report before approving it again.")
+    return {
+        "upstream_repository": upstream, "account_id": account_id, "plan_hash": plan_hash,
+        "issue_number": issue_number, "title": title, "body": body, "comment_body": comment_body,
+        "component": scrubbed["component"], "labels": labels, "bug_fingerprint": fingerprint,
+        "dedupe_open_issues": dedupe, "source_revision": revision.lower(),
+    }
+
+
+def bug_report_approval_preview(arguments: Mapping[str, Any], preferences: Mapping[str, Any]) -> dict[str, Any]:
+    plan = prepare_bug_report(arguments, preferences)
+    return {
+        "upstream_repository": plan["upstream_repository"],
+        "issue_number": plan["issue_number"],
+        "title": plan["title"],
+        "component": plan["component"],
+        "labels": plan["labels"],
+        "bug_fingerprint": plan["bug_fingerprint"],
+        "dedupe_open_issues": plan["dedupe_open_issues"],
+        "account_id": plan["account_id"],
+        "plan_hash": plan["plan_hash"],
+    }
