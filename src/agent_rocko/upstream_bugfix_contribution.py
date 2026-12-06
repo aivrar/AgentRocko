@@ -63,7 +63,7 @@ READ_PREFERENCES_ACTION = "upstream_contribution_preferences"
 SET_PREFERENCES_ACTION = "set_upstream_contribution_preferences"
 
 ALLOWED_PREFIXES = ("src/", "tests/", "packaging/", "config/product/", "contracts/", "native/")
-ALLOWED_ROOT_FILES = ("agent-rocko.sh", "pyproject.toml", "README.md")
+ALLOWED_ROOT_FILES = ("agent-rocko.sh", "pyproject.toml", "README.md", "CONTRIBUTING.md")
 MAX_FILE_BYTES = 256 * 1024
 MAX_FILES = 30
 MAX_TEXT = {"title": 200, "summary": 8000, "root_cause": 8000, "verification_summary": 8000}
