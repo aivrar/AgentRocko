@@ -76,3 +76,25 @@ def test_commit_exhaustion_stops_resident_batch_but_not_cleanup(monkeypatch):
     guard=host.HostResourcePressureGuard(host_observer=lambda: windows_sample(free_commit=GIB//2))
     assert guard.for_effect(heavy_request()).startswith('host_pressure_commit:')
     assert guard.for_effect(heavy_request(admission_class='recovery')) is None
+
+
+def test_windows_commit_details_omits_underflowed_system_cache(monkeypatch):
+    def fake_get_perf(ptr, size):
+        info = ptr._obj
+        info.PageSize = 4096
+        info.PhysicalTotal = 16 * 1024 * 1024
+        info.CommitLimit = 32 * 1024 * 1024
+        info.CommitTotal = 10 * 1024 * 1024
+        info.SystemCache = (1 << 64) - 40889  # 0xffffffffffff6047 underflow
+        return 1
+
+    fake_psapi = SimpleNamespace(GetPerformanceInfo=fake_get_perf)
+    monkeypatch.setattr(memory.ctypes, 'WinDLL', lambda name, **kwargs: fake_psapi, raising=False)
+    details = memory.windows_commit_details()
+    assert details == {
+        'commit_limit_bytes': 32 * 1024 * 1024 * 4096,
+        'commit_used_bytes': 10 * 1024 * 1024 * 4096,
+    }
+    assert 'cache_bytes' not in details
+    assert 'cachePages -ge 0' in host._WINDOWS_COUNTER_SAMPLE
+
