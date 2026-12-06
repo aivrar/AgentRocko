@@ -2655,15 +2655,20 @@ def build_component_application_service_bindings(
                     upstream = reviewed.get("upstream_review")
                     preparation = upstream.get("preparation") if isinstance(upstream, Mapping) else None
                     from .python_release_preparation import PACK_PREPARATION_RECIPES
-                    if (
-                        "timeout_seconds" not in payload
-                        and isinstance(preparation, Mapping)
-                        and (
+                    if "timeout_seconds" not in payload and isinstance(preparation, Mapping):
+                        if (
                             preparation.get("recipe") in PACK_PREPARATION_RECIPES
                             or preparation.get("may_compile") is True
-                        )
-                    ):
-                        timeout = 1800
+                        ):
+                            timeout = 1800
+                        elif (
+                            preparation.get("runtime_asset") is not None
+                            or (
+                                isinstance(preparation.get("download_bytes_upper_bound"), int)
+                                and preparation["download_bytes_upper_bound"] > 512 * 1024**2
+                            )
+                        ):
+                            timeout = 1200
                     stage2_fields: dict[str, Any] = {}
                     if "prepared_review_sha256" in payload or accepted_licenses is not None:
                         if accepted_licenses is None:
