@@ -329,3 +329,37 @@ def test_task_authorization_refuses_restart_and_apply_for_sub_orchestrator_befor
         )
         with pytest.raises(MediatedToolGrantRefused, match="Only the user or main Rocko"):
             auth.authorize(inv)
+
+
+def test_place_under_owner_allows_descendant_sub_orchestrator_but_blocks_upward_or_sibling(tmp_path, monkeypatch):
+    from agent_rocko import task_new_projects as projects
+
+    fabric = _fabric(tmp_path)
+    _add(fabric, "exec-a", kind="sub_orchestrator", parent="rocko", capabilities=(), depth=2)
+    _add(fabric, "exec-b", kind="sub_orchestrator", parent="rocko", capabilities=(), depth=2)
+    _add(fabric, "exec-a-sub", kind="sub_orchestrator", parent="exec-a", capabilities=(), depth=1)
+    _add(fabric, "leaf-w", kind="worker", parent="rocko", capabilities=(), depth=0)
+
+    monkeypatch.setattr("agent_rocko.workflow_delivery_origin.resolve_workflow_continuation", lambda *a, **k: {"origin": {}})
+    monkeypatch.setattr(projects, "execution_source", lambda *args: None)
+    monkeypatch.setattr(projects, "assignment", lambda *args: None)
+    fabric.task_workspace_authority = SimpleNamespace(runtime=None)
+
+    # Master rocko can seed children directly under its own active sub-orchestrators (and grandchildren) without a project.
+    projects.place_under_owner(fabric, parent_id="exec-a", principal_id="capsule/rocko", command_id="c1", context=None)
+    projects.place_under_owner(fabric, parent_id="exec-a-sub", principal_id="capsule/rocko", command_id="c2", context=None)
+
+    # A sub-orchestrator can place children under its own descendant sub-orchestrator.
+    projects.place_under_owner(fabric, parent_id="exec-a-sub", principal_id="capsule/exec-a", command_id="c3", context=None)
+
+    # Upward (rocko), sibling (exec-b), and non-sub-orchestrator leaf worker targets are still refused.
+    from agent_rocko.mediated_tool_contracts import MediatedToolPermissionDenied
+
+    for principal, target in (
+        ("capsule/exec-a", "rocko"),
+        ("capsule/exec-a", "exec-b"),
+        ("capsule/exec-a-sub", "exec-a"),
+        ("capsule/rocko", "leaf-w"),
+    ):
+        with pytest.raises(MediatedToolPermissionDenied, match="must be the owner of a project"):
+            projects.place_under_owner(fabric, parent_id=target, principal_id=principal, command_id="bad", context=None)
