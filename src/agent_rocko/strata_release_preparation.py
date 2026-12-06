@@ -22,6 +22,8 @@ RECIPE = 'strata-release-components'
 _VERSION = r'[0-9]+(?:\.[0-9]+){2,3}'
 _TAG_REF = r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}'
 _ENGINE_NAME = r'strata-engine-(' + _VERSION + r')-linux-x86_64-cuda-cuda13\.tar\.gz'
+_Q4_LITE_NAME = r'strata-q4-lite-(' + _VERSION + r')-linux-x86_64-cuda-cuda13\.tar\.gz'
+_ANY_ENGINE_NAME = r'strata-(?:engine|q4-lite)-(' + _VERSION + r')-linux-x86_64-cuda-cuda13\.tar\.gz'
 _CONTROL_NAME = r'strata-control-(' + _VERSION + r')-linux-x86_64\.tar\.gz'
 _ASSET_FIELDS = {'url', 'bytes', 'sha256', 'release_ref', 'release_prerelease'}
 _REVIEW_FIELDS = {'schema_version', 'release', 'architecture', 'recipe', 'cuda', 'asset', 'control_asset', 'adapter_sha256',
@@ -46,15 +48,23 @@ def validate_component_review(value):
     if source['component_id'] != 'inference.strata' or source['channel'] not in {'stable', 'explicit'}:
         raise ValueError('Current Strata requires an exact published component release')
     expected_names = {
-        'asset': f"strata-engine-{value['component_version']}-linux-x86_64-cuda-cuda13.tar.gz",
-        'control_asset': f"strata-control-{value.get('control_version', value['component_version'])}-linux-x86_64.tar.gz",
+        'asset': (
+            f"strata-engine-{value['component_version']}-linux-x86_64-cuda-cuda13.tar.gz",
+            f"strata-q4-lite-{value['component_version']}-linux-x86_64-cuda-cuda13.tar.gz",
+        ),
+        'control_asset': (
+            f"strata-control-{value.get('control_version', value['component_version'])}-linux-x86_64.tar.gz",
+        ),
     }
-    for field, name in expected_names.items():
+    for field, names in expected_names.items():
         asset = value[field]
         if (not isinstance(asset, dict) or set(asset) != _ASSET_FIELDS
                 or not isinstance(asset['release_ref'], str)
                 or re.fullmatch(_TAG_REF, asset['release_ref']) is None
-                or asset['url'] != 'https://github.com/Niko1221/Strata/releases/download/' + quote(asset['release_ref'], safe='') + '/' + name
+                or asset['url'] not in {
+                    'https://github.com/Niko1221/Strata/releases/download/' + quote(asset['release_ref'], safe='') + '/' + name
+                    for name in names
+                }
                 or type(asset['release_prerelease']) is not bool
                 or (source['channel'] == 'stable' and asset['release_prerelease'])
                 or type(asset['bytes']) is not int or not 1 <= asset['bytes'] <= (2 * 1024**3 if field == 'asset' else 256 * 1024**2)
@@ -178,21 +188,40 @@ def _select_feed_components(source, metadata, assets, *, fetcher, feed_reader):
         raise ValueError('Strata release feed control version differs from its package archive')
     if 'version' in control_pkg and control_pkg['version'] != control_version:
         raise ValueError('Strata release feed control package version differs from its archive')
-    engine_rows = []
-    for pkg in engine_section['packages']:
-        if not isinstance(pkg, dict) or pkg.get('platform') != 'linux-x86_64' or pkg.get('backend') != 'cuda':
-            continue
-        raw_url = pkg.get('url')
-        tail = raw_url.rsplit('/', 1)[-1] if isinstance(raw_url, str) else ''
-        if pkg.get('variant') == 'cuda13' or re.fullmatch(_ENGINE_NAME, tail) is not None:
-            engine_rows.append(pkg)
-    if len(engine_rows) != 1:
-        raise ValueError('Strata release feed needs one unambiguous Linux x86_64 CUDA 13 engine package')
-    engine_pkg = engine_rows[0]
+    # Prefer the q4_lite shape engine when published in strata-feed.json because
+    # its archive ships BOTH the standard `strata` binary AND `strata-q4-lite`
+    # (for Qwen4-35B-A3B) + `strata-vision` + CUDA 13 libraries in one bundle.
+    shape_section = feed.get('shape_engines')
+    q4_lite_rows = []
+    if isinstance(shape_section, dict) and isinstance(shape_section.get('packages'), list) and len(shape_section['packages']) <= 256:
+        for pkg in shape_section['packages']:
+            if (not isinstance(pkg, dict) or pkg.get('platform') != 'linux-x86_64'
+                    or pkg.get('backend') != 'cuda' or pkg.get('shape') != 'q4_lite'):
+                continue
+            raw_url = pkg.get('url')
+            tail = raw_url.rsplit('/', 1)[-1] if isinstance(raw_url, str) else ''
+            if pkg.get('variant') == 'cuda13' or re.fullmatch(_Q4_LITE_NAME, tail) is not None:
+                q4_lite_rows.append(pkg)
+    if len(q4_lite_rows) == 1:
+        engine_pkg = q4_lite_rows[0]
+        engine_pattern = _Q4_LITE_NAME
+    else:
+        engine_rows = []
+        for pkg in engine_section['packages']:
+            if not isinstance(pkg, dict) or pkg.get('platform') != 'linux-x86_64' or pkg.get('backend') != 'cuda':
+                continue
+            raw_url = pkg.get('url')
+            tail = raw_url.rsplit('/', 1)[-1] if isinstance(raw_url, str) else ''
+            if pkg.get('variant') == 'cuda13' or re.fullmatch(_ENGINE_NAME, tail) is not None:
+                engine_rows.append(pkg)
+        if len(engine_rows) != 1:
+            raise ValueError('Strata release feed needs one unambiguous Linux x86_64 CUDA 13 engine package')
+        engine_pkg = engine_rows[0]
+        engine_pattern = _ENGINE_NAME
     if 'variant' in engine_pkg and engine_pkg['variant'] != 'cuda13':
         raise ValueError('Strata release feed engine package variant is not cuda13')
     engine_tag, engine_name, engine_version = _parse_feed_package_url(
-        engine_pkg.get('url'), default_tag=source['upstream_ref'], name_pattern=_ENGINE_NAME)
+        engine_pkg.get('url'), default_tag=source['upstream_ref'], name_pattern=engine_pattern)
     if engine_pkg.get('version') != engine_version:
         raise ValueError('Strata release feed engine version differs from its package archive')
     releases = {source['upstream_ref']: (metadata, assets)}
@@ -325,7 +354,7 @@ def component_inputs(review, directory, *, downloader, cancelled, deadline, prog
     manifest=json.loads(read_bounded_bytes(engine/'engine-component.json',max_bytes=1024**2))
     variant = manifest.get('variant')
     cuda13_variant = variant == 'cuda13' or (variant is None and '+cuda13' in str(manifest.get('build_id') or ''))
-    if (manifest.get('schema_version')!=2 or manifest.get('id')!='strata-engine' or manifest.get('version')!=version
+    if (manifest.get('schema_version')!=2 or manifest.get('id') not in {'strata-engine', 'strata-q4-lite'} or manifest.get('version')!=version
             or manifest.get('platform')!='linux-x86_64' or manifest.get('backend')!='cuda'
             or not cuda13_variant or manifest.get('entrypoint')!='strata'
             or not isinstance(manifest.get('files'),list) or not 1<=len(manifest['files'])<=64):
@@ -416,7 +445,7 @@ def component_inputs(review, directory, *, downloader, cancelled, deadline, prog
             add(output,path,'strata/source/'+path.relative_to(control).as_posix())
         for name in sorted(declared|{'engine-component.json'}):
             target='strata/native/lib/'+name if name.endswith(('.so','.so.13')) else 'strata/native/'+name
-            add(output,engine/name,target,executable=name in {'strata','strata-vision'} or name.startswith('strata-split-') or name.endswith(('.so','.so.13')))
+            add(output,engine/name,target,executable=name in {'strata','strata-q4-lite','strata-vision'} or name.startswith('strata-split-') or name.endswith(('.so','.so.13')))
         for path in sorted((gguf_root/'gguf-py').rglob('*')):
             if not path.is_dir():
                 add(output,path,'strata/source/third_party/llama.cpp/'+path.relative_to(gguf_root).as_posix())
@@ -445,7 +474,10 @@ def probe_installed_components(runtime, runner, *, timeout_seconds):
     # Upstream Strata 0.1.73 has an unescaped '% s' in its --help string passed
     # to printf(), causing SIGSEGV on --help; --version verifies dynamic linking
     # and binary execution cleanly across all Strata engine releases.
-    commands=[[str(runtime/'strata/native/strata'),'--version']]+[
+    commands=[[str(runtime/'strata/native/strata'),'--version']]
+    if (runtime/'strata/native/strata-q4-lite').is_file():
+        commands.append([str(runtime/'strata/native/strata-q4-lite'),'--version'])
+    commands+=[
         [str(python),'-I','-B',str(source/name),'--help']
         for name in ('tools/iq_pack.py','tools/mtp_rt.py','serve/server.py')]
     deadline=time.monotonic()+min(timeout_seconds,120)

@@ -532,4 +532,126 @@ def test_strata_version_probe_env_allowlist_and_rejection(tmp_path, monkeypatch)
             environment_overrides=env,
         )
 
+    res_q4 = runner.run(
+        'help-probe',
+        [str(runtime / 'strata/native/strata-q4-lite'), '--version'],
+        cwd=runtime,
+        timeout_seconds=10,
+        environment_overrides=env,
+    )
+    assert res_q4.returncode == 0
+    assert launched[-1] == [str(runtime / 'strata/native/strata-q4-lite'), '--version']
+
+
+def test_strata_feed_prefers_q4_lite_shape_engine_and_probes_both_binaries(tmp_path):
+    import hashlib
+    import io
+    import tarfile
+    import time
+    from types import SimpleNamespace
+    from agent_rocko.strata_release_preparation import component_inputs, probe_installed_components
+
+    source = {
+        'schema_version': 1, 'component_id': 'inference.strata', 'channel': 'stable', 'version': '0.2.28',
+        'revision': 'a' * 40, 'upstream_ref': 'v0.2.28',
+        'source_url': 'https://github.com/Niko1221/Strata/archive/' + 'a' * 40 + '.tar.gz',
+        'checked_at_ns': 1, 'metadata_sha256': 'b' * 64,
+    }
+    source['resolution_sha256'] = _digest(source)
+    q4_files = {
+        'strata': b'engine', 'strata-q4-lite': b'q4-lite-engine', 'strata-vision': b'vision',
+        'libcublas.so.13': b'blas', 'libcublasLt.so.13': b'blasLt', 'libcudart.so.13': b'cuda',
+    }
+    q4_manifest = {
+        'schema_version': 2, 'id': 'strata-q4-lite', 'version': '0.1.75.1', 'platform': 'linux-x86_64',
+        'backend': 'cuda', 'variant': 'cuda13', 'entrypoint': 'strata', 'shape': 'q4_lite',
+        'files': [{'path': n, 'bytes': len(v), 'sha256': hashlib.sha256(v).hexdigest()} for n, v in q4_files.items()],
+    }
+    bundle = {
+        'schema_version': 1, 'component': 'strata-control', 'version': '0.1.75.2', 'target': 'linux-x86_64',
+        'acquires_at_runtime': False, 'python': {'version': '3.12.15'}, 'installed': {'numpy': '2.5.3'},
+    }
+    archives = {}
+    q4_path = tmp_path / 'q4.tar.gz'
+    with tarfile.open(q4_path, 'w:gz') as ar:
+        for n, v in (q4_files | {'engine-component.json': json.dumps(q4_manifest).encode()}).items():
+            row = tarfile.TarInfo(n); row.size = len(v); ar.addfile(row, io.BytesIO(v))
+    ctrl_path = tmp_path / 'ctrl.tar.gz'
+    with tarfile.open(ctrl_path, 'w:gz') as ar:
+        for n, v in {
+            'BUNDLE.json': json.dumps(bundle).encode(), 'python/bin/python3.12': b'py',
+            'serve/server.py': b'srv', 'setup.py': ('LLAMA_CPP_COMMIT = "' + 'f' * 40 + '"\n').encode(),
+        }.items():
+            row = tarfile.TarInfo(n); row.size = len(v); ar.addfile(row, io.BytesIO(v))
+    gguf_path = tmp_path / 'gguf.tar.gz'
+    with tarfile.open(gguf_path, 'w:gz') as ar:
+        for n, v in {'llama/gguf-py/gguf/__init__.py': b'# gguf', 'llama/LICENSE': b'MIT'}.items():
+            row = tarfile.TarInfo(n); row.size = len(v); ar.addfile(row, io.BytesIO(v))
+
+    q4_sha = hashlib.sha256(q4_path.read_bytes()).hexdigest()
+    ctrl_sha = hashlib.sha256(ctrl_path.read_bytes()).hexdigest()
+    q4_name = 'strata-q4-lite-0.1.75.1-linux-x86_64-cuda-cuda13.tar.gz'
+    ctrl_name = 'strata-control-0.1.75.2-linux-x86_64.tar.gz'
+    feed_bytes = json.dumps({
+        'schema_version': 1,
+        'control': {'version': '0.1.75.2', 'packages': [
+            {'platform': 'linux-x86_64', 'version': '0.1.75.2', 'url': ctrl_name, 'sha256': ctrl_sha, 'size': ctrl_path.stat().st_size},
+        ]},
+        'engine': {'packages': [
+            {'platform': 'linux-x86_64', 'backend': 'cuda', 'variant': 'cuda13', 'version': '0.1.73',
+             'url': 'https://github.com/Niko1221/Strata/releases/download/v0.2.25/strata-engine-0.1.73-linux-x86_64-cuda-cuda13.tar.gz',
+             'sha256': '1' * 64, 'size': 100},
+        ]},
+        'shape_engines': {'packages': [
+            {'platform': 'linux-x86_64', 'backend': 'cuda', 'variant': 'cuda13', 'shape': 'q4_lite', 'version': '0.1.75.1',
+             'url': q4_name, 'sha256': q4_sha, 'size': q4_path.stat().st_size},
+        ]},
+    }).encode()
+    feed_sha = hashlib.sha256(feed_bytes).hexdigest()
+    base_dl = 'https://github.com/Niko1221/Strata/releases/download/v0.2.28/'
+    metadata = {
+        'tag_name': 'v0.2.28', 'draft': False, 'prerelease': False,
+        'assets': [
+            {'name': 'strata-feed.json', 'browser_download_url': base_dl + 'strata-feed.json', 'size': len(feed_bytes), 'digest': 'sha256:' + feed_sha},
+            {'name': ctrl_name, 'browser_download_url': base_dl + ctrl_name, 'size': ctrl_path.stat().st_size, 'digest': 'sha256:' + ctrl_sha},
+            {'name': q4_name, 'browser_download_url': base_dl + q4_name, 'size': q4_path.stat().st_size, 'digest': 'sha256:' + q4_sha},
+        ],
+    }
+    archives[base_dl + ctrl_name] = ctrl_path
+    archives[base_dl + q4_name] = q4_path
+    archives['https://github.com/ggml-org/llama.cpp/archive/' + 'f' * 40 + '.tar.gz'] = gguf_path
+
+    class Fetcher:
+        def fetch(self, url, **kwargs):
+            return json.dumps(metadata).encode()
+
+    review = component_review(source, architecture='x86_64', fetcher=Fetcher(), feed_reader=lambda url: feed_bytes)
+    assert review['component_version'] == '0.1.75.1'
+    assert review['control_version'] == '0.1.75.2'
+    assert review['asset']['url'].endswith(q4_name)
+    assert validate_component_review(review) == review
+
+    work = tmp_path / 'work'; work.mkdir(); (work / 'inputs').mkdir()
+    result = component_inputs(
+        review, work,
+        downloader=lambda url, path, **kw: path.write_bytes(archives[url].read_bytes()),
+        cancelled=lambda: False, deadline=time.monotonic() + 30, progress=lambda **k: None,
+    )
+    with tarfile.open(result['support_archive']) as ar:
+        assert ar.getmember('strata/native/strata-q4-lite').mode & 0o111
+        assert ar.getmember('strata/native/strata').mode & 0o111
+
+    rt = tmp_path / 'rt'
+    (rt / 'strata/native').mkdir(parents=True)
+    (rt / 'strata/native/strata').write_bytes(b'x')
+    (rt / 'strata/native/strata-q4-lite').write_bytes(b'x')
+    probed = []
+    def fake_run(phase, cmd, **kwargs):
+        probed.append(cmd)
+        return SimpleNamespace(status='completed', returncode=0, as_dict=lambda: {'cmd': cmd})
+    probe_installed_components(rt, SimpleNamespace(run=fake_run), timeout_seconds=30)
+    assert [str(rt / 'strata/native/strata'), '--version'] in probed
+    assert [str(rt / 'strata/native/strata-q4-lite'), '--version'] in probed
+
+
 
