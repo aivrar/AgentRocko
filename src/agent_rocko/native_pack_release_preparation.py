@@ -215,13 +215,17 @@ class NativePackReleasePreparer:
         _check(cancelled, deadline)
         if run.status != 'completed' or run.returncode != 0:
             raise ValueError('Magnitude native version probe failed or returned an unsupported result')
-        text = binary_identity(read_bounded_bytes(Path(run.log_path), max_bytes=65536))
+        version_raw = read_bounded_bytes(Path(run.log_path), max_bytes=65536)
+        text = binary_identity(version_raw)
+        api_version = json.loads(version_raw).get('api_version', 1)
         help_run = self.runner.run('help-probe', [str(tree/'bin/magnitude-inference'), 'serve', '--help'], cwd=tree,
             timeout_seconds=max(1,min(30,int(deadline-time.monotonic()))),cancellation=cancellation,
             environment_overrides={'LD_LIBRARY_PATH':str(tree/'runtime')})
         help_text = read_bounded_bytes(Path(help_run.log_path), max_bytes=256*1024)
-        if help_run.status != 'completed' or help_run.returncode != 0 or any(flag not in help_text for flag in (
-                b'--bind',b'--instance-id',b'--installation',b'--model-store',b'--cache-root',b'--hf-cache')):
+        required_flags = (b'--bind', b'--instance-id', b'--installation', b'--model-store', b'--cache-root')
+        if api_version == 1:
+            required_flags = (*required_flags, b'--hf-cache')
+        if help_run.status != 'completed' or help_run.returncode != 0 or any(flag not in help_text for flag in required_flags):
             raise ValueError('Current Magnitude release lacks AR required headless launch controls')
         inputs = directory / 'inputs'; inputs.mkdir()
         files, paths = [], {}
@@ -237,7 +241,10 @@ class NativePackReleasePreparer:
             return add(path, relative, 'ar-derived:sha256:' + _digest_file(path), **kwargs)
         add(archive, 'inputs/runtime.tar.gz', asset['url'])
         generated('bin/magnitude', adapter(), executable=True)
-        generated('inputs/installation.json', json.dumps({'schemaVersion':1,'nativeBuild':text}).encode())
+        install_doc = {'schemaVersion': 1, 'nativeBuild': text}
+        if api_version != 1:
+            install_doc['apiVersion'] = api_version
+        generated('inputs/installation.json', json.dumps(install_doc).encode())
         generated('preparation/source-release.json', source_identity(value))
         notice = license_path.read_bytes() + b'\n\nNVIDIA NVRTC:\n' + (tree/'runtime/NVRTC-LICENSE.txt').read_bytes()
         notice_sha = generated('licenses/runtime-notices.txt', notice, role='license')
