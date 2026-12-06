@@ -7129,6 +7129,8 @@ class OrchestratorFabric:
             self._wait_while_work_runs()
             if hasattr(self.event_store, "ensure_workflow_dispatch_index"):
                 self.event_store.ensure_workflow_dispatch_index()
+            if hasattr(self.event_store, "ensure_stream_seq_hash_index"):
+                self.event_store.ensure_stream_seq_hash_index()
         except Exception:
             pass
         try:
