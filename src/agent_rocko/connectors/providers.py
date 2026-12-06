@@ -666,7 +666,12 @@ class GitHubAdapter(ProviderAdapter):
 
     def _contribute_upstream_fix(self, access_token: str, headers: dict, args: dict) -> dict:
         """Offer a verified local fix upstream: fork, fresh ar-fix branch, cross-fork PR. Never merges."""
-        from ..upstream_bugfix_contribution import find_duplicate_open_pr
+        from ..upstream_bugfix_contribution import (
+            MAX_FILE_BYTES,
+            apply_contribution_edits,
+            find_duplicate_open_pr,
+            scan_and_scrub_contribution,
+        )
 
         args = dict(args)
         plan = args.pop("_upstream_plan", None)
@@ -770,9 +775,42 @@ class GitHubAdapter(ProviderAdapter):
         commits: list[dict] = []
         for row in plan["files"]:
             deleting = row["action"] == "delete"
+            patching = row["action"] == "patch"
             file_args = {"owner": fork_owner, "repo": fork_repo, "path": row["path"], "branch": branch,
                          "message": f"{plan['title']} ({'delete' if deleting else 'update'} {row['path']})"[:4000]}
-            if not deleting:
+            if patching:
+                try:
+                    _, existing_file, _ = self.api.request(
+                        "GET", f"{fork_url}/contents/{_ref_path(row['path'])}?ref={urllib.parse.quote(branch, safe='')}",
+                        headers=headers,
+                    )
+                except ConnectorError as error:
+                    raise ConnectorError(
+                        f"Reading {row['path']} on {fork_owner}/{fork_repo} branch {branch} failed ({_clip(error, 300)}); "
+                        "no pull request was opened") from error
+                if existing_file.get("type") != "file" or existing_file.get("encoding") != "base64":
+                    raise ConnectorError(
+                        f"Cannot patch {row['path']} on {fork_owner}/{fork_repo}: target is not a readable text file"
+                    )
+                raw_existing = base64.b64decode(str(existing_file.get("content") or ""))
+                if len(raw_existing) > MAX_FILE_BYTES:
+                    raise ConnectorError(
+                        f"Cannot patch {row['path']}: file exceeds the {MAX_FILE_BYTES // 1024} KiB contribution limit"
+                    )
+                try:
+                    original_text = raw_existing.decode("utf-8")
+                except UnicodeDecodeError as error:
+                    raise ConnectorError(f"Cannot patch {row['path']}: file is not valid UTF-8 text") from error
+                patched_text = apply_contribution_edits(original_text, row["edits"], path=row["path"])
+                scan_and_scrub_contribution(
+                    title=plan["title"],
+                    summary="",
+                    files=[{"path": row["path"], "action": "upsert", "content": patched_text}],
+                )
+                file_args["content"] = patched_text
+                if isinstance(existing_file.get("sha"), str) and _GITHUB_SHA.fullmatch(existing_file["sha"].lower()):
+                    file_args["sha"] = existing_file["sha"]
+            elif not deleting:
                 file_args["content"] = row["content"]
             try:
                 done = self.execute("delete_file" if deleting else "create_or_update_file", access_token, file_args)
@@ -1296,9 +1334,18 @@ class GitHubAdapter(ProviderAdapter):
                     content = base64.b64decode(str(data.get("content") or "")).decode("utf-8", errors="replace")
                 except (ValueError, TypeError):
                     content = ""
+                offset = args.get("offset", 0)
+                if type(offset) is not int or offset < 0:
+                    raise ConnectorError("offset must be a non-negative integer")
+                chunk_limit = args.get("max_chars", 50000)
+                if type(chunk_limit) is not int or not 1 <= chunk_limit <= 50000:
+                    raise ConnectorError("max_chars must be an integer between 1 and 50000")
+                chunk = content[offset : offset + chunk_limit]
                 return _untrusted({
                     "type": "file", "path": data.get("path"), "sha": data.get("sha"),
-                    "size": data.get("size"), "content": _clip(content, 50000),
+                    "size": data.get("size"), "content": chunk,
+                    "offset": offset, "total_chars": len(content),
+                    "truncated": (offset + len(chunk)) < len(content),
                     "html_url": data.get("html_url"),
                 })
             # Directory responses can contain a large and unstable provider

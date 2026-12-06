@@ -1005,3 +1005,89 @@ def test_upstream_bug_report_card_preview_and_skill_mention(hub_world):
     assert preview["title"] == "[ar-bug] VME preview glitch"
     assert preview["upstream_repository"] == "aivrar/AgentRocko"
     assert len(preview["plan_hash"]) == 64
+
+
+def test_patch_edits_validate_apply_and_refuse_secrets_or_ambiguous_spans():
+    from agent_rocko.upstream_bugfix_contribution import (
+        UpstreamContributionError,
+        apply_contribution_edits,
+        prepare_contribution,
+        validate_contribution_files,
+    )
+
+    files = validate_contribution_files([{
+        "path": "README.md",
+        "action": "patch",
+        "edits": [{"find": "## Old Heading\n", "replacement": "## New Heading\n"}],
+    }])
+    assert files == [{
+        "path": "README.md",
+        "action": "patch",
+        "edits": [{"find": "## Old Heading\n", "replacement": "## New Heading\n"}],
+    }]
+    large = ("# Intro\n" + ("x" * 60000) + "\n## Old Heading\nBody\n")
+    patched = apply_contribution_edits(large, files[0]["edits"], path="README.md")
+    assert "## New Heading\n" in patched and "## Old Heading\n" not in patched
+    assert len(patched) == len(large)
+
+    with pytest.raises(UpstreamContributionError, match="not found"):
+        apply_contribution_edits(large, [{"find": "does-not-exist", "replacement": "y"}], path="README.md")
+    with pytest.raises(UpstreamContributionError, match="matched 2 times"):
+        apply_contribution_edits("dup\ndup\n", [{"find": "dup", "replacement": "one"}], path="README.md")
+
+    prefs = {"mode": "ask", "upstream_repository": "aivrar/AgentRocko", "upstream_base_branch": "main",
+             "dedupe_open_prs": True, "include_verification_evidence": True, "account_id": "acc-1"}
+    with pytest.raises(ConnectorPolicyError):
+        prepare_contribution(fix_args(files=[{
+            "path": "README.md",
+            "action": "patch",
+            "edits": [{"find": "ok", "replacement": "ghp_1234567890abcdefghijklmnopqrstuvwxyz123456"}],
+        }]), prefs)
+    with pytest.raises(ConnectorPolicyError):
+        prepare_contribution(fix_args(files=[{
+            "path": "README.md",
+            "action": "patch",
+            "edits": [{"find": "ok", "replacement": r"See C:\Users\chris\secret.txt"}],
+        }]), prefs)
+
+
+def test_github_get_content_supports_offset_and_reports_truncation():
+    import base64
+    from agent_rocko.connectors.providers import GitHubAdapter
+
+    big_text = "A" * 50000 + "TAIL_END_MARKER_123"
+    encoded = base64.b64encode(big_text.encode("utf-8")).decode("ascii")
+
+    class StubApi:
+        def request(self, method, url, headers=None, json_body=None):
+            return 200, {"type": "file", "encoding": "base64", "path": "README.md",
+                         "sha": "a" * 40, "size": len(big_text), "content": encoded, "html_url": "https://example/r"}, {}
+
+    adapter = GitHubAdapter()
+    adapter.api = StubApi()
+    first = adapter.execute("get_content", TOKEN, {"owner": "aivrar", "repo": "AgentRocko", "path": "README.md"})
+    assert len(first["content"]) == 50000
+    assert first["truncated"] is True
+    assert first["offset"] == 0
+    assert first["total_chars"] == len(big_text)
+
+    second = adapter.execute("get_content", TOKEN, {
+        "owner": "aivrar", "repo": "AgentRocko", "path": "README.md", "offset": 50000, "max_chars": 1000,
+    })
+    assert second["content"] == "TAIL_END_MARKER_123"
+    assert second["truncated"] is False
+    assert second["offset"] == 50000
+    assert second["total_chars"] == len(big_text)
+
+
+def test_wrap_validator_respects_discovery_version_for_connector_effects():
+    from agent_rocko.structured_application_inputs import wrap_validator
+
+    tool = SimpleNamespace(
+        effect="external_effect",
+        argument_schema={"properties": {"payload": {"type": "object"}}},
+    )
+    validator = wrap_validator(tool, None, capability_id="connectors.invoke", discovery_version=139)
+    # 12 KiB payload must pass under discovery_version >= 139 (32 KiB limit), not fail at 4 KiB.
+    validator({"payload": {"action": "github.contribute_upstream_fix", "text": "x" * 12000}})
+
