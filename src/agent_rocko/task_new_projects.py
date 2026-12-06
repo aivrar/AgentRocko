@@ -179,19 +179,45 @@ def command_granted(grant, command):
     return bool(grant.get('open')) or any(_hash(command) == _hash(c) for c in grant['options']['commands'])
 
 
+def _is_owned_sub_orchestrator(fabric, *, caller_id, parent_id):
+    """True when parent_id is an active sub_orchestrator descendant of caller_id allowed to have children."""
+    graph = getattr(fabric, 'agent_graph', None)
+    snapshot_fn = getattr(graph, 'snapshot', None)
+    if not callable(snapshot_fn):
+        return False
+    snapshot = snapshot_fn()
+    capsules = {item.capsule_id: item for item in getattr(snapshot, 'capsules', ())}
+    parent = capsules.get(parent_id)
+    if (parent is None or parent.status != 'active' or parent.capsule_kind != 'sub_orchestrator'
+            or not parent.can_create_children):
+        return False
+    cursor = capsules.get(parent.parent_capsule_id) if parent.parent_capsule_id else None
+    seen = {parent_id}
+    while cursor is not None and cursor.capsule_id not in seen:
+        if cursor.capsule_id == caller_id:
+            return True
+        seen.add(cursor.capsule_id)
+        cursor = capsules.get(cursor.parent_capsule_id) if cursor.parent_capsule_id else None
+    return False
+
+
 def place_under_owner(fabric, *, parent_id, principal_id, command_id, context):
-    """A Full auto task may put a child straight under a project its agent made.
+    """A Full auto task may put a child straight under a project its agent made, or under an active sub-orchestrator
+    descendant the caller owns.
 
     A later Full auto message counts, by the new-message rule in `assignment`. Anything else keeps the generic approval
     route. Graph checks on the parent's authority still apply.
     """
     from .workflow_delivery_origin import resolve_workflow_continuation
     _require(principal_id.startswith('capsule/'), 'Only an agent places a child this way')
+    caller_id = principal_id.removeprefix('capsule/')
     runtime = fabric.task_workspace_authority.runtime
-    lineage = resolve_workflow_continuation(runtime, context, owner_capsule_id=principal_id.removeprefix('capsule/'),
+    lineage = resolve_workflow_continuation(runtime, context, owner_capsule_id=caller_id,
         command_id=command_id, include_worker_origin=True)
     origin = lineage['origin'] if 'origin' in lineage else runtime.delivery.journal.root(lineage['root_id'])['origin']
     execution_source(fabric, origin)
+    if _is_owned_sub_orchestrator(fabric, caller_id=caller_id, parent_id=parent_id):
+        return
     selected = assignment(fabric, parent_id, origin)
     _require(selected is not None and selected['binding']['capsule_id'] == parent_id
         and selected['binding']['created_by'] == principal_id,

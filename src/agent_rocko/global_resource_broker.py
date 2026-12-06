@@ -249,6 +249,41 @@ class GlobalResourceBroker:
             finish(path, db, configuration, desired)
             self.budget = desired.budget
 
+    def add_provider_slots(self, configuration_path, additions: Mapping[str, int]) -> dict[str, int]:
+        """Atomically add brand-new provider slot limits to the live broker without touching existing budgets."""
+        from dataclasses import replace as _replace
+        from .global_resource_configuration import GlobalResourceConfiguration
+        from .primary_budget_transaction import prepare, finish
+        path = Path(configuration_path)
+        configuration = GlobalResourceConfiguration.from_file(path)
+        existing = dict(configuration.budget.total.provider_slots_by_provider)
+        added: dict[str, int] = {}
+        for provider_id, slots in additions.items():
+            if not isinstance(provider_id, str) or not provider_id or provider_id in existing:
+                continue
+            if type(slots) is not int or slots < 1:
+                continue
+            added[provider_id] = slots
+        if not added:
+            return {}
+        merged = {**existing, **added}
+        desired = _replace(
+            configuration,
+            budget=_replace(
+                configuration.budget,
+                total=_replace(configuration.budget.total, provider_slots_by_provider=merged),
+            ),
+        )
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            meta = self._meta(db)
+            if configuration.budget != self.budget or bytes(meta["budget_json"]) != _canonical_json(self.budget.as_dict()):
+                raise GlobalResourceBrokerConflict("The running provider budget changed")
+            prepare(path, self.database_path, configuration, desired)
+            finish(path, db, configuration, desired)
+            self.budget = desired.budget
+        return added
+
     def _prepare_path(self) -> None:
         self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         parent_mode = self.database_path.parent.lstat().st_mode

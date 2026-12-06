@@ -94,12 +94,12 @@ class EndpointConfigurationManager:
                 fields -= {"primary_route_ref", "primary_local_setup"}
                 if (self.running_settings or before)["cli"].get("reviewer") == settings["cli"].get("reviewer"):
                     fields.discard("cli")
-            started = (self.running_settings or before)["provider_limits"]
-            pending = primary.state.pending_provider
-            if all(self.provider_limits.get(provider) == slots or (provider == pending and provider not in self.provider_limits)
-                   for provider, slots in settings["provider_limits"].items() if started.get(provider) != slots
-                   ) and started.keys() <= settings["provider_limits"].keys():
-                fields.discard("provider_limits")
+        started = (self.running_settings or before)["provider_limits"]
+        pending = primary.state.pending_provider if primary is not None else None
+        if all(self.provider_limits.get(provider) == slots or (pending is not None and provider == pending and provider not in self.provider_limits)
+               for provider, slots in settings["provider_limits"].items() if started.get(provider) != slots
+               ) and started.keys() <= settings["provider_limits"].keys():
+            fields.discard("provider_limits")
         return sorted(fields)
 
     def harness_restart_fields(self, settings):
@@ -263,6 +263,33 @@ class EndpointConfigurationManager:
                     or self._live_route_resolver is not None):
                 raise ValueError("Live endpoint activation requires the exact serving resolver")
             self._live_route_resolver = resolver
+
+    def _follow_provider_limits(self, settings, context):
+        """Hot-add brand-new provider slot budgets into the live H2 broker so new remote HTTPS routes need no restart."""
+        if (self.override_path or self.resource_broker is None or not self.resource_config_path
+                or not hasattr(self.resource_broker, "add_provider_slots")
+                or context.cancelled() or context.deadline_expired()):
+            return
+        from .harness_settings_live import start_override
+        if start_override("provider_limits", "AR_HARNESS_POOL_PROVIDER_SLOTS", self.startup_environment):
+            return
+        desired = settings.get("provider_limits") or {}
+        additions = {
+            provider: slots for provider, slots in desired.items()
+            if provider not in self.provider_limits and type(slots) is int and slots >= 1
+        }
+        if not additions:
+            return
+        try:
+            added = self.resource_broker.add_provider_slots(self.resource_config_path, additions)
+        except Exception as error:
+            note_failure("models.endpoints.live_provider_limits_failed",
+                         "New provider slot limits were saved; live broker registration could not run and they wait for the next start.",
+                         component="endpoint_configuration_service", error=error, code="live_provider_limits_failed")
+            return
+        if added:
+            self.provider_limits = dict(self.resource_broker.budget.total.provider_slots_by_provider)
+            self._activate_saved_additions(context)
 
     def _activate_saved_additions(self, context):
         # Caller holds the same mutation lock as credential changes and saves.
@@ -680,6 +707,7 @@ def _handle_endpoint_configuration(manager, context, payload):
                 command_id=payload["command_id"], actor_id=context.principal.principal_id, before_commit=validate_settings)
             if manager.live_primary is not None:
                 manager.live_primary.follow()
+            manager._follow_provider_limits(receipt["settings"], context)
             # The fields this save changed that still wait for a restart; every other field applies now
             # (harness_settings_live). Compared with the revision it replaced, so an exact replay answers the same.
             try:
