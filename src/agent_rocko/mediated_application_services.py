@@ -3407,7 +3407,7 @@ class MediatedApplicationServiceCatalog:
                         else _validate_skill_candidate_name
                         if self.discovery_version >= 84 and tool.tool_id == "application.orchestrators.capture_skill_candidate"
                         else None
-                    )), capability_id=capability_id),
+                    )), capability_id=capability_id, discovery_version=self.discovery_version),
                 )
 
 

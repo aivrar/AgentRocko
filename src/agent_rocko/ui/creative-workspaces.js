@@ -4920,7 +4920,9 @@ function createWorkflowsRenderer(deps) {
       pinnedControl.disabled = state.busy;
       pinnedControl.addEventListener("change", () => { state.launchDraft.disablePinnedMemory = pinnedControl.checked; syncLaunchDraft(); });
       pinned.append(pinnedControl, element("span", "", "Disable pinned memory"));
-      pinned.append(element("small", "creator-field-help", "Can reduce pressure on system RAM, but transfers to the GPU may be slower."));
+      const pinnedHelp = element("small", "creator-field-help", "Can reduce pressure on system RAM, but transfers to the GPU may be slower.");
+      pinnedHelp.style.marginLeft = "0.5rem";
+      pinned.append(pinnedHelp);
       ordinary.append(pinned);
 
       const gpuPanel = element("section", "creator-workflow-browser");
