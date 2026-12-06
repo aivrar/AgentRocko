@@ -378,6 +378,19 @@ class RuntimeUpdateJobs:
         except NativeCliUpdateBusy:
             self._update(job_id, state='deferred', message='A CLI update is still active. Retry this request with a fresh operation ID when it finishes; existing calls were preserved.')
         except Exception as error:
+            note_failure(
+                'components.runtime_update.failed',
+                'A background runtime update job did not finish.',
+                component='runtime-update-jobs',
+                error=error,
+                code='components.runtime_update.failed',
+                correlation={
+                    'job_id': job_id,
+                    'action': request.get('action'),
+                    **({'component_id': request['component_id']} if request.get('component_id') else {}),
+                },
+                log=self.operation_log,
+            )
             self._update(job_id, state='cancelled' if cancel.is_set() else 'failed',
                 failure_type=type(error).__name__,
                 inspection_required=request['action'] == 'native_install',
