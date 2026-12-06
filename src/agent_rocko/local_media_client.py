@@ -65,7 +65,9 @@ def _wsl_interop_env() -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith("PYTHON") and k not in {"VIRTUAL_ENV", "TEMP", "TMP", "TMPDIR"}
+        if not k.startswith("PYTHON")
+        and not k.upper().startswith("WEBVIEW2_")
+        and k not in {"VIRTUAL_ENV", "TEMP", "TMP", "TMPDIR"}
     }
     if os.name == "posix" and Path("/mnt/c/Windows/System32/curl.exe").is_file():
         current = env.get("WSL_INTEROP", "")
@@ -222,10 +224,15 @@ def search_local_media(base_url: str, *, token: str = "", query: str, kind: str 
         raise ValueError("Search query must be 1..200 characters")
     if kind not in {"photo", "video"}:
         raise ValueError("Media kind must be photo or video")
+    normalized_sources = (
+        {str(k): int(v) for k, v in sources.items()}
+        if sources is not None and hasattr(sources, "items")
+        else {"pixabay": 2, "pexels": 2, "unsplash": 2}
+    )
     body = json.dumps({
         "query": cleaned_query,
         "kind": kind,
-        "sources": sources or {"pixabay": 2, "pexels": 2, "unsplash": 2},
+        "sources": normalized_sources,
     }).encode("utf-8")
     raw, _ = _http_call(f"{base}/api/v1/search", method="POST", token=token, body=body, timeout=30)
     payload = json.loads(raw)
