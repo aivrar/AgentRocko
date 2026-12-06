@@ -2664,7 +2664,7 @@ def build_orchestrator_application_service_bindings(
             from .mediated_tool_contracts import MediatedToolPermissionDenied
             from .task_execution_authorization import _CARD_ONLY_ACTION_TOOLS, _card_only_payload, requires_local_tool_approval
             from .task_workspace_authorization import _local_user
-            from .upstream_bugfix_contribution import CONTRIBUTE_ACTION, SET_PREFERENCES_ACTION
+            from .upstream_bugfix_contribution import CONTRIBUTE_ACTION, REPORT_BUG_ACTION, SET_PREFERENCES_ACTION
 
             expected_plan_hash = (_text(payload["expected_plan_hash"], "expected_plan_hash", maximum=64)
                                   if "expected_plan_hash" in payload else None)
@@ -2674,7 +2674,7 @@ def build_orchestrator_application_service_bindings(
                 connector_action = (tool_payload.get("action") if invocation.tool_id in _CARD_ONLY_ACTION_TOOLS
                                     and tool_payload is not None else None)
                 contribution = connector_action == CONTRIBUTE_ACTION
-                upstream_card = contribution or connector_action == SET_PREFERENCES_ACTION
+                upstream_card = contribution or connector_action in {SET_PREFERENCES_ACTION, REPORT_BUG_ACTION}
                 if upstream_card or requires_local_tool_approval(invocation):
                     try:
                         _local_user(context.principal)
