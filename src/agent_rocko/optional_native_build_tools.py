@@ -18,6 +18,41 @@ PROFILER={'relative_path':'inputs/wheels/nvidia_cuda_profiler_api-13.0.85-py3-no
     'source_uri':'https://files.pythonhosted.org/packages/98/f8/c59269f2f0f083d1401b65b9e4930f41d1da7aeeec94bd65a4c98c1c56f8/nvidia_cuda_profiler_api-13.0.85-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl',
     'size_bytes':20887,'sha256':'73d2671deac833db6686d6fbde4753fa3a3a497d87540fc246f081f375243f66'}
 
+# Pinned CUDA 13 math wheels staged into temporary build toolkits on lean base images
+# that intentionally omit nvidia/cu13 from the app's base Python environment.
+CUDA_MATH_WHEELS=(
+    {'relative_path':'inputs/wheels/nvidia_cublas-13.8.1.7-py3-none-manylinux_2_27_x86_64.whl',
+     'source_uri':'https://files.pythonhosted.org/packages/eb/1b/adc70acf3fde509b1f0ca29d1c0e8d9b00aaecd871f8cf877257c8b68d9c/nvidia_cublas-13.8.1.7-py3-none-manylinux_2_27_x86_64.whl',
+     'size_bytes':439315821,'sha256':'c11a27fd4379510e5b1f84b367a2514d1e52fe5cc13442117a0e0a1addee3cf2'},
+    {'relative_path':'inputs/wheels/nvidia_cusolver-12.3.5.3-py3-none-manylinux_2_27_x86_64.whl',
+     'source_uri':'https://files.pythonhosted.org/packages/a4/84/8dd51f4d5f702dad6fde8d49732d95b53a2744abbd2baa98399d4b792533/nvidia_cusolver-12.3.5.3-py3-none-manylinux_2_27_x86_64.whl',
+     'size_bytes':246439201,'sha256':'01f13254cfe9f99cf8d141fa4d00fbe55b235fd1509854017d766fd84442f46a'},
+    {'relative_path':'inputs/wheels/nvidia_cusparse-12.8.6.72-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl',
+     'source_uri':'https://files.pythonhosted.org/packages/80/cb/409df72613bf1c6cd9b545a257ab5489ecfd98c88cdf7ee9d7fc434e94a1/nvidia_cusparse-12.8.6.72-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl',
+     'size_bytes':170468146,'sha256':'a739f6ff51ea2a8a2990b267b9b4d3063a5d94890efb8ccf393bfcab9dd487aa'},
+    {'relative_path':'inputs/wheels/nvidia_nvjitlink-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl',
+     'source_uri':'https://files.pythonhosted.org/packages/1d/6b/eef7a9e32872b8f41e145bf10cddc9af26e153c338852811fe9a9baddf9e/nvidia_nvjitlink-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl',
+     'size_bytes':42452378,'sha256':'e0391f24ed94ec879b84e3da4d4ec320c879aff681f2c7a638462f7199284323'},
+    {'relative_path':'inputs/wheels/nvidia_cuda_nvrtc-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl',
+     'source_uri':'https://files.pythonhosted.org/packages/56/9c/1342ebb460ce2afd014ec5a002adc99108e3c53a6b70f399cf64dd1f267d/nvidia_cuda_nvrtc-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl',
+     'size_bytes':53301733,'sha256':'5ce8c97b00b232c4f50c8c4b5a3b68cafee08bdb82ea86f2052ff01d03194f4a'},
+)
+
+
+def _cached_pack_blob(sha256, expected_bytes):
+    candidate = Path('/var/cache/agent-rocko/component-pack-artifacts/sha256') / sha256
+    if not candidate.is_file() or candidate.is_symlink():
+        return None
+    try:
+        if candidate.stat().st_size != expected_bytes:
+            return None
+        with candidate.open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() == sha256:
+                return candidate
+    except OSError:
+        return None
+    return None
+
 def combine_notices(items):
     """Keep every attribution and distinct notice, without repeated license text."""
     groups={}
@@ -39,7 +74,7 @@ def cuda_inputs():
     return [*rows,dict(PROFILER)]
 
 
-LINK_SUPPORT_POLICY = 'cuda-transitive-link-search-v2-runtime-notices'
+LINK_SUPPORT_POLICY = 'cuda-transitive-link-search-v3-lean-math-wheels'
 
 
 def cuda_link_options(toolkit):
@@ -52,13 +87,13 @@ def cuda_link_options(toolkit):
 
 def identity():
     return hashlib.sha256((compiler_input()['sha256']+CMAKE['sha256']+
-        ''.join(sorted(row['sha256'] for row in cuda_inputs()))+LINK_SUPPORT_POLICY).encode()).hexdigest()
+        ''.join(sorted(row['sha256'] for row in (*cuda_inputs(), *CUDA_MATH_WHEELS)))+LINK_SUPPORT_POLICY).encode()).hexdigest()
 
 
 def preflight(*,cuda):
     toolkit=Path(sysconfig.get_paths()['purelib'])/'nvidia/cu13'
     if cuda and not list((toolkit/'lib').glob('libcublas.so.[0-9]*')):
-        raise RuntimeError('Current source compilation needs AR\'s image-owned CUDA runtime libraries; the installed runtime and app environment were retained')
+        return None  # Lean base image: prepare() stages pinned CUDA_MATH_WHEELS into temporary build staging.
     return toolkit
 
 
@@ -102,28 +137,36 @@ def prepare(directory,*,downloader,cancelled,deadline,progress,cuda=True):
             target.chmod(0o755 if relative.parts[0]=='bin' else 0o644)
     compiler=directory/'compiler/support/gcc13/usr/bin/x86_64-linux-gnu-g++-13'
     if not compiler.is_file():raise ValueError('The exact portable C++ compiler is missing')
-    toolkit=directory/'cuda';download_bytes=CMAKE['bytes']
+    toolkit=directory/'cuda';download_bytes=CMAKE['bytes'];staged_math_libs=False
     if cuda:
         toolkit.mkdir()
-        for row in cuda_inputs():
-            path=directory/Path(row['relative_path']).name
-            downloader(row['source_uri'],path,maximum_bytes=row['size_bytes'],expected_bytes=row['size_bytes'],
-                expected_sha256=row['sha256'],deadline=deadline,cancelled=cancelled,progress=progress,
-                allowed_hosts=frozenset({'files.pythonhosted.org'}))
-            download_bytes+=row['size_bytes']
+        wheels = list(cuda_inputs())
+        if image_toolkit is None:
+            wheels.extend(dict(row) for row in CUDA_MATH_WHEELS)
+            staged_math_libs = True
+        for row in wheels:
+            cached = _cached_pack_blob(row['sha256'], row['size_bytes'])
+            if cached is not None:
+                path = cached
+            else:
+                path=directory/Path(row['relative_path']).name
+                downloader(row['source_uri'],path,maximum_bytes=row['size_bytes'],expected_bytes=row['size_bytes'],
+                    expected_sha256=row['sha256'],deadline=deadline,cancelled=cancelled,progress=progress,
+                    allowed_hosts=frozenset({'files.pythonhosted.org'}))
+                download_bytes+=row['size_bytes']
             with zipfile.ZipFile(path) as package:
                 total=count=0
                 for member in package.infolist():
                     _check(cancelled,deadline)
                     if member.is_dir():continue
-                    if 'license' in member.filename.rsplit('/',1)[-1].lower() and member.file_size<=256*1024:
+                    if any(word in member.filename.rsplit('/',1)[-1].lower() for word in ('license','copying','copyright')) and member.file_size<=256*1024:
                         notice_items.append((row['relative_path'],package.read(member)))
                     if not member.filename.startswith('nvidia/cu13/'):continue
                     relative=PurePosixPath(member.filename).relative_to('nvidia/cu13')
                     if relative.is_absolute() or '..' in relative.parts or '\\' in member.filename:
                         raise ValueError('CUDA compiler wheel has an unsafe member')
                     total+=member.file_size;count+=1
-                    if total>512*1024**2 or count>16384:raise ValueError('CUDA compiler wheel exceeds its expansion bound')
+                    if total>1536*1024**2 or count>16384:raise ValueError('CUDA compiler wheel exceeds its expansion bound')
                     target=toolkit/relative;target.parent.mkdir(parents=True,exist_ok=True)
                     if target.exists():
                         if hashlib.sha256(target.read_bytes()).digest()!=hashlib.sha256(package.read(member)).digest():
@@ -131,17 +174,18 @@ def prepare(directory,*,downloader,cancelled,deadline,progress,cuda=True):
                     else:
                         with package.open(member) as source,target.open('xb') as output:shutil.copyfileobj(source,output,length=1024**2)
                         target.chmod(0o755 if (member.external_attr>>16)&0o111 else 0o644)
-        # Borrow only the image-owned math libraries and their public headers.
-        # Never borrow its compiler/CRT/CCCL headers: their minor versions may
-        # differ even when the installed runtime is perfectly usable.
-        for path in (image_toolkit/'include').iterdir():
-            if path.is_file() and path.name.startswith(('cublas','cusolver','cusparse','nvJitLink','nvrtc')):
-                target=toolkit/'include'/path.name
-                if not target.exists():target.symlink_to(path)
-        for path in (image_toolkit/'lib').glob('lib*.so*'):
-            if path.is_file() and path.name.startswith(('libcublas','libcusolver','libcusparse','libnvJitLink','libnvrtc')):
-                target=toolkit/'lib'/path.name
-                if not target.exists():target.symlink_to(path)
+        if image_toolkit is not None:
+            # Borrow only the image-owned math libraries and their public headers.
+            # Never borrow its compiler/CRT/CCCL headers: their minor versions may
+            # differ even when the installed runtime is perfectly usable.
+            for path in (image_toolkit/'include').iterdir():
+                if path.is_file() and path.name.startswith(('cublas','cusolver','cusparse','nvJitLink','nvrtc')):
+                    target=toolkit/'include'/path.name
+                    if not target.exists():target.symlink_to(path)
+            for path in (image_toolkit/'lib').glob('lib*.so*'):
+                if path.is_file() and path.name.startswith(('libcublas','libcusolver','libcusparse','libnvJitLink','libnvrtc')):
+                    target=toolkit/'lib'/path.name
+                    if not target.exists():target.symlink_to(path)
         # The wheel layout is lib/, while nvcc.profile uses the conventional
         # toolkit lib64/ link directories (including static device runtime).
         (toolkit/'lib64').symlink_to('lib',target_is_directory=True)
@@ -168,5 +212,6 @@ def prepare(directory,*,downloader,cancelled,deadline,progress,cuda=True):
                 break
     return {'cmake':str(directory/'cmake/bin/cmake'),'cxx':str(compiler),'cuda':str(toolkit/'bin/nvcc'),
         'toolkit':str(toolkit),'environment':environment,'cuda_options':cuda_options,
+        'staged_math_libs':staged_math_libs,
         'support_sha256':compiler_input()['sha256'],'cmake_sha256':CMAKE['sha256'],
         'cuda_inputs':cuda_inputs() if cuda else [],'download_bytes':download_bytes,'notices':combine_notices(notice_items),'notice_items':notice_items}

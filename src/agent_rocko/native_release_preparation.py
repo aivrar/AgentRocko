@@ -30,7 +30,7 @@ _NATIVE_LLAMA = frozenset(key for key in REPOSITORIES if key.startswith("inferen
     "inference.llamampere", "inference.beellama", "inference.ik-llama"})
 _HOSTS = {"github.com", "api.github.com", "codeload.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 _LIBRARY = re.compile(r"lib(?:llama|ggml|mtmd|gomp|cudart|cublas|nvrtc|nvJitLink)[A-Za-z0-9_.+-]*\.so(?:\.[0-9]+)*\Z")
-_MAX_SOURCE = 512 * 1024**2
+_MAX_SOURCE = 2 * 1024**3
 _MAX_EXPANDED = 4 * 1024**3
 _MAX_MEMBERS = 16384
 _MAX_BUILD_ENTRIES = 262144
@@ -421,24 +421,34 @@ def source_runtime_notices(tree, *, cuda, build_tools):
                  if Path(label).name.startswith("nvidia_cuda_runtime-")]
         if not items:
             raise ValueError("The copied CUDA runtime is missing its downloaded license notice")
-        for name in ("nvidia-cublas",):
-            distribution = importlib.metadata.distribution(name)
-            entries = tuple(distribution.files or ())
-            owned = {Path(distribution.locate_file(entry)).resolve() for entry in entries
-                     if Path(entry).name.startswith(("libcublas.so.", "libcublasLt.so."))}
+        if (build_tools or {}).get("staged_math_libs"):
             for stem in ("cublas", "cublasLt"):
-                libraries = list((Path(build_tools["toolkit"]) / "lib").glob("lib" + stem + ".so.[0-9]*"))
-                if not libraries or min(libraries, key=lambda path: len(path.name)).resolve() not in owned:
-                    raise ValueError("CUDA notice provenance differs from the copied library")
-            found = []
-            for entry in entries:
-                if re.search(r"(?i)(license|copying|copyright)", Path(entry).name):
-                    data = read_bounded_bytes(Path(distribution.locate_file(entry)), max_bytes=256 * 1024)
-                    if data:
-                        found.append((name + " " + str(entry), data))
-            if not found:
-                raise ValueError("The image-owned CUDA package is missing its license notice: " + name)
-            items.extend(found)
+                if not list((Path(build_tools["toolkit"]) / "lib").glob("lib" + stem + ".so.[0-9]*")):
+                    raise ValueError("Staged CUDA math library is missing: " + stem)
+            cublas_notices = [(label, data) for label, data in (build_tools or {}).get("notice_items", ())
+                              if Path(label).name.startswith("nvidia_cublas-")]
+            if not cublas_notices:
+                raise ValueError("The staged CUDA cuBLAS wheel is missing its license notice")
+            items.extend(cublas_notices)
+        else:
+            for name in ("nvidia-cublas",):
+                distribution = importlib.metadata.distribution(name)
+                entries = tuple(distribution.files or ())
+                owned = {Path(distribution.locate_file(entry)).resolve() for entry in entries
+                         if Path(entry).name.startswith(("libcublas.so.", "libcublasLt.so."))}
+                for stem in ("cublas", "cublasLt"):
+                    libraries = list((Path(build_tools["toolkit"]) / "lib").glob("lib" + stem + ".so.[0-9]*"))
+                    if not libraries or min(libraries, key=lambda path: len(path.name)).resolve() not in owned:
+                        raise ValueError("CUDA notice provenance differs from the copied library")
+                found = []
+                for entry in entries:
+                    if re.search(r"(?i)(license|copying|copyright)", Path(entry).name):
+                        data = read_bounded_bytes(Path(distribution.locate_file(entry)), max_bytes=256 * 1024)
+                        if data:
+                            found.append((name + " " + str(entry), data))
+                if not found:
+                    raise ValueError("The image-owned CUDA package is missing its license notice: " + name)
+                items.extend(found)
         notice = combine_notices(items)
         if not 1 <= len(notice) <= 256 * 1024:
             raise ValueError("Native CUDA runtime notices exceed their bound")
