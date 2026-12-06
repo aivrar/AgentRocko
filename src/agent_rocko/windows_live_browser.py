@@ -569,11 +569,13 @@ class WindowsLiveBrowserController:
         ]
         if initial_url:
             cmd.extend(["--url", initial_url])
+        from .local_media_client import _wsl_interop_env
         self._proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env=_wsl_interop_env(),
             text=True,
             bufsize=1,
         )

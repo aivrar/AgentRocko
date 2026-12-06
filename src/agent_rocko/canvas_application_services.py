@@ -289,6 +289,48 @@ def build_canvas_application_service_bindings(
                     "title": page_title,
                     "content_exposed_as_path": False,
                 }
+            if action in {"local_media.library", "local_media.search", "local_media.pin"}:
+                if not context.principal.principal_id.startswith("first-party-ui:"):
+                    raise PermissionError("Local media API actions require the first-party UI")
+                from .local_media_client import (
+                    download_media_bytes,
+                    fetch_local_media_library,
+                    search_local_media,
+                )
+                if action == "local_media.library":
+                    _require_fields(payload, required={"action", "base_url"}, optional={"token", "per_page"})
+                    return fetch_local_media_library(
+                        payload["base_url"],
+                        token=str(payload.get("token") or ""),
+                        per_page=_integer(payload.get("per_page", 12), "per_page", minimum=1, maximum=30),
+                    )
+                if action == "local_media.search":
+                    _require_fields(payload, required={"action", "base_url", "query"}, optional={"token", "kind", "sources"})
+                    return search_local_media(
+                        payload["base_url"],
+                        token=str(payload.get("token") or ""),
+                        query=str(payload["query"]),
+                        kind=str(payload.get("kind") or "photo"),
+                        sources=payload.get("sources") if isinstance(payload.get("sources"), Mapping) else None,
+                    )
+                _require_fields(payload, required={"action", "url"}, optional={"token", "title"})
+                raw_bytes, media_type = download_media_bytes(
+                    str(payload["url"]),
+                    token=str(payload.get("token") or ""),
+                )
+                manifest = authority.artifact_store.put_bytes(
+                    raw_bytes,
+                    media_type=media_type,
+                    producer="agent-rocko.local-media",
+                    provenance={"source": "local-media-api"},
+                    metadata={"title": str(payload.get("title") or "Media")[:160]},
+                )
+                return {
+                    "artifact_id": manifest.artifact_id,
+                    "media_type": manifest.media_type,
+                    "bytes": manifest.size_bytes,
+                    "content_exposed_as_path": False,
+                }
             if action == "create_current":
                 _require_fields(payload, required={"action", "name", "command_id"})
                 principal = context.principal.principal_id

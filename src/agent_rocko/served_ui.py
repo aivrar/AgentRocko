@@ -407,6 +407,7 @@ _UI_ASSET_SPECS = {
     "/ui/vme-live-preview.js": ("vme-live-preview.js", "text/javascript; charset=utf-8"),
     "/ui/canvas-browser-tools.js": ("canvas-browser-tools.js", "text/javascript; charset=utf-8"),
     "/ui/canvas-managed-preview.js": ("canvas-managed-preview.js", "text/javascript; charset=utf-8"),
+    "/ui/canvas-renderers.js": ("canvas-renderers.js", "text/javascript; charset=utf-8"),
     "/ui/model-switch-dialog.js": ("model-switch-dialog.js", "text/javascript; charset=utf-8"),
     "/ui/conversation-routing-preflight.js": (
         "conversation-routing-preflight.js", "text/javascript; charset=utf-8",
