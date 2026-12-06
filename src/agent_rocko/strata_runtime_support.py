@@ -280,11 +280,12 @@ def main():
     if not stat.S_ISREG(os.fstat(2).st_mode) or not fcntl.fcntl(2,fcntl.F_GETFL)&os.O_APPEND:
         raise ValueError('Strata native diagnostics require the AR-owned append log')
     native_log='/proc/self/fd/2'
-    config={'exe':str(root/('native/strata-q4-lite' if q4_lite else 'native/strata')),'args':arguments,'cwd':str(source),
+    native_exe = 'native/strata-q4-lite' if (q4_lite and args.native_name.lower().endswith('.strata')) else 'native/strata'
+    config={'exe':str(root/native_exe),'args':arguments,'cwd':str(source),
         'tokenizer':str(prepared/'pack/tokenizer'),'parallel':args.parallel,'model_name':args.model_id,
         'log':native_log,'host':'127.0.0.1','open_browser':False,'reasoning_effort':args.reasoning_effort,
         'reasoning_budget_tokens':args.reasoning_budget,'engine_silence_s':90,'engine_ready_s':ENGINE_READY_SECONDS}
-    if q4_lite:
+    if q4_lite and native_exe.endswith('strata-q4-lite'):
         config['arch']='qwen4exp_q4_lite'
     temporary=state/'strata-config.writing';destination=state/'strata-config.json'
     temporary.write_text(json.dumps(config),encoding='utf-8');os.replace(temporary,destination)
