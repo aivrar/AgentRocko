@@ -127,16 +127,18 @@ def prepare(native, companion, draft, native_name, cache, source_identity, draft
             env=dict(os.environ,CUDA_VISIBLE_DEVICES='',STRATA_GGUF_PY=str(source/'third_party/llama.cpp/gguf-py'))
             pack_source = stage/'inputs'/native_name
             split_tool = source/'tools/qwen4_split_gguf.py'
+            iq_pack_extra = []
             if 'qwen4' in native_name.lower() and split_tool.is_file():
                 print('AR Strata: splitting merged Qwen4 GGUF trunk view',flush=True)
                 (stage/'trunk').mkdir()
                 trunk_path = stage/'trunk/model-trunk40.gguf'
                 run([sys.executable,'-B',str(split_tool),'--gguf',str(pack_source),
-                     '--out',str(trunk_path)],check=True,timeout=600,pass_fds=(lock.fileno(),),env=env)
+                     '--out',str(trunk_path)],check=True,timeout=900,pass_fds=(lock.fileno(),),env=env)
                 pack_source = trunk_path
+                iq_pack_extra = ['--compat-bf16']
             print('AR Strata: preparing native model pack (sources stay unchanged)',flush=True)
             run([sys.executable,'-B',str(source/'tools/iq_pack.py'),'--gguf',str(pack_source),
-                 '--out',str(stage/'pack')],check=True,timeout=600,pass_fds=(lock.fileno(),),env=env)
+                 '--out',str(stage/'pack'),*iq_pack_extra],check=True,timeout=600,pass_fds=(lock.fileno(),),env=env)
             if draft is not None:
                 print('AR Strata: preparing MTP draft',flush=True)
                 run([sys.executable,'-B',str(source/'tools/mtp_rt.py'),'--gguf',str(stage/'inputs/draft.gguf'),

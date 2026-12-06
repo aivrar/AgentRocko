@@ -134,6 +134,14 @@ def build_canvas_application_service_bindings(
     if authority is not None and not isinstance(authority, CanvasAuthority):
         raise TypeError("authority must be CanvasAuthority or null")
 
+    live_browser_ref: list[Any] = [None]
+
+    def _live_browser():
+        if live_browser_ref[0] is None:
+            from .windows_live_browser import WindowsLiveBrowserController
+            live_browser_ref[0] = WindowsLiveBrowserController()
+        return live_browser_ref[0]
+
     def read(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
@@ -143,6 +151,9 @@ def build_canvas_application_service_bindings(
             if not isinstance(payload, Mapping):
                 raise TypeError("request must be an object")
             action = payload.get("action")
+            if action == "live_browser.status":
+                _require_fields(payload, required={"action"})
+                return _live_browser().status()
             if action == "preview.lookup":
                 _require_fields(payload, required={"action", "canvas_id", "artifact_id"})
                 if previews is None:
@@ -252,6 +263,32 @@ def build_canvas_application_service_bindings(
             if not isinstance(payload, Mapping):
                 raise TypeError("request must be an object")
             action = payload.get("action")
+            if action in {"live_browser.open", "live_browser.close", "live_browser.capture"}:
+                if not context.principal.principal_id.startswith("first-party-ui:"):
+                    raise PermissionError("Interactive live browser controls require the first-party UI")
+                ctrl = _live_browser()
+                if action == "live_browser.open":
+                    _require_fields(payload, required={"action", "url"})
+                    return ctrl.open_url(payload["url"])
+                if action == "live_browser.close":
+                    _require_fields(payload, required={"action"})
+                    return ctrl.close()
+                _require_fields(payload, required={"action"})
+                png_bytes, page_url, page_title = ctrl.capture_png_bytes()
+                manifest = authority.artifact_store.put_bytes(
+                    png_bytes,
+                    media_type="image/png",
+                    producer="agent-rocko.live-browser",
+                    provenance={"source": "windows-live-browser", "url": page_url[:512]},
+                    metadata={"title": page_title[:256]},
+                )
+                return {
+                    "artifact_id": manifest.artifact_id,
+                    "bytes": manifest.size_bytes,
+                    "url": page_url,
+                    "title": page_title,
+                    "content_exposed_as_path": False,
+                }
             if action == "create_current":
                 _require_fields(payload, required={"action", "name", "command_id"})
                 principal = context.principal.principal_id
