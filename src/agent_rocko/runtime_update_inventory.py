@@ -33,6 +33,7 @@ REPOSITORIES = {
     'inference.strata': 'Niko1221/Strata',
     'inference.tqllm': 'turbo-tan/tqllm',
     'inference.magnitude': 'magnitudedev/magnitude',
+    'inference.maya': 'mw00/project-maya',
 }
 ENGINE_RELEASES = {'inference.sglang': 'sgl-project/sglang', 'inference.vllm': 'vllm-project/vllm',
                    'inference.vllm-isolated': 'vllm-project/vllm',
@@ -56,7 +57,7 @@ def _ref(value):
 
 
 def source_for(component):
-    if component == 'inference.ninfer-3090':
+    if component in ('inference.ninfer-3090', 'inference.maya'):
         repo = REPOSITORIES[component]
         return 'release', f'https://api.github.com/repos/{repo}/releases/latest', f'https://github.com/{repo}/releases'
     if component in ENGINE_RELEASES:

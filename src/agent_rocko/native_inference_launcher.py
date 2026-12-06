@@ -274,9 +274,17 @@ def launch_magnitude(args, root, environment):
         print(
             json.dumps({"phase": "model_inventory", "engine": "magnitude"}), flush=True
         )
+        discovery_path = "/api/v1/discovery/models"
         while True:
             try:
-                result = http("/api/v1/discovery/models")
+                try:
+                    result = http(discovery_path)
+                except urllib.error.HTTPError as err:
+                    if err.code == 404 and discovery_path == "/api/v1/discovery/models":
+                        discovery_path = "/api/v1/local-models"
+                        result = http(discovery_path)
+                    else:
+                        raise
                 selected = [
                     row
                     for row in result.get("models", [])
@@ -292,7 +300,10 @@ def launch_magnitude(args, root, environment):
                     row
                     for row in result.get("models", [])
                     if row.get("id") == args.model_id
-                    and row.get("state", {}).get("_tag") == "Ready"
+                    and (
+                        row.get("state", {}).get("_tag") == "Ready"
+                        or (discovery_path == "/api/v1/local-models" and "state" not in row)
+                    )
                 ]
                 if len(available) == 1:
                     break

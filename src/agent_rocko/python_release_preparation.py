@@ -34,7 +34,7 @@ _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 PYTHON_ENGINES = {"inference.vllm": "vllm", "inference.vllm-isolated": "vllm",
     "inference.sglang": "sglang", "omni.comfyui": "comfyui", "inference.strata": "strata", "inference.exllamav3": "exllamav3", "inference.hyperqwen": "vllm"}
-PACK_PREPARATION_RECIPES = frozenset({"isolated-python-wheels", "strata-release-components", "magnitude-linux-asset", "tqllm-cmake"})
+PACK_PREPARATION_RECIPES = frozenset({"isolated-python-wheels", "strata-release-components", "magnitude-linux-asset", "tqllm-cmake", "maya-cmake"})
 
 
 def _direct_wheel_hosts(url, direct_wheel_urls):

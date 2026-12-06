@@ -17,7 +17,7 @@ from .native_cli_updates import BoundedNativeCliUpdateFetcher
 from .native_release_preparation import _check, _digest_file, download_release_input
 from .upstream_component_releases import validate_resolved_release
 
-COMPONENTS = frozenset({'inference.magnitude', 'inference.tqllm'})
+COMPONENTS = frozenset({'inference.magnitude', 'inference.tqllm', 'inference.maya'})
 RECIPE = 'magnitude-linux-asset'
 MAX_DOWNLOAD = 2 * 1024**3
 MAX_EXPANDED = 4 * 1024**3
@@ -32,6 +32,9 @@ def review(release, *, architecture, fetcher=None):
     if release['component_id'] == 'inference.tqllm':
         from .tqllm_release_preparation import review as source_review
         return source_review(release, architecture=architecture)
+    if release['component_id'] == 'inference.maya':
+        from .maya_release_preparation import review as maya_review
+        return maya_review(release, architecture=architecture)
     if release['component_id'] not in COMPONENTS or architecture != 'x86_64' or release['channel'] != 'stable':
         raise ValueError('Magnitude current installation requires an exact published Linux x86_64 release')
     tag = quote(release['upstream_ref'], safe='')
@@ -59,6 +62,9 @@ def validate_review(value):
     if isinstance(value, dict) and value.get('recipe') == 'tqllm-cmake':
         from .tqllm_release_preparation import validate_review as source_validate
         return source_validate(value)
+    if isinstance(value, dict) and value.get('recipe') == 'maya-cmake':
+        from .maya_release_preparation import validate_review as maya_validate
+        return maya_validate(value)
     fields = {'schema_version','release','architecture','recipe','cuda','asset','adapter_sha256',
         'download_bytes_upper_bound','expanded_bytes_upper_bound','may_compile','working_runtime_unchanged_during_preparation'}
     if not isinstance(value, dict) or set(value) != fields:
@@ -86,6 +92,9 @@ def source_identity(value):
     if value['recipe'] == 'tqllm-cmake':
         from .tqllm_release_preparation import source_identity as source_identity_value
         return source_identity_value(value)
+    if value['recipe'] == 'maya-cmake':
+        from .maya_release_preparation import source_identity as maya_source_identity
+        return maya_source_identity(value)
     return json.dumps({k:value['release'][k] for k in ('component_id','version','revision','source_url')}
         | {'architecture':value['architecture'], 'asset_sha256':value['asset']['sha256'],
             'adapter_sha256':value['adapter_sha256'],
@@ -97,16 +106,26 @@ def binary_identity(data):
     value=loads_bounded_json(data,max_bytes=65536)
     if not isinstance(value,dict):
         raise ValueError('Magnitude native identity is not an object')
-    version=value.get('version');build=value.get('native_build');backends=value.get('backends')
+    version=value.get('version');build=value.get('native_build');api_version=value.get('api_version')
     if (not isinstance(version,str) or re.fullmatch(r'\d+\.\d+\.\d+[A-Za-z0-9.+_-]*',version)is None or len(version)>128
             or not isinstance(build,str) or not (build==version or build.startswith(version+'+'))
             or re.fullmatch(r'[A-Za-z0-9.+_-]{1,128}',build)is None
-            or type(value.get('api_version'))is not int or value['api_version']!=1
-            or value.get('target')!='x86_64-unknown-linux-gnu' or value.get('profile')!='release'
-            or not isinstance(backends,list) or not 1<=len(backends)<=16
-            or any(not isinstance(item,str)or re.fullmatch('[a-z0-9_-]{1,32}',item)is None for item in backends)
-            or 'cuda'not in backends):
+            or type(api_version) is not int or api_version not in (1, 2)
+            or value.get('target')!='x86_64-unknown-linux-gnu' or value.get('profile')!='release'):
         raise ValueError('Magnitude native build identity is incompatible with the reviewed Linux CUDA runtime')
+    if api_version == 1:
+        backends=value.get('backends')
+        if (not isinstance(backends,list) or not 1<=len(backends)<=16
+                or any(not isinstance(item,str)or re.fullmatch('[a-z0-9_-]{1,32}',item)is None for item in backends)
+                or 'cuda'not in backends):
+            raise ValueError('Magnitude native build identity is incompatible with the reviewed Linux CUDA runtime')
+    else:
+        capabilities=value.get('capabilities')
+        required_caps={'hardware','model_installed','model_residency','chat_streaming'}
+        if (not isinstance(capabilities,list) or not 1<=len(capabilities)<=32
+                or any(not isinstance(item,str)or re.fullmatch('[a-z0-9_-]{1,48}',item)is None for item in capabilities)
+                or not required_caps.issubset(capabilities)):
+            raise ValueError('Magnitude native build identity is incompatible with the reviewed Linux CUDA runtime')
     return build
 
 
@@ -161,6 +180,11 @@ class NativePackReleasePreparer:
         if value.get('recipe') == 'tqllm-cmake':
             from .tqllm_release_preparation import TqllmReleasePreparer
             return TqllmReleasePreparer(runner=self.runner, request_factory=self.request_factory, downloader=self.downloader).prepare(
+                value, directory, architecture=architecture, cancellation=cancellation, timeout_seconds=timeout_seconds,
+                max_build_jobs=max_build_jobs, progress=progress)
+        if value.get('recipe') == 'maya-cmake':
+            from .maya_release_preparation import MayaReleasePreparer
+            return MayaReleasePreparer(runner=self.runner, request_factory=self.request_factory, downloader=self.downloader).prepare(
                 value, directory, architecture=architecture, cancellation=cancellation, timeout_seconds=timeout_seconds,
                 max_build_jobs=max_build_jobs, progress=progress)
         validate_review(value)

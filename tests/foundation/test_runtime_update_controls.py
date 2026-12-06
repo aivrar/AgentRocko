@@ -96,7 +96,7 @@ def test_all_engine_sources_cache_deduplicate_and_never_qualify_upstream(tmp_pat
     inventory = RuntimeUpdateInventory(tmp_path, State(), None, fetcher=fetcher, clock=lambda: clock[0])
     initial = inventory.observe()
     engines = [row for row in initial['entries'] if row['id'].startswith('inference.')]
-    assert len(engines) == 19 and all(source_for(row['id']) for row in engines)
+    assert len(engines) == 20 and all(source_for(row['id']) for row in engines)
     assert all(row['upstream']['ref'] is None for row in engines)
     assert all(row['installation_path'] == 'review_installation' for row in engines)
     result = inventory.refresh()
@@ -226,7 +226,7 @@ def test_component_binding_checks_without_manage_and_rejects_unknown_fields(tmp_
     context = ApplicationServiceContext('read-check', ApplicationPrincipal.internal('user', ('components:read',)))
     try:
         read = binding['components.read'].handler
-        assert len(read(context, {'action': 'runtime_updates'})['entries']) == 25
+        assert len(read(context, {'action': 'runtime_updates'})['entries']) == 26
         with pytest.raises(ApplicationServiceError) as absent:
             read(context, {'action': 'runtime_update_status', 'job_id': 'absent'})
         assert absent.value.status == 404

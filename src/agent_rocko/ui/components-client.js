@@ -1108,7 +1108,7 @@ function validateCurrentNativeReview(value, expectedComponentId) {
     ...["control_asset", "component_version", "control_version", "python_family", "adapter_sha256", "tool_id_patch_sha256", "native_build"].filter(key => Object.hasOwn(review.preparation ?? {}, key))]);
   if (preparation.schema_version !== 1 || preparation.working_runtime_unchanged_during_preparation !== true) invalid("current native preparation truth is invalid");
   enumValue(preparation.architecture, "current native preparation.architecture", new Set(["x86_64", "aarch64"]));
-  enumValue(preparation.recipe, "current native preparation.recipe", new Set(["llama-cmake", "llama-linux-cpu-asset", "llama-linux-cuda-asset", "beellama-linux-cuda-asset", "isolated-python-wheels", "strata-release-components", "magnitude-linux-asset", "ninfer-linux-asset", "tqllm-cmake"]));
+  enumValue(preparation.recipe, "current native preparation.recipe", new Set(["llama-cmake", "llama-linux-cpu-asset", "llama-linux-cuda-asset", "beellama-linux-cuda-asset", "isolated-python-wheels", "strata-release-components", "magnitude-linux-asset", "ninfer-linux-asset", "tqllm-cmake", "maya-cmake"]));
   booleanValue(preparation.cuda, "current native preparation.cuda");
   booleanValue(preparation.may_compile, "current native preparation.may_compile");
   safeInteger(preparation.download_bytes_upper_bound, "current native preparation.download", 1);
@@ -1158,7 +1158,13 @@ function validateCurrentNativeReview(value, expectedComponentId) {
     patternedText(preparation.adapter_sha256, "tqLLM owned adapter", SHA256, 64);
     if (source.component_id !== "inference.tqllm" || preparation.architecture !== "x86_64" || !preparation.cuda || !preparation.may_compile ||
         preparation.asset !== null || preparation.runtime_asset !== undefined || preparation.python_version !== undefined ||
-        preparation.download_bytes_upper_bound !== 512 * 1024 ** 2 || preparation.expanded_bytes_upper_bound !== 8 * 1024 ** 3) invalid("tqLLM current source recipe differs");
+        ![512 * 1024 ** 2, 2 * 1024 ** 3].includes(preparation.download_bytes_upper_bound) || preparation.expanded_bytes_upper_bound !== 8 * 1024 ** 3) invalid("tqLLM current source recipe differs");
+  } else if (preparation.recipe === "maya-cmake") {
+    patternedText(preparation.runtime_support_sha256, "Project Maya compiler support", SHA256, 64);
+    patternedText(preparation.adapter_sha256, "Project Maya owned adapter", SHA256, 64);
+    if (source.component_id !== "inference.maya" || preparation.architecture !== "x86_64" || !preparation.cuda || !preparation.may_compile ||
+        preparation.asset !== null || preparation.runtime_asset !== undefined || preparation.python_version !== undefined ||
+        preparation.download_bytes_upper_bound !== 2 * 1024 ** 3 || preparation.expanded_bytes_upper_bound !== 8 * 1024 ** 3) invalid("Project Maya current source recipe differs");
   } else if (preparation.recipe === "ninfer-linux-asset") {
     patternedText(preparation.runtime_support_sha256, "NInfer pinned runtime support", SHA256, 64);
     const repo = source.source_url.split("/").slice(3, 5).join("/");
@@ -1198,21 +1204,25 @@ function validateCurrentNativeReview(value, expectedComponentId) {
     const controlVersion = Object.hasOwn(preparation, "control_version") ? preparation.control_version : preparation.component_version;
     patternedText(controlVersion, "Strata control version", /^[0-9]+(?:\.[0-9]+){2,3}$/, 64);
     patternedText(preparation.adapter_sha256, "Strata owned adapter", SHA256, 64);
-    const prefix = `https://github.com/Niko1221/Strata/releases/download/${encodeURIComponent(source.upstream_ref)}/`;
+    const assetPrefix = `https://github.com/Niko1221/Strata/releases/download/${encodeURIComponent(preparation.asset?.release_ref ?? source.upstream_ref)}/`;
+    const controlPrefix = `https://github.com/Niko1221/Strata/releases/download/${encodeURIComponent(control.release_ref)}/`;
+    const validEngineUrls = new Set([
+      `${assetPrefix}strata-engine-${preparation.component_version}-linux-x86_64-cuda-cuda13.tar.gz`,
+      `${assetPrefix}strata-q4-lite-${preparation.component_version}-linux-x86_64-cuda-cuda13.tar.gz`,
+    ]);
     if (source.component_id !== "inference.strata" || preparation.architecture !== "x86_64" || !preparation.cuda ||
         preparation.python_family !== "3.12" || preparation.python_version !== undefined || preparation.may_compile !== Boolean(nativeBuild) || preparation.runtime_asset !== undefined ||
-        preparation.asset?.url !== `${prefix}strata-engine-${preparation.component_version}-linux-x86_64-cuda-cuda13.tar.gz` ||
-        control.url !== `${prefix}strata-control-${controlVersion}-linux-x86_64.tar.gz` ||
-        control.release_ref !== source.upstream_ref || preparation.asset.release_ref !== source.upstream_ref ||
-        control.release_prerelease !== preparation.asset.release_prerelease) invalid("Strata paired component recipe differs");
+        !validEngineUrls.has(preparation.asset?.url) ||
+        control.url !== `${controlPrefix}strata-control-${controlVersion}-linux-x86_64.tar.gz` ||
+        (control.release_ref === preparation.asset.release_ref && control.release_prerelease !== preparation.asset.release_prerelease)) invalid("Strata paired component recipe differs");
     safeInteger(control.bytes, "Strata control bytes", 1, 256 * 1024 ** 2);
     patternedText(control.sha256, "Strata control SHA-256", SHA256, 64);
     if (preparation.asset.bytes > 2 * 1024 ** 3 || preparation.download_bytes_upper_bound !== preparation.asset.bytes + control.bytes + (nativeBuild ? 640 : 128) * 1024 ** 2 || preparation.expanded_bytes_upper_bound !== (nativeBuild ? 12 : 8) * 1024 ** 3) invalid("Strata reviewed size bounds differ");
   } else if (preparation.python_version !== undefined || preparation.may_compile !== (preparation.asset === null)) invalid("current native preparation build truth differs");
   if (preparation.recipe !== "strata-release-components" && ["control_asset", "component_version", "control_version", "python_family", "native_build"].some(key => Object.hasOwn(preparation, key))) invalid("Unexpected Strata preparation fields");
   if (preparation.recipe === "llama-cmake" && Object.hasOwn(preparation, "runtime_support_sha256")) patternedText(preparation.runtime_support_sha256, "Native build tools", SHA256, 64);
-  if (!["ninfer-linux-asset", "tqllm-cmake", "llama-cmake"].includes(preparation.recipe) && Object.hasOwn(preparation, "runtime_support_sha256")) invalid("Unexpected native support field");
-  if (!["strata-release-components", "magnitude-linux-asset", "tqllm-cmake"].includes(preparation.recipe) && Object.hasOwn(preparation, "adapter_sha256")) invalid("Unexpected native adapter field");
+  if (!["ninfer-linux-asset", "tqllm-cmake", "maya-cmake", "llama-cmake"].includes(preparation.recipe) && Object.hasOwn(preparation, "runtime_support_sha256")) invalid("Unexpected native support field");
+  if (!["strata-release-components", "magnitude-linux-asset", "tqllm-cmake", "maya-cmake"].includes(preparation.recipe) && Object.hasOwn(preparation, "adapter_sha256")) invalid("Unexpected native adapter field");
   if (preparation.recipe !== "tqllm-cmake" && Object.hasOwn(preparation, "tool_id_patch_sha256")) invalid("Unexpected tool-call patch field");
   return result;
 }

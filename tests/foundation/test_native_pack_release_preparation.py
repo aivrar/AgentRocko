@@ -113,9 +113,43 @@ def test_native_identity_does_not_substitute_a_version_or_incompatible_build(cha
         if change=='wrong_build_version':identity['native_build']='0.2.0+src.example'
         elif change=='missing_build':identity.pop('native_build')
         elif change=='missing_api':identity.pop('api_version')
-        elif change=='wrong_api':identity['api_version']=2
+        elif change=='wrong_api':identity['api_version']=3
         elif change=='wrong_target':identity['target']='aarch64-unknown-linux-gnu'
         elif change=='debug':identity['profile']='debug'
         elif change=='no_cuda':identity['backends']=['cpu']
         data=json.dumps(identity).encode()
     with pytest.raises(ValueError):module.binary_identity(data)
+
+
+def test_native_identity_accepts_api_version_2_capabilities_and_rejects_incomplete():
+    v2 = {
+        'version': '0.1.0',
+        'api_version': 2,
+        'native_build': '0.1.0+src.4b40bed04664498b3a25e4be',
+        'capabilities': ['hardware', 'model_catalog', 'model_installed', 'model_assessment', 'model_downloads', 'model_residency', 'chat_streaming'],
+        'target': 'x86_64-unknown-linux-gnu',
+        'profile': 'release',
+    }
+    assert module.binary_identity(json.dumps(v2).encode()) == '0.1.0+src.4b40bed04664498b3a25e4be'
+    missing_cap = dict(v2, capabilities=['hardware', 'chat_streaming'])
+    with pytest.raises(ValueError):
+        module.binary_identity(json.dumps(missing_cap).encode())
+
+
+def test_project_maya_release_review_and_support():
+    from agent_rocko.optional_native_releases import OptionalNativeReleases
+    from agent_rocko.upstream_component_releases import _digest
+    assert OptionalNativeReleases.supports('inference.maya')
+    source = dict(
+        schema_version=1, component_id='inference.maya', channel='stable', version='1.2.1',
+        revision='b' * 40, upstream_ref='v1.2.1',
+        source_url='https://github.com/mw00/project-maya/archive/' + 'b' * 40 + '.tar.gz',
+        checked_at_ns=1, metadata_sha256='c' * 64,
+    )
+    source['resolution_sha256'] = _digest(source)
+    reviewed = module.review(source, architecture='x86_64')
+    assert reviewed['recipe'] == 'maya-cmake'
+    assert reviewed['may_compile'] is True
+    assert module.validate_review(reviewed) == reviewed
+
+
