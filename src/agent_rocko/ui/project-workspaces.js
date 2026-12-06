@@ -2004,6 +2004,16 @@ function compatibleTrack(project, media, fallback = 0) {
   return project.timeline.tracks.find((track) => track.type === expected)?.track ?? fallback;
 }
 
+export function projectTransitionCount(timeline) {
+  return (Array.isArray(timeline?.transitions) ? timeline.transitions.length : 0)
+    + (Array.isArray(timeline?.transition_pairs) ? timeline.transition_pairs.length : 0);
+}
+
+export function isVmeImportableMediaType(mediaType) {
+  const normalized = String(mediaType || "").trim().toLowerCase();
+  return normalized.startsWith("video/") || normalized.startsWith("audio/") || normalized.startsWith("image/");
+}
+
 export function timelineCommandTemplate(
   type,
   project,
@@ -4312,7 +4322,7 @@ function createVideoEditorRenderer(deps, shared) {
         element("h2", "vme-project-title", projectLabel(shared.loaded?.selector ?? shared.selector)),
         element("strong", "", `${project.output.width}\u00d7${project.output.height} \u00b7 ${project.output.fps} fps`),
         element("small", "", `Revision ${shared.loaded?.revision ?? "\u2014"}`),
-        element("small", "", `${project.media_bin.length} media \u00b7 ${project.timeline.clips.length} clips \u00b7 ${project.timeline.transitions.length} transitions`),
+        element("small", "", `${project.media_bin.length} media \u00b7 ${project.timeline.clips.length} clips \u00b7 ${projectTransitionCount(project.timeline)} transitions`),
         (function() {
           const details = element("details", "", "");
           details.append(
@@ -4351,6 +4361,8 @@ function createVideoEditorRenderer(deps, shared) {
       if (externalLibraryArtifactId) {
         readLibraryItem(externalLibraryArtifactId);
         const manifest=local.libraryManifest?.artifact_id===externalLibraryArtifactId ? local.libraryManifest : null;
+        const canOfferHandoff = manifest ? isVmeImportableMediaType(manifest.media_type) : Boolean(local.libraryError);
+        if (canOfferHandoff) {
         const handoff = element("section", "panel vme-media-handoff");
         handoff.append(
           element("h3", "", manifest ? artifactTitle(manifest) : "Selected media"),
@@ -4391,6 +4403,7 @@ function createVideoEditorRenderer(deps, shared) {
         const reviewNotice=element("p","inline-notice","The project or import settings changed. Review this import again before adding it.");reviewNotice.dataset.libraryImportNotice="1";reviewNotice.hidden=local.busy||local.libraryReviewedId!==externalLibraryArtifactId||reviewed;handoff.append(reviewNotice);
         if(local.libraryError){handoff.append(element("p","inline-error",local.libraryError.message||"Could not read the selected media."));const retry=button("Retry media details","button secondary");retry.addEventListener("click",()=>{requestedLibraryArtifact=null;draw();});handoff.append(retry);}
         stack.append(handoff);
+        }
       }
 
       if (local.error) stack.append(element("p", "inline-error", local.error.message || String(local.error)));

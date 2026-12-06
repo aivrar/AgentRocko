@@ -5139,13 +5139,14 @@ function mediaTypeMark(artifact) {
   return { image: "IMG", audio: "AUD", video: "VID", text: "TXT", data: "DAT" }[family] || "FILE";
 }
 
-function mediaNavigationActions(currentTab) {
+function mediaNavigationActions(currentTab, artifact = null) {
   const actions = element("div", "media-destination-actions");
   if (uiState.media.selectedArtifactId !== null) {
-    for (const [workspaceId, tabId, label] of [
-      ["chat", "canvas", "Add on Canvas"],
-      ["projects", "video", "Use in Video Editor"]
-    ]) {
+    const family = artifact?.media_type ? artifactMediaFamily(artifact.media_type) : null;
+    const canUseInVideoEditor = family === null || ["video", "audio", "image"].includes(family);
+    const destinations = [["chat", "canvas", "Add on Canvas"]];
+    if (canUseInVideoEditor) destinations.push(["projects", "video", "Use in Video Editor"]);
+    for (const [workspaceId, tabId, label] of destinations) {
       const destination = element("button", "button secondary", label);
       destination.type = "button";
       destination.addEventListener("click", () => navigate(workspaceId, tabId));
@@ -5979,7 +5980,7 @@ function renderMediaLibrary() {
       }
     });
     heading.append(copy, previewButton);
-    inspector.append(heading, mediaNavigationActions("library"));
+    inspector.append(heading, mediaNavigationActions("library", artifact));
     drawPreview(inspector, artifact);
 
     if (detailState.status === "loading") {
@@ -7402,7 +7403,7 @@ function renderMediaPlayer() {
       element("h2", "", "Media Player"),
       element("p", "", "Play, download, or send media to your canvas or video project.")
     );
-    header.append(copy, mediaNavigationActions("player"));
+    header.append(copy, mediaNavigationActions("player", detailState.value?.manifest || null));
     stack.append(header);
     if (uiState.media.selectedArtifactId === null) {
       const empty = element("section", "panel media-empty-state");
@@ -7567,7 +7568,7 @@ function renderMediaLineage() {
       element("h2", "", "Artifact Lineage"),
       element("p", "", "See what this file was made from.")
     );
-    header.append(copy, mediaNavigationActions("lineage"));
+    header.append(copy, mediaNavigationActions("lineage", detailState.value?.manifest || null));
     stack.append(header);
     if (uiState.media.selectedArtifactId === null) {
       const empty = element("section", "panel media-empty-state");

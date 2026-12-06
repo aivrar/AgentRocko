@@ -23,6 +23,8 @@ import {
   clampTimelinePosition,
   clipMoveCommand,
   defaultTimelineCommand,
+  isVmeImportableMediaType,
+  projectTransitionCount,
   readOptionalRenderCapabilities,
   renderGuidedTimelineCommand,
   renderFailureMessage,
@@ -1482,4 +1484,37 @@ test("optional VME render readiness gates unreadable saved renders as a known ou
     capabilities: null,
     reason
   });
+});
+
+test("VME transition count includes both legacy transitions and transition_pairs", () => {
+  assert.equal(projectTransitionCount({ transitions: [], transition_pairs: [] }), 0);
+  assert.equal(
+    projectTransitionCount({
+      transitions: [],
+      transition_pairs: [
+        { from_clip_id: "shot-1", to_clip_id: "shot-2", type: "dissolve", duration: 0.9 },
+        { from_clip_id: "shot-2", to_clip_id: "shot-3", type: "dissolve", duration: 0.9 },
+        { from_clip_id: "shot-3", to_clip_id: "shot-4", type: "dissolve", duration: 1.0 }
+      ]
+    }),
+    3
+  );
+  assert.equal(
+    projectTransitionCount({
+      transitions: [{ id: "t-1", type: "fade", duration: 0.5 }],
+      transition_pairs: [{ from_clip_id: "shot-1", to_clip_id: "shot-2", type: "dissolve", duration: 0.9 }]
+    }),
+    2
+  );
+});
+
+test("VME media handoff filters out non-media artifacts such as JSON render reports", () => {
+  assert.equal(isVmeImportableMediaType("video/mp4"), true);
+  assert.equal(isVmeImportableMediaType("audio/mpeg"), true);
+  assert.equal(isVmeImportableMediaType("image/png"), true);
+  assert.equal(isVmeImportableMediaType("IMAGE/WEBP"), true);
+  assert.equal(isVmeImportableMediaType("application/json"), false);
+  assert.equal(isVmeImportableMediaType("text/plain"), false);
+  assert.equal(isVmeImportableMediaType(""), false);
+  assert.equal(isVmeImportableMediaType(null), false);
 });

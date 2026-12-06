@@ -1150,7 +1150,7 @@ class ModelHubDownloadManager:
             if verify:
                 digest = hashlib.sha256()
                 with path.open("rb") as stream:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    for chunk in iter(lambda: stream.read(4 * 1024 * 1024), b""):
                         check_active()
                         digest.update(chunk)
                 after = path.stat()
