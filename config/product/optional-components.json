@@ -3129,6 +3129,39 @@
       "conflicts_with": []
     },
     {
+      "id": "inference.maya",
+      "display_name": "Project Maya (CUDA MoE / Inkling)",
+      "kind": "inference-engine",
+      "description": "Optional Project Maya (mw00/project-maya) CUDA sm80+ engine built from reviewed upstream source with 3-tier VRAM/RAM expert caching and Inkling-2-Mini / Ling / GLM support. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": true,
+      "target": {
+        "version": "1.2.1",
+        "ref": "v1.2.1",
+        "source": "https://github.com/mw00/project-maya",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 1073741824,
+        "install_seconds": 900,
+        "build_seconds": 900
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional Project Maya CUDA sm80+ runtime compiled from reviewed mw00/project-maya release source in isolated staging; does not modify the base app environment."
+      },
+      "capabilities": [
+        "inference.maya"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
       "id": "tts.whisper_tiny",
       "display_name": "Whisper tiny transcription",
       "kind": "speech-model-pack",

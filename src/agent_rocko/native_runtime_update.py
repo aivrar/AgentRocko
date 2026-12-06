@@ -87,7 +87,7 @@ class NativeRuntimeUpdate:
                 min(budget.io_read_bytes_per_second, 32 * 1024**2),
                 min(budget.io_write_bytes_per_second, 32 * 1024**2), {},
                 network_receive_bytes_per_second=min(budget.network_receive_bytes_per_second, 32 * 1024**2))
-        if latest and compile_required and reviewed['preparation']['recipe'] == 'tqllm-cmake':
+        if latest and compile_required and reviewed['preparation']['recipe'] in ('tqllm-cmake', 'maya-cmake'):
             jobs = native_build_jobs(composition.resource_broker.budget,
                 planning_ram_per_job=6 * 1024**3, requested_ram_per_job=3 * 1024**3)
             resource = ResourceVector(jobs * 1000, jobs * 3 * 1024**3 + 512 * 1024**2, jobs * 4 + 4,

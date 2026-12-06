@@ -28,7 +28,7 @@ from .isolated_python_runtime import (
 )
 
 ACTIVATION = "native_inference_runtime"
-ENGINES = frozenset({"tqllm", "magnitude"})
+ENGINES = frozenset({"tqllm", "magnitude", "maya"})
 
 
 def validate_spec(value, *, files, python):
