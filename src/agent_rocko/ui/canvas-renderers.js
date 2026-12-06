@@ -148,12 +148,21 @@ export function renderSandboxedIframe(htmlOrSvg, { allowScripts = false, title =
   return frame;
 }
 
-function wrapSvgDocument(svgMarkup) {
-  const cleaned = String(svgMarkup || "").trim();
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;padding:12px;width:100%;height:100%;box-sizing:border-box;display:grid;place-items:center;background:#0d131d;color:#edf3fa;overflow:auto;font-family:system-ui,sans-serif}
-svg{max-width:100%;max-height:100%;height:auto}
-</style></head><body>${cleaned}</body></html>`;
+function svgDataUrl(svgMarkup) {
+  let cleaned = String(svgMarkup || "").trim();
+  if (!/xmlns\s*=/i.test(cleaned)) {
+    cleaned = cleaned.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleaned)}`;
+}
+
+function renderSvgElement(svgMarkup, { title = "SVG diagram", tall = false } = {}) {
+  const stage = el("div", "canvas-media-stage canvas-svg-stage");
+  const img = el("img", `canvas-artifact-image${tall ? " is-tall" : ""}`);
+  img.alt = title;
+  img.src = svgDataUrl(svgMarkup);
+  stage.append(img);
+  return stage;
 }
 
 function wrapHtmlDocument(rawHtml) {
@@ -177,10 +186,9 @@ function renderCodeBlock(code, lang = "") {
     let showingPreview = true;
     const toggle = el("button", "button quiet canvas-mini-btn", "Source");
     toggle.type = "button";
-    livePreview = renderSandboxedIframe(
-      lower === "svg" ? wrapSvgDocument(code) : wrapHtmlDocument(code),
-      { allowScripts: lower === "html", title: `${lower.toUpperCase()} preview` }
-    );
+    livePreview = lower === "svg"
+      ? renderSvgElement(code, { title: "SVG preview" })
+      : renderSandboxedIframe(wrapHtmlDocument(code), { allowScripts: true, title: "HTML preview" });
     pre.hidden = true;
     toggle.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -488,7 +496,7 @@ export function renderRichArtifact({
     const raw = typeof text === "string" ? text : null;
     if (raw) {
       let showSource = false;
-      const frame = renderSandboxedIframe(wrapSvgDocument(raw), { allowScripts: false, title, tall });
+      const frame = renderSvgElement(raw, { title, tall });
       const pre = el("pre", "canvas-artifact-text", raw);
       pre.hidden = true;
       const toggle = el("button", "button quiet canvas-mini-btn", "Source");
