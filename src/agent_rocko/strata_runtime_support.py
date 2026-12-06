@@ -187,6 +187,24 @@ def _use_q4_lite(args, prepared, root):
     return False
 
 
+def _find_ple_gguf(primary_gguf):
+    """Locate the GGUF shard whose header carries per_layer_token_embd.weight."""
+    primary = Path(primary_gguf)
+    candidates = []
+    if primary.parent.is_dir():
+        for sibling in sorted(primary.parent.glob('*.gguf')):
+            candidates.append(sibling)
+    for candidate in candidates:
+        try:
+            with candidate.open('rb') as handle:
+                if b'per_layer_token_embd.weight' in handle.read(16 * 1024 * 1024):
+                    return candidate
+        except OSError:
+            continue
+    shard2 = primary.parent / primary.name.replace('-00001-of-00002.gguf', '-00002-of-00002.gguf')
+    return shard2 if shard2.is_file() else primary
+
+
 def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
     # Strata sizes its expert cache from the whole visible GPU. Leave at least
     # the unreserved portion, rather than silently consuming other allocations.
@@ -197,18 +215,19 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
     native=prepared/'inputs'/args.native_name
     trunk_native=prepared/'trunk/model-trunk40.gguf'
     active_native=trunk_native if (q4_lite and trunk_native.is_file()) else native
-    ple_gguf=native if (q4_lite and trunk_native.is_file()) else prepared/'inputs'/args.native_name.replace('-00001-of-00002.gguf','-00002-of-00002.gguf')
+    ple_gguf=_find_ple_gguf(native)
     expert_profile = source/'data/expert-profile.bin'
     if q4_lite and (source/'data/expert-profile-40x256.bin').is_file():
         expert_profile = source/'data/expert-profile-40x256.bin'
     values=['--pack',str(prepared/'pack'),'--native',str(active_native)]
     if q4_lite:
         values+=['--native-dense-gguf',str(active_native)]
+    spec_tokens=max(2,int(args.speculation)) if q4_lite else int(args.speculation)
     values+=[
         '--ple-gguf',str(ple_gguf),
         '--ple-io',getattr(args,'ple_io','direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
         '--expert-cache','auto','--vram-reserve-mib',str(reserve),'--prefill',str(args.prefill) if args.prefill else 'auto',
-        '--spec',str(args.speculation),'--kv','int8','--max-context',str(args.context),'--prompt-cache','1',
+        '--spec',str(spec_tokens),'--kv','int8','--max-context',str(args.context),'--prompt-cache','1',
         '--pool-workers',str(max(0,args.threads-1)),'--expert-profile',str(expert_profile)]
     if q4_lite:
         values+=['--kv-resident',str(min(32768,args.context))]
