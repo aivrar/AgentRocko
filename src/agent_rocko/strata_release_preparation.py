@@ -442,7 +442,10 @@ def probe_installed_components(runtime, runner, *, timeout_seconds):
     runtime=Path(runtime)
     python=runtime/'python/bin/python3.12'
     source=runtime/'strata/source'
-    commands=[[str(runtime/'strata/native/strata'),'--help']]+[
+    # Upstream Strata 0.1.73 has an unescaped '% s' in its --help string passed
+    # to printf(), causing SIGSEGV on --help; --version verifies dynamic linking
+    # and binary execution cleanly across all Strata engine releases.
+    commands=[[str(runtime/'strata/native/strata'),'--version']]+[
         [str(python),'-I','-B',str(source/name),'--help']
         for name in ('tools/iq_pack.py','tools/mtp_rt.py','serve/server.py')]
     deadline=time.monotonic()+min(timeout_seconds,120)
