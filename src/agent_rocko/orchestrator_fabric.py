@@ -1189,6 +1189,11 @@ class OrchestratorFabric:
                'object {"action":"failures","last_minutes":10}; report its summary and each failure.line. '
                if capsule_has_capability(self, capsule, "logs.read")
                else "")  # As _chat_application_catalog: the master capsule has every capability.
+            + ("You may prepare, test, and verify application repairs, but only the master orchestrator "
+               "(Rocko) can apply updates or restart Agent Rocko; report completed repairs to Rocko so "
+               "Rocko can coordinate the restart once all sub-orchestrators are ready. "
+               if capsule.capsule_kind == "sub_orchestrator"
+               else "")
             + "An invalid request is not proof that a capability is unavailable; "
             "correct the request and check actual status. Never claim an installation, "
             "delegation, or completion without its tool receipt. When continuing "

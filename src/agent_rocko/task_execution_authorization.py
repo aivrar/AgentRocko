@@ -1876,6 +1876,13 @@ class TaskExecutionAuthorization:
         level, orchestrator = _levels.caller_level(self.fabric, invocation, current['settings'])
         # Enforce sub-orchestrator subtree bounds on ANY harness_save (level-only OR mixed), even before card/rule.
         _levels.check_harness_save_scope(self.fabric, invocation, orchestrator, current)
+        if invocation.tool_id in {_APPLICATION_RESTART, _APPLICATION_UPDATE}:
+            caller_orq = orchestrator or _levels.caller_orchestrator(self.fabric, invocation)
+            if caller_orq is not None and caller_orq != 'rocko':
+                raise MediatedToolGrantRefused(
+                    'Only the user or main Rocko can apply an update or restart Agent Rocko. '
+                    'Sub-orchestrators may prepare and verify repairs, then report to Rocko so Rocko can coordinate the restart.'
+                )
         if requires_local_tool_approval(invocation):
             _levels.check(level, orchestrator, previous)
             _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),

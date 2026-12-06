@@ -247,3 +247,85 @@ def test_sub_orchestrator_gets_master_model_route_selection_parity():
     assert _selection_routes(resolver, master) == master_routes
     assert _selection_routes(resolver, sub) == master_routes
     assert _selection_routes(resolver, worker) == worker_routes
+
+
+def test_only_master_or_user_can_restart_while_sub_orchestrator_can_still_repair(tmp_path):
+    from agent_rocko.application_services import (
+        ApplicationPrincipal,
+        ApplicationServiceContext,
+        build_application_service_registry,
+    )
+    from agent_rocko.orchestrator_application_services import build_orchestrator_application_service_bindings
+    from agent_rocko.orchestrator_fabric import capsule_has_capability
+
+    fabric = _fabric(tmp_path)
+    sub = _add(fabric, "repair-sub", kind="sub_orchestrator", parent="rocko", capabilities=(), depth=1)
+    assert capsule_has_capability(fabric, sub, "self_build.manage")
+    assert "only the master orchestrator (Rocko) can apply updates or restart Agent Rocko" in (
+        fabric._capsule_system_context(sub)
+    )
+
+    services = build_application_service_registry(build_orchestrator_application_service_bindings(fabric))
+    asked = []
+    fabric.application_restart = SimpleNamespace(
+        request=lambda check=False, asked_by=None: asked.append((asked_by, check)) or {"state": "waiting-for-idle"}
+    )
+
+    # Sub-orchestrator cannot trigger a plain restart or apply-and-restart, but can still read update status.
+    sub_ctx = ApplicationServiceContext(
+        "sub-restart",
+        ApplicationPrincipal.internal("capsule/repair-sub", ("self-build:manage",)),
+    )
+    for payload in ({"action": "restart"}, {"action": "restart", "check": True}):
+        res = services.invoke("self_build.application_update", sub_ctx, payload)
+        assert res.status == 403
+        assert "Only the user or main Rocko can request an application restart" in (res.error_message or "")
+    apply_res = services.invoke(
+        "self_build.application_update",
+        sub_ctx,
+        {"action": "apply", "candidate_id": "cand-1", "checkpoint_id": "chk-1"},
+    )
+    assert apply_res.status == 403
+    assert "Only the user or main Rocko can request an application restart" in (apply_res.error_message or "")
+    status_res = services.invoke("self_build.application_update", sub_ctx, {"action": "status"})
+    assert status_res.status == 200
+    assert asked == []
+
+    # Master (rocko), user, and first-party UI can still request a restart cleanly.
+    for principal in ("capsule/rocko", "user", "first-party-ui:session-1"):
+        ctx = ApplicationServiceContext(
+            "ok-restart",
+            ApplicationPrincipal.internal(principal, ("self-build:manage",)),
+        )
+        res = services.invoke("self_build.application_update", ctx, {"action": "restart"})
+        assert res.status == 200
+    assert asked == [("rocko", False), (None, False), (None, False)]
+
+
+def test_task_authorization_refuses_restart_and_apply_for_sub_orchestrator_before_card(tmp_path):
+    from agent_rocko.task_execution_authorization import (
+        TaskExecutionAuthorization,
+        _APPLICATION_RESTART,
+        _APPLICATION_UPDATE,
+    )
+
+    fabric = _fabric(tmp_path)
+    _add(fabric, "repair-sub", kind="sub_orchestrator", parent="rocko", capabilities=(), depth=1)
+    auth = TaskExecutionAuthorization(SimpleNamespace(controller=SimpleNamespace(fabric=fabric)))
+    workload = SimpleNamespace(workload_id="w-1", attempt=1, owner_capsule_id="repair-sub")
+    op_auth = SimpleNamespace(snapshot=lambda: SimpleNamespace(workloads=(workload,)))
+    fabric._operation_authority = lambda _op_id: op_auth
+
+    for tool_id, arguments in (
+        (_APPLICATION_RESTART, {}),
+        (_APPLICATION_UPDATE, {"candidate_id": "cand-1", "checkpoint_id": "chk-1"}),
+    ):
+        inv = SimpleNamespace(
+            tool_id=tool_id,
+            arguments=arguments,
+            operation_id="op-sub-1",
+            workload_id="w-1",
+            workload_attempt=1,
+        )
+        with pytest.raises(MediatedToolGrantRefused, match="Only the user or main Rocko"):
+            auth.authorize(inv)
