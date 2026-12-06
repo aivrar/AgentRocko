@@ -7,6 +7,38 @@ READ_ACTIONS = {'runtime_updates', 'runtime_update_status', 'runtime_update_chec
 MANAGE_ACTIONS = {'runtime_update_check', 'runtime_cli_update', 'runtime_cli_switch_back', 'runtime_native_install', 'runtime_update_cancel', 'runtime_update_remove'}
 
 
+def _compact_prepared_pack_review(prepared):
+    if not isinstance(prepared, dict):
+        return prepared
+    out = dict(prepared)
+    review = out.get('review')
+    if isinstance(review, dict) and isinstance(review.get('packs'), list):
+        out['review'] = {
+            **review,
+            'packs': [
+                {key: value for key, value in pack.items() if key != 'files'}
+                if isinstance(pack, dict) else pack
+                for pack in review['packs']
+            ],
+            'file_inventory_included': False,
+        }
+    notices = out.get('notices')
+    if isinstance(notices, list):
+        compact_notices = []
+        for notice in notices:
+            if isinstance(notice, dict) and isinstance(notice.get('text'), str) and len(notice['text']) > 2048:
+                compact_notices.append({
+                    **notice,
+                    'text': notice['text'][:2048] + '...',
+                    'text_truncated': True,
+                    'text_length': len(notice['text']),
+                })
+            else:
+                compact_notices.append(notice)
+        out['notices'] = compact_notices
+    return out
+
+
 def handle_runtime_update(context, payload, jobs):
     if jobs is None:
         raise ApplicationServiceError('components.updates_unavailable', 'Runtime update management is unavailable', status=503)
@@ -27,12 +59,26 @@ def handle_runtime_update(context, payload, jobs):
         raise ValueError('Runtime update action has incorrect fields')
     principal = context.principal
     owner = 'user' if principal.principal_id.startswith('first-party-ui:') else principal.principal_id
+    model_read = (
+        bool(getattr(context, 'mediated_tool_call', False))
+        or getattr(context, 'mediated_workload_id', None) is not None
+        or principal.principal_id.startswith('capsule/')
+    )
 
     def public(row):
-        return {key: value for key, value in row.items() if key not in {'chat_delivery_origin', 'chat_delivery_receipt'}}
+        out = {key: value for key, value in row.items() if key not in {'chat_delivery_origin', 'chat_delivery_receipt'}}
+        if model_read and isinstance(out.get('result'), dict) and 'prepared_pack_review' in out['result']:
+            out['result'] = {
+                **out['result'],
+                'prepared_pack_review': _compact_prepared_pack_review(out['result']['prepared_pack_review']),
+            }
+        return out
 
     if action == 'runtime_updates':
-        return {**jobs.inventory.observe(), 'jobs': jobs.list(), 'cli_releases': jobs.cli_releases()}
+        listed = jobs.list()
+        if model_read and isinstance(listed, dict) and isinstance(listed.get('jobs'), list):
+            listed = {**listed, 'jobs': [public(item) for item in listed['jobs']]}
+        return {**jobs.inventory.observe(), 'jobs': listed, 'cli_releases': jobs.cli_releases()}
     if action == 'runtime_update_status':
         try:
             return public(jobs.status(payload['job_id']))

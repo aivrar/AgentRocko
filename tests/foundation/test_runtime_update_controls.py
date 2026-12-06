@@ -427,3 +427,61 @@ def test_runtime_update_failure_logs_worker_stderr_tail_and_emits_failure_note(t
         for row in emitted
     )
 
+
+def test_runtime_update_status_compacts_prepared_pack_review_for_model_reads():
+    from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext
+    from agent_rocko.runtime_update_service import handle_runtime_update
+
+    prepared = {
+        'review_sha256': 'a' * 64,
+        'review': {
+            'required_license_acceptances': {'mit': 'b' * 64},
+            'packs': [{'id': 'pack-1', 'files': [{'path': f'wheel-{i}.whl', 'sha256': 'c' * 64} for i in range(400)]}],
+        },
+        'notices': [
+            {'license_id': 'mit', 'sha256': 'b' * 64, 'text': 'X' * 5000},
+            {'license_id': 'apache', 'sha256': 'd' * 64, 'text': 'short notice'},
+        ],
+    }
+    row = {
+        'job_id': 'runtime-update-1',
+        'state': 'deferred',
+        'result': {'prepared_pack_review': prepared},
+    }
+    jobs = SimpleNamespace(
+        status=lambda job_id: row,
+        list=lambda: {'jobs': [row], 'available': True, 'maximum_active': 1, 'limit': 32},
+        inventory=SimpleNamespace(observe=lambda: {'entries': []}),
+        cli_releases=lambda: [],
+    )
+    ui_context = ApplicationServiceContext('ui-read', ApplicationPrincipal.internal('first-party-ui:settings', ('components:read',)))
+    model_context = ApplicationServiceContext(
+        'model-read',
+        ApplicationPrincipal.internal('user', ('components:read',)),
+        operation_id='op-1',
+        mediated_workload_id='workload-1',
+        mediated_lease_id='lease-1',
+        mediated_fencing_token=1,
+        mediated_tool_call=True,
+    )
+
+    ui_status = handle_runtime_update(ui_context, {'action': 'runtime_update_status', 'job_id': 'runtime-update-1'}, jobs)
+    assert len(ui_status['result']['prepared_pack_review']['review']['packs'][0]['files']) == 400
+    assert len(ui_status['result']['prepared_pack_review']['notices'][0]['text']) == 5000
+
+    model_status = handle_runtime_update(model_context, {'action': 'runtime_update_status', 'job_id': 'runtime-update-1'}, jobs)
+    compact = model_status['result']['prepared_pack_review']
+    assert compact['review_sha256'] == 'a' * 64
+    assert compact['review']['required_license_acceptances'] == {'mit': 'b' * 64}
+    assert compact['review']['file_inventory_included'] is False
+    assert 'files' not in compact['review']['packs'][0]
+    assert compact['notices'][0]['text_truncated'] is True
+    assert compact['notices'][0]['text_length'] == 5000
+    assert len(compact['notices'][0]['text']) == 2051
+    assert compact['notices'][1]['text'] == 'short notice'
+
+    model_list = handle_runtime_update(model_context, {'action': 'runtime_updates'}, jobs)
+    assert model_list['jobs']['jobs'][0]['result']['prepared_pack_review']['review']['file_inventory_included'] is False
+    assert 'files' not in model_list['jobs']['jobs'][0]['result']['prepared_pack_review']['review']['packs'][0]
+
+
