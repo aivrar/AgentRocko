@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import time
 
-from .bounded_json import read_bounded_json
+from .bounded_json import read_bounded_bytes, read_bounded_json
 from .group_launch import base_interpreter
 from .global_resource_contracts import GLOBAL_RESOURCE_SCHEMA_VERSION, GlobalResourceRequest
 from .native_cli_runtime import write_document
@@ -158,7 +158,35 @@ class NativeRuntimeUpdate:
                     operation_id=receipt.request.operation_id, now_ns=time.time_ns(), reason='native_update_not_started')
             raise
         if run.status != 'completed':
-            raise RuntimeError('Native installer stopped; inspect its exact component transaction before retrying')
+            detail = ''
+            log_path = getattr(run, 'log_path', None)
+            if isinstance(log_path, (str, Path)):
+                try:
+                    raw = read_bounded_bytes(Path(log_path), max_bytes=65536).decode('utf-8', errors='replace')
+                    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+                    if lines:
+                        detail = ' | '.join(lines[-4:])[-400:]
+                except Exception:
+                    detail = ''
+            logger = getattr(composition, 'operation_log', None)
+            if logger is not None:
+                logger.emit(
+                    level='WARNING',
+                    event_type='components.native.install_failed',
+                    component='native-runtime-update',
+                    message='Native installer worker failed; inspect the bounded worker error tail before retrying.',
+                    correlation={'operation_id': job_id, 'component_id': request['component_id']},
+                    details={
+                        'status': run.status,
+                        'returncode': getattr(run, 'returncode', None),
+                        'log_sha256': getattr(run, 'log_sha256', None),
+                        'worker_error_tail': detail or None,
+                    },
+                    outcome='failed',
+                    durable=True,
+                )
+            suffix = f' ({detail})' if detail else ''
+            raise RuntimeError('Native installer stopped; inspect its exact component transaction before retrying' + suffix)
         python_runtime = latest and reviewed['preparation']['recipe'] in PACK_PREPARATION_RECIPES
         result_bound = 1024**2 if python_runtime else 65536
         if result.is_symlink() or os.path.getsize(result) > result_bound:

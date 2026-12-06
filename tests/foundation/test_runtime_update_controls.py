@@ -368,3 +368,62 @@ def test_native_dispatch_passes_only_exact_owner_state_and_resource_environment(
         'AR_CACHE_ROOT':str(tmp_path/'cache'),
         'AR_GLOBAL_RESOURCE_DATABASE':str(broker.database_path),'AR_ENABLE_GLOBAL_RESOURCE_BROKER':'1'}])
     assert broker.active_leases()==()
+
+
+def test_runtime_update_failure_logs_worker_stderr_tail_and_emits_failure_note(tmp_path, monkeypatch):
+    import agent_rocko.native_runtime_update as module
+    from agent_rocko.global_resource_broker import GlobalResourceBroker
+    from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
+    zero = ResourceVector(0, 0, 0, 0, 0, {})
+    broker = GlobalResourceBroker(
+        tmp_path / 'resources.sqlite3',
+        ResourceBudget(ResourceVector(2000, 1024**3, 8, 0, 0, {}), zero, zero),
+    )
+    import agent_rocko.host_resource_pressure as pressure
+    monkeypatch.setattr(pressure, 'windows_host_observer_environment', lambda: {})
+    worker_log = tmp_path / 'worker.log'
+    worker_log.write_text('starting\nValueError: Strata engine does not match its reviewed control component\n', encoding='utf-8')
+    emitted = []
+
+    class FakeLog:
+        def emit(self, **kwargs):
+            emitted.append(kwargs)
+
+    class Runner:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run_admitted(self, receipt, arguments, **kwargs):
+            broker.release(
+                lease_id=receipt.lease_id,
+                fencing_token=receipt.fencing_token,
+                owner_instance_id=receipt.request.owner_instance_id,
+                operation_id=receipt.request.operation_id,
+                now_ns=__import__('time').time_ns(),
+                reason='test worker failed',
+            )
+            return SimpleNamespace(status='failed', returncode=1, log_path=str(worker_log), log_sha256='e' * 64)
+
+    monkeypatch.setattr(module, 'ResourceGovernedNativeProcessRunner', Runner)
+    composition = SimpleNamespace(
+        state_root=tmp_path,
+        log_root=tmp_path / 'logs',
+        resource_broker=broker,
+        resource_configuration=SimpleNamespace(owner_instance_id='test-instance'),
+        containment=None,
+        operation_log=FakeLog(),
+    )
+    runner = module.NativeRuntimeUpdate(composition)
+    with pytest.raises(RuntimeError, match='Strata engine does not match'):
+        runner(
+            'runtime-update-' + 'b' * 40,
+            {'component_id': 'inference.strata', 'reviewed_bundle': {}, 'timeout_seconds': 30},
+            threading.Event(),
+            tmp_path,
+        )
+    assert any(
+        row.get('event_type') == 'components.native.install_failed'
+        and 'Strata engine does not match' in str(row.get('details', {}).get('worker_error_tail', ''))
+        for row in emitted
+    )
+
