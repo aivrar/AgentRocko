@@ -18,7 +18,7 @@ from .optional_native_build_tools import identity as tools_identity,prepare as p
 from .tqllm_tool_ids import PATCH_SHA256, apply_tool_id_patch
 
 RECIPE='tqllm-cmake'
-MAX_DOWNLOAD=512*1024**2
+MAX_DOWNLOAD=2*1024**3
 MAX_EXPANDED=8*1024**3
 REQUIRED_LAUNCH_FLAGS=(b'--model',b'--host',b'--port',b'--name',b'--context',b'--np',b'--kv',
     b'-fitl',b'-fitt',b'-ub',b'--gemm-rows',b'--graph-cache',b'--prompt-cache',b'--max-tokens',
@@ -74,12 +74,13 @@ class TqllmReleasePreparer:
         if license_path is None:raise ValueError('Current tqLLM source is missing its license notice')
         notice_items=[('tqLLM',read_bounded_bytes(license_path,max_bytes=128*1024)),
             *tools.get('notice_items',[('Portable build tools',tools['notices'])])]
-        import importlib.metadata
-        for name in ('nvidia-cuda-runtime','nvidia-cublas','nvidia-cusolver','nvidia-cusparse','nvidia-nvjitlink'):
-            distribution=importlib.metadata.distribution(name)
-            for entry in distribution.files or ():
-                if re.search(r'(?i)(license|copying|copyright)',str(entry).rsplit('/',1)[-1]):
-                    notice_items.append((name,read_bounded_bytes(Path(distribution.locate_file(entry)),max_bytes=256*1024)))
+        if not tools.get('staged_math_libs'):
+            import importlib.metadata
+            for name in ('nvidia-cuda-runtime','nvidia-cublas','nvidia-cusolver','nvidia-cusparse','nvidia-nvjitlink'):
+                distribution=importlib.metadata.distribution(name)
+                for entry in distribution.files or ():
+                    if re.search(r'(?i)(license|copying|copyright)',str(entry).rsplit('/',1)[-1]):
+                        notice_items.append((name,read_bounded_bytes(Path(distribution.locate_file(entry)),max_bytes=256*1024)))
         notices=combine_notices(notice_items)
         logs=[]
         def command(phase,argv,environment=None,allowed=(0,)):
