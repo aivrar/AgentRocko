@@ -2492,7 +2492,9 @@ def build_component_application_service_bindings(
                     {"action", "component_id", "confirm_expensive", "release_target", "release_ref"},
                 )
                 current_releases = getattr(runtime_updates, "latest_releases", None)
-                release_target = payload.get("release_target", "latest" if current_releases is not None and current_releases.supports(component_id) else "bundled")
+                release_target = payload.get("release_target")
+                if release_target is None:
+                    release_target = "latest" if current_releases is not None and current_releases.supports(component_id) else "bundled"
                 if not isinstance(release_target, str) or release_target not in {"latest", "bundled"}:
                     raise ValueError("release_target must be latest or bundled")
                 confirm_expensive = _boolean(payload.get("confirm_expensive", False), "confirm_expensive")
@@ -2532,11 +2534,13 @@ def build_component_application_service_bindings(
                         "action",
                         "component_id",
                         "reviewed_bundle",
+                        "review_reference",
                         "confirmed",
                         "operation_id",
                         "timeout_seconds",
                         "prepared_review_sha256",
                         "accepted_license_sha256",
+                        "license_acceptances",
                     },
                 )
                 if context.cancelled() or context.deadline_expired():
@@ -2545,13 +2549,95 @@ def build_component_application_service_bindings(
                         "Component installation was cancelled before effects",
                         status=409,
                     )
-                reviewed = payload.get("reviewed_bundle")
-                if not isinstance(reviewed, Mapping):
+                has_bundle = "reviewed_bundle" in payload and payload.get("reviewed_bundle") is not None
+                has_reference = "review_reference" in payload and payload.get("review_reference") is not None
+                if ("reviewed_bundle" in payload and "review_reference" in payload) or (has_bundle == has_reference):
                     raise ApplicationServiceError(
                         "components.invalid_request",
-                        "reviewed_bundle must be an object",
+                        "Supply exactly one of reviewed_bundle or review_reference",
                         status=400,
                     )
+                if has_reference:
+                    current_releases = getattr(runtime_updates, "latest_releases", None)
+                    if current_releases is None:
+                        raise ApplicationServiceError(
+                            "components.latest_unavailable",
+                            "Current upstream installation is unavailable in this runtime",
+                            status=503,
+                        )
+                    reference = _text(payload.get("review_reference"), "review_reference", maximum=96)
+                    owner = (
+                        "user"
+                        if context.principal.principal_id.startswith("first-party-ui:")
+                        else context.principal.principal_id
+                    )
+                    try:
+                        body = current_releases.check_install(reference, owner_id=owner)
+                    except KeyError:
+                        raise ValueError("Saved optional release review was not found") from None
+                    reviewed = current_releases.bundle(current_releases._view(reference, body))
+                    if reviewed.get("component_id") != component_id:
+                        raise ValueError("Review reference belongs to a different component")
+                else:
+                    reviewed = payload.get("reviewed_bundle")
+                    if not isinstance(reviewed, Mapping):
+                        raise ApplicationServiceError(
+                            "components.invalid_request",
+                            "reviewed_bundle must be an object",
+                            status=400,
+                        )
+                if "license_acceptances" in payload and "accepted_license_sha256" in payload:
+                    raise ApplicationServiceError(
+                        "components.invalid_request",
+                        "Supply at most one of accepted_license_sha256 or license_acceptances",
+                        status=400,
+                    )
+                accepted_licenses: dict[str, str] | None = None
+                if "license_acceptances" in payload:
+                    raw_acceptances = payload.get("license_acceptances")
+                    if (
+                        not isinstance(raw_acceptances, Sequence)
+                        or isinstance(raw_acceptances, (str, bytes))
+                        or len(raw_acceptances) > 64
+                    ):
+                        raise ApplicationServiceError(
+                            "components.invalid_request",
+                            "license_acceptances must be a bounded array",
+                            status=400,
+                        )
+                    accepted_licenses = {}
+                    for item in raw_acceptances:
+                        if not isinstance(item, Mapping):
+                            raise ApplicationServiceError(
+                                "components.invalid_request",
+                                "license_acceptances items must be objects",
+                                status=400,
+                            )
+                        _fields(item, {"license_id", "sha256"})
+                        license_id = _text(item.get("license_id"), "license_id", maximum=192)
+                        digest = _text(item.get("sha256"), "sha256", maximum=64)
+                        if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+                            raise ApplicationServiceError(
+                                "components.invalid_request",
+                                "license_acceptances sha256 must be lowercase SHA-256",
+                                status=400,
+                            )
+                        if license_id in accepted_licenses:
+                            raise ApplicationServiceError(
+                                "components.invalid_request",
+                                "license_acceptances must not repeat a license_id",
+                                status=400,
+                            )
+                        accepted_licenses[license_id] = digest
+                elif "accepted_license_sha256" in payload:
+                    raw_accepted = payload.get("accepted_license_sha256")
+                    if not isinstance(raw_accepted, Mapping):
+                        raise ApplicationServiceError(
+                            "components.invalid_request",
+                            "accepted_license_sha256 must be an object",
+                            status=400,
+                        )
+                    accepted_licenses = _plain_json_object(raw_accepted, "accepted_license_sha256")
                 from .native_install_limits import native_install_timeout_limit
                 maximum = native_install_timeout_limit(reviewed, prepared_review_sha256=payload.get("prepared_review_sha256"))
                 timeout = payload.get("timeout_seconds", 300)
@@ -2569,17 +2655,40 @@ def build_component_application_service_bindings(
                     upstream = reviewed.get("upstream_review")
                     preparation = upstream.get("preparation") if isinstance(upstream, Mapping) else None
                     from .python_release_preparation import PACK_PREPARATION_RECIPES
-                    if "timeout_seconds" not in payload and isinstance(preparation, Mapping) and preparation.get("recipe") in PACK_PREPARATION_RECIPES:
+                    if (
+                        "timeout_seconds" not in payload
+                        and isinstance(preparation, Mapping)
+                        and (
+                            preparation.get("recipe") in PACK_PREPARATION_RECIPES
+                            or preparation.get("may_compile") is True
+                        )
+                    ):
                         timeout = 1800
+                    stage2_fields: dict[str, Any] = {}
+                    if "prepared_review_sha256" in payload or accepted_licenses is not None:
+                        if accepted_licenses is None:
+                            raise ApplicationServiceError(
+                                "components.invalid_request",
+                                "prepared_review_sha256 requires accepted_license_sha256 or license_acceptances",
+                                status=400,
+                            )
+                        if "prepared_review_sha256" not in payload or payload.get("prepared_review_sha256") is None:
+                            raise ApplicationServiceError(
+                                "components.invalid_request",
+                                "license acceptances require prepared_review_sha256",
+                                status=400,
+                            )
+                        stage2_fields = {
+                            "prepared_review_sha256": payload.get("prepared_review_sha256"),
+                            "accepted_license_sha256": accepted_licenses,
+                        }
                     return handle_runtime_update(context, {
                         "action": "runtime_native_install", "component_id": component_id,
                         "reviewed_bundle": _plain_json_object(reviewed, "reviewed_bundle"),
                         "confirmed": _boolean(payload.get("confirmed"), "confirmed"),
                         "operation_id": _text(payload.get("operation_id"), "operation_id", maximum=128),
                         "timeout_seconds": timeout,
-                        **({"prepared_review_sha256": payload.get("prepared_review_sha256"),
-                            "accepted_license_sha256": _plain_json_object(payload.get("accepted_license_sha256"), "accepted_license_sha256")}
-                            if "prepared_review_sha256" in payload or "accepted_license_sha256" in payload else {}),
+                        **stage2_fields,
                     }, runtime_updates)
                 current_releases = getattr(runtime_updates, "latest_releases", None)
                 if current_releases is not None:

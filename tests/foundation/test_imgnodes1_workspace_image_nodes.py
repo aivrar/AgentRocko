@@ -90,10 +90,10 @@ def _refused(case, arguments):
 
 def test_the_default_policy_is_2_154_0_and_binds_discovery_129():
     policy = default_harness_routing_policy()
-    assert policy.version == "2.164.0"  # 2.154.0 still binds 129.
+    assert policy.version == "2.165.0"  # 2.154.0 still binds 129.
     binding = policy.bind("chat", ModelRoute("fixture", "http://127.0.0.1:1234", "fixture"), core_system_prompt="C")
     from dataclasses import replace
-    assert tool_discovery_version_for_binding(binding) == 139
+    assert tool_discovery_version_for_binding(binding) == 140
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.158.0")) == 133
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.154.0")) == 129
     shipped = Path(__file__).resolve().parents[2] / "config/product/harness-library/recursive-phase-dispositions.json"

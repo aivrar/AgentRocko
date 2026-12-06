@@ -289,3 +289,138 @@ with open('/proc/self/fd/2','rb') as tail:
     with log.open('ab') as output:
         result=subprocess.run([sys.executable,'-I','-B','-c',script],stderr=output,timeout=10)
     assert result.returncode==0 and log.read_text().splitlines()==['controller','native progress']
+
+
+def feed_publisher(*, engine_prerelease=False):
+    import hashlib
+    source = {'schema_version': 1, 'component_id': 'inference.strata', 'channel': 'stable', 'version': '0.2.28',
+        'revision': 'a' * 40, 'upstream_ref': 'v0.2.28',
+        'source_url': 'https://github.com/Niko1221/Strata/archive/' + 'a' * 40 + '.tar.gz',
+        'checked_at_ns': 1, 'metadata_sha256': 'b' * 64}
+    source['resolution_sha256'] = _digest(source)
+    control_sha = '1' * 64
+    engine_sha = '2' * 64
+    cuda12_sha = '3' * 64
+    engine_url = 'https://github.com/Niko1221/Strata/releases/download/v0.2.25/strata-engine-0.1.73-linux-x86_64-cuda-cuda13.tar.gz'
+    cuda12_url = 'https://github.com/Niko1221/Strata/releases/download/v0.2.25/strata-engine-0.1.73-linux-x86_64-cuda-cuda12.tar.gz'
+    feed = {
+        'schema_version': 1,
+        'control': {
+            'version': '0.1.75.2',
+            'packages': [
+                {'platform': 'macos-arm64', 'url': 'strata-control-0.1.75.2-macos-arm64.tar.gz', 'sha256': '9' * 64, 'size': 400},
+                {'platform': 'linux-x86_64', 'url': 'strata-control-0.1.75.2-linux-x86_64.tar.gz', 'sha256': control_sha, 'size': 500},
+            ],
+        },
+        'engine': {
+            'packages': [
+                {'platform': 'linux-x86_64', 'backend': 'cuda', 'variant': 'cuda12', 'version': '0.1.73',
+                 'url': cuda12_url, 'sha256': cuda12_sha, 'size': 900},
+                {'platform': 'linux-x86_64', 'backend': 'cuda', 'variant': 'cuda13', 'version': '0.1.73',
+                 'url': engine_url, 'sha256': engine_sha, 'size': 800},
+            ],
+        },
+    }
+    raw_feed = json.dumps(feed).encode()
+    release_28 = {
+        'tag_name': 'v0.2.28', 'draft': False, 'prerelease': False,
+        'assets': [
+            {'name': 'strata-control-0.1.75.0-linux-x86_64.tar.gz',
+             'browser_download_url': 'https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-control-0.1.75.0-linux-x86_64.tar.gz',
+             'size': 480, 'digest': 'sha256:' + '4' * 64},
+            {'name': 'strata-control-0.1.75.1-linux-x86_64.tar.gz',
+             'browser_download_url': 'https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-control-0.1.75.1-linux-x86_64.tar.gz',
+             'size': 490, 'digest': 'sha256:' + '5' * 64},
+            {'name': 'strata-control-0.1.75.2-linux-x86_64.tar.gz',
+             'browser_download_url': 'https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-control-0.1.75.2-linux-x86_64.tar.gz',
+             'size': 500, 'digest': 'sha256:' + control_sha},
+            {'name': 'strata-feed.json',
+             'browser_download_url': 'https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-feed.json',
+             'size': len(raw_feed), 'digest': 'sha256:' + hashlib.sha256(raw_feed).hexdigest()},
+        ],
+    }
+    release_25 = {
+        'tag_name': 'v0.2.25', 'draft': False, 'prerelease': engine_prerelease,
+        'assets': [
+            {'name': 'strata-engine-0.1.73-linux-x86_64-cuda-cuda13.tar.gz',
+             'browser_download_url': engine_url, 'size': 800, 'digest': 'sha256:' + engine_sha},
+            {'name': 'strata-engine-0.1.73-linux-x86_64-cuda-cuda12.tar.gz',
+             'browser_download_url': cuda12_url, 'size': 900, 'digest': 'sha256:' + cuda12_sha},
+        ],
+    }
+    return source, release_28, release_25, feed, raw_feed
+
+
+def test_strata_feed_selects_exact_control_and_cross_tag_cuda13_engine():
+    from agent_rocko.python_release_preparation import python_source_identity, validate_current_preparation_review
+    source, release_28, release_25, _, raw_feed = feed_publisher()
+    responses = {
+        'https://api.github.com/repos/Niko1221/Strata/releases/tags/v0.2.28': release_28,
+        'https://api.github.com/repos/Niko1221/Strata/releases/tags/v0.2.25': release_25,
+    }
+    fetched, feed_urls = [], []
+    class Fetcher:
+        def fetch(self, url, **kwargs):
+            fetched.append(url)
+            return json.dumps(responses[url]).encode()
+    def feed_reader(url):
+        feed_urls.append(url)
+        return raw_feed
+    review = component_review(source, architecture='x86_64', fetcher=Fetcher(), feed_reader=feed_reader)
+    assert fetched == [
+        'https://api.github.com/repos/Niko1221/Strata/releases/tags/v0.2.28',
+        'https://api.github.com/repos/Niko1221/Strata/releases/tags/v0.2.25',
+    ]
+    assert feed_urls == ['https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-feed.json']
+    assert review['component_version'] == '0.1.73'
+    assert review['control_version'] == '0.1.75.2'
+    assert review['asset']['release_ref'] == 'v0.2.25'
+    assert review['control_asset']['release_ref'] == 'v0.2.28'
+    assert review['asset']['sha256'] == '2' * 64
+    assert review['control_asset']['sha256'] == '1' * 64
+    assert validate_component_review(json.loads(json.dumps(review))) == review
+    assert validate_current_preparation_review(review) == review
+    identity = python_source_identity(review)
+    tampered = deepcopy(review)
+    tampered['asset']['sha256'] = 'f' * 64
+    assert python_source_identity(tampered) != identity
+    prerelease_tampered = deepcopy(review)
+    prerelease_tampered['asset']['release_prerelease'] = True
+    with pytest.raises(ValueError, match='exact reviewed'):
+        validate_component_review(prerelease_tampered)
+
+
+@pytest.mark.parametrize('tamper', [
+    'feed-digest',
+    'engine-sha256',
+    'foreign-engine-host',
+    'foreign-control-host',
+    'prerelease-engine',
+])
+def test_strata_feed_rejects_tampered_digest_mismatched_hash_foreign_host_and_prerelease_engine(tamper):
+    import hashlib
+    source, release_28, release_25, feed, raw_feed = feed_publisher(
+        engine_prerelease=(tamper == 'prerelease-engine'),
+    )
+    if tamper == 'engine-sha256':
+        feed['engine']['packages'][1]['sha256'] = 'f' * 64
+        raw_feed = json.dumps(feed).encode()
+        release_28['assets'][-1].update(size=len(raw_feed), digest='sha256:' + hashlib.sha256(raw_feed).hexdigest())
+    elif tamper == 'foreign-engine-host':
+        feed['engine']['packages'][1]['url'] = 'https://evil.example.org/strata-engine-0.1.73-linux-x86_64-cuda-cuda13.tar.gz'
+        raw_feed = json.dumps(feed).encode()
+        release_28['assets'][-1].update(size=len(raw_feed), digest='sha256:' + hashlib.sha256(raw_feed).hexdigest())
+    elif tamper == 'foreign-control-host':
+        feed['control']['packages'][1]['url'] = 'https://evil.example.org/strata-control-0.1.75.2-linux-x86_64.tar.gz'
+        raw_feed = json.dumps(feed).encode()
+        release_28['assets'][-1].update(size=len(raw_feed), digest='sha256:' + hashlib.sha256(raw_feed).hexdigest())
+    responses = {
+        'https://api.github.com/repos/Niko1221/Strata/releases/tags/v0.2.28': release_28,
+        'https://api.github.com/repos/Niko1221/Strata/releases/tags/v0.2.25': release_25,
+    }
+    class Fetcher:
+        def fetch(self, url, **kwargs):
+            return json.dumps(responses[url]).encode()
+    returned_feed = (raw_feed[:-1] + b' ') if tamper == 'feed-digest' else raw_feed
+    with pytest.raises(ValueError):
+        component_review(source, architecture='x86_64', fetcher=Fetcher(), feed_reader=lambda url: returned_feed)

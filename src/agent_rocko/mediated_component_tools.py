@@ -122,3 +122,69 @@ COMPONENT_TYPED_REQUESTS.update({
         }, ["component_ids", "confirmed", "operation_id"]), "defaults": {},
     },
 })
+
+# New discovery only, from version 140.
+COMPONENT_ENGINE_RELEASE_TOOL_IDS = frozenset({
+    "application.components.review_engine_release",
+    "application.components.install_engine_release",
+})
+COMPONENT_TYPED_REQUESTS.update({
+    "application.components.review_engine_release": {
+        "action": "native_review", "effect": "read_only",
+        "description": (
+            "Review the latest upstream release (or an explicit release_ref, or bundled build) for any local LLM "
+            "inference engine (inference.*) or omni.comfyui directly from GitHub/PyPI without requiring bundled pack "
+            "blobs. Read-only: no approval, download, or installation. Returns upstream_review.review_reference "
+            "(optional-release-review-...), resolved version/commit, recipe, whether compilation is required, and "
+            "download bounds. Next call application.components.install_engine_release with that exact review_reference."
+        ),
+        "schema": _object({
+            "component_id": _text("Exact engine component ID, e.g. inference.llama-cpp.stock, inference.vllm, inference.sglang, inference.strata, inference.exllamav3, or omni.comfyui."),
+            "release_target": {
+                "type": "string",
+                "enum": ["latest", "bundled"],
+                "description": "Omit for the component's default (latest upstream release for supported engines, bundled for pinned-only components such as inference.llama-cpp.expert-cache). Pass bundled only to review the bundled build.",
+            },
+            "release_ref": _text("Optional explicit Git tag/commit or package version to review instead of latest stable; requires release_target latest (or omitted).", 128),
+            "confirm_expensive": {
+                "type": "boolean",
+                "description": "Whether the user authorized reviewing an expensive or compiling engine build; false by default.",
+            },
+        }, ["component_id"]),
+        "defaults": {"confirm_expensive": False},
+    },
+    "application.components.install_engine_release": {
+        "action": "native_install", "effect": "external_effect",
+        "description": (
+            "Start one bounded background download/build/installation of an exact reviewed upstream engine release "
+            "using the review_reference returned by review_engine_release. Requires exact approval. Returns a durable "
+            "runtime-update-... job ID promptly; follow progress with components.read "
+            "{\"action\":\"runtime_update_status\",\"job_id\":\"<id>\"}. For Python/Strata/managed-content packs, "
+            "the first run prepares dependencies and finishes in state deferred (review_required) with "
+            "prepared_review_sha256 and required_license_acceptances; after user license acceptance, call "
+            "install_engine_release again with the same review_reference, a new operation_id, "
+            "prepared_review_sha256, and license_acceptances to complete installation. Existing working engines stay "
+            "selected until verification succeeds."
+        ),
+        "schema": _object({
+            "component_id": _text("Exact engine component ID matching the review."),
+            "review_reference": _text("Exact optional-release-review-... reference from review_engine_release.", 96),
+            "confirmed": _EFFECT["confirmed"],
+            "operation_id": _text("Unique operation ID for this engine install.", 128),
+            "timeout_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 7200,
+                "description": "Optional overall job timeout in seconds (1..7200). Omit to use the default (1800s for compiling or Python/Strata pack builds, 300s for prebuilt native assets).",
+            },
+            "prepared_review_sha256": _text("Optional 64-hex prepared_review_sha256 from stage-1 review_required status.", 64),
+            "license_acceptances": {
+                "type": "array",
+                "items": _object(_ACCEPTANCE, list(_ACCEPTANCE)),
+                "maxItems": 64,
+                "description": "Required with prepared_review_sha256 for stage-2 Python/Strata/managed-pack license acceptance.",
+            },
+        }, ["component_id", "review_reference", "confirmed", "operation_id"]),
+        "defaults": {},
+    },
+})

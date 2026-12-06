@@ -11,7 +11,8 @@ import os
 import re
 import tarfile
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote
+import urllib.request
 
 from .bounded_json import loads_bounded_json
 from .native_cli_updates import BoundedNativeCliUpdateFetcher
@@ -19,6 +20,9 @@ from .upstream_component_releases import validate_resolved_release
 
 RECIPE = 'strata-release-components'
 _VERSION = r'[0-9]+(?:\.[0-9]+){2,3}'
+_TAG_REF = r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}'
+_ENGINE_NAME = r'strata-engine-(' + _VERSION + r')-linux-x86_64-cuda-cuda13\.tar\.gz'
+_CONTROL_NAME = r'strata-control-(' + _VERSION + r')-linux-x86_64\.tar\.gz'
 _ASSET_FIELDS = {'url', 'bytes', 'sha256', 'release_ref', 'release_prerelease'}
 _REVIEW_FIELDS = {'schema_version', 'release', 'architecture', 'recipe', 'cuda', 'asset', 'control_asset', 'adapter_sha256',
     'component_version', 'python_family', 'download_bytes_upper_bound', 'expanded_bytes_upper_bound',
@@ -41,19 +45,23 @@ def validate_component_review(value):
     source = validate_resolved_release(value['release'])
     if source['component_id'] != 'inference.strata' or source['channel'] not in {'stable', 'explicit'}:
         raise ValueError('Current Strata requires an exact published component release')
-    prefix = 'https://github.com/Niko1221/Strata/releases/download/' + quote(source['upstream_ref'], safe='') + '/'
     expected_names = {
         'asset': f"strata-engine-{value['component_version']}-linux-x86_64-cuda-cuda13.tar.gz",
         'control_asset': f"strata-control-{value.get('control_version', value['component_version'])}-linux-x86_64.tar.gz",
     }
     for field, name in expected_names.items():
         asset = value[field]
-        if (not isinstance(asset, dict) or set(asset) != _ASSET_FIELDS or asset['url'] != prefix + name
-                or asset['release_ref'] != source['upstream_ref'] or type(asset['release_prerelease']) is not bool
+        if (not isinstance(asset, dict) or set(asset) != _ASSET_FIELDS
+                or not isinstance(asset['release_ref'], str)
+                or re.fullmatch(_TAG_REF, asset['release_ref']) is None
+                or asset['url'] != 'https://github.com/Niko1221/Strata/releases/download/' + quote(asset['release_ref'], safe='') + '/' + name
+                or type(asset['release_prerelease']) is not bool
+                or (source['channel'] == 'stable' and asset['release_prerelease'])
                 or type(asset['bytes']) is not int or not 1 <= asset['bytes'] <= (2 * 1024**3 if field == 'asset' else 256 * 1024**2)
                 or not isinstance(asset['sha256'], str) or re.fullmatch(r'[0-9a-f]{64}', asset['sha256']) is None):
             raise ValueError('Strata component asset differs from its exact reviewed publisher input')
-    if value['asset']['release_prerelease'] != value['control_asset']['release_prerelease']:
+    if (value['asset']['release_ref'] == value['control_asset']['release_ref']
+            and value['asset']['release_prerelease'] != value['control_asset']['release_prerelease']):
         raise ValueError('Strata component release flags differ')
     if 'native_build' in value:
         from .strata_native_preparation import ENGINE_SHA256, validate
@@ -67,17 +75,34 @@ def validate_component_review(value):
     return value
 
 
-def component_review(release, *, architecture, fetcher=None):
-    source = validate_resolved_release(release)
-    if architecture != 'x86_64' or source['component_id'] != 'inference.strata' or source['channel'] not in {'stable', 'explicit'}:
-        raise ValueError('Strata current components require a published Linux x86_64 release')
-    metadata = loads_bounded_json((fetcher or BoundedNativeCliUpdateFetcher()).fetch(
-        'https://api.github.com/repos/Niko1221/Strata/releases/tags/' + quote(source['upstream_ref'], safe=''),
+def _read_strata_feed(url):
+    """Read the official Strata release's bounded strata-feed.json asset."""
+    from .native_artifact_acquisition import _BoundedHttpsRedirectHandler
+    from .native_release_preparation import _HOSTS
+    if not isinstance(url, str) or not url.startswith('https://github.com/Niko1221/Strata/releases/download/'):
+        raise ValueError('Strata release feed left its official GitHub release host')
+    opener = urllib.request.build_opener(_BoundedHttpsRedirectHandler(_HOSTS))
+    request = urllib.request.Request(
+        url,
+        headers={'User-Agent': 'Agent-Rocko-optional-release/1', 'Accept': 'application/json', 'Accept-Encoding': 'identity'},
+    )
+    with opener.open(request, timeout=5) as response:
+        if response.status != 200:
+            raise ValueError('Strata release feed did not return HTTP 200')
+        raw_length = response.headers.get('Content-Length')
+        if raw_length is not None and int(raw_length) > 1024**2:
+            raise ValueError('Strata release feed exceeds its size bound')
+        return response.read(1024**2 + 1)
+
+
+def _fetch_release_metadata(fetcher, tag_ref, *, require_stable):
+    metadata = loads_bounded_json(fetcher.fetch(
+        'https://api.github.com/repos/Niko1221/Strata/releases/tags/' + quote(tag_ref, safe=''),
         accept='application/json', timeout_seconds=3), max_bytes=1024**2)
-    if (not isinstance(metadata, dict) or metadata.get('tag_name') != source['upstream_ref']
+    if (not isinstance(metadata, dict) or metadata.get('tag_name') != tag_ref
             or metadata.get('draft') is not False or type(metadata.get('prerelease')) is not bool
             or not isinstance(metadata.get('assets'), list) or len(metadata['assets']) > 128
-            or (source['channel'] == 'stable' and metadata['prerelease'])):
+            or (require_stable and metadata['prerelease'])):
         raise ValueError('Strata did not publish a matching exact component release')
     assets = {}
     for row in metadata['assets']:
@@ -86,26 +111,148 @@ def component_review(release, *, architecture, fetcher=None):
         if row['name'] in assets:
             raise ValueError('Strata publisher repeated a component asset')
         assets[row['name']] = row
+    return metadata, assets
+
+
+def _parse_feed_package_url(raw_url, *, default_tag, name_pattern):
+    if not isinstance(raw_url, str) or not raw_url:
+        raise ValueError('Strata release feed contains an invalid package URL')
+    if '/' not in raw_url and '\\' not in raw_url:
+        tag, name = default_tag, raw_url
+    else:
+        match = re.fullmatch(
+            r'https://github\.com/Niko1221/Strata/releases/download/([^/?#\\]+)/([^/?#\\]+)',
+            raw_url,
+        )
+        if match is None:
+            raise ValueError('Strata release feed package left its official GitHub release host')
+        tag = unquote(match[1])
+        if re.fullmatch(_TAG_REF, tag) is None or match[1] != quote(tag, safe=''):
+            raise ValueError('Strata release feed package has an invalid release tag')
+        name = match[2]
+    name_match = re.fullmatch(name_pattern, name)
+    if name_match is None:
+        raise ValueError('Strata release feed package does not match the expected Linux component archive')
+    return tag, name, name_match[1]
+
+
+def _select_feed_components(source, metadata, assets, *, fetcher, feed_reader):
+    feed_row = assets['strata-feed.json']
+    expected_feed_url = (
+        'https://github.com/Niko1221/Strata/releases/download/'
+        + quote(source['upstream_ref'], safe='')
+        + '/strata-feed.json'
+    )
+    feed_size = feed_row.get('size')
+    feed_digest = feed_row.get('digest')
+    if (feed_row.get('browser_download_url') != expected_feed_url
+            or type(feed_size) is not int or not 1 <= feed_size <= 1024**2
+            or not isinstance(feed_digest, str)
+            or re.fullmatch(r'sha256:[0-9a-f]{64}', feed_digest) is None):
+        raise ValueError('Strata release feed lacks exact bounded metadata')
+    raw_feed = (feed_reader or _read_strata_feed)(expected_feed_url)
+    if (not isinstance(raw_feed, bytes) or len(raw_feed) != feed_size
+            or hashlib.sha256(raw_feed).hexdigest() != feed_digest[7:]):
+        raise ValueError('Strata release feed failed its exact size or digest check')
+    feed = loads_bounded_json(raw_feed, max_bytes=1024**2)
+    if (not isinstance(feed, dict) or type(feed.get('schema_version')) is not int
+            or feed['schema_version'] != 1):
+        raise ValueError('Strata release feed schema is unsupported')
+    control_section = feed.get('control')
+    engine_section = feed.get('engine')
+    if (not isinstance(control_section, dict) or not isinstance(control_section.get('packages'), list)
+            or len(control_section['packages']) > 128
+            or not isinstance(engine_section, dict) or not isinstance(engine_section.get('packages'), list)
+            or len(engine_section['packages']) > 128):
+        raise ValueError('Strata release feed is missing valid control or engine package listings')
+    control_rows = [
+        pkg for pkg in control_section['packages']
+        if isinstance(pkg, dict) and pkg.get('platform') == 'linux-x86_64'
+    ]
+    if len(control_rows) != 1:
+        raise ValueError('Strata release feed needs one unambiguous Linux x86_64 control package')
+    control_pkg = control_rows[0]
+    control_tag, control_name, control_version = _parse_feed_package_url(
+        control_pkg.get('url'), default_tag=source['upstream_ref'], name_pattern=_CONTROL_NAME)
+    if 'version' in control_section and control_section['version'] != control_version:
+        raise ValueError('Strata release feed control version differs from its package archive')
+    if 'version' in control_pkg and control_pkg['version'] != control_version:
+        raise ValueError('Strata release feed control package version differs from its archive')
+    engine_rows = []
+    for pkg in engine_section['packages']:
+        if not isinstance(pkg, dict) or pkg.get('platform') != 'linux-x86_64' or pkg.get('backend') != 'cuda':
+            continue
+        raw_url = pkg.get('url')
+        tail = raw_url.rsplit('/', 1)[-1] if isinstance(raw_url, str) else ''
+        if pkg.get('variant') == 'cuda13' or re.fullmatch(_ENGINE_NAME, tail) is not None:
+            engine_rows.append(pkg)
+    if len(engine_rows) != 1:
+        raise ValueError('Strata release feed needs one unambiguous Linux x86_64 CUDA 13 engine package')
+    engine_pkg = engine_rows[0]
+    if 'variant' in engine_pkg and engine_pkg['variant'] != 'cuda13':
+        raise ValueError('Strata release feed engine package variant is not cuda13')
+    engine_tag, engine_name, engine_version = _parse_feed_package_url(
+        engine_pkg.get('url'), default_tag=source['upstream_ref'], name_pattern=_ENGINE_NAME)
+    if engine_pkg.get('version') != engine_version:
+        raise ValueError('Strata release feed engine version differs from its package archive')
+    releases = {source['upstream_ref']: (metadata, assets)}
+
+    def resolve_feed_asset(tag, name, pkg):
+        feed_sha256 = pkg.get('sha256')
+        if not isinstance(feed_sha256, str) or re.fullmatch(r'[0-9a-f]{64}', feed_sha256) is None:
+            raise ValueError('Strata release feed package lacks a valid SHA-256')
+        if tag not in releases:
+            releases[tag] = _fetch_release_metadata(fetcher, tag, require_stable=source['channel'] == 'stable')
+        tag_metadata, tag_assets = releases[tag]
+        row = tag_assets.get(name)
+        if row is None:
+            raise ValueError('Strata release feed package was not published in its exact GitHub release')
+        expected_url = 'https://github.com/Niko1221/Strata/releases/download/' + quote(tag, safe='') + '/' + name
+        size = row.get('size')
+        if (row.get('browser_download_url') != expected_url or type(size) is not int or size < 1
+                or row.get('digest') != 'sha256:' + feed_sha256):
+            raise ValueError('Strata release feed package differs from its exact GitHub release asset')
+        if 'size' in pkg and (type(pkg['size']) is not int or pkg['size'] != size):
+            raise ValueError('Strata release feed package size differs from its GitHub release asset')
+        return {'url': expected_url, 'bytes': size, 'sha256': feed_sha256,
+            'release_ref': tag, 'release_prerelease': tag_metadata['prerelease']}
+
+    engine = resolve_feed_asset(engine_tag, engine_name, engine_pkg)
+    control = resolve_feed_asset(control_tag, control_name, control_pkg)
+    return engine_version, control_version, engine, control
+
+
+def component_review(release, *, architecture, fetcher=None, feed_reader=None):
+    source = validate_resolved_release(release)
+    if architecture != 'x86_64' or source['component_id'] != 'inference.strata' or source['channel'] not in {'stable', 'explicit'}:
+        raise ValueError('Strata current components require a published Linux x86_64 release')
+    active_fetcher = fetcher or BoundedNativeCliUpdateFetcher()
+    metadata, assets = _fetch_release_metadata(
+        active_fetcher, source['upstream_ref'], require_stable=source['channel'] == 'stable')
     engines, controls = [], []
     for name in assets:
-        match = re.fullmatch(r'strata-engine-(' + _VERSION + r')-linux-x86_64-cuda-cuda13\.tar\.gz', name)
+        match = re.fullmatch(_ENGINE_NAME, name)
         if match is not None:
             engines.append((match[1], name))
-        match = re.fullmatch(r'strata-control-(' + _VERSION + r')-linux-x86_64\.tar\.gz', name)
+        match = re.fullmatch(_CONTROL_NAME, name)
         if match is not None:
             controls.append((match[1], name))
-    if len(engines) != 1 or len(controls) != 1:
+    if len(engines) == 1 and len(controls) == 1:
+        version, engine_name = engines[0]
+        control_version, control_name = controls[0]
+        def asset(name):
+            row = assets[name]
+            digest = row.get('digest')
+            if not isinstance(digest, str) or not digest.startswith('sha256:'):
+                raise ValueError('Strata component has no publisher SHA-256')
+            return {'url': row.get('browser_download_url'), 'bytes': row.get('size'), 'sha256': digest[7:],
+                'release_ref': source['upstream_ref'], 'release_prerelease': metadata['prerelease']}
+        engine, control = asset(engine_name), asset(control_name)
+    elif 'strata-feed.json' in assets:
+        version, control_version, engine, control = _select_feed_components(
+            source, metadata, assets, fetcher=active_fetcher, feed_reader=feed_reader)
+    else:
         raise ValueError('Strata needs one unambiguous headless CUDA engine/control pair from the exact release; no desktop installer was substituted')
-    version, engine_name = engines[0]
-    control_version, control_name = controls[0]
-    def asset(name):
-        row = assets[name]
-        digest = row.get('digest')
-        if not isinstance(digest, str) or not digest.startswith('sha256:'):
-            raise ValueError('Strata component has no publisher SHA-256')
-        return {'url': row.get('browser_download_url'), 'bytes': row.get('size'), 'sha256': digest[7:],
-            'release_ref': source['upstream_ref'], 'release_prerelease': metadata['prerelease']}
-    engine, control = asset(engine_name), asset(control_name)
     value = {'schema_version': 1, 'release': source, 'architecture': architecture,
         'recipe': RECIPE, 'cuda': True, 'asset': engine, 'control_asset': control, 'component_version': version,
         'control_version': control_version,
