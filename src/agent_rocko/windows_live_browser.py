@@ -74,6 +74,13 @@ def _run_windows_host(profile_dir: Path, initial_url: str | None, title: str) ->
     if os.name != "nt":
         raise RuntimeError("Windows Live Browser host requires Windows")
 
+    # Strip any inherited parent WEBVIEW2_* env vars (such as AgentRocko.exe's
+    # WEBVIEW2_USER_DATA_FOLDER or --remote-debugging-port) so this interactive
+    # browser always uses its own isolated profile and never hits 0x800700AA.
+    for env_key in list(os.environ):
+        if env_key.upper().startswith("WEBVIEW2_"):
+            os.environ.pop(env_key, None)
+
     import clr  # type: ignore
     from webview.util import interop_dll_path  # type: ignore
 
@@ -595,8 +602,30 @@ class WindowsLiveBrowserController:
             if ev.get("event") == "ready":
                 return
             if ev.get("event") == "error":
-                raise RuntimeError(str(ev.get("error") or "WebView2 failed to initialize"))
+                err_msg = str(ev.get("error") or "WebView2 failed to initialize")
+                self._terminate_proc()
+                raise RuntimeError(err_msg)
+        self._terminate_proc()
         raise TimeoutError("Windows Live Browser did not become ready within 20 seconds")
+
+    def _terminate_proc(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is None:
+            return
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=3)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
     def _call(self, payload: dict) -> dict:
         assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None

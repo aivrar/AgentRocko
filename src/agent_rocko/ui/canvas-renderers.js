@@ -646,6 +646,11 @@ export function renderDirectUrlMedia(rawUrl, { title = "Media", compact = false,
     img.loading = "lazy";
     img.referrerPolicy = "no-referrer";
     img.src = info.href;
+    img.addEventListener("error", () => {
+      stage.replaceChildren(
+        el("div", "canvas-binary-card", `${info.host || "External image"} — open in Live Browser or pin via Media API`)
+      );
+    }, { once: true });
     if (typeof onExpand === "function") {
       img.style.cursor = "zoom-in";
       img.addEventListener("click", (ev) => { ev.stopPropagation(); onExpand(); });
