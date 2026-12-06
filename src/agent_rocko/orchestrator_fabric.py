@@ -1102,7 +1102,7 @@ class OrchestratorFabric:
             if request_id and capsule.model_route_ref.startswith("model-route:cli/") and hasattr(cli, "request_executor"):
                 from .model_route_switching import read_pin
                 executor = cli.request_executor(capsule.model_route_ref, read_pin(self, capsule, request_id),
-                    owner=capsule.capsule_id, recheck=capsule.capsule_kind == "master_orchestrator")
+                    owner=capsule.capsule_id, recheck=capsule.capsule_kind in _CHAT_CAPSULE_KINDS)
             else:
                 executor = resolver.resolve(capsule.model_route_ref, capsule_id=capsule.capsule_id, dispatch_id=dispatch_id)
         except ModelRouteExecutionUnavailable:
@@ -1690,6 +1690,8 @@ class OrchestratorFabric:
 
         def require_projects(project_ids: Sequence[Any]) -> None:
             normalized = set(_ids(project_ids, "project_id", maximum=256))
+            if uses_every_capability(self, caller) and not caller.project_ids:
+                return
             if not normalized.issubset(caller.project_ids):
                 raise PermissionError(
                     "orchestrator management project authority exceeds the caller"
@@ -1813,9 +1815,8 @@ class OrchestratorFabric:
             elif scope_kind == "operation":
                 require_branch(operation_owner(scope_id))
             elif scope_kind == "artifact":
-                raise PermissionError(
-                    "artifact-scoped grants require the master capsule"
-                )
+                # subject_capsule_id and any capsule grantee are already verified inside caller's subtree.
+                pass
             return
         if action == "revoke":
             grant_id = payload_id("grant_id")
@@ -1833,9 +1834,11 @@ class OrchestratorFabric:
                 require_projects((grant.scope_id,))
             elif grant.scope_kind == "operation":
                 require_branch(operation_owner(grant.scope_id))
+            elif grant.scope_kind == "artifact":
+                pass
             else:
                 raise PermissionError(
-                    "artifact-scoped grants require the master capsule"
+                    "unsupported grant scope requires the master capsule"
                 )
             return
         if action == "message":
@@ -1885,14 +1888,14 @@ class OrchestratorFabric:
             raise KeyError(parent_capsule_id)
         normalized_projects = _ids(project_ids, "project_id")
         normalized_capabilities = _ids(capability_ids, "capability_id")
-        parent_is_master = parent.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID
+        parent_is_wide = uses_every_capability(self, parent)
         if not parent.can_create_children:
             raise PermissionError("parent capsule cannot create children")
-        if not parent_is_master and not set(normalized_projects) <= set(
+        if not (parent_is_wide and not parent.project_ids) and not set(normalized_projects) <= set(
             parent.project_ids
         ):
             raise PermissionError("child project authority exceeds its parent")
-        if not parent_is_master and not set(normalized_capabilities) <= set(
+        if not parent_is_wide and not set(normalized_capabilities) <= set(
             parent.capability_ids
         ):
             missing = sorted(set(normalized_capabilities) - set(parent.capability_ids))

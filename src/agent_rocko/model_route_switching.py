@@ -201,7 +201,7 @@ def _chat_fit(fabric, capsule, row=None, default=None):
 def _selection_routes(resolver, capsule):
     if resolver is None:
         return []
-    if capsule.capsule_kind == "master_orchestrator" and hasattr(resolver, "master_model_routes"):
+    if capsule.capsule_kind in {"master_orchestrator", "sub_orchestrator"} and hasattr(resolver, "master_model_routes"):
         routes = resolver.master_model_routes()
     else:
         routes = resolver.configured_model_routes()

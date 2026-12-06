@@ -1432,6 +1432,20 @@ def build_component_application_service_bindings(
                     return handle_endpoint_configuration(endpoint_configuration_manager, context, request)
                 # set1: the save's own row (what changed, by name); the command_id, which the caller types, is not in it.
                 before = settings_before(getattr(endpoint_configuration_manager, "harness_settings", None))
+                principal_id = getattr(getattr(context, "principal", None), "principal_id", "") or ""
+                chat_fabric = getattr(endpoint_configuration_manager, "chat_fabric", None)
+                if principal_id.startswith("capsule/") and chat_fabric is not None and isinstance(before, Mapping):
+                    from .harness_settings import normalize_settings
+                    from .mediated_tool_contracts import MediatedToolGrantRefused, MediatedToolPermissionDenied
+                    from .orchestrator_levels import check_sub_orchestrator_scope, governing
+                    try:
+                        caller_orq = governing(chat_fabric, principal_id.removeprefix("capsule/"))
+                        after_settings = normalize_settings(request.get("settings"))
+                        check_sub_orchestrator_scope(chat_fabric, caller_orq, before.get("settings") or {}, after_settings)
+                    except (MediatedToolGrantRefused, MediatedToolPermissionDenied) as exc:
+                        raise ApplicationServiceError("models.permission_denied", str(exc), status=403) from exc
+                    except (TypeError, ValueError, KeyError):
+                        pass
                 result = handle_endpoint_configuration(endpoint_configuration_manager, context, request)
                 saved_row({"request_id": context.request_id, "operation_id": context.operation_id,
                            "workload_id": context.mediated_workload_id},

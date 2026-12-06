@@ -148,16 +148,23 @@ def governing(fabric, capsule_id):
     raise MediatedToolPermissionDenied("The orchestrator this call works for could not be found")
 
 
+def caller_orchestrator(fabric, invocation):
+    """Resolve the governing orchestrator capsule ID for a task invocation, even before any level is saved."""
+    if not getattr(invocation, "operation_id", None):
+        return None
+    snapshot = fabric._operation_authority(invocation.operation_id).snapshot()
+    workload = next((w for w in snapshot.workloads if w.workload_id == invocation.workload_id), None) if snapshot else None
+    if workload is None or workload.attempt != invocation.workload_attempt:
+        raise MediatedToolPermissionDenied("This call no longer belongs to a running task")
+    return governing(fabric, workload.owner_capsule_id)
+
+
 def caller_level(fabric, invocation, settings=None):
     """(level, orchestrator id) for the orchestrator this call works for; (None, None) while no level is saved."""
     settings = saved_settings(fabric) if settings is None else settings
     if not configured(settings) or not getattr(invocation, "operation_id", None):
         return None, None  # No level saved, or not a task's call (those keep their card, as before).
-    snapshot = fabric._operation_authority(invocation.operation_id).snapshot()
-    workload = next((w for w in snapshot.workloads if w.workload_id == invocation.workload_id), None) if snapshot else None
-    if workload is None or workload.attempt != invocation.workload_attempt:
-        raise MediatedToolPermissionDenied("This call no longer belongs to a running task")
-    orchestrator = governing(fabric, workload.owner_capsule_id)
+    orchestrator = caller_orchestrator(fabric, invocation)
     return level_in(settings, orchestrator), orchestrator
 
 
@@ -295,6 +302,72 @@ def level_save(fabric, invocation, current):
     return (before, after) if level_only(before, after) else None
 
 
+def in_subtree(fabric, orchestrator_id, target_capsule_id):
+    """True when target_capsule_id is orchestrator_id itself or a descendant inside its subtree."""
+    if orchestrator_id == "rocko" or target_capsule_id == orchestrator_id:
+        return True
+    try:
+        capsules = {item.capsule_id: item for item in fabric.agent_graph.snapshot().capsules}
+    except Exception:
+        return False
+    cursor = capsules.get(target_capsule_id)
+    seen = set()
+    for _ in range(64):
+        if cursor is None or cursor.capsule_id in seen:
+            return False
+        if cursor.capsule_id == orchestrator_id:
+            return True
+        seen.add(cursor.capsule_id)
+        cursor = capsules.get(cursor.parent_capsule_id) if cursor.parent_capsule_id else None
+    return False
+
+
+def check_sub_orchestrator_scope(fabric, orchestrator_id, before, after):
+    """A sub-orchestrator may change permission levels only for itself and orchestrators inside its own subtree,
+    never for the master orchestrator (rocko), ancestors, sibling branches, or global permission/stop settings."""
+    if not orchestrator_id or orchestrator_id == "rocko":
+        return
+    if not isinstance(before, Mapping) or not isinstance(after, Mapping):
+        return
+    old_levels = before.get(LEVELS_FIELD) or {}
+    new_levels = after.get(LEVELS_FIELD) or {}
+    for key in sorted(set(old_levels) | set(new_levels)):
+        if old_levels.get(key) != new_levels.get(key) and not in_subtree(fabric, orchestrator_id, key):
+            raise MediatedToolGrantRefused(
+                f"Sub-orchestrator {orchestrator_id} cannot change permission levels for {_name(key)} outside its own branch."
+            )
+    if before.get(DEFAULT_FIELD) != after.get(DEFAULT_FIELD):
+        raise MediatedToolGrantRefused(
+            f"Sub-orchestrator {orchestrator_id} cannot change the global default permission level."
+        )
+    if before.get(CONFIRM_FIELD) != after.get(CONFIRM_FIELD):
+        raise MediatedToolGrantRefused(
+            f"Sub-orchestrator {orchestrator_id} cannot change global permission confirmation settings."
+        )
+    if (_canonical(sorted(set(before.get(SKIP_STOPS, ())))) != _canonical(sorted(set(after.get(SKIP_STOPS, ()))))
+            or before.get(NEVER_ASKS) != after.get(NEVER_ASKS)):
+        raise MediatedToolGrantRefused(
+            f"Sub-orchestrator {orchestrator_id} cannot change global Full auto stop settings."
+        )
+
+
+def check_harness_save_scope(fabric, invocation, orchestrator_id, current):
+    """Enforce sub-orchestrator subtree bounds on any endpoints.harness_save (level-only or mixed)."""
+    payload = _save_payload(invocation)
+    if payload is None:
+        return
+    if orchestrator_id is None:
+        orchestrator_id = caller_orchestrator(fabric, invocation)
+    if not orchestrator_id or orchestrator_id == "rocko":
+        return
+    try:
+        from .harness_settings import normalize_settings
+        after = normalize_settings(payload.get("settings"))
+    except (TypeError, ValueError, KeyError):
+        return
+    check_sub_orchestrator_scope(fabric, orchestrator_id, current["settings"], after)
+
+
 def save_decision(fabric, invocation, level, orchestrator_id, previous, current):
     """Classify a scoped save as lower, raise or card using the caller's level and one settings revision."""
     if previous is not None and previous.task_grant is not None:
@@ -303,6 +376,7 @@ def save_decision(fabric, invocation, level, orchestrator_id, previous, current)
     if found is None:
         return None
     before, after = found
+    check_sub_orchestrator_scope(fabric, orchestrator_id, before, after)
     if turns_confirm_off(before, after):
         raise MediatedToolGrantRefused(CONFIRM_OFF_WORDS)
     raising = raises(before, after)
@@ -341,6 +415,10 @@ def refusal(fabric, invocation):
         return None
     found = level_save(fabric, invocation, current)
     if found is not None:
+        try:
+            check_sub_orchestrator_scope(fabric, orchestrator, *found)
+        except MediatedToolGrantRefused as error:
+            return str(error)
         return _read_only_raise_words(orchestrator) if raises(*found) else None
     return read_only_words(orchestrator)
 
@@ -420,6 +498,6 @@ def level_rows(context, before, saved):
 
 __all__ = ["ASK", "ASK_RISKY", "AUTOMATIC", "CONFIRM_FIELD", "DEFAULT_BOUND", "DEFAULT_FIELD", "EVENT", "FIELDS",
            "FULL_AUTO", "LABELS", "LEVELS", "LEVELS_FIELD", "LEVEL_RULE", "NEEDS_CONFIRM_WORDS", "READ_ONLY",
-           "caller_level", "changes", "read_store", "remember_saved", "check", "configured", "gate", "governing", "level_in", "level_of",
+           "caller_level", "changes", "check_harness_save_scope", "check_sub_orchestrator_scope", "in_subtree", "read_store", "remember_saved", "check", "configured", "gate", "governing", "level_in", "level_of",
            "level_only", "level_rows", "level_save", "needs_confirm", "normalize_fields", "policy_for", "raises",
            "read_only_words", "refusal", "rule_approval", "save_decision", "saved_settings"]
