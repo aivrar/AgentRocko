@@ -124,7 +124,7 @@ def install_current_native(value, *, manager, resource, parent_receipt, parent_p
     last_progress = [None, 0.0]
     def progress(**fields):
         now = time.monotonic()
-        if fields.get("phase") == last_progress[0] and now - last_progress[1] < 0.5:
+        if fields.get("phase") == last_progress[0] and now - last_progress[1] < 2.0:
             return
         last_progress[:] = [fields.get("phase"), now]
         write_document(progress_path, {"schema_version": 1, "operation_id": operation,

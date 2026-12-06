@@ -44,7 +44,7 @@ def install_current_python(value, *, manager, resource, parent_receipt, jobs_roo
     last = [None, 0.0]
     def progress(**fields):
         now = time.monotonic()
-        if fields.get("phase") == last[0] and now - last[1] < 0.5:
+        if fields.get("phase") == last[0] and now - last[1] < 2.0:
             return
         last[:] = [fields.get("phase"), now]
         write_document(jobs_root / (operation + ".progress.json"), {"schema_version": 1,
