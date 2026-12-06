@@ -16,8 +16,8 @@ import subprocess
 import sys
 import time
 
-VERSION = "0.1.44.1.ar1"
-MAX_PREPARED_BYTES = 6 * 1024**3
+VERSION = "0.1.44.1.ar2"
+MAX_PREPARED_BYTES = 32 * 1024**3
 MAX_PREPARED_FILES = 256
 ENGINE_READY_SECONDS = 1500
 
@@ -125,8 +125,17 @@ def prepare(native, companion, draft, native_name, cache, source_identity, draft
             for name,path in sources.items():
                 (stage/'inputs'/name).symlink_to(os.path.relpath(path,stage/'inputs'))
             env=dict(os.environ,CUDA_VISIBLE_DEVICES='',STRATA_GGUF_PY=str(source/'third_party/llama.cpp/gguf-py'))
+            pack_source = stage/'inputs'/native_name
+            split_tool = source/'tools/qwen4_split_gguf.py'
+            if 'qwen4' in native_name.lower() and split_tool.is_file():
+                print('AR Strata: splitting merged Qwen4 GGUF trunk view',flush=True)
+                (stage/'trunk').mkdir()
+                trunk_path = stage/'trunk/model-trunk40.gguf'
+                run([sys.executable,'-B',str(split_tool),'--gguf',str(pack_source),
+                     '--out',str(trunk_path)],check=True,timeout=600,pass_fds=(lock.fileno(),),env=env)
+                pack_source = trunk_path
             print('AR Strata: preparing native model pack (sources stay unchanged)',flush=True)
-            run([sys.executable,'-B',str(source/'tools/iq_pack.py'),'--gguf',str(stage/'inputs'/native_name),
+            run([sys.executable,'-B',str(source/'tools/iq_pack.py'),'--gguf',str(pack_source),
                  '--out',str(stage/'pack')],check=True,timeout=600,pass_fds=(lock.fileno(),),env=env)
             if draft is not None:
                 print('AR Strata: preparing MTP draft',flush=True)
@@ -184,14 +193,17 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
         raise ValueError("Strata has insufficient admitted working GPU/RAM memory")
     resident_gib=max(1,(args.ram_budget_mib-6144)//1024)
     native=prepared/'inputs'/args.native_name
+    trunk_native=prepared/'trunk/model-trunk40.gguf'
+    active_native=trunk_native if (q4_lite and trunk_native.is_file()) else native
+    ple_gguf=native if (q4_lite and trunk_native.is_file()) else prepared/'inputs'/args.native_name.replace('-00001-of-00002.gguf','-00002-of-00002.gguf')
     expert_profile = source/'data/expert-profile.bin'
     if q4_lite and (source/'data/expert-profile-40x256.bin').is_file():
         expert_profile = source/'data/expert-profile-40x256.bin'
-    values=['--pack',str(prepared/'pack'),'--native',str(native)]
+    values=['--pack',str(prepared/'pack'),'--native',str(active_native)]
     if q4_lite:
-        values+=['--native-dense-gguf',str(native)]
+        values+=['--native-dense-gguf',str(active_native)]
     values+=[
-        '--ple-gguf',str(prepared/'inputs'/args.native_name.replace('-00001-of-00002.gguf','-00002-of-00002.gguf')),
+        '--ple-gguf',str(ple_gguf),
         '--ple-io',getattr(args,'ple_io','direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
         '--expert-cache','auto','--vram-reserve-mib',str(reserve),'--prefill',str(args.prefill) if args.prefill else 'auto',
         '--spec',str(args.speculation),'--kv','int8','--max-context',str(args.context),'--prompt-cache','1',

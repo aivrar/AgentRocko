@@ -210,6 +210,15 @@ def launch_magnitude(args, root, environment):
     else:
         link.parent.mkdir(parents=True, exist_ok=True)
         os.link(source, link)
+    api_version = 1
+    install_json = root / "runtime/installation.json"
+    if install_json.is_file():
+        try:
+            install_doc = json.loads(install_json.read_text(encoding="utf-8"))
+            if isinstance(install_doc, dict) and isinstance(install_doc.get("apiVersion"), int):
+                api_version = install_doc["apiVersion"]
+        except Exception:
+            api_version = 1
     instance_name = "ar-" + state.name
     command = [
         str(root / "runtime/bin/magnitude-inference"),
@@ -219,14 +228,14 @@ def launch_magnitude(args, root, environment):
         "--instance-id",
         instance_name,
         "--installation",
-        str(root / "runtime/installation.json"),
+        str(install_json),
         "--model-store",
-        str(state / "models"),
+        str(model_view if api_version >= 2 else (state / "models")),
         "--cache-root",
         str(state / "cache"),
-        "--hf-cache",
-        str(model_view / "hub"),
     ]
+    if api_version < 2:
+        command.extend(["--hf-cache", str(model_view / "hub")])
     environment.update(
         HOME=str(state),
         XDG_CACHE_HOME=str(state / "cache"),
