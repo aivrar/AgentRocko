@@ -15,7 +15,7 @@ import time
 from urllib.parse import quote, urlsplit
 from urllib.error import HTTPError
 
-from .bounded_json import loads_bounded_json
+from .bounded_json import BoundedJsonError, loads_bounded_json
 from .contract_spine.json_value import thaw_json_value
 from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
 from .native_cli_updates import BoundedNativeCliUpdateFetcher, NativeCliUpdateError
@@ -49,6 +49,19 @@ def _temporary_network_failure(error):
         if isinstance(error, (TimeoutError, ConnectionError, socket.gaierror)):
             return True
         if isinstance(error, HTTPExecutionStopped) and str(error) == "timeout":
+            return True
+        error = error.__cause__ or getattr(error, "reason", None) or error.__context__
+    return False
+
+
+def _oversized_commit_response(error):
+    """Detect oversized /commits/{ref} diffs so we can fall back to the diff-free list endpoint."""
+    seen = set()
+    while isinstance(error, BaseException) and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, BoundedJsonError):
+            return True
+        if isinstance(error, NativeCliUpdateError) and "byte bound" in str(error).lower():
             return True
         error = error.__cause__ or getattr(error, "reason", None) or error.__context__
     return False
@@ -190,9 +203,21 @@ class OptionalComponentReleaseResolver:
             channel = "explicit" if ref is not None else "stable"
             if repo:
                 api = f"https://api.github.com/repos/{repo}"
+
+                def read_commit_sha(target):
+                    quoted = quote(target, safe="")
+                    try:
+                        return read(f"{api}/commits/{quoted}")["sha"]
+                    except (BoundedJsonError, NativeCliUpdateError) as error:
+                        if not _oversized_commit_response(error):
+                            raise
+                        rows = read(f"{api}/commits?sha={quoted}&per_page=1")
+                        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+                            raise ValueError("Upstream returned no exact source revision")
+                        return rows[0]["sha"]
+
                 if ref is not None:
-                    value = read(f"{api}/commits/{quote(ref, safe='')}")
-                    version, revision = ref, value["sha"]
+                    version, revision = ref, read_commit_sha(ref)
                     upstream_ref = ref
                 else:
                     try:
@@ -217,7 +242,7 @@ class OptionalComponentReleaseResolver:
                         tag = _ref(release["tag_name"])
                         version = _release_version(component_id, tag)
                         upstream_ref = tag
-                        revision = read(f"{api}/commits/{quote(tag, safe='')}")["sha"]
+                        revision = read_commit_sha(tag)
                     else:
                         channel = "default_branch"
                         value = read(f"{api}/commits?per_page=1")

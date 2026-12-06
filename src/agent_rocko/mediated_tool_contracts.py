@@ -133,6 +133,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
     134: "1.9.0",  # Implementation map and source guidance.
     138: "1.9.0",  # Fleet permission and credential guidance.
     139: "1.9.0",  # Upstream contribution actions.
+    140: "1.9.0",  # Dynamic latest-upstream engine review and install tools.
     137: "1.9.0",  # Caller-scoped memory search default.
     136: "1.9.0",  # Native workers use only one writable tree.
     135: "1.9.0",  # Same schema wire format for sandboxed account agents.
