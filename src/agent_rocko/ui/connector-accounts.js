@@ -263,7 +263,25 @@ const GITHUB_OPERATION_CARDS = Object.freeze({
   "github.sync_fork": (request, slug) => ({
     title: "Sync a GitHub fork", summary: `Repository: ${slug}`,
     lines: [`Branch: ${text(request.branch, "?")}`]
-  })
+  }),
+  "github.report_upstream_bug": (request) => {
+    const repo = text(request.upstream_repository, DEFAULT_UPSTREAM_REPOSITORY);
+    const issueNum = Number.isInteger(request.issue_number) ? `#${request.issue_number}` : null;
+    const title = text(request.title, "(untitled bug report)");
+    const component = text(request.component, "");
+    return {
+      title: issueNum ? `Comment on Agent Rocko bug thread ${issueNum}` : "Report a bug on the Agent Rocko issue tracker",
+      summary: issueNum
+        ? `Post sanitized diagnostics to ${repo} issue ${issueNum}`
+        : `File a sanitized bug report on ${repo} (or comment on a matching open [ar-bug] thread)`,
+      lines: [
+        `Target repository: ${repo}`,
+        `Report title: ${title}`,
+        ...(component ? [`Component: ${component}`] : []),
+        "Hygiene: Secret scan and local path scrubbing are enforced before anything is sent."
+      ]
+    };
+  }
 });
 
 export function githubOperationApproval(toolId, args) {

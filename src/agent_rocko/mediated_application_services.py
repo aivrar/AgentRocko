@@ -1673,9 +1673,9 @@ def _tool_projections(
         effect_tool = replace(
             effect_tool, argument_schema=effect_schema,
             description=("Connected-account write and effect actions. For provider actions (e.g. "
-                         "github.create_repository, github.create_or_update_file, github.contribute_upstream_fix), "
-                         "pass connection_id (from application.connectors.invoke action 'accounts') and put operation "
-                         "parameters inside arguments: {...}. " + effect_tool.description),
+                         "github.create_repository, github.create_or_update_file, github.contribute_upstream_fix, "
+                         "github.report_upstream_bug), pass connection_id (from application.connectors.invoke action "
+                         "'accounts') and put operation parameters inside arguments: {...}. " + effect_tool.description),
         )
     return (
         (

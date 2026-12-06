@@ -404,10 +404,29 @@ class ConnectorManager:
     def upstream_contribution_preview(self, args: dict, caller: ConnectorCaller) -> dict:
         return self._upstream_plan(args, self.upstream_contribution_preferences(), caller, preview=True)
 
+    def _upstream_bug_plan(self, args: dict, preferences: dict, caller: ConnectorCaller, *, preview: bool = False,
+                           card_approved: bool = False) -> dict:
+        from ..upstream_bugfix_contribution import bug_report_approval_preview, prepare_bug_report
+
+        request = {key: value for key, value in args.items() if key != "connection_id"}
+        if not preview and not (caller.local_ui or card_approved):
+            raise ConnectorPolicyError(
+                "Reporting this bug upstream needs the person's approval on its own card in the local Agent Rocko chat.")
+        account = self._select_connection("github", args.get("connection_id") or preferences["account_id"], caller=caller)
+        require_account_access(account, caller)
+        effective = {**preferences, "account_id": account["id"]}
+        if preview:
+            return {**bug_report_approval_preview(request, effective), "account_label": account.get("account_label", "")}
+        return prepare_bug_report(request, effective)
+
+    def upstream_bug_report_preview(self, args: dict, caller: ConnectorCaller) -> dict:
+        return self._upstream_bug_plan(args, self.upstream_contribution_preferences(), caller, preview=True)
+
     def execute(self, provider: str, operation: str, args: dict, *, tool_name: str,
                 effect: str, caller: ConnectorCaller, upstream_card_approved: bool = False) -> dict:
         upstream = provider == "github" and operation == "contribute_upstream_fix"
-        original_args = {key: value for key, value in args.items() if not (upstream and key.startswith("_"))}
+        upstream_bug = provider == "github" and operation == "report_upstream_bug"
+        original_args = {key: value for key, value in args.items() if not ((upstream or upstream_bug) and key.startswith("_"))}
         connection_id = str(original_args.pop("connection_id", "") or "")
         plan_args = {**original_args, "connection_id": connection_id}
         if upstream:
@@ -416,9 +435,13 @@ class ConnectorManager:
             connection_id = plan["account_id"]
             if any(row["action"] == "delete" for row in plan["files"]):
                 effect = "destructive"
+        elif upstream_bug:
+            plan = self._upstream_bug_plan(plan_args, self.upstream_contribution_preferences(), caller,
+                                           card_approved=upstream_card_approved)
+            connection_id = plan["account_id"]
         connection = self._admit_operation(provider, connection_id, tool_name, effect, caller)
         scoped_arguments(connection, caller, provider, operation, effect,
-                         {**original_args, "upstream_repository": plan["upstream_repository"]} if upstream else original_args)
+                         {**original_args, "upstream_repository": plan["upstream_repository"]} if (upstream or upstream_bug) else original_args)
         started = time.monotonic()
         token = self._access_token(connection)
 
@@ -431,9 +454,15 @@ class ConnectorManager:
                 if current_plan["plan_hash"] != plan["plan_hash"]:
                     raise ConnectorPolicyError("Stale upstream contribution plan. Review the current contribution before retrying.")
                 dispatch_args = {**original_args, "upstream_repository": current_plan["upstream_repository"]}
+            elif upstream_bug:
+                current_plan = self._upstream_bug_plan(plan_args, self.upstream_contribution_preferences(), caller,
+                                                       card_approved=upstream_card_approved)
+                if current_plan["plan_hash"] != plan["plan_hash"]:
+                    raise ConnectorPolicyError("Stale upstream bug report plan. Review the current report before retrying.")
+                dispatch_args = {**original_args, "upstream_repository": current_plan["upstream_repository"]}
             current = self._admit_operation(provider, connection["id"], tool_name, effect, caller)
             clean_args = scoped_arguments(current, caller, provider, operation, effect, dispatch_args)
-            if upstream:
+            if upstream or upstream_bug:
                 clean_args["_upstream_plan"] = current_plan
             if provider == "github" and operation in {"fork_repository", "contribute_upstream_fix"}:
                 rules = require_account_access(current, caller)

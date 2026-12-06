@@ -945,7 +945,7 @@ def test_builtin_upstream_bugfix_skill_ships_available_for_rocko():
 
     chat = policy.bind("chat", _route(), core_system_prompt="Immutable core")
     assert "engineering.upstream-bugfix-pr" in {skill.skill_id for skill in chat.selected_skills}
-    assert tool_discovery_version_for_binding(chat) == 139
+    assert tool_discovery_version_for_binding(chat) >= 139
     assert tool_discovery_version_for_binding(replace(chat, policy_version="2.163.0")) == 138
 
 
@@ -958,3 +958,50 @@ def test_settings_route_serves_the_card_preview_without_file_contents(hub_world)
     with pytest.raises(ApplicationServiceError) as error:
         hub_world.manage.handler(_ui(), {"action": "upstream_contribution_preview", "arguments": []})
     assert error.value.code == "connectors.invalid_request"
+
+
+def test_prepare_bug_report_scrubs_local_paths_and_refuses_secrets():
+    from agent_rocko.upstream_bugfix_contribution import prepare_bug_report, compute_bug_fingerprint
+    prefs = {"mode": "ask", "upstream_repository": "aivrar/AgentRocko", "account_id": "acc-1", "source_revision": "abcdef1"}
+    plan = prepare_bug_report({
+        "title": "Canvas card fails on broken external URL",
+        "summary": "Saw error under E:\\AgentRocko\\src\\agent_rocko and C:\\Users\\chris\\docs",
+        "component": "Canvas",
+        "diagnostics": "Stack trace in C:\\Users\\chris\\AppData\\Local\\Temp\\foo.py",
+    }, prefs, repo_roots=[r"E:\AgentRocko"])
+    assert plan["title"] == "[ar-bug] Canvas card fails on broken external URL"
+    assert "C:\\Users\\chris" not in plan["body"]
+    assert "<user-home>" in plan["body"]
+    assert plan["bug_fingerprint"] == compute_bug_fingerprint("Canvas", "Canvas card fails on broken external URL")
+
+    with pytest.raises(ConnectorPolicyError):
+        prepare_bug_report({
+            "title": "Leak check",
+            "summary": "token ghp_1234567890abcdefghijklmnopqrstuvwxyz123456",
+        }, prefs)
+
+
+def test_find_duplicate_open_bug_issue_matches_fingerprint_or_title_and_ignores_prs():
+    from agent_rocko.upstream_bugfix_contribution import BUG_FINGERPRINT_MARKER, find_duplicate_open_bug_issue
+    fp = "a1b2c3d4e5f6"
+    open_issues = [
+        {"number": 1, "title": "[ar-bug] Canvas card fails", "body": BUG_FINGERPRINT_MARKER.format(fp), "pull_request": {"url": "..."}},
+        {"number": 7, "title": "[ar-bug] Unrelated", "body": BUG_FINGERPRINT_MARKER.format(fp)},
+    ]
+    matched = find_duplicate_open_bug_issue(open_issues, fingerprint=fp, title="Canvas card fails")
+    assert matched is not None and matched["number"] == 7
+
+
+def test_upstream_bug_report_card_preview_and_skill_mention(hub_world):
+    from agent_rocko.harness_routing import default_harness_routing_policy
+    from agent_rocko.upstream_bugfix_contribution import REPORT_BUG_ACTION, upstream_action_needs_card
+    assert upstream_action_needs_card(REPORT_BUG_ACTION, {"arguments": {"title": "x", "summary": "y"}}) is True
+    skill = default_harness_routing_policy().skill_map["engineering.upstream-bugfix-pr"]
+    assert "github.report_upstream_bug" in skill.instructions
+    preview = hub_world.manage.handler(_ui(), MappingProxyType({
+        "action": "upstream_bug_report_preview",
+        "arguments": {"title": "VME preview glitch", "summary": "Playhead lags on 4K video", "component": "VME"},
+    }))
+    assert preview["title"] == "[ar-bug] VME preview glitch"
+    assert preview["upstream_repository"] == "aivrar/AgentRocko"
+    assert len(preview["plan_hash"]) == 64

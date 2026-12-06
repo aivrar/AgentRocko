@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a bug in Agent Rocko (human or Rocko-assisted report)
+title: "[ar-bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! If you are running Agent Rocko, you can also ask Rocko directly in Chat to file a sanitized bug report (or submit a verified `[ar-fix]` PR) via the GitHub connector.
+  - type: input
+    id: component
+    attributes:
+      label: Component / Area
+      description: e.g. Canvas, Live Browser, VME Video Editor, Inference Engines (Strata/vLLM/llama.cpp), Models, Connectors, Harness
+      placeholder: Canvas / VME / Strata / Connectors
+    validations:
+      required: false
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear, concise summary of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce this?
+      placeholder: |
+        1. Open ...
+        2. Run ...
+        3. Observe ...
+    validations:
+      required: false
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. actual behavior
+      description: What did you expect to happen, and what happened instead?
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics / logs / revision
+      description: Remove any API keys, tokens, or personal paths before pasting. Include source_revision, OS, GPU, and relevant error text.
+    validations:
+      required: false
