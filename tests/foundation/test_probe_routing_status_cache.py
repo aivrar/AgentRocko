@@ -615,3 +615,27 @@ def test_singleflight_follower_respects_should_yield_before_wait_and_on_wakeup(t
 
     assert len(leader_results) == 1 and leader_results[0]["status"] == "rebind_ready"
     assert len(follower_outcome) == 1 and follower_outcome[0][0] == "yielded"
+
+
+def test_session_routing_fingerprint_uses_covering_index(tmp_path):
+    """Ensure session_routing_fingerprint tail lookups stay index-only (no full table page reads)."""
+    _fabric, runtime, session = _stale_master(tmp_path, finished=2)
+    session_json = json.dumps(session.as_dict(), sort_keys=True, separators=(",", ":"))
+    with sqlite3.connect(runtime.store.database_path) as connection:
+        plan = "\n".join(
+            row[3]
+            for row in connection.execute(
+                "EXPLAIN QUERY PLAN "
+                "SELECT s.stream_id, s.sequence, s.head_hash, "
+                "(SELECT e.sequence FROM harness_events e "
+                " WHERE e.stream_id = s.stream_id ORDER BY e.sequence DESC LIMIT 1) AS tail_sequence, "
+                "(SELECT e.event_hash FROM harness_events e "
+                " WHERE e.stream_id = s.stream_id ORDER BY e.sequence DESC LIMIT 1) AS tail_hash "
+                "FROM harness_streams s "
+                "WHERE s.session_json=? AND s.stream_kind='operation' "
+                "ORDER BY s.stream_id COLLATE BINARY ASC",
+                (session_json,),
+            ).fetchall()
+        )
+    assert "COVERING INDEX harness_events_stream_seq_hash" in plan
+
