@@ -153,7 +153,30 @@ def prepare(native, companion, draft, native_name, cache, source_identity, draft
                 shutil.rmtree(stage)
 
 
-def engine_arguments(args, prepared, source, *, total_vram_mib):
+def _use_q4_lite(args, prepared, root):
+    shape = getattr(args, 'engine_shape', 'auto')
+    if shape == 'engine':
+        return False
+    q4_bin = root / 'native/strata-q4-lite'
+    if shape == 'q4_lite':
+        if not q4_bin.is_file():
+            raise ValueError("Strata q4_lite shape engine is not installed in this runtime")
+        return True
+    if not q4_bin.is_file():
+        return False
+    if 'qwen4' in args.native_name.lower():
+        return True
+    index_path = prepared / 'pack/index.txt'
+    if index_path.is_file():
+        try:
+            if 'qwen4' in index_path.read_text(encoding='utf-8', errors='ignore')[:4096].lower():
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
     # Strata sizes its expert cache from the whole visible GPU. Leave at least
     # the unreserved portion, rather than silently consuming other allocations.
     reserve=max(args.gpu_reserve_mib,total_vram_mib-args.vram_budget_mib)
@@ -161,12 +184,20 @@ def engine_arguments(args, prepared, source, *, total_vram_mib):
         raise ValueError("Strata has insufficient admitted working GPU/RAM memory")
     resident_gib=max(1,(args.ram_budget_mib-6144)//1024)
     native=prepared/'inputs'/args.native_name
-    values=['--pack',str(prepared/'pack'),'--native',str(native),
+    expert_profile = source/'data/expert-profile.bin'
+    if q4_lite and (source/'data/expert-profile-40x256.bin').is_file():
+        expert_profile = source/'data/expert-profile-40x256.bin'
+    values=['--pack',str(prepared/'pack'),'--native',str(native)]
+    if q4_lite:
+        values+=['--native-dense-gguf',str(native)]
+    values+=[
         '--ple-gguf',str(prepared/'inputs'/args.native_name.replace('-00001-of-00002.gguf','-00002-of-00002.gguf')),
         '--ple-io',getattr(args,'ple_io','direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
         '--expert-cache','auto','--vram-reserve-mib',str(reserve),'--prefill',str(args.prefill) if args.prefill else 'auto',
         '--spec',str(args.speculation),'--kv','int8','--max-context',str(args.context),'--prompt-cache','1',
-        '--pool-workers',str(max(0,args.threads-1)),'--expert-profile',str(source/'data/expert-profile.bin')]
+        '--pool-workers',str(max(0,args.threads-1)),'--expert-profile',str(expert_profile)]
+    if q4_lite:
+        values+=['--kv-resident',str(min(32768,args.context))]
     if args.draft:values+=['--mtp',str(prepared/'mtp'),'--spec-min-p','0.5']
     return values
 
@@ -207,11 +238,14 @@ def main():
         parser.add_argument('--'+name,required=True,type=int)
     parser.add_argument('--reasoning-effort',choices=('none','low','medium','high'),required=True)
     parser.add_argument('--ple-io',choices=('direct','mmap'),default='direct')
+    parser.add_argument('--engine-shape',choices=('auto','engine','q4_lite'),default='auto')
+    parser.add_argument('--parallel',type=int,default=1)
     parser.add_argument('--draft');parser.add_argument('--draft-identity')
     args=parser.parse_args()
     if (args.host!='127.0.0.1' or not 18500<=args.port<=18563 or not 512<=args.context<=262144
             or not 1<=args.threads<=4096 or bool(args.draft)!=bool(args.speculation)
             or not 0<=args.speculation<=4 or not 0<=args.reasoning_budget<=32768
+            or not 1<=args.parallel<=8
             or not 512<=args.gpu_reserve_mib<=131072
             or not 0<=args.prefill<=8192 or args.prefill%128
             or args.ram_budget_mib<8192 or args.vram_budget_mib<6144):
@@ -222,7 +256,8 @@ def main():
     root=Path(__file__).resolve().parent;source=root/'source'
     prepared=prepare(Path(args.native),Path(args.companion),Path(args.draft) if args.draft else None,
         args.native_name,Path(args.prepared_cache),args.source_identity,args.draft_identity,source)
-    arguments=engine_arguments(args,prepared,source,total_vram_mib=total)
+    q4_lite=_use_q4_lite(args,prepared,root)
+    arguments=engine_arguments(args,prepared,source,total_vram_mib=total,q4_lite=q4_lite)
     state=Path(args.state);state.mkdir(parents=True,exist_ok=True)
     if state.is_symlink():raise ValueError('Strata state must not be a symlink')
     # Reopen our inherited AR log, not an independent unbounded native log.
@@ -231,10 +266,12 @@ def main():
     if not stat.S_ISREG(os.fstat(2).st_mode) or not fcntl.fcntl(2,fcntl.F_GETFL)&os.O_APPEND:
         raise ValueError('Strata native diagnostics require the AR-owned append log')
     native_log='/proc/self/fd/2'
-    config={'exe':str(root/'native/strata'),'args':arguments,'cwd':str(source),
-        'tokenizer':str(prepared/'pack/tokenizer'),'parallel':1,'model_name':args.model_id,
+    config={'exe':str(root/('native/strata-q4-lite' if q4_lite else 'native/strata')),'args':arguments,'cwd':str(source),
+        'tokenizer':str(prepared/'pack/tokenizer'),'parallel':args.parallel,'model_name':args.model_id,
         'log':native_log,'host':'127.0.0.1','open_browser':False,'reasoning_effort':args.reasoning_effort,
         'reasoning_budget_tokens':args.reasoning_budget,'engine_silence_s':90,'engine_ready_s':ENGINE_READY_SECONDS}
+    if q4_lite:
+        config['arch']='qwen4exp_q4_lite'
     temporary=state/'strata-config.writing';destination=state/'strata-config.json'
     temporary.write_text(json.dumps(config),encoding='utf-8');os.replace(temporary,destination)
     os.environ.update(LD_LIBRARY_PATH=str(root/'native/lib'),STRATA_ROUTE_TAIL_SKIP='0',STRATA_UNBUFFERED_LOAD='1',

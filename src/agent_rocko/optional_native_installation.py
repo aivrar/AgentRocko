@@ -64,7 +64,10 @@ class ParentOwnedPreparationRunner:
                 and environment_overrides.get("STRATA_GGUF_PY") == str(Path(cwd) / "strata/source/third_party/llama.cpp/gguf-py")
                 and (
                     (arguments[0] == str(Path(cwd) / "python/bin/python3.12") and arguments[-1:] == ["--help"])
-                    or (arguments[0] == str(Path(cwd) / "strata/native/strata") and arguments[-1:] in (["--help"], ["--version"]))
+                    or (
+                        arguments[0] in (str(Path(cwd) / "strata/native/strata"), str(Path(cwd) / "strata/native/strata-q4-lite"))
+                        and arguments[-1:] in (["--help"], ["--version"])
+                    )
                 )):
             allowed_environment |= {"CUDA_VISIBLE_DEVICES", "STRATA_GGUF_PY"}
         if environment_overrides is not None and set(environment_overrides) - allowed_environment:
