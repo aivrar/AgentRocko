@@ -141,11 +141,15 @@ try {
   if($page -le 0) { throw 'Invalid page size' }
   $used=[Runtime.InteropServices.Marshal]::ReadIntPtr($info,$word).ToInt64()*$page
   $limit=[Runtime.InteropServices.Marshal]::ReadIntPtr($info,2*$word).ToInt64()*$page
-  $cache=[Runtime.InteropServices.Marshal]::ReadIntPtr($info,6*$word).ToInt64()*$page
+  $physPages=[Runtime.InteropServices.Marshal]::ReadIntPtr($info,4*$word).ToInt64()
+  $cachePages=[Runtime.InteropServices.Marshal]::ReadIntPtr($info,6*$word).ToInt64()
 } finally {
   [Runtime.InteropServices.Marshal]::FreeHGlobal($info)
 }
-@{ram_total_bytes=$totalRam;ram_available_bytes=$availableRam;cpu_busy_fraction=$busy;memory_details=@{commit_used_bytes=$used;commit_limit_bytes=$limit;cache_bytes=$cache}} | ConvertTo-Json -Compress
+$details=@{commit_used_bytes=$used;commit_limit_bytes=$limit}
+# Windows 11 GetPerformanceInfo.SystemCache can wrap below zero after heavy VHDX/standby reclamation; omit diagnostic cache_bytes when out of bounds.
+if($cachePages -ge 0 -and ($physPages -le 0 -or $cachePages -le $physPages)) { $details.cache_bytes=$cachePages*$page }
+@{ram_total_bytes=$totalRam;ram_available_bytes=$availableRam;cpu_busy_fraction=$busy;memory_details=$details} | ConvertTo-Json -Compress
 """
 
 
