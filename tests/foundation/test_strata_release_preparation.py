@@ -234,7 +234,7 @@ def test_strata_failed_entrypoint_probe_prevents_following_checks(tmp_path):
         return SimpleNamespace(status='failed',returncode=1,as_dict=lambda:{'failed':True})
     with pytest.raises(RuntimeError,match='previous runtime remains selected'):
         probe_installed_components(tmp_path,SimpleNamespace(run=run),timeout_seconds=30)
-    assert len(calls)==1 and calls[0][1][-1]=='--help'
+    assert len(calls)==1 and calls[0][1][-1]=='--version'
 
 
 @pytest.mark.skipif(__import__('os').name!='posix',reason='Strata launcher is Linux-only')
