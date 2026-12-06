@@ -33,8 +33,14 @@ export function classifyUrl(rawUrl) {
   if (!href) return { kind: "invalid", href: null, host: String(rawUrl || "") };
   const parsed = new URL(href);
   const path = parsed.pathname.toLowerCase();
+  const query = parsed.search.toLowerCase();
   const host = parsed.host;
-  if (/\.(png|jpe?g|webp|gif|avif|bmp|ico)(\?|$)/i.test(path) || /\/(thumbs|thumb|images\/[^/]+\/(file|thumb))$/i.test(path)) {
+  if (
+    /\.(png|jpe?g|webp|gif|avif|bmp|ico)(\?|$)/i.test(path) ||
+    /\/(thumbs|thumb|images\/[^/]+\/(file|thumb))$/i.test(path) ||
+    /[?&]fm=(jpg|jpeg|png|webp|avif|gif)\b/i.test(query) ||
+    /^(images\.unsplash\.com|images\.pexels\.com|cdn\.pixabay\.com)$/i.test(parsed.hostname)
+  ) {
     return { kind: "image", href, host };
   }
   if (/\.svg$/i.test(path)) return { kind: "svg", href, host };
