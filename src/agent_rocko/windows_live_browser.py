@@ -1,0 +1,683 @@
+"""Interactive Windows Edge WebView2 live browser for Agent Rocko.
+
+Gives the user a genuine, normal interactive desktop browser window powered by
+Microsoft Edge WebView2 (isolated persistent profile on the portable install
+drive, zero automation/webdriver flags, strict isolation from AR's origin and
+host objects). Parent EOF owns the window's lifetime.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import ipaddress
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
+
+MAX_LIVE_URL_BYTES = 2048
+_ALLOWED_SCHEMES = frozenset({"http", "https"})
+_BLOCKED_LOOPBACK_PORTS = frozenset({10190})
+
+
+def validate_live_browser_url(url: str) -> str:
+    """Validate an interactive user navigation URL cleanly."""
+    if not isinstance(url, str):
+        raise ValueError("URL must be text")
+    cleaned = url.strip()
+    if not cleaned or len(cleaned.encode("utf-8")) > MAX_LIVE_URL_BYTES:
+        raise ValueError("URL must be 1..2048 UTF-8 bytes")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned):
+        raise ValueError("URL must not contain control characters")
+    parsed = urlsplit(cleaned)
+    scheme = parsed.scheme.lower()
+    if scheme not in _ALLOWED_SCHEMES or not parsed.hostname:
+        raise ValueError("Live browser supports only http:// and https:// URLs")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Live browser URLs must not contain embedded credentials")
+    host = parsed.hostname.lower()
+    port = parsed.port or (443 if scheme == "https" else 80)
+    is_loopback = host in {"localhost", "localhost.localdomain"}
+    if not is_loopback:
+        try:
+            is_loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback = False
+    if is_loopback and port in _BLOCKED_LOOPBACK_PORTS:
+        raise ValueError("Live browser cannot navigate to Agent Rocko's own control origin")
+    return cleaned
+
+
+def _is_blocked_navigation_uri(uri: str) -> bool:
+    if not uri:
+        return False
+    text = str(uri).strip()
+    lower = text.lower()
+    if lower in {"about:blank", "about:srcdoc"}:
+        return False
+    if lower.startswith(("blob:", "data:")):
+        return False
+    try:
+        validate_live_browser_url(text)
+        return False
+    except ValueError:
+        return True
+
+
+def _run_windows_host(profile_dir: Path, initial_url: str | None, title: str) -> int:
+    """Run the isolated WinForms + Edge WebView2 interactive browser on Windows."""
+    if os.name != "nt":
+        raise RuntimeError("Windows Live Browser host requires Windows")
+
+    import clr  # type: ignore
+    from webview.util import interop_dll_path  # type: ignore
+
+    clr.AddReference("System.Windows.Forms")
+    clr.AddReference("System.Drawing")
+    clr.AddReference(interop_dll_path("Microsoft.Web.WebView2.Core.dll"))
+    clr.AddReference(interop_dll_path("Microsoft.Web.WebView2.WinForms.dll"))
+
+    from System.Threading import ApartmentState, Thread, ThreadStart  # type: ignore
+    from System.Threading.Tasks import TaskScheduler  # type: ignore
+
+    exit_box = [0]
+
+    def _run_on_sta_thread() -> None:
+        _run_windows_host_sta(profile_dir, initial_url, title, TaskScheduler, exit_box)
+
+    sta_thread = Thread(ThreadStart(_run_on_sta_thread))
+    sta_thread.SetApartmentState(ApartmentState.STA)
+    sta_thread.Start()
+    sta_thread.Join()
+    return exit_box[0]
+
+
+def _run_windows_host_sta(profile_dir: Path, initial_url: str | None, title: str, TaskScheduler, exit_box: list[int]) -> None:
+    from Microsoft.Web.WebView2.Core import (  # type: ignore
+        CoreWebView2CapturePreviewImageFormat,
+        CoreWebView2PermissionState,
+    )
+    from Microsoft.Web.WebView2.WinForms import (  # type: ignore
+        CoreWebView2CreationProperties,
+        WebView2,
+    )
+    from System import Action  # type: ignore
+    from System.Drawing import Color, Font, FontStyle, Point, Size  # type: ignore
+    from System.IO import MemoryStream  # type: ignore
+    from System.Windows.Forms import (  # type: ignore
+        AnchorStyles,
+        Application,
+        BorderStyle,
+        Button,
+        Clipboard,
+        DockStyle,
+        FlatStyle,
+        Form,
+        Keys,
+        Panel,
+        Padding,
+        TextBox,
+    )
+
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    state_lock = threading.Lock()
+    state = {
+        "ready": False,
+        "url": initial_url or "",
+        "title": title,
+        "loading": False,
+        "can_go_back": False,
+        "can_go_forward": False,
+        "error": "",
+    }
+    pending_url = [initial_url or ""]
+    core_ref = [None]
+    scheduler_ref = [None]
+    write_lock = threading.Lock()
+
+    def emit(payload: dict) -> None:
+        with write_lock:
+            sys.stdout.write(json.dumps(payload, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+
+    Application.EnableVisualStyles()
+    form = Form()
+    form.Text = title
+    form.Size = Size(1280, 840)
+    form.MinimumSize = Size(640, 420)
+    form.BackColor = Color.FromArgb(255, 12, 17, 25)
+    form.ForeColor = Color.FromArgb(255, 237, 243, 250)
+
+    # Dark-themed navigation toolbar matching Agent Rocko's Midnight theme
+    toolbar = Panel()
+    toolbar.Dock = DockStyle.Top
+    toolbar.Height = 46
+    toolbar.Padding = Padding(8, 7, 8, 7)
+    toolbar.BackColor = Color.FromArgb(255, 17, 24, 34)
+
+    ui_font = Font("Segoe UI", 9.5, FontStyle.Regular)
+    btn_bg = Color.FromArgb(255, 23, 33, 46)
+    btn_border = Color.FromArgb(255, 53, 72, 96)
+    fg = Color.FromArgb(255, 237, 243, 250)
+
+    def make_btn(text: str, left: int, width: int = 36) -> Button:
+        b = Button()
+        b.Text = text
+        b.Font = ui_font
+        b.Location = Point(left, 7)
+        b.Size = Size(width, 30)
+        b.FlatStyle = FlatStyle.Flat
+        b.BackColor = btn_bg
+        b.ForeColor = fg
+        b.FlatAppearance.BorderColor = btn_border
+        b.FlatAppearance.BorderSize = 1
+        return b
+
+    back_btn = make_btn("←", 8, 36)
+    fwd_btn = make_btn("→", 48, 36)
+    reload_btn = make_btn("↻", 88, 36)
+    go_btn = make_btn("Go", 1126, 48)
+    go_btn.Anchor = AnchorStyles.Top | AnchorStyles.Right
+    copy_btn = make_btn("Copy", 1180, 58)
+    copy_btn.Anchor = AnchorStyles.Top | AnchorStyles.Right
+
+    address = TextBox()
+    address.Font = ui_font
+    address.Location = Point(132, 9)
+    address.Size = Size(986, 26)
+    address.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+    address.BackColor = Color.FromArgb(255, 11, 17, 25)
+    address.ForeColor = fg
+    address.BorderStyle = BorderStyle.FixedSingle
+    if initial_url:
+        address.Text = initial_url
+
+    toolbar.Controls.Add(back_btn)
+    toolbar.Controls.Add(fwd_btn)
+    toolbar.Controls.Add(reload_btn)
+    toolbar.Controls.Add(address)
+    toolbar.Controls.Add(go_btn)
+    toolbar.Controls.Add(copy_btn)
+
+    webview = WebView2()
+    webview.Dock = DockStyle.Fill
+    props = CoreWebView2CreationProperties()
+    props.UserDataFolder = str(profile_dir)
+    props.set_IsInPrivateModeEnabled(False)
+    props.AdditionalBrowserArguments = "--disable-features=ElasticOverscroll"
+    webview.CreationProperties = props
+    webview.DefaultBackgroundColor = Color.FromArgb(255, 12, 17, 25)
+
+    form.Controls.Add(webview)
+    form.Controls.Add(toolbar)
+
+    def navigate_to(raw_url: str) -> None:
+        text = raw_url.strip()
+        if text and "://" not in text:
+            text = "https://" + text
+        validated = validate_live_browser_url(text)
+        address.Text = validated
+        core = core_ref[0]
+        if core is not None:
+            core.Navigate(validated)
+        else:
+            pending_url[0] = validated
+
+    def on_address_keydown(_sender, args) -> None:
+        if args.KeyCode == Keys.Enter:
+            args.SuppressKeyPress = True
+            try:
+                navigate_to(address.Text)
+            except ValueError:
+                pass
+
+    address.KeyDown += on_address_keydown
+    go_btn.Click += lambda _s, _a: _safe_nav(address.Text)
+    back_btn.Click += lambda _s, _a: core_ref[0].GoBack() if core_ref[0] and core_ref[0].CanGoBack else None
+    fwd_btn.Click += lambda _s, _a: core_ref[0].GoForward() if core_ref[0] and core_ref[0].CanGoForward else None
+    reload_btn.Click += lambda _s, _a: core_ref[0].Reload() if core_ref[0] else None
+
+    def _copy_url(_s, _a) -> None:
+        try:
+            if address.Text:
+                Clipboard.SetText(address.Text)
+        except Exception:
+            pass
+
+    copy_btn.Click += _copy_url
+
+    def _safe_nav(raw: str) -> None:
+        try:
+            navigate_to(raw)
+        except ValueError:
+            pass
+
+    def _sync_nav_buttons() -> None:
+        core = core_ref[0]
+        if core is None:
+            return
+        back_btn.Enabled = bool(core.CanGoBack)
+        fwd_btn.Enabled = bool(core.CanGoForward)
+        with state_lock:
+            state["can_go_back"] = bool(core.CanGoBack)
+            state["can_go_forward"] = bool(core.CanGoForward)
+
+    def _on_navigation_starting(_sender, args) -> None:
+        uri = str(args.Uri or "")
+        if _is_blocked_navigation_uri(uri):
+            args.Cancel = True
+            return
+        with state_lock:
+            state["loading"] = True
+            state["url"] = uri
+        address.Text = uri
+
+    def _on_navigation_completed(_sender, args) -> None:
+        core = core_ref[0]
+        with state_lock:
+            state["loading"] = False
+            if core is not None:
+                state["url"] = str(core.Source or state["url"])
+                state["title"] = str(core.DocumentTitle or title)
+            if not args.IsSuccess:
+                state["error"] = f"Navigation status: {args.WebErrorStatus}"
+            else:
+                state["error"] = ""
+        if core is not None:
+            address.Text = str(core.Source or "")
+            form.Text = f"{core.DocumentTitle} · Agent Rocko Browser" if core.DocumentTitle else title
+        _sync_nav_buttons()
+
+    def _on_source_changed(_sender, _args) -> None:
+        core = core_ref[0]
+        if core is None:
+            return
+        src = str(core.Source or "")
+        address.Text = src
+        with state_lock:
+            state["url"] = src
+        _sync_nav_buttons()
+
+    def _on_title_changed(_sender, _args) -> None:
+        core = core_ref[0]
+        if core is None:
+            return
+        doc_title = str(core.DocumentTitle or "")
+        with state_lock:
+            state["title"] = doc_title
+        form.Text = f"{doc_title} · Agent Rocko Browser" if doc_title else title
+
+    def _on_new_window(_sender, args) -> None:
+        uri = str(args.Uri or "")
+        args.Handled = True
+        if uri and not _is_blocked_navigation_uri(uri) and core_ref[0] is not None:
+            core_ref[0].Navigate(uri)
+
+    def _on_permission(_sender, args) -> None:
+        args.State = CoreWebView2PermissionState.Deny
+
+    def _on_ready(sender, args) -> None:
+        if args is not None and not args.IsSuccess:
+            detail = str(getattr(args, "InitializationException", "") or "WebView2 initialization failed")
+            with state_lock:
+                state["error"] = detail
+            emit({"event": "error", "error": detail})
+            return
+        core = sender.CoreWebView2
+        core_ref[0] = core
+        settings = core.Settings
+        settings.AreDefaultContextMenusEnabled = True
+        settings.AreDevToolsEnabled = False
+        settings.IsStatusBarEnabled = True
+        settings.AreHostObjectsAllowed = False
+        settings.IsWebMessageEnabled = False
+        settings.AreDefaultScriptDialogsEnabled = True
+        core.NavigationStarting += _on_navigation_starting
+        core.NavigationCompleted += _on_navigation_completed
+        core.SourceChanged += _on_source_changed
+        core.DocumentTitleChanged += _on_title_changed
+        core.HistoryChanged += lambda _s, _a: _sync_nav_buttons()
+        core.NewWindowRequested += _on_new_window
+        try:
+            core.PermissionRequested += _on_permission
+        except Exception:
+            pass
+        with state_lock:
+            state["ready"] = True
+        emit({"event": "ready", "pid": os.getpid()})
+        if pending_url[0]:
+            target = pending_url[0]
+            pending_url[0] = ""
+            try:
+                navigate_to(target)
+            except ValueError:
+                pass
+
+    webview.CoreWebView2InitializationCompleted += _on_ready
+
+    def _on_shown(_sender, _args) -> None:
+        scheduler_ref[0] = TaskScheduler.FromCurrentSynchronizationContext()
+        webview.EnsureCoreWebView2Async(None)
+
+    form.Shown += _on_shown
+
+    def run_on_ui(fn, *, timeout: float = 15.0):
+        done = threading.Event()
+        box = [None, None]
+
+        def wrapped() -> None:
+            try:
+                box[0] = fn()
+            except Exception as exc:
+                box[1] = exc
+            finally:
+                done.set()
+
+        if form.IsDisposed or form.Disposing or not form.IsHandleCreated:
+            raise RuntimeError("Browser window is closed")
+        form.BeginInvoke(Action(wrapped))
+        if not done.wait(timeout):
+            raise TimeoutError("Timed out waiting for browser window")
+        if box[1] is not None:
+            raise box[1]
+        return box[0]
+
+    def capture_png(output_path: str | None) -> dict:
+        done = threading.Event()
+        result = [None, None]
+
+        def start_capture() -> None:
+            core = core_ref[0]
+            if core is None:
+                result[1] = RuntimeError("WebView2 is not ready yet")
+                done.set()
+                return
+            stream = MemoryStream()
+            task = core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream)
+
+            def on_done() -> None:
+                try:
+                    if task.IsFaulted:
+                        result[1] = RuntimeError(f"CapturePreviewAsync failed: {task.Exception}")
+                    else:
+                        raw = bytes(stream.ToArray())
+                        if output_path:
+                            out = Path(output_path)
+                            out.parent.mkdir(parents=True, exist_ok=True)
+                            out.write_bytes(raw)
+                            result[0] = {"saved": str(out), "bytes": len(raw)}
+                        else:
+                            result[0] = {"bytes": len(raw), "png_base64": base64.b64encode(raw).decode("ascii")}
+                except Exception as exc:
+                    result[1] = exc
+                finally:
+                    try:
+                        stream.Dispose()
+                    except Exception:
+                        pass
+                    done.set()
+
+            task.GetAwaiter().OnCompleted(Action(on_done))
+
+        form.BeginInvoke(Action(start_capture))
+        if not done.wait(20.0):
+            raise TimeoutError("Screenshot capture timed out")
+        if result[1] is not None:
+            raise result[1]
+        return result[0]
+
+    def stdin_loop() -> None:
+        for line in sys.stdin:
+            text = line.strip()
+            if not text:
+                continue
+            req_id = None
+            try:
+                msg = json.loads(text)
+                req_id = msg.get("id")
+                action = msg.get("action")
+                if action == "status":
+                    with state_lock:
+                        emit({"id": req_id, "ok": True, "result": dict(state)})
+                elif action == "navigate":
+                    url = validate_live_browser_url(msg.get("url", ""))
+                    def _do_nav():
+                        navigate_to(url)
+                        if form.WindowState.ToString() == "Minimized":
+                            form.WindowState = form.WindowState.Normal
+                        form.Activate()
+                        return True
+                    run_on_ui(_do_nav)
+                    with state_lock:
+                        snap = dict(state)
+                    emit({"id": req_id, "ok": True, "result": snap})
+                elif action == "focus":
+                    run_on_ui(lambda: (form.Activate(), True)[1])
+                    emit({"id": req_id, "ok": True, "result": {"focused": True}})
+                elif action == "screenshot":
+                    cap = capture_png(msg.get("path"))
+                    with state_lock:
+                        cap["url"] = state["url"]
+                        cap["title"] = state["title"]
+                    emit({"id": req_id, "ok": True, "result": cap})
+                elif action == "close":
+                    emit({"id": req_id, "ok": True, "result": {"closed": True}})
+                    try:
+                        form.BeginInvoke(Action(form.Close))
+                    except Exception:
+                        pass
+                    return
+                else:
+                    emit({"id": req_id, "ok": False, "error": f"Unsupported action: {action}"})
+            except Exception as exc:
+                emit({"id": req_id, "ok": False, "error": str(exc)})
+        # Parent closed stdin -> close cleanly
+        try:
+            if form.IsHandleCreated and not form.IsDisposed:
+                form.BeginInvoke(Action(form.Close))
+        except Exception:
+            pass
+
+    threading.Thread(target=stdin_loop, name="ar-live-browser-ipc", daemon=True).start()
+    try:
+        Application.Run(form)
+    except Exception as exc:
+        emit({"event": "error", "error": f"UI loop error: {exc}"})
+        exit_box[0] = 1
+
+
+def _find_windows_python() -> str | None:
+    """Find a Windows Python interpreter capable of hosting WebView2."""
+    env_py = os.environ.get("AR_WINDOWS_PYTHON")
+    if env_py and Path(env_py).is_file():
+        return env_py
+    if os.name == "nt":
+        return sys.executable
+    # Inside WSL, check standard Windows Python locations via /mnt/c
+    candidates = [
+        "/mnt/c/Users/chris/AppData/Local/Programs/Python/Python313/python.exe",
+        "/mnt/c/Users/chris/AppData/Local/Programs/Python/Python312/python.exe",
+        "/mnt/c/Users/chris/AppData/Local/Programs/Python/Python314/python.exe",
+    ]
+    users_root = Path("/mnt/c/Users")
+    if users_root.is_dir():
+        for user_dir in sorted(users_root.iterdir()):
+            py_root = user_dir / "AppData/Local/Programs/Python"
+            if py_root.is_dir():
+                for ver in sorted(py_root.glob("Python3*"), reverse=True):
+                    exe = ver / "python.exe"
+                    if exe.is_file():
+                        candidates.append(str(exe))
+    for path in candidates:
+        if Path(path).is_file():
+            return path
+    return None
+
+
+def _windows_script_path() -> str:
+    here = Path(__file__).resolve()
+    if os.name == "nt":
+        return str(here)
+    distro = os.environ.get("WSL_DISTRO_NAME", "linbox-Agent_Rocko")
+    return f"\\\\wsl.localhost\\{distro}" + str(here).replace("/", "\\")
+
+
+def _default_profile_dir() -> str:
+    configured = os.environ.get("AR_LIVE_BROWSER_PROFILE_DIR")
+    if configured:
+        return configured
+    # Keep profile on the portable installation drive (never C:)
+    if os.name == "nt":
+        base = Path(__file__).resolve().parents[2]
+        return str(base / "storage" / "live-browser-profile")
+    # Inside WSL, derive from /mnt/e/AgentRocko if mounted, else /var/lib/agent-rocko
+    if Path("/mnt/e/AgentRocko/storage").is_dir():
+        return r"E:\AgentRocko\storage\live-browser-profile"
+    distro = os.environ.get("WSL_DISTRO_NAME", "linbox-Agent_Rocko")
+    return f"\\\\wsl.localhost\\{distro}\\var\\lib\\agent-rocko\\live-browser-profile"
+
+
+class WindowsLiveBrowserController:
+    """Manages one isolated, user-visible Windows Edge WebView2 browser window."""
+
+    def __init__(self, *, windows_python: str | None = None, profile_dir: str | None = None) -> None:
+        self._python = windows_python or _find_windows_python()
+        self._profile_dir = profile_dir or _default_profile_dir()
+        self._lock = threading.RLock()
+        self._proc: subprocess.Popen | None = None
+        self._seq = 0
+
+    def available(self) -> bool:
+        return bool(self._python and Path(self._python).is_file())
+
+    def _ensure_started(self, initial_url: str | None = None) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            return
+        if not self.available():
+            raise RuntimeError("Windows Live Browser requires a Windows Python WebView2 host")
+        cmd = [
+            self._python,
+            _windows_script_path(),
+            "--host",
+            "--profile-dir",
+            self._profile_dir,
+        ]
+        if initial_url:
+            cmd.extend(["--url", initial_url])
+        self._proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+        # Wait briefly for ready event
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            if self._proc.poll() is not None:
+                self._proc = None
+                raise RuntimeError("Windows Live Browser host exited before ready")
+            line = self._proc.stdout.readline() if self._proc.stdout else ""
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("event") == "ready":
+                return
+            if ev.get("event") == "error":
+                raise RuntimeError(str(ev.get("error") or "WebView2 failed to initialize"))
+        raise TimeoutError("Windows Live Browser did not become ready within 20 seconds")
+
+    def _call(self, payload: dict) -> dict:
+        assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
+        self._seq += 1
+        req_id = f"req-{self._seq}"
+        self._proc.stdin.write(json.dumps({"id": req_id, **payload}) + "\n")
+        self._proc.stdin.flush()
+        deadline = time.monotonic() + 25.0
+        while time.monotonic() < deadline:
+            line = self._proc.stdout.readline()
+            if not line:
+                raise RuntimeError("Windows Live Browser closed unexpectedly")
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("id") == req_id:
+                if not msg.get("ok"):
+                    raise RuntimeError(str(msg.get("error") or "Live browser action failed"))
+                return msg.get("result") or {}
+        raise TimeoutError("Windows Live Browser command timed out")
+
+    def open_url(self, url: str) -> dict:
+        validated = validate_live_browser_url(url)
+        with self._lock:
+            was_running = self._proc is not None and self._proc.poll() is None
+            self._ensure_started(initial_url=None if was_running else validated)
+            result = self._call({"action": "navigate", "url": validated})
+            return {"mode": "windows_webview2", "open": True, **result}
+
+    def status(self) -> dict:
+        with self._lock:
+            running = self._proc is not None and self._proc.poll() is None
+            if not running:
+                return {"available": self.available(), "mode": "windows_webview2", "open": False}
+            try:
+                info = self._call({"action": "status"})
+                return {"available": True, "mode": "windows_webview2", "open": True, **info}
+            except Exception:
+                return {"available": self.available(), "mode": "windows_webview2", "open": False}
+
+    def capture_png_bytes(self) -> tuple[bytes, str, str]:
+        with self._lock:
+            if self._proc is None or self._proc.poll() is not None:
+                raise RuntimeError("Live browser is not open")
+            res = self._call({"action": "screenshot"})
+            raw = base64.b64decode(str(res.get("png_base64") or ""), validate=True)
+            if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise RuntimeError("Live browser screenshot returned invalid PNG bytes")
+            return raw, str(res.get("url") or ""), str(res.get("title") or "")
+
+    def close(self) -> dict:
+        with self._lock:
+            if self._proc is None or self._proc.poll() is not None:
+                self._proc = None
+                return {"closed": True, "clean": True}
+            try:
+                self._call({"action": "close"})
+            except Exception:
+                pass
+            try:
+                if self._proc.stdin:
+                    self._proc.stdin.close()
+                self._proc.wait(timeout=5)
+            except Exception:
+                self._proc.kill()
+            finally:
+                self._proc = None
+            return {"closed": True, "clean": True}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Agent Rocko Windows Live Browser (Edge WebView2)")
+    parser.add_argument("--host", action="store_true", help="Run the interactive WinForms WebView2 host")
+    parser.add_argument("--profile-dir", required=True, help="Persistent WebView2 profile directory")
+    parser.add_argument("--url", default="", help="Initial http(s) URL to open")
+    parser.add_argument("--title", default="Agent Rocko Browser", help="Window title")
+    args = parser.parse_args(argv)
+    if not args.host:
+        parser.error("--host is required")
+    initial = validate_live_browser_url(args.url) if args.url else None
+    return _run_windows_host(Path(args.profile_dir), initial, args.title)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

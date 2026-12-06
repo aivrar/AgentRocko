@@ -3,6 +3,16 @@ import {humanError, errorState, technicalErrorDetails} from "./ui-states.js";
 
 import { browserToolsDraft, renderBrowserTools, renderBrowserResearch } from "./canvas-browser-tools.js";
 import { createManagedPreview, renderWebBundleHandoff, MANAGED_PREVIEW_MEDIA_TYPE } from "./canvas-managed-preview.js";
+import {
+  autoLayoutCanvasNodes,
+  classifyArtifact,
+  classifyUrl,
+  formatBytes,
+  isTextReadableArtifact,
+  renderDirectUrlMedia,
+  renderMarkdown,
+  renderRichArtifact
+} from "./canvas-renderers.js";
 
 const NODE_KINDS = Object.freeze(["note", "artifact", "document", "url"]);
 const ARTIFACT_ID = /^sha256:[0-9a-f]{64}$/;
@@ -309,6 +319,96 @@ function createRenderer(deps) {
     let browserDetailsOpen = false;
     let browserTools = browserToolsDraft();
     let companionDraft = { open: false, kind: "url", title: "", content: "" };
+    const artifactMetaCache = new Map();
+    const artifactMetaInflight = new Set();
+    let wheelCommitTimer = null;
+    let liveBrowserState = { busy: false, open: false, url: "", title: "", error: null, notice: null };
+    async function openLiveBrowser(url) {
+      if (liveBrowserState.busy || state.suspended) return;
+      liveBrowserState = { ...liveBrowserState, busy: true, error: null, notice: "Opening Live Browser…" };
+      draw();
+      try {
+        const res = await deps.applicationClient.invoke("/canvases/actions", {
+          method: "POST",
+          body: { action: "live_browser.open", url },
+          timeoutMs: 30_000,
+          signal: activationController.signal
+        });
+        if (!state.mounted) return;
+        liveBrowserState = {
+          busy: false, open: true,
+          url: res.url || url, title: res.title || "",
+          error: null, notice: "Live Browser open (Microsoft Edge WebView2 · interactive, persistent profile)."
+        };
+      } catch (error) {
+        if (!state.mounted || error?.name === "AbortError") return;
+        liveBrowserState = { ...liveBrowserState, busy: false, error: safeError(error), notice: null };
+      } finally {
+        if (state.mounted) draw();
+      }
+    }
+    async function captureLiveBrowserToCanvas(anchorNode = null) {
+      if (liveBrowserState.busy || state.busy || state.suspended || state.snapshot?.lifecycle !== "active") return;
+      liveBrowserState = { ...liveBrowserState, busy: true, error: null, notice: "Capturing Live Browser screenshot…" };
+      draw();
+      try {
+        const res = await deps.applicationClient.invoke("/canvases/actions", {
+          method: "POST",
+          body: { action: "live_browser.capture" },
+          timeoutMs: 25_000,
+          signal: activationController.signal
+        });
+        if (!state.mounted) return;
+        const count = state.snapshot.nodes.length;
+        const shotNode = makeCanvasNode({
+          nodeId: deps.makeIdentity("node"),
+          kind: "artifact",
+          referenceId: res.artifact_id,
+          label: (res.title ? `${res.title} (Live Browser)` : "Live Browser screenshot").slice(0, 110),
+          annotation: res.url ? `Captured from Live Browser: ${res.url}` : "Captured from Live Browser",
+          x: anchorNode ? anchorNode.x + 36 : 32 + (count % 3) * 388,
+          y: anchorNode ? anchorNode.y + anchorNode.height + 28 : 32 + Math.floor(count / 3) * 308,
+          width: 440,
+          height: 300,
+          zIndex: count,
+          provenanceLabels: ["live-browser", "screenshot"]
+        });
+        liveBrowserState = { ...liveBrowserState, busy: false, error: null, notice: "Screenshot pinned to Canvas." };
+        pendingNodeId = shotNode.node_id;
+        mutate({ upsertNodes: [shotNode] }, "Live Browser screenshot pinned to Canvas.");
+      } catch (error) {
+        if (!state.mounted || error?.name === "AbortError") return;
+        liveBrowserState = { ...liveBrowserState, busy: false, error: safeError(error), notice: null };
+        draw();
+      }
+    }
+    async function closeLiveBrowser() {
+      if (liveBrowserState.busy) return;
+      liveBrowserState = { ...liveBrowserState, busy: true, error: null };
+      draw();
+      try {
+        await deps.applicationClient.invoke("/canvases/actions", {
+          method: "POST",
+          body: { action: "live_browser.close" },
+          timeoutMs: 15_000
+        });
+      } catch { /* ignore close error */ }
+      if (state.mounted) {
+        liveBrowserState = { busy: false, open: false, url: "", title: "", error: null, notice: "Live Browser closed." };
+        draw();
+      }
+    }
+    const localMediaDraft = {
+      open: false,
+      baseUrl: (() => { try { return sessionStorage.getItem("ar.canvas.mediaBaseUrl") || "http://127.0.0.1:5000"; } catch { return "http://127.0.0.1:5000"; } })(),
+      token: (() => { try { return sessionStorage.getItem("ar.canvas.mediaToken") || ""; } catch { return ""; } })(),
+      query: "",
+      kind: "photo",
+      busy: false,
+      error: null,
+      notice: null,
+      items: []
+    };
     const webHandoffDraft = { open: false, label: "", experimentId: "", paths: "index.html\ngame.js", entrypoint: "index.html", files: null };
     const fileHandoffDraft = { open: false, path: "", label: "", experimentId: "", expectedSha256: null, review: null };
     const selectedFile = !compact ? deps.takeWorkspaceFile?.() : null;
@@ -840,6 +940,12 @@ function createRenderer(deps) {
 
     async function previewArtifact(node) {
       if (node.node_kind !== "artifact" || state.suspended) return;
+      const cached = artifactMetaCache.get(node.reference_id);
+      if (cached && cached.detail && (!isTextReadableArtifact(cached.detail.manifest?.media_type, node.label) || cached.text !== null)) {
+        state.artifact = { id: node.reference_id, status: "ready", detail: cached.detail, text: cached.text, truncated: cached.truncated, error: null };
+        draw();
+        return;
+      }
       resetArtifactPreview();
       artifactController = new AbortController();
       const selectedController = artifactController;
@@ -849,8 +955,7 @@ function createRenderer(deps) {
         const detail = await deps.artifactClient.readDetail(node.reference_id, { signal: selectedController.signal });
         if (!state.mounted || state.suspended || selectedController !== artifactController) return;
         state.artifact.detail = detail;
-        const family = detail.manifest.media_type.split("/", 1)[0].toLowerCase();
-        if (family === "text") {
+        if (isTextReadableArtifact(detail.manifest.media_type, node.label)) {
           const result = await deps.artifactClient.readTextPreview(node.reference_id, {
             sizeBytes: detail.manifest.size_bytes,
             signal: selectedController.signal
@@ -860,6 +965,12 @@ function createRenderer(deps) {
           state.artifact.truncated = result.truncated;
         }
         state.artifact.status = "ready";
+        if (artifactMetaCache.size >= 48) artifactMetaCache.delete(artifactMetaCache.keys().next().value);
+        artifactMetaCache.set(node.reference_id, {
+          detail: state.artifact.detail,
+          text: state.artifact.text,
+          truncated: state.artifact.truncated
+        });
       } catch (error) {
         if (!state.mounted || error?.name === "AbortError" || selectedController !== artifactController) return;
         state.artifact.status = "error";
@@ -870,23 +981,127 @@ function createRenderer(deps) {
       }
     }
 
+    function prefetchArtifactCard(node) {
+      const id = node.reference_id;
+      if (!id || artifactMetaCache.has(id) || artifactMetaInflight.has(id) || state.suspended || !state.mounted) return;
+      if (artifactMetaInflight.size >= 4) return;
+      artifactMetaInflight.add(id);
+      deps.artifactClient.readDetail(id, { signal: activationController.signal }).then(async (detail) => {
+        let text = null;
+        let truncated = false;
+        if (isTextReadableArtifact(detail.manifest.media_type, node.label) && detail.manifest.size_bytes <= 256 * 1024) {
+          try {
+            const res = await deps.artifactClient.readTextPreview(id, { sizeBytes: detail.manifest.size_bytes, signal: activationController.signal });
+            text = res.text;
+            truncated = res.truncated;
+          } catch { /* metadata alone is still useful for the board card */ }
+        }
+        if (artifactMetaCache.size >= 48) artifactMetaCache.delete(artifactMetaCache.keys().next().value);
+        artifactMetaCache.set(id, { detail, text, truncated });
+        if (state.mounted && !state.suspended) draw();
+      }).catch(() => {
+        /* Card falls back cleanly when metadata is unavailable. */
+      }).finally(() => {
+        artifactMetaInflight.delete(id);
+      });
+    }
+
+    function openExpandDialog(title, buildContent) {
+      const dialog = element("dialog", "canvas-expand-dialog");
+      const head = element("header", "canvas-expand-head");
+      head.append(element("strong", "", title));
+      const closeBtn = button("Close", "button secondary");
+      closeBtn.addEventListener("click", () => dialog.close());
+      head.append(closeBtn);
+      const body = element("div", "canvas-expand-body");
+      body.append(buildContent());
+      dialog.append(head, body);
+      dialog.addEventListener("close", () => dialog.remove());
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+      document.body.append(dialog);
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else dialog.setAttribute("open", "");
+      cleanups.add(() => { if (dialog.isConnected) dialog.remove(); });
+    }
+
     function renderNodeBody(node, compact = false) {
       const body = element("div", "canvas-workspace-node-body");
       if (node.node_kind === "note") {
-        body.append(element("p", "canvas-note-copy", node.annotation || "Empty note"));
+        if (node.annotation) body.append(renderMarkdown(node.annotation, { compact }));
+        else body.append(element("p", "canvas-note-empty", "Empty note"));
       } else if (node.node_kind === "url") {
-        let host = node.reference_id;
-        try { host = new URL(node.reference_id).host; } catch (_ignored) {}
-        body.append(element("strong", "canvas-reference-host", host));
-        if (!compact) {
-          const link = element("a", "button secondary canvas-external-link", "Open externally");
-          link.href = node.reference_id;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          body.append(link);
+        const info = classifyUrl(node.reference_id);
+        const media = renderDirectUrlMedia(node.reference_id, {
+          title: nodeTitle(node),
+          compact,
+          cleanups,
+          onExpand: compact ? null : () => openExpandDialog(nodeTitle(node), () => renderDirectUrlMedia(node.reference_id, { title: nodeTitle(node), tall: true, cleanups }) || element("p", "", node.reference_id))
+        });
+        if (media) {
+          body.append(media);
+          const caption = element("small", "canvas-reference-host", info.host);
+          body.append(caption);
+        } else {
+          const urlCard = element("div", "canvas-url-card");
+          urlCard.append(element("strong", "canvas-reference-host", info.host || node.reference_id));
+          try {
+            const parsed = new URL(node.reference_id);
+            const path = `${parsed.pathname}${parsed.search}`;
+            if (path && path !== "/") urlCard.append(element("small", "canvas-url-path", path));
+          } catch { /* ignore */ }
+          body.append(urlCard);
+          if (!compact) {
+            const link = element("a", "button secondary canvas-external-link", "Open in system browser");
+            link.href = node.reference_id;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            body.append(link);
+          }
         }
-      } else if (compact) {
-        body.append(element("p", "creator-help", node.provenance_labels?.includes("web-preview") ? "Select to open this app preview." : "Select to preview this saved file."));
+      } else if (compact && node.node_kind === "artifact") {
+        const cached = artifactMetaCache.get(node.reference_id);
+        if (node.provenance_labels?.includes("web-preview")) {
+          body.append(element("p", "canvas-card-hint", "Interactive app bundle · Select to launch live preview."));
+        } else if (!cached) {
+          queueMicrotask(() => prefetchArtifactCard(node));
+          body.append(element("p", "canvas-card-hint", "Loading preview…"));
+        } else {
+          const manifest = cached.detail.manifest;
+          const kind = classifyArtifact(manifest.media_type, node.label, cached.text);
+          const contentUrl = deps.artifactClient.nativeContentPath(node.reference_id);
+          if (kind === "image" || kind === "svg") {
+            const stage = element("div", "canvas-media-stage is-card");
+            const img = element("img", "canvas-artifact-image is-card-thumb");
+            img.alt = nodeTitle(node);
+            img.loading = "lazy";
+            img.src = contentUrl;
+            stage.append(img);
+            body.append(stage);
+          } else if (kind === "video") {
+            const stage = element("div", "canvas-media-stage is-video is-card");
+            const vid = element("video", "canvas-artifact-media is-card-thumb");
+            vid.muted = true;
+            vid.preload = "metadata";
+            vid.playsInline = true;
+            vid.src = contentUrl;
+            stage.append(vid);
+            body.append(stage);
+          } else if (kind === "audio") {
+            body.append(element("p", "canvas-card-hint", `Audio · ${formatBytes(manifest.size_bytes)} · Select to play`));
+          } else if (kind === "pdf") {
+            body.append(element("p", "canvas-card-hint", `PDF Document · ${formatBytes(manifest.size_bytes)} · Select to view`));
+          } else if (kind === "html") {
+            body.append(element("p", "canvas-card-hint", `Interactive HTML · ${formatBytes(manifest.size_bytes)} · Select or Expand`));
+          } else if (kind === "markdown" && cached.text) {
+            body.append(renderMarkdown(cached.text.slice(0, 900), { compact: true }));
+          } else if (cached.text) {
+            body.append(element("pre", "canvas-card-snippet", cached.text.slice(0, 500)));
+          } else {
+            body.append(element("p", "canvas-card-hint", `${manifest.media_type} · ${formatBytes(manifest.size_bytes)}`));
+          }
+        }
       } else {
         body.append(
           element("code", "canvas-reference-id", node.reference_id),
@@ -901,59 +1116,234 @@ function createRenderer(deps) {
 
     function renderArtifactPreview(node) {
       const panel = element("section", "canvas-artifact-preview");
-      panel.append(element("h3", "", "Preview"));
       if (state.artifact.id !== node.reference_id || state.artifact.status === "idle") {
-        if (node.provenance_labels?.includes("web-preview")) queueMicrotask(() => previewArtifact(node));
-        const open = button("Load preview");
-        open.disabled = state.busy || state.suspended;
-        open.addEventListener("click", () => previewArtifact(node));
-        panel.append(element("p", "", "Load this saved output to view it here."), open);
+        queueMicrotask(() => {
+          if (state.mounted && !state.suspended && state.selectedNodeId === node.node_id) previewArtifact(node);
+        });
+        panel.setAttribute("aria-busy", "true");
+        panel.append(element("p", "canvas-notice", "Loading preview…"));
         return panel;
       }
       if (state.artifact.status === "loading") {
         panel.setAttribute("aria-busy", "true");
-        panel.append(element("p", "", "Loading preview..."));
+        panel.append(element("p", "canvas-notice", "Loading preview…"));
         return panel;
       }
       if (state.artifact.status === "error") {
-        panel.append(canvasError(state.artifact.error,true));
+        panel.append(canvasError(state.artifact.error, true));
         return panel;
       }
       const manifest = state.artifact.detail.manifest;
       if (manifest.media_type === MANAGED_PREVIEW_MEDIA_TYPE) {
         return managedPreview.render(node, state.snapshot.canvas_id);
       }
-      const download = element("a", "button secondary", "Download file");
-      download.href = deps.artifactClient.nativeContentPath(node.reference_id); download.download = "";
-      panel.append(download);
-      const family = manifest.media_type.split("/", 1)[0].toLowerCase();
-      if (family === "image") {
-        const image = element("img", "canvas-artifact-image");
-        image.alt = nodeTitle(node);
-        image.loading = "lazy";
-        image.src = deps.artifactClient.nativeContentPath(node.reference_id);
-        panel.append(image);
-      } else if (["audio", "video"].includes(family)) {
-        const media = element(family, "canvas-artifact-media");
-        media.controls = true;
-        media.preload = "metadata";
-        media.src = deps.artifactClient.nativeContentPath(node.reference_id);
-        panel.append(media);
-        cleanups.add(() => { media.pause(); media.removeAttribute("src"); media.load(); });
-      } else if (family === "text") {
-        panel.append(element("pre", "canvas-artifact-text", state.artifact.text || ""));
-        if (state.artifact.truncated) panel.append(element("small", "", "The preview stops at the text limit."));
-      } else {
-        panel.append(element("p", "", `${manifest.media_type} has no safe inline Canvas renderer. The exact reference remains available in Media.`));
+      const contentUrl = deps.artifactClient.nativeContentPath(node.reference_id);
+      panel.append(renderRichArtifact({
+        node,
+        manifest,
+        text: state.artifact.text,
+        truncated: state.artifact.truncated,
+        contentUrl,
+        title: nodeTitle(node),
+        cleanups,
+        onExpand: () => openExpandDialog(nodeTitle(node), () => renderRichArtifact({
+          node,
+          manifest,
+          text: state.artifact.text,
+          truncated: state.artifact.truncated,
+          contentUrl,
+          title: nodeTitle(node),
+          tall: true,
+          cleanups
+        }))
+      }));
+      return panel;
+    }
+
+    function localMediaUrl(rawPath) {
+      const base = localMediaDraft.baseUrl.trim().replace(/\/+$/, "");
+      if (!rawPath) return "";
+      if (/^https?:\/\//i.test(rawPath)) return rawPath;
+      return `${base}${rawPath.startsWith("/") ? "" : "/"}${rawPath}`;
+    }
+
+    async function runLocalMediaFetch(mode = "library") {
+      const base = localMediaDraft.baseUrl.trim().replace(/\/+$/, "");
+      let parsed;
+      try { parsed = new URL(base); } catch {
+        localMediaDraft.error = "Enter a valid local media server URL (for example http://127.0.0.1:5000).";
+        draw();
+        return;
       }
+      if (!["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) {
+        localMediaDraft.error = "Local media search only connects to loopback addresses (127.0.0.1 or localhost).";
+        draw();
+        return;
+      }
+      try {
+        sessionStorage.setItem("ar.canvas.mediaBaseUrl", base);
+        if (localMediaDraft.token) sessionStorage.setItem("ar.canvas.mediaToken", localMediaDraft.token);
+      } catch { /* ignore storage errors */ }
+      localMediaDraft.busy = true;
+      localMediaDraft.error = null;
+      localMediaDraft.notice = mode === "search" ? "Searching media providers…" : "Loading local media library…";
+      draw();
+      try {
+        const headers = {};
+        if (localMediaDraft.token.trim()) headers.Authorization = `Bearer ${localMediaDraft.token.trim()}`;
+        let url = `${base}/api/v1/images?per_page=12`;
+        const init = { method: "GET", headers };
+        if (mode === "search") {
+          const query = localMediaDraft.query.trim();
+          if (!query) throw new Error("Enter a search term first.");
+          url = `${base}/api/v1/search`;
+          init.method = "POST";
+          headers["Content-Type"] = "application/json";
+          init.body = JSON.stringify({
+            query,
+            kind: localMediaDraft.kind,
+            sources: { pixabay: 2, pexels: 2, unsplash: 2 }
+          });
+        }
+        const resp = await fetch(url, init);
+        const payload = await resp.json().catch(() => null);
+        if (!resp.ok || payload?.success === false) {
+          throw new Error(payload?.error?.message || payload?.error || `Media server returned HTTP ${resp.status}`);
+        }
+        const data = payload?.data || payload || {};
+        const rawItems = Array.isArray(data.items) ? data.items : Array.isArray(data.results) ? data.results : Array.isArray(data.images) ? data.images : [];
+        localMediaDraft.items = rawItems.slice(0, 18).map((item, idx) => ({
+          id: String(item.id || item.image_id || idx),
+          title: item.alt || item.title || item.query || item.filename || `Media ${idx + 1}`,
+          kind: item.kind || item.media_type || (/\.(mp4|webm|mov)$/i.test(String(item.file_url || item.url || "")) ? "video" : "photo"),
+          fileUrl: localMediaUrl(item.file_url || item.url || item.download_url || item.preview_url || ""),
+          thumbUrl: localMediaUrl(item.thumb_url || item.preview_url || item.file_url || item.url || ""),
+          source: item.source || item.provider || "local"
+        })).filter((item) => item.fileUrl);
+        localMediaDraft.notice = localMediaDraft.items.length
+          ? `Found ${localMediaDraft.items.length} media item(s). Click Pin to Canvas to display.`
+          : "No media items returned.";
+      } catch (error) {
+        localMediaDraft.error = error?.message || "Could not reach the local media server.";
+        localMediaDraft.notice = null;
+      } finally {
+        localMediaDraft.busy = false;
+        if (state.mounted) draw();
+      }
+    }
+
+    function renderLocalMediaPanel() {
+      const panel = element("details", "canvas-companion-add canvas-local-media-panel");
+      panel.open = localMediaDraft.open;
+      panel.addEventListener("toggle", () => { if (panel.isConnected) localMediaDraft.open = panel.open; });
+      panel.append(element("summary", "", "Local media search (photos & videos)"));
+      const form = element("div", "canvas-companion-form");
+      const baseInput = input(localMediaDraft.baseUrl, { maxLength: 256 });
+      baseInput.placeholder = "http://127.0.0.1:5000";
+      baseInput.addEventListener("input", () => { localMediaDraft.baseUrl = baseInput.value; });
+      const tokenInput = input(localMediaDraft.token, { type: "password", maxLength: 256 });
+      tokenInput.placeholder = "Bearer API token";
+      tokenInput.addEventListener("input", () => { localMediaDraft.token = tokenInput.value; });
+      const queryInput = input(localMediaDraft.query, { maxLength: 200 });
+      queryInput.placeholder = "e.g. manta ray, aurora, mountain";
+      queryInput.addEventListener("input", () => { localMediaDraft.query = queryInput.value; });
+      const kindSelect = element("select", "canvas-input");
+      for (const [val, lbl] of [["photo", "Photos"], ["video", "Videos"]]) {
+        const opt = element("option", "", lbl); opt.value = val; kindSelect.append(opt);
+      }
+      kindSelect.value = localMediaDraft.kind;
+      kindSelect.addEventListener("change", () => { localMediaDraft.kind = kindSelect.value; });
+      const actions = element("div", "canvas-editor-actions");
+      const searchBtn = button("Search media", "button primary");
+      searchBtn.disabled = localMediaDraft.busy || state.busy;
+      searchBtn.addEventListener("click", () => runLocalMediaFetch("search"));
+      const browseBtn = button("Browse library", "button secondary");
+      browseBtn.disabled = localMediaDraft.busy || state.busy;
+      browseBtn.addEventListener("click", () => runLocalMediaFetch("library"));
+      actions.append(searchBtn, browseBtn);
+      form.append(
+        field("Local API endpoint", baseInput),
+        field("API token", tokenInput, "Kept in this session only."),
+        field("Search query", queryInput),
+        field("Media kind", kindSelect),
+        actions
+      );
+      if (localMediaDraft.notice) form.append(element("p", "canvas-notice", localMediaDraft.notice));
+      if (localMediaDraft.error) form.append(element("p", "inline-error", localMediaDraft.error));
+      if (localMediaDraft.items.length) {
+        const grid = element("div", "canvas-local-media-grid");
+        for (const item of localMediaDraft.items) {
+          const tile = element("div", "canvas-local-media-tile");
+          if (item.kind === "video" && /\.(mp4|webm|mov)$/i.test(item.thumbUrl)) {
+            const vid = element("video", "canvas-local-media-thumb");
+            vid.muted = true; vid.preload = "metadata"; vid.src = item.thumbUrl;
+            tile.append(vid);
+          } else {
+            const img = element("img", "canvas-local-media-thumb");
+            img.src = item.thumbUrl; img.alt = item.title; img.loading = "lazy";
+            tile.append(img);
+          }
+          tile.append(element("small", "canvas-local-media-caption", `${item.source} · ${item.title}`));
+          const pin = button("Pin to Canvas", "button secondary canvas-mini-btn");
+          pin.disabled = state.busy || state.snapshot?.lifecycle !== "active";
+          pin.addEventListener("click", () => {
+            const count = state.snapshot.nodes.length;
+            const col = count % 3;
+            const row = Math.floor(count / 3);
+            const node = makeCanvasNode({
+              nodeId: deps.makeIdentity("node"),
+              kind: "url",
+              referenceId: item.fileUrl,
+              label: item.title.slice(0, 90),
+              annotation: `Source: ${item.source} (${item.kind})`,
+              x: 32 + col * 388,
+              y: 32 + row * 308,
+              width: 360,
+              height: 280,
+              zIndex: count,
+              provenanceLabels: ["local-media", item.kind]
+            });
+            pendingNodeId = node.node_id;
+            mutate({ upsertNodes: [node] }, "Media pinned to Canvas.");
+          });
+          tile.append(pin);
+          grid.append(tile);
+        }
+        form.append(grid);
+      }
+      panel.append(form);
       return panel;
     }
 
     function renderBrowserPanel(node) {
       const panel = element("section", "canvas-browser-panel");
       if (state.browserAvailability === null && !state.browserAvailabilityLoading) queueMicrotask(checkBrowserAvailability);
+      const liveBar = element("div", "canvas-live-browser-bar");
+      const liveInfo = element("div", "canvas-live-browser-copy");
+      liveInfo.append(
+        element("strong", "", "Interactive Live Browser"),
+        element("small", "canvas-editor-hint", "Real Microsoft Edge WebView2 window — browse any webpage normally without headless/bot restrictions.")
+      );
+      const liveActions = element("div", "canvas-editor-actions");
+      const openLive = button(liveBrowserState.open ? "Navigate Live Browser" : "Open Live Browser", "button primary");
+      openLive.disabled = liveBrowserState.busy || state.suspended;
+      openLive.addEventListener("click", () => openLiveBrowser(node.reference_id));
+      liveActions.append(openLive);
+      if (liveBrowserState.open) {
+        const capLive = button("Pin screenshot", "button secondary");
+        capLive.disabled = liveBrowserState.busy || state.busy || state.snapshot?.lifecycle !== "active";
+        capLive.addEventListener("click", () => captureLiveBrowserToCanvas(node));
+        const closeLive = button("Close", "button quiet");
+        closeLive.disabled = liveBrowserState.busy;
+        closeLive.addEventListener("click", () => closeLiveBrowser());
+        liveActions.append(capLive, closeLive);
+      }
+      liveBar.append(liveInfo, liveActions);
+      if (liveBrowserState.notice) liveBar.append(element("p", "canvas-notice", liveBrowserState.notice));
+      if (liveBrowserState.error) liveBar.append(element("p", "inline-error", liveBrowserState.error));
+      panel.append(liveBar);
       const head = element("div", "canvas-browser-head");
-      head.append(element("h3", "", "Browser"));
+      head.append(element("h3", "", "Agent Headless Browser"));
       let viewportSettings = null;
       if (state.browser.sessionId === null) {
         const policy = element("select", "canvas-input canvas-browser-policy");
@@ -1201,8 +1591,15 @@ function createRenderer(deps) {
               if (state.mounted && !state.suspended && state.selectedNodeId === selected.node_id) previewArtifact(selected);
             });
           }
-        } else if (selected.node_kind === "url") preview.append(renderBrowserPanel(selected));
-        else preview.append(renderNodeBody(selected));
+        } else if (selected.node_kind === "url") {
+          const direct = renderDirectUrlMedia(selected.reference_id, {
+            title: nodeTitle(selected),
+            cleanups,
+            onExpand: () => openExpandDialog(nodeTitle(selected), () => renderDirectUrlMedia(selected.reference_id, { title: nodeTitle(selected), tall: true, cleanups }) || element("p", "", selected.reference_id))
+          });
+          if (direct) preview.append(direct);
+          preview.append(renderBrowserPanel(selected));
+        } else preview.append(renderNodeBody(selected));
         shell.append(preview);
       } else {
         const empty = element("div", "canvas-companion-empty");
@@ -1253,8 +1650,59 @@ function createRenderer(deps) {
         }
       });
       add.append(form);
-      shell.append(add, fileHandoffPanel());
+      shell.append(add, renderLocalMediaPanel(), fileHandoffPanel());
       return shell;
+    }
+
+    function installResize(card, node) {
+      if (state.snapshot.lifecycle !== "active") return;
+      const handle = element("div", "canvas-resize-handle");
+      handle.title = "Drag to resize card";
+      handle.setAttribute("aria-hidden", "true");
+      card.append(handle);
+      handle.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const zoom = state.snapshot.viewport.zoom;
+        const start = { x: event.clientX, y: event.clientY, w: node.width, h: node.height };
+        let nextW = node.width;
+        let nextH = node.height;
+        const onMove = (move) => {
+          nextW = Math.round(clamp(start.w + (move.clientX - start.x) / zoom, 180, MAX_RENDER_SIZE));
+          nextH = Math.round(clamp(start.h + (move.clientY - start.y) / zoom, 120, MAX_RENDER_SIZE));
+          card.style.width = `${nextW}px`;
+          card.style.height = `${nextH}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          if (nextW !== node.width || nextH !== node.height) {
+            mutate({ upsertNodes: [{ ...node, width: nextW, height: nextH }] }, "Card resized.");
+          }
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp, { once: true });
+        cleanups.add(() => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        });
+      });
+    }
+
+    function applyZoomStep(plane, world, factor) {
+      if (state.busy || state.snapshot.lifecycle !== "active") return;
+      const vp = state.snapshot.viewport;
+      const nextZoom = Math.round(clamp(vp.zoom * factor, 0.2, 3) * 100) / 100;
+      if (nextZoom === vp.zoom) return;
+      const rect = plane.getBoundingClientRect();
+      const cx = rect.width / 2;
+      const cy = rect.height / 2;
+      const ratio = nextZoom / vp.zoom;
+      const nextX = Math.round((cx - (cx - vp.x) * ratio) * 100) / 100;
+      const nextY = Math.round((cy - (cy - vp.y) * ratio) * 100) / 100;
+      world.style.transform = `translate3d(${nextX}px, ${nextY}px, 0) scale(${nextZoom})`;
+      mutate({ viewport: { x: nextX, y: nextY, zoom: nextZoom } }, `Zoom ${Math.round(nextZoom * 100)}%.`, { viewportAction: true });
     }
 
     function installDrag(card, node) {
@@ -1296,22 +1744,61 @@ function createRenderer(deps) {
       const shell = element("section", "canvas-workspace-plane-shell");
       const toolbar = element("div", "canvas-plane-toolbar");
       const viewport = state.snapshot.viewport;
-      toolbar.append(
-        element("span", "status-chip", `x ${viewport.x} · y ${viewport.y} · ${Math.round(viewport.zoom * 100)}%`)
-      );
-      const fit = button("Reset view");
-      fit.disabled = state.busy || state.snapshot.lifecycle !== "active";
-      fit.addEventListener("click", () => mutate({ viewport: { x: 24, y: 24, zoom: 1 } }, "Canvas viewport reset."));
-      toolbar.append(fit);
-      shell.append(toolbar);
+      const active = state.snapshot.lifecycle === "active";
 
+      const quickGroup = element("div", "canvas-toolbar-group");
+      const quickNote = button("+ Note", "button quiet canvas-toolbar-btn");
+      quickNote.disabled = state.busy || !active;
+      quickNote.addEventListener("click", () => { state.editor = "add"; state.addKind = "note"; draw(); });
+      const quickUrl = button("+ Web / Media URL", "button quiet canvas-toolbar-btn");
+      quickUrl.disabled = state.busy || !active;
+      quickUrl.addEventListener("click", () => { state.editor = "add"; state.addKind = "url"; draw(); });
+      const quickMedia = button("Media API", "button quiet canvas-toolbar-btn");
+      quickMedia.disabled = state.busy || !active;
+      quickMedia.addEventListener("click", () => { state.editor = "add"; state.addKind = "artifact"; localMediaDraft.open = true; draw(); });
+      const quickLiveBrowser = button("Live Browser", "button quiet canvas-toolbar-btn");
+      quickLiveBrowser.disabled = liveBrowserState.busy || state.suspended;
+      quickLiveBrowser.title = "Open a real interactive Edge WebView2 browser window.";
+      quickLiveBrowser.addEventListener("click", () => {
+        const selected = state.snapshot.nodes.find((n) => n.node_id === state.selectedNodeId && n.node_kind === "url");
+        openLiveBrowser(selected ? selected.reference_id : "https://en.wikipedia.org");
+      });
+      quickGroup.append(quickNote, quickUrl, quickMedia, quickLiveBrowser);
+
+      const viewGroup = element("div", "canvas-toolbar-group");
       const plane = element("div", "canvas-workspace-plane");
       plane.tabIndex = 0;
       plane.setAttribute("aria-label", `${state.snapshot.name} visual workspace`);
-      const fitContent = button("Fit content");
+      const world = element("div", "canvas-workspace-world");
+      world.style.transform = `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`;
+
+      const zoomOut = button("−", "button quiet canvas-toolbar-icon");
+      zoomOut.setAttribute("aria-label", "Zoom out");
+      zoomOut.disabled = state.busy || !active;
+      zoomOut.addEventListener("click", () => applyZoomStep(plane, world, 0.8));
+      const zoomChip = element("span", "canvas-zoom-chip", `${Math.round(viewport.zoom * 100)}%`);
+      zoomChip.title = `x ${viewport.x} · y ${viewport.y}`;
+      const zoomIn = button("+", "button quiet canvas-toolbar-icon");
+      zoomIn.setAttribute("aria-label", "Zoom in");
+      zoomIn.disabled = state.busy || !active;
+      zoomIn.addEventListener("click", () => applyZoomStep(plane, world, 1.25));
+
+      const tidy = button("Tidy", "button quiet canvas-toolbar-btn");
+      tidy.disabled = state.busy || !active || state.snapshot.nodes.length < 2;
+      tidy.title = "Arrange all Canvas items into a clean non-overlapping grid.";
+      tidy.addEventListener("click", () => {
+        const arranged = autoLayoutCanvasNodes(state.snapshot.nodes);
+        const bounds = plane.getBoundingClientRect();
+        const nextViewport = bounds.width >= 48 && bounds.height >= 48
+          ? fitCanvasViewport(arranged, bounds.width, bounds.height)
+          : { x: 24, y: 24, zoom: 1 };
+        mutate({ upsertNodes: arranged, viewport: nextViewport }, "Canvas items neatly arranged.");
+      });
+
+      const fitContent = button("Fit", "button quiet canvas-toolbar-btn");
       fitContent.dataset.canvasAction = "fit-content";
-      fitContent.disabled = state.busy || state.snapshot.lifecycle !== "active" || !state.snapshot.nodes.length;
-      fitContent.title = "Center and scale the Canvas view. Item positions stay unchanged; very distant items may still require panning.";
+      fitContent.disabled = state.busy || !active || !state.snapshot.nodes.length;
+      fitContent.title = "Center and scale the Canvas view. Item positions stay unchanged.";
       fitContent.addEventListener("click", () => {
         try {
           const bounds = plane.getBoundingClientRect();
@@ -1320,9 +1807,72 @@ function createRenderer(deps) {
           });
         } catch (error) { state.error = error; draw(); }
       });
-      toolbar.append(fitContent);
-      const world = element("div", "canvas-workspace-world");
-      world.style.transform = `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`;
+
+      const fit = button("Reset", "button quiet canvas-toolbar-btn");
+      fit.disabled = state.busy || !active;
+      fit.addEventListener("click", () => mutate({ viewport: { x: 24, y: 24, zoom: 1 } }, "Canvas viewport reset."));
+
+      viewGroup.append(zoomOut, zoomChip, zoomIn, tidy, fitContent, fit);
+      toolbar.append(quickGroup, viewGroup);
+      shell.append(toolbar);
+
+      // Drag background to pan & mouse-wheel to zoom smoothly
+      if (active) {
+        let liveVp = { ...viewport };
+        plane.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0 || event.target.closest(".canvas-workspace-node, .canvas-plane-empty, button, a, input, textarea, select")) return;
+          event.preventDefault();
+          plane.classList.add("is-panning");
+          const start = { x: event.clientX, y: event.clientY, vpX: liveVp.x, vpY: liveVp.y };
+          let nextX = liveVp.x;
+          let nextY = liveVp.y;
+          const onMove = (move) => {
+            nextX = Math.round((start.vpX + (move.clientX - start.x)) * 100) / 100;
+            nextY = Math.round((start.vpY + (move.clientY - start.y)) * 100) / 100;
+            world.style.transform = `translate3d(${nextX}px, ${nextY}px, 0) scale(${liveVp.zoom})`;
+          };
+          const onUp = () => {
+            plane.classList.remove("is-panning");
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            if (nextX !== liveVp.x || nextY !== liveVp.y) {
+              liveVp = { ...liveVp, x: nextX, y: nextY };
+              mutate({ viewport: liveVp }, "Canvas panned.", { viewportAction: true });
+            }
+          };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp, { once: true });
+          cleanups.add(() => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+          });
+        });
+        plane.addEventListener("wheel", (event) => {
+          if (event.target.closest(".canvas-workspace-node-body") && !event.ctrlKey && !event.metaKey) return;
+          event.preventDefault();
+          const factor = event.deltaY < 0 ? 1.1 : 0.9;
+          const nextZoom = Math.round(clamp(liveVp.zoom * factor, 0.2, 3) * 100) / 100;
+          if (nextZoom === liveVp.zoom) return;
+          const rect = plane.getBoundingClientRect();
+          const px = event.clientX - rect.left;
+          const py = event.clientY - rect.top;
+          const ratio = nextZoom / liveVp.zoom;
+          liveVp = {
+            x: Math.round((px - (px - liveVp.x) * ratio) * 100) / 100,
+            y: Math.round((py - (py - liveVp.y) * ratio) * 100) / 100,
+            zoom: nextZoom
+          };
+          world.style.transform = `translate3d(${liveVp.x}px, ${liveVp.y}px, 0) scale(${liveVp.zoom})`;
+          zoomChip.textContent = `${Math.round(liveVp.zoom * 100)}%`;
+          clearTimeout(wheelCommitTimer);
+          wheelCommitTimer = setTimeout(() => {
+            if (state.mounted && !state.busy && state.snapshot?.lifecycle === "active") {
+              mutate({ viewport: liveVp }, `Zoom ${Math.round(liveVp.zoom * 100)}%.`, { viewportAction: true });
+            }
+          }, 320);
+        }, { passive: false });
+        cleanups.add(() => { clearTimeout(wheelCommitTimer); wheelCommitTimer = null; });
+      }
 
       const edgeLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       edgeLayer.setAttribute("class", "canvas-edge-layer");
@@ -1370,8 +1920,39 @@ function createRenderer(deps) {
         card.dataset.nodeId = node.node_id;
         card.setAttribute("aria-label", `${human(node.node_kind)} node: ${nodeTitle(node)}`);
         const head = element("header", "canvas-workspace-node-head");
-        head.append(element("span", "canvas-node-kind", node.provenance_labels?.includes("web-preview") ? "App" : human(node.node_kind)), element("strong", "", nodeTitle(node)));
-        if (projected.clipped) head.append(element("span", "canvas-node-bound", "display bounded"));
+        const kindLabel = node.provenance_labels?.includes("web-preview")
+          ? "App"
+          : node.node_kind === "url"
+            ? ({ image: "Image", svg: "SVG", video: "Video", audio: "Audio", pdf: "PDF", webpage: "Web" }[classifyUrl(node.reference_id).kind] || "Link")
+            : human(node.node_kind);
+        head.append(element("span", "canvas-node-kind", kindLabel), element("strong", "", nodeTitle(node)));
+        if (projected.clipped) head.append(element("span", "canvas-node-bound", "bounded"));
+        const expandCard = button("⤢", "button quiet canvas-card-expand");
+        expandCard.title = "Expand item";
+        expandCard.setAttribute("aria-label", `Expand ${nodeTitle(node)}`);
+        expandCard.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (node.node_kind === "note") {
+            openExpandDialog(nodeTitle(node), () => renderMarkdown(node.annotation || "Empty note"));
+          } else if (node.node_kind === "url") {
+            const direct = renderDirectUrlMedia(node.reference_id, { title: nodeTitle(node), tall: true, cleanups });
+            openExpandDialog(nodeTitle(node), () => direct || renderNodeBody(node, false));
+          } else if (node.node_kind === "artifact") {
+            state.selectedNodeId = node.node_id;
+            const cached = artifactMetaCache.get(node.reference_id);
+            if (cached?.detail) {
+              openExpandDialog(nodeTitle(node), () => renderRichArtifact({
+                node, manifest: cached.detail.manifest, text: cached.text, truncated: cached.truncated,
+                contentUrl: deps.artifactClient.nativeContentPath(node.reference_id), title: nodeTitle(node), tall: true, cleanups
+              }));
+            } else {
+              previewArtifact(node);
+            }
+          } else {
+            openExpandDialog(nodeTitle(node), () => renderNodeBody(node, false));
+          }
+        });
+        head.append(expandCard);
         card.append(head, renderNodeBody(node, true));
         card.addEventListener("click", () => {
           if (state.browser.sessionId !== null && state.browser.nodeId !== node.node_id) closeBrowserSession();
@@ -1390,11 +1971,27 @@ function createRenderer(deps) {
           }
         });
         installDrag(card, node);
+        installResize(card, node);
         world.append(card);
       }
       if (!state.snapshot.nodes.length) {
         const empty = element("div", "canvas-plane-empty");
-        empty.append(element("span", "canvas-plane-mark", "AR"), element("strong", "", "This Canvas is empty."), element("p", "", "Add a note, saved file, document or web link."));
+        empty.append(
+          element("span", "canvas-plane-mark", "AR"),
+          element("strong", "", "Your Canvas is ready"),
+          element("p", "", "Pin Markdown notes, photos, videos, HTML apps, SVG diagrams, PDFs, JSON/CSV data, or web pages — drag to arrange and expand anything full-screen.")
+        );
+        if (active) {
+          const starters = element("div", "canvas-empty-actions");
+          const startNote = button("+ Add note", "button primary");
+          startNote.addEventListener("click", () => { state.editor = "add"; state.addKind = "note"; draw(); });
+          const startMedia = button("Search local media", "button secondary");
+          startMedia.addEventListener("click", () => { state.editor = "add"; state.addKind = "artifact"; localMediaDraft.open = true; draw(); });
+          const startUrl = button("+ Web / Media URL", "button secondary");
+          startUrl.addEventListener("click", () => { state.editor = "add"; state.addKind = "url"; draw(); });
+          starters.append(startNote, startMedia, startUrl);
+          empty.append(starters);
+        }
         plane.append(empty);
       }
       plane.append(world);
@@ -1504,7 +2101,7 @@ function createRenderer(deps) {
         }
       });
       if (!editing && kind === "artifact") {
-        const wrap = element("div"); wrap.append(form, fileHandoffPanel()); return wrap;
+        const wrap = element("div", "canvas-add-stack"); wrap.append(renderLocalMediaPanel(), fileHandoffPanel(), form); return wrap;
       }
       return form;
     }
@@ -1703,7 +2300,17 @@ function createRenderer(deps) {
         } else {
           aside.append(element("h2", "visually-hidden", nodeTitle(node)));
           if (["artifact", "url"].includes(node.node_kind)) {
-            aside.append(node.node_kind === "artifact" ? renderArtifactPreview(node) : renderBrowserPanel(node));
+            if (node.node_kind === "artifact") {
+              aside.append(renderArtifactPreview(node));
+            } else {
+              const direct = renderDirectUrlMedia(node.reference_id, {
+                title: nodeTitle(node),
+                cleanups,
+                onExpand: () => openExpandDialog(nodeTitle(node), () => renderDirectUrlMedia(node.reference_id, { title: nodeTitle(node), tall: true, cleanups }) || element("p", "", node.reference_id))
+              });
+              if (direct) aside.append(direct);
+              aside.append(renderBrowserPanel(node));
+            }
             const edit = element("details", "canvas-item-editor");
             edit.open = state.nodeEditorOpen.has(node.node_id);
             edit.append(element("summary", "", "Edit item"), renderNodeBody(node), nodeForm(node));
@@ -1712,7 +2319,24 @@ function createRenderer(deps) {
               if (edit.open) state.nodeEditorOpen.add(node.node_id); else state.nodeEditorOpen.delete(node.node_id);
             });
             aside.append(edit);
-          } else aside.append(renderNodeBody(node), nodeForm(node));
+          } else {
+            const noteHead = element("div", "canvas-inspector-item-bar");
+            noteHead.append(element("strong", "", nodeTitle(node)));
+            if (node.node_kind === "note") {
+              const exp = button("Expand", "button quiet canvas-mini-btn");
+              exp.addEventListener("click", () => openExpandDialog(nodeTitle(node), () => renderMarkdown(node.annotation || "Empty note")));
+              noteHead.append(exp);
+            }
+            aside.append(noteHead, renderNodeBody(node));
+            const edit = element("details", "canvas-item-editor");
+            edit.open = state.nodeEditorOpen.has(node.node_id);
+            edit.append(element("summary", "", "Edit item"), nodeForm(node));
+            edit.addEventListener("toggle", () => {
+              if (!edit.isConnected) return;
+              if (edit.open) state.nodeEditorOpen.add(node.node_id); else state.nodeEditorOpen.delete(node.node_id);
+            });
+            aside.append(edit);
+          }
           if (node.node_kind === "document") {
             aside.append(element("p", "canvas-limitation-note", "This item links to the saved document version. Inline document viewing is not available here."));
           }
@@ -1840,33 +2464,34 @@ function createRenderer(deps) {
       const shell = element("section", "canvas-workspace-shell");
       state.handle.canvasPresentation = { canvasId: state.snapshot.canvas_id, selectedNodeId: state.selectedNodeId };
       const header = element("header", "canvas-workspace-header");
-      const title = element("div");
-      title.append(element("span", "panel-kicker", "CANVAS"), element("h2", "", state.snapshot.name), element("p", "", "Organize notes, pages and saved outputs for this agent."));
+      const title = element("div", "canvas-workspace-title-group");
+      const statsLine = `${state.snapshot.nodes.length} item${state.snapshot.nodes.length === 1 ? "" : "s"} · ${state.snapshot.edges.length} link${state.snapshot.edges.length === 1 ? "" : "s"} · ${state.snapshot.groups.length} group${state.snapshot.groups.length === 1 ? "" : "s"} · v${state.snapshot.revision}`;
+      title.append(element("h2", "", state.snapshot.name), element("span", "canvas-header-stats", statsLine));
       const actions = element("div", "canvas-workspace-actions");
       actions.append(element("span", `status-chip ${state.snapshot.lifecycle === "active" ? "ready" : "warning"}`, human(state.snapshot.lifecycle)));
-      const check = button("Refresh");
+      const settingsToggle = button("Settings", `button quiet${state.settingsOpen ? " is-active" : ""}`);
+      settingsToggle.setAttribute("aria-pressed", String(state.settingsOpen));
+      settingsToggle.addEventListener("click", () => { state.settingsOpen = !state.settingsOpen; draw(); });
+      const check = button("Refresh", "button secondary");
       check.disabled = state.busy || state.suspended;
       check.setAttribute("aria-busy", String(state.busy));
       check.addEventListener("click", refresh);
-      actions.append(check);
+      actions.append(settingsToggle, check);
       header.append(title, actions);
-      const counts = element("div", "canvas-workspace-counts");
-      for (const [label, value, term] of [["Items", state.snapshot.nodes.length, "Nodes"], ["Links", state.snapshot.edges.length, "Edges"], ["Groups", state.snapshot.groups.length, "Groups"], ["Version", state.snapshot.revision, "Revision"]]) {
-        const item = element("div"); item.title = term;
-        item.append(element("span", "", label), element("strong", "", value)); counts.append(item);
-      }
       const notices = element("div", "canvas-workspace-notices");
       if (state.notice) notices.append(element("p", "canvas-notice", state.notice));
       if (state.error) notices.append(canvasError(state.error));
-      if (state.snapshot.lifecycle === "archived") notices.append(element("p", "canvas-notice warning", "This Canvas is archived and read-only. To edit it again, open Canvas settings and choose Reactivate Canvas."));
+      if (state.snapshot.lifecycle === "archived") notices.append(element("p", "canvas-notice warning", "This Canvas is archived and read-only. Open Settings to reactivate."));
       if (state.snapshot.lifecycle === "deleted") notices.append(element("p", "canvas-notice warning", "This Canvas was deleted and is shown only for its saved history."));
       const layout = element("div", "canvas-workspace-layout");
       layout.append(renderPlane(), renderInspector());
-      const settings = element("details", "canvas-workspace-settings");
-      settings.open = state.settingsOpen;
-      settings.append(element("summary", "", "Canvas settings"), renderViewportEditor(), renderLifecycleEditor());
-      settings.addEventListener("toggle", () => { if (settings.isConnected) state.settingsOpen = settings.open; });
-      shell.append(header, counts, notices, settings, layout);
+      shell.append(header, notices);
+      if (state.settingsOpen) {
+        const settingsDrawer = element("div", "canvas-settings-drawer");
+        settingsDrawer.append(renderViewportEditor(), renderLifecycleEditor());
+        shell.append(settingsDrawer);
+      }
+      shell.append(layout);
       target.replaceChildren(shell);
     }
 
