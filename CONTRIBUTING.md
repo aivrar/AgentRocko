@@ -15,6 +15,8 @@ If you encounter a bug while using Agent Rocko, Rocko can diagnose it, fix it lo
    - If you prefer to report a diagnosed bug without opening a code PR (or want to add sanitized diagnostics to an existing issue thread), ask Rocko to file a bug report on `aivrar/AgentRocko`.
    - Rocko scans for secrets, scrubs local paths, checks open `[ar-bug]` threads (commenting on an existing matching thread rather than opening a duplicate), and presents an **Approval Card** before posting.
 
+> **Note:** `aivrar/AgentRocko` supports both `[ar-bug]` issue threads and `[ar-fix]` fork PRs with automatic secret scanning and local-path scrubbing.
+
 ## Option 2: Manual GitHub Fork & PR / Issue
 
 1. Fork `aivrar/AgentRocko` and create a topic branch from `main`.
