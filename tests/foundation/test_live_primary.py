@@ -600,3 +600,61 @@ def test_chat_primary_switch_writes_one_notice_in_both_journals(serving, tmp_pat
         events = fabric.event_store.read_stream_events_by_type(stream, "chat.primary.changed")
         assert [item.payload["content"] for item in events] == [line]
     assert fabric.transcript(capsule_id="rocko")["turns"][-1]["primary_changes"] == [line]
+
+
+def test_new_remote_provider_limits_hot_activate_without_restart(tmp_path, monkeypatch):
+    from agent_rocko.provider_credentials import ProviderCredentialAuthority
+    from .test_harness_bootstrap import _resource_config
+
+    path = _resource_config(tmp_path)
+    root = tmp_path / "state"
+    for key, val in {
+        "AR_STATE_ROOT": str(root),
+        "AR_LOG_ROOT": str(tmp_path / "logs"),
+        "AR_HARNESS_REPOSITORY_ROOT": str(ROOT),
+        "AR_ENABLE_GLOBAL_RESOURCE_BROKER": "1",
+        "AR_GLOBAL_RESOURCE_CONFIG": str(path),
+        "AR_GLOBAL_RESOURCE_DATABASE": str(tmp_path / "broker.sqlite"),
+    }.items():
+        monkeypatch.setenv(key, val)
+    for key, val in startup_environment(HarnessSettingsStore(root).snapshot(), {}).items():
+        monkeypatch.setenv(key, val)
+
+    harness = model_harness_from_environment(empty_primary=True)
+    broker = harness.resource_broker
+    creds = ProviderCredentialAuthority(root / "credentials")
+    creds.save("temp-maya.example", "chat", "secret-token-12345678", base_url="https://temp-maya.example/v1", expected_version=None)
+    limits = dict(broker.budget.total.provider_slots_by_provider)
+    m = EndpointConfigurationManager(root, creds, provider_limits=limits, resource_broker=broker)
+    pool = m.load_pool()
+    resolver = SimpleNamespace(endpoint_pool=pool, configured_model_routes=pool.configured_model_routes)
+    m.bind_live_routes(resolver)
+
+    # Save brand-new provider_limits=8 -> must hot-register into live broker with apply_mode="live" and ZERO restart!
+    receipt = save(m, provider_limits={**limits, "temp-maya.example": 8})
+    assert receipt["apply_mode"] == "live"
+    assert receipt["restart_fields"] == []
+    assert broker.budget.total.provider_slots_by_provider["temp-maya.example"] == 8
+    assert m.provider_limits["temp-maya.example"] == 8
+
+    # Now add a remote HTTPS route under that brand-new provider -> must activate live immediately!
+    route = {
+        "route_ref": "endpoint:temp-glm-1",
+        "provider_id": "temp-maya.example",
+        "endpoint": "https://temp-maya.example/v1",
+        "model": "glm-5.3-flash",
+        "privacy": "remote_allowed",
+        "context_tokens": 262144,
+        "capacity": 1,
+        "credential_ref": "temp-maya.example:chat",
+        "usage_policy": "free_tier",
+        "reasoning_effort": "none",
+    }
+    added = handle_endpoint_configuration(
+        m,
+        context(),
+        {"action": "endpoints.update", "route": route, "expected_revision": 0, "command_id": "hot-add-new-provider-route"},
+    )
+    assert added["apply_mode"] == "additive_live"
+    assert any(r["route_ref"] == "endpoint:temp-glm-1" and r["state"] == "ready" for r in m.status()["running_routes"])
+    assert not m.status()["harness"]["restart_required"]
