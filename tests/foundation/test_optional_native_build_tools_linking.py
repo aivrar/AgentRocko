@@ -67,3 +67,36 @@ def test_cuda_link_search_resolves_indirect_library_without_runtime_rpath(tmp_pa
         assert str(toolkit)not in dynamic and str(plugin)not in dynamic
     executed=subprocess.run([str(application)],env={**environment,'LD_LIBRARY_PATH':str(plugin)+':'+str(libraries)},timeout=5)
     assert executed.returncode==0
+
+
+def test_lean_image_preflight_allows_staged_math_wheels_and_notices(tmp_path, monkeypatch):
+    from agent_rocko import optional_native_build_tools as tools
+    from agent_rocko.native_release_preparation import source_runtime_notices
+
+    empty_purelib = tmp_path / 'purelib'
+    empty_purelib.mkdir()
+    monkeypatch.setattr(tools.sysconfig, 'get_paths', lambda: {'purelib': str(empty_purelib)})
+    assert tools.preflight(cuda=True) is None
+
+    tree = tmp_path / 'src'
+    tree.mkdir()
+    (tree / 'LICENSE').write_text('MIT License\n')
+    toolkit = tmp_path / 'toolkit'
+    (toolkit / 'lib').mkdir(parents=True)
+    (toolkit / 'lib/libcublas.so.13').write_bytes(b'cublas')
+    (toolkit / 'lib/libcublasLt.so.13').write_bytes(b'cublasLt')
+    notices = source_runtime_notices(
+        tree,
+        cuda=True,
+        build_tools={
+            'toolkit': str(toolkit),
+            'staged_math_libs': True,
+            'notice_items': [
+                ('inputs/wheels/nvidia_cuda_runtime-13.0.96.whl', b'NVIDIA CUDA Runtime Notice'),
+                ('inputs/wheels/nvidia_cublas-13.8.1.7.whl', b'NVIDIA cuBLAS Notice'),
+            ],
+        },
+    )
+    assert b'NVIDIA cuBLAS Notice' in notices['NVIDIA-License.txt']
+    assert b'NVIDIA CUDA Runtime Notice' in notices['NVIDIA-License.txt']
+
