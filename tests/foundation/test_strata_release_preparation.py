@@ -485,3 +485,51 @@ def test_strata_0173_engine_manifest_without_variant_and_with_license_subdir(tmp
         assert 'strata/native/licenses/nvidia-cuda-runtime.txt' in names
         assert archive.getmember('strata/native/strata-split-2-sm86').mode & 0o111
 
+
+def test_strata_version_probe_env_allowlist_and_rejection(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from agent_rocko import optional_native_installation as oni
+
+    runner = object.__new__(oni.ParentOwnedPreparationRunner)
+    runner.receipt = SimpleNamespace(lease_id='lease-1', fencing_token=1)
+    runner.root = tmp_path / 'logs'
+    runner.root.mkdir()
+    runtime = tmp_path / 'runtime'
+    runtime.mkdir()
+    env = {
+        'LD_LIBRARY_PATH': str(runtime / 'strata/native/lib'),
+        'CUDA_VISIBLE_DEVICES': '',
+        'STRATA_GGUF_PY': str(runtime / 'strata/source/third_party/llama.cpp/gguf-py'),
+    }
+    launched = []
+
+    class FakeProc:
+        def __init__(self, args, **kwargs):
+            launched.append(args)
+            self.returncode = 0
+        def poll(self):
+            return 0
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(oni.subprocess, 'Popen', FakeProc)
+    res = runner.run(
+        'help-probe',
+        [str(runtime / 'strata/native/strata'), '--version'],
+        cwd=runtime,
+        timeout_seconds=10,
+        environment_overrides=env,
+    )
+    assert res.returncode == 0
+    assert launched == [[str(runtime / 'strata/native/strata'), '--version']]
+
+    with pytest.raises(ValueError, match='arbitrary process environment'):
+        runner.run(
+            'help-probe',
+            [str(runtime / 'strata/native/strata'), '--other'],
+            cwd=runtime,
+            timeout_seconds=10,
+            environment_overrides=env,
+        )
+
+
