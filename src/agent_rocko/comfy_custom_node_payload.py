@@ -254,15 +254,21 @@ def verify_comfy_custom_node_payload(
 
 
 def qualified_comfy_custom_node_directory(
-    comfy_root: str | Path, *, source_root: str | Path,
+    comfy_root: str | Path,
+    *,
+    source_root: str | Path,
+    allow_managed_runtime: bool = False,
 ) -> Path | None:
     """Expose qualified bundled nodes without changing the upstream checkout.
 
     An external Comfy checkout keeps its own node set. Compatibility evidence
-    for the bundled checkout must never activate nodes in an arbitrary override.
+    for the bundled checkout must never activate nodes in an arbitrary override,
+    while AR's own verified isolated ``omni.comfyui`` runtime explicitly opts in.
     """
     product_root = Path(source_root).resolve(strict=True)
-    if Path(comfy_root).resolve(strict=True) != product_root / "engines/comfy/upstream":
+    if not allow_managed_runtime and (
+        Path(comfy_root).resolve(strict=True) != product_root / "engines/comfy/upstream"
+    ):
         return None
     evidence = verify_comfy_custom_node_payload(
         manifest_path=product_root / COMFY_CUSTOM_NODE_PAYLOAD_MANIFEST,
