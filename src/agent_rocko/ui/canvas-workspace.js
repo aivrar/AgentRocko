@@ -1216,8 +1216,8 @@ function createRenderer(deps) {
           id: String(item.id || item.image_id || idx),
           title: item.alt || item.title || item.query || item.filename || `Media ${idx + 1}`,
           kind: item.kind || item.media_type || (/\.(mp4|webm|mov)$/i.test(String(item.file_url || item.url || "")) ? "video" : "photo"),
-          fileUrl: localMediaUrl(item.file_url || item.url || item.download_url || item.preview_url || ""),
-          thumbUrl: localMediaUrl(item.thumb_url || item.preview_url || item.file_url || item.url || ""),
+          fileUrl: localMediaUrl(item.file_url || item.urls?.regular || item.url || item.download_url || item.preview_url || ""),
+          thumbUrl: localMediaUrl(item.thumb_url || item.urls?.small || item.urls?.thumb || item.preview_url || item.file_url || item.url || ""),
           source: item.source || item.provider || "local"
         })).filter((item) => item.fileUrl);
         localMediaDraft.notice = localMediaDraft.items.length
