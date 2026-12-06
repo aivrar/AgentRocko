@@ -3861,6 +3861,14 @@ def build_orchestrator_application_service_bindings(
                 if type(payload.get('check', False)) is not bool:
                     raise ValueError('check is true or false')
                 principal = context.principal.principal_id  # restartsay1 fix 1 (3): a model's turn asks as its capsule.
+                if not context.principal.authenticated or not (
+                    principal in {'user', 'capsule/' + fabric.master_capsule_id}
+                    or principal.startswith('first-party-ui:')
+                ):
+                    raise PermissionError(
+                        'Only the user or main Rocko can request an application restart. '
+                        'Sub-orchestrators may prepare and verify repairs, then report to Rocko to coordinate the restart.'
+                    )
                 return fabric.application_restart.request(check=payload.get('check', False), asked_by=(
                     principal.removeprefix('capsule/') if principal.startswith('capsule/') else None))
             _fields(payload, {'action', 'candidate_id', 'checkpoint_id'})
