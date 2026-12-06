@@ -1189,42 +1189,42 @@ function createRenderer(deps) {
       localMediaDraft.notice = mode === "search" ? "Searching media providers…" : "Loading local media library…";
       draw();
       try {
-        const headers = {};
-        if (localMediaDraft.token.trim()) headers.Authorization = `Bearer ${localMediaDraft.token.trim()}`;
-        let url = `${base}/api/v1/images?per_page=12`;
-        const init = { method: "GET", headers };
-        if (mode === "search") {
-          const query = localMediaDraft.query.trim();
-          if (!query) throw new Error("Enter a search term first.");
-          url = `${base}/api/v1/search`;
-          init.method = "POST";
-          headers["Content-Type"] = "application/json";
-          init.body = JSON.stringify({
-            query,
-            kind: localMediaDraft.kind,
-            sources: { pixabay: 2, pexels: 2, unsplash: 2 }
-          });
-        }
-        const resp = await fetch(url, init);
-        const payload = await resp.json().catch(() => null);
-        if (!resp.ok || payload?.success === false) {
-          throw new Error(payload?.error?.message || payload?.error || `Media server returned HTTP ${resp.status}`);
-        }
-        const data = payload?.data || payload || {};
-        const rawItems = Array.isArray(data.items) ? data.items : Array.isArray(data.results) ? data.results : Array.isArray(data.images) ? data.images : [];
+        const body = mode === "search"
+          ? {
+              action: "local_media.search",
+              base_url: base,
+              token: localMediaDraft.token.trim(),
+              query: localMediaDraft.query.trim(),
+              kind: localMediaDraft.kind,
+              sources: { pixabay: 2, pexels: 2, unsplash: 2 }
+            }
+          : {
+              action: "local_media.library",
+              base_url: base,
+              token: localMediaDraft.token.trim(),
+              per_page: 12
+            };
+        if (mode === "search" && !body.query) throw new Error("Enter a search term first.");
+        const data = await deps.applicationClient.invoke("/canvases/actions", {
+          method: "POST",
+          body,
+          timeoutMs: 35_000,
+          signal: activationController.signal
+        });
+        const rawItems = Array.isArray(data?.items) ? data.items : [];
         localMediaDraft.items = rawItems.slice(0, 18).map((item, idx) => ({
-          id: String(item.id || item.image_id || idx),
-          title: item.alt || item.title || item.query || item.filename || `Media ${idx + 1}`,
-          kind: item.kind || item.media_type || (/\.(mp4|webm|mov)$/i.test(String(item.file_url || item.url || "")) ? "video" : "photo"),
-          fileUrl: localMediaUrl(item.file_url || item.urls?.regular || item.url || item.download_url || item.preview_url || ""),
-          thumbUrl: localMediaUrl(item.thumb_url || item.urls?.small || item.urls?.thumb || item.preview_url || item.file_url || item.url || ""),
-          source: item.source || item.provider || "local"
+          id: String(item.id || idx),
+          title: item.title || `Media ${idx + 1}`,
+          kind: item.kind || "photo",
+          fileUrl: item.file_url || "",
+          thumbUrl: item.thumb_url || item.file_url || "",
+          source: item.source || "local"
         })).filter((item) => item.fileUrl);
         localMediaDraft.notice = localMediaDraft.items.length
-          ? `Found ${localMediaDraft.items.length} media item(s). Click Pin to Canvas to display.`
+          ? `Found ${localMediaDraft.items.length} media item(s). Click Pin to Canvas to import and display.`
           : "No media items returned.";
       } catch (error) {
-        localMediaDraft.error = error?.message || "Could not reach the local media server.";
+        localMediaDraft.error = safeError(error);
         localMediaDraft.notice = null;
       } finally {
         localMediaDraft.busy = false;
@@ -1285,26 +1285,46 @@ function createRenderer(deps) {
           }
           tile.append(element("small", "canvas-local-media-caption", `${item.source} · ${item.title}`));
           const pin = button("Pin to Canvas", "button secondary canvas-mini-btn");
-          pin.disabled = state.busy || state.snapshot?.lifecycle !== "active";
-          pin.addEventListener("click", () => {
-            const count = state.snapshot.nodes.length;
-            const col = count % 3;
-            const row = Math.floor(count / 3);
-            const node = makeCanvasNode({
-              nodeId: deps.makeIdentity("node"),
-              kind: "url",
-              referenceId: item.fileUrl,
-              label: item.title.slice(0, 90),
-              annotation: `Source: ${item.source} (${item.kind})`,
-              x: 32 + col * 388,
-              y: 32 + row * 308,
-              width: 360,
-              height: 280,
-              zIndex: count,
-              provenanceLabels: ["local-media", item.kind]
-            });
-            pendingNodeId = node.node_id;
-            mutate({ upsertNodes: [node] }, "Media pinned to Canvas.");
+          pin.disabled = state.busy || localMediaDraft.busy || state.snapshot?.lifecycle !== "active";
+          pin.addEventListener("click", async () => {
+            if (localMediaDraft.busy || state.busy) return;
+            localMediaDraft.busy = true;
+            localMediaDraft.error = null;
+            localMediaDraft.notice = `Importing ${item.title} into Canvas…`;
+            draw();
+            try {
+              const captured = await deps.applicationClient.invoke("/canvases/actions", {
+                method: "POST",
+                body: { action: "local_media.pin", url: item.fileUrl, token: localMediaDraft.token.trim(), title: item.title },
+                timeoutMs: 35_000,
+                signal: activationController.signal
+              });
+              const count = state.snapshot.nodes.length;
+              const col = count % 3;
+              const row = Math.floor(count / 3);
+              const node = makeCanvasNode({
+                nodeId: deps.makeIdentity("node"),
+                kind: "artifact",
+                referenceId: captured.artifact_id,
+                label: item.title.slice(0, 90),
+                annotation: `Imported from ${item.source} (${item.kind})`,
+                x: 32 + col * 388,
+                y: 32 + row * 308,
+                width: 360,
+                height: 280,
+                zIndex: count,
+                provenanceLabels: ["local-media", item.kind]
+              });
+              localMediaDraft.busy = false;
+              localMediaDraft.notice = `Pinned ${item.title} to Canvas.`;
+              pendingNodeId = node.node_id;
+              mutate({ upsertNodes: [node] }, "Media pinned to Canvas.");
+            } catch (error) {
+              localMediaDraft.busy = false;
+              localMediaDraft.error = safeError(error);
+              localMediaDraft.notice = null;
+              if (state.mounted) draw();
+            }
           });
           tile.append(pin);
           grid.append(tile);
