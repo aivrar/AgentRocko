@@ -38,7 +38,8 @@ from .connectors.core import ConnectorError, ConnectorPolicyError
 __all__ = [
     "AUTO_MODES", "BUG_FINGERPRINT_MARKER", "BUG_TITLE_PREFIX", "CONTRIBUTE_ACTION", "MODES", "PREFERENCES_FILE",
     "READ_PREFERENCES_ACTION", "REPORT_BUG_ACTION", "SET_PREFERENCES_ACTION", "UpstreamContributionError",
-    "UpstreamContributionPreferencesStore", "active_preferences", "bug_report_approval_preview",
+    "UpstreamContributionPreferencesStore", "active_preferences", "apply_contribution_edits",
+    "bug_report_approval_preview",
     "build_upstream_bug_body", "build_upstream_bug_comment", "build_upstream_pr_body",
     "compute_bug_fingerprint", "compute_fix_fingerprint", "contribution_approval_preview",
     "contribution_needs_card", "extract_workspace_allowlisted_changes", "find_duplicate_open_bug_issue",
@@ -66,6 +67,7 @@ ALLOWED_PREFIXES = ("src/", "tests/", "packaging/", "config/product/", "contract
 ALLOWED_ROOT_FILES = ("agent-rocko.sh", "pyproject.toml", "README.md", "CONTRIBUTING.md")
 MAX_FILE_BYTES = 256 * 1024
 MAX_FILES = 30
+MAX_EDITS_PER_FILE = 32
 MAX_TEXT = {"title": 200, "summary": 8000, "root_cause": 8000, "verification_summary": 8000}
 MAX_BUG_TEXT = {
     "title": 200, "summary": 8000, "repro_steps": 8000, "expected_behavior": 4000,
@@ -398,32 +400,75 @@ def _content(value: Any, path: str) -> str:
     return value
 
 
-def validate_contribution_files(files: Any) -> list[dict[str, str]]:
-    """Normalized ``[{path, action, content?}]``; refuses anything off the allowlist."""
+def _validate_edits(edits: Any, label: str) -> list[dict[str, str]]:
+    if not isinstance(edits, list) or not edits:
+        raise UpstreamContributionError(f"{label}: edits must be a non-empty list of find/replacement objects")
+    if len(edits) > MAX_EDITS_PER_FILE:
+        raise UpstreamContributionError(f"{label}: at most {MAX_EDITS_PER_FILE} edits per file are allowed")
+    normalized: list[dict[str, str]] = []
+    for edit_index, item in enumerate(edits, start=1):
+        if not isinstance(item, Mapping) or set(item) - {"find", "replacement"}:
+            raise UpstreamContributionError(f"{label}.edits[{edit_index}] must contain only find and replacement")
+        find = _content(item.get("find"), f"{label}.edits[{edit_index}].find")
+        if not find:
+            raise UpstreamContributionError(f"{label}.edits[{edit_index}].find must be non-empty")
+        replacement = _content(item.get("replacement"), f"{label}.edits[{edit_index}].replacement")
+        normalized.append({"find": find, "replacement": replacement})
+    return normalized
+
+
+def apply_contribution_edits(original: str, edits: Any, *, path: str) -> str:
+    """Apply exact unique find/replacement edits to a UTF-8 file; refuses missing or ambiguous spans."""
+    current = _content(original, path)
+    checked = _validate_edits(edits, path)
+    for edit_index, edit in enumerate(checked, start=1):
+        matches = current.count(edit["find"])
+        if matches == 0:
+            raise UpstreamContributionError(f"{path}: edit #{edit_index} target text was not found in the file")
+        if matches > 1:
+            raise UpstreamContributionError(
+                f"{path}: edit #{edit_index} target text matched {matches} times; include more surrounding context"
+            )
+        current = current.replace(edit["find"], edit["replacement"], 1)
+    return _content(current, path)
+
+
+def validate_contribution_files(files: Any) -> list[dict[str, Any]]:
+    """Normalized ``[{path, action, content?|edits?}]``; refuses anything off the allowlist."""
     files = _thaw(files)
     if not isinstance(files, list) or not files:
         raise UpstreamContributionError("files must list at least one changed file")
     if len(files) > MAX_FILES:
         raise UpstreamContributionError(f"A contribution may change at most {MAX_FILES} files")
-    result: list[dict[str, str]] = []
+    result: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, row in enumerate(files, start=1):
-        if not isinstance(row, Mapping) or set(row) - {"path", "action", "content"}:
-            raise UpstreamContributionError(f"files[{index}] must be an object with path, action and content")
+        if not isinstance(row, Mapping) or set(row) - {"path", "action", "content", "edits"}:
+            raise UpstreamContributionError(
+                f"files[{index}] must be an object with path, action, and content or edits"
+            )
         path = _contribution_path(row.get("path"))
         label = f"file #{index}"
         if path.casefold() in seen:
             raise UpstreamContributionError(f"{label} is listed more than once")
         seen.add(path.casefold())
-        action = row.get("action", "upsert")
+        has_edits = "edits" in row and row.get("edits") is not None
+        has_content = "content" in row and row.get("content") is not None
+        action = row.get("action", "patch" if has_edits and not has_content else "upsert")
         if action == "upsert":
+            if has_edits:
+                raise UpstreamContributionError(f"{label}: use action 'patch' for edits or supply full content for upsert")
             result.append({"path": path, "action": "upsert", "content": _content(row.get("content"), label)})
+        elif action == "patch":
+            if has_content:
+                raise UpstreamContributionError(f"{label}: a patch carries edits, not full content")
+            result.append({"path": path, "action": "patch", "edits": _validate_edits(row.get("edits"), label)})
         elif action == "delete":
-            if row.get("content") not in (None, ""):
-                raise UpstreamContributionError(f"{label}: a delete carries no content")
+            if row.get("content") not in (None, "") or has_edits:
+                raise UpstreamContributionError(f"{label}: a delete carries no content or edits")
             result.append({"path": path, "action": "delete"})
         else:
-            raise UpstreamContributionError(f"files[{index}].action must be upsert or delete")
+            raise UpstreamContributionError(f"files[{index}].action must be upsert, patch, or delete")
     return result
 
 
@@ -543,7 +588,11 @@ def scan_and_scrub_contribution(*, title: str, summary: str, files: list[Mapping
     texts: list[tuple[str, str]] = [("title", title), ("summary", summary), ("root_cause", root_cause),
                                     ("verification_summary", verification_summary), ("pr_body", pr_body)]
     for index, row in enumerate(files, start=1):
-        texts.extend((f"file #{index}", str(value)) for value in (row["path"], row.get("content") or ""))
+        values = [row["path"], row.get("content") or ""]
+        for edit in row.get("edits") or ():
+            if isinstance(edit, Mapping):
+                values.extend((edit.get("find") or "", edit.get("replacement") or ""))
+        texts.extend((f"file #{index}", str(value)) for value in values)
     found: list[str] = []
     for where, text in texts:
         if not text:
@@ -561,8 +610,11 @@ def scan_and_scrub_contribution(*, title: str, summary: str, files: list[Mapping
             "Possible secret found; nothing was sent. Remove it and try again ("
             + "; ".join(found[:10]) + ")")
     for index, row in enumerate(files, start=1):
-        if any(_HOME_PATTERN.search(_URL.sub("", str(value)))
-               for value in (row["path"], row.get("content") or "")):
+        values = [row["path"], row.get("content") or ""]
+        for edit in row.get("edits") or ():
+            if isinstance(edit, Mapping):
+                values.extend((edit.get("find") or "", edit.get("replacement") or ""))
+        if any(_HOME_PATTERN.search(_URL.sub("", str(value))) for value in values):
             raise ConnectorPolicyError(f"Local machine path found in file #{index}. Remove it before contributing.")
     return {name: scrub_local_paths(value, repo_roots) for name, value in
             (("title", title), ("summary", summary), ("root_cause", root_cause),
@@ -707,8 +759,12 @@ def prepare_contribution(arguments: Mapping[str, Any], preferences: Mapping[str,
     plan_hash = _sha256_json({
         "upstream_repository": upstream, "upstream_base_branch": base_branch, "account_id": account_id,
         "draft": draft, "mode": mode, "title": title,
-        "files": sorted((row["path"], row["action"], hashlib.sha256(row.get("content", "").encode("utf-8")).hexdigest())
-                        for row in files),
+        "files": sorted((
+            row["path"],
+            row["action"],
+            _sha256_json(row["edits"]) if row["action"] == "patch"
+            else hashlib.sha256(row.get("content", "").encode("utf-8")).hexdigest(),
+        ) for row in files),
         "body": body, "dedupe_open_prs": bool(preferences.get("dedupe_open_prs", True)),
     })
     if expected_hash is not None and expected_hash != plan_hash:

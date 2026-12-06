@@ -112,10 +112,12 @@ def legacy_arguments(arguments, *, limit):
     }
 
 
-def wrap_validator(tool, callback, *, capability_id):
+def wrap_validator(tool, callback, *, capability_id, discovery_version=0):
     if not has_structured_payload(tool):
         return callback
-    limit = structured_payload_limit(capability_id, tool.effect)
+    limit = structured_payload_limit(
+        capability_id, tool.effect, discovery_version=discovery_version
+    )
 
     def validate(arguments):
         normalized = legacy_arguments(arguments, limit=limit)
