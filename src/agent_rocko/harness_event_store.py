@@ -809,7 +809,6 @@ class HarnessEventStore:
         ("table", "harness_store_identity"),
         ("index", "harness_events_correlation"),
         ("index", "harness_events_stream_type_sequence"),
-        ("index", "harness_events_stream_seq_hash"),
         ("index", "harness_events_operation_graph_created"),
         ("index", "harness_workflow_creation_time"),
         ("index", "harness_streams_session_kind_stream"),
@@ -823,6 +822,7 @@ class HarnessEventStore:
 
     def _initialize(self) -> None:
         self._has_workflow_dispatch_index = False
+        self._has_stream_seq_hash_index = False
         connection = self._connect()
         try:
             user_version = int(
@@ -840,6 +840,9 @@ class HarnessEventStore:
                 }
                 self._has_workflow_dispatch_index = (
                     ("index", "harness_events_workflow_dispatch") in existing
+                )
+                self._has_stream_seq_hash_index = (
+                    ("index", "harness_events_stream_seq_hash") in existing
                 )
                 if self._REQUIRED_SCHEMA_OBJECTS.issubset(existing) and (
                     connection.execute(
@@ -868,6 +871,8 @@ class HarnessEventStore:
                 CREATE INDEX IF NOT EXISTS harness_events_workflow_dispatch
                     ON harness_events(event_type, stream_id)
                     WHERE event_type IN ('workflow.run_requested', 'workflow.control');
+                CREATE INDEX IF NOT EXISTS harness_events_stream_seq_hash
+                    ON harness_events(stream_id, sequence, event_hash);
                 """
                 if create_dispatch_idx
                 else ""
@@ -929,8 +934,6 @@ class HarnessEventStore:
                     ON harness_events(stream_id, correlation_id, sequence);
                 CREATE INDEX IF NOT EXISTS harness_events_stream_type_sequence
                     ON harness_events(stream_id, event_type, sequence);
-                CREATE INDEX IF NOT EXISTS harness_events_stream_seq_hash
-                    ON harness_events(stream_id, sequence, event_hash);
                 CREATE INDEX IF NOT EXISTS harness_events_operation_graph_created
                     ON harness_events(stream_id)
                     WHERE event_type='operation_graph.created';
@@ -975,6 +978,7 @@ class HarnessEventStore:
                 raise HarnessEventStoreError("unsupported harness database schema")
             if create_dispatch_idx:
                 self._has_workflow_dispatch_index = True
+                self._has_stream_seq_hash_index = True
         except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
@@ -996,6 +1000,31 @@ class HarnessEventStore:
             )
             connection.execute("COMMIT")
             self._has_workflow_dispatch_index = True
+            return True
+        except sqlite3.OperationalError:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            return False
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+
+    def ensure_stream_seq_hash_index(self) -> bool:
+        """Create the covering (stream_id, sequence, event_hash) index off the startup critical path."""
+        if self._has_stream_seq_hash_index:
+            return False
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS harness_events_stream_seq_hash "
+                "ON harness_events(stream_id, sequence, event_hash)"
+            )
+            connection.execute("COMMIT")
+            self._has_stream_seq_hash_index = True
             return True
         except sqlite3.OperationalError:
             if connection.in_transaction:
