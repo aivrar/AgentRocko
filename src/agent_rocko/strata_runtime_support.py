@@ -216,19 +216,25 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
     trunk_native=prepared/'trunk/model-trunk40.gguf'
     active_native=trunk_native if (q4_lite and trunk_native.is_file()) else native
     ple_gguf=_find_ple_gguf(native)
-    expert_profile = source/'data/expert-profile.bin'
-    if q4_lite and (source/'data/expert-profile-40x256.bin').is_file():
-        expert_profile = source/'data/expert-profile-40x256.bin'
+    expert_profile = None
+    if q4_lite:
+        candidate_profile = source/'data/expert-profile-40x256.bin'
+        if candidate_profile.is_file():
+            expert_profile = candidate_profile
+    else:
+        expert_profile = source/'data/expert-profile.bin'
     values=['--pack',str(prepared/'pack'),'--native',str(active_native)]
     if q4_lite:
         values+=['--native-dense-gguf',str(active_native)]
     spec_tokens=max(2,int(args.speculation)) if q4_lite else int(args.speculation)
     values+=[
         '--ple-gguf',str(ple_gguf),
-        '--ple-io',getattr(args,'ple_io','direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
+        '--ple-io',getattr(args,'ple_io','mmap' if q4_lite else 'direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
         '--expert-cache','auto','--vram-reserve-mib',str(reserve),'--prefill',str(args.prefill) if args.prefill else 'auto',
         '--spec',str(spec_tokens),'--kv','int8','--max-context',str(args.context),'--prompt-cache','1',
-        '--pool-workers',str(max(0,args.threads-1)),'--expert-profile',str(expert_profile)]
+        '--pool-workers',str(max(0,args.threads-1))]
+    if expert_profile is not None:
+        values+=['--expert-profile',str(expert_profile)]
     if q4_lite:
         values+=['--kv-resident',str(min(32768,args.context))]
     if args.draft:values+=['--mtp',str(prepared/'mtp'),'--spec-min-p','0.5']
