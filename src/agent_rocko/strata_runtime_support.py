@@ -187,6 +187,25 @@ def _use_q4_lite(args, prepared, root):
     return False
 
 
+def _ensure_neutral_expert_profile(pack_dir, *, n_layer=40, n_expert=256):
+    """Write a neutral STRP expert profile for non-48x512 shapes (e.g. Qwen4 40x256)."""
+    import struct
+    out = Path(pack_dir) / f'expert-profile-{n_layer}x{n_expert}.bin'
+    if not out.is_file():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        ranked = [(layer, e) for e in range(n_expert) for layer in range(n_layer)]
+        table = [[-1] * n_expert for _ in range(n_layer)]
+        for slot, (layer, e) in enumerate(ranked):
+            table[layer][e] = slot
+        with out.open('wb') as handle:
+            handle.write(b'STRP' + struct.pack('<5I', 1, n_layer, n_expert, len(ranked), len(ranked)))
+            for layer, e in ranked:
+                handle.write(struct.pack('<HH', layer, e))
+            for layer in range(n_layer):
+                handle.write(struct.pack('<%di' % n_expert, *table[layer]))
+    return out
+
+
 def _find_ple_gguf(primary_gguf):
     """Locate the GGUF shard whose header carries per_layer_token_embd.weight."""
     primary = Path(primary_gguf)
@@ -216,11 +235,9 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
     trunk_native=prepared/'trunk/model-trunk40.gguf'
     active_native=trunk_native if (q4_lite and trunk_native.is_file()) else native
     ple_gguf=_find_ple_gguf(native)
-    expert_profile = None
     if q4_lite:
         candidate_profile = source/'data/expert-profile-40x256.bin'
-        if candidate_profile.is_file():
-            expert_profile = candidate_profile
+        expert_profile = candidate_profile if candidate_profile.is_file() else _ensure_neutral_expert_profile(prepared/'pack', n_layer=40, n_expert=256)
     else:
         expert_profile = source/'data/expert-profile.bin'
     values=['--pack',str(prepared/'pack'),'--native',str(active_native)]
