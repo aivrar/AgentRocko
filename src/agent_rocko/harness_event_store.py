@@ -809,6 +809,7 @@ class HarnessEventStore:
         ("table", "harness_store_identity"),
         ("index", "harness_events_correlation"),
         ("index", "harness_events_stream_type_sequence"),
+        ("index", "harness_events_stream_seq_hash"),
         ("index", "harness_events_operation_graph_created"),
         ("index", "harness_workflow_creation_time"),
         ("index", "harness_streams_session_kind_stream"),
@@ -928,6 +929,8 @@ class HarnessEventStore:
                     ON harness_events(stream_id, correlation_id, sequence);
                 CREATE INDEX IF NOT EXISTS harness_events_stream_type_sequence
                     ON harness_events(stream_id, event_type, sequence);
+                CREATE INDEX IF NOT EXISTS harness_events_stream_seq_hash
+                    ON harness_events(stream_id, sequence, event_hash);
                 CREATE INDEX IF NOT EXISTS harness_events_operation_graph_created
                     ON harness_events(stream_id)
                     WHERE event_type='operation_graph.created';
