@@ -273,3 +273,66 @@ def test_release_api_failure_never_falls_through_to_another_channel(status):
     with pytest.raises(UpstreamReleaseUnavailable):
         service.resolve('inference.strata')
     assert fetcher.urls == [url]
+
+
+@pytest.mark.parametrize('oversized', [
+    'large-json',
+    'bounded-error',
+    NativeCliUpdateError('CLI update response exceeds its byte bound'),
+])
+def test_oversized_commit_diff_falls_back_to_diff_free_commit_list(oversized):
+    from agent_rocko.bounded_json import BoundedJsonError
+
+    api = 'https://api.github.com/repos/turbo-tan/tqllm'
+    commit_response = (
+        {'sha': 'e' * 40, 'pad': 'x' * (1024 * 1024 + 64)}
+        if oversized == 'large-json'
+        else BoundedJsonError('durable JSON exceeds max_bytes')
+        if oversized == 'bounded-error'
+        else oversized
+    )
+    service, fetcher = resolver({
+        api + '/releases/latest': {'tag_name': 'v2.0.0', 'draft': False, 'prerelease': False},
+        api + '/commits/v2.0.0': commit_response,
+        api + '/commits?sha=v2.0.0&per_page=1': [{'sha': 'e' * 40}],
+    })
+    resolved = service.resolve('inference.tqllm')
+    assert resolved['version'] == '2.0.0'
+    assert resolved['upstream_ref'] == 'v2.0.0'
+    assert resolved['revision'] == 'e' * 40
+    assert resolved['channel'] == 'stable'
+    assert validate_resolved_release(json.loads(json.dumps(resolved))) == resolved
+    assert fetcher.urls == [
+        api + '/releases/latest',
+        api + '/commits/v2.0.0',
+        api + '/commits?sha=v2.0.0&per_page=1',
+    ]
+
+
+def test_oversized_explicit_ref_commit_falls_back_to_diff_free_commit_list():
+    api = 'https://api.github.com/repos/turbo-tan/tqllm'
+    service, fetcher = resolver({
+        api + '/commits/v2.0.0': NativeCliUpdateError('CLI update response exceeds its byte bound'),
+        api + '/commits?sha=v2.0.0&per_page=1': [{'sha': 'f' * 40}],
+    })
+    resolved = service.resolve('inference.tqllm', ref='v2.0.0')
+    assert resolved['channel'] == 'explicit'
+    assert resolved['version'] == 'v2.0.0'
+    assert resolved['revision'] == 'f' * 40
+    assert validate_resolved_release(resolved) == resolved
+    assert fetcher.urls == [
+        api + '/commits/v2.0.0',
+        api + '/commits?sha=v2.0.0&per_page=1',
+    ]
+
+
+def test_non_oversized_commit_failure_does_not_fall_back_to_commit_list():
+    api = 'https://api.github.com/repos/turbo-tan/tqllm'
+    service, fetcher = resolver({
+        api + '/releases/latest': {'tag_name': 'v2.0.0', 'draft': False, 'prerelease': False},
+        api + '/commits/v2.0.0': NativeCliUpdateError('upstream refused'),
+        api + '/commits?sha=v2.0.0&per_page=1': [{'sha': 'e' * 40}],
+    })
+    with pytest.raises(UpstreamReleaseUnavailable):
+        service.resolve('inference.tqllm')
+    assert fetcher.urls == [api + '/releases/latest', api + '/commits/v2.0.0']

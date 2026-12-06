@@ -42,7 +42,7 @@ from .mediated_orchestrator_tools import (
     ORCHESTRATOR_TYPED_REQUESTS, MEMORY_READ_TYPED_REQUESTS, MANAGEMENT_CAPABILITIES_TOOL_ID,
 )
 from .mediated_component_tools import (COMPONENT_TYPED_REQUESTS, COMPONENT_SETUP_TOOL_IDS, COMPONENT_CLI_UPDATE_TOOL_IDS,
-                                       COMPONENT_CLI_SWITCH_BACK_TOOL_IDS)
+                                       COMPONENT_CLI_SWITCH_BACK_TOOL_IDS, COMPONENT_ENGINE_RELEASE_TOOL_IDS)
 from .mediated_canvas_tools import CANVAS_FILE_REQUESTS, canvas_file_projections, canvas_file_scopes
 from .workspace_task_tools import IMAGE_TOOLS, WORKSPACE_TASK_REQUESTS, workspace_task_projections, workspace_task_request
 from .workspace_experiment_application_services import WORKSPACE_MANAGE_ACTIONS
@@ -1731,6 +1731,7 @@ STORAGE_SHRINK_DISCOVERY = 131
 HUB_REMOVE_DISCOVERY = 132
 FLEET_PERMISSION_GUIDANCE_DISCOVERY = 138
 UPSTREAM_CONTRIBUTION_DISCOVERY = 139
+ENGINE_RELEASE_TOOLS_DISCOVERY = 140
 # parity-1 (the owner, 2026-11-24: what the person can do on a page, a model can ask for): from this discovery version
 # these page actions are open to a model, behind the approval the tool's other effects have.
 PARITY_DISCOVERY = 130
@@ -1807,6 +1808,8 @@ def _typed_request(
     if tool_id in COMPONENT_CLI_UPDATE_TOOL_IDS and discovery_version < 93:
         return None
     if tool_id in COMPONENT_CLI_SWITCH_BACK_TOOL_IDS and discovery_version < 94:
+        return None
+    if tool_id in COMPONENT_ENGINE_RELEASE_TOOL_IDS and discovery_version < ENGINE_RELEASE_TOOLS_DISCOVERY:
         return None
     source = _TYPED_REQUESTS.get(tool_id)
     if source is None:
@@ -1905,6 +1908,11 @@ def _typed_request(
             " This version returns a compact review with exact licenses, storage and blockers. "
             "For large installs use setup_start to run download and installation as one bounded approved background request, "
             "then setup_status; chat deadlines do not cancel an admitted setup. Models are never loaded automatically.")
+    if discovery_version >= ENGINE_RELEASE_TOOLS_DISCOVERY and tool_id == "application.components.review_installation":
+        request["description"] += (
+            " For local LLM inference engines (inference.*) and omni.comfyui, prefer "
+            "application.components.review_engine_release and application.components.install_engine_release "
+            "to install the latest upstream release directly without bundled pack blobs.")
 
     if discovery_version >= 51 and tool_id == "application.orchestrators.capture_skill_candidate":
         request["description"] = request["description"].replace(
@@ -2670,6 +2678,8 @@ def _all_tool_projections(
                 continue
             if tool_id in COMPONENT_CLI_SWITCH_BACK_TOOL_IDS and discovery_version < 94:
                 continue
+            if tool_id in COMPONENT_ENGINE_RELEASE_TOOL_IDS and discovery_version < ENGINE_RELEASE_TOOLS_DISCOVERY:
+                continue
 
             if tool_id == MANAGEMENT_CAPABILITIES_TOOL_ID and discovery_version < 44:
                 continue
@@ -2705,6 +2715,8 @@ def _all_tool_projections(
                     else "1.5.0" if discovery_version >= 70 and tool_id == 'application.orchestrators.create_workflow'
                     else "1.4.0" if discovery_version >= 67 and tool_id == 'application.orchestrators.create_workflow'
                     else "1.2.0" if discovery_version >= 67 and tool_id == 'application.orchestrators.create_operation'
+                    else "1.2.0" if discovery_version >= ENGINE_RELEASE_TOOLS_DISCOVERY
+                    and tool_id == "application.components.review_installation"
                     else "1.1.0" if discovery_version >= 63
                     and tool_id == "application.components.review_installation" else "1.3.0" if discovery_version >= 62
                     and tool_id == 'application.orchestrators.create_workflow' else "1.2.0" if discovery_version >= 61
