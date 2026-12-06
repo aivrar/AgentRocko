@@ -519,7 +519,11 @@ class ComfyPrivateSupervisor:
         }}
         try:
             preserved = qualified_comfy_custom_node_directory(
-                self.source_root, source_root=resolve_product_source_root(),
+                self.source_root,
+                source_root=resolve_product_source_root(),
+                allow_managed_runtime=bool(
+                    self.optional_runtime is not None and self.optional_runtime.scope_id is not None
+                ),
             )
         except ComfyCustomNodePayloadError as exc:
             raise ComfySupervisorError(str(exc)) from exc
@@ -581,6 +585,7 @@ class ComfyPrivateSupervisor:
                 "NUMBA_CACHE_DIR": str(self.cache_root.parent / "numba"),
                 "MPLCONFIGDIR": str(self.cache_root.parent / "matplotlib"),
                 "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+                "PYTHONDONTWRITEBYTECODE": "1",
                 "AR_COMFY_INSTANCE_ID": self.configuration.instance_id,
             }
         )
@@ -1787,9 +1792,15 @@ class ComfySupervisorDirectory:
     def extension_inventory(self):
         inventory = ComfyExtensionInventory(self.state_root, self.source_root)
         result = inventory.inventory()
+        selected_comfy = (
+            self.optional_releases.selected("omni.comfyui")
+            if self.optional_releases is not None else None
+        )
         preserved = (qualified_comfy_custom_node_directory(
-            self.source_root, source_root=resolve_product_source_root())
-            if self.source_root.exists() else None)
+            self.source_root,
+            source_root=resolve_product_source_root(),
+            allow_managed_runtime=selected_comfy is not None,
+        ) if self.source_root.exists() else None)
         if preserved is not None:
             result["extensions"].extend(inventory._entries(preserved, mutable=False))
         for row in result["extensions"] + result["removed_extensions"]:

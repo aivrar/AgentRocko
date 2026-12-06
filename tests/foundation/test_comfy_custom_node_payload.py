@@ -75,6 +75,9 @@ def test_qualified_nodes_are_exposed_only_to_the_bundled_checkout(tmp_path):
         root / "engines/comfy/preserved"
     )
     assert qualified_comfy_custom_node_directory(tmp_path, source_root=root) is None
+    assert qualified_comfy_custom_node_directory(
+        tmp_path, source_root=root, allow_managed_runtime=True
+    ) == (root / "engines/comfy/preserved")
     assert not (root / "engines/comfy/upstream/custom_nodes/omni_bridge").exists()
 
 
