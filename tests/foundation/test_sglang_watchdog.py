@@ -31,3 +31,17 @@ def test_optional_watchdog_preserves_existing_configuration_identity(tmp_path):
 def test_watchdog_cannot_be_disabled_or_unbounded(value):
     with pytest.raises(InferenceModelContractError):
         SglangEngineOptions(watchdog_timeout_seconds=value)
+
+
+def test_skip_server_warmup_for_cold_ampere_jit_preserves_default_identity(tmp_path):
+    default_options = SglangEngineOptions()
+    assert 'skip_server_warmup' not in default_options.as_dict()
+    cold_jit = SglangEngineOptions(watchdog_timeout_seconds=1800, skip_server_warmup=True)
+    assert SglangEngineOptions.from_dict(cold_jit.as_dict()) == cold_jit
+    config = _sglang_config(options=cold_jit)
+    runtime = _runtime(tmp_path, engine='sglang', build='sglang', component_id='inference.sglang')
+    launch = compile_inference_engine_launch(config, runtime, _model(tmp_path, config), cache_root=_cache(tmp_path, 'sglang'))
+    assert '--skip-server-warmup' in launch.argv
+    assert launch.argv[launch.argv.index('--watchdog-timeout') + 1] == '1800'
+    assert launch.environment['SGLANG_WARMUP_TIMEOUT'] == '1800'
+

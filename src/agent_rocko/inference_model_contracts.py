@@ -591,6 +591,7 @@ class SglangEngineOptions:
     chunked_prefill_size: int = 2048
     max_total_tokens: int | None = None
     watchdog_timeout_seconds: int | None = None
+    skip_server_warmup: bool = False
 
     def __post_init__(self) -> None:
         _choice(self.dtype, frozenset({"auto", "half", "float16", "bfloat16", "float", "float32"}), "engine_options.dtype")
@@ -612,6 +613,7 @@ class SglangEngineOptions:
                 _matching_text(value, _SAFE_OPTION_VALUE, f"engine_options.{name}")
         _boolean(self.prefix_caching, "engine_options.prefix_caching")
         _boolean(self.enforce_eager, "engine_options.enforce_eager")
+        _boolean(self.skip_server_warmup, "engine_options.skip_server_warmup")
         _integer(self.gpu_memory_utilization_basis_points, "engine_options.gpu_memory_utilization_basis_points", minimum=1, maximum=9_500)
         _integer(self.chunked_prefill_size, "engine_options.chunked_prefill_size", minimum=128, maximum=131_072)
         if self.chunked_prefill_size % 128:
@@ -622,12 +624,16 @@ class SglangEngineOptions:
             _integer(self.max_total_tokens, "engine_options.max_total_tokens", minimum=512, maximum=MAX_INFERENCE_CONTEXT_TOKENS * MAX_INFERENCE_MODEL_CAPACITY)
 
     def as_dict(self) -> dict[str, Any]:
-        return {name: getattr(self, name) for name in self.__dataclass_fields__
-                if name != "watchdog_timeout_seconds" or self.watchdog_timeout_seconds is not None}
+        return {
+            name: getattr(self, name)
+            for name in self.__dataclass_fields__
+            if (name != "watchdog_timeout_seconds" or self.watchdog_timeout_seconds is not None)
+            and (name != "skip_server_warmup" or self.skip_server_warmup is not False)
+        }
 
     @classmethod
     def from_dict(cls, value: Any) -> "SglangEngineOptions":
-        optional = frozenset({"watchdog_timeout_seconds"})
+        optional = frozenset({"watchdog_timeout_seconds", "skip_server_warmup"})
         fields = _strict_fields(value, required=frozenset(cls.__dataclass_fields__) - optional, optional=optional, path="engine_options")
         return cls(**dict(fields))
 
@@ -2041,6 +2047,8 @@ def compile_inference_engine_launch(
             argv.append("--disable-radix-cache")
         if options.enforce_eager:
             argv.extend(("--cuda-graph-backend-decode", "disabled", "--cuda-graph-backend-prefill", "disabled"))
+        if options.skip_server_warmup:
+            argv.append("--skip-server-warmup")
     else:
         if not isinstance(configuration.engine_options, LlamaCppEngineOptions):
             raise InferenceModelContractError(
