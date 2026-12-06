@@ -424,3 +424,64 @@ def test_strata_feed_rejects_tampered_digest_mismatched_hash_foreign_host_and_pr
     returned_feed = (raw_feed[:-1] + b' ') if tamper == 'feed-digest' else raw_feed
     with pytest.raises(ValueError):
         component_review(source, architecture='x86_64', fetcher=Fetcher(), feed_reader=lambda url: returned_feed)
+
+
+def test_strata_0173_engine_manifest_without_variant_and_with_license_subdir(tmp_path):
+    import hashlib
+    import io
+    import tarfile
+    import time
+    from agent_rocko.strata_release_preparation import component_inputs
+    source, metadata = publisher()
+    files = {
+        'strata': b'engine',
+        'strata-split-2-sm86': b'split',
+        'libcublas.so.13': b'blas',
+        'libcublasLt.so.13': b'blasLt',
+        'libcudart.so.13': b'cuda',
+        'licenses/nvidia-cuda-runtime.txt': b'NVIDIA license',
+    }
+    manifest = {
+        'schema_version': 2,
+        'id': 'strata-engine',
+        'version': '0.1.45.3',
+        'platform': 'linux-x86_64',
+        'backend': 'cuda',
+        'build_id': '5fc48465d8f7+cuda13.0',
+        'entrypoint': 'strata',
+        'files': [{'path': n, 'bytes': len(v), 'sha256': hashlib.sha256(v).hexdigest()} for n, v in files.items()],
+    }
+    bundle = {
+        'schema_version': 1, 'component': 'strata-control', 'version': '0.1.45.3', 'target': 'linux-x86_64',
+        'acquires_at_runtime': False, 'python': {'version': '3.12.15'}, 'installed': {'numpy': '2.5.3', 'pip': '26.2.1'},
+    }
+    archives = {}
+    for name, members in [
+        ('control', {'BUNDLE.json': json.dumps(bundle).encode(), 'python/bin/python3.12': b'interpreter',
+                     'serve/server.py': b'control', 'setup.py': ('LLAMA_CPP_COMMIT = "' + 'f' * 40 + '"\n').encode()}),
+        ('engine', files | {'engine-component.json': json.dumps(manifest).encode()}),
+    ]:
+        path = tmp_path / (name + '.tar.gz')
+        with tarfile.open(path, 'w:gz') as archive:
+            for n, v in members.items():
+                row = tarfile.TarInfo(n); row.size = len(v); archive.addfile(row, io.BytesIO(v))
+        index = 1 if name == 'control' else 0
+        metadata['assets'][index].update(size=path.stat().st_size, digest='sha256:' + hashlib.sha256(path.read_bytes()).hexdigest())
+        archives[metadata['assets'][index]['browser_download_url']] = path
+    gguf = tmp_path / 'gguf.tar.gz'
+    with tarfile.open(gguf, 'w:gz') as archive:
+        for n, v in {'llama/gguf-py/gguf/__init__.py': b'# helper', 'llama/LICENSE': b'MIT'}.items():
+            row = tarfile.TarInfo(n); row.size = len(v); archive.addfile(row, io.BytesIO(v))
+    archives['https://github.com/ggml-org/llama.cpp/archive/' + 'f' * 40 + '.tar.gz'] = gguf
+    class Fetcher:
+        def fetch(self, *a, **k): return json.dumps(metadata).encode()
+    review = component_review(source, architecture='x86_64', fetcher=Fetcher())
+    work = tmp_path / 'work'; work.mkdir(); (work / 'inputs').mkdir()
+    def download(url, path, **options):
+        path.write_bytes(archives[url].read_bytes())
+    result = component_inputs(review, work, downloader=download, cancelled=lambda: False, deadline=time.monotonic() + 30, progress=lambda **k: None)
+    with tarfile.open(result['support_archive']) as archive:
+        names = set(archive.getnames())
+        assert 'strata/native/licenses/nvidia-cuda-runtime.txt' in names
+        assert archive.getmember('strata/native/strata-split-2-sm86').mode & 0o111
+

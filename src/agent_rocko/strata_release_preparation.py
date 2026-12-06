@@ -323,16 +323,23 @@ def component_inputs(review, directory, *, downloader, cancelled, deadline, prog
     if not (gguf_root/'gguf-py/gguf/__init__.py').is_file():
         raise ValueError('The exact Strata gguf-py source is incomplete')
     manifest=json.loads(read_bounded_bytes(engine/'engine-component.json',max_bytes=1024**2))
+    variant = manifest.get('variant')
+    cuda13_variant = variant == 'cuda13' or (variant is None and '+cuda13' in str(manifest.get('build_id') or ''))
     if (manifest.get('schema_version')!=2 or manifest.get('id')!='strata-engine' or manifest.get('version')!=version
             or manifest.get('platform')!='linux-x86_64' or manifest.get('backend')!='cuda'
-            or manifest.get('variant')!='cuda13' or manifest.get('entrypoint')!='strata'
+            or not cuda13_variant or manifest.get('entrypoint')!='strata'
             or not isinstance(manifest.get('files'),list) or not 1<=len(manifest['files'])<=64):
         raise ValueError('Strata engine does not match its reviewed control component')
     declared=set()
     for row in manifest['files']:
         _check(cancelled,deadline)
         name=row.get('path')
-        if (not isinstance(name,str) or PurePosixPath(name).name!=name or name in declared
+        rel_path=PurePosixPath(name) if isinstance(name,str) else None
+        valid_member=(isinstance(name,str) and '\\' not in name and not name.startswith('/')
+            and rel_path is not None and rel_path.as_posix()==name
+            and '..' not in rel_path.parts and '.' not in rel_path.parts
+            and (len(rel_path.parts)==1 or (len(rel_path.parts)==2 and rel_path.parts[0]=='licenses')))
+        if (not valid_member or name in declared
                 or type(row.get('bytes')) is not int or not 1<=row['bytes']<=2*1024**3
                 or not isinstance(row.get('sha256'),str) or re.fullmatch('[0-9a-f]{64}',row['sha256']) is None):
             raise ValueError('Strata engine manifest has an invalid member')
@@ -409,7 +416,7 @@ def component_inputs(review, directory, *, downloader, cancelled, deadline, prog
             add(output,path,'strata/source/'+path.relative_to(control).as_posix())
         for name in sorted(declared|{'engine-component.json'}):
             target='strata/native/lib/'+name if name.endswith(('.so','.so.13')) else 'strata/native/'+name
-            add(output,engine/name,target,executable=name in {'strata','strata-vision'} or name.endswith(('.so','.so.13')))
+            add(output,engine/name,target,executable=name in {'strata','strata-vision'} or name.startswith('strata-split-') or name.endswith(('.so','.so.13')))
         for path in sorted((gguf_root/'gguf-py').rglob('*')):
             if not path.is_dir():
                 add(output,path,'strata/source/third_party/llama.cpp/'+path.relative_to(gguf_root).as_posix())
