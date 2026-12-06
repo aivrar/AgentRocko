@@ -1874,6 +1874,8 @@ class TaskExecutionAuthorization:
         from . import orchestrator_levels as _levels
         current = _levels.read_store(self.fabric)  # One read: the caller's level and a level save are decided on it.
         level, orchestrator = _levels.caller_level(self.fabric, invocation, current['settings'])
+        # Enforce sub-orchestrator subtree bounds on ANY harness_save (level-only OR mixed), even before card/rule.
+        _levels.check_harness_save_scope(self.fabric, invocation, orchestrator, current)
         if requires_local_tool_approval(invocation):
             _levels.check(level, orchestrator, previous)
             _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),
