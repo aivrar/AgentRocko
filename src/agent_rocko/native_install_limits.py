@@ -12,7 +12,7 @@ def native_preparation_timeout_limit(preparation):
             and preparation['native_build'].get('recipe') == 'strata-hybrid-cgroup-native-v1'):
         return 7200
     if (isinstance(preparation, Mapping)
-            and preparation.get("recipe") in ("llama-cmake", "tqllm-cmake")
+            and preparation.get("recipe") in ("llama-cmake", "tqllm-cmake", "maya-cmake")
             and preparation.get("may_compile") is True
             and preparation.get("asset", ...) is None):
         release = preparation.get("release")
