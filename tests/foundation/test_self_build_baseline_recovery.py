@@ -166,7 +166,7 @@ def test_unknown_execution_requires_exact_child_exit_and_never_infers_test_resul
     request = GlobalResourceRequest.from_dict(result['execution']['request'])
     receipt = owner.resource_broker.admit(request, now_ns=time.time_ns()).receipt
     current = baseline.observe_process_identity(os.getpid(), observed_at_ns=time.time_ns())
-    process = owner.resource_broker.bind_process(receipt, pid=current.pid,
+    owner.resource_broker.bind_process(receipt, pid=current.pid,
         process_start_token=current.process_start_token, now_ns=time.time_ns())
     owner.resource_broker.confirm_process_stopped(lease_id=receipt.lease_id, fencing_token=receipt.fencing_token,
         owner_instance_id=request.owner_instance_id, operation_id=request.operation_id, pid=current.pid,

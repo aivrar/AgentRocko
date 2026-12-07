@@ -133,7 +133,6 @@ def test_conflicts_and_link_errors_do_not_copy_or_replace(assets,monkeypatch):
 def test_link_publication_can_recover_a_lost_receipt_write(assets,monkeypatch):
     store,source,original=assets
     import agent_rocko.comfy_model_bindings as module
-    real_replace=module.os.replace
     with monkeypatch.context() as patch:
         patch.setattr(module.os,'replace',lambda *a: (_ for _ in ()).throw(OSError('receipt unavailable')))
         with pytest.raises(OSError,match='receipt unavailable'): store.bind('vae',source,dry_run=False)

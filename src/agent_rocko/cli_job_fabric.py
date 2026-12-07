@@ -2605,7 +2605,6 @@ def _cancel_left_workspace_images(area: Path, cancel, log=None) -> None:
     """imgtool1: each image a workspace call of an earlier process marked and did not settle, cancelled as its caller's
     capsule (image_canceller); the mark goes when the cancel was accepted or after IMAGE_CANCEL_TRIES looks. Never
     an image a call of this process is making. Never raises."""
-    from .job_tool_server import read_pending
     if cancel is None:
         return
     try:
@@ -3714,7 +3713,6 @@ def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, canc
 def run_read_only_step(fabric, cli, capsule, request, server_factory, cancellation, *, read_workspace=False, public_web=False, reviewer=False):
     """Use the assigned workspace view only when the role can read it."""
     from .chat_native_turn import _drop_if_settled, _look_at_earlier_turns, TURN_PREFIX
-    from dataclasses import replace
     from .cli_job_runner import run_cli_job
     area = _area(cli, "read-only-step", capsule.capsule_id)
     root = area / (TURN_PREFIX + uuid.uuid4().hex[:14])

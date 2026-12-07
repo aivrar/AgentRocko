@@ -158,7 +158,7 @@ def test_outer_commit_loss_recovers_only_canonical_completed_test(tmp_path, monk
     monkeypatch.setattr(env.controller, '_finish', process_lost)
     with pytest.raises(RuntimeError, match='simulated process loss'):
         env.controller.run(workflow_id='host-tests', run_id='run-host')
-    operation_id = env.controller._journal('host-tests').snapshot()['rounds'][0]['operation_id']
+    env.controller._journal('host-tests').snapshot()['rounds'][0]['operation_id']
     if not completed:
         connection = env.fabric.workspace_experiments._connect()
         try:

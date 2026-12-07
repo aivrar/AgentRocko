@@ -1,7 +1,7 @@
 """Source-aligned HyperQwen dependencies and exact, offline vLLM patches."""
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 import re
 import shutil
 import subprocess

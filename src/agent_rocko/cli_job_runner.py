@@ -21,7 +21,6 @@ import shutil
 import signal
 import stat
 import subprocess
-import sys
 import tempfile
 import time
 import threading
@@ -34,10 +33,10 @@ from typing import Callable
 from . import log_detail
 from .bounded_json import loads_bounded_json
 from .cli_job_proxy import JobProxy
-from .cli_job_sandbox import (JOB_HOME, LOGIN_FILES, LOGIN_LIVE, PROXY_PORT, JobSandbox,
+from .cli_job_sandbox import (LOGIN_FILES, LOGIN_LIVE, PROXY_PORT, JobSandbox,
                               SandboxUnavailable, ToolDiscoveryRefused, bridge_stdio, job_program, login_back, login_temporary,
                               login_verdict, system_python)
-from .cli_job_watch import JobLimits, JobStopped, JobWatch, failure_kind, step_key
+from .cli_job_watch import JobLimits, JobWatch, failure_kind, step_key
 from .log_failure_note import note_failure
 from .model_provider import ModelExecutionCancelled, ModelProviderError
 from .native_cli_diagnostics import _summary as diagnostic_summary

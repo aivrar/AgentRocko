@@ -506,7 +506,7 @@ def test_server_read_returns_counted_cli_page(account):
 
 
 def test_inherited_helper_checks_disabled_and_refused_at_dispatch(account):
-    a, owner = account, account.gateway
+    owner = account.gateway
     ref = owner.configured_model_routes()[0]["route_ref"]
     selected = owner.executor(ref)
     inherited = SimpleNamespace(route=selected.route, harness_profile="worker", effort_sent="default",

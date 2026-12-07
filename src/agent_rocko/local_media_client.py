@@ -13,7 +13,6 @@ import os
 from pathlib import Path
 import socket
 import subprocess
-import sys
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit

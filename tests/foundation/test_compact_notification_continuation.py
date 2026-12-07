@@ -1,5 +1,6 @@
 """New continuation cards retain canonical tasks without repeated policy prose."""
-import hashlib,json
+import hashlib
+import json
 
 import pytest
 
