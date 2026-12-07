@@ -36,6 +36,7 @@ from .resource_governed_execution import (
 
 _TERMINAL = frozenset({"accepted", "blocked", "cancelled"})
 _PENDING_SCAN_LIMIT = 32
+_EXIT_READ_ATTEMPTS = 3  # S1-P2-1: reads of an exited job's journal tried while the store is busy.
 _MESSAGE_TRIGGER_POLL_NS = 1_000_000_000
 _DRAIN_TIMEOUT_SECONDS = 30
 _SETTLE_WAITS = (.05, .1, .25, .5, 1)  # Source310b: between re-reads of a lease that is still being released.
@@ -178,6 +179,9 @@ class BoundedWorkflowRuntime:
         self._cleanup_required = False
         self._cleanup_workflows = set()
         self._recovering = False
+        # S1-P2-1: the dispatcher stopped itself on an error (not a stop() and not a latched cleanup), so start() may
+        # restart it once every runtime thread has exited.
+        self._dispatcher_halted = False
         self._last_pass_ns = None  # Source311a: the wall-clock time of the dispatcher's last pass.
         self._state = "new"
         self.delivery = WorkflowCompletionDelivery(self, limits=continuation_limits)
@@ -232,9 +236,32 @@ class BoundedWorkflowRuntime:
         for job in self._jobs.values():
             job.wake.set()
 
-    def _halt(self):
+    def _halt(self, *, dispatcher_failed=False):
         with self._lock:
+            # S1-P2-1: only the dispatcher's own error, with no earlier stop or worker halt, may restart.
+            # A worker halt can leave ownership unproven, so it keeps the runtime stopped until a restart.
+            self._dispatcher_halted = dispatcher_failed and (self._state == "running" or self._dispatcher_halted)
             self._halt_locked()
+
+    def _restartable_halt_locked(self):
+        """S1-P2-1: a dispatcher that halted itself, with no cleanup latched and no runtime thread left."""
+        return (self._state == "stopping" and self._dispatcher_halted and not self._cleanup_required
+                and not self._recovering and not any(thread.is_alive() for thread in self._threads_locked()))
+
+    def restart_if_halted(self):
+        """S1-P2-1: restart a dispatcher that halted itself instead of refusing work until the process restarts.
+        Returns whether a restart happened. A stop(), a running cleanup check or a latched cleanup is left alone."""
+        with self._lock:
+            # The check and the restart share one lock hold, so an overlapping stop() is never undone.
+            if not self._restartable_halt_locked():
+                return False
+            self._start_dispatcher_locked()
+        try:
+            self.delivery.start()
+        except Exception:
+            self.stop()
+            raise
+        return True
 
     def _record_failure(self, workflow_id, error_type, *, cleanup=False, scan_diagnostic=None):
         error_type = error_type[:128]
@@ -260,31 +287,37 @@ class BoundedWorkflowRuntime:
     def _failure(self, workflow_id, error, *, cleanup=False):
         self._record_failure(workflow_id, type(error).__name__, cleanup=cleanup)
 
+    def _start_dispatcher_locked(self):
+        # Caller holds self._lock and has checked that a start is allowed.
+        self._dispatcher_halted = False
+        self._jobs.clear()
+        with self._hint_lock:
+            self._directory_memo.clear()
+            self._settled.clear()
+        self._stop.clear()
+        self._wake.clear()
+        self._state = "running"
+        self._dispatcher = threading.Thread(
+            target=self._dispatch, name="ar-workflow-dispatcher", daemon=True,
+        )
+        try:
+            self._dispatcher.start()
+        except Exception:
+            self._dispatcher = None
+            self._state = "stopped"
+            raise
+
     def start(self):
         with self._lock:
             if self._state == "running":
                 return
-            if (self._recovering or self._state == "stopping"
+            halted = self._restartable_halt_locked()
+            if (self._recovering or (self._state == "stopping" and not halted)
                     or any(thread.is_alive() for thread in self._threads_locked())):
                 raise RuntimeError("workflow runtime is still stopping")
             if self._cleanup_required:
                 raise RuntimeError("workflow runtime requires cleanup")
-            self._jobs.clear()
-            with self._hint_lock:
-                self._directory_memo.clear()
-                self._settled.clear()
-            self._stop.clear()
-            self._wake.clear()
-            self._state = "running"
-            self._dispatcher = threading.Thread(
-                target=self._dispatch, name="ar-workflow-dispatcher", daemon=True,
-            )
-            try:
-                self._dispatcher.start()
-            except Exception:
-                self._dispatcher = None
-                self._state = "stopped"
-                raise
+            self._start_dispatcher_locked()
         try:
             self.delivery.start()
         except Exception:
@@ -418,6 +451,7 @@ class BoundedWorkflowRuntime:
         self.delivery.request_stop()
         with self._lock:
             self._halt_locked()
+            self._dispatcher_halted = False  # An explicit stop is never restarted as a self-halt.
             threads = self._threads_locked()
         for thread in threads:
             if thread is not threading.current_thread():
@@ -906,10 +940,7 @@ class BoundedWorkflowRuntime:
             # An earlier completion-time wake can race that release and force
             # the series to wait for an unrelated directory scan.
             for key in dead:
-                self.delivery.enqueue(key)
-                link = self.controller._journal(key).snapshot()["config"].get("repeat_parent")
-                if link is not None:
-                    self._enqueue(link["workflow_id"])
+                self._settle_exited(key)
             with self._lock:
                 if self._state != "running" or len(self._jobs) >= self.max_active:
                     return
@@ -951,6 +982,25 @@ class BoundedWorkflowRuntime:
                 except Exception:
                     del self._jobs[workflow_id]
                     raise
+
+    def _settle_exited(self, workflow_id):
+        """S1-P2-1: follow-up for one exited job. A busy store read is retried briefly; any other failure is
+        recorded for this job only, so the dispatcher keeps running and every other exited job is still settled.
+        A series parent not woken here is still found by the next directory scan."""
+        self.delivery.enqueue(workflow_id)
+        for attempt in range(_EXIT_READ_ATTEMPTS):
+            try:
+                link = self.controller._journal(workflow_id).snapshot()["config"].get("repeat_parent")
+                if link is not None:
+                    self._enqueue(link["workflow_id"])
+                return
+            except Exception as error:
+                if is_sqlite_busy(error) and attempt + 1 < _EXIT_READ_ATTEMPTS and not self._stop.is_set():
+                    self._stop.wait(0.05 * (attempt + 1))
+                    continue
+                self._record_failure(workflow_id, type(error).__name__, scan_diagnostic=_scan_diagnostic(
+                    error, "exited_job", "retry_scan" if is_sqlite_busy(error) else "skip_job"))
+                return
 
     def _credit_sleep(self, now_ns=None):
         """Source311a (road line 2): called on every dispatcher pass. When this pass comes more than
@@ -1045,7 +1095,7 @@ class BoundedWorkflowRuntime:
                         self._record_failure(None, type(error).__name__, scan_diagnostic=
                             _scan_diagnostic(error, "enumeration", "retry_scan" if retry else "halt"))
                         if not retry:
-                            self._halt()
+                            self._halt(dispatcher_failed=True)
                             return
                         # Retry only this observational page after the ordinary
                         # scan delay. Preserve its cursor and every saved effect.
@@ -1095,7 +1145,7 @@ class BoundedWorkflowRuntime:
                 self._wake.wait(self._dispatch_delay(delay))
         except Exception as error:
             self._failure(None, error)
-            self._halt()
+            self._halt(dispatcher_failed=True)
 
     @contextmanager
     def _owned(self, lease, workflow_id):

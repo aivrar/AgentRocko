@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from .application_service_http import (
     ApplicationServiceHttpAdapter,
@@ -498,6 +498,95 @@ _UI_RESPONSE_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
 )
+# M-P1-01: artifact bodies are agent-produced and untrusted. Passive media may
+# render inline; everything else (HTML, SVG, XML, scripts, unknown types) is
+# sandboxed and forced to download so it never runs as the same-origin UI.
+_ARTIFACT_SANDBOX_CSP = (
+    "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
+)
+# PDF previews load in a same-origin Canvas iframe. A CSP sandbox breaks the
+# Chromium PDF viewer, so PDF gets a no-content policy that may only be framed
+# by the UI itself; HTML/SVG are never allowed in a frame.
+_ARTIFACT_PDF_CSP = "default-src 'none'; object-src 'self'; frame-ancestors 'self'"
+_PASSIVE_ARTIFACT_MEDIA_TYPES = frozenset({"text/plain", "application/json"})
+_PASSIVE_ARTIFACT_MEDIA_FAMILIES = ("image/", "audio/", "video/")
+_ARTIFACT_FILENAME_UNSAFE = re.compile(r'[\x00-\x1f\x7f"\\/;:*?<>|%]+')
+
+
+def _artifact_media_class(media_type: str) -> str:
+    """Return ``pdf``, ``passive`` or ``active`` for an artifact media type."""
+
+    normalized = str(media_type or "").split(";", 1)[0].strip().casefold()
+    if normalized == "application/pdf":
+        return "pdf"
+    if normalized in _PASSIVE_ARTIFACT_MEDIA_TYPES:
+        return "passive"
+    if normalized.startswith(_PASSIVE_ARTIFACT_MEDIA_FAMILIES):
+        subtype = normalized.split("/", 1)[1]
+        if not subtype.endswith("+xml") and subtype not in {"xml", ""}:
+            return "passive"
+    return "active"
+
+
+def _artifact_download_name(manifest: Any) -> str:
+    metadata = getattr(manifest, "metadata", None) or {}
+    raw = ""
+    for key in ("filename", "file_name", "display_name", "name"):
+        value = metadata.get(key) if isinstance(metadata, Mapping) else None
+        if isinstance(value, str) and value.strip():
+            raw = value
+            break
+    name = raw.replace("\\", "/").rsplit("/", 1)[-1]
+    name = _ARTIFACT_FILENAME_UNSAFE.sub("_", name).strip(" ._")[:120]
+    if not name:
+        name = f"artifact-{str(getattr(manifest, 'sha256', ''))[:16] or 'content'}"
+    return name
+
+
+def _artifact_content_disposition(disposition: str, manifest: Any) -> str:
+    name = _artifact_download_name(manifest)
+    ascii_name = (
+        name.encode("ascii", "replace").decode("ascii").replace("?", "_")
+    )
+    return (
+        f'{disposition}; filename="{ascii_name}"; '
+        f"filename*=UTF-8''{quote(name, safe='')}"
+    )
+
+
+def _artifact_security_headers(manifest: Any) -> tuple[tuple[str, str], ...]:
+    """Isolation headers for one artifact body response."""
+
+    media_class = _artifact_media_class(manifest.media_type)
+    headers: list[tuple[str, str]] = [
+        ("Cross-Origin-Resource-Policy", "same-origin"),
+    ]
+    if media_class == "pdf":
+        headers.extend(
+            (
+                ("Content-Security-Policy", _ARTIFACT_PDF_CSP),
+                ("X-Frame-Options", "SAMEORIGIN"),
+                (
+                    "Content-Disposition",
+                    _artifact_content_disposition("inline", manifest),
+                ),
+            )
+        )
+    else:
+        headers.extend(
+            (
+                ("Content-Security-Policy", _ARTIFACT_SANDBOX_CSP),
+                ("X-Frame-Options", "DENY"),
+            )
+        )
+        if media_class == "active":
+            headers.append(
+                (
+                    "Content-Disposition",
+                    _artifact_content_disposition("attachment", manifest),
+                )
+            )
+    return tuple(headers)
 
 
 class _BoundedThreadingHTTPServer(ThreadingHTTPServer):
@@ -1528,7 +1617,7 @@ def make_server(
             native_download = (
                 marker is None
                 and self.headers.get("Sec-Fetch-Mode", "").casefold() == "navigate"
-                and native_destination in {"document", "empty"}
+                and native_destination in {"document", "empty", "iframe"}
             )
             if (
                 method == "GET"
@@ -2221,6 +2310,19 @@ def make_server(
                             "Artifact delivery was cancelled or timed out",
                             "failed",
                         )
+                    # M-P1-01: only a PDF may be framed (Canvas PDF preview);
+                    # HTML, SVG and every other type are refused in a frame.
+                    if (
+                        self.headers.get("Sec-Fetch-Dest", "").casefold()
+                        in {"iframe", "frame", "embed", "object"}
+                        and _artifact_media_class(manifest.media_type) != "pdf"
+                    ):
+                        return send_json_result(
+                            HTTPStatus.FORBIDDEN,
+                            "artifacts.frame_forbidden",
+                            "Only PDF artifacts may be shown in a frame",
+                            "rejected",
+                        )
                     etag = f'"{manifest.sha256}"'
                     if self.headers.get("If-None-Match") == etag:
                         if cancelled():
@@ -2358,6 +2460,8 @@ def make_server(
                         self.send_header("ETag", etag)
                         self.send_header("Cache-Control", "private, no-store")
                         self.send_header("X-Content-Type-Options", "nosniff")
+                        for name, value in _artifact_security_headers(manifest):
+                            self.send_header(name, value)
                         if partial:
                             self.send_header(
                                 "Content-Range",

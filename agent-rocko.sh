@@ -289,6 +289,7 @@ ar_cleanup_staging() {
   ar_staging=""
 }
 
+ar_replaces_build=0
 ar_prepare_rootfs() {  # $1: rootfs sha256
   local sha="$1" final digest old
   final="$ar_runtime_root/build-$sha"
@@ -319,12 +320,69 @@ ar_prepare_rootfs() {  # $1: rootfs sha256
     trap - EXIT
     ar_rootfs_dir="$final"
   fi
-  # Earlier builds and interrupted unpacks are replaced, as the Windows guardian replaces its distro on an update.
+  # Interrupted unpacks are never a way back and go now. Earlier builds stay until this one answers
+  # (ar_prune_replaced_builds); until then the previous build is still the way back.
+  ar_replaces_build=0
   for old in "$ar_runtime_root"/build-* "$ar_runtime_root"/.staging-*; do
     [[ -e "$old" && "$old" != "$final" ]] || continue
-    [[ "$(basename -- "$old")" =~ ^(build-[0-9a-f]{64}|\.staging-[0-9a-f]{64}-[0-9]+)$ ]] || continue
+    if [[ "$(basename -- "$old")" =~ ^build-[0-9a-f]{64}$ ]]; then
+      ar_replaces_build=1
+      continue
+    fi
+    [[ "$(basename -- "$old")" =~ ^\.staging-[0-9a-f]{64}-[0-9]+$ ]] || continue
+    ar_say "Removing the interrupted unpack $(basename -- "$old")."
+    ar_podman unshare rm -rf -- "$old" || printf 'agent-rocko: could not remove %s\n' "$old" >&2
+  done
+}
+
+# Removes earlier builds only after the build in $1 answered with its identity. Housekeeping: skipped, never
+# fatal, when another agent-rocko.sh holds the runtime lock.
+ar_prune_replaced_builds() {  # $1: the ready build folder
+  local old
+  [[ -n "$1" && ! -L "$ar_lock_file" ]] || return 0
+  exec 8>>"$ar_lock_file" || return 0
+  if ! flock -n 8; then ar_unlock; return 0; fi
+  for old in "$ar_runtime_root"/build-*; do
+    [[ -e "$old" && "$old" != "$1" ]] || continue
+    [[ "$(basename -- "$old")" =~ ^build-[0-9a-f]{64}$ ]] || continue
     ar_say "Removing the replaced Linux image $(basename -- "$old")."
     ar_podman unshare rm -rf -- "$old" || printf 'agent-rocko: could not remove %s\n' "$old" >&2
+  done
+  ar_unlock
+}
+
+# Before a different build first runs on existing data, keep a copy of linux-state/lib it can be restored from.
+# Written under a temporary name and renamed when complete; only the newest few copies are kept.
+ar_snapshot_root="$ar_state_dir/.pre-switch-snapshots"
+ar_snapshot_keep=3
+ar_snapshot_state_before_switch() {  # $1: the new build's rootfs sha256
+  local sha="$1" lib="$ar_state_dir/lib" stamp target temporary old
+  local -a snapshots=()
+  [[ -d "$lib" && ! -L "$lib" ]] || return 0
+  [[ -n "$(find "$lib" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]] || return 0
+  [[ ! -L "$ar_snapshot_root" ]] || ar_fail "$ar_snapshot_root must not be a link."
+  mkdir -p -m 0700 -- "$ar_snapshot_root"
+  # The first copy taken before this build is the one that matters; a retried start keeps it.
+  for old in "$ar_snapshot_root"/lib-*-before-build-"$sha".tar.gz; do
+    [[ -f "$old" && ! -L "$old" ]] && return 0
+  done
+  for old in "$ar_snapshot_root"/.lib-*.tmp; do
+    if [[ -f "$old" && ! -L "$old" ]]; then rm -f -- "$old"; fi
+  done
+  stamp="$(date +%s)"
+  target="$ar_snapshot_root/lib-$stamp-before-build-$sha.tar.gz"
+  temporary="$ar_snapshot_root/.lib-$stamp-$$.tmp"
+  ar_say "Saving a copy of your Linux data before the first start of build-$sha..."
+  if ! ar_podman unshare tar --numeric-owner -czf "$temporary" -C "$ar_state_dir" lib; then
+    rm -f -- "$temporary"
+    ar_fail "Could not save a copy of $lib before switching builds; nothing was started. Free some space and try again."
+  fi
+  mv -f -- "$temporary" "$target"
+  # Names start with a fixed-width timestamp, so the sorted glob lists the oldest first.
+  snapshots=("$ar_snapshot_root"/lib-*-before-build-*.tar.gz)
+  while (( ${#snapshots[@]} > ar_snapshot_keep )); do
+    rm -f -- "${snapshots[0]}"
+    snapshots=("${snapshots[@]:1}")
   done
 }
 
@@ -533,6 +591,7 @@ ar_start() {
 
   ar_prepare_rootfs "$sha"
   ar_prepare_state
+  if (( ar_replaces_build )); then ar_snapshot_state_before_switch "$sha"; fi
   # Shared memory sized like WSL's /dev/shm (half the RAM); it is a limit, not a reservation.
   mem_kib="$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || true)"
   if [[ "$mem_kib" =~ ^[0-9]+$ ]] && (( mem_kib > 131072 )); then
@@ -592,6 +651,7 @@ ar_start() {
     ar_fail_status=1 ar_fail "Agent Rocko did not start."
   fi
   ar_say "Agent Rocko is ready."
+  ar_prune_replaced_builds "$ar_rootfs_dir"
   ar_open "http://127.0.0.1:$ar_port/"
   if (( ar_detach )); then
     trap - INT TERM HUP

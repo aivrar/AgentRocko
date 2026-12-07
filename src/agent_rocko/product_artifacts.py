@@ -41,6 +41,8 @@ MAX_ARTIFACT_CURATION_REPLAY_RECEIPTS = 256
 MAX_ARTIFACT_CURATION_RESPONSE_BYTES = 4 * 1024 * 1024
 ARTIFACT_TRANSFER_CHUNK_BYTES = 1024 * 1024
 MAX_VERIFIED_ARTIFACT_CACHE_ENTRIES = 256
+# S2-P2-01: verifications of an existing blob, each outside the write lock, before a concurrent replacement fails.
+_BLOB_VERIFY_ATTEMPTS = 3
 _EXPIRED_CURATION_RECEIPT = b'{"expired":true,"schema_version":1}'
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -109,6 +111,10 @@ class ProductArtifactIntegrityError(ProductArtifactError):
 
 class ProductArtifactCancellationError(ProductArtifactError):
     """Raised when cooperative artifact I/O cancellation is requested."""
+
+
+class _BlobIdentityChanged(Exception):
+    """Internal: a blob verified outside the write lock changed before the lock was taken."""
 
 
 def _canonical_json(value: Any) -> bytes:
@@ -1630,152 +1636,213 @@ class ProductArtifactStore:
                 metadata=normalized_metadata,
             )
             manifest_json = _canonical_json(manifest.as_dict())
-            try:
-                with self._connection() as connection:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for parent in parents:
-                            if (
+            # S2-P2-01: an existing blob is hashed before the write transaction; inside it only its
+            # exact stat identity is rechecked, so a multi-GB hash never holds the SQLite write lock.
+            for _attempt in range(_BLOB_VERIFY_ATTEMPTS):
+                verified_identity = self._verify_existing_blob(
+                    target, manifest, cancel_check=cancel_check,
+                )
+                try:
+                    with self._connection() as connection:
+                        connection.execute("BEGIN IMMEDIATE")
+                        try:
+                            for parent in parents:
+                                if (
+                                    connection.execute(
+                                        "SELECT 1 FROM product_artifacts WHERE artifact_id=?",
+                                        (parent,),
+                                    ).fetchone()
+                                    is None
+                                ):
+                                    raise ProductArtifactConflict(
+                                        "parent artifact is missing"
+                                    )
+                            if cancel_check is not None and cancel_check():
+                                raise ProductArtifactCancellationError(
+                                    "artifact import was cancelled"
+                                )
+                            current_identity = self._regular_blob_identity(
+                                target, "artifact blob target is not a regular file",
+                            )
+                            if current_identity != verified_identity:
+                                # Another writer installed or replaced the blob after it was
+                                # verified; verify the current one again outside this lock.
+                                raise _BlobIdentityChanged()
+                            if current_identity is None:
+                                os.replace(temporary, target)
+                                installed_new_blob = True
+                                if os.name != "nt":
+                                    os.chmod(target, 0o400 if self.read_only_blobs else 0o600)
+                                self._fsync_directory(target.parent)
+                            existing = connection.execute(
+                                "SELECT * FROM product_artifacts WHERE artifact_id=?",
+                                (artifact_id,),
+                            ).fetchone()
+                            if existing is None:
                                 connection.execute(
-                                    "SELECT 1 FROM product_artifacts WHERE artifact_id=?",
-                                    (parent,),
-                                ).fetchone()
-                                is None
-                            ):
-                                raise ProductArtifactConflict(
-                                    "parent artifact is missing"
+                                    "INSERT INTO product_artifacts "
+                                    "(artifact_id,sha256,size_bytes,manifest_json,created_at_ns) "
+                                    "VALUES (?,?,?,?,?)",
+                                    (
+                                        artifact_id,
+                                        sha256,
+                                        observed_size,
+                                        manifest_json,
+                                        created,
+                                    ),
                                 )
-                        if cancel_check is not None and cancel_check():
-                            raise ProductArtifactCancellationError(
-                                "artifact import was cancelled"
-                            )
-                        if target.exists() or target.is_symlink():
-                            target_mode = target.lstat().st_mode
-                            if stat.S_ISLNK(target_mode) or not stat.S_ISREG(
-                                target_mode
-                            ):
-                                raise ProductArtifactIntegrityError(
-                                    "artifact blob target is not a regular file"
-                                )
-                            if (
-                                target.stat().st_size != observed_size
-                                or self._hash_file(
-                                    target,
-                                    cancel_check=cancel_check,
-                                )
-                                != sha256
-                            ):
-                                raise ProductArtifactIntegrityError(
-                                    "existing artifact blob failed verification"
-                                )
-                        else:
-                            os.replace(temporary, target)
-                            installed_new_blob = True
-                            if os.name != "nt":
-                                os.chmod(target, 0o400 if self.read_only_blobs else 0o600)
-                            self._fsync_directory(target.parent)
-                        existing = connection.execute(
-                            "SELECT * FROM product_artifacts WHERE artifact_id=?",
-                            (artifact_id,),
-                        ).fetchone()
-                        if existing is None:
+                                accepted = manifest
+                                inserted = True
+                            else:
+                                accepted = self._manifest_from_row(existing)
+                                inserted = False
+                                comparable = {
+                                    **manifest.as_dict(),
+                                    "created_at_ns": accepted.created_at_ns,
+                                }
+                                if comparable != accepted.as_dict():
+                                    raise ProductArtifactConflict(
+                                        "content already exists with different immutable metadata"
+                                    )
+                            self._replace_lineage_edges(connection, accepted)
+                            if inserted:
+                                self._advance_inventory_revision(connection)
                             connection.execute(
-                                "INSERT INTO product_artifacts "
-                                "(artifact_id,sha256,size_bytes,manifest_json,created_at_ns) "
-                                "VALUES (?,?,?,?,?)",
-                                (
-                                    artifact_id,
-                                    sha256,
-                                    observed_size,
-                                    manifest_json,
-                                    created,
-                                ),
+                                "DELETE FROM product_artifact_deletions WHERE artifact_id=?",
+                                (artifact_id,),
                             )
-                            accepted = manifest
-                            inserted = True
-                        else:
-                            accepted = self._manifest_from_row(existing)
-                            inserted = False
-                            comparable = {
-                                **manifest.as_dict(),
-                                "created_at_ns": accepted.created_at_ns,
-                            }
-                            if comparable != accepted.as_dict():
-                                raise ProductArtifactConflict(
-                                    "content already exists with different immutable metadata"
+                            if cancel_check is not None and cancel_check():
+                                raise ProductArtifactCancellationError(
+                                    "artifact import was cancelled"
                                 )
-                        self._replace_lineage_edges(connection, accepted)
-                        if inserted:
-                            self._advance_inventory_revision(connection)
-                        connection.execute(
-                            "DELETE FROM product_artifact_deletions WHERE artifact_id=?",
-                            (artifact_id,),
-                        )
-                        if cancel_check is not None and cancel_check():
-                            raise ProductArtifactCancellationError(
-                                "artifact import was cancelled"
+                            connection.execute("COMMIT")
+                            return accepted, inserted
+                        except BaseException:
+                            if connection.in_transaction:
+                                connection.execute("ROLLBACK")
+                            raise
+                except _BlobIdentityChanged:
+                    continue
+                except BaseException as import_error:
+                    if installed_new_blob and target is not None and manifest is not None:
+                        try:
+                            self._rollback_new_blob(target, manifest)
+                        except BaseException as cleanup_error:
+                            cleanup_error.add_note(
+                                "artifact import also failed before rollback cleanup"
                             )
-                        connection.execute("COMMIT")
-                        return accepted, inserted
-                    except BaseException:
-                        if connection.in_transaction:
-                            connection.execute("ROLLBACK")
-                        raise
-            except BaseException as import_error:
-                if installed_new_blob and target is not None and manifest is not None:
-                    try:
-                        self._rollback_new_blob(target, manifest)
-                    except BaseException as cleanup_error:
-                        cleanup_error.add_note(
-                            "artifact import also failed before rollback cleanup"
-                        )
-                        raise cleanup_error from import_error
-                raise
+                            raise cleanup_error from import_error
+                    raise
+            raise ProductArtifactIntegrityError(
+                "existing artifact blob kept changing during verification"
+            )
         finally:
             staging.close()
+
+    @classmethod
+    def _regular_blob_identity(
+        cls,
+        target: Path,
+        unsafe_message: str,
+    ) -> tuple[int, int, int, int, int] | None:
+        """The exact stat identity of a regular blob, None when it is absent; links and others are refused."""
+        try:
+            metadata = target.lstat()
+        except FileNotFoundError:
+            return None
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+            raise ProductArtifactIntegrityError(unsafe_message)
+        return cls._blob_stat_identity(metadata)
+
+    def _verify_existing_blob(
+        self,
+        target: Path,
+        manifest: ProductArtifactManifest,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> tuple[int, int, int, int, int] | None:
+        """S2-P2-01: verify an existing blob without holding the database write lock.
+
+        Returns the verified stat identity (None when no blob exists yet). The caller rechecks
+        that identity inside its write transaction, which is a stat, never a read of the blob.
+        A cached proof for this exact identity is reused.
+        """
+        identity = self._regular_blob_identity(target, "artifact blob target is not a regular file")
+        if identity is None:
+            return None
+        if identity[2] != manifest.size_bytes:
+            raise ProductArtifactIntegrityError("existing artifact blob failed verification")
+        if self._cached_blob_is_verified(manifest, identity):
+            return identity
+        try:
+            observed_sha256 = self._hash_file(target, cancel_check=cancel_check)
+        except FileNotFoundError:
+            # Removed after the stat: the caller's locked recheck installs it or retries.
+            return None
+        if observed_sha256 != manifest.sha256:
+            raise ProductArtifactIntegrityError("existing artifact blob failed verification")
+        # The identity is the one taken before the read: a blob changed while it was read no
+        # longer matches it, so the caller's recheck sends it back here instead of trusting it.
+        return identity
 
     def _rollback_new_blob(
         self,
         target: Path,
         manifest: ProductArtifactManifest,
     ) -> None:
-        """Remove only a blob installed by a failed, still-unreferenced import."""
+        """Remove only a blob installed by a failed, still-unreferenced import.
 
-        with self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        S2-P2-01: the blob is hashed before the write transaction; inside it only its exact stat
+        identity is rechecked. This cleanup runs because an import failed or was cancelled, so it
+        takes no cancellation check of its own: stopping it would leave an unreferenced blob behind.
+        """
+
+        unsafe = "artifact rollback target is unsafe"
+        for _attempt in range(_BLOB_VERIFY_ATTEMPTS):
+            identity = self._regular_blob_identity(target, unsafe)
             try:
-                if (
-                    connection.execute(
-                        "SELECT 1 FROM product_artifacts WHERE artifact_id=?",
-                        (manifest.artifact_id,),
-                    ).fetchone()
-                    is not None
-                ):
-                    connection.execute("COMMIT")
-                    return
+                matches = identity is not None and (
+                    identity[2] == manifest.size_bytes
+                    and self._hash_file(target) == manifest.sha256
+                )
+            except FileNotFoundError:
+                # Removed after the stat: the locked recheck below finds it gone or retries.
+                identity = None
+                matches = False
+            with self._connection() as connection:
+                connection.execute("BEGIN IMMEDIATE")
                 try:
-                    mode = target.lstat().st_mode
-                except FileNotFoundError:
+                    if (
+                        connection.execute(
+                            "SELECT 1 FROM product_artifacts WHERE artifact_id=?",
+                            (manifest.artifact_id,),
+                        ).fetchone()
+                        is not None
+                    ):
+                        connection.execute("COMMIT")
+                        return
+                    current = self._regular_blob_identity(target, unsafe)
+                    if current is None:
+                        connection.execute("COMMIT")
+                        return
+                    if current != identity:
+                        connection.execute("ROLLBACK")
+                        continue
+                    if not matches:
+                        raise ProductArtifactIntegrityError(
+                            "artifact rollback target differs from the installed blob"
+                        )
+                    target.unlink()
+                    self._fsync_directory(target.parent)
                     connection.execute("COMMIT")
                     return
-                if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
-                    raise ProductArtifactIntegrityError(
-                        "artifact rollback target is unsafe"
-                    )
-                if (
-                    target.stat().st_size != manifest.size_bytes
-                    or self._hash_file(target) != manifest.sha256
-                ):
-                    raise ProductArtifactIntegrityError(
-                        "artifact rollback target differs from the installed blob"
-                    )
-                target.unlink()
-                self._fsync_directory(target.parent)
-                connection.execute("COMMIT")
-            except BaseException:
-                if connection.in_transaction:
-                    connection.execute("ROLLBACK")
-                raise
+                except BaseException:
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+                    raise
+        raise ProductArtifactIntegrityError(
+            "artifact rollback target kept changing during verification"
+        )
 
     @staticmethod
     def _hash_file(
@@ -3326,6 +3393,7 @@ class ProductArtifactStore:
             raise ProductArtifactCancellationError(
                 "artifact verification was cancelled"
             )
+        # Unlike verify_shared_file(), this caches AR's own immutable CAS blobs for repeated Range streaming.
         if self._cached_blob_is_verified(manifest, before_identity):
             return manifest
         observed_sha256 = (

@@ -54,11 +54,14 @@ export function classifyArtifact(mediaType = "", label = "", text = null) {
   const mime = String(mediaType || "").split(";")[0].trim().toLowerCase();
   const name = String(label || "").trim().toLowerCase();
   if (mime === "application/vnd.agent-rocko.web-preview+json") return "managed_preview";
+  // S4-P2-02: an explicit MIME type wins; the .pdf suffix only decides when the
+  // type is missing or generic, so "evil.pdf" served as text/html stays HTML.
+  if (mime === "application/pdf") return "pdf";
+  if ((!mime || mime === "application/octet-stream") && name.endsWith(".pdf")) return "pdf";
   if (mime === "image/svg+xml" || name.endsWith(".svg")) return "svg";
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";
   if (mime.startsWith("audio/")) return "audio";
-  if (mime === "application/pdf" || name.endsWith(".pdf")) return "pdf";
   if (mime === "text/html" || mime === "application/xhtml+xml" || /\.(html?|xhtml)$/.test(name)) return "html";
   if (mime === "application/json" || mime.endsWith("+json") || name.endsWith(".json")) return "json";
   if (mime === "text/csv" || mime === "text/tab-separated-values" || /\.(csv|tsv)$/.test(name)) return "table";
@@ -137,13 +140,22 @@ function appendInlineMarkdown(parent, text) {
   if (last < source.length) parent.append(document.createTextNode(source.slice(last)));
 }
 
-export function renderSandboxedIframe(htmlOrSvg, { allowScripts = false, title = "Canvas preview", tall = false } = {}) {
+// S4-P2-01: an about:srcdoc frame inherits the UI's CSP (script-src 'self';
+// style-src 'self'), so scripts and inline <style> inside it can never run. The
+// frame is therefore a static preview: fully sandboxed (no allow-scripts, never
+// allow-same-origin) and given a plain light page background from outside.
+export const STATIC_HTML_PREVIEW_HINT = "Static preview: scripts and page styles do not run in Canvas. Download to open the full page.";
+
+export function renderSandboxedIframe(htmlOrSvg, { title = "Canvas preview", tall = false } = {}) {
   const frame = document.createElement("iframe");
   frame.className = `canvas-sandbox-frame${tall ? " is-tall" : ""}`;
-  // Never include allow-same-origin so untrusted content runs in an isolated opaque origin.
-  frame.setAttribute("sandbox", allowScripts ? "allow-scripts" : "");
+  frame.setAttribute("sandbox", "");
   frame.referrerPolicy = "no-referrer";
   frame.title = title;
+  if (frame.style) {
+    frame.style.backgroundColor = "#ffffff";
+    frame.style.colorScheme = "light";
+  }
   frame.srcdoc = String(htmlOrSvg || "");
   return frame;
 }
@@ -165,13 +177,11 @@ function renderSvgElement(svgMarkup, { title = "SVG diagram", tall = false } = {
   return stage;
 }
 
-function wrapHtmlDocument(rawHtml) {
+export function wrapHtmlDocument(rawHtml) {
   const trimmed = String(rawHtml || "").trim();
   if (/^<!doctype\s+html|^<html[\s>]/i.test(trimmed)) return trimmed;
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;padding:14px;box-sizing:border-box;background:#0f1622;color:#edf3fa;font-family:"Segoe UI",system-ui,sans-serif;line-height:1.5}
-a{color:#78a8ff}
-</style></head><body>${trimmed}</body></html>`;
+  // No inline <style>: the inherited UI CSP would block it (S4-P2-01).
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body>${trimmed}</body></html>`;
 }
 
 function renderCodeBlock(code, lang = "") {
@@ -188,7 +198,7 @@ function renderCodeBlock(code, lang = "") {
     toggle.type = "button";
     livePreview = lower === "svg"
       ? renderSvgElement(code, { title: "SVG preview" })
-      : renderSandboxedIframe(wrapHtmlDocument(code), { allowScripts: true, title: "HTML preview" });
+      : renderSandboxedIframe(wrapHtmlDocument(code), { title: "Static HTML preview" });
     pre.hidden = true;
     toggle.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -521,7 +531,7 @@ export function renderRichArtifact({
   if (kind === "html") {
     const raw = String(text || "");
     let showSource = false;
-    const frame = renderSandboxedIframe(wrapHtmlDocument(raw), { allowScripts: true, title, tall });
+    const frame = renderSandboxedIframe(wrapHtmlDocument(raw), { title, tall });
     const pre = el("pre", "canvas-artifact-text", raw);
     pre.hidden = true;
     const toggle = el("button", "button quiet canvas-mini-btn", "Source");
@@ -533,7 +543,7 @@ export function renderRichArtifact({
       toggle.textContent = showSource ? "Preview" : "Source";
     });
     actions.prepend(toggle, copyButton(() => raw));
-    container.append(frame, pre);
+    container.append(frame, pre, el("small", "canvas-editor-hint", STATIC_HTML_PREVIEW_HINT));
     if (truncated) container.append(el("small", "canvas-editor-hint", "Preview text reached its display limit."));
     return container;
   }

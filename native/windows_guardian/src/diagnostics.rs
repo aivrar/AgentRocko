@@ -76,7 +76,7 @@ mod tests {
     use super::*;
     #[test]
     fn diagnostics_rotate_three_attempts_and_preserve_small_active_file() -> Result<()> {
-        let root = std::env::temp_dir().join(format!("ar-diagnostic-{}", super::super::now_ns()?));
+        let root = crate::test_dir::test_tmp_root().join(format!("ar-diagnostic-{}", super::super::now_ns()?));
         fs::create_dir_all(&root)?;
         let log = root.join("startup.log");
         for index in 0..5 { fs::write(&log, index.to_string())?; rotate(&log, 0)?; }
@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn retention_preserves_recent_pending_and_last_rollback_links() -> Result<()> {
-        let root = std::env::temp_dir().join(format!("ar-retention-{}", super::super::now_ns()?));
+        let root = crate::test_dir::test_tmp_root().join(format!("ar-retention-{}", super::super::now_ns()?));
         fs::create_dir_all(root.join("transactions"))?;
         for number in 1..=4 {
             let id = format!("transaction-{number}");
@@ -129,7 +129,7 @@ mod tests {
         for number in [1, 3, 4] { assert!(root.join(format!("backups/transaction-{number}/linux/rootfs.tar.gz")).exists()); }
         assert_eq!(fs::read(root.join("retained-build-link"))?, b"archive");
         assert_eq!(prune_rootfs_backups(&root)?, 0);
-        assert_eq!(root.canonicalize()?.parent(), Some(std::env::temp_dir().canonicalize()?.as_path()));
+        assert_eq!(root.canonicalize()?.parent(), Some(crate::test_dir::test_tmp_root().canonicalize()?.as_path()));
         fs::remove_dir_all(root)?;
         Ok(())
     }

@@ -1894,6 +1894,49 @@ function selectorKey(selector) {
   return selector.kind === "named" ? `named:${selector.name}` : "current";
 }
 
+// S4-P2-03: a committed timeline edit is anchored to its server receipt, in
+// the same `selector|revision|change_token` form the editor builds from a
+// project load, so undo history survives a failed post-commit reload.
+export function vmeReceiptAnchor(receipt) {
+  if (!receipt?.project || !Number.isInteger(receipt.revision) || typeof receipt.change_token !== "string") return null;
+  return `${selectorKey(receipt.project)}|${receipt.revision}|${receipt.change_token}`;
+}
+
+// History is reset only when the loaded project moved somewhere other than our
+// own commit. While the view still shows the snapshot from just before a commit
+// whose reload failed, the history anchored to that commit stays valid.
+export function vmeHistoryNeedsReset(historyAnchor, currentAnchor, pendingCommit = null) {
+  if (historyAnchor === null || historyAnchor === currentAnchor) return false;
+  return !(pendingCommit && pendingCommit.anchor === historyAnchor && pendingCommit.staleAnchor === currentAnchor);
+}
+
+// Reload after a committed mutation. Failure is non-fatal: the edit is saved,
+// so the caller is told through onSyncError and live updates catch up later.
+export async function reloadAfterVmeCommit({ reload, apply, onSyncError = () => {}, attempts = 2, signal = null }) {
+  let lastError = null;
+  for (let attempt = 0; attempt < Math.max(1, attempts); attempt += 1) {
+    if (signal?.aborted) return false;
+    try {
+      apply(await reload());
+      return true;
+    } catch (error) {
+      if (error?.name === "AbortError" || signal?.aborted) return false;
+      lastError = error;
+    }
+  }
+  onSyncError(lastError);
+  return false;
+}
+
+// Commit, record history from the receipt at once, then reload separately.
+export async function commitVmeTimelineEdit({ commit, onCommitted = null, reload, apply, onSyncError, attempts = 2, signal = null }) {
+  const receipt = await commit();
+  if (!receipt) return receipt;
+  onCommitted?.(receipt);
+  await reloadAfterVmeCommit({ reload, apply, onSyncError, attempts, signal });
+  return receipt;
+}
+
 function projectLabel(selector) {
   return selector.kind === "named" ? selector.name : "Current project";
 }
@@ -2528,6 +2571,8 @@ function createSharedState() {
     layerPanel: null,
     // Undo/redo per project, anchored to the exact revision each edit produced.
     editHistories: new Map(),
+    // The last committed timeline edit whose view reload may still be pending.
+    pendingCommit: null,
     // Real source lengths learned from native preview metadata, by media_id.
     mediaDurations: new Map(),
     // Project media multi-selection (donor media library), by media_id.
@@ -3520,7 +3565,7 @@ function createVideoEditorRenderer(deps, shared) {
         shared.editHistories.set(key, history);
       }
       // Inverses restore absolute values; never replay them over edits made elsewhere.
-      if (history.anchor !== null && history.anchor !== loadedAnchor() && (history.canUndo || history.canRedo)) {
+      if (vmeHistoryNeedsReset(history.anchor, loadedAnchor(), shared.pendingCommit) && (history.canUndo || history.canRedo)) {
         history.clear();
         history.anchor = null;
         deps.notify("The project changed elsewhere, so undo history was cleared.");
@@ -3528,8 +3573,10 @@ function createVideoEditorRenderer(deps, shared) {
       return history;
     }
 
-    function applyDirect(command, signal) {
+    // Server mutation only; the post-commit reload is a separate step.
+    function commitDirect(command, signal) {
       const proof = concurrency(shared.loaded);
+      const staleAnchor = loadedAnchor();
       return deps.client.applyTimeline({
         project: shared.loaded.selector,
         expectedRevision: proof.expectedRevision,
@@ -3538,9 +3585,8 @@ function createVideoEditorRenderer(deps, shared) {
         commandId: deps.makeIdentity("vme-timeline-command"),
         idempotencyKey: deps.makeIdentity("vme-timeline-idempotency"),
         signal
-      }).then(async (receipt) => {
-        shared.loaded = await deps.client.loadProject(shared.selector, { signal });
-        syncJsonDraft(shared.loaded);
+      }).then((receipt) => {
+        shared.pendingCommit = { anchor: vmeReceiptAnchor(receipt), staleAnchor };
         shared.timelineGeneration = receipt.generation;
         shared.timelinePreview = null;
         shared.timelinePreviewSignature = null;
@@ -3548,14 +3594,47 @@ function createVideoEditorRenderer(deps, shared) {
       });
     }
 
+    function syncedCommit(signal, commit, onCommitted = null) {
+      return commitVmeTimelineEdit({
+        commit,
+        onCommitted,
+        signal,
+        reload: () => deps.client.loadProject(shared.selector, { signal }),
+        apply: (loaded) => {
+          shared.loaded = loaded;
+          syncJsonDraft(loaded);
+        },
+        onSyncError: (error) => {
+          local.syncError = `edit saved, but reloading the project failed (${error?.message ?? "unknown error"})`;
+        }
+      });
+    }
+
+    function applyDirect(command, signal, onCommitted = null) {
+      return syncedCommit(signal, () => commitDirect(command, signal), onCommitted);
+    }
+
+    // After a commit whose reload failed, the view is one edit behind; refresh
+    // it before building another command from stale clip values.
+    function refreshIfCommitUnsynced() {
+      const pending = shared.pendingCommit;
+      if (!pending || loadedAnchor() !== pending.staleAnchor) return false;
+      deps.notify("Refreshing the project after your last edit. Repeat the action once it loads.");
+      refreshProject();
+      return true;
+    }
+
+    function recordCommitted(history, label, receipt) {
+      history.record(label, receipt.inverse);
+      history.anchor = vmeReceiptAnchor(receipt) ?? loadedAnchor();
+    }
+
     // Direct NLE edit: applies at once against the loaded revision and records
     // the server's exact inverse for undo.
     function directEdit(command, label, onDone = null) {
-      if (!command || local.busy || !shared.loaded) return;
+      if (!command || local.busy || !shared.loaded || refreshIfCommitUnsynced()) return;
       const history = editHistory();
-      run(`VME ${label}`, (signal) => applyDirect(command, signal), (receipt) => {
-        history.record(label, receipt.inverse);
-        history.anchor = loadedAnchor();
+      run(`VME ${label}`, (signal) => applyDirect(command, signal, (receipt) => recordCommitted(history, label, receipt)), (receipt) => {
         onDone?.(receipt);
       });
     }
@@ -3563,7 +3642,7 @@ function createVideoEditorRenderer(deps, shared) {
     // Donor "send to timeline": read unknown source lengths from metadata,
     // then place every item as one undoable command.
     function placeMedia(mediaIds, { start = null, track = null } = {}) {
-      if (local.busy || !shared.loaded || !mediaIds.length) return;
+      if (local.busy || !shared.loaded || !mediaIds.length || refreshIfCommitUnsynced()) return;
       const history = editHistory();
       let added = [];
       run("VME add media to timeline", async (signal) => {
@@ -3578,10 +3657,9 @@ function createVideoEditorRenderer(deps, shared) {
           durations: shared.mediaDurations, start, track, mode: shared.editMode, makeClipId: () => deps.makeIdentity("clip")
         });
         added = placedClipIds(command);
-        return applyDirect(command, signal);
-      }, (receipt) => {
-        history.record(added.length === 1 ? "Add clip" : `Add ${added.length} clips`, receipt.inverse);
-        history.anchor = loadedAnchor();
+        return applyDirect(command, signal, (receipt) => recordCommitted(
+          history, added.length === 1 ? "Add clip" : `Add ${added.length} clips`, receipt));
+      }, () => {
         shared.selectedClipId = added[0] ?? shared.selectedClipId;
         local.inspector = "clip";
       });
@@ -3642,7 +3720,7 @@ function createVideoEditorRenderer(deps, shared) {
     }
 
     function montageMedia(settings, onDone) {
-      if (local.busy || !shared.loaded) return;
+      if (local.busy || !shared.loaded || refreshIfCommitUnsynced()) return;
       const history = editHistory();
       let outcome = null;
       run("VME beat montage", async (signal) => {
@@ -3657,21 +3735,24 @@ function createVideoEditorRenderer(deps, shared) {
         outcome = montageCommand(project, items, times, {
           ...settings, durations: shared.mediaDurations, makeClipId: () => deps.makeIdentity("clip")
         });
-        return applyDirect(outcome.command, signal);
-      }, (receipt) => {
-        history.record("Beat montage", receipt.inverse);
-        history.anchor = loadedAnchor();
+        return applyDirect(outcome.command, signal, (receipt) => recordCommitted(history, "Beat montage", receipt));
+      }, () => {
         onDone?.(outcome);
       });
     }
 
     function stepHistory(direction) {
-      if (local.busy || !shared.loaded) return;
+      if (local.busy || !shared.loaded || refreshIfCommitUnsynced()) return;
       const history = editHistory();
       if (direction === "undo" ? !history.canUndo : !history.canRedo) return;
       const label = direction === "undo" ? history.undoLabel : history.redoLabel;
-      run(`VME ${direction}`, (signal) => history[direction]((command) => applyDirect(command, signal)), () => {
-        history.anchor = loadedAnchor();
+      // The stack advances and the anchor moves as soon as the server commits;
+      // a failed reload afterwards cannot leave a stale or replayable entry.
+      run(`VME ${direction}`, (signal) => syncedCommit(
+        signal,
+        () => history[direction]((command) => commitDirect(command, signal)),
+        (receipt) => { history.anchor = vmeReceiptAnchor(receipt) ?? loadedAnchor(); }
+      ), () => {
         deps.notify(`${direction === "undo" ? "Undid" : "Redid"} ${label.toLowerCase()}.`);
       });
     }

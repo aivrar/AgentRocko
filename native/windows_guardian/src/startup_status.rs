@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn progress_attributes_coexist_with_an_exclusive_data_writer() -> std::io::Result<()> {
-        let path = std::env::temp_dir().join(
+        let path = crate::test_dir::test_tmp_root().join(
             format!("progress-sharing-{}-{}.tmp", std::process::id(), super::super::now_ns()
                 .map_err(std::io::Error::other)?));
         let initial = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;

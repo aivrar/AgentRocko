@@ -6122,14 +6122,16 @@ class OrchestratorFabric:
             # refuses the message plainly and cancels nothing (ChatApprovalWaiting).
             from .chat_approval_answer import supersede_waiting_turns
             supersede_waiting_turns(self, capsule, request_id)
+        # M-P1-02: anything that can raise runs before the turn is registered, so a failure here can never leave
+        # this request marked active (the try/finally below is what removes the entry).
+        if startup := getattr(self, "account_tool_startup", None):
+            startup.interrupt()
+        mediated = False if saved_reply_only else self._mediated_chat_available(capsule)
         with self._active_chat_lock:
             if turn_key in self._active_chat_cancellations:
                 raise RuntimeError("chat request already has an active executor")
             self._active_chat_cancellations[turn_key] = explicit_cancellation
         _message_id, command_token = "", ""
-        if startup := getattr(self, "account_tool_startup", None):
-            startup.interrupt()
-        mediated = False if saved_reply_only else self._mediated_chat_available(capsule)
         direct_fallback_notice = None
 
         def prepare_context(lease):
@@ -7141,13 +7143,18 @@ class OrchestratorFabric:
                 self.event_store.ensure_workflow_dispatch_index()
             if hasattr(self.event_store, "ensure_stream_seq_hash_index"):
                 self.event_store.ensure_stream_seq_hash_index()
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Background maintenance could not ensure event-store indexes (%s: %s)", type(exc).__name__, exc,
+            )
         try:
             self._wait_while_work_runs()
             self.agent_graph.save_verified_prefix()
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Background maintenance could not save the verified agent-graph prefix (%s: %s)",
+                type(exc).__name__, exc,
+            )
         try:
             for _ in range(12):
                 self._wait_while_work_runs()
@@ -7156,8 +7163,10 @@ class OrchestratorFabric:
                 )
                 if removed == 0:
                     break
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Background maintenance could not clean up stale execution locks (%s: %s)", type(exc).__name__, exc,
+            )
         self._emit(level="INFO", event_type="orchestrator.routing.policy.idle_pass",
                    message="The background routing check after startup finished.",
                    details={**result, "elapsed_ms": (time.monotonic_ns() - started) // 1_000_000},

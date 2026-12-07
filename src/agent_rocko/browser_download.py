@@ -6,6 +6,7 @@ cookies and navigation policy remain in the existing context; no HTTP replay.
 """
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 import time
@@ -13,9 +14,22 @@ from pathlib import Path
 
 MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024
 _GUID = re.compile(r"\A[0-9a-f-]{36}\Z")
+# Installation-owned scratch folder; used when a caller passes no temp_dir.
+TEMP_DIR_ENV = "AR_TEMP_DIR"
 
 
-def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: int) -> dict:
+def _download_parent(temp_dir: str | Path | None) -> str | None:
+    """Explicit temp_dir, else $AR_TEMP_DIR, else the process temp folder (None)."""
+    chosen = temp_dir or os.environ.get(TEMP_DIR_ENV) or None
+    if chosen is None:
+        return None
+    parent = Path(chosen)
+    parent.mkdir(parents=True, exist_ok=True)
+    return str(parent)
+
+
+def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: int,
+                  temp_dir: str | Path | None = None) -> dict:
     deadline = time.monotonic() + timeout_ms / 1000
     control = browser.new_browser_cdp_session()
     target = context.new_cdp_session(page)
@@ -61,7 +75,8 @@ def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: 
 
     try:
         context_id = target.send("Target.getTargetInfo")["targetInfo"]["browserContextId"]
-        with tempfile.TemporaryDirectory(prefix="ar-browser-download-") as directory:
+        with tempfile.TemporaryDirectory(prefix="ar-browser-download-",
+                                         dir=_download_parent(temp_dir)) as directory:
             control.on("Browser.downloadWillBegin", began)
             control.on("Browser.downloadProgress", progress)
             try:

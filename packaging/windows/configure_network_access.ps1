@@ -6,9 +6,13 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{16}$')][string]$OwnerId,
     [Parameter(Mandatory=$true)][string]$StatePath,
     [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{32}$')][string]$OperationId,
-    [switch]$Remove
+    [switch]$Remove,
+    # Public networks (cafe, airport or hotel Wi-Fi) are reached only when the caller explicitly opts in.
+    [switch]$AllowPublicProfile
 )
 $ErrorActionPreference = 'Stop'
+# The firewall rule applies to Private and Domain networks by default; -AllowPublicProfile adds Public.
+$firewallProfile = if ($AllowPublicProfile) { 'Domain, Private, Public' } else { 'Domain, Private' }
 
 function Assert-IPv4([string]$Value) {
     $parsed = [System.Net.IPAddress]::Parse($Value)
@@ -153,7 +157,7 @@ try {
     if ($firewall) { Remove-NetFirewallRule -Name $ruleName }
     New-NetFirewallRule -Name $ruleName -DisplayName 'Agent Rocko HTTPS gateway' -Description $description `
         -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -LocalAddress $ListenAddress `
-        -RemoteAddress LocalSubnet -Profile Any | Out-Null
+        -RemoteAddress LocalSubnet -Profile $firewallProfile | Out-Null
     # Verify TLS against this portable installation's CA and confirm that the
     # target rejects unauthenticated model calls. No token/key enters Windows.
     Probe-AR-TLS $ListenAddress $validate
@@ -173,7 +177,7 @@ try {
                 if ($newProxyAdded) {
                     New-NetFirewallRule -Name $ruleName -DisplayName 'Agent Rocko HTTPS gateway' -Description $description `
                         -Direction Inbound -Action Allow -Protocol TCP -LocalPort $previous.port -LocalAddress $previous.listen_address `
-                        -RemoteAddress LocalSubnet -Profile Any | Out-Null
+                        -RemoteAddress LocalSubnet -Profile $firewallProfile | Out-Null
                 }
             } catch { $message += ' Previous forwarding could not be restored.' }
         }

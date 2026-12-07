@@ -13,8 +13,8 @@
  * policy are driven by vme.render-contract/2.
  *
  * Modes:
- *   single   â€” one clip loaded; scrubber spans that clip.
- *   timeline â€” playlist of clips + transitions; scrubber spans the same
+ *   single   — one clip loaded; scrubber spans that clip.
+ *   timeline — playlist of clips + transitions; scrubber spans the same
  *              absolute timeline duration as export.
  */
 
@@ -42,7 +42,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
 
   let videoA, videoB, imageEl, imageB, backgroundEl, effectOverlay, placeholder, scrubber, playBtn, timeDisp, nameLabel, metaLabel;
   let textOverlayEl, transitionOverlayEl;
-  let overlay;                         // #previewOverlay â€” fades during intro/outro
+  let overlay;                         // #previewOverlay — fades during intro/outro
   let loopBtn;
   let loopMode = false;                // when true, end-of-content restarts instead of pausing
   const LS_LOOP = 'vme.loopMode';
@@ -115,7 +115,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
   /* Toggle the play button between play/pause visuals + a11y title.
    * The button DOM (set in index.html) carries two child <span>s for the
    * play and pause glyphs; CSS shows one based on .is-playing. We never
-   * write textContent here â€” that would wipe the spans â€” so all internal
+   * write textContent here — that would wipe the spans — so all internal
    * code paths route through this helper. Safe to call before init(). */
   function setPlayBtnState(playing) {
     if (!playBtn) return;
@@ -1054,7 +1054,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     // background-position from --bg-pos-a to --bg-pos-b and loops via
     // `infinite`, so the start frame and end frame must be visually
     // identical. That means each layer must shift by an exact multiple
-    // of its own tile size â€” otherwise the loop restart visibly jerks.
+    // of its own tile size — otherwise the loop restart visibly jerks.
     //
     // For each layer:
     //   end_pos = start_pos + k * tile_size  (along the chosen axis)
@@ -1062,8 +1062,8 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     // doesn't blow past the period in one cycle).
     //
     // Patterns with `background-size: auto` (diagonal / scanlines) use
-    // the natural period of their gradient: diagonal at 135Â° repeats
-    // every â‰ˆ 50.91 px in the (x,y) direction (36 / cos45Â°);
+    // the natural period of their gradient: diagonal at 135° repeats
+    // every ≈ 50.91 px in the (x,y) direction (36 / cos45°);
     // scanlines repeat every 4 px vertically.
     const parsePx = (str, fallback) => {
       const m = String(str || '').match(/(-?\d+(?:\.\d+)?)(?:px)?\s+(-?\d+(?:\.\d+)?)(?:px)?/);
@@ -1079,7 +1079,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       if (!sizeStr || sizeStr === 'auto') return AUTO_PERIOD;
       return parsePx(sizeStr, AUTO_PERIOD);
     };
-    const k = 2;   // shift by 2 tiles per cycle â€” visible but not racy
+    const k = 2;   // shift by 2 tiles per cycle — visible but not racy
     const startPos = positions.length ? positions.join(', ') : '0 0';
     const shifted = (positions.length ? positions : ['0 0']).map((pos, i) => {
       const [sx, sy] = parsePx(pos, [0, 0]);
@@ -1144,7 +1144,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     // Blur transport buttons immediately after a click. Without this, the
     // browser keeps focus on whichever button was last clicked, and the
     // next Space keydown both fires the global Space->togglePlay handler
-    // AND the focused button's default keyup-click â€” net zero, so Space
+    // AND the focused button's default keyup-click — net zero, so Space
     // appears dead until the user clicks somewhere else first.
     const blurAfter = (fn) => (e) => {
       try { e.currentTarget.blur(); } catch (_e) {}
@@ -1190,7 +1190,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       if (mode === 'single' && sourceLoadPending) return;
       // Natural end-of-clip fires 'pause' right next to 'ended'. In
       // timeline mode, we're about to advance to the next clip so don't
-      // flicker the button / stop RAF â€” onPrimaryEnded takes over.
+      // flicker the button / stop RAF — onPrimaryEnded takes over.
       if (mode === 'timeline' && primary().ended &&
           (playlistIdx < playlist.length - 1 || crossfading)) {
         return;
@@ -1245,7 +1245,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     return remaining > 0.18;
   }
 
-  /* â”€â”€ Modes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+  /* ── Modes ────────────────────────────────────────────── */
   function load(ref, filename, dur, options) {
     console.info('[player] load single:', filename, 'dur=', dur);
     options = options && typeof options === 'object' ? options : {};
@@ -1406,7 +1406,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     resetCrossfade(true);
     loadPlaylistAt(playlistIdx, 0, false);
     updateNameForTimeline();
-    // Clear the BG-preview meta caption ("10.0 s Â· drop a clip to
+    // Clear the BG-preview meta caption ("10.0 s · drop a clip to
     // replace") so it doesn't linger while the new clip's metadata
     // loads. onMetadata will re-fill with WIDTHxHEIGHT.
     if (wasEmptyPreview && metaLabel) metaLabel.textContent = '';
@@ -1422,7 +1422,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     }
     syncAudioPlayback(startPos, false);
     updateTimeDisplay();
-    // Only push the playhead when the caller explicitly chose a startIdx â€”
+    // Only push the playhead when the caller explicitly chose a startIdx —
     // i.e. they want the marker to land on that clip's start. The default
     // startIdx=0 path (refresh-after-mutation) must NOT clobber the user's
     // current scrub position. See timeline_audit_2026-05-06.md #1.
@@ -1530,7 +1530,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       // and routes through this function, but the user might be mid-
       // audition of the animated background (mode='timeline', a virtual
       // totalDuration set by playBackgroundPreview, no real clips). Don't
-      // tear down their preview state just because they tweaked tracks â€”
+      // tear down their preview state just because they tweaked tracks —
       // only do the full reset when they genuinely emptied a non-preview
       // timeline.
       const inEmptyPreview = mode === 'timeline' && totalDuration > 0
@@ -1587,7 +1587,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     const wasEmptyPreview = prev === undefined && totalDuration > 0;
     // If we were in BG-preview mode (no playlist, virtual duration) and a
     // real clip just appeared, the in-place refresh path below won't load
-    // the video â€” it assumes the active video already has a src that just
+    // the video — it assumes the active video already has a src that just
     // needs trim updates. Hand off to loadTimeline so the video element
     // gets a src and starts streaming. Preserve the current audio-clock
     // tick so the user keeps watching the playhead advance smoothly.
@@ -2283,7 +2283,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       }
     }
     // Drop orphans aggressively. Previously we only paused; that was
-    // racy when a play() promise was pending â€” the audio kept playing
+    // racy when a play() promise was pending — the audio kept playing
     // briefly and the user heard "stuck" sound from removed clips.
     for (const [key, el] of audioEls.entries()) {
       if (!wantKeys.has(key)) {
@@ -2339,7 +2339,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     syncScrubber();
   }
 
-  /* â”€â”€ Loop â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  /* ── Loop ──────────────────────────────────────────────────
    * When loopMode is on, every end-of-content path reroutes to
    * restartFromStart() instead of pausing. Persisted across reloads via
    * localStorage so it survives a browser refresh. Hooked from:
@@ -2399,7 +2399,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     p.play().catch(e => console.warn('[player] loop restart:', e));
   }
 
-  /* â”€â”€ Transport â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+  /* ── Transport ─────────────────────────────────────────── */
   function togglePlay() {
     if (destroyed) return;
     const p = primary();
@@ -2470,7 +2470,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
         playTimelineClock();
         return;
       }
-      // Nothing on the timeline â€” start the background-only preview so
+      // Nothing on the timeline — start the background-only preview so
       // the user can audition the animated background, color, or pattern
       // without first having to drop a clip in.
       playBackgroundPreview();
@@ -2493,7 +2493,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     }
   }
 
-  /* Background-only preview â€” the timeline is empty (no clips, no audio,
+  /* Background-only preview — the timeline is empty (no clips, no audio,
    * no text) but the user wants to see the animated background tick. We
    * fake a small fixed duration so the same clock + scrubber + time
    * display infrastructure can drive the preview. The duration is the
@@ -2520,7 +2520,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     setImagePreview(null);
     if (videoA) videoA.classList.remove('active');
     if (videoB) videoB.classList.remove('active');
-    // Hide the "Click a clipâ€¦" hint so the BG is unobstructed. The
+    // Hide the "Click a clip…" hint so the BG is unobstructed. The
     // placeholder-visibility logic in updateTextOverlay also recognises
     // empty-preview mode and keeps it hidden during the rAF loop.
     if (placeholder) placeholder.style.display = 'none';
@@ -2530,7 +2530,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     playTimelineClock();
   }
 
-  /* â”€â”€ Crossfade watchdog (driven by rAF sync) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+  /* ── Crossfade watchdog (driven by rAF sync) ──────────── */
   function onTimeUpdate() { /* keep for reliable updates when rAF pauses */ }
 
   function resetTransitionElement(el) {
@@ -2751,7 +2751,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     if (D < 0.04 || timeLeft > D + preloadLead) return;
 
     // Start crossfade
-    console.info('[player] crossfade start: clip', playlistIdx, 'â†’', nextIdx,
+    console.info('[player] crossfade start: clip', playlistIdx, '->', nextIdx,
                  'type=', t.type, 'D=', D.toFixed(2));
     crossfading = true;
     crossfadeNextIdx = nextIdx;
@@ -3013,7 +3013,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
   }
 
   /* When a clip's outTime is earlier than its source end, the <video>
-   * element won't fire 'ended' â€” we have to detect it ourselves. Called
+   * element won't fire 'ended' — we have to detect it ourselves. Called
    * each rAF tick. Returns true if it acted (for the loop to know).
    *
    * During a crossfade we let the swap fire as soon as the secondary is
@@ -3126,10 +3126,10 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
         updateNameForTimeline();
         setPlayBtnState(true);
         startRafSync();
-        console.info('[player] crossfade done â†’ now clip', playlistIdx);
+        console.info('[player] crossfade done -> now clip', playlistIdx);
         return;
       }
-      // Finalize â€” swap roles, retire the old primary
+      // Finalize — swap roles, retire the old primary
       const oldPrimary = primary();
       const newPrimary = secondary();
       markIntentionalPause();
@@ -3152,7 +3152,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       updateNameForTimeline();
       bindPrimaryEvents();
       // ALWAYS resume playback on the new primary and restart the RAF
-      // loop â€” the old primary's 'pause' event (which fires alongside
+      // loop — the old primary's 'pause' event (which fires alongside
       // 'ended') may have killed RAF; we can't rely on its play/pause
       // handlers to fire here.
       if (primary().paused) {
@@ -3160,11 +3160,11 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       }
       setPlayBtnState(true);
       startRafSync();
-      console.info('[player] crossfade done â†’ now clip', playlistIdx);
+      console.info('[player] crossfade done -> now clip', playlistIdx);
       return;
     }
 
-    // No crossfade in progress â€” plain cut or an intentional blank gap.
+    // No crossfade in progress — plain cut or an intentional blank gap.
     const currentClip = playlist[playlistIdx];
     const currentVisualEnd = (cumOffsets[playlistIdx] || 0)
       + Math.max(0, Number(currentClip && currentClip.duration) || 0);
@@ -3175,7 +3175,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       const nextIdx = playlistIdx + 1;
       const nextStart = Math.max(0, Number(cumOffsets[nextIdx]) || 0);
       if (nextStart > currentVisualEnd + 0.005 && endedAt < nextStart - 0.005) {
-        console.info('[player] clip', playlistIdx, 'ended â€” clocking blank gap to clip', nextIdx);
+        console.info('[player] clip', playlistIdx, 'ended -- clocking blank gap to clip', nextIdx);
         beginDecodeTailHold(
           Math.max(currentVisualEnd, endedAt),
           nextStart,
@@ -3184,15 +3184,15 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
         );
         return;
       }
-      console.info('[player] clip', playlistIdx, 'ended (no xfade) â†’ loading clip', playlistIdx + 1);
+      console.info('[player] clip', playlistIdx, 'ended (no xfade) -> loading clip', playlistIdx + 1);
       loadPlaylistAt(nextIdx, 0, true);
       // autoplay inside loadPlaylistAt kicks off the play event which
-      // restarts RAF naturally â€” but belt-and-suspenders:
+      // restarts RAF naturally — but belt-and-suspenders:
       setPlayBtnState(true);
       startRafSync();
     } else {
       if (totalDuration > currentVisualEnd + 0.005 && endedAt < totalDuration - 0.005) {
-        console.info('[player] final visual ended â€” clocking transparent overlay tail');
+        console.info('[player] final visual ended -- clocking transparent overlay tail');
         beginDecodeTailHold(
           Math.max(currentVisualEnd, endedAt),
           totalDuration,
@@ -3302,15 +3302,15 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     updateTimeDisplay();
   }
 
-  /* â”€â”€ Fit mode â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  /* ── Fit mode ──────────────────────────────────────────────
    * The preview frame has the OUTPUT aspect (driven by CSS vars set
    * from the Resolution selector). Within that frame each video uses
    * object-fit: cover (crop to fill) or contain (letter/pillarbox)
    * based on the global Fit mode + this clip's own aspect.
    *
    * Auto mode mirrors the render's per-clip logic:
-   *   - clip wider than output  â†’ cover (crop L/R)
-   *   - clip narrower than output â†’ contain (pad L/R)
+   *   - clip wider than output  → cover (crop L/R)
+   *   - clip narrower than output → contain (pad L/R)
    * so you see in the preview exactly what the render will produce. */
   function applyFitTo(v) {
     if (!v) return;
@@ -3325,7 +3325,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     } else if (mode === 'letterbox') {
       klass = 'fit-contain';
     } else {
-      // auto â€” per-clip: if we don't know clip dims yet, letterbox is
+      // auto — per-clip: if we don't know clip dims yet, letterbox is
       // the safe fallback (no accidental cropping).
       const mediaW = v.videoWidth || v.naturalWidth || 0;
       const mediaH = v.videoHeight || v.naturalHeight || 0;
@@ -3334,8 +3334,8 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       } else {
         const clipAspect = mediaW / mediaH;
         const outAspect  = (dims.width || 16) / (dims.height || 9);
-        // clip at-least-as-wide as output â†’ scale to height, crop sides
-        // clip narrower than output        â†’ scale to height, pad sides
+        // clip at-least-as-wide as output → scale to height, crop sides
+        // clip narrower than output        → scale to height, pad sides
         klass = clipAspect >= outAspect ? 'fit-cover' : 'fit-contain';
       }
     }
@@ -3364,7 +3364,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     }
   }
 
-  /* â”€â”€ Scrubber / external seek â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  /* ── Scrubber / external seek ─────────────────────────────
    * seekTo(absT) is the canonical seek entry point. Both the top scrubber
    * (onScrub) and the timeline playhead drag call into it. It cancels any
    * in-flight crossfade, re-targets the playlist clip, and refreshes the
@@ -3374,7 +3374,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
    * `pushPlayhead` decides whether to bounce the new position back to the
    * Timeline's red playhead. Callers from the top scrubber pass true; the
    * timeline-playhead drag passes false (it's already moving its own
-   * marker â€” bouncing it back would cause a loop). */
+   * marker — bouncing it back would cause a loop). */
   function seekTo(absT, pushPlayhead) {
     if (destroyed) return;
     const seekWasPlaying = mode === 'timeline' ? isTimelinePlaying() : false;
@@ -3452,7 +3452,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       syncAudioPlayback(t, isTimelinePlaying());
       }
     } else if (mode === 'image') {
-      // Single-image preview has no media element to seek â€” it runs on the
+      // Single-image preview has no media element to seek — it runs on the
       // synthetic audio clock. Move that clock (mirror goToStart/goToEnd) so
       // scrubbing actually repositions and a resume doesn't jump back.
       audioClockT = t;
@@ -3461,7 +3461,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       try { primary().currentTime = t; } catch (_e) {}
     }
 
-    // Visual sync â€” read directly from `t` so cross-clip seeks (which
+    // Visual sync — read directly from `t` so cross-clip seeks (which
     // need an async metadata load) don't briefly snap the display to the
     // start of the new clip while we wait.
     const frac = dur > 0 ? t / dur : 0;
@@ -3489,7 +3489,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     const dur = currentDuration();
     if (!dur) return;
     // While the user is dragging the red timeline playhead, the
-    // playhead is the source of truth â€” `playheadAbsT` was just set
+    // playhead is the source of truth — `playheadAbsT` was just set
     // synchronously by applyPlayheadSeek but the underlying <video>'s
     // currentTime is still catching up to the seek (HTMLMediaElement
     // seek is async). Reading timelinePosition() here would write a
@@ -3668,7 +3668,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       syncScrubber();
       // Feed the timeline its playhead position each frame so the marker
       // tracks playback smoothly. setProgress uses the same source-of-truth.
-      // Only push when the player is actually driving time â€” outside of
+      // Only push when the player is actually driving time — outside of
       // playback the timeline owns the playhead. See timeline_audit_2026-05-06.md #1.
       if (mode === 'timeline' && isTimelinePlaying() &&
           timeline && timeline.setPlayheadPosition) {
@@ -3746,7 +3746,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
 
   /* Fade overlay opacity so a clip can fade IN from black/white at its
    * start and/or fade OUT to black/white at its end. Mirrors the ffmpeg
-   * render's `fade=t=in` / `fade=t=out` filters â€” same math.
+   * render's `fade=t=in` / `fade=t=out` filters — same math.
    * Called every frame; cheap since we only set opacity/backgroundColor
    * when we're actually inside an endpoint window. */
   function updateEndpointOverlay() {
@@ -3763,7 +3763,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
     const intro = clipEndpoint(current, 'intro');
     const outro = clipEndpoint(current, 'outro');
 
-    // Intro: first D seconds of the current clip (video fades in â†’ overlay
+    // Intro: first D seconds of the current clip (video fades in → overlay
     // fades out). Measured against the trimmed clip duration so trim doesn't
     // break fade-in.
     if (intro.type !== 'cut') {
@@ -3777,7 +3777,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       }
     }
 
-    // Outro: last D seconds of the current clip (video fades out â†’ overlay fades in)
+    // Outro: last D seconds of the current clip (video fades out → overlay fades in)
     if (outro.type !== 'cut') {
       const c = current;
       if (c) {
@@ -3805,7 +3805,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
 
   /* Jump-to-start / jump-to-end transport helpers. Both seek to absolute
    * timeline-position seconds; in single-clip / image modes they seek
-   * within the current item. They never change play/pause state â€” the
+   * within the current item. They never change play/pause state — the
    * caller decides whether to keep playing through the new position. */
   function goToStart() {
     const dur = currentDuration();
@@ -3820,7 +3820,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
       if (p) try { p.currentTime = 0; } catch (_e) {}
     }
     if (!dur) {
-      // Empty timeline + user pressed Home â€” surface the BG preview so
+      // Empty timeline + user pressed Home — surface the BG preview so
       // the button does something visible.
       playBackgroundPreview();
     }
