@@ -2959,25 +2959,28 @@ class OrchestratorFabric:
             f"chat-graph-{digest}",
         )
 
+    def _effective_application_capability_ids(
+        self, capsule: AgentCapsule, *, catalog_snapshot: Mapping[str, Any] | None = None,
+    ) -> tuple[str, ...] | None:
+        if capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
+            return None
+        if uses_every_capability(self, capsule):
+            # parity-1: as the master, by kind; in a project copy the same copy rules as an assigned list.
+            if self.capsule_workspace_root(capsule.capsule_id) == self.source_root:
+                return None
+            every = (catalog_snapshot if catalog_snapshot is not None
+                     else self._application_services.catalog(include_unavailable=False))
+            return self.workspace_capability_ids(
+                capsule, tuple(sorted({str(entry["capability_id"]) for entry in every["capabilities"]})))
+        return self.workspace_capability_ids(capsule)
+
     def _chat_application_catalog(
         self, capsule: AgentCapsule, *, discovery_version: int = 1,
         catalog_snapshot: Mapping[str, Any] | None = None,
     ):
         if self._application_services is None:
             raise RuntimeError("unified application services are not composed")
-        if capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
-            allowed = None
-        elif uses_every_capability(self, capsule):
-            # parity-1: as the master, by kind; in a project copy the same copy rules as an assigned list.
-            if self.capsule_workspace_root(capsule.capsule_id) == self.source_root:
-                allowed = None
-            else:
-                every = (catalog_snapshot if catalog_snapshot is not None
-                         else self._application_services.catalog(include_unavailable=False))
-                allowed = self.workspace_capability_ids(
-                    capsule, tuple(sorted({str(entry["capability_id"]) for entry in every["capabilities"]})))
-        else:
-            allowed = self.workspace_capability_ids(capsule)
+        allowed = self._effective_application_capability_ids(capsule, catalog_snapshot=catalog_snapshot)
         return application_service_tool_catalog(
             self._application_services,
             principal_id=f"capsule/{capsule.capsule_id}",
@@ -6569,7 +6572,7 @@ class OrchestratorFabric:
             application_catalog = application_service_tool_catalog(
                 self._application_services,
                 principal_id=f"capsule/{capsule.capsule_id}",
-                allowed_capability_ids=self.workspace_capability_ids(capsule),
+                allowed_capability_ids=self._effective_application_capability_ids(capsule),
                 recursive_coordination=True,
                 discovery_version=discovery_version,
             )
