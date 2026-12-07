@@ -598,6 +598,14 @@ def _fake_installation(tmp_path):
     return root.resolve()
 
 
+class _OsWithName:
+    def __init__(self, name: str):
+        self.name = name
+
+    def __getattr__(self, attr: str):
+        return getattr(os, attr)
+
+
 def test_non_posix_defaults_come_from_the_installation_not_the_caller_cwd(tmp_path, monkeypatch):
     installation = _fake_installation(tmp_path)
     caller = tmp_path / "unrelated-caller-directory"
@@ -605,13 +613,13 @@ def test_non_posix_defaults_come_from_the_installation_not_the_caller_cwd(tmp_pa
     monkeypatch.chdir(caller)
     monkeypatch.setenv("AR_SOURCE_ROOT", str(installation))
     with monkeypatch.context() as patch:
-        patch.setattr(harness_bootstrap.os, "name", "nt")
+        patch.setattr(harness_bootstrap, "os", _OsWithName("nt"))
         state = harness_bootstrap._default_runtime_root("state", "/var/lib/agent-rocko")
         logs = harness_bootstrap._default_runtime_root("logs", "/var/log/agent-rocko")
     assert state == installation / "state" and logs == installation / "logs"
     assert caller not in state.parents and caller not in logs.parents
     with monkeypatch.context() as patch:
-        patch.setattr(harness_bootstrap.os, "name", "posix")
+        patch.setattr(harness_bootstrap, "os", _OsWithName("posix"))
         assert str(harness_bootstrap._default_runtime_root("state", "/var/lib/agent-rocko")).replace(
             "\\", "/") == "/var/lib/agent-rocko"
         assert str(harness_bootstrap._default_runtime_root("logs", "/var/log/agent-rocko")).replace(
