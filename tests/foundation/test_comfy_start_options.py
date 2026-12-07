@@ -67,7 +67,7 @@ def test_headroom_enforces_budget_floor_and_keeps_larger_explicit_choice(tmp_pat
         supervisor.configuration = ComfyLaunchConfiguration.from_dict({**base, "startup_options": {"reserve_vram": requested}})
         flags = supervisor._command()
         assert float(flags[flags.index("--reserve-vram") + 1]) == expected
-        assert "--disable-api-nodes" in flags and "--disable-manager-ui" in flags
+        assert "--offline" in flags and "--disable-api-nodes" not in flags and "--disable-manager-ui" in flags
         assert json.loads(json.dumps(supervisor.configuration.as_dict()))["startup_options"]["reserve_vram"] == requested
 
 

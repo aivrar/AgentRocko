@@ -1560,12 +1560,18 @@ GROK_BUILT_IN_TOOLS = (
     "send_feedback", "image_gen", "image_edit", "image_to_video", "reference_to_video", "write",
     # Other names the installed CLI answers to (its alias table). In plan mode a tool left under any one of them stays
     # visible and is only gated, and a denied shell run ends the whole CLI turn as cancelled.
-    "bash", "Bash", "PowerShell", "BashOutput", "BashOutputTool", "KillShell", "kill_terminal_command",
-    "get_terminal_command_output", "TaskOutput", "AgentOutputTool", "hashline_read", "hashline_edit", "hashline_grep",
-    "Write", "MultiEdit", "NotebookEdit", "LS", "LSP", "lsp", "WebSearch", "web_search", "web_fetch", "DeployApp",
-    "TodoWrite", "AskUserQuestion", "Skill", "skill", "ToolSearch", "Agent", "spawn_subagent", "EnterPlanMode",
-    "ExitPlanMode", "CronCreate", "CronDelete",
+    "bash", "kill_terminal_command", "get_terminal_command_output", "hashline_read", "hashline_edit", "hashline_grep",
+    "Write", "LS", "lsp", "WebSearch", "web_search", "web_fetch", "TodoWrite", "skill", "Agent", "spawn_subagent",
 )
+# Older alias names Grok CLI 1.0.97+ no longer knows: naming them in --disallowed-tools prints a warning on every call
+# ("name no tool, so they remove nothing"), so argv leaves them out. A stream line naming one is still refused.
+GROK_RETIRED_TOOL_NAMES = (
+    "Bash", "PowerShell", "BashOutput", "BashOutputTool", "KillShell", "TaskOutput", "AgentOutputTool", "MultiEdit",
+    "NotebookEdit", "LSP", "DeployApp", "AskUserQuestion", "Skill", "ToolSearch", "EnterPlanMode", "ExitPlanMode",
+    "CronCreate", "CronDelete",
+)
+# Every Grok tool name a runtime tool_call line is checked against (cli_job_runner's stream boundary).
+GROK_STREAM_BLOCKLIST = frozenset(GROK_BUILT_IN_TOOLS + GROK_RETIRED_TOOL_NAMES)
 
 
 def _grok_usage_lines(stdout: bytes) -> dict[str, Any]:

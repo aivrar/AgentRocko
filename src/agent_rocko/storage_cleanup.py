@@ -509,6 +509,129 @@ def _junction(full) -> bool:
     return bool(getattr(os.path, "isjunction", None) and os.path.isjunction(full))
 
 
+# Size-only walks (Wave 5): folder_size needs bytes, entries and complete only, so it skips _measure's sort, second
+# lstat, listing digest and database-name search. A subtree cache may carry the sizes of settled folders from one walk
+# to the next. Only these folders (relative to the state root) are cached: content-addressed builds, update bundles
+# and CLI job areas (cli-jobs/<experiment>/<capsule>) with no running marker. A folder's own (device, inode, mtime)
+# changes only when its direct entries change, not on a write deeper down, so a subtree is stored only when complete
+# and untouched for SIZE_CACHE_SETTLED_NS, and reused for at most SIZE_CACHE_MAX_AGE_NS. Tradeoff: a write deep
+# inside a settled, ended job area can show the old size until then; the figure is a displayed size, never a plan.
+SIZE_CACHE_FOLDERS = (("self-build", "builds", "sha256", "*"), ("application-updates", "*"), ("cli-jobs", "*", "*"))
+SIZE_CACHE_SETTLED_NS = 3600 * 1_000_000_000
+SIZE_CACHE_MAX_AGE_NS = 7 * DAY_NS
+SIZE_CACHE_MAX = 50_000  # Folders one cache remembers.
+
+
+def _size_cached_folder(parts) -> bool:
+    return any(len(pattern) == len(parts) and all(want in ("*", part) for want, part in zip(pattern, parts))
+               for pattern in SIZE_CACHE_FOLDERS)
+
+
+def _running_job_areas(jobs_root) -> set:
+    """(experiment, capsule) of every job area with a running marker (cli_job_fabric._begin_run's name)."""
+    try:
+        names = os.listdir(os.path.join(os.fspath(jobs_root), "running"))
+    except OSError:
+        return set()
+    return {tuple(name.split("-")[:2]) for name in names if name.count("-") >= 2}
+
+
+class _SizeWalk:
+    def __init__(self, volume, deadline, entries, cache, busy, now_ns):
+        self.volume, self.deadline, self.limit, self.cache, self.busy = volume, deadline, entries, cache, busy
+        self.now_ns = now_ns
+        self.seen = self.bytes = self.newest_ns = self.reused = 0
+        self.complete, self.stopped = True, False
+        self.visited: set = set()
+
+    def folder(self, top: str, parts: tuple) -> None:
+        """Count everything inside top (top itself is counted by its parent)."""
+        pending = [(top, parts)]
+        while pending and not self.stopped:
+            here, here_parts = pending.pop()
+            try:
+                with os.scandir(here) as inside:
+                    for item in inside:
+                        if self.seen + 1 > self.limit or self.deadline():
+                            self.complete, self.stopped = False, True
+                            return
+                        self.seen += 1
+                        detail = item.stat(follow_symlinks=False)
+                        self.bytes += _used(detail)
+                        self.newest_ns = max(self.newest_ns, detail.st_mtime_ns)
+                        if not stat.S_ISDIR(detail.st_mode) or item.is_symlink() or _junction(item.path):
+                            continue
+                        if not detail.st_dev:  # Windows DirEntry has no device or inode: ask for them.
+                            detail = os.lstat(item.path)
+                            if not stat.S_ISDIR(detail.st_mode):
+                                continue
+                        if self.volume.other(item.path, detail):
+                            self.complete = False
+                            continue
+                        child = (*here_parts, item.name)
+                        if self.cache is not None and _size_cached_folder(child):
+                            self.subtree(item.path, child, detail)
+                            if self.stopped:
+                                return
+                        else:
+                            pending.append((item.path, child))
+            except OSError:
+                self.complete = False
+
+    def subtree(self, full: str, parts: tuple, detail) -> None:
+        name = "/".join(parts)
+        self.visited.add(name)
+        key = [detail.st_dev, detail.st_ino, detail.st_mtime_ns]
+        hit = self.cache.get(name)
+        busy = parts[0] == "cli-jobs" and tuple(parts[1:]) in self.busy
+        if (hit is not None and not busy and detail.st_ino and hit["key"] == key
+                and 0 <= self.now_ns - hit["at_ns"] < SIZE_CACHE_MAX_AGE_NS):
+            if self.seen + hit["entries"] > self.limit:
+                self.complete, self.stopped = False, True
+                return
+            self.seen += hit["entries"]
+            self.bytes += hit["bytes"]
+            self.newest_ns = max(self.newest_ns, hit["newest_ns"])
+            self.reused += 1
+            return
+        outer = (self.seen, self.bytes, self.newest_ns, self.complete)
+        self.newest_ns, self.complete = 0, True
+        self.folder(full, parts)
+        inner_newest, inner_complete = self.newest_ns, self.complete and not self.stopped
+        self.newest_ns, self.complete = max(outer[2], inner_newest), outer[3] and self.complete
+        settled = self.now_ns - max(inner_newest, detail.st_mtime_ns) >= SIZE_CACHE_SETTLED_NS
+        if inner_complete and settled and not busy and detail.st_ino and (name in self.cache
+                                                                          or len(self.cache) < SIZE_CACHE_MAX):
+            self.cache[name] = {"key": key, "bytes": self.bytes - outer[1], "entries": self.seen - outer[0],
+                                "newest_ns": inner_newest, "at_ns": self.now_ns}
+        else:
+            self.cache.pop(name, None)
+
+
+def _measure_size_only(path: Path, volume: _Volume, deadline, *, entries=MEASURE_ENTRIES, subdir_cache=None,
+                       parts=(), busy=frozenset(), now_ns=None) -> dict:
+    """{bytes, complete, entries, reused}: _measure's bytes, entries and complete, metadata only, no link or junction
+    followed, no other volume entered, cut by the same entry bound and deadline. parts: path's names under the state
+    root, which say where subdir_cache (a dict kept by the caller) applies (SIZE_CACHE_FOLDERS)."""
+    result = {"bytes": 0, "complete": True, "entries": 0, "reused": 0}
+    try:
+        info = os.lstat(path)
+    except OSError:
+        result["complete"] = False
+        return result
+    result["bytes"] = _used(info)
+    if not stat.S_ISDIR(info.st_mode):
+        return result
+    walk = _SizeWalk(volume, deadline, entries, subdir_cache, busy, time.time_ns() if now_ns is None else now_ns)
+    walk.folder(os.fspath(path), tuple(parts))
+    if subdir_cache is not None and walk.complete and parts:
+        prefix = "/".join(parts) + "/"
+        for name in [name for name in subdir_cache if name.startswith(prefix) and name not in walk.visited]:
+            del subdir_cache[name]  # Gone since the last walk.
+    result.update(bytes=result["bytes"] + walk.bytes, complete=walk.complete, entries=walk.seen, reused=walk.reused)
+    return result
+
+
 # Folder removal through directory handles only (rework 1, finding 5). Each folder is opened relative to its parent's
 # handle with O_NOFOLLOW | O_DIRECTORY, listed through its own handle, and its entries removed with dir_fd, so a name
 # swapped for a link between the listing and the removal is never followed: the open fails, or unlink removes the link
@@ -1382,9 +1505,10 @@ def _folder_size(state_root, volume, category, deadline, row):
 
 
 def folder_size(state_root, category, *, deadline_seconds, entries=MEASURE_ENTRIES, mountinfo=MOUNTINFO,
-                clock=time.monotonic) -> dict:
+                clock=time.monotonic, subdir_cache=None) -> dict:
     """One measured-only folder's size in its own time and entry bound (storage-engine round 4): {bytes, complete,
-    entries, seconds, note?}. complete False: bytes is a lower bound. Read only; metadata only."""
+    entries, seconds, note?}. complete False: bytes is a lower bound. Read only; metadata only. subdir_cache: a dict
+    the caller keeps between calls so settled folders are not walked again (_measure_size_only)."""
     if category not in INVENTORY_ONLY:
         raise ValueError("folder_size measures only the measured-only folders")
     state_root = Path(os.path.abspath(os.fspath(state_root)))
@@ -1405,7 +1529,10 @@ def folder_size(state_root, category, *, deadline_seconds, entries=MEASURE_ENTRI
             row["size_complete"] = False
             row["note"] = "a link or another volume; not read"
         else:
-            measured = _measure(path, volume, deadline, entries=entries)
+            folder = FOLDER_OF[category]
+            busy = _running_job_areas(path) if subdir_cache is not None and folder == "cli-jobs" else frozenset()
+            measured = _measure_size_only(path, volume, deadline, entries=entries, subdir_cache=subdir_cache,
+                                          parts=(folder,), busy=busy)
             row["bytes"], row["size_complete"] = measured["bytes"], measured["complete"]
     elapsed = clock() - started  # Infinite once a stop makes the clock read as passed.
     return {"bytes": row["bytes"], "complete": row["size_complete"], "entries": measured["entries"],

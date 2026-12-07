@@ -37,6 +37,7 @@ runner, so a keeper pass and a page run never overlap.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import secrets
@@ -148,6 +149,15 @@ def valid_run_record(record) -> bool:
     return all(field in record for field in needed) and all(_RUN_FIELDS[key](value) for key, value in record.items())
 
 
+def _takes_subdir_cache(measure) -> bool:
+    """Whether an engine's folder_size takes subdir_cache (named, or passed on through **options)."""
+    try:
+        parameters = inspect.signature(measure).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(item.name == "subdir_cache" or item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters)
+
+
 def valid_folder_size(value) -> bool:
     if not isinstance(value, dict) or not set(value) <= {"bytes", "complete", "entries", "seconds", "note",
                                                          "measured_at_ms"}:
@@ -234,6 +244,7 @@ class StorageService:
         self._stopping = threading.Event()
         self._sizing: threading.Thread | None = None
         self._sizes_lock = threading.Lock()  # One writer of FOLDER_SIZES at a time.
+        self._subdir_cache: dict = {}  # Settled folders' sizes between measures (storage_cleanup.SIZE_CACHE_FOLDERS).
         self.keeper = None  # The automatic keeper, once storage_keeper starts it; status shows its state.
         self.keeper_pass_running = False  # Set by the keeper for a whole pass (its record says "running").
         self._files_lock = threading.Lock()  # Keeper fix 5: the one writer path of every record file.
@@ -421,22 +432,26 @@ class StorageService:
         a measure is going on after this call."""
         saved = self._saved_folder_sizes()
         now = _now_ms()
-        fresh = all(category in saved and 0 <= now - saved[category]["measured_at_ms"] < FOLDER_SIZES_MAX_AGE_MS
-                    for category in storage_cleanup.INVENTORY_ONLY)
+        chosen = [category for category in storage_cleanup.INVENTORY_ONLY
+                  if refresh or not (category in saved
+                                     and 0 <= now - saved[category]["measured_at_ms"] < FOLDER_SIZES_MAX_AGE_MS)]
         with self._lock:
             if self._sizing is not None and self._sizing.is_alive():
                 return True
-            if self._stopping.is_set() or (fresh and not refresh):
+            if self._stopping.is_set() or not chosen:
                 return False
+            if refresh:
+                self._subdir_cache.clear()  # A manual refresh re-walks settled folders too: deep edits show at once.
+            cached = {"subdir_cache": self._subdir_cache} if _takes_subdir_cache(self.engine.folder_size) else {}
 
             def body():
-                for category in storage_cleanup.INVENTORY_ONLY:
+                for category in chosen:  # Only the missing or old ones, unless asked for all.
                     if self._stopping.is_set():
                         return
                     try:
                         measured = self.engine.folder_size(self.state_root, category,
                                                            deadline_seconds=self.folder_budget_seconds,
-                                                           clock=self._clock)
+                                                           clock=self._clock, **cached)
                     except Exception as error:  # noqa: BLE001 - the next folder is still measured
                         self._note("folder size", error)
                         continue

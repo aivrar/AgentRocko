@@ -1339,7 +1339,7 @@ class VmeProjectRenderRuntime:
                 try:
                     result = self.process_runner.run(
                         self._resource_request(operation_id=operation_id, stage="encoder-"+str(index), attempt=1,
-                            threads=1, timeout_seconds=20, probe=False, encoding=encoding, width=640, height=480),
+                            threads=1, timeout_seconds=20, probe=True, encoding=encoding, width=640, height=480),
                         (str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
                          "color=c=black:s=640x480:d=0.1:r=30", "-frames:v", "1", *encoding.arguments(), "-threads", "1", "-f", "null", "-"),
                         cwd=self.artifacts.temporary_root, timeout_seconds=20, cancellation=stop,
@@ -1358,15 +1358,13 @@ class VmeProjectRenderRuntime:
                     "reason": None if result.status == "completed" else "One-frame encode " + result.status,
                     "process": self._public_process(result)}
 
+            # A diskless one-frame lavfi -> null encode: the probe vector carries
+            # minimal IO plus the device's VRAM, not a render's 128 MiB/s. GPUs
+            # run one at a time; parallel probes contended for the shared host
+            # sampling lock and IO headroom and ran into the request timeout.
             cpu = _run_case(0, VideoEncoding(), None)
             gpu_cases = [(index, VideoEncoding("h264_nvenc", row["uuid"]), row) for index, row in enumerate(devices, 1)]
-            if len(gpu_cases) <= 1:
-                rows = [_run_case(index, encoding, device) for index, encoding, device in gpu_cases]
-            else:
-                from concurrent.futures import ThreadPoolExecutor
-                with ThreadPoolExecutor(max_workers=min(4, len(gpu_cases)), thread_name_prefix="ar-vme-probe") as pool:
-                    futures = [pool.submit(_run_case, index, encoding, device) for index, encoding, device in gpu_cases]
-                    rows = [fut.result() for fut in futures]
+            rows = [_run_case(index, encoding, device) for index, encoding, device in gpu_cases]
             snapshot = {"schema_version": 1, "ffmpeg_sha256": evidence["sha256"], "checked_at_ns": time.time_ns(),
                 "valid_for_seconds": 300, "devices": rows, "cpu": cpu, "inventory_error": inventory_error,
                 "unavailable_families": [{"encoder": name, "name": title, "reason": "No qualified non-CUDA device/resource binding on this runtime"}

@@ -457,7 +457,8 @@ def test_codex_jobs_get_no_mcp_servers_from_a_project_config_and_grok_aliases_ar
     grok = job_command(SimpleNamespace(**{**adapter.__dict__, "provider_name": "grok"}), copy=tmp_path,
                        settings=JobSettings(internet=False), prompt_inside="/tmp/p", sdk_cli=None)
     off = set(grok[grok.index("--disallowed-tools") + 1].split(","))
-    assert {"Agent", "AskUserQuestion", "CronCreate", "CronDelete", "DeployApp", "WebSearch", "WebFetch"} <= off
+    assert {"Agent", "ask_user_question", "scheduler_create", "scheduler_delete", "WebSearch", "WebFetch"} <= off
+    assert not off & {"AskUserQuestion", "CronCreate", "CronDelete", "DeployApp"}  # retired names: the CLI warns
     claude = job_command(SimpleNamespace(**{**adapter.__dict__, "provider_name": "claude-sdk", "reasoning_effort": "low",
                                             "executable": sys.executable}), copy=tmp_path,
                          settings=JobSettings(limits=JobLimits(ceiling_seconds=1800.0)), prompt_inside="/tmp/p",

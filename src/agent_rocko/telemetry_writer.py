@@ -20,7 +20,22 @@ LIMIT = 4096
 REPORT_SECONDS = 60
 STOP_SECONDS = 10
 COALESCE_SECONDS = 0.25
+BATCH_ROWS = 64  # Rows for one store per write_batch transaction (one commit).
 logger = logging.getLogger(__name__)
+
+
+def batch_context(authority):
+    """`authority.write_batch()` when it is a real context manager, else None (rows are then written one by one)."""
+    if authority is None:
+        return None
+    try:
+        manager = authority.write_batch()
+    except Exception:
+        return None
+    kind = type(manager)
+    if not (hasattr(kind, "__enter__") and hasattr(kind, "__exit__")):
+        return None
+    return manager
 
 
 class TelemetryWriter:
@@ -86,7 +101,7 @@ class TelemetryWriter:
                     authority = getattr(first[0], "_observability_authority", None)
                     if authority is not None:
                         coalesce_deadline = time.monotonic() + self._coalesce_seconds
-                        while len(batch) < 64:
+                        while len(batch) < BATCH_ROWS:
                             if self._queue:
                                 if getattr(self._queue[0][0], "_observability_authority", None) is not authority:
                                     break  # A row for another store stays queued for the next round.
@@ -101,10 +116,13 @@ class TelemetryWriter:
                 elif self._stopping:
                     return
             if batch:
-                if authority is not None and len(batch) >= 2:
+                # Every round for a store, a single row included, goes through write_batch: the
+                # store's lock is taken once and its segment/collector metadata written once per commit.
+                manager = batch_context(authority)
+                if manager is not None:
                     batch_state = None
                     try:
-                        with authority.write_batch() as batch_state:
+                        with manager as batch_state:
                             for r_sink, r_item, _ in batch:
                                 try:
                                     r_sink(r_item)

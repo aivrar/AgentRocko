@@ -126,6 +126,9 @@ def _removed(log: list, sizer) -> list[int]:
 
 def test_a_trim_goes_a_day_s_share_under_the_cap_oldest_first_ends_with_one_row_and_waits_for_the_share(
         tmp_path, monkeypatch):
+    # w5: the vacuum waits for VACUUM_MIN_FREE_PAGES free pages; this small index frees fewer, so the floor is
+    # lowered here to keep B4's vacuum steps under test.
+    monkeypatch.setattr(li, "VACUUM_MIN_FREE_PAGES", 1)
     now = time.time_ns()
     _write(tmp_path, 0, 3000, now)
     index, _ = _run(tmp_path)
@@ -216,6 +219,8 @@ def test_the_failures_index_comes_with_a_new_index_only_and_a_carried_one_is_cou
     # As an index built before bf2: no failures index, counts that still hold rows trimmed long ago.
     db = sqlite3.connect(index.path)
     db.execute("DROP INDEX rows_failed_cover")
+    # w5: a new index no longer makes rows_failed; an index built before bf2 had it.
+    db.execute("CREATE INDEX rows_failed ON rows(store, occurred_ns) WHERE failed = 1")
     db.execute("DELETE FROM meta WHERE key='rows_exact'")
     db.execute("UPDATE files SET rows=rows+500")
     db.commit()
@@ -376,7 +381,7 @@ def test_on_a_slow_disk_retention_rounds_are_sized_by_time(tmp_path, monkeypatch
             return db.execute("SELECT COUNT(*) FROM rows").fetchone()[0]
     assert _until(lambda: left() == 0, 300), (left(), rounds)
     index.stop()
-    assert rounds[0] == 250, rounds
+    assert rounds[0] == li.TRIM_FIRST_ROUND_ROWS == 50, rounds  # w5: was 250.
     # About a second each at 250 rows a second; the last round takes what is left.
     assert all(50 <= count <= 400 for count in rounds[1:-1]) and rounds[-1] <= 400, rounds
     assert all(after <= 2 * before for before, after in zip(rounds, rounds[1:])), rounds
@@ -436,7 +441,7 @@ def test_after_caught_up_no_retention_round_runs_with_its_rest_unpaid(tmp_path, 
 def test_a_round_grows_at_most_twice_and_a_tiny_or_instant_round_is_no_pace():
     """B2: the sizer alone."""
     rounds = li._Rounds()
-    assert rounds.size == 250
+    assert rounds.size == li.TRIM_FIRST_ROUND_ROWS == 50  # w5: was 250.
     rounds.done(250, 250, 0.0005)  # Half a millisecond: no pace; twice the last at most, not 5,000.
     assert rounds.size == 500
     rounds.done(500, 500, 0.001)
@@ -507,7 +512,7 @@ def test_a_healthy_trim_whose_first_round_frees_no_page_goes_on_to_its_target(tm
         if said.of("log_index.trim"):
             break
     page = db.execute("PRAGMA page_size").fetchone()[0]
-    assert freed[0][0] == 250 and freed[0][1] <= 4 * page, freed[:3]  # The first round: (almost) no page.
+    assert freed[0][0] == li.TRIM_FIRST_ROUND_ROWS and freed[0][1] <= 4 * page, freed[:3]  # The first round: (almost) no page.
     assert [row["reason"] for row in said.of("log_index.trim")] == ["below_target"], said.of("log_index.trim")
     assert LogIndex._used_bytes(db) <= index._trim_target() and db.execute("SELECT COUNT(*) FROM rows").fetchone()[0]
     index._close()

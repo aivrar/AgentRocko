@@ -358,8 +358,8 @@ class MiniMaxMusic3Supervisor:
                 cpu_millicores=500,
                 ram_bytes=self.resource_cpu_memory_mb * 1024**2,
                 process_slots=1,
-                io_read_bytes_per_second=64 * 1024**2,
-                io_write_bytes_per_second=32 * 1024**2,
+                io_read_bytes_per_second=16 * 1024**2,
+                io_write_bytes_per_second=16 * 1024**2,
                 vram_bytes_by_device={
                     gpu_uuid: self.resource_vram_mb * 1024**2
                 },

@@ -259,7 +259,7 @@ def test_comfy_private_supervisor_command_plain_without_selection_wrapped_with_o
                  "--extra-model-paths-config", str(supervisor.source_paths_config), "--output-directory",
                  str(supervisor.output_root), "--input-directory", str(supervisor.input_root), "--temp-directory",
                  str(supervisor.temp_root), "--preview-method", "none", "--cpu",
-                 *startup_args(config.startup_options, config.precision), "--disable-api-nodes", "--disable-manager-ui"]
+                 *startup_args(config.startup_options, config.precision), "--offline", "--disable-manager-ui"]
         return [(supervisor._command(), plain)]
 
     three_phases(selection, run)

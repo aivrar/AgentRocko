@@ -23,6 +23,14 @@ DEFAULT_PRODUCT_RESOURCE_LEASE_SECONDS = 1_800
 PRODUCT_GPU_SAFETY_RESERVE_BYTES = 512 * 1024**2
 
 _MIB = 1024**2
+# Admission accounting for disk IO, not a throttle. The earlier 256 MiB/s total
+# left 232 MiB/s after the chat and recovery reserves while each workflow
+# worker/reviewer reserved 32 MiB/s, so the eighth parallel worker starved.
+DEFAULT_TOTAL_IO_BYTES_PER_SECOND = 1024 * _MIB
+DEFAULT_PHASE_IO_BYTES_PER_SECOND = 16 * _MIB
+# Values written by earlier generated defaults; only these exact values upgrade.
+LEGACY_TOTAL_IO_BYTES_PER_SECOND = 256 * _MIB
+LEGACY_PHASE_IO_BYTES_PER_SECOND = 32 * _MIB
 
 
 class ProductResourcePolicyError(RuntimeError):
@@ -231,8 +239,8 @@ def _default_configuration(capacity: ProductHostCapacity, *, concurrent_chats: i
         cpu=total_cpu,
         ram=total_ram,
         processes=total_processes,
-        read=256 * _MIB,
-        write=256 * _MIB,
+        read=DEFAULT_TOTAL_IO_BYTES_PER_SECOND,
+        write=DEFAULT_TOTAL_IO_BYTES_PER_SECOND,
         network_receive=128 * _MIB,
         # Outbound request/acknowledgement capacity for bounded downloads.
         network_send=8 * _MIB,
@@ -248,8 +256,8 @@ def _default_configuration(capacity: ProductHostCapacity, *, concurrent_chats: i
         cpu=worker_cpu,
         ram=worker_ram,
         processes=1,
-        read=32 * _MIB,
-        write=32 * _MIB,
+        read=DEFAULT_PHASE_IO_BYTES_PER_SECOND,
+        write=DEFAULT_PHASE_IO_BYTES_PER_SECOND,
     )
     phase_chat = _vector(
         cpu=reserve_cpu,
@@ -402,6 +410,43 @@ def add_generated_network_accounting(configuration, observe_capacity):
         phase_resources={**configuration.phase_resources, 'worker': replace(worker,
             network_receive_bytes_per_second=wanted.network_receive_bytes_per_second,
             network_send_bytes_per_second=wanted.network_send_bytes_per_second)})
+
+
+def upgrade_generated_io_budget(configuration):
+    """Raise an old generated IO default to the current one; keep custom caps.
+
+    Patterned on add_generated_network_accounting: only the product's generated
+    identity changes, and only an IO dimension still holding the exact earlier
+    generated value (256 MiB/s total, 32 MiB/s per worker/reviewer phase) moves
+    to the current default (1024 MiB/s total, 16 MiB/s per phase). Any other
+    value is a person's cap and stays. Raising the total and lowering a phase
+    request never makes an admissible policy inadmissible. The caller
+    reconciles the idle broker before saving the result.
+    """
+    if (configuration.broker_id != 'agent-rocko.global-resource-broker/1'
+            or configuration.owner_instance_id != 'agent-rocko.local-product'
+            or configuration.lease_duration_seconds != DEFAULT_PRODUCT_RESOURCE_LEASE_SECONDS):
+        return configuration
+
+    def upgraded(vector, legacy, current):
+        changes = {
+            name: current
+            for name in ('io_read_bytes_per_second', 'io_write_bytes_per_second')
+            if getattr(vector, name) == legacy
+        }
+        return replace(vector, **changes) if changes else vector
+
+    total = upgraded(configuration.budget.total,
+                     LEGACY_TOTAL_IO_BYTES_PER_SECOND, DEFAULT_TOTAL_IO_BYTES_PER_SECOND)
+    phases = {
+        name: upgraded(vector, LEGACY_PHASE_IO_BYTES_PER_SECOND, DEFAULT_PHASE_IO_BYTES_PER_SECOND)
+        if name in ('worker', 'reviewer') else vector
+        for name, vector in configuration.phase_resources.items()
+    }
+    if total == configuration.budget.total and phases == configuration.phase_resources:
+        return configuration
+    return replace(configuration, budget=replace(configuration.budget, total=total),
+                   phase_resources=phases)
 
 
 class _GpuProbeFailed(Exception):
@@ -558,6 +603,7 @@ __all__ = [
     "observe_product_host_capacity",
     "upgrade_generated_chat_concurrency",
     "add_generated_network_accounting",
+    "upgrade_generated_io_budget",
     "follow_host_capacity",
     "generated_capacity",
     "observe_host_capacity_strictly",

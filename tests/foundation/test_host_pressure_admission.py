@@ -56,23 +56,47 @@ def test_small_work_does_not_wait_on_this_machine(cpu, ram, held):
 
 
 def test_observers_do_not_fan_out_under_concurrent_admission():
+    # Wave 5: a concurrent admission waits boundedly for the running collection
+    # and then takes its own fresh sample instead of failing fast.
     entered, finish=threading.Event(),threading.Event()
-    def read():
+    active, peak, lock=[0], [0], threading.Lock()
+    def counted(inner):
+        def read():
+            with lock:
+                active[0]+=1; peak[0]=max(peak[0], active[0])
+            try:
+                return inner()
+            finally:
+                with lock:
+                    active[0]-=1
+        return read
+    def first_read():
         entered.set()
         assert finish.wait(2)
         return sample()
-    first=pressure.HostResourcePressureGuard(host_observer=read)
-    second=pressure.HostResourcePressureGuard(host_observer=lambda:pytest.fail("probe fanned out"))
+    first=pressure.HostResourcePressureGuard(host_observer=counted(first_read))
+    second=pressure.HostResourcePressureGuard(host_observer=counted(sample))
     result=[]
     worker=threading.Thread(target=lambda:result.append(first(heavy_request())))
     worker.start()
     try:
         assert entered.wait(2)
-        assert second(heavy_request()).startswith("host_pressure_sampling")
+        threading.Timer(0.2, finish.set).start()
+        assert second(heavy_request()) is None
     finally:
         finish.set()
         worker.join(2)
-    assert result==[None] and not worker.is_alive()
+    assert result==[None] and not worker.is_alive() and peak[0]==1
+
+
+def test_sampling_wait_is_bounded(monkeypatch):
+    monkeypatch.setattr(pressure, "_SAMPLING_WAIT_SECONDS", 0.1)
+    guard=pressure.HostResourcePressureGuard(host_observer=lambda:pytest.fail("probe fanned out"))
+    assert pressure._SAMPLING_LOCK.acquire(timeout=1)
+    try:
+        assert guard(heavy_request()).startswith("host_pressure_sampling")
+    finally:
+        pressure._SAMPLING_LOCK.release()
 
 
 def test_deferred_request_can_retry_and_existing_lease_never_resamples(tmp_path):

@@ -1046,8 +1046,13 @@ class FirstPartyUiSessionAuthority:
         request_id: str | None,
         operation: str,
         registry_counted: Mapping[str, Any] | None = None,
+        method: str | None = None,
+        path: str | None = None,
     ) -> dict | None:
         """Record a payload-free transport rejection without changing its result.
+
+        method and path (Wave 5): the request's method and route, so a refused route can be told apart; the path is
+        logged without its query or fragment, with no control characters and bounded (_audit_method, _audit_path).
 
         ui1: returns what the request's ui.request.completed row passes on (log_failure.passed_on_fields), or None
         when it must count as before. A UI-own refusal counts here, once: the completed row passes on only when this
@@ -1074,6 +1079,11 @@ class FirstPartyUiSessionAuthority:
             marked = {}
         outcome = "rejected" if error.status < 500 else "failed"
         details = {"operation": operation, "status": error.status, **marked}
+        safe_method, safe_path = _audit_method(method), _audit_path(path)
+        if safe_method is not None:
+            details["method"] = safe_method
+        if safe_path is not None:
+            details["path"] = safe_path
         written = self._audit(
             "ui.request.rejected",
             request_id=request_id,
@@ -1183,16 +1193,14 @@ class FirstPartyUiHttpAdapter:
             )
         except FirstPartyUiError as exc:
             self.authority.audit_rejection(
-                exc, request_id=request_id, operation="session.open"
-            )
+                exc, request_id=request_id, operation="session.open", method=request.method, path=request.path)
             return _ui_error_response(exc, request_id=request_id)
         except (TypeError, ValueError):
             error = FirstPartyUiError(
                 "ui.invalid_request", "UI session request is malformed", status=400
             )
             self.authority.audit_rejection(
-                error, request_id=request_id, operation="session.open"
-            )
+                error, request_id=request_id, operation="session.open", method=request.method, path=request.path)
             return _ui_error_response(error, request_id=request_id)
 
     def cancel_request(
@@ -1220,7 +1228,8 @@ class FirstPartyUiHttpAdapter:
         except (FirstPartyUiError, TypeError, ValueError) as error:
             if not isinstance(error, FirstPartyUiError):
                 error = FirstPartyUiError("ui.invalid_request", "UI control request is malformed", status=400)
-            self.authority.audit_rejection(error, request_id=request_id, operation="request.cancel")
+            self.authority.audit_rejection(error, request_id=request_id, operation="request.cancel",
+                                           method=request.method, path=request.path)
             return _ui_error_response(error, request_id=request_id)
 
     def close_session(
@@ -1274,8 +1283,7 @@ class FirstPartyUiHttpAdapter:
             outcome = "rejected" if status < 500 else "failed"
             error_code = exc.code
             passed_on = self.authority.audit_rejection(
-                exc, request_id=request_id, operation="session.close"
-            )
+                exc, request_id=request_id, operation="session.close", method=request.method, path=request.path)
             return _ui_error_response(exc, request_id=request_id)
         finally:
             if admission is not None:
@@ -1365,8 +1373,7 @@ class FirstPartyUiHttpAdapter:
             outcome = "rejected" if status < 500 else "failed"
             error_code = exc.code
             passed_on = self.authority.audit_rejection(
-                exc, request_id=request_id, operation="service.invoke"
-            )
+                exc, request_id=request_id, operation="service.invoke", method=request.method, path=request.path)
             return _ui_error_response(exc, request_id=request_id)
         except (UnicodeError, ValueError, TypeError, json.JSONDecodeError):
             status = 400
@@ -1375,8 +1382,7 @@ class FirstPartyUiHttpAdapter:
                 "ui.invalid_request", "Application-service request is malformed", status=400
             )
             passed_on = self.authority.audit_rejection(
-                error, request_id=request_id, operation="service.invoke"
-            )
+                error, request_id=request_id, operation="service.invoke", method=request.method, path=request.path)
             error_code = error.code
             return _ui_error_response(error, request_id=request_id)
         except Exception:
@@ -1386,8 +1392,7 @@ class FirstPartyUiHttpAdapter:
                 "ui.internal_error", "UI request processing failed", status=500
             )
             passed_on = self.authority.audit_rejection(
-                error, request_id=request_id, operation="service.invoke"
-            )
+                error, request_id=request_id, operation="service.invoke", method=request.method, path=request.path)
             error_code = error.code
             return _ui_error_response(error, request_id=request_id)
         finally:
@@ -1492,8 +1497,7 @@ class FirstPartyUiHttpAdapter:
             outcome = "rejected" if status < 500 else "failed"
             error_code = exc.code
             passed_on = self.authority.audit_rejection(
-                exc, request_id=request_id, operation="service.stream"
-            )
+                exc, request_id=request_id, operation="service.stream", method=request.method, path=request.path)
             return _ui_error_response(exc, request_id=request_id)
         except (UnicodeError, ValueError, TypeError, json.JSONDecodeError):
             status = 400
@@ -1502,8 +1506,7 @@ class FirstPartyUiHttpAdapter:
                 "ui.invalid_request", "Application-service stream is malformed", status=400
             )
             passed_on = self.authority.audit_rejection(
-                error, request_id=request_id, operation="service.stream"
-            )
+                error, request_id=request_id, operation="service.stream", method=request.method, path=request.path)
             error_code = error.code
             return _ui_error_response(error, request_id=request_id)
         except Exception:
@@ -1513,8 +1516,7 @@ class FirstPartyUiHttpAdapter:
                 "ui.internal_error", "UI stream processing failed", status=500
             )
             passed_on = self.authority.audit_rejection(
-                error, request_id=request_id, operation="service.stream"
-            )
+                error, request_id=request_id, operation="service.stream", method=request.method, path=request.path)
             error_code = error.code
             return _ui_error_response(error, request_id=request_id)
         finally:
@@ -1644,8 +1646,8 @@ class FirstPartyUiHttpAdapter:
             outcome = "rejected" if status < 500 else "failed"
             error_code = exc.code
             passed_on = self.authority.audit_rejection(
-                exc, request_id=request_id, operation="artifact.content", registry_counted=registry_counted
-            )
+                exc, request_id=request_id, operation="artifact.content", registry_counted=registry_counted,
+                method=request.method, path=request.path)
             raise
         finally:
             if (
@@ -1907,6 +1909,30 @@ def _registry_answer(result, capability_id: str, operation: str):
     if released:  # V6: the registry audited a different, real failure and its row is not in the log: count it here.
         return failed, failure, None, None
     return failed, result.error_code, None, _registry_counted(result, operation)
+
+
+_AUDIT_PATH_MAX = 256
+_AUDIT_METHOD = re.compile(r"[A-Z]{1,16}")
+
+
+def _audit_method(value: object) -> str | None:
+    """A request method for a log row: upper-case ASCII letters, at most 16; anything else is left out."""
+    if not isinstance(value, str):
+        return None
+    method = value.strip().upper()
+    return method if _AUDIT_METHOD.fullmatch(method) else None
+
+
+def _audit_path(value: object) -> str | None:
+    """A request path for a log row: no query or fragment (they can carry secrets), no control characters, at most
+    _AUDIT_PATH_MAX characters."""
+    if not isinstance(value, str):
+        return None
+    path = value.split("?", 1)[0].split("#", 1)[0]
+    path = "".join(character for character in path if character.isprintable())
+    if len(path) > _AUDIT_PATH_MAX:
+        path = path[:_AUDIT_PATH_MAX - 3] + "..."
+    return path or None
 
 
 def _safe_response_request_id(value: str | None) -> str | None:

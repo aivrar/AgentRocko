@@ -1253,8 +1253,47 @@ class DistroProcessContainment:
             raise
 
 
+# Explicit shutdown phases (Wave 5). Alphabetical order stopped
+# "activity-orchestration-workflows" and then the model routes and transports
+# while in-flight parent deliveries still used them. Workflows now drain while
+# routes stay live; ties within a phase keep deterministic alphabetical order.
+SHUTDOWN_PHASE_INGRESS = 10  # ingress, schedulers, background scanners and setup jobs
+SHUTDOWN_PHASE_WORKFLOWS = 20  # workflow runtimes and their completion delivery
+SHUTDOWN_PHASE_ACTIVITIES = 30  # other activity runtimes; the default for unlisted IDs
+SHUTDOWN_PHASE_MODEL_HARNESS = 40  # active model exchanges
+SHUTDOWN_PHASE_MODEL_ROUTES = 50  # model routes, endpoint transports and pools
+SHUTDOWN_PHASE_FINALIZERS = 60  # private workers, resource finalizer, storage flush
+_SHUTDOWN_PHASES = {
+    **dict.fromkeys((
+        "account-tool-startup", "activity-creative-resource-monitor",
+        "activity-schedule-dispatch-clock", "component-setup-jobs", "model-hub-downloads",
+        "native-cli-updates", "on-demand-model-setups", "project-copy-retirement",
+        "python-environment-follow", "runtime-update-jobs", "self-index",
+        "server-network-access",
+    ), SHUTDOWN_PHASE_INGRESS),
+    "activity-orchestration-workflows": SHUTDOWN_PHASE_WORKFLOWS,
+    "model-harness": SHUTDOWN_PHASE_MODEL_HARNESS,
+    **dict.fromkeys((
+        "gateway-cli-routes", "inference-model-fleet", "lm-studio-loopback-bridge",
+        "lm-studio-models", "model-provider-endpoint-transports", "native-cli-auth",
+    ), SHUTDOWN_PHASE_MODEL_ROUTES),
+    **dict.fromkeys((
+        "private-workers", "resources-finalizer", "storage-cleanup", "storage-keeper",
+        "windows-resource-counter",
+    ), SHUTDOWN_PHASE_FINALIZERS),
+}
+
+
+def shutdown_phase(participant: Any) -> int:
+    """A participant's phase: its own integer ``shutdown_phase``, else the table."""
+    explicit = getattr(participant, "shutdown_phase", None)
+    if type(explicit) is int:
+        return explicit
+    return _SHUTDOWN_PHASES.get(participant.participant_id, SHUTDOWN_PHASE_ACTIVITIES)
+
+
 class DistroShutdownCoordinator:
-    """Stop logical runtimes first, then prove no registered process survives."""
+    """Stop logical runtimes in phases, then prove no registered process survives."""
 
     def __init__(
         self,
@@ -1266,7 +1305,9 @@ class DistroShutdownCoordinator:
         self.containment = containment
         if len(participants) > MAX_SHUTDOWN_PARTICIPANTS:
             raise ValueError("shutdown participant count exceeds its bound")
-        normalized = tuple(sorted(participants, key=lambda item: item.participant_id))
+        normalized = tuple(sorted(
+            participants, key=lambda item: (shutdown_phase(item), item.participant_id)
+        ))
         if len({item.participant_id for item in normalized}) != len(normalized):
             raise ValueError("shutdown participant IDs must be unique")
         for participant in normalized:

@@ -596,21 +596,34 @@ def admit_ready_frontier(
     admitted: list[GlobalResourceLeaseReceipt] = []
     backpressured: list[tuple[str, str]] = []
     evaluated_count = 0
+    # Capacity refusals seen in this pass: (admission class, vector, reason).
+    # Admissions in one pass only consume headroom, so a later request of the
+    # same class needing at least as much in every dimension cannot fit either.
+    exhausted: list[tuple[str, dict[str, Any], str]] = []
     # The graph bounds this scan. Rejected large requests must not occupy an
     # admission slot and strand runnable work later in the fair frontier.
     for item in frontier.ready:
         if len(admitted) >= candidate_limit:
             break
         evaluated_count += 1
+        shortfall = _exhausted_headroom_reason(broker, item.request, exhausted)
+        if shortfall is not None:
+            backpressured.append((item.request.workload_id, shortfall))
+            continue
         outcome = broker.admit(item.request, now_ns=now_ns)
         if outcome.admitted:
             if outcome.receipt is None:
                 raise RuntimeError("admitted resource outcome omitted its receipt")
             admitted.append(outcome.receipt)
         else:
-            backpressured.append(
-                (item.request.workload_id, outcome.reason or "resource_rejected")
-            )
+            reason = outcome.reason or "resource_rejected"
+            backpressured.append((item.request.workload_id, reason))
+            if reason.startswith("insufficient_resources"):
+                exhausted.append((
+                    item.request.admission_class.name,
+                    item.request.requested.as_dict(),
+                    reason,
+                ))
     return GlobalFrontierAdmission(
         graph_id=frontier.graph_id,
         graph_revision=frontier.graph_revision,
@@ -623,6 +636,46 @@ def admit_ready_frontier(
             item.request.workload_id for item in frontier.ready[evaluated_count:]
         ),
     )
+
+
+def _vector_dominates(candidate: Mapping[str, Any], refused: Mapping[str, Any]) -> bool:
+    """Whether ``candidate`` needs at least ``refused`` in every dimension."""
+
+    for dimension, amount in refused.items():
+        wanted = candidate.get(dimension)
+        if isinstance(amount, Mapping):
+            if not isinstance(wanted, Mapping):
+                return False
+            for key, value in amount.items():
+                if value and wanted.get(key, 0) < value:
+                    return False
+        elif not isinstance(wanted, int) or wanted < amount:
+            return False
+    return True
+
+
+def _exhausted_headroom_reason(
+    broker: GlobalResourceBroker,
+    request: GlobalResourceRequest,
+    exhausted: Sequence[tuple[str, Mapping[str, Any], str]],
+) -> str | None:
+    """Reuse this pass's capacity refusal instead of re-admitting a larger twin."""
+
+    if not exhausted:
+        return None
+    vector = request.requested.as_dict()
+    for admission_class, refused, reason in exhausted:
+        if admission_class == request.admission_class.name and _vector_dominates(vector, refused):
+            break
+    else:
+        return None
+    try:
+        # An already saved request replays without needing new capacity.
+        if broker.request_lease_view(request) is not None:
+            return None
+    except Exception:
+        return None  # let admit() report the authoritative outcome
+    return reason
 
 
 def _ready_key(

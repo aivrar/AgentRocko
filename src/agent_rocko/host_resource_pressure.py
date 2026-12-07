@@ -24,6 +24,13 @@ from .log_failure_note import note_failure
 
 _MIB = 1024 ** 2
 _SAMPLING_LOCK = threading.Lock()
+# Admission checks queue behind a running collection for at most this long
+# instead of failing at once: concurrent batch admissions were refusing each
+# other with host_pressure_sampling. Every caller still takes its own fresh
+# sample after the wait; no healthy sample is shared or cached across checks.
+# Advisory probes (planning, verification cache) stay non-blocking.
+_SAMPLING_WAIT_SECONDS = 3.5
+_SAMPLING_WAIT_SLICE_SECONDS = 0.05
 # Reuse refusals only. Healthy samples never authorize a later allocation.
 _REFUSAL_HOLD = None
 _REFUSAL_SECONDS = 3.0
@@ -36,6 +43,27 @@ _OBSERVATION_CODES = frozenset(
 ) | {'sample_stale', 'sample_invalid'} | frozenset(
     'windows_prepare_' + cause for cause in ('timeout', 'exit', 'output_limit', 'invalid', 'unavailable')
 )
+
+
+_INTERRUPTED_REASON = "host_pressure_interrupted: resource observation no longer requested"
+
+
+def _acquire_sampling_lock(interrupted=None, timeout=None):
+    """Wait boundedly for the shared sampling lock; False on timeout or interrupt."""
+    if interrupted is not None and interrupted():
+        return False
+    budget = _SAMPLING_WAIT_SECONDS if timeout is None else timeout
+    if _SAMPLING_LOCK.acquire(blocking=False):
+        return True
+    deadline = time.monotonic() + max(0.0, budget)
+    while True:
+        if interrupted is not None and interrupted():
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        if _SAMPLING_LOCK.acquire(timeout=min(_SAMPLING_WAIT_SLICE_SECONDS, remaining)):
+            return True
 
 
 class _CounterFailure(RuntimeError):
@@ -562,10 +590,16 @@ class HostResourcePressureGuard:
         return self.for_effect_interruptible(request, additional_allocation=additional_allocation)
 
     def for_effect_interruptible(self, request, *, additional_allocation=False, interrupted=None):
-        if additional_allocation or request.admission_class.name != "batch":
-            return self._check(request, force=True, additional_allocation=additional_allocation)
+        if request.admission_class.name != "batch":
+            return None
         if interrupted is not None and interrupted():
-            return "host_pressure_interrupted: resource observation no longer requested"
+            return _INTERRUPTED_REASON
+        if additional_allocation:
+            reason = self._check(request, force=True, additional_allocation=True,
+                                 interrupted=interrupted)
+            if interrupted is not None and interrupted():
+                return _INTERRUPTED_REASON
+            return reason
         observers = (self.host_observer, self.gpu_observer, self.host_preparer, BATCH_CPU_BUSY_LIMIT, _MAX_COLLECTION_AGE_SECONDS)
         with self._resident_lock:
             cohort = self._resident_observation
@@ -582,7 +616,12 @@ class HostResourcePressureGuard:
             try:
                 def prepared():
                     cohort.started = time.monotonic()
-                cohort.reason = self._check(request, force=True, additional_allocation=False, on_prepared=prepared)
+
+                def locked():
+                    # Queueing for the shared lock is not counter preparation.
+                    cohort.preparation_started = time.monotonic()
+                cohort.reason = self._check(request, force=True, additional_allocation=False,
+                                            on_prepared=prepared, on_locked=locked, interrupted=interrupted)
                 cohort.failed = False
             finally:
                 # Clear before publishing: later callers must start a new check,
@@ -594,7 +633,7 @@ class HostResourcePressureGuard:
             try:
                 while not cohort.done.is_set():
                     if interrupted is not None and interrupted():
-                        return "host_pressure_interrupted: resource observation no longer requested"
+                        return _INTERRUPTED_REASON
                     start = cohort.started
                     if start is None:
                         if time.monotonic() - cohort.preparation_started >= _MAX_PREPARATION_WAIT_SECONDS:
@@ -606,14 +645,15 @@ class HostResourcePressureGuard:
                 with self._resident_lock:
                     cohort.followers -= 1
         if interrupted is not None and interrupted():
-            return "host_pressure_interrupted: resource observation no longer requested"
+            return _INTERRUPTED_REASON
         if not cohort.failed and cohort.started is None and cohort.reason is not None:
             return cohort.reason  # A setup/held refusal never becomes health.
         if cohort.failed or cohort.started is None or not 0 <= time.monotonic() - cohort.started <= _MAX_COLLECTION_AGE_SECONDS:
             return "host_pressure_unknown: joined resource observation is unavailable or stale"
         return cohort.reason
 
-    def _check(self, request, *, force, additional_allocation, on_prepared=None):
+    def _check(self, request, *, force, additional_allocation, on_prepared=None, on_locked=None,
+               interrupted=None):
         global _REFUSAL_HOLD
         if request.admission_class.name != "batch":
             return None
@@ -622,14 +662,23 @@ class HostResourcePressureGuard:
         if (not force and resources.cpu_millicores < 1000 and resources.ram_bytes <= _SMALL_RAM_BYTES
                 and not any(resources.vram_bytes_by_device.values())):
             return None
-        if not _SAMPLING_LOCK.acquire(blocking=False):
-            return "host_pressure_sampling: another resource check is in progress; retry shortly"
+        if interrupted is not None and interrupted():
+            return _INTERRUPTED_REASON
+        # Bound before the lock: the except/finally below may use them whatever raises.
         observers = (self.host_observer, self.gpu_observer, self.host_preparer)
-        devices = tuple(sorted(device for device, amount in resources.vram_bytes_by_device.items() if amount)) if additional_allocation else ()
+        devices = ()
         gpu_started = False
         gpu_executor = None
         observation_domain = 'host'
-        try:
+        if not _acquire_sampling_lock(interrupted):
+            if interrupted is not None and interrupted():
+                return _INTERRUPTED_REASON
+            return "host_pressure_sampling: another resource check is in progress; retry shortly"
+        try:  # From here the finally always releases _SAMPLING_LOCK, even if on_locked() or setup raises.
+            if on_locked is not None:
+                on_locked()
+            if additional_allocation:
+                devices = tuple(sorted(device for device, amount in resources.vram_bytes_by_device.items() if amount))
             now = time.monotonic()
             if _REFUSAL_HOLD is not None:
                 owner, scope, until, held_reason = _REFUSAL_HOLD
@@ -711,5 +760,7 @@ class HostResourcePressureGuard:
                     gpu_executor.shutdown(wait=True, cancel_futures=True)
             finally:
                 _SAMPLING_LOCK.release()
+        if additional_allocation and interrupted is not None and interrupted():
+            return _INTERRUPTED_REASON
         self._admission_observation.started = started
         return None

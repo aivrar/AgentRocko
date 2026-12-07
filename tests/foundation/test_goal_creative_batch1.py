@@ -31,19 +31,26 @@ def test_omni_available_worker_memory_falls_back_to_proc_meminfo_without_psutil(
         omni_svc._available_worker_memory_mb()
 
 
-def test_vme_probe_encoders_parallelizes_multiple_gpus_in_deterministic_order(tmp_path, monkeypatch):
+def test_vme_probe_encoders_runs_multiple_gpus_sequentially_in_deterministic_order(tmp_path, monkeypatch):
+    # Wave 5: parallel GPU probes contended for the shared host sampling lock
+    # and IO headroom (HTTP 408). Probes now run one at a time.
     gpu0 = "GPU-11111111-2222-3333-4444-555555555555"
     gpu1 = "GPU-22222222-3333-4444-5555-666666666666"
     runtime, _artifacts, _saved = _text_render_runtime(tmp_path, owner_instance_id="multi-gpu-probe")
-    barrier = threading.Barrier(2, timeout=3)
+    running, peak, lock = [0], [0], threading.Lock()
 
-    class ParallelProbeRunner(EncoderRunner):
+    class SequentialProbeRunner(EncoderRunner):
         def run(self, request, arguments, **kwargs):
-            if "h264_nvenc" in arguments:
-                barrier.wait()  # Fails with BrokenBarrierError if probes run sequentially!
-            return super().run(request, arguments, **kwargs)
+            with lock:
+                running[0] += 1
+                peak[0] = max(peak[0], running[0])
+            try:
+                return super().run(request, arguments, **kwargs)
+            finally:
+                with lock:
+                    running[0] -= 1
 
-    runner = ParallelProbeRunner(tmp_path / "encoder-logs")
+    runner = SequentialProbeRunner(tmp_path / "encoder-logs")
     runner.environments = []
     runtime.process_runner = runner
     monkeypatch.setattr(
@@ -58,5 +65,6 @@ def test_vme_probe_encoders_parallelizes_multiple_gpus_in_deterministic_order(tm
         assert snapshot["cpu"]["available"] is True
         assert [row["device_uuid"] for row in snapshot["devices"]] == [gpu0, gpu1]
         assert all(row["available"] for row in snapshot["devices"])
+        assert peak[0] == 1
     finally:
         runtime.shutdown(timeout_seconds=2)

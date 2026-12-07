@@ -1632,8 +1632,8 @@ class OmniPrivateWorkerSupervisor:
                 cpu_millicores=1_000,
                 ram_bytes=self.configuration.cpu_memory_mb * 1024**2,
                 process_slots=8,
-                io_read_bytes_per_second=64 * 1024**2,
-                io_write_bytes_per_second=32 * 1024**2,
+                io_read_bytes_per_second=16 * 1024**2,
+                io_write_bytes_per_second=16 * 1024**2,
                 vram_bytes_by_device=vram,
             ),
             submitted_at_ns=now,
@@ -3293,6 +3293,8 @@ class OmniPrivateWorkerManager:
                 required = (VARIANTS[variant_id], 'yue2-vae-f16.gguf', 'sidecars/yue2-model-config.json',
                     'sidecars/yue2-generation-config.json', 'sidecars/yue2-qwen.tiktoken', 'sidecars/yue2-vae-config.json')
                 present = all((root / name).is_file() and not (root / name).is_symlink() for name in required)
+            except FileNotFoundError:
+                present = False  # No pack manifest: YuE2 is not installed, which is not a read failure.
             except (OSError, ValueError) as error:
                 note_failure("omni.variant_content_unreadable",
                              "The YuE2 model files could not be read, so the variant is treated as not present.",

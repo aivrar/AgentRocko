@@ -42,7 +42,10 @@ def _joined_callback(joined, stop=lambda: False):
     return check
 
 
-def test_concurrent_residents_share_active_sample_but_later_call_is_fresh():
+def test_concurrent_residents_share_active_sample_but_later_call_is_fresh(monkeypatch):
+    # Wave 5: other checks now queue boundedly for the sampling lock; keep that
+    # wait short here so the "never borrows this verdict" refusals stay prompt.
+    monkeypatch.setattr(pressure, "_SAMPLING_WAIT_SECONDS", 0.05)
     guard, started, finish, observations = _observed_guard()
     joined = threading.Event()
     with ThreadPoolExecutor(max_workers=2) as pool:

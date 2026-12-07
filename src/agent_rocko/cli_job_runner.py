@@ -64,13 +64,31 @@ CLAUDE_ERRORS = {
 }
 # Tools a headless job must not have: they wait for a person, post outside, or start paid media. Each with the other
 # names the installed CLI answers to (its alias table, as brain mode lists them in native_cli_provider).
-GROK_JOB_DISALLOWED = ("spawn_subagent", "Agent", "ask_user_question", "AskUserQuestion", "send_feedback",
-                       "scheduler_create", "scheduler_delete", "scheduler_list", "CronCreate", "CronDelete",
-                       "image_gen", "image_edit", "image_to_video", "reference_to_video", "DeployApp")
+GROK_JOB_DISALLOWED = ("spawn_subagent", "Agent", "ask_user_question", "send_feedback",
+                       "scheduler_create", "scheduler_delete", "scheduler_list",
+                       "image_gen", "image_edit", "image_to_video", "reference_to_video")
+# The stream boundary also refuses the retired alias names (native_cli_provider.GROK_RETIRED_TOOL_NAMES), which argv
+# no longer lists because the CLI warns on each.
+GROK_JOB_STREAM_DISALLOWED = frozenset(GROK_JOB_DISALLOWED + ("AskUserQuestion", "CronCreate", "CronDelete",
+                                                              "DeployApp"))
 # Off: no web tool at all, under any of its names.
 GROK_READ_TOOLS = frozenset(("read_file", "list_dir", "grep", "LS", "hashline_read", "hashline_grep",
-                             "search_tool", "use_tool", "ToolSearch"))
+                             "search_tool", "use_tool"))
 GROK_WEB_TOOLS = ("web_search", "web_fetch", "WebSearch", "WebFetch")
+
+
+def grok_tool_refused(name, settings, reviewer: bool) -> bool:
+    """Whether a Grok stream tool_call under this name is outside the job's role: never a job-disallowed tool, no web
+    tool with the internet off, and a reviewer only its read tools (and web ones with the internet on)."""
+    from .native_cli_provider import GROK_STREAM_BLOCKLIST
+    if not isinstance(name, str):
+        return False  # As before: only a named tool is checked (a list or object name is not hashable).
+    web = name in GROK_WEB_TOOLS
+    return bool(name in GROK_JOB_STREAM_DISALLOWED or not settings.internet and web
+                or reviewer and name in GROK_STREAM_BLOCKLIST and name not in GROK_READ_TOOLS
+                and not (settings.internet and web))
+
+
 # Antigravity built-in tools restricted by headless/role/internet boundaries.
 ANTIGRAVITY_JOB_DISALLOWED = frozenset((
     "ask_question", "ask_permission", "ask_custom_permission",
@@ -2267,11 +2285,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                     watch.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI refused AR's tool server")
                     return
                 if provider == "grok" and document.get("type") == "tool_call":
-                    from .native_cli_provider import GROK_BUILT_IN_TOOLS
-                    name = document.get("toolName") or document.get("title")
-                    if (name in GROK_JOB_DISALLOWED or not settings.internet and name in GROK_WEB_TOOLS
-                            or reviewer and name in GROK_BUILT_IN_TOOLS and name not in GROK_READ_TOOLS
-                            and not (settings.internet and name in GROK_WEB_TOOLS)):
+                    if grok_tool_refused(document.get("toolName") or document.get("title"), settings, reviewer):
                         watch.failure("cli_tool_boundary", "disallowed_tool", "Grok used a tool outside this role")
                         return
                 if provider == "codex" and isinstance(item, dict):

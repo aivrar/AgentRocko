@@ -179,6 +179,9 @@ def main() -> int:
     print(json.dumps({'status': 'verified_existing', 'build_id': expected,
                       'version': distribution.version, 'source_revision': source_revision, **result}), flush=True)
     try:
+        # After a clean shutdown this only hints the kernel and warms a small
+        # prefix (well under a second); a hot journal keeps the full bounded read
+        # because resource startup then runs its page-by-page quick_check.
         from .startup_database_prefetch import prefetch_verified_startup_resources
         prefetch = prefetch_verified_startup_resources()
         timing = {'record_ms': round((recorded - started) * 1000), 'source_update_ms': round((checked - recorded) * 1000),
@@ -186,7 +189,8 @@ def main() -> int:
         print('[agent-rocko-resource-prefetch] ' + json.dumps({**prefetch, **timing}, sort_keys=True), file=sys.stderr, flush=True)
     except Exception:
         # Optional page warming cannot replace either verifier's accepted result.
-        # The later authoritative resource integrity check still always runs.
+        # Resource startup still verifies the database: quick_check on a hot
+        # journal or on request, the SHA-256 configuration binding otherwise.
         pass
     return 0
 
