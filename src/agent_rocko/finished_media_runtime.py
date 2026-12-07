@@ -29,6 +29,7 @@ from .job_document_store import (
     MAX_JOB_DOCUMENT_ENUMERATION_PAGE,
     MAX_JOB_DOCUMENT_HISTORY_PAGE,
     DurableJobDocumentStore,
+    JobDocumentConflict,
     JobDocumentSnapshot,
 )
 from .log_failure_note import note_failure
@@ -1042,44 +1043,51 @@ class FinishedMediaRuntime:
     def cancel(self, operation_id: str) -> ProductOperationSnapshot:
         operation_id = _identifier(operation_id, "operation_id", maximum=160)
         with self._lock:
-            current = self.operation_store.load(operation_id)
-            document, _failure, _lifecycle = _validate_finished_media_document(
-                current
-            )
-            self._require_registered(current)
-            if document["state"] in _TERMINAL_STATES:
-                return self._project_snapshot(current)
-            event = self._active.get(operation_id)
-            if event is not None:
-                event.set()
-            updated = _clone(document)
-            observed = _now_after(current.updated_at_ns)
-            updated["state"] = "cancel_requested" if event is not None else "cancelled"
-            updated["phase"] = "cancel"
-            updated["cancellation_truth"] = "known"
-            updated["cleanup_truth"] = "unknown" if event is not None else "known"
-            _set_phase(
-                updated,
-                "cancel",
-                "in_progress" if event is not None else "completed",
-                observed,
-            )
-            if event is None:
-                _set_phase(updated, "cleanup", "completed", observed)
-            saved = self.operation_store.save(
-                operation_id,
-                updated,
-                expected_revision=current.revision,
-                command_id=f"media-cancel-{operation_id}-{current.revision}",
-                changed_at_ns=observed,
-            )
-            self._log(
-                "media.finish.cancel_requested",
-                operation_id,
-                "cancel_requested" if event is not None else "cancelled",
-                {"active_process": event is not None},
-            )
-            return self._project_snapshot(saved)
+            for attempt in range(3):
+                current = self.operation_store.load(operation_id)
+                document, _failure, _lifecycle = _validate_finished_media_document(
+                    current
+                )
+                self._require_registered(current)
+                if document["state"] in _TERMINAL_STATES:
+                    return self._project_snapshot(current)
+                event = self._active.get(operation_id)
+                if event is not None:
+                    event.set()
+                updated = _clone(document)
+                observed = _now_after(current.updated_at_ns)
+                updated["state"] = "cancel_requested" if event is not None else "cancelled"
+                updated["phase"] = "cancel"
+                updated["cancellation_truth"] = "known"
+                updated["cleanup_truth"] = "unknown" if event is not None else "known"
+                _set_phase(
+                    updated,
+                    "cancel",
+                    "in_progress" if event is not None else "completed",
+                    observed,
+                )
+                if event is None:
+                    _set_phase(updated, "cleanup", "completed", observed)
+                try:
+                    saved = self.operation_store.save(
+                        operation_id,
+                        updated,
+                        expected_revision=current.revision,
+                        command_id=f"media-cancel-{operation_id}-{current.revision}",
+                        changed_at_ns=observed,
+                    )
+                except JobDocumentConflict:
+                    if attempt == 2:
+                        raise
+                    continue
+                self._log(
+                    "media.finish.cancel_requested",
+                    operation_id,
+                    "cancel_requested" if event is not None else "cancelled",
+                    {"active_process": event is not None},
+                )
+                return self._project_snapshot(saved)
+            raise FinishedMediaConflict("finished-media cancel raced with state updates")
 
     def _execute(
         self,
@@ -1094,6 +1102,14 @@ class FinishedMediaRuntime:
         with self._lock:
             if operation_id in self._active:
                 raise FinishedMediaConflict("finished-media operation is already active")
+            latest = self.operation_store.load(operation_id)
+            latest_document, _lf, _ll = _validate_finished_media_document(latest)
+            if latest_document["state"] in _TERMINAL_STATES:
+                return self._project_snapshot(latest)
+            if latest_document["state"] == "cancel_requested":
+                local_cancellation.set()
+            reserved = latest
+            document = latest_document
             self._active[operation_id] = local_cancellation
         cancellation = _CombinedCancellation(
             local_cancellation, request_cancellation, deadline_monotonic_ns

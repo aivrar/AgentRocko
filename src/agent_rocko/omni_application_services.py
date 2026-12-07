@@ -2620,12 +2620,35 @@ def build_omni_generation_application_service_binding(
                     "Audio Lab ranked operation already reached terminal truth",
                     status=409,
                 )
-            current = authority.transition(
-                current,
-                "indeterminate",
-                result=result,
-                failure_code=code,
-            )
+            try:
+                current = authority.transition(
+                    current,
+                    "indeterminate",
+                    result=result,
+                    failure_code=code,
+                )
+            except JobDocumentConflict:
+                current = authority.require_owned(
+                    operation_id, context.principal.principal_id
+                )
+                raced_state = str(current.document.get("state"))
+                if raced_state == "cancelled":
+                    raise ApplicationServiceError(
+                        "omni.cancelled",
+                        "Audio Lab ranked request was cancelled",
+                        status=409,
+                    ) from None
+                if raced_state == "indeterminate":
+                    raise ApplicationServiceError(
+                        "omni.runtime_failed",
+                        "Audio Lab ranked private outcome is indeterminate",
+                        status=503,
+                    ) from None
+                raise ApplicationServiceError(
+                    "omni.conflict",
+                    "Audio Lab ranked operation already reached terminal truth",
+                    status=409,
+                ) from None
             raise ApplicationServiceError(
                 "omni.runtime_failed",
                 "Audio Lab ranked private outcome is indeterminate",

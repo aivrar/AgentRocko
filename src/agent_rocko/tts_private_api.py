@@ -389,8 +389,19 @@ class TtsPrivateApiClient:
                     status=response.status,
                 )
             declared = response.getheader("Content-Length")
-            if declared is not None and int(declared, 10) > maximum:
-                raise TtsPrivateApiError("TTS artifact exceeds its byte limit")
+            if declared is not None:
+                try:
+                    declared_size = int(declared, 10)
+                except ValueError as exc:
+                    raise TtsPrivateApiError(
+                        "TTS response Content-Length is invalid",
+                        status=response.status,
+                    ) from exc
+                if declared_size > maximum:
+                    raise TtsPrivateApiError(
+                        "TTS artifact exceeds its byte limit",
+                        status=response.status,
+                    )
             while True:
                 chunk = response.read(min(TTS_PRIVATE_TRANSFER_CHUNK_BYTES, maximum - size + 1))
                 if not chunk:
@@ -582,6 +593,8 @@ class TtsPrivateApiClient:
         self,
         request: Mapping[str, Any],
         artifacts: Sequence[TtsPrivateReferenceArtifact],
+        *,
+        lifetime: TtsPrivateUploadLifetime | None = None,
     ) -> Mapping[str, Any]:
         """Stream ordered CAS references through one fixed private submission."""
 
@@ -672,7 +685,17 @@ class TtsPrivateApiClient:
         response: http.client.HTTPResponse | None = None
         started = time.monotonic_ns()
         status: int | None = None
+        transmitted = False
+
+        def checkpoint() -> None:
+            if lifetime is not None:
+                remaining = lifetime.remaining_seconds(submitted=transmitted)
+                connection.timeout = min(self.timeout_seconds, remaining)
+                if connection.sock is not None:
+                    connection.sock.settimeout(connection.timeout)
+
         try:
+            checkpoint()
             connection.putrequest("POST", path)
             for name, value in self.headers.items():
                 connection.putheader(name, value)
@@ -681,9 +704,14 @@ class TtsPrivateApiClient:
                 "Content-Type", f"multipart/form-data; boundary={boundary}"
             )
             connection.putheader("Content-Length", str(content_length))
+            checkpoint()
+            transmitted = True
             connection.endheaders()
+            checkpoint()
             connection.send(prefix)
+            checkpoint()
             for header, artifact in zip(file_headers, ordered, strict=True):
+                checkpoint()
                 connection.send(header)
                 sent = 0
                 for chunk in artifact.chunks:
@@ -698,17 +726,28 @@ class TtsPrivateApiClient:
                             "TTS VibeVoice artifact stream exceeded its manifest",
                             ambiguous=True,
                         )
+                    checkpoint()
                     connection.send(chunk)
+                    checkpoint()
                 if sent != artifact.size_bytes:
                     raise TtsPrivateApiError(
                         "TTS VibeVoice artifact stream ended before its manifest",
                         ambiguous=True,
                     )
+                checkpoint()
                 connection.send(b"\r\n")
+            checkpoint()
             connection.send(closing)
+            checkpoint()
             response = connection.getresponse()
+            checkpoint()
             status = response.status
-            content = self._bounded_read(response, MAX_TTS_PRIVATE_JSON_BYTES)
+            content = self._bounded_read(
+                response,
+                MAX_TTS_PRIVATE_JSON_BYTES,
+                before_read=checkpoint if lifetime is not None else None,
+            )
+            checkpoint()
         except TtsPrivateApiError as exc:
             self._log(
                 "POST",

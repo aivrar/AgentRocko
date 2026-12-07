@@ -2814,7 +2814,9 @@ class ComfyWorkflowRuntime:
                         raise ComfyWorkflowRuntimeError(
                             "Comfy input staging returned an unexpected relative name"
                         )
-        except BaseException as exc:
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception as exc:
             self._fail(
                 reserved,
                 "comfy.input_staging_failed",
@@ -2823,13 +2825,17 @@ class ComfyWorkflowRuntime:
             raise exc
         try:
             check_active()
-        except BaseException:
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:
             self._fail(reserved, 'comfy.preflight_stopped', 'Stopped before upstream submission')
             raise
         try:
             self._claim_workflow_load(operation_id)
             check_active()
-        except BaseException:
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception:
             # No private submit has occurred. This exact failed operation may
             # be inspected; a later request needs a fresh operation identity.
             self._fail(reserved, "comfy.resource_load_deferred",

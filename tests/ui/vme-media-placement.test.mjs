@@ -121,3 +121,12 @@ test("metadata probe releases decoder and listeners exactly once, including canc
     assert.equal(media.loads, 1);
   } finally { globalThis.document = original; }
 });
+
+test("mediaClipType is case-insensitive and negative start clamps to zero in overwrite mode", () => {
+  assert.equal(mediaClipType({ media_type: "IMAGE/WEBP" }), "image");
+  assert.equal(mediaClipType({ media_type: "VIDEO/MP4" }), "video");
+  assert.equal(mediaClipType({ media_type: "AUDIO/WAV" }), "audio");
+  const overwritten = mediaPlacementCommand(standard(), [media[0]], { start: -3, mode: "overwrite", makeClipId: ids() });
+  const added = overwritten.type === "compound" ? overwritten.commands.find((c) => c.type === "add_clip") : overwritten;
+  assert.equal(added.clip.timeline_start, 0);
+});

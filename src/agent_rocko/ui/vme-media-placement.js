@@ -20,7 +20,7 @@ const MAX_SECONDS = 86400;
 const round = (value) => Math.round(value * 1000) / 1000;
 
 export function mediaClipType(item) {
-  const family = String(item?.media_type ?? "").split("/", 1)[0];
+  const family = String(item?.media_type ?? "").split("/", 1)[0].trim().toLowerCase();
   return ["video", "image", "audio"].includes(family) ? family : null;
 }
 
@@ -54,8 +54,9 @@ export function mediaPlacementCommand(project, items, { durations = new Map(), s
   const list = Array.from(items ?? []);
   if (!list.length) throw new TypeError("Select media to add to the timeline.");
   if (list.length > MAX_PLACEMENT_ITEMS) throw new RangeError(`Add at most ${MAX_PLACEMENT_ITEMS} items at once.`);
-  const requested = start === null || start === undefined ? null : Number(start);
-  if (requested !== null && !Number.isFinite(requested)) throw new TypeError("Placement time must be a number.");
+  const rawRequested = start === null || start === undefined ? null : Number(start);
+  if (rawRequested !== null && !Number.isFinite(rawRequested)) throw new TypeError("Placement time must be a number.");
+  const requested = rawRequested === null ? null : Math.max(0, rawRequested);
   const commands = [];
   const layers = orderedLayers(project).map((item) => ({ ...item }));
   const created = new Map();

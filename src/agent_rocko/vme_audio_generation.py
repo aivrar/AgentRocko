@@ -1063,11 +1063,26 @@ class VmeAudioGenerationRuntime:
                             plan["seed"],
                             finish=plan["finish"],
                         )
+                    if context.cancelled() or context.deadline_expired():
+                        release_reason = "vme_generation_cancelled"
+                        partial.unlink(missing_ok=True)
+                        self.operations.transition(
+                            reservation,
+                            "failed",
+                            failure_code="vme.audio.cancelled_during_render",
+                        )
+                        raise ApplicationServiceError(
+                            "vme.audio.cancelled",
+                            "VME audio render was cancelled before completion",
+                            status=409,
+                        )
                     if recipe.backend != "fluidsynth":
                         core.write_wav(partial, samples, VME_AUDIO_SAMPLE_RATE)
                     with partial.open("rb+") as stream:
                         os.fsync(stream.fileno())
                     os.replace(partial, output)
+                except ApplicationServiceError:
+                    raise
                 except VmeFluidSynthOutcomeUnknown:
                     release_reason = "vme_midi_process_outcome_unknown"
                     self.operations.transition(reservation, "indeterminate",
