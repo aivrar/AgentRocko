@@ -1307,15 +1307,24 @@ class GlobalResourceBroker:
             if reason is not None:
                 raise GlobalResourceLeaseRejected(reason)
         except BaseException:
-            self.release_model_load(receipt, token)
+            self.release_model_load(receipt, token, now_ns=now_ns)
             raise
         return token
 
-    def release_model_load(self, receipt: GlobalResourceLeaseReceipt, phase_token: str) -> None:
+    def release_model_load(
+        self,
+        receipt: GlobalResourceLeaseReceipt,
+        phase_token: str,
+        *,
+        now_ns: int | None = None,
+    ) -> None:
         """End this exact phase, never a later phase or the resource reservation."""
         if not isinstance(receipt, GlobalResourceLeaseReceipt):
             raise TypeError("receipt must be a GlobalResourceLeaseReceipt")
         phase_token = _identifier(phase_token, "phase_token")
+        observed_now_ns = (
+            max(time.time_ns(), 1) if now_ns is None else _positive_int(now_ns, "now_ns")
+        )
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
@@ -1339,7 +1348,7 @@ class GlobalResourceBroker:
                 raise GlobalResourceLeaseRejected("model load phase is no longer exact")
             events = []
             self._finalize_expired_after_cleanup_locked(
-                connection, row, now_ns=max(time.time_ns(), 1), debug_events=events,
+                connection, row, now_ns=observed_now_ns, debug_events=events,
             )
             connection.execute("COMMIT")
             self._emit_debug_events(events)
