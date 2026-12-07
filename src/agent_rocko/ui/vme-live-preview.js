@@ -43,8 +43,14 @@ export function liveTimelineView(project) {
   const visual = clips.filter(clip => clip.type === "video" || clip.type === "image")
     .sort((a, b) => a.startAt - b.startAt || a.track - b.track || a.id.localeCompare(b.id));
   const pairs = [...(source.transitions ?? []), ...(source.transition_pairs ?? [])];
+  const pairByEndpoints = new Map();
+  for (const item of pairs) {
+    if (!item || typeof item.from_clip_id !== "string" || typeof item.to_clip_id !== "string") continue;
+    const key = `${item.from_clip_id}\0${item.to_clip_id}`;
+    if (!pairByEndpoints.has(key)) pairByEndpoints.set(key, item);
+  }
   const transitions = visual.slice(0, -1).map((clip, index) => {
-    const pair = pairs.find(item => item.from_clip_id === clip.id && item.to_clip_id === visual[index + 1].id);
+    const pair = pairByEndpoints.get(`${clip.id}\0${visual[index + 1].id}`);
     return pair ? { ...pair } : { type: "cut", duration: 0 };
   });
   return {

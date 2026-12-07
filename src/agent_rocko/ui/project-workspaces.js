@@ -118,11 +118,15 @@ function finiteTimelineNumber(value, fallback = 0) {
 export function timelineExtent(project, minimum = 1) {
   const clips = Array.isArray(project?.timeline?.clips) ? project.timeline.clips : [];
   return Math.max(minimum, ...clips.map((clip) => {
-    const start = finiteTimelineNumber(clip.timeline_start ?? clip.start_at, 0);
-    const duration = Math.max(0, finiteTimelineNumber(
-      clip.duration,
-      finiteTimelineNumber(clip.out_time, 0) - finiteTimelineNumber(clip.in_time ?? clip.start, 0)
-    ));
+    if (clip && typeof clip === "object" && typeof clip.id === "string" && clip.id) {
+      return clipTiming(clip).end;
+    }
+    const start = Math.max(0, finiteTimelineNumber(clip?.timeline_start ?? clip?.start_at, 0));
+    const inTime = Math.max(0, finiteTimelineNumber(clip?.in_time ?? clip?.start, 0));
+    const hasOut = typeof clip?.out_time === "number" && Number.isFinite(clip.out_time);
+    const duration = hasOut
+      ? Math.max(0, clip.out_time - inTime)
+      : Math.max(0, finiteTimelineNumber(clip?.duration, 0));
     return start + duration;
   }));
 }

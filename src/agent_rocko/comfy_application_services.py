@@ -608,7 +608,7 @@ def build_comfy_application_service_bindings(
             )
         except ApplicationServiceError:
             raise
-        except BaseException as exc:
+        except Exception as exc:
             if isinstance(exc, ComfyInstanceUnknownError):
                 raise ApplicationServiceError(
                     "comfy.instance_unknown", str(exc), status=404
@@ -621,7 +621,7 @@ def build_comfy_application_service_bindings(
                 raise ApplicationServiceError(
                     "comfy.lifecycle_failed", str(exc), status=409
                 ) from None
-            raise _translate(exc) from None
+            raise _translate(exc, _context) from None
 
     def workflows(
         context: ApplicationServiceContext, payload: Mapping[str, Any]

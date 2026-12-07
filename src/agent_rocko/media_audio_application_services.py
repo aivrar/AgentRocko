@@ -913,11 +913,14 @@ class MediaAudioRuntime:
                     artifact_id=str(result["artifact"]["artifact_id"]),
                 )
                 output.unlink(missing_ok=True)
+                output.with_name(".tmp." + output.name).unlink(missing_ok=True)
                 return self._completed(completed)
             except ApplicationServiceError:
                 raise
-            except BaseException as exc:
+            except Exception as exc:
                 state = "indeterminate" if output.exists() else "failed"
+                if state == "failed":
+                    output.with_name(".tmp." + output.name).unlink(missing_ok=True)
                 self.operations.transition(
                     snapshot,
                     state,
@@ -964,6 +967,7 @@ class MediaAudioRuntime:
                     status=409,
                 )
             if not output.exists():
+                output.with_name(".tmp." + output.name).unlink(missing_ok=True)
                 self.operations.transition(
                     snapshot,
                     "failed",

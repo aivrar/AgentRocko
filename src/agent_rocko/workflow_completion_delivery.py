@@ -560,12 +560,12 @@ class WorkflowCompletionDelivery:
                 stage = "thread_start"
                 with self._lock:
                     for workflow_id in tuple(self._pending):
-                        if (self._stop.is_set() or self._health_state == "failed"
-                                or len(self._deliveries) >= self.max_parallel):
-                            break
                         if workflow_id in self._deliveries:
                             self._pending.pop(workflow_id, None)
                             continue
+                        if (self._stop.is_set() or self._health_state == "failed"
+                                or len(self._deliveries) >= self.max_parallel):
+                            break
                         worker = threading.Thread(target=self._deliver,
                             args=(workflow_id,), name="ar-parent-delivery", daemon=True)
                         self._deliveries[workflow_id] = worker

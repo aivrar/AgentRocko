@@ -2263,19 +2263,36 @@ def _timeline_transform(
             remove_fields: list[str] = []
             if command_type == "move_clip":
                 _fields(command, {"type", "clip_id", "timeline_start", "track"})
-                patch = {
-                    "timeline_start": command.get("timeline_start"),
-                    "track": command.get("track"),
-                }
+                patch = {}
+                if "timeline_start" in command:
+                    if command["timeline_start"] is None:
+                        raise ApplicationServiceError(
+                            "vme.invalid_request",
+                            "command.timeline_start cannot be null",
+                        )
+                    patch["timeline_start"] = command["timeline_start"]
+                if "track" in command:
+                    if command["track"] is None:
+                        raise ApplicationServiceError(
+                            "vme.invalid_request",
+                            "command.track cannot be null",
+                        )
+                    patch["track"] = command["track"]
+                if not patch:
+                    raise ApplicationServiceError(
+                        "vme.invalid_request",
+                        "move_clip requires timeline_start or track",
+                    )
             elif command_type == "resolve_placeholder":
                 _fields(
                     command, {"type", "clip_id", "media_id", "duration", "out_time"}
                 )
+                media_id = _entity(command.get("media_id"), "command.media_id")
                 placeholder = previous.get("placeholder")
                 if (isinstance(placeholder, Mapping) and placeholder.get("needs_duration")
                         and "duration" not in command and "out_time" not in command):
                     raise ApplicationServiceError("vme.invalid_request", "This imported clip requires an explicit duration or out_time")
-                patch = {"media_id": command.get("media_id"), "placeholder": None}
+                patch = {"media_id": media_id, "placeholder": None}
                 if "duration" in command:
                     patch["duration"] = command["duration"]
                 if "out_time" in command:
@@ -2334,6 +2351,40 @@ def _timeline_transform(
                 if not isinstance(transition, dict):
                     raise ApplicationServiceError(
                         "vme.invalid_request", "command.transition must be an object"
+                    )
+                if collection == "transition_pairs" and "id" not in transition:
+                    from_id = _entity(
+                        transition.get("from_clip_id"),
+                        "command.transition.from_clip_id",
+                    )
+                    to_id = _entity(
+                        transition.get("to_clip_id"),
+                        "command.transition.to_clip_id",
+                    )
+                    if any(
+                        row.get("from_clip_id") == from_id
+                        and row.get("to_clip_id") == to_id
+                        for row in transition_items
+                    ):
+                        raise ApplicationServiceError(
+                            "vme.transition_conflict",
+                            "transition pair already exists",
+                            status=409,
+                        )
+                    transition_items.append(transition)
+                    # Receipt identity only; never inject an ID into the saved pair.
+                    pair_id = "transition-pair:" + hashlib.sha256(
+                        (from_id + "\0" + to_id).encode()
+                    ).hexdigest()[:32]
+                    return (
+                        project,
+                        [pair_id],
+                        {
+                            "type": "remove_transition",
+                            "collection": "transition_pairs",
+                            "from_clip_id": from_id,
+                            "to_clip_id": to_id,
+                        },
                     )
                 transition_id = _entity(transition.get("id"), "command.transition.id")
                 try:
@@ -2418,6 +2469,43 @@ def _timeline_transform(
                     (from_id + "\0" + to_id).encode()
                 ).hexdigest()[:32]
                 return project, [pair_id], inverse
+            if command_type == "remove_transition" and (
+                "from_clip_id" in command or "to_clip_id" in command
+            ):
+                _fields(command, {"type", "collection", "from_clip_id", "to_clip_id"})
+                if collection != "transition_pairs":
+                    raise ApplicationServiceError(
+                        "vme.invalid_request",
+                        "endpoint selectors require transition_pairs",
+                    )
+                from_id = _entity(command.get("from_clip_id"), "command.from_clip_id")
+                to_id = _entity(command.get("to_clip_id"), "command.to_clip_id")
+                matches = [
+                    (i, row)
+                    for i, row in enumerate(transition_items)
+                    if row.get("from_clip_id") == from_id
+                    and row.get("to_clip_id") == to_id
+                ]
+                if len(matches) != 1:
+                    raise ApplicationServiceError(
+                        "vme.transition_conflict",
+                        "transition endpoints must identify exactly one saved pair",
+                        status=409,
+                    )
+                index, previous = matches[0]
+                transition_items.pop(index)
+                pair_id = "transition-pair:" + hashlib.sha256(
+                    (from_id + "\0" + to_id).encode()
+                ).hexdigest()[:32]
+                return (
+                    project,
+                    [pair_id],
+                    {
+                        "type": "add_transition",
+                        "collection": "transition_pairs",
+                        "transition": dict(previous),
+                    },
+                )
             transition_id = _entity(
                 command.get("transition_id"), "command.transition_id"
             )
@@ -3223,8 +3311,14 @@ def build_vme_application_service_bindings(
                             "vme.invalid_request", "srt_artifact_id must be a CAS artifact identity"
                         )
                     manifest = authority.artifacts.verify(artifact_id)
-                    if (manifest.media_type != "application/x-subrip"
-                            or manifest.size_bytes > MAX_VME_SUBTITLE_SOURCE_BYTES):
+                    base_media_type = (
+                        str(manifest.media_type or "").split(";", 1)[0].strip().lower()
+                    )
+                    if (
+                        base_media_type
+                        not in {"application/x-subrip", "text/srt", "text/x-srt"}
+                        or manifest.size_bytes > MAX_VME_SUBTITLE_SOURCE_BYTES
+                    ):
                         raise ApplicationServiceError(
                             "vme.invalid_request", "SRT artifact has the wrong type or exceeds the subtitle limit"
                         )

@@ -56,3 +56,14 @@ test("preview rejects unresolved media and external URLs instead of using donor 
   source.media_bin = [{ media_id: "source", artifact_id: "https://example.com/video.mp4" }];
   assert.throws(() => liveTimelineView(source), /missing its media artifact/);
 });
+
+test("live view indexes transition pairs while preserving first-match precedence", () => {
+  const source = project();
+  source.timeline.transitions = [
+    { id: "legacy-first", from_clip_id: "first", to_clip_id: "second", type: "dissolve", duration: 0.8 }
+  ];
+  const view = liveTimelineView(source);
+  assert.equal(view.transitions.length, 1);
+  assert.equal(view.transitions[0].type, "dissolve");
+  assert.equal(view.transitions[0].duration, 0.8);
+});
