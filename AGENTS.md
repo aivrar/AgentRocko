@@ -11,7 +11,7 @@ Keep completion claims honest and scoped. Respect the user's existing instructio
 
 # Large rebuilds and migrations
 
-The user superseded the prior large-build approval requirement on 2026-10-27: "you dont need my approval for any new big builds so long as it is correct". Necessary large builds may proceed without another approval checkpoint after validating their inputs, purpose and recovery path. Explain expected size/time before starting; avoid unnecessary full rebuilds for source-only changes. Finish an already-running operation unless the user asks to stop it; continue independent source work and bounded tests. This does not authorize deleting user data or skipping qualification and recovery safeguards.
+Never start a large, image, or rootfs rebuild without explicit user permission first. Agent Rocko is developed so `src` files can be edited and deployed cleanly via small source transactions, and full rebuilds should be rare or never. If a large rebuild ever appears necessary, explain what would be rebuilt, why, expected size/time, and the recovery path, and wait for the user's explicit approval before starting. Finish an already-running authorized operation unless the user asks to stop it; continue independent source work and bounded tests. This does not authorize deleting user data or skipping qualification and recovery safeguards.
 
 # Storage placement
 

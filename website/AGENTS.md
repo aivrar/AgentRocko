@@ -32,7 +32,8 @@ hold supporting notes).
 - Never print/copy/commit passwords or private-key contents. .env is git-ignored.
 - Shared VPS serves other projects. Preserve Fliporium, other services and the shared Caddyfile.
 - Do not deploy just to resume or refresh the handoff; follow the new user request.
-- The parent AgentRocko worktree is heavily dirty and website/ is untracked. No commits.
+- website/ is tracked in the parent AgentRocko repository (website/.env stays git-ignored).
+  Do not commit or push website changes unless the user asks.
 - Parked ideas in the handoff are not authorization to implement them.
 
 ## First server access check

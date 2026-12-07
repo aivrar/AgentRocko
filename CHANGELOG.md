@@ -3,6 +3,36 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [Unreleased]
+
+Changes on `main` since `v0.2.0` (`baca987`), up to `5d68ed4`.
+
+### Added
+- **Community GitHub reporting:** a sanitized `github.report_upstream_bug` tool with its own Approval Card, which records `local_ui_approved`, plus issue/PR templates and `CONTRIBUTING.md` on the upstream allowlist. Upstream fix PRs now support chunked GitHub reads and surgical patch PRs for large files.
+- **Canvas and Live Browser:** an upgraded "display anything" Canvas and an interactive Windows Edge WebView2 Live Browser. Also a served `canvas-renderers.js`, a CSP-safe local media bridge, and Unsplash/Pexels/Pixabay (ImageBuddy) photo URLs in Canvas.
+- **Inference engines:** the Project Maya engine (`inference.maya`), Magnitude `api_version` 2 support (including model-store flags), the Strata 0.1.75.1 `strata-q4-lite` shape engine with auto-selection, q4_lite-compiled GGUF binaries for Qwen4 GGUF models, and an SGLang `skip_server_warmup` option for cold Ampere JIT compilation.
+- **Dynamic engine install tools** (discovery `140`), with resolver fixes for Strata v0.2.28 and tqLLM v2.0.0, and support for the Strata 0.1.73 `engine-component.json` layout.
+- **Orchestrator governance:** master/sub-orchestrator parity is enforced, upward permission changes are blocked, and only the master orchestrator or the user may restart or update the application. New remote provider limits are hot-added live, and agents can be parented under owned sub-orchestrators.
+- **ComfyUI:** qualified `omni_bridge` multi-GPU nodes are exposed to isolated ComfyUI runtimes, with bytecode writes disabled.
+
+### Fixed & Improved
+- **Startup and storage performance:** a covering index for `session_routing_fingerprint`, built off the startup critical path on large databases. Also no redundant SQLite `journal_mode` write locks on hot connect paths, and a higher default `busy_timeout`.
+- **Runtime updates:** bounded worker stderr tails and failure notes when background runtime updates fail. The default timeout for large CUDA native assets is now 1200 s, progress fsyncs are throttled to 2 s, pinned cu13 math wheels are staged for lean-image CUDA source builds, and pack/runtime verification is faster and runs in parallel.
+- **Strata/Qwen4:** the Strata native binary is probed with `--version` (avoiding an upstream `--help` crash). Also fixed: the IQ pack `--spec` requirement, the Shard 2 PLE lookup, mmap PLE IO, and the 40x256 expert profile.
+- **Sub-orchestrators and CLI agents:** wide sub-orchestrator capabilities are honored in recursive tool registries. Trailing strict review JSON is extracted for multi-turn CLI reviewers, Grok's inner Landlock sandbox is disabled when the AR MCP bridge is attached, and `ExecutionSourceReader` is bounded per tool receipt.
+- **Reliability hardening rounds:**
+  - Comfy: wait/preview/startup cleanup, lock-busy mapped to HTTP 409.
+  - Speech: thread admission and lease release on maintenance errors.
+  - Memory: SQLite lock handling.
+  - Proxy relay: shutdown guards.
+  - Self-build: corrupt-journal handling.
+  - Resource broker: dead-owner activity recovery at shutdown.
+  - VME: API/UI parity, transition counting, and per-device GPU encoder probe handling.
+  - Omni: `/proc/meminfo` fallback.
+  - Finished media: cancel races.
+  - Also: `model_bind` timeouts, and the guards for VME audio, TTS, Omni and Browser.
+- **UI:** GPU-composited animations, Workflows label spacing, and the JSON report import banner.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
