@@ -406,6 +406,37 @@ def test_grok_text_before_and_after_a_tool_both_stay_in_the_answer():
     assert steps.final_text == "First part.\nSecond part."
 
 
+def test_trailing_review_json_extracts_grok_multiturn_verdict_strictly():
+    from agent_rocko.cli_job_fabric import _trailing_review_json
+    from agent_rocko.orchestration_review import parse_workflow_review
+
+    plan_sha = "a" * 64
+    ev_sha = "b" * 64
+    verdict_json = (
+        f'{{"schema_version":2,"plan_sha256":"{plan_sha}","verdict":"approved",'
+        f'"summary":"Verified.","evidence_sha256":["{ev_sha}"],'
+        f'"blocking_findings":[],"suggested_tasks":[]}}'
+    )
+    narration = (
+        "I'll independently review the worker output.\n"
+        "Checking the artifacts and lifecycle evidence.\n\n"
+        + verdict_json
+    )
+    extracted = _trailing_review_json(narration)
+    assert extracted == verdict_json
+    parsed = parse_workflow_review(extracted, [ev_sha], plan_sha256=plan_sha, worker_ids=["w1"])
+    assert parsed["verdict"] == "approved"
+
+    # Trailing non-whitespace prose after the JSON object must NOT be accepted.
+    assert _trailing_review_json(narration + "\nExtra trailing note") is None
+    # Duplicate keys are still caught by parse_workflow_review because raw JSON is preserved.
+    dup = verdict_json.replace('"verdict":"approved"', '"verdict":"approved","verdict":"rejected"')
+    dup_extracted = _trailing_review_json("Narration.\n\n" + dup)
+    assert dup_extracted == dup
+    with pytest.raises(ValueError, match="invalid finite JSON review"):
+        parse_workflow_review(dup_extracted, [ev_sha], plan_sha256=plan_sha, worker_ids=["w1"])
+
+
 def test_each_cli_has_its_own_off_hosts_and_a_user_list_replaces_them():
     assert OFF_HOSTS_SEED["codex"] == {"chatgpt.com", "auth.openai.com"}
     assert {"api.anthropic.com", "platform.claude.com"} == OFF_HOSTS_SEED["claude-sdk"]
