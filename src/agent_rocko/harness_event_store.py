@@ -785,7 +785,10 @@ class HarnessEventStore:
             connection.row_factory = sqlite3.Row
             connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
             # Reads never block a commit in WAL. FULL keeps the durability this authority always had.
-            mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+            # Check journal_mode before writing so routine reads/writes avoid an exclusive lock.
+            mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+            if str(mode).lower() != "wal":
+                mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
             if str(mode).lower() != "wal":
                 raise HarnessEventStoreError("harness database must use WAL journal mode")
             connection.execute("PRAGMA synchronous=FULL")

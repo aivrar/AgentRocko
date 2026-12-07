@@ -182,7 +182,7 @@ class GlobalResourceBroker:
             str, GlobalProviderQuotaLimit | Mapping[str, Any]
         ]
         | None = None,
-        busy_timeout_ms: int = 5_000,
+        busy_timeout_ms: int = 20_000,
         debug_log: OperationDebugLog | None = None,
         pressure_guard: Callable[[GlobalResourceRequest], str | None] | None = None,
     ) -> None:
@@ -309,7 +309,9 @@ class GlobalResourceBroker:
         try:
             connection.row_factory = sqlite3.Row
             connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
-            mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+            mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+            if str(mode).lower() != "delete":
+                mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
             if str(mode).lower() != "delete":
                 raise GlobalResourceBrokerError(
                     "broker database must use DELETE journal mode"
