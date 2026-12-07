@@ -856,3 +856,122 @@ fn ready_while_stop_choice_is_open_wins() -> Result<()> {
     assert_eq!(fs::read_to_string(state.join("runtime-ready.guard"))?, "launch-test\n");
     Ok(())
 }
+
+#[test]
+fn the_guest_stop_carries_the_folder_its_start_was_given() {
+    let config = super::WslDistroConfig { distro_name: "linbox-Agent_Rocko".to_owned() };
+    let state = Path::new("E:/portable/guardian-state");
+    let command = super::guest_stop_command(&config, state);
+    assert_eq!(command.get_program(), "wsl.exe");
+    let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    assert_eq!(args, ["-d", "linbox-Agent_Rocko", "-u", "root", "--exec", "/bin/bash",
+        "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"]);
+    let envs: std::collections::BTreeMap<String, Option<String>> = command.get_envs()
+        .map(|(key, value)| (key.to_string_lossy().into_owned(), value.map(|value| value.to_string_lossy().into_owned())))
+        .collect();
+    assert_eq!(envs.get("AGENT_ROCKO_SOURCE_UPDATE_ROOT").cloned().flatten().map(PathBuf::from),
+        Some(state.join("application-source")));
+    let wslenv = envs.get("WSLENV").cloned().flatten().unwrap_or_default();
+    assert!(wslenv.split(':').any(|entry| entry == "AGENT_ROCKO_SOURCE_UPDATE_ROOT/pu"), "{wslenv}");
+}
+
+#[test]
+fn a_start_given_up_with_nothing_on_probation_stops_like_a_close_and_keeps_its_reason() {
+    use super::{ErrorKind, GuardianError, cancelled, end_cancelled_start, fail, ordinary_cancelled_start, unsettled_after};
+    use std::cell::Cell;
+    const TIMEOUT: &str = "Starting Agent Rocko did not finish within 5 minutes.";
+    let unsettled = super::helper::Unsettled.to_string();
+    assert!(ordinary_cancelled_start(&cancelled(TIMEOUT), false, false));
+    assert!(!ordinary_cancelled_start(&cancelled(TIMEOUT), true, false), "a replacement keeps the strict path");
+    assert!(!ordinary_cancelled_start(&cancelled(TIMEOUT), false, true), "a source update on probation too");
+    assert!(!ordinary_cancelled_start(&fail(TIMEOUT), false, false));
+    assert!(!ordinary_cancelled_start(&GuardianError(TIMEOUT.into(), ErrorKind::Unconfirmed), false, false));
+    // Stopped and retired: the real reason and its kind, so the close releases the disks.
+    let (stops, retires) = (Cell::new(0), Cell::new(0));
+    let ended = end_cancelled_start(cancelled(TIMEOUT), || { stops.set(stops.get() + 1); Ok(()) },
+        || { retires.set(retires.get() + 1); Ok(()) });
+    assert_eq!((ended.0.as_str(), ended.1, stops.get(), retires.get()), (TIMEOUT, ErrorKind::Cancelled, 1, 1));
+    // An ordinary stop failure is added to the reason; the job is still retired.
+    let ended = end_cancelled_start(cancelled(TIMEOUT),
+        || Err(fail("exact Agent Rocko WSL distro survived termination")), || { retires.set(retires.get() + 1); Ok(()) });
+    assert!(ended.0.starts_with(TIMEOUT) && ended.0.contains("survived termination"), "{}", ended.0);
+    assert_eq!((ended.1, retires.get()), (ErrorKind::Cancelled, 2));
+    // A stop Windows cannot confirm stays unconfirmed, still naming the reason first.
+    let ended = end_cancelled_start(cancelled(TIMEOUT), || Err(GuardianError(unsettled.clone(), ErrorKind::Unconfirmed)),
+        || Ok(()));
+    assert_eq!(ended.1, ErrorKind::Unconfirmed);
+    assert!(ended.0.starts_with(TIMEOUT) && ended.0.contains(&unsettled), "{}", ended.0);
+    // A job that cannot be retired is unsettled too.
+    let ended = end_cancelled_start(cancelled(TIMEOUT), || Ok(()), || Err(fail("Windows is still stopping the helper")));
+    assert_eq!(ended.1, ErrorKind::Unconfirmed);
+    assert!(ended.0.starts_with(TIMEOUT) && ended.0.ends_with(&unsettled), "{}", ended.0);
+    // The strict path keeps the reason as well, and never repeats the unsettled words.
+    let strict = unsettled_after(&cancelled(TIMEOUT));
+    assert_eq!((strict.0, strict.1), (format!("{TIMEOUT} {unsettled}"), ErrorKind::Unconfirmed));
+    let again = unsettled_after(&GuardianError(unsettled.clone(), ErrorKind::Unconfirmed));
+    assert_eq!(again.0, unsettled);
+}
+
+fn guest_of(fields: &str) -> Option<super::backend_check::Guest> {
+    let line = format!("instance=launch-test svc=0:0 oplog=1:1 shutdown_age_ms=none tail_span_ms=all binds=ok {fields}");
+    super::backend_check::parse(line.as_bytes())
+}
+
+#[test]
+fn a_user_stop_is_finished_only_when_nothing_of_it_is_left() {
+    use super::backend_check::stop_finished;
+    assert!(stop_finished(Some(false), None, "launch-test"));
+    for done in ["pid=dead procs=none", "pid=none procs=none", "pid=dead procs=serve others=none"] {
+        assert!(stop_finished(Some(true), guest_of(done).as_ref(), "launch-test"), "{done}");
+    }
+    assert!(stop_finished(Some(true), guest_of("pid=none procs=none").map(|mut guest| { guest.instance = None; guest })
+        .as_ref(), "launch-test"), "an identity removed by the stop");
+    for busy in ["pid=alive procs=none", "pid=dead procs=stop", "pid=dead procs=serve", "pid=dead procs=start",
+        "pid=none procs=none others=setup", "pid=invalid procs=none"] {
+        assert!(!stop_finished(Some(true), guest_of(busy).as_ref(), "launch-test"), "{busy}");
+    }
+    assert!(!stop_finished(Some(true), guest_of("pid=dead procs=none").as_ref(), "launch-other"), "another launch");
+    assert!(!stop_finished(Some(true), None, "launch-test"), "an unread guest");
+    assert!(!stop_finished(None, None, "launch-test"), "an unread distro list");
+}
+
+fn watch_stop(answers: Vec<(Option<bool>, &'static str)>, said: Word, seconds: u32)
+    -> Result<(super::RunningOutcome, usize, String)> {
+    let state = state()?;
+    let mut runtime = child(seconds)?;
+    let mut guest = Scripted { answers, next: 0, binds: "ok", said };
+    let outcome = super::watch_ready_runtime(&mut runtime, &state, &active()?, "launch-test", &mut guest,
+        Some("linbox-Agent_Rocko"), Duration::from_millis(50));
+    let still_running = runtime.try_wait()?.is_none();
+    let _ = runtime.kill();
+    let _ = runtime.wait();
+    let outcome = outcome?;
+    if matches!(outcome, super::RunningOutcome::UserStopped) {
+        assert!(still_running, "the watch only reports; the loop closes the runtime");
+    }
+    Ok((outcome, guest.next, fs::read_to_string(state.join("operations.jsonl")).unwrap_or_default()))
+}
+
+#[test]
+fn after_ready_a_finished_user_stop_ends_the_watch_cleanly() -> Result<()> {
+    // The distro itself stopped after "stopping": the guest is never asked, so it is not started again.
+    let (outcome, asked, log) = watch_stop(vec![(Some(false), "")], Word::Stopping, 60)?;
+    assert!(matches!(outcome, super::RunningOutcome::UserStopped));
+    assert_eq!(asked, 0);
+    assert!(log.contains("\"event_type\":\"guardian.runtime.user-stopped\",\"outcome\":\"backend-stopped\""), "{log}");
+    // A running distro: not while the stop, the server or a start is still there; then at once.
+    let (outcome, asked, _) = watch_stop(vec![(Some(true), "pid=alive procs=stop others=stop"),
+        (Some(true), "pid=alive procs=serve others=serve"), (Some(true), "pid=dead procs=start others=start"),
+        (Some(true), "pid=dead procs=none others=none")], Word::Stopping, 60)?;
+    assert!(matches!(outcome, super::RunningOutcome::UserStopped));
+    assert_eq!(asked, 4, "each unfinished answer was waited through");
+    Ok(())
+}
+
+#[test]
+fn after_ready_a_stopped_backend_without_the_stopping_word_is_never_a_user_stop() -> Result<()> {
+    let (outcome, _, log) = watch_stop(vec![(Some(false), "")], Word::Unknown, 3)?;
+    assert!(!matches!(outcome, super::RunningOutcome::UserStopped));
+    assert!(!log.contains("guardian.runtime.user-stopped"), "{log}");
+    Ok(())
+}

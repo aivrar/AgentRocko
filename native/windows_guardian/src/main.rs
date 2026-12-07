@@ -2597,9 +2597,18 @@ fn launch_runtime(
 // block the clock. The parent already confirmed its original Windows job is empty.
 fn confirm_linux_stopped(files: &[&Path], unregistering: bool) -> bool {
     let Ok(exe) = env::current_exe() else { return false };
-    helper::probe(Command::new(exe).arg("--guardian-confirm-stop").arg(if unregistering { "unregister" } else { "work" }).args(files), Duration::from_secs(12))
+    // Room for `--terminate`, the worker's bounded wait for WSL to let its disk go
+    // (`CONFIRM_SETTLE`) and its two stability pauses on a slow USB drive.
+    helper::probe(Command::new(exe).arg("--guardian-confirm-stop").arg(if unregistering { "unregister" } else { "work" }).args(files), Duration::from_secs(30))
         .is_ok_and(|out| out.status.success())
 }
+
+/// How long the worker waits, after `--terminate`, for WSL to show the distro stopped and let its disk go.
+const CONFIRM_SETTLE: Duration = Duration::from_secs(20);
+/// What `--terminate` leaves for a moment: the distro still listed, or its disk still open (sharing violation).
+const STILL_CHANGING: &str = "Linux is still changing";
+const DISK_STILL_OPEN: &str = "A Linux disk is still open";
+const ERROR_SHARING_VIOLATION: i32 = 32;
 
 fn confirm_stop_worker(files: &[PathBuf], unregistering: bool) -> Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -2619,17 +2628,32 @@ fn confirm_stop_worker(files: &[PathBuf], unregistering: bool) -> Result<()> {
         |p| match OpenOptions::new().read(true).share_mode(0).open(p) {
             Ok(f) => { let m = f.metadata()?; Ok(Some((m.len(), m.modified()?))) }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Err(fail(DISK_STILL_OPEN)),
             Err(e) => Err(e.into()),
         },
-        || thread::sleep(Duration::from_secs(1)))
+        || thread::sleep(Duration::from_secs(1)),
+        settle_within(CONFIRM_SETTLE, Duration::from_millis(500)))
+}
+
+/// A retry budget for `confirm_stop`, counted from its first use: true after one wait, false once spent.
+fn settle_within(budget: Duration, every: Duration) -> impl FnMut() -> bool {
+    let mut until = None;
+    move || {
+        let until = *until.get_or_insert_with(|| Instant::now() + budget);
+        if Instant::now() + every > until { return false; }
+        thread::sleep(every);
+        true
+    }
 }
 
 // An import invisible to the service could still register after its client dies.
 // Only unregister has a verifiable absent end state, including its original disk.
+// Each closure is one Windows or WSL action, so tests decide every answer and never sleep.
+#[allow(clippy::too_many_arguments)]
 fn confirm_stop<T: Eq>(files: &[PathBuf], unregistering: bool,
     mut owned: impl FnMut() -> Result<Option<PathBuf>>, terminate: impl FnOnce() -> Result<bool>,
     mut stopped: impl FnMut() -> Result<bool>, mut sample: impl FnMut(&Path) -> Result<Option<T>>,
-    mut pause: impl FnMut()) -> Result<()> {
+    mut pause: impl FnMut(), mut settle: impl FnMut() -> bool) -> Result<()> {
     let before = owned()?;
     if let Some(disk) = &before {
         if disk.as_os_str().is_empty() || !terminate()? { return Err(fail("Windows did not confirm termination")); }
@@ -2637,10 +2661,17 @@ fn confirm_stop<T: Eq>(files: &[PathBuf], unregistering: bool,
         return Err(fail("Unknown Linux operation"));
     }
     let mut snapshot = || -> Result<Vec<_>> {
-        if owned()? != before || !stopped()? { return Err(fail("Linux is still changing")); }
+        if owned()? != before || !stopped()? { return Err(fail(STILL_CHANGING)); }
         files.iter().chain(before.iter()).map(|p| sample(p)).collect()
     };
-    let first = snapshot()?;
+    // `--terminate` can return before WSL shows the distro stopped or lets its disk go. Only those two answers wait
+    // (as long as `settle` allows); every other answer, and the stability checks below, decide at once.
+    let first = loop {
+        match snapshot() {
+            Err(error) if (error.0 == STILL_CHANGING || error.0 == DISK_STILL_OPEN) && settle() => {}
+            first => break first?,
+        }
+    };
     if before.is_none() && first.iter().any(Option::is_some) { return Err(fail("Linux still has a disk")); }
     if before.is_some() && first.last().is_none_or(Option::is_none) { return Err(fail("Cannot confirm the registered Linux disk")); }
     for _ in 0..2 {
@@ -2650,12 +2681,22 @@ fn confirm_stop<T: Eq>(files: &[PathBuf], unregistering: bool,
     Ok(())
 }
 
-fn request_guest_stop(config: &WslDistroConfig) -> Result<bool> {
-    let mut child = Command::new("wsl.exe")
-        // The installed copy, as the host's start uses: it matches the image, and /opt/app may name another folder.
-        .args(["-d", &config.distro_name, "-u", "root", "--exec", "/bin/bash",
-            "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"])
-        .creation_flags(0x0800_0000).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+/// The guest's own stop, with the application-source folder the start was given: the shutdown records its
+/// state word there even when it was not started by this guardian.
+fn guest_stop_command(config: &WslDistroConfig, state_root: &Path) -> Command {
+    let mut command = Command::new("wsl.exe");
+    // The installed copy, as the host's start uses: it matches the image, and /opt/app may name another folder.
+    command.args(["-d", &config.distro_name, "-u", "root", "--exec", "/bin/bash",
+        "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"]);
+    let mut wslenv = merge_wslenv(env::var_os("WSLENV"));
+    wslenv.push(":AGENT_ROCKO_SOURCE_UPDATE_ROOT/pu");
+    command.env("WSLENV", wslenv).env("AGENT_ROCKO_SOURCE_UPDATE_ROOT", state_root.join("application-source"))
+        .creation_flags(0x0800_0000).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command
+}
+
+fn request_guest_stop(config: &WslDistroConfig, state_root: &Path) -> Result<bool> {
+    let mut child = guest_stop_command(config, state_root).spawn()?;
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
         if let Some(status) = child.try_wait()? { return Ok(status.success()); }
@@ -2689,7 +2730,7 @@ fn stop_runtime(
     if reason == "planned-replacement" && application_source::pending(state_root) {
         application_source::stop(state_root, wsl_config)?;
     }
-    if let Some(config) = wsl_config { let _ = request_guest_stop(config); }
+    if let Some(config) = wsl_config { let _ = request_guest_stop(config, state_root); }
     end_host(child)?;
     if let Some(config) = wsl_config {
         terminate_wsl(config, state_root)?;
@@ -2704,12 +2745,42 @@ fn stop_runtime(
 
 fn finish_watch<T>(result: Result<T>, job: &runtime_job::RuntimeJob, linux: bool) -> Result<T> {
     if let Err(error) = &result && matches!(error.1, ErrorKind::Cancelled | ErrorKind::Unconfirmed) {
-        job.retire().map_err(|_| std::io::Error::other(helper::Unsettled))?;
+        job.retire().map_err(|_| unsettled_after(error))?;
         if linux && error.1 == ErrorKind::Cancelled && !confirm_linux_stopped(&[], false) {
-            return Err(std::io::Error::other(helper::Unsettled).into());
+            return Err(unsettled_after(error));
         }
     }
     result
+}
+
+/// Unsettled, still naming what ended the watch first: the person reads the real reason.
+fn unsettled_after(error: &GuardianError) -> GuardianError {
+    let unsettled = helper::Unsettled.to_string();
+    if error.0.contains(&unsettled) {
+        return GuardianError(error.0.clone(), ErrorKind::Unconfirmed);
+    }
+    GuardianError(format!("{} {unsettled}", error.0), ErrorKind::Unconfirmed)
+}
+
+/// A start given up at its ceiling or by the person may end as an ordinary stop only when no replacement or
+/// source update is on probation; those keep the strict confirmation of `finish_watch`.
+fn ordinary_cancelled_start(error: &GuardianError, replacing: bool, source_on_probation: bool) -> bool {
+    error.1 == ErrorKind::Cancelled && !replacing && !source_on_probation
+}
+
+/// Ends such a start as any other stop (`stop`, then `retire` for what is left in the job) and keeps its real
+/// reason and kind, so the close still releases the disks. Only a stop Windows cannot confirm is unsettled.
+fn end_cancelled_start(error: GuardianError, stop: impl FnOnce() -> Result<()>,
+    retire: impl FnOnce() -> Result<()>) -> GuardianError {
+    let stopped = stop();
+    let retired = retire();
+    match stopped {
+        Err(cleanup) if cleanup.1 == ErrorKind::Unconfirmed =>
+            GuardianError(format!("{} {}", error.0, cleanup.0), ErrorKind::Unconfirmed),
+        _ if retired.is_err() => unsettled_after(&error),
+        Ok(()) => error,
+        Err(cleanup) => GuardianError(format!("{} Stopping it also failed: {cleanup}", error.0), error.1),
+    }
 }
 
 enum ReadinessOutcome {
@@ -3020,6 +3091,8 @@ enum RunningOutcome {
     RestartRequested { check: bool },
     /// The server is gone or silent: the stop reason, and the last healthy probe.
     BackendLost { reason: &'static str, last_healthy: Instant },
+    /// This launch said "stopping" and its backend has since stopped: the user's Shut down, not a failure.
+    UserStopped,
 }
 
 #[derive(Default)]
@@ -3197,12 +3270,34 @@ fn monitor_ready_runtime(
 ) -> Result<RunningOutcome> {
     let config = load_wsl_config(state_root)?;
     let copy = config.as_ref().map(|config| config.distro_name.as_str());
+    watch_ready_runtime(child, state_root, active, instance, checker, copy, Duration::from_secs(10))
+}
+
+/// After this launch said "stopping" and a health probe failed: true once the backend is down with no start, stop
+/// or server left. The distro list is read first; the guest is asked only while the distro still runs, so a
+/// stopped distro is never started again by the asking.
+fn user_stop_finished(checker: &mut dyn backend_check::Probe, instance: &str) -> bool {
+    let running = checker.running();
+    let guest = if running == Some(true) { checker.guest(false) } else { None };
+    backend_check::stop_finished(running, guest.as_ref(), instance)
+}
+
+fn watch_ready_runtime(
+    child: &mut Child,
+    state_root: &Path,
+    active: &ActiveState,
+    instance: &str,
+    checker: &mut dyn backend_check::Probe,
+    copy: Option<&str>,
+    interval: Duration,
+) -> Result<RunningOutcome> {
     let mut health = BackendHealthState::default();
-    let interval = Duration::from_secs(10);
     let mut next_probe = std::time::Instant::now() + interval;
     let mut last_healthy = Instant::now();
     let mut episode = None;
     let mut stopping = None;
+    // Kept once seen: AR's word for this launch is never taken back, and a stop that finished is still this one.
+    let mut saw_stopping = false;
     let stop_samples = helper::Samples::new(vec![state_root.join("runtime-launch.log")]);
     let limits = startup_progress::Limits::standard(Duration::from_millis(active.health_timeout_ms));
     loop {
@@ -3224,7 +3319,8 @@ fn monitor_ready_runtime(
         // The automatic-shrink switch, from AR's chat or Settings: no prompt, so it is taken here.
         shrink::poll(state_root);
         if std::time::Instant::now() >= next_probe {
-            if config.is_some() && checker.word(instance) == backend_check::Word::Stopping {
+            if copy.is_some() && checker.word(instance) == backend_check::Word::Stopping {
+                saw_stopping = true;
                 let now = Instant::now();
                 let progress = stopping.get_or_insert_with(|| startup_progress::Progress::new(now, helper::WORK));
                 stop_samples.observe(progress, now);
@@ -3255,6 +3351,11 @@ fn monitor_ready_runtime(
             if healthy {
                 last_healthy = Instant::now();
                 episode = None;
+            } else if saw_stopping && user_stop_finished(checker, instance) {
+                // Diagnostics are best effort and must never stop supervision.
+                let _ = append_event(state_root, "guardian.runtime.user-stopped", "backend-stopped",
+                    &[("build_id", active.build_id.clone()), ("runtime_pid", child.id().to_string())]);
+                return Ok(RunningOutcome::UserStopped);
             } else if health.unavailable() {
                 let episode = episode.get_or_insert_with(|| backend_check::Episode::new(Instant::now(), limits));
                 // A shutdown row counts back to the last healthy probe, plus one interval.
@@ -3549,7 +3650,7 @@ fn prepare_instance_port(state: &Path, active: &ActiveState, config: &WslDistroC
             && health_ready(active,None,Some(&config.distro_name),Some(prior)) {
             // Registration ownership was verified before reaching this point.
             // The exact last launch answers; another copy is never stopped.
-            let _ = request_guest_stop(config);
+            let _ = request_guest_stop(config, state);
             terminate_wsl(config, state)?;
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
@@ -3736,6 +3837,19 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         previous_launch = Some(instance.clone());
         let ready_started = Instant::now();
         let start = wait_for_readiness(&mut child, &active, state_root, feedback, &instance, checker.as_mut());
+        let start = match start {
+            // An unreadable probation record counts as one: the strict path below decides then.
+            Err(error) if ordinary_cancelled_start(&error, activated.is_some(),
+                !matches!(application_source::expected_revision(state_root), Ok(None))) => {
+                // Diagnostics are best effort; the stop below decides what the person reads.
+                let _ = append_event(state_root, "guardian.runtime.start-given-up", "stopping",
+                    &[("build_id", active.build_id.clone()), ("reason", error.0.clone())]);
+                return Err(end_cancelled_start(error,
+                    || stop_runtime(&mut child, state_root, "startup-timeout", wsl_config.as_ref()),
+                    || Ok(runtime_job.retire()?)));
+            }
+            start => start,
+        };
         match finish_watch(start, &runtime_job, wsl_config.is_some())? {
             ReadinessOutcome::WindowFailed => {
                 append_event(state_root, "guardian.window.failed", "stopped", &[])?;
@@ -3813,7 +3927,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                     return Err(fail("Base application setup failed. See guardian-state/runtime-launch.log. No further automatic retry was started."));
                 }
                 if !clean && let Some(config) = wsl_config.as_ref() {
-                    let _ = request_guest_stop(config);
+                    let _ = request_guest_stop(config, state_root);
                     terminate_wsl(config, state_root)?;
                 }
                 if application_source::expected_revision(state_root)?.is_some() {
@@ -3957,11 +4071,21 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                             return Ok(0);
                         }
                         if let Some(config) = wsl_config.as_ref() {
-                            let _ = request_guest_stop(config);
+                            let _ = request_guest_stop(config, state_root);
                             terminate_wsl(config, state_root)?;
                         }
                         run_was_short = Some(run_ended(state_root, &active, ready_for, start_took, &mut short_runs));
                         crash_count = short_runs;
+                    }
+                    RunningOutcome::UserStopped => {
+                        // As for a start the user stopped: their own stop already ran in the guest.
+                        let pid = child.id();
+                        end_host(&mut child)?;
+                        append_event(state_root, "guardian.runtime.stopped", "stopped",
+                            &[("pid", pid.to_string()), ("reason", "user-stopped".to_owned())])?;
+                        // As after a clean exit. Best effort: a missing marker only means the next start checks fully.
+                        let _ = application_source::mark_clean_exit(state_root);
+                        return Ok(0);
                     }
                     RunningOutcome::BackendLost { reason, .. } => {
                         stop_runtime(&mut child, state_root, reason, wsl_config.as_ref())?;
