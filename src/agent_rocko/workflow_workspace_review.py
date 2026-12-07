@@ -98,7 +98,6 @@ def _reads(fabric, *, operation_id, workload_id, attempt, request_id, include_al
     outcome = MediatedModelToolTurnOutcome.from_dict(json.loads(raw))
     if outcome.run_id != request_id:
         raise ValueError('source review belongs to another request')
-    reader = ExecutionSourceReader(fabric.event_store, fabric.artifact_store)
     reads = []
     for receipt in outcome.tool_receipts:
         if receipt.status != 'succeeded':
@@ -106,6 +105,9 @@ def _reads(fabric, *, operation_id, workload_id, attempt, request_id, include_al
         terminal = fabric.event_store.read_event_by_hash(stream, receipt.terminal_event_hash)
         if terminal is None or terminal.sequence >= final.sequence:
             raise ValueError('source read terminal record differs')
+        # Bound each invocation lookup independently (at most 8 events), matching
+        # nested_workflow_evidence and workflow_public_source_evidence.
+        reader = ExecutionSourceReader(fabric.event_store, fabric.artifact_store)
         _, invocation, actual = reader._tool(terminal)
         if (actual is None or {**actual.as_dict(), 'replayed': receipt.replayed} != receipt.as_dict()
                 or invocation.operation_id != operation_id or invocation.workload_id != workload_id
