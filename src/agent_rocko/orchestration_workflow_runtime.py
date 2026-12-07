@@ -25,7 +25,11 @@ from .harness_event_store import (
 )
 from .log_failure_note import note_failure
 from .orchestration_workflow import OrchestrationWorkflowController, _bounded_id
-from .workflow_completion_delivery import WorkflowCompletionDelivery
+from .workflow_completion_delivery import (
+    WorkflowCompletionDelivery,
+    WorkflowScanStopped,
+    read_stream_until_stopped,
+)
 from .workflow_completion_notice import WorkflowCompletionNotice
 from .nested_workflow import NestedWorkflows
 from .resource_contracts import AdmissionClass, ResourceVector
@@ -38,6 +42,13 @@ _TERMINAL = frozenset({"accepted", "blocked", "cancelled"})
 _PENDING_SCAN_LIMIT = 32
 _EXIT_READ_ATTEMPTS = 3  # S1-P2-1: reads of an exited job's journal tried while the store is busy.
 _MESSAGE_TRIGGER_POLL_NS = 1_000_000_000
+# Workflow shutdown budget, inside the distro's 30 s total. In-flight parent
+# completion deliveries drain in parallel with the dispatcher/job joins.
+WORKFLOW_SHUTDOWN_TIMEOUT_SECONDS = 18
+# A step waiting for resources wakes on a broker release; these remain the
+# fallback for releases made by another process or broker object.
+_RESOURCE_WAIT_DELAYS = (2, 4, 8, 15)
+_RELEASE_WAIT_SLICE_SECONDS = 0.25
 _DRAIN_TIMEOUT_SECONDS = 30
 _SETTLE_WAITS = (.05, .1, .25, .5, 1)  # Source310b: between re-reads of a lease that is still being released.
 # Source311a (road line 2): the dispatcher passes its loop at least every 5 seconds. A pass that comes this much
@@ -453,6 +464,23 @@ class BoundedWorkflowRuntime:
             self._halt_locked()
             self._dispatcher_halted = False  # An explicit stop is never restarted as a self-halt.
             threads = self._threads_locked()
+        # Wave 5: in-flight parent deliveries (ar-parent-delivery) drain while
+        # the dispatcher and jobs are joined, not after them. A slow dispatcher
+        # join had left delivery.stop() a zero budget, so model routes were torn
+        # down under live deliveries. Delivery already stopped accepting above.
+        drained = {}
+
+        def drain_delivery():
+            try:
+                drained["result"] = self.delivery.stop(max(0, deadline - time.monotonic()))
+            except BaseException as error:  # reported on the caller's thread
+                drained["error"] = error
+
+        drainer = threading.Thread(target=drain_delivery, name="ar-workflow-delivery-drain", daemon=True)
+        try:
+            drainer.start()
+        except RuntimeError:
+            drainer = None
         for thread in threads:
             if thread is not threading.current_thread():
                 thread.join(max(0, deadline - time.monotonic()))
@@ -464,7 +492,16 @@ class BoundedWorkflowRuntime:
                 self._pending.clear()
                 self._deferred.clear()
                 self._state = "stopped"
-        delivery = self.delivery.stop(max(0, deadline - time.monotonic()))
+        if drainer is not None:
+            drainer.join(max(0, deadline - time.monotonic()))
+        if "error" in drained:
+            raise drained["error"]
+        if drainer is not None and "result" in drained:
+            delivery = drained["result"]
+        else:
+            # Not started (drain sequentially), or still joining at the deadline.
+            delivery = (self.delivery.stop(max(0, deadline - time.monotonic())) if drainer is None
+                        else self.delivery.snapshot())
         if delivery["thread_count"]:
             with self._lock:
                 self._state = "stopping"
@@ -572,13 +609,19 @@ class BoundedWorkflowRuntime:
             with self._lock:
                 self._recovering = False
 
-    def _directory_item(self, descriptor, *, use_hint=False, _state_out=None):
+    def _directory_item(self, descriptor, *, use_hint=False, _state_out=None, _stop=None):
+        # _stop is given only by the dispatcher's own scan; public listings
+        # still read while a self-halted runtime holds its stop signal set.
+        if _stop is not None and _stop.is_set():
+            raise WorkflowScanStopped("workflow scan stopped")
         head = (descriptor.sequence, descriptor.head_hash)
         with self._hint_lock:
             saved = self._directory_memo.get(descriptor.stream_id)
             if use_hint and saved is not None and saved[0] == head:
                 return dict(saved[1])
-        events = self.store.read_stream(descriptor.stream_id)
+        events = read_stream_until_stopped(self.store, descriptor.stream_id, _stop)
+        if _stop is not None and _stop.is_set():
+            raise WorkflowScanStopped("workflow scan stopped")
         created = [event for event in events if event.event_type == "workflow.created"]
         if len(created) != 1:
             raise ValueError("workflow creation must be unique")
@@ -591,6 +634,8 @@ class BoundedWorkflowRuntime:
         config = json.loads(raw)
         if not isinstance(config, dict) or _canonical(config) != raw:
             raise ValueError("workflow configuration is not canonical")
+        if _stop is not None and _stop.is_set():
+            raise WorkflowScanStopped("workflow scan stopped")
         workflow_id = _bounded_id(config["workflow_id"])
         journal = self.controller._journal(workflow_id)
         if journal.stream_id != descriptor.stream_id or journal.operation_id != descriptor.operation_id:
@@ -612,6 +657,10 @@ class BoundedWorkflowRuntime:
     def _directory_page(self, after_stream_id, limit, required_event_type, *, _scan_hints=False):
         if type(limit) is not int or not 1 <= limit <= 32:
             raise ValueError("limit must be an integer from 1 through 32")
+        if _scan_hints and self._stop.is_set():
+            return {"items": [], "next_cursor": None, "has_more": False, "failed_count": 0,
+                    "incomplete": True, "failures": [], "failure_details": [],
+                    "_head_hints": {}, "_state_hints": {}}
         descriptors = self.store.enumerate_streams(
             after_stream_id=after_stream_id, stream_kind="operation",
             session=self.controller.session,
@@ -619,21 +668,29 @@ class BoundedWorkflowRuntime:
         )
         items, failures, failure_details, heads = [], [], [], {}
         states = {} if _scan_hints else None
+        stop = self._stop if _scan_hints else None
+        stopped = False
         for descriptor in descriptors:
+            if stop is not None and stop.is_set():
+                stopped = True
+                break
             if _scan_hints:
                 self._launch_pending(fresh_only=True)
             try:
-                item = self._directory_item(descriptor, use_hint=_scan_hints, _state_out=states)
+                item = self._directory_item(descriptor, use_hint=_scan_hints, _state_out=states, _stop=stop)
                 items.append(item)
                 heads[item["workflow_id"]] = (descriptor.sequence, descriptor.head_hash)
+            except WorkflowScanStopped:
+                stopped = True  # Shutdown, not a damaged row: end this page quietly.
+                break
             except Exception as error:
                 failures.append(type(error).__name__[:128])
                 failure_details.append(_scan_diagnostic(error, "row_projection", "skip_row"))
         return {
             "items": items,
             "next_cursor": descriptors[-1].stream_id if descriptors else None,
-            "has_more": len(descriptors) == limit,
-            "failed_count": len(failures), "incomplete": bool(failures),
+            "has_more": len(descriptors) == limit and not stopped,
+            "failed_count": len(failures), "incomplete": bool(failures) or stopped,
             "failures": failures, "failure_details": failure_details,
             **({"_head_hints": heads, "_state_hints": states} if _scan_hints else {}),
         }
@@ -1261,6 +1318,7 @@ class BoundedWorkflowRuntime:
         drain_deadline = None
         while not self._stop.is_set():
             job.wake.clear()
+            release_seen = self._release_count()
             state = journal.snapshot()
             if not state["run_requests"]:
                 return
@@ -1346,8 +1404,40 @@ class BoundedWorkflowRuntime:
                 return
             if self._stop.is_set():
                 return
-            job.wake.wait((2, 4, 8, 15)[min(delay_index, 3)])
+            delay = _RESOURCE_WAIT_DELAYS[min(delay_index, len(_RESOURCE_WAIT_DELAYS) - 1)]
+            if result["status"] == "waiting_resources" and release_seen is not None:
+                if self._wait_for_release(job, release_seen, delay):
+                    delay_index = 0  # Room was freed: retry admission promptly.
+                    continue
+            else:
+                job.wake.wait(delay)
             delay_index += 1
+
+    def _release_count(self):
+        count = getattr(self.broker, "release_count", None)
+        if not callable(count) or not callable(getattr(self.broker, "wait_for_release", None)):
+            return None
+        try:
+            value = count()
+        except Exception:
+            return None
+        return value if type(value) is int else None
+
+    def _wait_for_release(self, job, seen, timeout):
+        """Wait for a broker release, a job wake or stop; True only on a release."""
+        deadline = time.monotonic() + timeout
+        while not self._stop.is_set() and not job.wake.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            try:
+                current = self.broker.wait_for_release(seen, min(_RELEASE_WAIT_SLICE_SECONDS, remaining))
+            except Exception:
+                job.wake.wait(remaining)  # Fall back to the plain bounded wait.
+                return False
+            if current != seen:
+                return True
+        return False
 
     def _execution_failed(self, workflow_id, journal, error):
         self._failure(
@@ -1462,7 +1552,7 @@ class BoundedWorkflowRuntime:
 class WorkflowRuntimeShutdownParticipant:
     participant_id = "activity-orchestration-workflows"
 
-    def __init__(self, runtime: BoundedWorkflowRuntime, *, timeout_seconds=10):
+    def __init__(self, runtime: BoundedWorkflowRuntime, *, timeout_seconds=WORKFLOW_SHUTDOWN_TIMEOUT_SECONDS):
         self.runtime = runtime
         self.timeout_seconds = _timeout(timeout_seconds)
 

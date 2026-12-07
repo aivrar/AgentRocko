@@ -4,15 +4,20 @@ from collections import deque
 from contextlib import contextmanager
 import errno
 import hashlib
+import inspect
 import json
 import re
 import threading
 import time
 
 from .harness_event_store import (
-    HarnessEventSpec, HarnessEventStoreIntegrityError, HarnessExecutionLeaseUnavailable,
-    is_sqlite_busy, session_stream_id,
+    HarnessEventSpec, HarnessEventStoreError, HarnessEventStoreIntegrityError,
+    HarnessExecutionLeaseUnavailable, is_sqlite_busy, session_stream_id,
 )
+try:  # Cooperative read cancellation; absent from older event stores.
+    from .harness_event_store import HarnessStreamReadCancelled as _HarnessStreamReadCancelled
+except ImportError:  # pragma: no cover - depends on the installed event store
+    _HarnessStreamReadCancelled = None
 from .log_failure_note import note_failure
 from .mediated_tool_registry import provider_tool_name
 from .model_harness_runtime import HarnessNotificationDeferred
@@ -111,6 +116,46 @@ def _validate_delivery_record():
         yield
     except (HarnessEventStoreIntegrityError, ValueError, TypeError, KeyError) as error:
         raise _InvalidDeliveryRecord('Workflow delivery input is invalid') from error
+
+
+class WorkflowScanStopped(RuntimeError):
+    """Shutdown stopped a workflow scan between or during stream reads."""
+
+
+def _read_accepts_cancellation(read) -> bool:
+    try:
+        parameters = inspect.signature(read).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(parameter.name == "cancellation" or parameter.kind is inspect.Parameter.VAR_KEYWORD
+               for parameter in parameters)
+
+
+def _stream_read_cancelled(error, stop) -> bool:
+    if _HarnessStreamReadCancelled is not None and isinstance(error, _HarnessStreamReadCancelled):
+        return True
+    if type(error).__name__ == "HarnessStreamReadCancelled":
+        return True
+    return stop.is_set() and isinstance(error, HarnessEventStoreError)
+
+
+def read_stream_until_stopped(store, stream_id, stop, **kwargs):
+    """``store.read_stream`` that a shutdown can end; raises WorkflowScanStopped.
+
+    The stop signal is passed as ``cancellation`` only where the store accepts
+    it, so older stores and narrow test doubles keep their plain call.
+    """
+    if stop is not None and stop.is_set():
+        raise WorkflowScanStopped("workflow scan stopped")
+    read = store.read_stream
+    if stop is None or not _read_accepts_cancellation(read):
+        return read(stream_id, **kwargs)
+    try:
+        return read(stream_id, cancellation=stop, **kwargs)
+    except Exception as error:
+        if _stream_read_cancelled(error, stop):
+            raise WorkflowScanStopped("workflow scan stopped") from error
+        raise
 
 
 class WorkflowCompletionDelivery:
@@ -433,12 +478,22 @@ class WorkflowCompletionDelivery:
         return (rows[0].sequence, rows[0].head_hash) if rows and rows[0].stream_id == stream_id else None
 
     def _scan(self):
+        try:
+            return self._scan_page()
+        except WorkflowScanStopped:
+            return False  # Shutdown: the next start rescans from the saved journals.
+
+    def _scan_page(self):
+        if self._stop.is_set():
+            return False
         descriptors = self.runtime.store.enumerate_streams(
             after_stream_id=self._cursor, stream_kind="operation",
             session=self.runtime.controller.session,
             required_event_type="workflow.continuation.workflow_reserved", limit=8,
         )
         for descriptor in descriptors:
+            if self._stop.is_set():
+                return False
             root_key = ("root", descriptor.stream_id)
             try:
                 head = (descriptor.sequence, descriptor.head_hash)
@@ -446,7 +501,8 @@ class WorkflowCompletionDelivery:
                 if cached is not None and cached[0] == head:
                     workflows = cached[1]
                 else:
-                    events = self.runtime.store.read_stream(descriptor.stream_id, limit=256)
+                    events = read_stream_until_stopped(self.runtime.store, descriptor.stream_id,
+                                                       self._stop, limit=256)
                     if not events:
                         raise ValueError("workflow root stream is empty")
                     root = self.journal.root(events[0].payload["root_id"])
@@ -469,6 +525,8 @@ class WorkflowCompletionDelivery:
                 continue
             self._clear_scan_damage(root_key)
             for workflow_id in workflows:
+                if self._stop.is_set():
+                    return False
                 if workflow_id in self._terminal_hints:
                     continue
                 held = self._held.get(workflow_id)
@@ -491,7 +549,7 @@ class WorkflowCompletionDelivery:
                         self._clear_scan_damage(workflow_key)
                         continue
                     journal = self.runtime.controller._journal(workflow_id)
-                    events = journal.store.read_stream(journal.stream_id)
+                    events = read_stream_until_stopped(journal.store, journal.stream_id, self._stop)
                     config = journal._project(events)
                 except (HarnessEventStoreIntegrityError, ValueError, KeyError, TypeError) as error:
                     note_failure("workflow_delivery.workflow_scan_failed",
@@ -532,6 +590,8 @@ class WorkflowCompletionDelivery:
                     for name in ('render_completion', 'comfy_completion', 'production_stage',
                                  'runtime_updates', 'application_updates', 'application_restart',
                                  'approval_answers'):
+                        if self._stop.is_set():
+                            break
                         scanner = getattr(self, name)
                         if scanner is None:
                             continue

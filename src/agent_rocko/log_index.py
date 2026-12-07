@@ -147,7 +147,7 @@ READY_FALLBACK_SECONDS = 600.0
 # work took: at most a quarter of one core, and AR's own threads keep the rest. Then the ordinary passes, as before.
 # BF1: the share is kept over the whole backfill: the rest owed is this many times all its work (its commits and .gz
 # skips included) less the rests already taken; one rest is at most BACKFILL_MAX_REST_SECONDS and the rest of the debt
-# is carried to the next rests, never dropped.
+# is carried to the next rests (w5: up to BACKFILL_MAX_REST_DEBT_SECONDS; what is owed above it is dropped).
 # bf3: after caught_up the first housekeeping step waits until what is left is paid (_pay_rest), paid in the gaps and
 # in each pass only up to its next read of new rows (F6: the debt never holds a pass).
 BACKFILL_REST_FACTOR = 3.0
@@ -159,6 +159,8 @@ EXTENT_EVENT_TYPES = 40  # X4: a task's count per event type names at most this 
 # owed is carried, not dropped); and a task's outline gets at most this much of its query's own budget (Y7), so it never
 # adds seconds to a page.
 BACKFILL_MAX_REST_SECONDS = 2.0
+# w5: the most rest ever owed. Live, one slow cold read left a minute of rest to pay and held caught_up 62 s.
+BACKFILL_MAX_REST_DEBT_SECONDS = 4.0
 EXTENT_BUDGET_SECONDS = 0.5
 # Fix Z2: how many SQLite steps between two checks of a query's deadline. Each check takes the GIL, and with another
 # Python thread busy each one waits for it. Measured on a made-up index of 496,400 rows with one busy thread: at 2000 a
@@ -170,11 +172,12 @@ JOURNAL_SIZE_LIMIT_BYTES = 64 * 1024 * 1024  # The WAL is cut back to this after
 # this index alone, never the rows. Made with the tables of a new or rebuilt index only, where it costs nothing; a
 # carried index counts with rows_failed as before (the format ID does not move: an index without it is the same
 # format; the planner picks). Made on a carried index it was one statement of 72-203 s on a cold disk at live scale.
+# w5: a new index no longer makes rows_failed (the cover answers its queries); one that has the cover drops it.
 # bf2 (round b, B2): a retention round is sized to about this much work (_Rounds): every trim's first round removes
 # TRIM_FIRST_ROUND_ROWS; the next at most twice the last, never past the measured pace. At live scale one 5,000-row
 # round took 53 s on a cold disk and 3 s warm: a fixed size cannot keep a pass's budget.
 TRIM_ROUND_SECONDS = 1.0
-TRIM_FIRST_ROUND_ROWS = 250
+TRIM_FIRST_ROUND_ROWS = 50  # w5: was 250; live, a cold disk's trimmed stage took 53.8 s.
 TRIM_MIN_ROUND_ROWS = 50
 TRIM_MAX_ROUND_ROWS = 2000
 TRIM_MIN_PACE_SECONDS = 0.05  # bf2 (B2): a round shorter than this (or of under TRIM_MIN_ROUND_ROWS) is no pace.
@@ -182,6 +185,8 @@ TRIM_INTERVAL_SECONDS = 900.0  # Routine retention runs at most once per 15 min 
 TRIM_PRESSURE_ROWS = 50_000  # High-water ingested rows since the last retention sweep that bypasses the interval.
 TRIM_PASS_BUDGET_SECONDS = 0.75  # Routine retention budget per pass, well under the 2s reader IndexTimeout budget.
 REST_PAID_SECONDS = 0.001  # bf2 (B1): a rest owed under this is paid.
+# w5: free pages are given back only while at least this many are free; fewer are left for SQLite to use again.
+VACUUM_MIN_FREE_PAGES = 1024
 FAILURE_COVER_SQL = ("CREATE INDEX IF NOT EXISTS rows_failed_cover ON rows(store, occurred_ns, failure_kind, "
                      "failure_code, event_type, component) WHERE failed = 1")
 _ARCHIVE = re.compile(r"^operations\.(\d{8}T\d{12}Z)\.[0-9a-f]{8}\.jsonl\.(gz|pending)$")
@@ -350,6 +355,7 @@ class _Read:
         self._closed = False
         self.db = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=QUERY_TIMEOUT_SECONDS)
         self.db.execute("PRAGMA query_only=ON")
+        self.db.execute("PRAGMA cache_size=-16384")  # w5: a 16 MiB page cache per read.
         self.db.set_progress_handler(self._progress, PROGRESS_STEPS)
         self.deadline = self.started + budget
 
@@ -463,8 +469,9 @@ class LogIndex:
         # marker): None until _connect ran; False after any rebuild (_forget_passes).
         self._carried: bool | None = None
         self._marker_owed = False  # early1 (V7): caught_up said, its meta marker not written yet (tried each pass).
-        # early1 (V3): each listed file's identity by its path and (inode, size, mtime): first lines are read once.
-        self._identities: dict[str, tuple[tuple[int, int, int], str | None]] = {}
+        # early1 (V3): each listed file's identity by its path and (device, inode, size, mtime): first lines are read
+        # once (w5: by the passes too, _known_identity).
+        self._identities: dict[str, tuple[tuple[int, int, int, int], str | None]] = {}
         self._identities_lock = threading.Lock()
         self._pass_due: float | None = None  # F6: when this pass's next read of new rows is due (begin + PASS_SECONDS).
         # Source342a (X1): set unless hold() was called; no pass runs until it is set.
@@ -705,8 +712,13 @@ class LogIndex:
 
     def _rest_owed(self) -> float:
         """BF1: the rest the backfill still owes: BACKFILL_REST_FACTOR times all its work so far, less the rests
-        already taken. Work that ran slow (a stalled disk) is paid for in full, so the share stays the same."""
-        return max(0.0, BACKFILL_REST_FACTOR * self._backfill_busy - self._backfill_rested)
+        already taken. w5: never more than BACKFILL_MAX_REST_DEBT_SECONDS: what is owed above it is dropped (counted
+        as rested), so work that ran slow (a stalled or cold disk) never leaves a minute of rest to pay."""
+        owed = BACKFILL_REST_FACTOR * self._backfill_busy - self._backfill_rested
+        if owed > BACKFILL_MAX_REST_DEBT_SECONDS:
+            self._backfill_rested += owed - BACKFILL_MAX_REST_DEBT_SECONDS
+            owed = BACKFILL_MAX_REST_DEBT_SECONDS
+        return max(0.0, owed)
 
     def _slice(self, db: sqlite3.Connection) -> None:
         """BF1: inside a long file's reading, once the pass's budget is spent or CHUNK_BYTES were read into this
@@ -895,6 +907,8 @@ class LogIndex:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
             db.execute(f"PRAGMA journal_size_limit={JOURNAL_SIZE_LIMIT_BYTES}")
+            db.execute("PRAGMA cache_size=-65536")  # w5: a 64 MiB page cache for the writer.
+            db.execute("PRAGMA temp_store=MEMORY")
             found = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='meta'").fetchone()
             if found is None:
                 db.executescript("""
@@ -909,7 +923,6 @@ class LogIndex:
                         failed INTEGER NOT NULL DEFAULT 0, failure_kind TEXT, failure_code TEXT,
                         failure_folded TEXT);
                     CREATE INDEX rows_time ON rows(store, occurred_ns);
-                    CREATE INDEX rows_failed ON rows(store, occurred_ns) WHERE failed = 1;
                     CREATE INDEX rows_type ON rows(event_type, occurred_ns);
                     CREATE INDEX rows_file ON rows(file_id);
                     CREATE TABLE row_ids(row_id INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL);
@@ -934,6 +947,12 @@ class LogIndex:
                     except Exception as error:
                         standing, unread = None, type(error).__name__
                     raise _OtherFormat(str(row[0]), standing, unread)
+                # w5: rows_failed_cover answers what rows_failed did; a carried index without the cover keeps it.
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='rows_failed_cover'").fetchone():
+                    try:
+                        db.execute("DROP INDEX IF EXISTS rows_failed")
+                    except sqlite3.OperationalError:
+                        pass  # Busy: dropped at a later open (an error here would build the index again).
         except BaseException:
             db.close()
             raise
@@ -959,20 +978,40 @@ class LogIndex:
             return None
         return hashlib.sha256(first).hexdigest()[:32]
 
+    def _known_identity(self, path: Path) -> tuple[tuple[int, int, int, int], str | None]:
+        """w5 (early1 V3): a file's (device, inode, size, mtime) and its identity; the first line is read only when
+        the file is new or changed (the live file, which grows, has its one line read again; a .gz never)."""
+        stat = path.stat()
+        key = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        with self._identities_lock:
+            known = self._identities.get(str(path))
+        return key, (known[1] if known is not None and known[0] == key else self._identity(path))
+
+    def _remember_identities(self, root: Path, listed: dict, whole: bool) -> None:
+        """w5: the identities just listed are remembered; after a whole listing, only the files it listed (bounded)."""
+        with self._identities_lock:
+            if whole:
+                for name in [name for name in self._identities if Path(name).parent == root]:
+                    del self._identities[name]
+            self._identities.update(listed)
+
     def _index_store(self, db: sqlite3.Connection, store: str, root: Path, deadline: float) -> int:
         """Read what is new in one store. Returns what is still unread: bytes, or at least 1 for each file that could
         not be read this pass. Files are forgotten only after a pass that read every file it listed."""
         seen, behind, unsure = set(), 0, False
+        listed: dict[str, tuple[tuple[int, int, int, int], str | None]] = {}
+        whole = True
         for path in store_files(root):
             # Fix Y1: the budget ends a pass only after it read a file that was not complete, so every pass makes
             # progress, however many complete files come first.
             if self._stop.is_set() or (time.monotonic() > deadline and self._pass_read):
-                behind, unsure = behind + 1, True  # The rest waits for the next pass.
+                behind, unsure, whole = behind + 1, True, False  # The rest waits for the next pass.
                 break
             try:
-                identity = self._identity(path)
+                key, identity = self._known_identity(path)  # w5: an unchanged .gz is not opened again.
+                listed[str(path)] = (key, identity)
                 if identity is None:
-                    if path.stat().st_size:  # A first line that can't be read: unread, and said so.
+                    if key[2]:  # A first line that can't be read: unread, and said so.
                         self._count("first_line", ValueError("no whole first line"))
                         behind, unsure = behind + 1, True
                     continue
@@ -991,6 +1030,7 @@ class LogIndex:
                     self._pass_undone = True
                     self._pending_rows, self._pending_busy = 0, 0.0
                     db.execute("BEGIN")
+        self._remember_identities(root, listed, whole)
         if not unsure and not self._stop.is_set():  # A file that could not be read this pass is not "gone".
             self._forget_gone(db, store, seen)
         return behind
@@ -1000,9 +1040,11 @@ class LogIndex:
         transaction, committed with the pass or once per spent budget). A rotated file is read to its last byte
         (its last line, even without a newline, is read as tail() reads it); the live file to its last whole line.
         Returns 0 when read to its end, else 1 (stopped)."""
-        row = db.execute("SELECT file_id, offset, complete FROM files WHERE store=? AND identity=?",
+        row = db.execute("SELECT file_id, offset, complete, name FROM files WHERE store=? AND identity=?",
                          (store, identity)).fetchone()
         if row is not None and row[2]:
+            if row[3] != path.name:  # w5: a .pending read whole, now its .gz: the name it has now.
+                db.execute("UPDATE files SET name=? WHERE file_id=?", (path.name, row[0]))
             return 0
         if row is None:
             db.execute("INSERT INTO files(store, identity, name, offset, complete) VALUES(?,?,?,0,0)",
@@ -1204,7 +1246,7 @@ class LogIndex:
         if not self._upkeep_done or self._trim is not None or self._checkpoint_owed:
             return True
         if self._vacuum_owed:
-            if db.execute("PRAGMA freelist_count").fetchone()[0] > 0:
+            if db.execute("PRAGMA freelist_count").fetchone()[0] >= VACUUM_MIN_FREE_PAGES:
                 return True
             self._vacuum_owed = False
         if self._disk_pressure_bytes(db) > max(self.cap_bytes, self._trim_from or 0):
@@ -1392,7 +1434,7 @@ class LogIndex:
             began = time.monotonic()
             free = db.execute("PRAGMA freelist_count").fetchone()[0]
             left = free
-            if free:
+            if free >= VACUUM_MIN_FREE_PAGES:  # w5: fewer free pages are left for SQLite to use again.
                 # Fetched: the pragma frees one page per row it returns; execute() alone stepped it once (one page).
                 db.execute(f"PRAGMA incremental_vacuum({int(asked)})").fetchall()
                 left = db.execute("PRAGMA freelist_count").fetchone()[0]
@@ -1402,7 +1444,7 @@ class LogIndex:
             if free > left:
                 self._pass_steps += 1
                 self._checkpoint_owed = True
-            if not left or left >= free:
+            if left < VACUUM_MIN_FREE_PAGES or left >= free:
                 self._vacuum_owed = False
                 self._vacuum_rounds.reset()
         if self._checkpoint_owed and not checkpoint_tried:
@@ -1791,15 +1833,11 @@ class LogIndex:
         root = self.log_root / folder if folder else self.log_root
         found: dict[str, int | None] = {}
         twice: set[str] = set()
-        listed: dict[str, tuple[tuple[int, int, int], str | None]] = {}
+        listed: dict[str, tuple[tuple[int, int, int, int], str | None]] = {}
         for path in store_files(root):
             read.check()
             try:
-                stat = path.stat()
-                key = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
-                with self._identities_lock:
-                    known = self._identities.get(str(path))
-                identity = known[1] if known is not None and known[0] == key else self._identity(path)
+                key, identity = self._known_identity(path)
             except (OSError, EOFError, zlib.error):
                 continue
             listed[str(path)] = (key, identity)
@@ -1809,11 +1847,8 @@ class LogIndex:
                 twice.add(identity)
                 found.pop(identity, None)
                 continue
-            found[identity] = None if path.name.endswith(".gz") else stat.st_size
-        with self._identities_lock:  # Only the files listed now are remembered.
-            for name in [name for name in self._identities if Path(name).parent == root]:
-                del self._identities[name]
-            self._identities.update(listed)
+            found[identity] = None if path.name.endswith(".gz") else key[2]
+        self._remember_identities(root, listed, True)  # Only the files listed now are remembered.
         return found
 
     @staticmethod

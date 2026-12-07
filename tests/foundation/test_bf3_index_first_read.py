@@ -166,6 +166,8 @@ def test_a_large_debt_at_caught_up_never_holds_a_pass(tmp_path, monkeypatch):
             index.wake()
             assert _until(indexed(count), li.PASS_SECONDS + 2 * li.BACKFILL_MAX_REST_SECONDS + 3), ("read", count)
         assert all(complete), "status stayed complete"
-        assert "first_step" not in seen and index._rest_owed() > 60, "no housekeeping step while the debt is paid"
+        assert "first_step" not in seen, "no housekeeping step while the debt is paid"
+        # w5: the 90 s made owed above is capped, so a slow read never leaves a minute of rest to pay.
+        assert index._rest_owed() <= li.BACKFILL_MAX_REST_DEBT_SECONDS
     finally:
         index.stop()

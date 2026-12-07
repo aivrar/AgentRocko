@@ -581,6 +581,7 @@ class ComfyPrivateSupervisor:
                 "TORCH_HOME": str(self.cache_root.parent / "torch"),
                 "XDG_CACHE_HOME": str(self.cache_root.parent / "xdg"),
                 "TRITON_CACHE_DIR": str(self.cache_root.parent / "triton"),
+                "TRITON_DEFAULT_FP_FUSION": "1",
                 "CUDA_CACHE_PATH": str(self.cache_root.parent / "cuda"),
                 "NUMBA_CACHE_DIR": str(self.cache_root.parent / "numba"),
                 "MPLCONFIGDIR": str(self.cache_root.parent / "matplotlib"),
@@ -634,7 +635,7 @@ class ComfyPrivateSupervisor:
             command.append(vram_flag)
         command.extend(startup_args(config.startup_options, config.precision))
         # The private server cannot bypass AR's provider and component boundary.
-        command.extend(("--disable-api-nodes", "--disable-manager-ui"))
+        command.extend(("--offline", "--disable-manager-ui"))
         if config.gpu_uuids:
             reserve = shared_comfy_vram_reserve(config)
             requested = config.startup_options.get("reserve_vram")
@@ -697,8 +698,8 @@ class ComfyPrivateSupervisor:
                 cpu_millicores=config.cpu_millicores,
                 ram_bytes=config.cpu_memory_mb * 1024**2,
                 process_slots=1,
-                io_read_bytes_per_second=64 * 1024**2,
-                io_write_bytes_per_second=32 * 1024**2,
+                io_read_bytes_per_second=16 * 1024**2,
+                io_write_bytes_per_second=16 * 1024**2,
                 vram_bytes_by_device={
                     key: value * 1024**2
                     for key, value in config.vram_budget_mb_by_gpu.items()

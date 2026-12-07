@@ -321,9 +321,11 @@ def test_grok_cli_uses_bounded_prompt_file_and_removes_it(
     assert "--tools=" not in command
     assert "--disable-web-search" in command
     removed = command[command.index("--disallowed-tools") + 1].split(",")
-    assert "run_terminal_command" in removed and len(removed) == 58
+    assert "run_terminal_command" in removed and len(removed) == 40
     # The installed CLI's other names for a shell or file tool are removed too, so plan mode never has to gate one.
-    assert {"bash", "Bash", "PowerShell", "hashline_read", "LS", "TodoWrite"} <= set(removed)
+    assert {"bash", "hashline_read", "LS", "TodoWrite"} <= set(removed)
+    # Names Grok CLI 1.0.97+ no longer knows are left out: each would print a warning on every call.
+    assert not set(removed) & {"Bash", "PowerShell", "MultiEdit", "ToolSearch", "CronCreate"}
     assert "--max-turns" not in command
     assert "--no-subagents" in command
     assert "--verbatim" in command

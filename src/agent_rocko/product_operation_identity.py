@@ -16,6 +16,7 @@ import time
 from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -53,6 +54,11 @@ def _positive(value: Any, field: str) -> int:
     return value
 
 
+# A claim digest is a pure function of its exact coordinates.  The bounded memo
+# lets one claim batch compute each row's SHA-256 once: the digest of the
+# caller's claim and the integrity check of the stored row share the same
+# exact key, so verification compares against the true digest unchanged.
+@lru_cache(maxsize=1024)
 def _claim_sha256(operation_id: str, source_authority: str, source_locator: str) -> str:
     return hashlib.sha256(
         f"{operation_id}\0{source_authority}\0{source_locator}".encode("utf-8")
@@ -128,6 +134,8 @@ class ProductOperationIdentityRegistry:
             raise ValueError("busy_timeout_ms must be between 1 and 60000")
         self.busy_timeout_ms = busy_timeout_ms
         self._lock = threading.RLock()
+        # This thread's shared connection while connection_session() holds one.
+        self._session = threading.local()
         self._prepare_path()
         self._initialize()
         if os.name != "nt":
@@ -150,7 +158,44 @@ class ProductOperationIdentityRegistry:
                 )
 
     @contextmanager
+    def connection_session(self) -> Iterator[None]:
+        """Reuse one connection for this thread's registry calls in the block.
+
+        Restart discovery claims many bounded batches back to back; sharing
+        one connection avoids reopening the database and repeating its PRAGMA
+        handshake per batch.  The connection stays in autocommit mode and no
+        transaction is held between calls: every replay check is a complete
+        autocommit read and every new claim still runs in its own
+        ``BEGIN IMMEDIATE`` transaction, so each call sees all committed rows,
+        including rows this session inserted, and never blocks other writers
+        between calls.  Nested sessions share the outer connection.
+        """
+
+        if getattr(self._session, "connection", None) is not None:
+            yield
+            return
+        with self._open_connection() as connection:
+            self._session.connection = connection
+            try:
+                yield
+            finally:
+                self._session.connection = None
+
+    @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
+        shared = getattr(self._session, "connection", None)
+        if shared is None:
+            with self._open_connection() as connection:
+                yield connection
+            return
+        if shared.in_transaction:
+            raise ProductOperationIdentityError(
+                "operation identity session connection has an open transaction"
+            )
+        yield shared
+
+    @contextmanager
+    def _open_connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(
             self.database_path,
             timeout=self.busy_timeout_ms / 1000,

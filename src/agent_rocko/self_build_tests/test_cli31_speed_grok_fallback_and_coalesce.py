@@ -203,7 +203,8 @@ class Coalescing(unittest.TestCase):
                             gate.set()
                             close()
                     self.assertEqual(rows, list(range(count)))
-                    self.assertEqual(batches, [64])
+                    # Every round goes through write_batch, a lone 65th row included.
+                    self.assertEqual(batches, [64] if count == 64 else [64, 1])
 
     def test_shutdown_wakes_coalesce_wait(self):
         for cls in (OperationLogSinkQueue, telemetry_writer.TelemetryWriter):

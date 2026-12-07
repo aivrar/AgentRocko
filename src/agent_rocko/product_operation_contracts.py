@@ -12,7 +12,8 @@ import json
 import re
 import secrets
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from threading import RLock
 from types import MappingProxyType
@@ -1108,6 +1109,44 @@ class ProductOperationProjectionDirectory:
     def register(self, source: ProductOperationProjectionSource) -> None:
         self.register_many((source,))
 
+    @contextmanager
+    def identity_session(self) -> Iterator[None]:
+        """Share one identity-registry connection across this thread's batches."""
+
+        if self._identity_registry is None:
+            yield
+            return
+        with self._identity_registry.connection_session():
+            yield
+
+    @contextmanager
+    def read_session(self, operation_ids: Sequence[str]) -> Iterator[bool]:
+        """Pin one event-store read snapshot for a group of snapshot reads.
+
+        Each distinct event store behind the named durable graph sources lends
+        this thread one read transaction, so the group shares one connection
+        per store instead of opening one per read.  Yields whether anything
+        was pinned.  A pinned snapshot can be older than an authority cache
+        another thread advanced after the snapshot began; such a read fails
+        rather than returning stale data, and callers retry it unpinned.
+        """
+
+        with self._lock:
+            sources = tuple(
+                self._sources.get(_id(operation_id, "operation_id"))
+                for operation_id in operation_ids
+            )
+        stores: list[HarnessEventStore] = []
+        for source in sources:
+            if isinstance(source, DurableGraphProjectionSource):
+                store = source.authority.event_store
+                if not any(store is pinned for pinned in stores):
+                    stores.append(store)
+        with ExitStack() as stack:
+            for store in stores:
+                stack.enter_context(store.read_snapshot())
+            yield bool(stores)
+
     def register_many(
         self, sources: Sequence[ProductOperationProjectionSource]
     ) -> None:
@@ -1369,7 +1408,9 @@ def restore_durable_graph_projection_sources(
     restored: list[str] = []
     # OW34: hold one read snapshot across all restart discovery pages instead of
     # opening/closing a separate SQLite connection and PRAGMA handshake per page.
-    with event_store.read_snapshot():
+    # The identity session likewise opens operation-identities.sqlite3 once for
+    # every page's claim batch rather than once per page.
+    with event_store.read_snapshot(), directory.identity_session():
         while True:
             page = event_store.enumerate_streams(
                 after_stream_id=after_stream_id,
