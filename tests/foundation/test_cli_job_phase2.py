@@ -236,6 +236,25 @@ def test_each_cli_runs_in_its_own_read_only_mode_for_a_review():
     command = cli_job_runner.job_command(codex, copy=Path("/c"), settings=settings, prompt_inside="/tmp/p",
                                          sdk_cli=None)
     assert command[command.index("--sandbox") + 1] == "workspace-write"
+    grok = SimpleNamespace(provider_name="grok", executable="/opt/grok", reasoning_effort=None, service_tier=None,
+                           route=SimpleNamespace(model="m"))
+    # Without AR's MCP bridge (`tools=None`), Grok keeps its inner read-only/workspace sandbox.
+    assert cli_job_runner.job_command(grok, copy=Path("/c"), settings=settings, prompt_inside="/tmp/p",
+                                      sdk_cli=None, reviewer=True)[
+        cli_job_runner.job_command(grok, copy=Path("/c"), settings=settings, prompt_inside="/tmp/p",
+                                   sdk_cli=None, reviewer=True).index("--sandbox") + 1
+    ] == "read-only"
+    assert cli_job_runner.job_command(grok, copy=Path("/c"), settings=settings, prompt_inside="/tmp/p",
+                                      sdk_cli=None)[
+        cli_job_runner.job_command(grok, copy=Path("/c"), settings=settings, prompt_inside="/tmp/p",
+                                   sdk_cli=None).index("--sandbox") + 1
+    ] == "workspace"
+    # With AR's MCP bridge attached (`tools` set), disable Grok's inner Landlock sandbox so the MCP bridge
+    # can write `/run/ar-job/bridge.*` and connect to `/run/ar-job/tools.sock` inside AR's outer bwrap.
+    for kw in ({"chat": True}, {"reviewer": True}, {}):
+        cmd = cli_job_runner.job_command(grok, copy=Path("/c"), settings=settings, prompt_inside="/tmp/p",
+                                         sdk_cli=None, tools="/usr/local/bin/python3", **kw)
+        assert cmd[cmd.index("--sandbox") + 1] == "disabled"
 
 
 def test_the_claude_reviewer_has_read_tools_only():

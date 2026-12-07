@@ -1865,8 +1865,15 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
         from .native_cli_provider import GROK_BUILT_IN_TOOLS
         denied = (tuple(name for name in GROK_BUILT_IN_TOOLS if name not in GROK_READ_TOOLS and not (settings.internet and name in GROK_WEB_TOOLS))
                   if reviewer else GROK_JOB_DISALLOWED)
+        # Grok CLI 1.0.97+ applies Linux Landlock to child MCP servers under `--sandbox read-only` and
+        # `--sandbox workspace`, which blocks `/run/ar-job/bridge.{status,stderr}` writes and UNIX socket
+        # connect to `/run/ar-job/tools.sock` (causing `response_before_list` / `bridge not started`).
+        # When AR's MCP bridge is attached (`tools is not None`), disable Grok's inner sandbox; AR's outer
+        # bwrap JobSandbox already enforces `--unshare-all`, `--cap-drop ALL`, `--remount-ro /`,
+        # read-only copy binds for reviewer/chat, and the private network proxy.
+        grok_sandbox = "disabled" if tools is not None else ("read-only" if reviewer else "workspace")
         command = [adapter.executable, "--cwd", str(copy), "--prompt-file", prompt_inside,
-                   "--output-format", "streaming-json", "--sandbox", "read-only" if reviewer else "workspace",
+                   "--output-format", "streaming-json", "--sandbox", grok_sandbox,
                    "--always-approve",
                    "--no-memory", "--no-subagents", "--disallowed-tools",
                    ",".join(denied + (() if settings.internet else GROK_WEB_TOOLS)),
