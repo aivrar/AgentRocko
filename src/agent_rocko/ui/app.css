@@ -2347,8 +2347,8 @@ html .button[aria-disabled="true"]:not([aria-busy="true"]) {
 }
 
 @keyframes models-progress-sweep {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
 }
 
 html[data-motion="reduced"] .models-management-progress::before {
@@ -8669,7 +8669,7 @@ html[data-motion="reduced"] *::after {
 .activity-row[data-status="completed"] .activity-state { color: var(--success); }
 .activity-diagnostic { margin: 0 0 10px; padding: 10px; border-radius: var(--radius-small); background: var(--input); color: var(--text-secondary); font: 0.8125rem/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .activity-note { margin: 8px 0 0; color: var(--text-muted); font-size: 0.8125rem; }
-@keyframes activity-pulse { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 transparent; } 50% { opacity: .55; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent); } }
+@keyframes activity-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .55; transform: scale(1.22); } }
 html[data-motion="reduced"] .activity-indicator { animation: none; }
 @media (prefers-reduced-motion: reduce) { .activity-indicator { animation: none; } }
 @media (max-width: 700px) { .activity-summary { flex-wrap: wrap; gap: 8px; } .activity-timing { margin-left: 17px; } .activity-expand-hint { margin-left: auto; } }

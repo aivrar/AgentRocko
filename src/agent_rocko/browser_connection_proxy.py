@@ -272,7 +272,10 @@ class BrowserConnectionProxy:
             while self._current(generation):
                 for source, target in peers.items():
                     if source not in readable and not buffers[target] and target not in write_closed:
-                        target.shutdown(socket.SHUT_WR)
+                        try:
+                            target.shutdown(socket.SHUT_WR)
+                        except OSError:
+                            pass
                         write_closed.add(target)
                 reads = [sock for sock in readable if len(buffers[peers[sock]]) < BUFFER_BYTES]
                 writes = [sock for sock, data in buffers.items() if data]

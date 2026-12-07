@@ -559,7 +559,10 @@ class ProductionSelfBuildAuthority:
                 raise KeyError(candidate_id)
             raise SelfBuildCandidateNotFound(candidate_id)
         payload = read_bounded_bytes(path, max_bytes=MAX_PRODUCTION_SELF_BUILD_JOURNAL_BYTES)
-        value = json.loads(payload)
+        try:
+            value = json.loads(payload)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("production self-build journal is corrupt") from exc
         if not isinstance(value, dict) or value.get("candidate_id") != candidate_id:
             raise ValueError("production self-build journal identity is invalid")
         observed = value.pop("journal_sha256", None)
