@@ -483,13 +483,15 @@ def test_a_manual_refresh_rewalks_settled_folders(tmp_path):
     times = deep.stat()
     deep.write_bytes(b"y" * 50_000)
     os.utime(deep, ns=(times.st_atime_ns, times.st_mtime_ns))
+    grown = deep.stat()
     service._size_folders(False)  # All sizes are fresh: no automatic measure starts.
     _finish(service)
     assert service.folder_sizes()["folders"]["self-build"]["bytes"] == before
     service._size_folders(True)
     _finish(service)
     after = service.folder_sizes()["folders"]["self-build"]["bytes"]
-    assert after == before + 50_000 - 300
+    assert after == before + cleanup._used(grown) - cleanup._used(times)
+    assert after > before
     assert after == cleanup.folder_size(root, "self-build", deadline_seconds=30, clock=time.monotonic,
                                         mountinfo=engine.mountinfo)["bytes"]
     assert "self-build/builds/sha256/aa" in service._subdir_cache  # Kept again for the next automatic measure.
