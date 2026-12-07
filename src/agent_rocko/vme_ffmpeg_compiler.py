@@ -2466,7 +2466,20 @@ def _volume_expression(points: list[dict[str, float]]) -> str:
 
 
 def _escape_filter_path_token(token: str) -> str:
-    return token.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    """Escape a path for use inside a single-quoted filtergraph option value.
+
+    The value is parsed twice: once by the filtergraph parser and once by the
+    option parser. Inside single quotes a backslash is literal, so an
+    apostrophe becomes ``\\'\\''``: the backslash stays inside the quotes for
+    the option parser, then the quote is closed, an escaped apostrophe is
+    added and the quote is reopened.
+    """
+
+    return (
+        token.replace("\\", "/")
+        .replace(":", "\\:")
+        .replace("'", "\\'\\''")
+    )
 
 
 def _text_chain(
@@ -2577,6 +2590,7 @@ def _text_chain(
     options = [
         font_option,
         f"textfile='{_escape_filter_path_token(token)}'",
+        "expansion=none",
         f"fontcolor=0x{color[1:]}",
         f"fontsize='max(1\\,{font_size}*({scale}))'",
         f"x='{x}'",

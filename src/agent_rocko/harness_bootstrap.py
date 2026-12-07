@@ -567,6 +567,21 @@ def _resource_configuration(
     )
 
 
+def _default_runtime_root(name: str, posix_root: str) -> Path:
+    """S1-P2-3: the default state or log root when AR_STATE_ROOT / AR_LOG_ROOT is unset.
+
+    POSIX keeps its fixed system path. Elsewhere the root belongs to this installation (beside its
+    source tree), never to whatever directory the caller happened to start in.
+    """
+    if os.name == "posix":
+        return Path(posix_root)
+    try:
+        installation_root = resolve_product_source_root()
+    except ValueError:
+        installation_root = Path(__file__).resolve().parents[2]
+    return installation_root / name
+
+
 def global_resource_broker_from_environment(
     *,
     state_root: str | Path | None = None,
@@ -576,12 +591,8 @@ def global_resource_broker_from_environment(
 
     if not global_resource_broker_enabled():
         raise ValueError("global resource broker is not enabled")
-    default_state_root = (
-        Path("/var/lib/agent-rocko") if os.name == "posix" else Path.cwd() / "state"
-    )
-    default_log_root = (
-        Path("/var/log/agent-rocko") if os.name == "posix" else Path.cwd() / "logs"
-    )
+    default_state_root = _default_runtime_root("state", "/var/lib/agent-rocko")
+    default_log_root = _default_runtime_root("logs", "/var/log/agent-rocko")
     resolved_state_root = Path(
         state_root
         if state_root is not None
@@ -665,12 +676,8 @@ def model_harness_from_environment(
     except ValueError as exc:
         raise ValueError("AR_HARNESS_MODEL_TIMEOUT_SECONDS must be numeric") from exc
 
-    default_state_root = (
-        Path("/var/lib/agent-rocko") if os.name == "posix" else Path.cwd() / "state"
-    )
-    default_log_root = (
-        Path("/var/log/agent-rocko") if os.name == "posix" else Path.cwd() / "logs"
-    )
+    default_state_root = _default_runtime_root("state", "/var/lib/agent-rocko")
+    default_log_root = _default_runtime_root("logs", "/var/log/agent-rocko")
     state_root = Path(os.environ.get("AR_STATE_ROOT", str(default_state_root))).resolve(
         strict=False
     )

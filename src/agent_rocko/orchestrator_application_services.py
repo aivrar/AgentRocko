@@ -1785,6 +1785,8 @@ def build_orchestrator_application_service_bindings(
                     admission_check=lambda: require_workflow_admission(context))
                 if workflow_runtime.snapshot()["state"] == "stopped":
                     workflow_runtime.start()
+                elif callable(restart := getattr(workflow_runtime, "restart_if_halted", None)):
+                    restart()  # S1-P2-1: a dispatcher that halted itself restarts; a latched cleanup does not.
                 return workflow_response(workflow_id, workflow_controller.read(workflow_id),
                                          workflow_runtime.snapshot(), context.principal.principal_id,
                                          context=context)

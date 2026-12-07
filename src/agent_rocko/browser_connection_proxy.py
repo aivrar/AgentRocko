@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import select
 import selectors
 import socket
 import struct
@@ -17,11 +18,19 @@ import time
 from collections import deque
 from collections.abc import Callable, Sequence
 
-MAX_CONNECTIONS = 24
+# Above Chromium's default of 32 sockets per proxy, so a busy page is not refused.
+MAX_CONNECTIONS = 64
 MAX_FAILURE_RECORDS = 32
 BUFFER_BYTES = 64 * 1024
 HANDSHAKE_SECONDS = 5.0
 CONNECT_SECONDS = 5.0
+# While every slot is taken, new connections wait in the listen backlog this long
+# for a slot to free before the oldest waiting one is refused.
+ADMISSION_WAIT_SECONDS = 1.5
+# A relay with no traffic in either direction for this long is closed.
+IDLE_TIMEOUT_SECONDS = 120.0
+# After one side has closed, a relay with no traffic for this long is closed.
+HALF_CLOSE_TIMEOUT_SECONDS = 10.0
 
 
 _ADMISSION_REASONS = frozenset({
@@ -133,8 +142,31 @@ class BrowserConnectionProxy:
                 self._failures_dropped += 1
             self._failures.append(row)
 
+    def _at_capacity(self) -> bool:
+        with self._lock:
+            self._workers = {worker for worker in self._workers if worker.is_alive()}
+            return len(self._workers) >= MAX_CONNECTIONS
+
     def _accept(self) -> None:
+        waiting_since: float | None = None
         while not self._stopped.is_set():
+            if self._at_capacity():
+                # Leave new connections queued in the listen backlog instead of
+                # accepting and closing them; refuse one only after a bounded wait.
+                try:
+                    pending, _, _ = select.select([self._listener], [], [], 0.05)
+                except (OSError, ValueError):
+                    break
+                if not pending:
+                    waiting_since = None
+                    continue
+                now = time.monotonic()
+                if waiting_since is None:
+                    waiting_since = now
+                if now - waiting_since < ADMISSION_WAIT_SECONDS:
+                    self._stopped.wait(0.05)
+                    continue
+            waiting_since = None
             try:
                 client, _address = self._listener.accept()
             except socket.timeout:
@@ -260,16 +292,34 @@ class BrowserConnectionProxy:
                     with self._lock:
                         self._sockets.discard(sock)
 
-    def _relay(self, client: socket.socket, upstream: socket.socket, generation: int) -> None:
+    def _relay(
+        self, client: socket.socket, upstream: socket.socket, generation: int,
+        *, idle_timeout: float | None = None, half_close_timeout: float | None = None,
+    ) -> None:
+        """Relay both directions until both close, the policy changes or a deadline passes.
+
+        The relay ends (the caller closes both sockets) after ``idle_timeout``
+        seconds without traffic, or ``half_close_timeout`` seconds without
+        traffic once either side has closed, so a stalled peer cannot hold a
+        connection slot indefinitely.
+        """
+        idle_limit = IDLE_TIMEOUT_SECONDS if idle_timeout is None else idle_timeout
+        half_close_limit = (HALF_CLOSE_TIMEOUT_SECONDS if half_close_timeout is None
+                            else half_close_timeout)
         peers = {client: upstream, upstream: client}
         buffers = {client: bytearray(), upstream: bytearray()}
         readable = set(peers)
         write_closed: set[socket.socket] = set()
+        last_activity = time.monotonic()
         for sock in peers:
             sock.setblocking(False)
         with selectors.DefaultSelector() as selector:
             registered = {}
             while self._current(generation):
+                limit = idle_limit if len(readable) == len(peers) else min(idle_limit, half_close_limit)
+                remaining = last_activity + limit - time.monotonic()
+                if remaining <= 0:
+                    return
                 for source, target in peers.items():
                     if source not in readable and not buffers[target] and target not in write_closed:
                         try:
@@ -294,7 +344,7 @@ class BrowserConnectionProxy:
                     else:
                         selector.register(sock, events)
                     registered[sock] = events
-                ready = selector.select(0.2)
+                ready = selector.select(min(0.2, remaining))
                 ready_read = [key.fileobj for key, mask in ready if mask & selectors.EVENT_READ]
                 ready_write = [key.fileobj for key, mask in ready if mask & selectors.EVENT_WRITE]
                 for sock in ready_read:
@@ -303,6 +353,7 @@ class BrowserConnectionProxy:
                         data = sock.recv(BUFFER_BYTES - len(buffers[target]))
                     except BlockingIOError:
                         continue
+                    last_activity = time.monotonic()
                     if data:
                         buffers[target].extend(data)
                     else:
@@ -315,6 +366,7 @@ class BrowserConnectionProxy:
                     if size == 0:
                         raise OSError("browser connection closed while writing")
                     del buffers[sock][:size]
+                    last_activity = time.monotonic()
 
     def close(self, timeout: float = 5.0) -> bool:
         self._stopped.set()

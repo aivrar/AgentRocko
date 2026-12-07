@@ -1583,12 +1583,20 @@ class RecursiveOperationSupervisor:
                         return result("completed", pass_number)
                     if states.issubset(_TERMINAL_WORKLOAD_STATES):
                         terminal_status = "failed" if "failed" in states else "cancelled"
-                        self.operation_graph.change_status(
-                            terminal_status,
-                            expected_operation_revision=snapshot.revision,
-                            observed_at_ns=self.clock_ns(),
-                            command_id=_command_id(run_id, snapshot.revision, pass_number, "operation", terminal_status),
-                        )
+                        try:
+                            self.operation_graph.change_status(
+                                terminal_status,
+                                expected_operation_revision=snapshot.revision,
+                                observed_at_ns=self.clock_ns(),
+                                command_id=_command_id(run_id, snapshot.revision, pass_number, "operation",
+                                                       terminal_status),
+                            )
+                        except DurableOperationGraphConflict:
+                            # S1-P2-2: as for completion above, a concurrent pause/steer can win this write.
+                            # Recheck that new revision instead of failing the whole supervisor pass.
+                            if self._snapshot().revision == snapshot.revision:
+                                raise
+                            continue
                         return result(terminal_status, pass_number)
 
                     admitted_states = [

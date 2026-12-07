@@ -65,16 +65,32 @@ function Assert-RuntimeStorageGuardian([string]$Root) {
     Assert-Plain $updates
     $matched = $false
     if (Test-Path -LiteralPath $updates -PathType Container) {
-        $entries = @(Get-ChildItem -LiteralPath $updates -Directory -Force | Select-Object -First 65)
-        if ($entries.Count -gt 64) { throw 'Guardian maintenance inventory exceeds its bound; nothing was moved.' }
+        # Only unresolved maintenance is bounded at 64: settled (completed or rolled_back) history never
+        # blocks a move. Unknown or unreadable entries count as unresolved. The whole scan is bounded too.
+        $entries = @(Get-ChildItem -LiteralPath $updates -Directory -Force | Select-Object -First 4097)
+        if ($entries.Count -gt 4096) { throw 'Guardian maintenance inventory exceeds its bound; nothing was moved.' }
+        $unresolved = 0
         foreach ($entry in $entries) {
-            if ($entry.Name -cnotmatch '^[0-9a-f]{64}$') { continue }
-            $journal = Join-Path $entry.FullName 'update.json'
-            Assert-Plain $journal
-            if (-not (Test-Path -LiteralPath $journal -PathType Leaf)) { continue }
-            if ((Get-Item -LiteralPath $journal).Length -gt 1MB) { throw 'Guardian maintenance record exceeds its bound.' }
-            $record = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
-            if ($record.phase -cne 'completed' -or $record.intent.candidate_sha256 -cne $binaryHash -or
+            $record = $null
+            if ($entry.Name -cmatch '^[0-9a-f]{64}$') {
+                $journal = Join-Path $entry.FullName 'update.json'
+                Assert-Plain $journal
+                if (Test-Path -LiteralPath $journal -PathType Leaf) {
+                    if ((Get-Item -LiteralPath $journal).Length -gt 1MB) { throw 'Guardian maintenance record exceeds its bound.' }
+                    $record = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
+                }
+            }
+            $phase = $null
+            if ($record -is [Management.Automation.PSCustomObject] -and ($record.PSObject.Properties.Name -contains 'phase')) {
+                $phase = $record.phase
+            }
+            if ($phase -cne 'completed' -and $phase -cne 'rolled_back') {
+                $unresolved += 1
+                if ($unresolved -gt 64) { throw 'Guardian maintenance inventory exceeds its bound; nothing was moved.' }
+            }
+            if ($phase -cne 'completed' -or -not ($record.PSObject.Properties.Name -contains 'intent') -or
+                $null -eq $record.intent -or -not ($record.intent.PSObject.Properties.Name -contains 'candidate_sha256') -or
+                $record.intent.candidate_sha256 -cne $binaryHash -or
                 -not ($record.PSObject.Properties.Name -contains 'storage_capabilities')) { continue }
             $qualified = $record.storage_capabilities
             if ($null -ne $qualified -and $qualified.schema -eq 1 -and

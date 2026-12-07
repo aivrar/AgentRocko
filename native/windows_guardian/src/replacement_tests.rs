@@ -21,7 +21,7 @@ struct ReplacementFixture {
 
 impl ReplacementFixture {
     fn new() -> Result<Self> {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_dir::test_tmp_root().join(format!(
             "agent-rocko-guardian-replacement-test-{}-{}-{}",
             std::process::id(),
             now_ns()?,
@@ -324,7 +324,7 @@ fn verified_prior_image_real_wsl_recovery_preserves_state_and_identity() -> Resu
     if super::wsl_distribution_registered(&config)? {
         return Err(fail("isolated recovery fixture distro already exists"));
     }
-    let temp_root = std::env::temp_dir().canonicalize()?;
+    let temp_root = crate::test_dir::test_tmp_root().canonicalize()?;
     let root = temp_root.join(format!("agent-rocko-recovery-test-{unique}"));
     fs::create_dir(&root)?;
     let result = (|| -> Result<()> {
@@ -506,5 +506,169 @@ fn staging_failure_is_advisory_and_failed_health_retires_only_its_baseline() -> 
     super::rollback_transaction(&fixture.installed, &fixture.state, &mut fixture.journal)?;
     assert!(!staged.exists());
     assert_eq!(fs::read(dir.join("startup.json"))?, b"prior");
+    Ok(())
+}
+
+fn transaction_file(fixture: &ReplacementFixture, name: &str) -> PathBuf {
+    fixture.state.join("transactions").join(name)
+}
+
+fn settled_history(fixture: &ReplacementFixture, id: &str, phase: &str, created_at_ns: u128) -> Result<()> {
+    let mut journal = fixture.journal.clone();
+    id.clone_into(&mut journal.transaction_id);
+    phase.clone_into(&mut journal.phase);
+    journal.candidate_build_id = format!("build-{id}");
+    journal.backup_root = fixture.state.join("backups").join(id);
+    journal.created_at_ns = created_at_ns;
+    fs::write(transaction_file(fixture, &format!("{id}.guard")), journal_content(&journal))?;
+    Ok(())
+}
+
+fn rolling_back_events(fixture: &ReplacementFixture) -> Result<usize> {
+    Ok(fs::read_to_string(fixture.state.join("operations.jsonl"))?
+        .matches("\"outcome\":\"rolling_back\"")
+        .count())
+}
+
+#[test]
+fn recovery_removes_uncommitted_journal_stages_and_still_rolls_back() -> Result<()> {
+    let fixture = ReplacementFixture::new()?;
+    let empty = transaction_file(&fixture, ".transaction-test.guard.11.tmp");
+    let partial = transaction_file(&fixture, ".transaction-test.guard.12.tmp");
+    fs::write(&empty, b"")?;
+    fs::write(&partial, b"AGENT_ROCKO_GUARDIAN_JOURNAL\t1\nphase\tswi")?;
+    recover_incomplete(&fixture.installed, &fixture.state)?;
+    assert!(!empty.exists() && !partial.exists());
+    assert_eq!(read_active(&fixture.state)?, fixture.prior);
+    verify_active(&fixture.installed, &fixture.prior)?;
+    let durable = load_last_journal(&fixture.state)?.ok_or_else(|| fail("rollback journal missing"))?;
+    assert_eq!(durable.phase, "rolled_back");
+    Ok(())
+}
+
+#[test]
+fn recovery_restores_a_journal_left_only_as_previous_between_renames() -> Result<()> {
+    let fixture = ReplacementFixture::new()?;
+    let guard = transaction_file(&fixture, "transaction-test.guard");
+    let previous = transaction_file(&fixture, ".transaction-test.guard.previous");
+    fs::rename(&guard, &previous)?;
+    recover_incomplete(&fixture.installed, &fixture.state)?;
+    assert!(guard.is_file() && !previous.exists());
+    assert_eq!(super::parse_journal(&fs::read(&guard)?)?.phase, "rolled_back");
+    assert_eq!(read_active(&fixture.state)?, fixture.prior);
+    verify_active(&fixture.installed, &fixture.prior)?;
+    Ok(())
+}
+
+#[test]
+fn stale_switching_stage_beside_a_rolled_back_journal_never_replays() -> Result<()> {
+    let mut fixture = ReplacementFixture::new()?;
+    let stale = fixture.journal.clone();
+    super::rollback_transaction(&fixture.installed, &fixture.state, &mut fixture.journal)?;
+    let leftover = transaction_file(&fixture, ".transaction-test.guard.99.tmp");
+    fs::write(&leftover, journal_content(&stale))?;
+    let before = rolling_back_events(&fixture)?;
+    recover_incomplete(&fixture.installed, &fixture.state)?;
+    assert_eq!(rolling_back_events(&fixture)?, before);
+    assert!(!leftover.exists());
+    // The stale caller copy still says "switching"; the durable record decides.
+    let error = super::require_rollback_authority(&fixture.state, &stale)
+        .err()
+        .ok_or_else(|| fail("rolled-back transaction granted rollback authority"))?;
+    assert!(error.to_string().contains("already rolled back"), "{error}");
+    let mut replay = stale;
+    assert!(super::rollback_transaction(&fixture.installed, &fixture.state, &mut replay).is_err());
+    assert_eq!(replay.phase, "switching");
+    assert_eq!(rolling_back_events(&fixture)?, before);
+    verify_active(&fixture.installed, &fixture.prior)?;
+    Ok(())
+}
+
+#[test]
+fn settled_history_is_pruned_and_never_blocks_recovery() -> Result<()> {
+    let fixture = ReplacementFixture::new()?;
+    for number in 0..70_u128 {
+        settled_history(&fixture, &format!("history-{number:03}"), "completed", number + 1)?;
+    }
+    // The transaction that installed the active build is kept however old.
+    let mut installer = fixture.journal.clone();
+    "history-000".clone_into(&mut installer.transaction_id);
+    "completed".clone_into(&mut installer.phase);
+    installer.candidate_build_id.clone_from(&fixture.prior.build_id);
+    installer.backup_root = fixture.state.join("backups/history-000");
+    installer.created_at_ns = 1;
+    fs::write(transaction_file(&fixture, "history-000.guard"), journal_content(&installer))?;
+    // A journal still owning a retained rootfs archive is kept for its pruner.
+    let archive = fixture.state.join("backups/history-010/linux/rootfs.tar.gz");
+    fs::create_dir_all(archive.parent().ok_or_else(|| fail("archive parent"))?)?;
+    fs::write(&archive, b"archive")?;
+    let mut unresolved = fixture.journal.clone();
+    "pending-old".clone_into(&mut unresolved.transaction_id);
+    "activated".clone_into(&mut unresolved.phase);
+    unresolved.created_at_ns = 0;
+    fs::write(transaction_file(&fixture, "pending-old.guard"), journal_content(&unresolved))?;
+    recover_incomplete(&fixture.installed, &fixture.state)?;
+    assert_eq!(read_active(&fixture.state)?, fixture.prior);
+    let mut kept: Vec<String> = fs::read_dir(fixture.state.join("transactions"))?
+        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .collect::<std::io::Result<_>>()?;
+    kept.sort();
+    let mut expected: Vec<String> = (55..70).map(|number| format!("history-{number:03}.guard")).collect();
+    expected.extend(["history-000.guard", "history-010.guard", "pending-old.guard", "transaction-test.guard"]
+        .map(str::to_owned));
+    expected.sort();
+    assert_eq!(kept, expected);
+    assert_eq!(super::prune_completed_journals(&fixture.state)?, 0);
+    Ok(())
+}
+
+#[test]
+fn more_than_the_bound_of_unresolved_journals_still_refuses() -> Result<()> {
+    let fixture = ReplacementFixture::new()?;
+    for number in 0..super::MAX_UNRESOLVED_TRANSACTIONS {
+        let mut journal = fixture.journal.clone();
+        journal.transaction_id = format!("waiting-{number:03}");
+        "activated".clone_into(&mut journal.phase);
+        fs::write(transaction_file(&fixture, &format!("{}.guard", journal.transaction_id)), journal_content(&journal))?;
+    }
+    let error = recover_incomplete(&fixture.installed, &fixture.state)
+        .err()
+        .ok_or_else(|| fail("unbounded unresolved journals were accepted"))?;
+    assert!(error.to_string().contains("exceeds its bound"), "{error}");
+    // Refused before any rollback: the switched candidate files are untouched.
+    verify_active(&fixture.installed, &fixture.candidate)?;
+    assert_eq!(rolling_back_events(&fixture)?, 0);
+    Ok(())
+}
+
+fn snapshot(root: &std::path::Path) -> Result<std::collections::BTreeMap<PathBuf, Option<Vec<u8>>>> {
+    let mut files = std::collections::BTreeMap::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                files.insert(path.clone(), None);
+                pending.push(path);
+            } else {
+                files.insert(path.clone(), Some(fs::read(&path)?));
+            }
+        }
+    }
+    Ok(files)
+}
+
+#[test]
+fn guardian_status_reads_previous_copies_without_touching_state() -> Result<()> {
+    let fixture = ReplacementFixture::new()?;
+    fs::rename(fixture.state.join("active.guard"), fixture.state.join(".active.guard.previous"))?;
+    fs::write(fixture.state.join(".last-transaction.guard.previous"), journal_content(&fixture.journal))?;
+    let before = snapshot(&fixture.state)?;
+    let status = super::status_json(&fixture.state)?;
+    assert!(status.contains("\"active_build_id\":\"build-prior\""), "{status}");
+    assert!(status.contains("\"last_transaction_id\":\"transaction-test\""), "{status}");
+    assert_eq!(snapshot(&fixture.state)?, before);
+    assert!(!fixture.state.join("active.guard").exists());
+    assert!(!fixture.state.join("application-source").exists());
     Ok(())
 }

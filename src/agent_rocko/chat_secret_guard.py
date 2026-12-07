@@ -47,6 +47,8 @@ _KNOWN: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (_prefixed("hf_", r"[A-Za-z0-9]{20,}"), "Hugging Face API key"),
         (_prefixed("AIza", r"[0-9A-Za-z_-]{30,}"), "Gemini API key"),
         (_prefixed("xox[baprs]-", r"[A-Za-z0-9-]{12,}"), "Slack token"),
+        # AWS access key ID: the fixed AKIA prefix and exactly 16 upper-case letters or digits.
+        (_prefixed("AKIA", r"[0-9A-Z]{16}"), "AWS access key"),
         (r"(?<![A-Za-z0-9_:-])[0-9]{8,11}:[A-Za-z0-9_-]{30,}" + _E, "Telegram bot token"),
         (r"(?<![A-Za-z0-9_.-])[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"
          + _E + r"(?!\.[A-Za-z0-9_-])", "Discord bot token"),

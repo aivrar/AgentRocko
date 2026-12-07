@@ -165,7 +165,7 @@ struct Install {
 }
 
 fn fixture(test: &str) -> Install {
-    let root = std::env::temp_dir().join(format!("shrink-{test}-{}-{}",
+    let root = crate::test_dir::test_tmp_root().join(format!("shrink-{test}-{}-{}",
         std::process::id(), super::now_ns().unwrap_or_default()));
     let state = root.join("guardian-state");
     let generation = state.join("wsl-generations").join("generation-1");

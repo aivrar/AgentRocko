@@ -1553,7 +1553,12 @@ class FirstPartyUiHttpAdapter:
             marker = request.headers.get(FIRST_PARTY_UI_MARKER_HEADER)
             native_element_request = marker is None
             if native_element_request:
-                self._validate_native_browser_request(request)
+                # M-P1-01: a framed navigation is only admissible on the
+                # artifact body route; the server then serves it for PDF only.
+                self._validate_native_browser_request(
+                    request,
+                    allow_frame=expected_capability_id == "artifacts.content",
+                )
             else:
                 self._validate_browser_request(request, mutation=False)
             canonical = _canonical_request(request)
@@ -1703,7 +1708,10 @@ class FirstPartyUiHttpAdapter:
             )
 
     def _validate_native_browser_request(
-        self, request: ApplicationServiceHttpRequest
+        self,
+        request: ApplicationServiceHttpRequest,
+        *,
+        allow_frame: bool = False,
     ) -> None:
         """Validate a cookie-authenticated media element or download GET."""
 
@@ -1732,9 +1740,12 @@ class FirstPartyUiHttpAdapter:
             raise FirstPartyUiError(
                 "ui.fetch_mode_invalid", "The native media request mode is invalid", status=403
             )
+        navigate_destinations = (
+            {"document", "empty", "iframe"} if allow_frame else {"document", "empty"}
+        )
         if not (
             (mode == "no-cors" and destination in _NATIVE_MEDIA_DESTINATIONS)
-            or (mode == "navigate" and destination in {"document", "empty"})
+            or (mode == "navigate" and destination in navigate_destinations)
         ):
             raise FirstPartyUiError(
                 "ui.fetch_destination_invalid",

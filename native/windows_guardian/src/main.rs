@@ -922,12 +922,17 @@ fn stage_atomic_file(path: &Path, payload: &[u8]) -> Result<PathBuf> {
     Ok(temporary)
 }
 
-fn atomic_write(path: &Path, payload: &[u8]) -> Result<()> {
-    let temporary = stage_atomic_file(path, payload)?;
-    let previous = path.with_file_name(format!(
+/// The committed prior copy `atomic_write` keeps while it swaps `path`.
+fn previous_atomic_path(path: &Path) -> Result<PathBuf> {
+    Ok(path.with_file_name(format!(
         ".{}.previous",
         path.file_name().and_then(OsStr::to_str).ok_or_else(|| fail("state filename is not UTF-8"))?
-    ));
+    )))
+}
+
+fn atomic_write(path: &Path, payload: &[u8]) -> Result<()> {
+    let temporary = stage_atomic_file(path, payload)?;
+    let previous = previous_atomic_path(path)?;
     if previous.exists() {
         fs::remove_file(&previous)?;
     }
@@ -947,22 +952,43 @@ fn atomic_write(path: &Path, payload: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Settles an interrupted `atomic_write`. Mutates the directory, so only a
+/// caller holding `GuardianMutex` may use it.
 fn recover_atomic_file(path: &Path) -> Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| fail("state path has no parent"))?;
-    let previous = parent.join(format!(
-        ".{}.previous",
-        path.file_name()
-            .and_then(OsStr::to_str)
-            .ok_or_else(|| fail("state filename is not UTF-8"))?
-    ));
+    let previous = previous_atomic_path(path)?;
     if !path.exists() && previous.exists() {
         fs::rename(&previous, path)?;
     } else if path.exists() && previous.exists() {
         fs::remove_file(previous)?;
     }
     Ok(())
+}
+
+/// Reads the committed copy of an atomically written file without settling it:
+/// `path` first, then the `.previous` copy an interrupted swap left. Nothing is
+/// renamed, created or deleted, so callers that do not own the installation
+/// (`--guardian-status`) can use it. `None` means neither copy exists.
+fn read_atomic_file_readonly(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
+    let previous = previous_atomic_path(path)?;
+    // A concurrent owner's swap can move the committed copy between the two
+    // reads; at every instant one of them exists, so a short retry settles it.
+    for _ in 0..3 {
+        for candidate in [path, previous.as_path()] {
+            match fs::symlink_metadata(candidate) {
+                Ok(_) => match read_bounded(candidate, limit) {
+                    Ok(raw) => return Ok(Some(raw)),
+                    Err(_) if !candidate.exists() => {}
+                    Err(error) => return Err(error),
+                },
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if !path.exists() && !previous.exists() {
+            return Ok(None);
+        }
+    }
+    Err(fail("state file changed while it was read"))
 }
 
 fn append_event(
@@ -1141,6 +1167,15 @@ fn read_active(state_root: &Path) -> Result<ActiveState> {
     let path = state_root.join("active.guard");
     recover_atomic_file(&path)?;
     let mut active = parse_active(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
+    if let Some(settings) = instance::load(state_root)? { active.health_port = settings.port; }
+    Ok(active)
+}
+
+/// `read_active` for callers that do not own the installation: never settles files.
+fn read_active_readonly(state_root: &Path) -> Result<ActiveState> {
+    let raw = read_atomic_file_readonly(&state_root.join("active.guard"), MAX_CONTROL_BYTES)?
+        .ok_or_else(|| fail("active guardian state is missing"))?;
+    let mut active = parse_active(&raw)?;
     if let Some(settings) = instance::load(state_root)? { active.health_port = settings.port; }
     Ok(active)
 }
@@ -1450,6 +1485,11 @@ fn require_rollback_authority(state_root: &Path, journal: &ActivationJournal) ->
             "accepted replacement cannot be rolled back against retained data; compatible recovery is required",
         ));
     }
+    // The durable record settles a finished rollback too: a stale caller copy
+    // or leftover must never replay the restore over the live Linux state.
+    if recorded.phase == "rolled_back" {
+        return Err(fail("replacement transaction is already rolled back"));
+    }
     if recorded.prior_build_id != journal.prior_build_id
         || recorded.candidate_build_id != journal.candidate_build_id
         || recorded.backup_root != journal.backup_root
@@ -1517,36 +1557,162 @@ fn load_last_journal(state_root: &Path) -> Result<Option<ActivationJournal>> {
     parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?).map(Some)
 }
 
+/// `load_last_journal` for callers that do not own the installation: never settles files.
+fn load_last_journal_readonly(state_root: &Path) -> Result<Option<ActivationJournal>> {
+    read_atomic_file_readonly(&state_root.join("last-transaction.guard"), MAX_CONTROL_BYTES)?
+        .map(|raw| parse_journal(&raw))
+        .transpose()
+}
+
+/// Only this many unsettled journals may wait for recovery at one start.
+const MAX_UNRESOLVED_TRANSACTIONS: usize = 64;
+/// Settled journals kept as history; older ones are pruned.
+const MAX_RETAINED_COMPLETED_JOURNALS: usize = 16;
+/// Upper bound on directory entries inspected in `transactions/`.
+const MAX_TRANSACTION_INVENTORY: usize = 4096;
+
+fn journal_settled(phase: &str) -> bool {
+    matches!(phase, "completed" | "rolled_back")
+}
+
+/// Journal ids named by `<id>.guard` or by the `.<id>.guard.previous` copy a
+/// crash between `atomic_write`'s two renames leaves alone. Uncommitted
+/// `.*.tmp` stages never carried journal authority and are removed. Neither a
+/// stage nor a `.previous` copy is ever parsed directly as a journal.
+fn transaction_journal_ids(transaction_root: &Path) -> Result<BTreeSet<String>> {
+    let mut ids = BTreeSet::new();
+    for (index, entry) in fs::read_dir(transaction_root)?.enumerate() {
+        if index >= MAX_TRANSACTION_INVENTORY {
+            return Err(fail("guardian transaction inventory exceeds its bound"));
+        }
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let id = if let Some(stage) = name.strip_prefix('.') {
+            if let Some(id) = stage.strip_suffix(".guard.previous") {
+                id
+            } else {
+                if Path::new(stage).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("tmp")) {
+                    fs::remove_file(entry.path())?;
+                }
+                continue;
+            }
+        } else if let Some(id) = name.strip_suffix(".guard") {
+            id
+        } else {
+            continue;
+        };
+        if validate_id(id, "transaction_id").is_ok() {
+            ids.insert(id.to_owned());
+        }
+    }
+    Ok(ids)
+}
+
 fn recover_incomplete(install_root: &Path, state_root: &Path) -> Result<()> {
     let transaction_root = state_root.join("transactions");
     if !transaction_root.exists() {
         return Ok(());
     }
-    let mut paths = Vec::new();
-    for entry in fs::read_dir(&transaction_root)? {
-        let entry = entry?;
-        if entry.file_type()?.is_file() {
-            paths.push(entry.path());
+    let mut journals = Vec::new();
+    let mut unresolved = 0_usize;
+    for id in transaction_journal_ids(&transaction_root)? {
+        let path = transaction_root.join(format!("{id}.guard"));
+        recover_atomic_file(&path)?;
+        let journal = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
+        if !journal_settled(&journal.phase) {
+            unresolved += 1;
+            // Settled history never counts: only unresolved work can refuse a start.
+            if unresolved > MAX_UNRESOLVED_TRANSACTIONS {
+                return Err(fail("guardian transaction count exceeds its bound"));
+            }
         }
-        if paths.len() > 64 {
-            return Err(fail("guardian transaction count exceeds its bound"));
-        }
+        journals.push(journal);
     }
-    paths.sort();
-    for path in paths {
-        let mut journal = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
+    for mut journal in journals {
         if matches!(
             journal.phase.as_str(),
             "prepared" | "switching" | "rolling_back"
         ) {
             rollback_transaction(install_root, state_root, &mut journal)?;
-        } else if matches!(journal.phase.as_str(), "completed" | "rolled_back") {
+        } else if journal_settled(&journal.phase) {
+            // Settled: never replayed, only its leftover recovery files are cleaned.
             wsl_recovery::cleanup(state_root, &journal);
         } else if journal.phase == "recovery_required" {
             return Err(recovery_notice(fail("a replacement transaction requires operator recovery")));
         }
     }
+    prune_completed_journals_logged(state_root);
     Ok(())
+}
+
+/// Delete only old settled (`completed`/`rolled_back`) journal files, keeping
+/// the newest `MAX_RETAINED_COMPLETED_JOURNALS`. Never deletes an unresolved
+/// journal, the last transaction, the one that installed the active build, or
+/// one whose retained rootfs archive `diagnostics::prune_rootfs_backups` still
+/// needs to find. Requires `GuardianMutex`.
+fn prune_completed_journals(state_root: &Path) -> Result<usize> {
+    if state_root.join("pending.guard").exists()
+        || state_root.join("wsl-replacement/pending.guard").exists()
+    {
+        return Ok(0);
+    }
+    let transaction_root = state_root.join("transactions");
+    if !transaction_root.is_dir() {
+        return Ok(0);
+    }
+    managed_child(state_root, &transaction_root)?;
+    let last = load_last_journal(state_root)?.map(|journal| journal.transaction_id);
+    // Without a readable active record nothing can be proven unreferenced.
+    let Ok(active) = read_active(state_root) else { return Ok(0) };
+    let mut settled = Vec::new();
+    for id in transaction_journal_ids(&transaction_root)? {
+        let path = transaction_root.join(format!("{id}.guard"));
+        recover_atomic_file(&path)?;
+        let journal = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
+        if journal_settled(&journal.phase) {
+            settled.push((journal, path));
+        }
+    }
+    settled.sort_by(|(left, _), (right, _)| {
+        right.created_at_ns.cmp(&left.created_at_ns)
+            .then_with(|| right.transaction_id.cmp(&left.transaction_id))
+    });
+    let mut removed = 0;
+    for (journal, path) in settled.iter().skip(MAX_RETAINED_COMPLETED_JOURNALS) {
+        if last.as_ref() == Some(&journal.transaction_id)
+            || journal.candidate_build_id == active.build_id
+            || journal.backup_root.join("linux/rootfs.tar.gz").exists()
+        {
+            continue;
+        }
+        managed_child(&transaction_root, path)?;
+        fs::remove_file(path)?;
+        let previous = previous_atomic_path(path)?;
+        if previous.is_file() {
+            fs::remove_file(previous)?;
+        }
+        removed += 1;
+    }
+    Ok(removed)
+}
+
+/// Retention is housekeeping: a failure is recorded, never fatal to the caller.
+fn prune_completed_journals_logged(state_root: &Path) {
+    match prune_completed_journals(state_root) {
+        Ok(0) => {}
+        Ok(count) => {
+            let _ = append_event(state_root, "guardian.journals.pruned", "completed",
+                &[("journals_removed", count.to_string())]);
+        }
+        Err(error) => {
+            let _ = append_event(state_root, "guardian.journals.prune_failed", "failed",
+                &[("error", error.to_string())]);
+        }
+    }
 }
 
 fn compact_http(value: &[u8]) -> Vec<u8> {
@@ -3250,6 +3416,7 @@ fn finish_accepted_activation(state_root: &Path, journal: &mut ActivationJournal
         let _ = append_event(state_root, "guardian.catalog.retirement", "deferred", &[("reason", error.to_string())]);
     }
     wsl_recovery::cleanup(state_root, journal);
+    prune_completed_journals_logged(state_root);
     Ok(())
 }
 
@@ -3841,17 +4008,14 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
     }
 }
 
+/// Strictly read-only: `--guardian-status` runs before `GuardianMutex` is held,
+/// so nothing here may settle, rename, create or delete a file.
 fn status_json(state_root: &Path) -> Result<String> {
-    let active = read_active(state_root).ok();
-    let safe_mode = if state_root.join("safe-mode.guard").exists() {
-        Some(parse_safe_mode(&read_bounded(
-            &state_root.join("safe-mode.guard"),
-            MAX_CONTROL_BYTES,
-        )?)?)
-    } else {
-        None
-    };
-    let last = load_last_journal(state_root)?;
+    let active = read_active_readonly(state_root).ok();
+    let safe_mode = read_atomic_file_readonly(&state_root.join("safe-mode.guard"), MAX_CONTROL_BYTES)?
+        .map(|raw| parse_safe_mode(&raw))
+        .transpose()?;
+    let last = load_last_journal_readonly(state_root)?;
     let recovery_required = last
         .as_ref()
         .is_some_and(|journal| journal.phase == "recovery_required")
@@ -4092,6 +4256,7 @@ fn main_result() -> Result<u8> {
             let mut journal = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
             require_owned_registration(&state_root)?;
             rollback_transaction(&install_root, &state_root, &mut journal)?;
+            prune_completed_journals_logged(&state_root);
             Ok(0)
         }
         Some("--guardian-clear-safe-mode") => {
@@ -4609,7 +4774,7 @@ mod tests {
 
     #[test]
     fn installed_wsl_skips_only_the_unused_rootfs_archive() -> super::Result<()> {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_dir::test_tmp_root().join(format!(
             "agent-rocko-guardian-envelope-{}",
             super::now_ns()?
         ));

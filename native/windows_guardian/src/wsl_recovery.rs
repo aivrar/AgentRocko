@@ -168,7 +168,7 @@ mod tests {
     use super::*;
     #[test]
     fn live_backup_binds_transaction_and_both_archives() -> Result<()> {
-        let state = std::env::temp_dir().join(format!("ar-live-recovery-{}-{}", std::process::id(), super::super::now_ns()?));
+        let state = crate::test_dir::test_tmp_root().join(format!("ar-live-recovery-{}-{}", std::process::id(), super::super::now_ns()?));
         let root = state.join("wsl-replacement");
         let backup_root = state.join("backups/test");
         fs::create_dir_all(&root)?;

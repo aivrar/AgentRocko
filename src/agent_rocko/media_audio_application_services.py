@@ -756,6 +756,20 @@ class MediaAudioRuntime:
         digest = hashlib.sha256(operation_id.encode("utf-8")).hexdigest()
         return self.artifacts.temporary_root / f"media-audio-{digest}.{output_format}"
 
+    @staticmethod
+    def _staging_paths(output: Path) -> tuple[Path, Path]:
+        """The exact files the editor stages before renaming onto ``output``.
+
+        The editor writes ``staged`` (passed as its ``temporary_path``) and, for MP3,
+        an intermediate ``<staged>.wav``.
+        """
+        staged = output.with_name(".tmp." + output.name)
+        return staged, staged.with_name(staged.name + ".wav")
+
+    def _remove_staging(self, output: Path) -> None:
+        for path in self._staging_paths(output):
+            path.unlink(missing_ok=True)
+
     def _import_output(
         self,
         snapshot: JobDocumentSnapshot,
@@ -870,7 +884,7 @@ class MediaAudioRuntime:
                     "Audio render ended before execution",
                     status=409,
                 )
-            if output.exists() or output.with_name(".tmp." + output.name).exists():
+            if output.exists() or any(path.exists() for path in self._staging_paths(output)):
                 self.operations.transition(
                     snapshot,
                     "indeterminate",
@@ -904,6 +918,7 @@ class MediaAudioRuntime:
                     list(plan["edits"]),
                     str(plan["output_format"]),
                     strict=True,
+                    temporary_path=self._staging_paths(output)[0],
                 )
                 result = self._import_output(snapshot, output, metrics)
                 completed = self.operations.transition(
@@ -913,14 +928,14 @@ class MediaAudioRuntime:
                     artifact_id=str(result["artifact"]["artifact_id"]),
                 )
                 output.unlink(missing_ok=True)
-                output.with_name(".tmp." + output.name).unlink(missing_ok=True)
+                self._remove_staging(output)
                 return self._completed(completed)
             except ApplicationServiceError:
                 raise
             except Exception as exc:
                 state = "indeterminate" if output.exists() else "failed"
                 if state == "failed":
-                    output.with_name(".tmp." + output.name).unlink(missing_ok=True)
+                    self._remove_staging(output)
                 self.operations.transition(
                     snapshot,
                     state,
@@ -967,7 +982,7 @@ class MediaAudioRuntime:
                     status=409,
                 )
             if not output.exists():
-                output.with_name(".tmp." + output.name).unlink(missing_ok=True)
+                self._remove_staging(output)
                 self.operations.transition(
                     snapshot,
                     "failed",

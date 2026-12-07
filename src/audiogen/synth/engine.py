@@ -39,6 +39,21 @@ from .mix import Bus, MasterBus
 log = logging.getLogger("vme")
 
 
+def _finite_clip(out):
+    """Final render clamp to [-1, 1] that also removes non-finite samples.
+
+    ``np.clip`` keeps NaN, and the WAV writer refuses non-finite input, so NaN
+    becomes silence and +/-Inf the matching rail before clamping.
+    """
+    import numpy as np
+    out = np.asarray(out)
+    bad = int(np.count_nonzero(~np.isfinite(out)))
+    if bad:
+        log.warning("audiogen render produced %d non-finite samples; replaced before clamp", bad)
+        out = np.nan_to_num(out, nan=0.0, posinf=1.0, neginf=-1.0)
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
+
+
 def _midi_to_hz(note: float) -> float:
     return 440.0 * 2 ** ((float(note) - 69) / 12.0)
 
@@ -254,7 +269,7 @@ def render_recipe_numpy(recipe, dur: float, key_pc: int, mode: str,
     out = master.render_with_fx_buses(fx_buses, sr)
     # MasterBus runs its own limiter at -0.3 dBFS already; just sanity
     # clamp for the WAV writer (cheap belt-and-braces).
-    return np.clip(out, -1.0, 1.0).astype(np.float32)
+    return _finite_clip(out)
 
 
 def render_recipe_sfx(recipe, dur: float, key_pc: int, mode: str,
@@ -328,4 +343,4 @@ def render_recipe_sfx(recipe, dur: float, key_pc: int, mode: str,
                pan=0.0, sends=sends or None)
 
     out = master.render_with_fx_buses(fx_buses, sr)
-    return np.clip(out, -1.0, 1.0).astype(np.float32)
+    return _finite_clip(out)
