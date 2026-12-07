@@ -1051,7 +1051,7 @@ def test_local_reconciliation_retains_live_exact_process_and_recovers_exit(
             process.wait(timeout=5)
 
 
-@pytest.mark.parametrize("failing_pragma", ["PRAGMA journal_mode=DELETE", "PRAGMA synchronous=FULL"])
+@pytest.mark.parametrize("failing_pragma", ["PRAGMA journal_mode", "PRAGMA synchronous=FULL"])
 def test_failed_connection_setup_closes_real_sqlite_handle(tmp_path, monkeypatch, failing_pragma):
     broker = _broker(tmp_path)
     real_connect = sqlite3.connect

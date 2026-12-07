@@ -117,7 +117,7 @@ class ProductOperationIdentityRegistry:
     """Append-only SQLite fence for the one product operation-ID namespace."""
 
     def __init__(
-        self, database_path: str | Path, *, busy_timeout_ms: int = 5_000
+        self, database_path: str | Path, *, busy_timeout_ms: int = 20_000
     ) -> None:
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         if (
@@ -159,7 +159,9 @@ class ProductOperationIdentityRegistry:
         connection.row_factory = sqlite3.Row
         try:
             connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
-            mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+            mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+            if str(mode).lower() != "delete":
+                mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
             if str(mode).lower() != "delete":
                 raise ProductOperationIdentityError(
                     "operation identity database must use DELETE journal mode"
