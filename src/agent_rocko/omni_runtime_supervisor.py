@@ -629,19 +629,21 @@ class MiniMaxMusic3Supervisor:
                     next_renewal = time.monotonic() + DEFAULT_PRIVATE_WORKER_HEARTBEAT_SECONDS
                 try:
                     health = self.health()
-                    if self.worker_lifecycle is not None:
-                        self._worker_snapshot = self.worker_lifecycle.mark_ready(
-                            "omni-minimax-music3",
-                            expected_generation=self._worker_snapshot.generation,
-                            command_id=(
-                                f"minimax-ready-{self._worker_snapshot.generation}"
-                            ),
-                            observed_at_ns=max(time.time_ns(), 1),
-                        )
-                        self._start_heartbeat()
-                    return health
                 except (OSError, RuntimeError, urllib.error.URLError):
                     time.sleep(0.2)
+                    continue
+                self._check_start_allowed()
+                if self.worker_lifecycle is not None:
+                    self._worker_snapshot = self.worker_lifecycle.mark_ready(
+                        "omni-minimax-music3",
+                        expected_generation=self._worker_snapshot.generation,
+                        command_id=(
+                            f"minimax-ready-{self._worker_snapshot.generation}"
+                        ),
+                        observed_at_ns=max(time.time_ns(), 1),
+                    )
+                    self._start_heartbeat()
+                return health
             raise RuntimeError("MiniMax worker did not become healthy")
         except BaseException:
             self._stop_locked(raise_on_survivors=False)

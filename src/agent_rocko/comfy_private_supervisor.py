@@ -1224,7 +1224,7 @@ class ComfySupervisorDirectory:
     def _configuration_path(self, worker_id: str) -> Path:
         return self.configuration_root / f"{_id(worker_id, 'worker_id')}.json"
 
-    def _save_configuration(self, configuration: ComfyLaunchConfiguration) -> None:
+    def _save_configuration(self, configuration: ComfyLaunchConfiguration) -> bool:
         self.configuration_root.mkdir(parents=True, exist_ok=True)
         if self.configuration_root.is_symlink() or not self.configuration_root.is_dir():
             raise ComfySupervisorError("Comfy configuration root must be a real directory")
@@ -1249,7 +1249,7 @@ class ComfySupervisorDirectory:
                     "the prior worker first if it is still active. Public instance IDs "
                     "returned by start include the comfyui. prefix; raw launch IDs do not require it."
                 )
-            return
+            return False
         with NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
@@ -1268,6 +1268,7 @@ class ComfySupervisorDirectory:
                 temporary.unlink()
             except FileNotFoundError:
                 pass
+        return True
 
     def installed(self) -> bool:
         """planfix1: whether a ComfyUI start can find its main.py now: the file a start checks (_validate), at the
@@ -1692,12 +1693,22 @@ class ComfySupervisorDirectory:
             if snapshot is None or configuration is None:
                 continue
             supervisor = self._new_supervisor(configuration)
-            if supervisor.optional_runtime is not None:
-                supervisor.optional_runtime.acquire()
-            supervisor.adopt(
-                snapshot,
-                resource_receipt=receipts.get(worker_id),
-            )
+            acquired_runtime = False
+            try:
+                if supervisor.optional_runtime is not None:
+                    supervisor.optional_runtime.acquire()
+                    acquired_runtime = True
+                supervisor.adopt(
+                    snapshot,
+                    resource_receipt=receipts.get(worker_id),
+                )
+            except BaseException:
+                if acquired_runtime and supervisor.optional_runtime is not None:
+                    try:
+                        supervisor.optional_runtime.release()
+                    except Exception:
+                        pass
+                raise
             self._supervisors[worker_id] = supervisor
         return result
 
@@ -1706,7 +1717,7 @@ class ComfySupervisorDirectory:
             if self._changing_extensions:
                 raise ComfySupervisorError("Wait for the extension change before starting Comfy")
             self.extension_publication.assert_ready()
-            self._save_configuration(configuration)
+            created_config = self._save_configuration(configuration)
             worker_id = f"comfyui.{configuration.instance_id}"
             supervisor = self._supervisors.get(worker_id)
             current_worker = self.lifecycle.get(worker_id)
@@ -1720,10 +1731,29 @@ class ComfySupervisorDirectory:
                     "Comfy instance ID is already bound to another configuration"
                 )
             self._starting += 1
+        acquired_runtime = False
         try:
             if supervisor.optional_runtime is not None:
                 supervisor.optional_runtime.acquire()
+                acquired_runtime = True
             return supervisor.start()
+        except BaseException:
+            if acquired_runtime and supervisor.optional_runtime is not None:
+                try:
+                    supervisor.optional_runtime.release()
+                except Exception:
+                    pass
+            if created_config:
+                with self._lock:
+                    current = self.lifecycle.get(worker_id)
+                    if current is None or current.state == "stopped":
+                        if self._supervisors.get(worker_id) is supervisor:
+                            self._supervisors.pop(worker_id, None)
+                        try:
+                            self._configuration_path(worker_id).unlink()
+                        except FileNotFoundError:
+                            pass
+            raise
         finally:
             with self._lock:
                 self._starting -= 1

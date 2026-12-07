@@ -146,3 +146,41 @@ test("snapping picks the nearest edge within tolerance", async () => {
   assert.equal(snapMoveStart(7.05, 3, [10], 0.2), 7);
   assert.equal(snapMoveStart(5, 1, [], 0.2), 5);
 });
+
+test("split preserves active segment easing on the right half boundary", () => {
+  const clip = {
+    ...video,
+    keyframes: [{
+      property: "opacity",
+      points: [
+        { time: 0, value: 0, ease: "hold" },
+        { time: 4, value: 1, ease: "linear" }
+      ]
+    }]
+  };
+  const command = splitCommand(project([clip]), clip, 4, "v1-b");
+  const rightPoints = command.commands[1].clip.keyframes[0].points;
+  assert.deepEqual(rightPoints[0], { time: 0, value: 0, ease: "hold" });
+});
+
+test("history prevents double-undo and keeps newly recorded edits intact during in-flight undo", async () => {
+  const history = new TimelineEditHistory();
+  history.record("Trim", { type: "undo-trim" });
+  let release;
+  const applied = [];
+  const firstUndo = history.undo(async (command) => {
+    applied.push(command);
+    await new Promise((resolve) => { release = resolve; });
+    return { inverse: { type: "redo-trim" } };
+  });
+  // Overlapping Ctrl+Z returns null without re-applying.
+  assert.equal(await history.undo(async (command) => { applied.push(command); return {}; }), null);
+  assert.equal(applied.length, 1);
+  // A new edit recorded while undo is in flight stays on the stack and is not popped.
+  history.record("Move", { type: "undo-move" });
+  release();
+  await firstUndo;
+  assert.equal(history.undoLabel, "Move");
+  assert.equal(history.undoStack.length, 1);
+  assert.equal(history.canRedo, false);
+});

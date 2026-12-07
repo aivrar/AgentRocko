@@ -133,8 +133,13 @@ function splitKeyframes(groups, cut) {
     const after = points.filter((point) => finite(point?.time, 0) > cut + epsilon)
       .map((point) => ({ ...point, time: round(finite(point.time, 0) - cut) }));
     if (boundary !== null) {
+      const prior = points
+        .filter((point) => typeof point?.value === "number" && finite(point.time, 0) <= cut + epsilon)
+        .sort((a, b) => finite(a.time, 0) - finite(b.time, 0))
+        .at(-1);
+      const rightEase = prior?.ease ?? prior?.easing ?? "linear";
       before.push({ time: round(cut), value: boundary, ease: "linear" });
-      after.unshift({ time: 0, value: boundary, ease: "linear" });
+      after.unshift({ time: 0, value: boundary, ease: rightEase });
     }
     if (before.length) left.push({ ...group, points: before });
     if (after.length) right.push({ ...group, points: after });
@@ -194,10 +199,13 @@ export class TimelineEditHistory {
     this.limit = limit;
     this.undoStack = [];
     this.redoStack = [];
+    this._inFlight = false;
+    this._generation = 0;
   }
 
   record(label, inverse) {
     if (!inverse || typeof inverse !== "object") return;
+    this._generation += 1;
     this.undoStack.push({ label, command: inverse });
     if (this.undoStack.length > this.limit) this.undoStack.shift();
     this.redoStack = [];
@@ -210,24 +218,45 @@ export class TimelineEditHistory {
 
   // `apply(command)` must resolve to the server receipt (with `inverse`).
   async undo(apply) {
+    if (this._inFlight) return null;
     const entry = this.undoStack.at(-1);
     if (!entry) return null;
-    const receipt = await apply(entry.command);
-    this.undoStack.pop();
-    if (receipt?.inverse) this.redoStack.push({ label: entry.label, command: receipt.inverse });
-    return receipt;
+    const generation = this._generation;
+    this._inFlight = true;
+    try {
+      const receipt = await apply(entry.command);
+      const index = this.undoStack.lastIndexOf(entry);
+      if (index !== -1) this.undoStack.splice(index, 1);
+      if (this._generation === generation && receipt?.inverse) {
+        this.redoStack.push({ label: entry.label, command: receipt.inverse });
+      }
+      return receipt;
+    } finally {
+      this._inFlight = false;
+    }
   }
 
   async redo(apply) {
+    if (this._inFlight) return null;
     const entry = this.redoStack.at(-1);
     if (!entry) return null;
-    const receipt = await apply(entry.command);
-    this.redoStack.pop();
-    if (receipt?.inverse) this.undoStack.push({ label: entry.label, command: receipt.inverse });
-    return receipt;
+    const generation = this._generation;
+    this._inFlight = true;
+    try {
+      const receipt = await apply(entry.command);
+      const index = this.redoStack.lastIndexOf(entry);
+      if (index !== -1) this.redoStack.splice(index, 1);
+      if (this._generation === generation && receipt?.inverse) {
+        this.undoStack.push({ label: entry.label, command: receipt.inverse });
+      }
+      return receipt;
+    } finally {
+      this._inFlight = false;
+    }
   }
 
   clear() {
+    this._generation += 1;
     this.undoStack = [];
     this.redoStack = [];
   }
