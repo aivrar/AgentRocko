@@ -11,7 +11,7 @@ Keep completion claims honest and scoped. Respect the user's existing instructio
 
 # Large rebuilds and migrations
 
-Never start a large, image, or rootfs rebuild without explicit user permission first. Agent Rocko is developed so `src` files can be edited and deployed cleanly via small source transactions, and full rebuilds should be rare or never. If a large rebuild ever appears necessary, explain what would be rebuilt, why, expected size/time, and the recovery path, and wait for the user's explicit approval before starting. Finish an already-running authorized operation unless the user asks to stop it; continue independent source work and bounded tests. This does not authorize deleting user data or skipping qualification and recovery safeguards.
+Never start a large, image, or rootfs rebuild without explicit user permission first. Agent Rocko is developed so `src` files can be edited and deployed cleanly via small source transactions, and full rebuilds should be rare or never. This approval rule targets large or heavy image and rootfs rebuilds, whereas small self-contained binary updates (such as the ~1.6 MiB `AgentRocko.exe` stopped-guardian swap) and `src` transactions are exceptions. If a large rebuild ever appears necessary, explain what would be rebuilt, why, expected size/time, and the recovery path, and wait for the user's explicit approval before starting. Finish an already-running authorized operation unless the user asks to stop it; continue independent source work and bounded tests. This does not authorize deleting user data or skipping qualification and recovery safeguards.
 
 # Storage placement
 
