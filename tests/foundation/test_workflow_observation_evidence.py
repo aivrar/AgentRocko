@@ -165,3 +165,32 @@ def test_future_gpu_shape_is_reported_without_blocking_review_or_leaking_new_fie
 ])
 def test_projection_rejects_unrecognized_envelopes_even_after_receipt_verification(arguments):
     assert not _hardware_arguments(arguments)
+
+
+def test_observation_evidence_handles_more_than_16_mediated_tool_receipts_without_budget_exhaustion(tmp_path, monkeypatch):
+    # Sub-orchestrator turns allow >16 mediated tool calls; 18 receipts * 8 reserved events = 144 > 128.
+    monkeypatch.setattr('agent_rocko.orchestrator_fabric.mediated_model_turn_limit', lambda _binding: 24)
+    scenario, calls, requests = scenario_with_observation(tmp_path, monkeypatch, action='snapshot')
+    base_execute = scenario.worker.execute
+    turn = 0
+
+    def many_calls(request, **kwargs):
+        nonlocal turn
+        turn += 1
+        result = base_execute(request, **kwargs)
+        if turn <= 18:
+            return replace(
+                result, content='', finish_reason='tool_calls',
+                tool_calls=(ModelToolCall(f'call-{turn}', 'application_resources_read',
+                                          {'payload': {'action': 'snapshot'}}),),
+            )
+        return result
+
+    scenario.worker.execute = many_calls
+    result = scenario.run()
+    assert result['status'] == 'accepted', result
+    bundle = scenario.reviewer.payloads[0]['dependencies'][0]['host_observations']
+    assert bundle['tool_receipt_count'] == 18
+    assert bundle['unpublished_tool_receipt_count'] == 18
+    assert len(calls) == 18
+    _clear(scenario.broker)
