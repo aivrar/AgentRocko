@@ -107,7 +107,7 @@ def _optional(value, check) -> bool:
 
 
 _RUN_FIELDS = {
-    "schema_version": lambda v: v == 1,
+    "schema_version": lambda v: type(v) is int and v == 1,
     "state": lambda v: v in ("running", "ended"),
     "requested_by": lambda v: v in REQUESTERS,
     "plan_id": lambda v: _optional(v, lambda s: isinstance(s, str) and len(s) <= 64),
@@ -164,7 +164,7 @@ def items_words(count) -> str:
 
 def size_words(value) -> str:
     """Bytes in plain words, as the page shows them (1024 steps, one decimal)."""
-    if not isinstance(value, int) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return "unknown size"
     size, unit = float(value), "bytes"
     for name in ("KB", "MB", "GB", "TB"):
