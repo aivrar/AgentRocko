@@ -178,13 +178,16 @@ def observation_evidence(fabric, receipt, *, observed_outputs=None, include_exec
             **outcome.final_result.as_dict(), 'request_id': request_id})
         value.update(coverage='selected_allowlisted_host_observations',
                      outcome_sha256=reference.sha256, tool_receipt_count=len(outcome.tool_receipts))
-        reader = ExecutionSourceReader(fabric.event_store, fabric.artifact_store)
         for actual in outcome.tool_receipts:
             terminal = fabric.event_store.read_event_by_hash(stream, actual.terminal_event_hash)
             _require(terminal is not None and terminal.sequence < final.sequence
                      and actual.operation_id == receipt['operation_id']
                      and actual.workload_id == receipt['workload_id']
                      and actual.workload_attempt == receipt['attempt'])
+            # Match nested_workflow_evidence and workflow_public_source_evidence: bound each
+            # invocation lookup independently (at most 8 events) so workers with >16 mediated
+            # tool receipts do not exhaust a single shared ExecutionReadBudget.
+            reader = ExecutionSourceReader(fabric.event_store, fabric.artifact_store)
             # Input rejections have no prepared invocation or observation body.
             if actual.prepared_event_hash is None:
                 checked = reader._input_rejection(terminal)
