@@ -374,6 +374,23 @@ def _envelope_iir(
     return lfilter([1 - alpha], [1.0, -alpha], abs_data).astype(np.float32)
 
 
+def _linked_detector(data: np.ndarray) -> np.ndarray:
+    """Per-sample level shared by every channel (max |x| across channels).
+
+    Dynamics edits drive one gain curve from this signal and apply it to all
+    channels alike, so a multichannel image keeps its balance. Mono input
+    returns ``|x|`` exactly as before.
+    """
+    abs_data = np.abs(data).astype(np.float32)
+    if abs_data.ndim > 1:
+        abs_data = abs_data.max(axis=1)
+    return abs_data
+
+
+def _apply_linked_gain(data: np.ndarray, gain: np.ndarray) -> np.ndarray:
+    return data * (gain[:, None] if data.ndim > 1 else gain)
+
+
 def _op_compressor(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
     threshold_db = _clip(float(p.get("threshold_db", -20)), -60, 0)
     ratio = _clip(float(p.get("ratio", 4)), 1.0, 30.0)
@@ -381,7 +398,7 @@ def _op_compressor(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
     release_ms = _clip(float(p.get("release_ms", 150)), 1.0, 2000)
     makeup_db = _clip(float(p.get("makeup_db", 0)), 0, 30)
 
-    abs_data = np.abs(data).astype(np.float32)
+    abs_data = _linked_detector(data)
     env = _envelope_iir(abs_data, rate, attack_ms, release_ms)
 
     threshold = 10.0 ** (threshold_db / 20.0)
@@ -390,7 +407,7 @@ def _op_compressor(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
     gain_db[over] = 20.0 * np.log10(env[over] / threshold + 1e-12) * (1.0 / ratio - 1.0)
     makeup = 10.0 ** (makeup_db / 20.0)
     gain = (10.0 ** (gain_db / 20.0)) * makeup
-    return data * gain
+    return _apply_linked_gain(data, gain)
 
 
 def _op_de_reverb(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
@@ -436,7 +453,7 @@ def _op_noise_gate(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
     release_ms = _clip(float(p.get("release_ms", 100)), 1.0, 1000)
 
     threshold = 10.0 ** (threshold_db / 20.0)
-    abs_data = np.abs(data).astype(np.float32)
+    abs_data = _linked_detector(data)
     env = _envelope_iir(abs_data, rate, attack_ms, release_ms)
     gate = (env > threshold).astype(np.float32)
     # Smooth the gate so transitions aren't clicks
@@ -446,7 +463,24 @@ def _op_noise_gate(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
         gate = gaussian_filter1d(gate, sigma=max(1.0, rate * 0.005))
     except ImportError:
         pass
-    return data * gate
+    return _apply_linked_gain(data, gate)
+
+
+# pyloudnorm's BS.1770 meter weights at most five channels.
+_LOUDNESS_METER_MAX_CHANNELS = 5
+
+
+def _integrated_loudness(meter, data: np.ndarray) -> float:
+    """Integrated loudness of the whole signal (all channels measured together)."""
+    if data.ndim == 1 or data.shape[1] <= _LOUDNESS_METER_MAX_CHANNELS:
+        return float(meter.integrated_loudness(data))
+    # Wider layouts: power-sum each channel's loudness (equal channel weights).
+    powers = [
+        10.0 ** (loud / 10.0)
+        for loud in (float(meter.integrated_loudness(data[:, ch])) for ch in range(data.shape[1]))
+        if math.isfinite(loud)
+    ]
+    return 10.0 * math.log10(sum(powers)) if powers else float("-inf")
 
 
 def _op_normalize_lufs(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
@@ -458,7 +492,7 @@ def _op_normalize_lufs(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
     if len(data) < int(0.4 * rate) + 1:
         raise ValueError("LUFS normalization requires at least 0.4 seconds of audio")
     meter = pyln.Meter(rate)
-    loud = meter.integrated_loudness(data)
+    loud = _integrated_loudness(meter, data)
     if math.isinf(loud):
         return data
     return pyln.normalize.loudness(data, loud, target).astype(np.float32)
@@ -508,6 +542,22 @@ OPS = {
 # ---------------------------------------------------------------------------
 
 
+# Level and dynamics edits take the whole (samples, channels) array and apply
+# one gain shared by every channel, so the stereo balance is preserved. All
+# other edits are linear or time-domain and run on each channel separately.
+_CHANNEL_LINKED_OPS = frozenset(
+    {"compressor", "noise_gate", "normalize_lufs", "normalize_peak"}
+)
+
+
+def _apply_op(op, kind: str, data: np.ndarray, rate: int, params: dict) -> np.ndarray:
+    if data.ndim == 1 or kind in _CHANNEL_LINKED_OPS:
+        return op(data, rate, params)
+    return np.stack(
+        [op(data[:, ch], rate, params) for ch in range(data.shape[1])], axis=1
+    )
+
+
 def apply_edits(
     data: np.ndarray,
     rate: int,
@@ -515,7 +565,11 @@ def apply_edits(
     *,
     strict: bool = False,
 ) -> np.ndarray:
-    """Apply a sequence of edit dicts to a numpy audio array."""
+    """Apply a sequence of edit dicts to a mono or (samples, channels) array.
+
+    Multichannel input keeps its channels: linear edits run per channel, while
+    normalize, compressor, noise gate and the final clamp use one linked gain.
+    """
     out = data.astype(np.float32, copy=False)
     for spec in edits or ():
         kind = spec.get("type")
@@ -526,7 +580,7 @@ def apply_edits(
             logger.warning("Unknown edit type: %s", kind)
             continue
         try:
-            out = op(out, rate, spec.get("params", {}) or {})
+            out = _apply_op(op, kind, out, rate, spec.get("params", {}) or {})
             out = np.nan_to_num(out, nan=0.0)
         except Exception as e:
             if strict:
@@ -537,7 +591,8 @@ def apply_edits(
     if not len(out):
         # A chain that removes every sample is never a usable render (F094).
         raise AudioEditError("edits remove all audio; keep at least one sample")
-    # Final safety clamp to prevent clipping from cascade gain
+    # Final safety clamp to prevent clipping from cascade gain. The peak spans
+    # every channel, so all channels are scaled by the same factor.
     peak = float(np.max(np.abs(out)) or 0.0)
     if peak > 1.0:
         out = out / peak * 0.99
@@ -551,8 +606,14 @@ def render_to_file(
     output_format: str = "wav",
     *,
     strict: bool = False,
+    temporary_path: str | Path | None = None,
 ) -> dict:
     """Read src, apply edits, write dst (atomically via temp file + rename).
+
+    ``temporary_path`` names the staging file (same directory as ``dst_path``
+    for an atomic rename); by default a unique ``.tmp.<uuid>.<name>`` sibling
+    is used. MP3 output also stages ``<temporary_path>.wav``. Staging files
+    are removed when the render fails.
 
     Returns a small status dict with duration_sec / sample_rate / size_bytes.
     """
@@ -562,14 +623,8 @@ def render_to_file(
         raise FileNotFoundError(f"Source not found: {src_path}")
 
     data, rate = read_audio(src_path)
-    # Channels are preserved: edits apply per channel instead of downmixing (F117).
-    if data.ndim == 1:
-        out = apply_edits(data, rate, edits, strict=strict)
-    elif not edits:
-        out = data
-    else:
-        out = np.stack([apply_edits(data[:, ch], rate, edits, strict=strict)
-                        for ch in range(data.shape[1])], axis=1)
+    # Channels are preserved instead of downmixed (F117); see apply_edits.
+    out = data if data.ndim > 1 and not edits else apply_edits(data, rate, edits, strict=strict)
 
     fmt = output_format.lower().lstrip(".")
     # Reject unknown formats instead of silently writing WAV-encoded bytes into
@@ -580,11 +635,14 @@ def render_to_file(
 
     # Write to a sibling temp file first, then atomically rename. This way a
     # half-written file never appears at dst_path if the encoder crashes.
-    tmp_dst = dst_path.with_name(f".tmp.{uuid.uuid4().hex}.{dst_path.name}")
+    if temporary_path is None:
+        tmp_dst = dst_path.with_name(f".tmp.{uuid.uuid4().hex}.{dst_path.name}")
+    else:
+        tmp_dst = Path(temporary_path)
+    tmp_wav = tmp_dst.with_name(tmp_dst.name + ".wav")
     try:
         if fmt == "mp3":
             # soundfile can't emit mp3; bounce through a temp WAV via pydub/ffmpeg.
-            tmp_wav = tmp_dst.with_name(tmp_dst.name + ".wav")
             sf.write(str(tmp_wav), out, rate, subtype="PCM_16")
             try:
                 from pydub import AudioSegment
@@ -602,11 +660,11 @@ def render_to_file(
         # os.replace is atomic on POSIX/NTFS; overwrites if dst exists
         os.replace(str(tmp_dst), str(dst_path))
     except Exception:
-        try:
-            if tmp_dst.exists():
-                tmp_dst.unlink()
-        except OSError:
-            pass
+        for leftover in (tmp_dst, tmp_wav):
+            try:
+                leftover.unlink(missing_ok=True)
+            except OSError:
+                pass
         raise
 
     duration_sec = float(len(out) / rate) if rate else 0.0

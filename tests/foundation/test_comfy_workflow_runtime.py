@@ -1967,13 +1967,21 @@ def test_comfy_restart_rejects_identity_mismatch_and_global_collision(tmp_path):
         document_schema_version=COMFY_OPERATION_DOCUMENT_VERSION,
         command_id="create-mismatched-comfy-operation",
     )
-    with pytest.raises(ComfyWorkflowRuntimeError, match="do not match"):
-        ComfyWorkflowRuntime(
-            mismatched_store,
-            ProductArtifactStore(tmp_path / "mismatched-artifacts"),
-            _Instances(port),
-            operation_directory=ProductOperationProjectionDirectory(),
-        )
+    # Startup is resilient: a saved record whose identity does not match is
+    # logged and skipped, left exactly as saved, and never registered.
+    mismatched_directory = ProductOperationProjectionDirectory()
+    mismatched_runtime = ComfyWorkflowRuntime(
+        mismatched_store,
+        ProductArtifactStore(tmp_path / "mismatched-artifacts"),
+        _Instances(port),
+        operation_directory=mismatched_directory,
+    )
+    assert not mismatched_runtime._registered_sources
+    assert mismatched_directory.operation_ids() == ()
+    assert (
+        mismatched_store.load("comfy-mismatched-document").document["operation_id"]
+        == "comfy-different-operation"
+    )
 
     occupied = ProductOperationProjectionDirectory(
         (_ForeignOperationSource("comfy-global-operation"),)

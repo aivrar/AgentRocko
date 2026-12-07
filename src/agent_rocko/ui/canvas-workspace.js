@@ -35,6 +35,51 @@ export class CanvasWorkspaceError extends Error {
   }
 }
 
+// S4-P2-04: the local-media bearer token lives in module memory only. It is never
+// written to sessionStorage, and is dropped on Forget, pagehide and unload. The
+// endpoint has no hard-coded port: it comes from runtime config or the user.
+const LOCAL_MEDIA_BASE_URL_KEY = "ar.canvas.mediaBaseUrl";
+const LEGACY_LOCAL_MEDIA_TOKEN_KEY = "ar.canvas.mediaToken";
+const localMediaSession = { token: "" };
+let localMediaUnloadHooked = false;
+
+function forgetLegacyLocalMediaToken() {
+  try { globalThis.sessionStorage?.removeItem(LEGACY_LOCAL_MEDIA_TOKEN_KEY); } catch { /* storage unavailable */ }
+}
+
+function hookLocalMediaUnload() {
+  if (localMediaUnloadHooked) return;
+  const target = typeof window !== "undefined" ? window : globalThis;
+  if (typeof target?.addEventListener !== "function") return;
+  target.addEventListener("pagehide", clearLocalMediaToken);
+  target.addEventListener("beforeunload", clearLocalMediaToken);
+  localMediaUnloadHooked = true;
+}
+
+export function localMediaToken() {
+  return localMediaSession.token;
+}
+
+export function setLocalMediaToken(value) {
+  localMediaSession.token = String(value ?? "");
+  if (localMediaSession.token) hookLocalMediaUnload();
+  forgetLegacyLocalMediaToken();
+}
+
+export function clearLocalMediaToken() {
+  localMediaSession.token = "";
+  forgetLegacyLocalMediaToken();
+}
+
+export function defaultLocalMediaBaseUrl(deps = {}) {
+  try {
+    const saved = globalThis.sessionStorage?.getItem(LOCAL_MEDIA_BASE_URL_KEY);
+    if (saved) return saved;
+  } catch { /* storage unavailable */ }
+  const configured = typeof deps?.localMediaBaseUrl === "function" ? deps.localMediaBaseUrl() : deps?.localMediaBaseUrl;
+  return typeof configured === "string" ? configured.trim() : "";
+}
+
 function element(tag, className = "", text = null) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -400,8 +445,9 @@ function createRenderer(deps) {
     }
     const localMediaDraft = {
       open: false,
-      baseUrl: (() => { try { return sessionStorage.getItem("ar.canvas.mediaBaseUrl") || "http://127.0.0.1:5000"; } catch { return "http://127.0.0.1:5000"; } })(),
-      token: (() => { try { return sessionStorage.getItem("ar.canvas.mediaToken") || ""; } catch { return ""; } })(),
+      baseUrl: defaultLocalMediaBaseUrl(deps),
+      get token() { return localMediaToken(); },
+      set token(value) { setLocalMediaToken(value); },
       query: "",
       kind: "photo",
       busy: false,
@@ -1093,7 +1139,7 @@ function createRenderer(deps) {
           } else if (kind === "pdf") {
             body.append(element("p", "canvas-card-hint", `PDF Document · ${formatBytes(manifest.size_bytes)} · Select to view`));
           } else if (kind === "html") {
-            body.append(element("p", "canvas-card-hint", `Interactive HTML · ${formatBytes(manifest.size_bytes)} · Select or Expand`));
+            body.append(element("p", "canvas-card-hint", `HTML page · ${formatBytes(manifest.size_bytes)} · Select for a static preview`));
           } else if (kind === "markdown" && cached.text) {
             body.append(renderMarkdown(cached.text.slice(0, 900), { compact: true }));
           } else if (cached.text) {
@@ -1171,7 +1217,7 @@ function createRenderer(deps) {
       const base = localMediaDraft.baseUrl.trim().replace(/\/+$/, "");
       let parsed;
       try { parsed = new URL(base); } catch {
-        localMediaDraft.error = "Enter a valid local media server URL (for example http://127.0.0.1:5000).";
+        localMediaDraft.error = "Enter a valid local media server URL (for example http://127.0.0.1:<port>).";
         draw();
         return;
       }
@@ -1181,9 +1227,9 @@ function createRenderer(deps) {
         return;
       }
       try {
-        sessionStorage.setItem("ar.canvas.mediaBaseUrl", base);
-        if (localMediaDraft.token) sessionStorage.setItem("ar.canvas.mediaToken", localMediaDraft.token);
+        globalThis.sessionStorage?.setItem(LOCAL_MEDIA_BASE_URL_KEY, base);
       } catch { /* ignore storage errors */ }
+      forgetLegacyLocalMediaToken();
       localMediaDraft.busy = true;
       localMediaDraft.error = null;
       localMediaDraft.notice = mode === "search" ? "Searching media providers…" : "Loading local media library…";
@@ -1239,7 +1285,7 @@ function createRenderer(deps) {
       panel.append(element("summary", "", "Local media search (photos & videos)"));
       const form = element("div", "canvas-companion-form");
       const baseInput = input(localMediaDraft.baseUrl, { maxLength: 256 });
-      baseInput.placeholder = "http://127.0.0.1:5000";
+      baseInput.placeholder = "http://127.0.0.1:<port>";
       baseInput.addEventListener("input", () => { localMediaDraft.baseUrl = baseInput.value; });
       const tokenInput = input(localMediaDraft.token, { type: "password", maxLength: 256 });
       tokenInput.placeholder = "Bearer API token";
@@ -1260,10 +1306,13 @@ function createRenderer(deps) {
       const browseBtn = button("Browse library", "button secondary");
       browseBtn.disabled = localMediaDraft.busy || state.busy;
       browseBtn.addEventListener("click", () => runLocalMediaFetch("library"));
-      actions.append(searchBtn, browseBtn);
+      const forgetBtn = button("Forget token", "button quiet");
+      forgetBtn.disabled = !localMediaDraft.token;
+      forgetBtn.addEventListener("click", () => { clearLocalMediaToken(); draw(); });
+      actions.append(searchBtn, browseBtn, forgetBtn);
       form.append(
         field("Local API endpoint", baseInput),
-        field("API token", tokenInput, "Kept in this session only."),
+        field("API token", tokenInput, "Kept in memory for this page only; never saved."),
         field("Search query", queryInput),
         field("Media kind", kindSelect),
         actions

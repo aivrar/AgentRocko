@@ -12,7 +12,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field as dataclass_field
 from functools import wraps
 from pathlib import Path
@@ -560,6 +560,8 @@ class InferenceModelFleetManager:
         self._lock = threading.RLock()
         self._loading_models = {}
         self._supervisors: dict[str, InferenceModelWorkerSupervisor] = {}
+        # S2-P2-02: ready routes whose supervisor a load is starting outside the fleet locks.
+        self._ready_starts: set[str] = set()
         self._route_slots: dict[str, threading.BoundedSemaphore] = {}
         self.route_line = RouteCallLine()
         # Semaphores enforce capacity, but they do not expose a supported
@@ -1534,6 +1536,58 @@ class InferenceModelFleetManager:
                 raise InferenceModelFleetError("model resolver has no artifact reference authority")
             artifact_store.remove_reference(reference.reference_id, expected_artifact_id=reference.artifact_id)
 
+    def _finish_ready_load(self, verified, configuration, runtime, model, *, start_supervisor, startup_checks,
+                           idempotency_key, request_sha256, reviewed_plan_sha256):
+        """S2-P2-02: load of a route that is already ready, run without the fleet locks. Like a cold load, the
+        worker start and its health probe can take long and never hold either lock. A started supervisor is
+        published only while the durable record is still the one this load verified; otherwise it is stopped
+        and the load reports the change instead of publishing over newer state."""
+        instance_id = configuration.instance_id
+        if start_supervisor:
+            supervisor = None
+            started = False
+            publish = False
+            try:
+                supervisor = self._supervisor(configuration, runtime, model)
+                supervisor.start(**startup_checks)
+                started = True
+                with self._lock, self._process_lock():
+                    publish = (self._get_record(instance_id) == verified
+                               and instance_id not in self._supervisors)
+                    if publish:
+                        self._supervisors[instance_id] = supervisor
+            finally:
+                # An unpublished worker is stopped while the route is still marked starting, so
+                # reconcile or another load cannot adopt a worker this stop is about to end.
+                try:
+                    if started and not publish and supervisor is not None:
+                        try:
+                            supervisor.stop()
+                        except Exception as noted:
+                            note_failure("inference.fleet.load_stop_failed",
+                                         "A model worker started for a ready route could not be stopped after the route changed during the load.",
+                                         component="inference_model_fleet",
+                                         error=noted, code="load_worker_stop_failed",
+                                         correlation={"instance_id": instance_id})
+                finally:
+                    with self._lock:
+                        self._ready_starts.discard(instance_id)
+            if not publish:
+                raise InferenceModelFleetConflict("model route state changed during load")
+        status = self.status(instance_id)
+        if not status["published"]:
+            raise InferenceModelFleetConflict("loaded worker no longer matches its launch generation")
+        response = {
+            "schema_version": INFERENCE_MODEL_FLEET_SCHEMA_VERSION,
+            "action": "load",
+            "idempotent": True,
+            "plan_sha256": reviewed_plan_sha256,
+            "route": status,
+        }
+        with self._lock, self._process_lock():
+            self._record_command(idempotency_key, "load", request_sha256, response)
+        return response
+
     def _claim_native_runtime_use(self, record, configuration, runtime):
         # Caller holds both fleet locks. Save the exact cleanup identity before
         # claiming files and before any child can start.
@@ -1604,7 +1658,9 @@ class InferenceModelFleetManager:
                 "reviewed model-load plan is stale or differs from current truth"
             )
         now = max(time.time_ns(), 1)
-        with self._lock, self._process_lock():
+        with ExitStack() as locked:
+            locked.enter_context(self._lock)
+            locked.enter_context(self._process_lock())
             replay = self._command_replay(idempotency_key, "load", request_sha256)
             if replay is not None:
                 return replay
@@ -1635,28 +1691,24 @@ class InferenceModelFleetManager:
                             "release that instance before loading the reviewed model"
                         )
                     self._claim_native_runtime_use(existing, configuration, runtime)
-                    if configuration.instance_id not in self._supervisors:
-                        supervisor = self._supervisor(configuration, runtime, model)
-                        supervisor.start(**startup_checks)
-                        self._supervisors[configuration.instance_id] = supervisor
+                    start_supervisor = configuration.instance_id not in self._supervisors
+                    if start_supervisor and configuration.instance_id in self._ready_starts:
+                        raise InferenceModelFleetConflict("model instance is currently starting")
                     self._route_slots.setdefault(
                         configuration.instance_id,
                         threading.BoundedSemaphore(configuration.capacity),
                     )
-                    status = self.status(configuration.instance_id)
-                    if not status["published"]:
-                        raise InferenceModelFleetConflict("loaded worker no longer matches its launch generation")
-                    response = {
-                        "schema_version": INFERENCE_MODEL_FLEET_SCHEMA_VERSION,
-                        "action": "load",
-                        "idempotent": True,
-                        "plan_sha256": reviewed_plan_sha256,
-                        "route": status,
-                    }
-                    self._record_command(
-                        idempotency_key, "load", request_sha256, response
+                    verified = self._get_record(configuration.instance_id)
+                    # Mark the start only after the last read that can fail, so an error never wedges it.
+                    if start_supervisor:
+                        self._ready_starts.add(configuration.instance_id)
+                    # S2-P2-02: release both fleet locks before a worker start or health probe.
+                    locked.close()
+                    return self._finish_ready_load(
+                        verified, configuration, runtime, model, start_supervisor=start_supervisor,
+                        startup_checks=startup_checks, idempotency_key=idempotency_key,
+                        request_sha256=request_sha256, reviewed_plan_sha256=reviewed_plan_sha256,
                     )
-                    return response
                 raise InferenceModelFleetConflict(
                     f"model instance is currently {existing['state']}"
                 )
@@ -3239,7 +3291,7 @@ class InferenceModelFleetManager:
             # failure must not adopt, stop or overwrite a newer lifecycle.
             if record != expected_record or (
                 instance_id in prepared and instance_id in self._supervisors
-            ):
+            ) or instance_id in self._ready_starts:  # S2-P2-02: a load is starting this route's supervisor.
                 continue
             configuration = InferenceModelLaunchConfiguration.from_dict(
                 record["configuration"]

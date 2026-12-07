@@ -2,7 +2,9 @@
 import os
 import re
 import shlex
+import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -11,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_linux_portable_scripts_exist_and_use_lf_line_endings():
-    for rel in ("agent-rocko.sh", "packaging/linux/container_entry.sh"):
+    for rel in ("agent-rocko.sh", "packaging/linux/container_entry.sh", "packaging/linux/stop.sh"):
         path = ROOT / rel
         assert path.is_file(), f"missing {rel}"
         raw = path.read_bytes()
@@ -76,3 +78,85 @@ esac
     assert {"exists": "could not verify", "stop": "could not stop", "still-running": "is still running"}[failure] in result.stderr
     assert (tmp_path / "linux-state").is_dir()
     assert (tmp_path / "linux-runtime").is_dir()
+
+
+def _function(text, name):
+    found = re.search(rf"^{name}\(\) \{{.*?^\}}", text, re.S | re.M)
+    assert found is not None, f"missing {name}"
+    return found[0]
+
+
+def test_stop_verifies_lock_and_supervisor_identity_before_every_signal():
+    stop = (ROOT / "packaging/linux/stop.sh").read_text(encoding="utf-8")
+    assert "flock -n 9" in _function(stop, "supervisor_lock_held")
+    matches = _function(stop, "supervisor_matches")
+    assert '"/proc/$1/cmdline"' in matches and "serve" in matches
+    assert 'supervisor_script="$AR_INSTALLED_SOURCE/packaging/linux/run_service.py"' in stop
+    guarded = re.findall(r'^if \[\[ -n "\$pid" \]\] && supervisor_alive "\$pid"; then\n\s+kill -(TERM|KILL) ', stop, re.M)
+    assert guarded == ["TERM", "KILL"]
+    assert len(re.findall(r"kill -(?:TERM|KILL)", stop)) == 2
+    # The stale-PID decision happens before any signal or runtime shutdown.
+    assert stop.index("supervisor_lock_held; then") < stop.index("kill -TERM") < stop.index("kill -KILL")
+
+
+def test_replaced_builds_are_pruned_only_after_the_new_build_answers():
+    launcher = (ROOT / "agent-rocko.sh").read_text(encoding="utf-8")
+    prepare = _function(launcher, "ar_prepare_rootfs")
+    assert "Removing the replaced Linux image" not in prepare
+    assert "ar_replaces_build=1" in prepare
+    start = _function(launcher, "ar_start")
+    assert start.index("ar_snapshot_state_before_switch") < start.index("podman run -d")
+    assert start.index('ar_wait_ready "$cid" "$ar_port"') < start.index("ar_prune_replaced_builds")
+    snapshot = _function(launcher, "ar_snapshot_state_before_switch")
+    assert "ar_podman unshare tar --numeric-owner -czf \"$temporary\"" in snapshot
+    assert snapshot.index("tar --numeric-owner") < snapshot.index('mv -f -- "$temporary" "$target"')
+    assert "ar_snapshot_keep" in snapshot and "ar_snapshot_keep=3" in launcher
+    assert 'ar_snapshot_root="$ar_state_dir/.pre-switch-snapshots"' in launcher
+
+
+def _stop_fixture(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "distro-instance-id").write_text("test-instance\n", encoding="utf-8")
+    (run / "supervisor.lock").write_bytes(b"")
+    bystander = subprocess.Popen(["sleep", "30"])
+    (run / "supervisor.pid").write_text(f"{bystander.pid}\n", encoding="utf-8")
+    env = {**os.environ, "AR_RUN_ROOT": str(run), "AR_INSTALLED_SOURCE": str(tmp_path / "source"),
+           "AR_PYTHON": str(tmp_path / "missing-python")}
+    return run, bystander, env
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("flock"), reason="Linux stop with flock and /proc")
+def test_stop_never_signals_a_recorded_pid_when_no_supervisor_holds_the_lock(tmp_path):
+    run, bystander, env = _stop_fixture(tmp_path)
+    try:
+        result = subprocess.run(["bash", str(ROOT / "packaging/linux/stop.sh")], env=env,
+                                text=True, capture_output=True, timeout=30)
+        assert "stale PID record" in result.stdout, result.stderr
+        assert bystander.poll() is None
+        assert not (run / "supervisor.pid").exists()
+    finally:
+        bystander.kill()
+        bystander.wait()
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("flock"), reason="Linux stop with flock and /proc")
+def test_stop_refuses_a_reused_pid_while_the_supervisor_lock_is_held(tmp_path):
+    run, bystander, env = _stop_fixture(tmp_path)
+    holder = subprocess.Popen(["flock", str(run / "supervisor.lock"), "sleep", "30"])
+    try:
+        for _ in range(100):
+            probe = subprocess.run(["flock", "-n", str(run / "supervisor.lock"), "true"], check=False)
+            if probe.returncode != 0:
+                break
+            time.sleep(0.05)
+        result = subprocess.run(["bash", str(ROOT / "packaging/linux/stop.sh")], env=env,
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == 2
+        assert "refusing to signal" in result.stderr
+        assert bystander.poll() is None
+        assert (run / "supervisor.pid").exists()
+    finally:
+        for process in (holder, bystander):
+            process.kill()
+            process.wait()

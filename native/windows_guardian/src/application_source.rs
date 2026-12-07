@@ -80,7 +80,11 @@ fn checked(state: &Path, path: &Path) -> Result<()> {
 }
 
 fn read(state: &Path, name: &str) -> Result<Option<Request>> {
-    let path = root(state)?.join(name);
+    // Reading never creates the folder: `--guardian-status` reads through here
+    // without owning the installation.
+    let directory = state.join("application-source");
+    checked(state, &directory)?;
+    let path = directory.join(name);
     if !path.exists() && !path.is_symlink() { return Ok(None); }
     checked(state, &path)?;
     Ok(Some(parse(&read_bounded(&path, 4096)?)?))
@@ -488,7 +492,7 @@ mod tests {
     use super::*;
 
     fn fresh_state(name: &str) -> Result<PathBuf> {
-        let state = std::env::temp_dir().join(format!("ar-source-{name}-{}-{}", std::process::id(),
+        let state = crate::test_dir::test_tmp_root().join(format!("ar-source-{name}-{}-{}", std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
                 .map_err(|_| fail("clock"))?.as_nanos()));
         fs::create_dir_all(&state)?;
@@ -831,7 +835,7 @@ mod tests {
 
     #[test]
     fn accepted_result_survives_a_crash_before_active_cleanup() -> Result<()> {
-        let state = std::env::temp_dir().join(format!("ar-source-receipt-{}-{}", std::process::id(),
+        let state = crate::test_dir::test_tmp_root().join(format!("ar-source-receipt-{}-{}", std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
                 .map_err(|_| fail("clock"))?.as_nanos()));
         fs::create_dir_all(&state)?;

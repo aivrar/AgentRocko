@@ -19,6 +19,9 @@ def _write_wav(out_path: Path, samples_stereo_f32, sample_rate: int = SAMPLE_RAT
     arr = np.asarray(samples_stereo_f32, dtype=np.float32)
     if arr.ndim == 1:
         arr = np.stack([arr, arr], axis=-1)
+    # One Inf would scale the whole file to silence and NaN has no int16 value.
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("Audio samples contain non-finite values")
     peak = float(np.max(np.abs(arr))) or 1.0
     if peak > 0.999:
         arr = arr / peak * 0.96

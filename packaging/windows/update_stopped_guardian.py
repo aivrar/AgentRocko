@@ -102,6 +102,69 @@ def replace_file(target, source, backup=None):
         raise ctypes.WinError(ctypes.get_last_error())
 
 
+MAX_RETAINED_RESOLVED_UPDATES = 16
+RESOLVED_UPDATE_PHASES = ("completed", "rolled_back")
+# Only the files this tool writes; a folder holding anything else is never removed.
+UPDATE_FOLDER_FILES = {"update.json", "prior.exe", "candidate.exe", "restore.exe"}
+MAX_UPDATE_INVENTORY = 4096
+
+
+def prune_resolved_updates(updates_root, keep_token, installed_sha256, retain=MAX_RETAINED_RESOLVED_UPDATES):
+    """Remove old settled guardian-updates/<token> folders; caller owns the installation mutex.
+
+    Keeps the active update folder, every unresolved or unreadable folder, every
+    completed handoff for the installed launcher (the runtime-storage gate needs
+    it) and the newest `retain` other settled folders with their prior binaries.
+    """
+    updates_root = plain(updates_root)
+    if not updates_root.is_dir():
+        return []
+    settled = []
+    for index, entry in enumerate(updates_root.iterdir()):
+        require(index < MAX_UPDATE_INVENTORY, "Guardian maintenance inventory exceeds its bound")
+        if entry.name == keep_token or not re.fullmatch(r"[0-9a-f]{64}", entry.name):
+            continue
+        try:
+            entry = plain(entry)
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            journal = plain(entry / "update.json")
+            record = read_json(journal)
+            stamp = journal.stat().st_mtime_ns
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict) or record.get("phase") not in RESOLVED_UPDATE_PHASES:
+            continue
+        intent = record.get("intent") if isinstance(record.get("intent"), dict) else {}
+        if record["phase"] == "completed" and intent.get("candidate_sha256") == installed_sha256:
+            continue
+        settled.append((stamp, entry.name, entry))
+    settled.sort(reverse=True)
+    removed = []
+    for _, _, entry in settled[retain:]:
+        try:
+            names = {child.name for child in entry.iterdir()}
+            if not names <= UPDATE_FOLDER_FILES or any(
+                    (entry / name).is_symlink() or not (entry / name).is_file() for name in names):
+                continue
+            # The record goes last, so an interrupted prune leaves a folder that still reads as settled.
+            for name in sorted(names - {"update.json"}) + ["update.json"]:
+                (entry / name).unlink(missing_ok=True)
+            entry.rmdir()
+        except OSError:
+            continue
+        removed.append(entry.name)
+    return removed
+
+
+def prune_resolved_updates_quietly(updates_root, keep_token, installed):
+    # Housekeeping never changes an update's outcome.
+    try:
+        return prune_resolved_updates(updates_root, keep_token, digest(installed))
+    except (OSError, ValueError):
+        return []
+
+
 def guardian_observation(executable):
     result = subprocess.run([str(executable), "--guardian-status"], capture_output=True,
                             text=True, timeout=15, check=True)
@@ -217,10 +280,12 @@ def update(root, candidate, prior_sha256, candidate_sha256, qualification, quali
             require(digest(installed) == prior_sha256, "Guardian restoration needs manual recovery")
             journal["phase"] = "rolled_back"
             atomic_json(journal_path, journal)
+            prune_resolved_updates_quietly(journal_root.parent, token, installed)
             raise
         journal["storage_capabilities"] = capabilities
         journal["phase"] = "completed"
         atomic_json(journal_path, journal)
+        prune_resolved_updates_quietly(journal_root.parent, token, installed)
         return {"accepted": True, "replayed": replayed, "journal": str(journal_path), **journal}
 
 

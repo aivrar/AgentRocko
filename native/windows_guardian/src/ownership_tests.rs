@@ -8,7 +8,7 @@ struct Fixture(PathBuf);
 
 impl Fixture {
     fn new() -> Result<Self> {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_dir::test_tmp_root().join(format!(
             "AR-Guardian-Case-\u{00c4}-{}-{}",
             std::process::id(), now_ns()?
         ));
@@ -26,7 +26,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         // Only this unique, direct temporary-directory child belongs to the test.
-        if self.0.parent() == Some(std::env::temp_dir().as_path()) {
+        if self.0.parent() == Some(crate::test_dir::test_tmp_root().as_path()) {
             let _ = fs::remove_dir_all(&self.0);
         }
     }

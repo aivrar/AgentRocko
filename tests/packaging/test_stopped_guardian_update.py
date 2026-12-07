@@ -134,3 +134,42 @@ def test_candidate_status_failure_restores_prior_without_losing_backup(tmp_path,
     assert len(journals) == 1
     assert json.loads(journals[0].read_bytes())["phase"] == "rolled_back"
     assert updater.digest(journals[0].with_name("prior.exe")) == args[2]
+
+
+def settled_update(updates, token, phase, stamp, candidate="d" * 64, extra=None):
+    folder = updates / token
+    folder.mkdir(parents=True)
+    record = folder / "update.json"
+    record.write_text(json.dumps({"intent": {"candidate_sha256": candidate}, "phase": phase}))
+    (folder / "prior.exe").write_bytes(b"retained prior")
+    if extra:
+        (folder / extra).write_bytes(b"unknown")
+    os.utime(record, ns=(stamp, stamp))
+    return folder
+
+
+def test_completed_update_prunes_only_old_settled_folders(tmp_path, monkeypatch):
+    args = fixture(tmp_path, monkeypatch)
+    updates = args[0] / "guardian-state/guardian-updates"
+    base = 1_600_000_000 * 10**9
+    old = [settled_update(updates, f"{n:064x}", "completed" if n % 2 else "rolled_back", base + n * 10**9)
+           for n in range(1, 21)]
+    unresolved = settled_update(updates, "e" * 64, "prepared", base)
+    current = settled_update(updates, "f" * 64, "completed", base, candidate=args[3])
+    foreign = settled_update(updates, "c" * 64, "completed", base, extra="notes.txt")
+    result = updater.update(*args)
+    journal = Path(result["journal"])
+    assert journal.exists() and journal.with_name("prior.exe").exists()
+    # The newest 16 other settled folders stay, with their prior binaries.
+    assert [folder.exists() for folder in old] == [False] * 4 + [True] * 16
+    assert all((folder / "prior.exe").exists() for folder in old[4:])
+    assert unresolved.exists() and current.exists() and foreign.exists()
+
+
+def test_prune_without_settled_history_is_a_no_op(tmp_path):
+    updates = tmp_path / "guardian-updates"
+    assert updater.prune_resolved_updates(updates, "a" * 64, "b" * 64) == []
+    settled_update(updates, "a" * 64, "completed", 1)
+    settled_update(updates, "b" * 64, "rolled_back", 2)
+    assert updater.prune_resolved_updates(updates, "a" * 64, "c" * 64, retain=0) == ["b" * 64]
+    assert (updates / ("a" * 64)).exists()
