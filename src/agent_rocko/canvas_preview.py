@@ -401,15 +401,21 @@ class CanvasPreviewRuntime:
 
     def _close(self, selected):
         with selected.lock:
+            if selected.stage == 'closed':
+                with self._lock:
+                    self._sessions.pop(selected.preview_id, None)
+                return
             try:
                 if selected.session_id:
                     self.browser.close_managed_preview(self._browser_context(selected.context, selected),
                                                        session_id=selected.session_id)
                     selected.session_id = None
             finally:
-                selected.server.shutdown()
+                if selected.thread.is_alive():
+                    selected.server.shutdown()
                 selected.server.server_close()
-                selected.thread.join(timeout=3)
+                if selected.thread.is_alive():
+                    selected.thread.join(timeout=3)
             selected.stage = 'closed'
             with self._lock:
                 self._sessions.pop(selected.preview_id, None)
