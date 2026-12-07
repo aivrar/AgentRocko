@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -813,6 +814,10 @@ def _page_health(
     )
 
 
+class _OperationMissing(LookupError):
+    """A registered operation returned no snapshot of its own identity."""
+
+
 class ProductOperationDirectoryStateProvider:
     """Explicit bounded adapter over registered normalized operations."""
 
@@ -822,6 +827,22 @@ class ProductOperationDirectoryStateProvider:
         if not isinstance(directory, ProductOperationProjectionDirectory):
             raise TypeError("directory must be ProductOperationProjectionDirectory")
         self._directory = directory
+
+    def _read_operation(
+        self, operation_id: str
+    ) -> tuple[ProductOperationSnapshot, ProductStateItemWatermark]:
+        snapshot = self._directory.snapshot(operation_id)
+        if (
+            not isinstance(snapshot, ProductOperationSnapshot)
+            or snapshot.operation_id != operation_id
+        ):
+            raise _OperationMissing(operation_id)
+        return snapshot, ProductStateItemWatermark(
+            item_id=snapshot.operation_id,
+            generation=snapshot.generation,
+            revision=snapshot.source_revision,
+            sequence=snapshot.event_cursor,
+        )
 
     def read_operations(
         self,
@@ -847,25 +868,45 @@ class ProductOperationDirectoryStateProvider:
         operations: list[ProductStateOperationSummary] = []
         watermarks: list[ProductStateItemWatermark] = []
         failure_codes: set[str] = set()
+        # Read the page through one pinned event-store snapshot so it shares a
+        # connection instead of opening one per operation.  Anything that does
+        # not read cleanly under the pin is read again on its own, exactly as
+        # before, so a pin older than another thread's cache costs one retry
+        # and never a result.
+        pinned_reads: dict[
+            str, tuple[ProductOperationSnapshot, ProductStateItemWatermark]
+        ] = {}
+        if selected_ids:
+            with ExitStack() as session:
+                try:
+                    pinned = session.enter_context(
+                        self._directory.read_session(selected_ids)
+                    )
+                except Exception:
+                    # No pin: every operation is read on its own below.
+                    pinned = False
+                if pinned:
+                    for operation_id in selected_ids:
+                        _raise_if_cancelled(cancellation_requested)
+                        try:
+                            pinned_reads[operation_id] = self._read_operation(
+                                operation_id
+                            )
+                        except Exception:
+                            continue
         for operation_id in selected_ids:
-            _raise_if_cancelled(cancellation_requested)
-            try:
-                snapshot = self._directory.snapshot(operation_id)
-                if (
-                    not isinstance(snapshot, ProductOperationSnapshot)
-                    or snapshot.operation_id != operation_id
-                ):
+            result = pinned_reads.get(operation_id)
+            if result is None:
+                _raise_if_cancelled(cancellation_requested)
+                try:
+                    result = self._read_operation(operation_id)
+                except _OperationMissing:
                     failure_codes.add("product_state.operation_missing")
                     continue
-                watermark = ProductStateItemWatermark(
-                    item_id=snapshot.operation_id,
-                    generation=snapshot.generation,
-                    revision=snapshot.source_revision,
-                    sequence=snapshot.event_cursor,
-                )
-            except Exception:
-                failure_codes.add("product_state.operation_read_failed")
-                continue
+                except Exception:
+                    failure_codes.add("product_state.operation_read_failed")
+                    continue
+            snapshot, watermark = result
             operations.append(ProductStateOperationSummary.from_snapshot(snapshot))
             watermarks.append(watermark)
         _raise_if_cancelled(cancellation_requested)

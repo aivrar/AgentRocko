@@ -217,7 +217,7 @@ def stand_in(monkeypatch, installed_cli_programs):
             assert table["mcp_servers"]["ar"]["command"] == expected_command
             assert "--no-subagents" in command and "--no-memory" in command
             denied = command[command.index("--disallowed-tools") + 1].split(",")
-            assert ("Bash" in denied) == readonly and "read_file" not in denied
+            assert ("bash" in denied) == readonly and "read_file" not in denied and "Bash" not in denied
         else:
             bridge = command[-1]
             opts = claude_sdk_worker.job_options(SimpleNamespace(ClaudeAgentOptions=dict),

@@ -388,7 +388,9 @@ def test_startup_cache_is_connection_local_and_full_integrity_still_fails_closed
     assert status == "reused"
     assert database.read_bytes() == before
     assert "PRAGMA cache_size=-32768" in queries
-    assert "PRAGMA quick_check(1)" in queries
+    # A clean journal with verified configuration hashes skips the page scan;
+    # a forced or hot-journal start still runs it (covered below and in Wave 5).
+    assert "PRAGMA quick_check(1)" not in queries
     assert "PRAGMA synchronous=FULL" in queries
     with connect(database) as connection:
         assert connection.execute("PRAGMA cache_size").fetchone()[0] != -32768
@@ -399,7 +401,7 @@ def test_startup_cache_is_connection_local_and_full_integrity_still_fails_closed
         connection.execute("INSERT INTO integrity_fixture VALUES(-1)")
     original = output.read_bytes()
     with pytest.raises(RuntimeError, match="integrity check failed"):
-        module.configure(output, database=database)
+        module.configure(output, database=database, force_integrity_check=True)
     assert output.read_bytes() == original
 
 

@@ -1053,6 +1053,48 @@ def _follow_log_settings(operation_log: OperationDebugLog, history_days: int, st
     on_change(saved, ("log_history_days", "log_disk_cap_mb"))
 
 
+# Wave 5: bounded retention for the global resource database. The first pass
+# waits until startup has settled; each pass deletes small batches in short
+# write transactions, and a busy database simply waits for the next run.
+RESOURCE_RETENTION_FIRST_DELAY_SECONDS = 60.0
+RESOURCE_RETENTION_INTERVAL_SECONDS = 3600.0
+RESOURCE_RETENTION_BUSY_RETRY_SECONDS = 300.0
+RESOURCE_RETENTION_PASSES = 20
+
+
+def _start_resource_retention(broker: Any, stop: threading.Event) -> threading.Thread | None:
+    """Prune old terminal resource history in the background until ``stop``."""
+    prune = getattr(broker, "prune_retention", None)
+    if not callable(prune):
+        return None
+
+    def run() -> None:
+        delay = RESOURCE_RETENTION_FIRST_DELAY_SECONDS
+        while not stop.wait(delay):
+            delay = RESOURCE_RETENTION_INTERVAL_SECONDS
+            try:
+                result = prune(max_passes=RESOURCE_RETENTION_PASSES, stop=stop)
+            except Exception as error:
+                try:
+                    from .log_failure_note import note_failure
+                    note_failure("resources.retention_failed",
+                                 "Old resource history could not be pruned; it is retried later.",
+                                 component="global_resource_broker", error=error,
+                                 code="resources.retention_failed")
+                except Exception:
+                    pass
+                continue
+            if isinstance(result, Mapping) and result.get("status") == "busy":
+                delay = RESOURCE_RETENTION_BUSY_RETRY_SECONDS
+
+    thread = threading.Thread(target=run, name="ar-resource-retention", daemon=True)
+    try:
+        thread.start()
+    except RuntimeError:
+        return None
+    return thread
+
+
 def _stop_log_helpers(sink_queue, index) -> None:
     """Source340a (R15): at the app's ordinary shutdown, drain the observability sink's queue and stop the search
     index, each bounded (LOG_HELPER_STOP_SECONDS) and never able to hold the shutdown longer. Rows still queued at the
@@ -1707,8 +1749,34 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "port": args.port,
         }
         shutdown_started_at_ns = max(time.time_ns(), 1)
+        # Wave 5: serve still holds AGENT_ROCKO_SOURCE_UPDATE_ROOT, so it says
+        # "stopping" itself before anything is stopped. A serve loop that died
+        # on an unexpected error keeps "serving" so the guardian still restarts,
+        # and a failed startup never says "stopping": the guardian must see a
+        # crash (rollback/safe mode), not a user stop.
+        serve_failed = False
+        stopping_word_left = False
+        resource_retention_stop = threading.Event()
+        resource_retention_thread: threading.Thread | None = None
+
+        def _leave_stopping_word() -> None:
+            nonlocal stopping_word_left
+            if stopping_word_left or composition is None or serve_failed:
+                return
+            stopping_word_left = True
+            try:
+                from .runtime_state_word import record as record_state_word, write as write_state_word
+                record_state_word(composition.operation_log,
+                                  write_state_word("stopping", composition.instance_id), composition.instance_id)
+            except Exception:  # Advisory: a word never stops a shutdown.
+                pass
 
         def _shutdown_components() -> Mapping[str, Any]:
+            _leave_stopping_word()
+            resource_retention_stop.set()
+            if resource_retention_thread is not None:
+                # Bounded: a pass mid-transaction on global.sqlite3 ends at its stop check, leaving no hot journal.
+                resource_retention_thread.join(timeout=2.0)
             try:
                 return _shutdown_components_now()
             finally:
@@ -3179,6 +3247,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     participants = (storage_keeper, *participants)
             _startup_milestone("listener")
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            serve_failed = True  # A startup failure is a crash to the guardian, never "stopping".
             try:
                 _shutdown_components()
             except (OSError, RuntimeError, TypeError, ValueError) as shutdown_error:
@@ -3193,6 +3262,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 previous_sigterm = signal.getsignal(signal.SIGTERM)
 
                 def _terminate_runtime(_signum: int, _frame: Any) -> None:
+                    # No file or log I/O in the signal handler: the finally below says "stopping" on the unwind.
                     raise KeyboardInterrupt
 
                 signal.signal(signal.SIGTERM, _terminate_runtime)
@@ -3207,6 +3277,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 self_index_monitor.serving()  # The same point; the implementation index opens after its settle.
             if workflow_runtime is not None:
                 workflow_runtime.serving()  # The same point; the historical workflow scan may begin.
+            if composition is not None and composition.resource_broker is not None:
+                resource_retention_thread = _start_resource_retention(
+                    composition.resource_broker, resource_retention_stop
+                )
             if runtime_update_jobs is not None:
                 runtime_update_jobs.serving()  # Source350a F2: the same point; its one start-up sweep may begin.
             if python_environment_follow is not None:
@@ -3221,7 +3295,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             server.serve_forever()
         except KeyboardInterrupt:
             result = 0
+        except BaseException:
+            serve_failed = True
+            raise
         finally:
+            _leave_stopping_word()
             server.server_close()
             try:
                 _shutdown_components()

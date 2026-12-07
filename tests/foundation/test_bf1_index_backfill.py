@@ -139,7 +139,8 @@ def test_bf1_a_stall_s_rest_keeps_its_ceiling_and_the_rest_of_its_debt_is_carrie
     index._work_began = time.monotonic() - 10.0  # A ten-second disk stall.
     assert index._breathe() >= 10.0 and index._breathe() is not None
     assert waits == [li.BACKFILL_MAX_REST_SECONDS] * 2, "the second rest still pays the stall's debt"
-    assert index._rest_owed() > li.BACKFILL_REST_FACTOR * 10.0 - 2 * li.BACKFILL_MAX_REST_SECONDS - 1.0
+    # w5: what is carried is capped at BACKFILL_MAX_REST_DEBT_SECONDS (a cold read once left a minute owed).
+    assert li.BACKFILL_MAX_REST_DEBT_SECONDS - 1.0 < index._rest_owed() <= li.BACKFILL_MAX_REST_DEBT_SECONDS
 
 
 def test_bf1_a_rest_taken_pays_the_debt_down(tmp_path):

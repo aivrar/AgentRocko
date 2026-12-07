@@ -62,6 +62,10 @@ class HarnessCommandConflictError(HarnessEventStoreError):
     """Raised when one command identity is reused with different input."""
 
 
+class HarnessStreamReadCancelled(HarnessEventStoreError):
+    """A cooperative ``read_stream`` cancellation fired before the read finished."""
+
+
 class HarnessExecutionLeaseUnavailable(HarnessEventStoreError):
     """Raised when another process or thread owns a stream executor."""
 
@@ -1291,6 +1295,7 @@ class HarnessEventStore:
         stream_id: str,
         *,
         limit: int | None = None,
+        cancellation: threading.Event | None = None,
     ) -> tuple[HarnessEvent, ...]:
         """Read and verify one complete stream through bounded database pages.
 
@@ -1298,6 +1303,10 @@ class HarnessEventStore:
         performs complete lifetime replay with each SQLite fetch capped at the
         canonical replay page size, so a healthy stream never becomes
         unreadable merely because it crossed 10,000 events.
+
+        ``cancellation``, when given and set, stops the read cooperatively
+        (before SQL, inside SQLite via a progress handler, between fetch pages
+        and during decoding) with ``HarnessStreamReadCancelled``.
         """
 
         stream_id = _opaque_id(stream_id, "stream_id")
@@ -1306,8 +1315,18 @@ class HarnessEventStore:
                 raise ValueError("limit must be a positive integer or null")
             if limit > MAX_HARNESS_REPLAY_EVENTS:
                 raise ValueError("limit exceeds the harness replay bound")
+
+        def check_cancelled() -> None:
+            if cancellation is not None and cancellation.is_set():
+                raise HarnessStreamReadCancelled("stream read cancelled")
+
+        check_cancelled()
         connection = self._connect()
         try:
+            if cancellation is not None:
+                connection.set_progress_handler(
+                    lambda: 1 if cancellation.is_set() else 0, 1000
+                )
             connection.execute("BEGIN")
             stream = connection.execute(
                 "SELECT * FROM harness_streams WHERE stream_id=?", (stream_id,)
@@ -1326,6 +1345,7 @@ class HarnessEventStore:
                     if not page:
                         break
                     rows.extend(page)
+                    check_cancelled()
             else:
                 rows = connection.execute(
                     "SELECT * FROM harness_events WHERE stream_id=? "
@@ -1340,7 +1360,8 @@ class HarnessEventStore:
             # Release its read lock before CPU-heavy JSON/hash verification so
             # a long history read does not prevent another owner committing.
             connection.execute("COMMIT")
-            events = self._events_from_rows(stream, rows)
+            events = self._events_from_rows(stream, rows, cancellation=cancellation)
+            check_cancelled()
             previous_hash: str | None = None
             for expected_sequence, event in enumerate(events, 1):
                 if event.sequence != expected_sequence:
@@ -1358,11 +1379,23 @@ class HarnessEventStore:
                     "stream head does not match event chain"
                 )
             return events
-        except BaseException:
+        except BaseException as exc:
+            if cancellation is not None:
+                # Clear first so the rollback itself cannot be interrupted.
+                connection.set_progress_handler(None, 0)
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
+            if (
+                cancellation is not None
+                and isinstance(exc, sqlite3.OperationalError)
+                and "interrupted" in str(exc).lower()
+                and cancellation.is_set()
+            ):
+                raise HarnessStreamReadCancelled("stream read cancelled") from exc
             raise
         finally:
+            if cancellation is not None:
+                connection.set_progress_handler(None, 0)
             connection.close()
 
     @staticmethod
@@ -1481,19 +1514,21 @@ class HarnessEventStore:
                     fast_params.append(cursor)
                 kind_clause = ""
                 if stream_kind is not None:
-                    kind_clause = " WHERE s.stream_kind = ?"
+                    kind_clause = " AND s.stream_kind = ?"
                     fast_params.append(stream_kind)
                 fast_params.append(limit)
+                # A flat join grouped in index order streams pages straight off
+                # the partial index; the former DISTINCT subquery made SQLite
+                # sort every remaining graph stream for each page (temp B-tree).
                 rows = connection.execute(
-                    "SELECT s.* FROM ("
-                    "SELECT DISTINCT e.stream_id "
+                    "SELECT s.* "
                     "FROM harness_events e INDEXED BY harness_events_operation_graph_created "
+                    "CROSS JOIN harness_streams s ON s.stream_id = e.stream_id "
                     "WHERE e.event_type='operation_graph.created'"
                     + cursor_clause
-                    + " ORDER BY e.stream_id COLLATE BINARY ASC"
-                    ") m CROSS JOIN harness_streams s ON s.stream_id = m.stream_id"
                     + kind_clause
-                    + " ORDER BY s.stream_id COLLATE BINARY ASC LIMIT ?",
+                    + " GROUP BY e.stream_id COLLATE BINARY"
+                    " ORDER BY e.stream_id COLLATE BINARY ASC LIMIT ?",
                     fast_params,
                 ).fetchall()
             elif (
@@ -2271,7 +2306,8 @@ class HarnessEventStore:
         return self._events_from_rows(stream, rows)
 
     def _events_from_rows(
-        self, stream: sqlite3.Row, rows: Sequence[sqlite3.Row]
+        self, stream: sqlite3.Row, rows: Sequence[sqlite3.Row], *,
+        cancellation: threading.Event | None = None,
     ) -> tuple[HarnessEvent, ...]:
         # The captured stream descriptor is identical for every row in this read.
         # Share its immutable identity only within this snapshot, never across reads.
@@ -2283,7 +2319,14 @@ class HarnessEventStore:
             ))
         except (TypeError, ValueError, UnicodeError) as exc:
             raise HarnessEventStoreIntegrityError("stored harness session is invalid") from exc
-        return tuple(self._event_from_row(stream, row, session) for row in rows)
+        if cancellation is None:
+            return tuple(self._event_from_row(stream, row, session) for row in rows)
+        events: list[HarnessEvent] = []
+        for row in rows:
+            if cancellation.is_set():
+                raise HarnessStreamReadCancelled("stream read cancelled")
+            events.append(self._event_from_row(stream, row, session))
+        return tuple(events)
 
     @staticmethod
     def _event_from_row(
@@ -2337,6 +2380,7 @@ __all__ = [
     "HarnessEventStoreError",
     "HarnessEventStoreIntegrityError",
     "HarnessStreamDescriptor",
+    "HarnessStreamReadCancelled",
     "HarnessExecutionLease",
     "HarnessExecutionLeaseUnavailable",
     "operation_stream_id",

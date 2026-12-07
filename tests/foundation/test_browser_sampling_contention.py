@@ -10,7 +10,10 @@ from tests.foundation.test_browser_control import _context, _FakeFactory, _real_
 from tests.foundation.test_host_pressure_admission import sample
 
 
-def test_two_owners_get_distinct_fresh_observations_without_blocking_existing_browser(tmp_path):
+def test_two_owners_get_distinct_fresh_observations_without_blocking_existing_browser(tmp_path, monkeypatch):
+    # Wave 5: admission checks queue boundedly for the sampling lock; keep the
+    # wait short so this test still observes the browser's contention retry.
+    monkeypatch.setattr(pressure, '_SAMPLING_WAIT_SECONDS', 0.05)
     broker = _real_resource_broker(tmp_path)
     factory = _FakeFactory()
     runtime = _runtime(tmp_path, factory, resource_broker=broker, maximum_sessions=3)

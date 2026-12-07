@@ -21,7 +21,10 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from array import array
+from bisect import bisect_left
+from collections import OrderedDict
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +46,7 @@ from .observability_segments import (
     create_event_tables, initialize_segment_index,
 )
 from .system_resource_observer import SystemResourceCounterSource
+from .telemetry_writer import batch_context
 from .hardware_setup import observe_setup_gpus
 from .host_resource_pressure import observe_planning_headroom
 
@@ -623,9 +627,15 @@ def _collector_digest(definition: CollectorDefinition) -> str:
     return hashlib.sha256(_canonical_bytes(definition.as_dict())).hexdigest()
 
 
-def _preflight_collectors(connection: sqlite3.Connection, collectors: Mapping[str, str]) -> None:
-    """The collectors this start registers must not conflict with, or overfill, the saved registry."""
+def _preflight_collectors(
+    connection: sqlite3.Connection, collectors: Mapping[str, str]
+) -> frozenset[str]:
+    """The collectors this start registers must not conflict with, or overfill, the saved registry.
+
+    Returns the ids already saved with the same definition, which need no write.
+    """
     missing = 0
+    registered = set()
     for collector_id, digest in collectors.items():
         row = connection.execute(
             "SELECT definition_sha256 FROM observability_collectors WHERE collector_id=?",
@@ -635,25 +645,40 @@ def _preflight_collectors(connection: sqlite3.Connection, collectors: Mapping[st
             missing += 1
         elif row[0] != digest:
             raise ObservabilityConflict("collector identity changed without a new collector_id")
+        else:
+            registered.add(collector_id)
     if missing:
         count = int(connection.execute("SELECT COUNT(*) FROM observability_collectors").fetchone()[0])
         if count + missing > MAX_OBSERVABILITY_COLLECTORS:
             raise ObservabilityError("collector registry is full")
+    return frozenset(registered)
 
 
 def _preflight_observability_database(
-    connection: sqlite3.Connection, header_path: Path, collectors: Mapping[str, str]
-) -> None:
-    """Read-only integrity, journal-format, schema and saved-collector checks for a saved store."""
+    connection: sqlite3.Connection,
+    header_path: Path,
+    collectors: Mapping[str, str],
+    *,
+    integrity: bool = True,
+) -> dict[str, Any]:
+    """Read-only integrity, journal-format, schema and saved-collector checks for a saved store.
+
+    `integrity` runs PRAGMA quick_check over the whole file.  A clean start (no
+    hot journal) skips it: reading every page of a large store on slow storage
+    cost tens of seconds per boot.  Recovery of a hot journal keeps it.
+    Returns what initialization may reuse: the version, whether every product
+    object and the generation row exist, and the collectors already saved.
+    """
     try:
         connection.execute("PRAGMA trusted_schema=OFF")
-        integrity = [
-            # quick_check verifies B-tree/page structure and CHECK constraints.
-            # It skips UNIQUE checks and cross-checks of indexes against table contents.
-            tuple(row) for row in connection.execute("PRAGMA quick_check(1)").fetchall()
-        ]
-        if integrity != [("ok",)]:
-            raise ObservabilityError("observability database failed its integrity check")
+        if integrity:
+            checked = [
+                # quick_check verifies B-tree/page structure and CHECK constraints.
+                # It skips UNIQUE checks and cross-checks of indexes against table contents.
+                tuple(row) for row in connection.execute("PRAGMA quick_check(1)").fetchall()
+            ]
+            if checked != [("ok",)]:
+                raise ObservabilityError("observability database failed its integrity check")
         # An immutable connection reports a rollback mode even for a WAL-mode
         # file, so the header's write/read format bytes (1: rollback, 2: WAL)
         # are read plainly; PRAGMA journal_mode=PERSIST would rewrite them.
@@ -671,7 +696,7 @@ def _preflight_observability_database(
         if version == 0:
             if objects:
                 raise ObservabilityError("observability database holds unversioned data")
-            return
+            return {"version": 0, "complete": False, "registered": frozenset()}
         for table, expected in _OBSERVABILITY_TABLE_COLUMNS.items():
             _preflight_table(connection, objects, table, expected)
         if version == SEGMENTED_STORE_VERSION:
@@ -679,21 +704,36 @@ def _preflight_observability_database(
             for table in ("observability_events", "observability_segments"):
                 _preflight_table(connection, objects, table, None)
         _preflight_schema_objects(objects)
-        if collectors:
-            _preflight_collectors(connection, collectors)
+        registered = _preflight_collectors(connection, collectors) if collectors else frozenset()
+        present = {_sqlite_name_key(row[1]) for row in objects}
+        complete = set(_reference_schema()) <= present and connection.execute(
+            "SELECT 1 FROM observability_meta WHERE singleton=1"
+        ).fetchone() is not None
+        return {"version": version, "complete": complete, "registered": registered}
     except sqlite3.DatabaseError as error:
         raise ObservabilityError("observability database could not be read") from error
 
 
 def _preflight_check_file(
-    target: str | Path, *, uri: bool, header_path: Path, collectors: Mapping[str, str]
-) -> None:
+    target: str | Path,
+    *,
+    uri: bool,
+    header_path: Path,
+    collectors: Mapping[str, str],
+    integrity: bool = True,
+) -> dict[str, Any]:
     try:
         connection = sqlite3.connect(target, uri=uri, isolation_level=None)
     except sqlite3.DatabaseError as error:
         raise ObservabilityError("observability database could not be read") from error
     try:
-        _preflight_observability_database(connection, header_path, collectors)
+        try:
+            connection.execute("PRAGMA cache_size=-16384")
+        except sqlite3.DatabaseError as error:
+            raise ObservabilityError("observability database could not be read") from error
+        return _preflight_observability_database(
+            connection, header_path, collectors, integrity=integrity
+        )
     finally:
         connection.close()
 
@@ -713,8 +753,73 @@ def _store_file_signature(database_path: Path) -> tuple[Any, ...]:
     return tuple(entries)
 
 
+# PERSIST mode keeps the rollback journal and zeroes its 28-byte header at commit.
+_JOURNAL_HEADER_BYTES = 28
+# Recently written identities: a bounded cache whose hits are always re-read by sequence.
+_RECENT_IDENTITY_LIMIT = 4096
+# Frozen-segment identity filters are built off the write path, in short read chunks.
+_FROZEN_FILTER_CHUNK_ROWS = 5000
+_FROZEN_FILTER_RETRY_SECONDS = 30.0
+
+
+def _sidecar_is_hot(path: str, suffix: str, entry: Any) -> bool:
+    """Whether a -journal/-wal file may hold changes a reader would have to recover.
+
+    An empty file, or a rollback journal whose full 28-byte header is all zero
+    bytes (what PERSIST leaves after every clean commit), holds nothing to roll
+    back; SQLite itself does not treat it as hot.  A non-empty WAL file, a
+    journal shorter than its header (a truncated stub), a journal with any
+    non-zero header byte, or one that cannot be read is treated as hot.
+    """
+    if entry is None or entry[1] == 0:
+        return False
+    if suffix != "-journal":
+        return True
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(_JOURNAL_HEADER_BYTES)
+    except OSError:
+        return True
+    return len(header) < _JOURNAL_HEADER_BYTES or any(header)
+
+
+def _identity_keys(event_id: str, source_id: str, source_cursor: str) -> tuple[int, int]:
+    """In-process hashes of an event's two unique identities (event_id; source pair)."""
+    return hash(("event_id", event_id)), hash(("source", source_id, source_cursor))
+
+
+@dataclass(frozen=True)
+class _FrozenIdentityFilter:
+    """Sorted hashes of every identity in a frozen segment.
+
+    A hash match only means "maybe": the segment is then searched in SQLite.
+    No match proves the identity is absent, as long as `token` (the segment
+    file's (st_dev, st_ino) and its highest sequence) is unchanged, so a store
+    replaced at the same path never reuses the old file's filter.  Hash
+    collisions can only cause extra searches, never a missed duplicate.
+    """
+
+    token: tuple[int, int, int]
+    hashes: array
+
+    def may_contain(self, keys: Iterable[int]) -> bool:
+        hashes = self.hashes
+        for key in keys:
+            index = bisect_left(hashes, key)
+            if index < len(hashes) and hashes[index] == key:
+                return True
+        return False
+
+
 class ObservabilityAuthority:
     """Bounded SQLite history and collector-health registry."""
+
+    # Keep the writer connection open between writes.  Off on Windows: SQLite
+    # opens files there without delete sharing, and in PERSIST mode it keeps
+    # the -journal open too, so a long-lived writer would block renames,
+    # temporary-directory cleanup and another connection's hot-journal recovery.
+    # AR's runtime store lives on Linux.  Each instance may override it.
+    KEEP_WRITER_OPEN = os.name != "nt"
 
     def __init__(
         self,
@@ -726,10 +831,28 @@ class ObservabilityAuthority:
         max_segment_bytes: int | None = None,
         operation_log: OperationDebugLog | None = None,
         collectors: Sequence[CollectorDefinition] = (),
+        keep_writer_open: bool | None = None,
     ) -> None:
         if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
             raise TypeError("operation_log must be OperationDebugLog or null")
         self._operation_log = operation_log
+        # One writer connection, opened on first write and reused under self._lock,
+        # keeps its page cache and segment attachments between transactions.
+        self._keep_writer_open = (
+            self.KEEP_WRITER_OPEN if keep_writer_open is None else bool(keep_writer_open)
+        )
+        self._writer_cm: Any = None
+        self._writer_conn: sqlite3.Connection | None = None
+        self._writer_key: Any = None
+        self._writer_identity: tuple[int, int] | None = None
+        self._writer_tables: list[str] | None = None
+        self._writer_segment_key: tuple[Any, ...] | None = None
+        self._preflight_state: dict[str, Any] | None = None
+        self._recent_identities: OrderedDict[int, tuple[str, int]] = OrderedDict()
+        self._filter_lock = threading.Lock()
+        self._frozen_filters: dict[str, _FrozenIdentityFilter] = {}
+        self._filter_attempts: dict[str, float] = {}
+        self._filter_threads: list[threading.Thread] = []
         # Collectors the caller registers next: a saved store whose rows for them
         # differ is refused by the read-only start check, before any write.
         startup_collectors: dict[str, str] = {}
@@ -773,8 +896,11 @@ class ObservabilityAuthority:
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
+        # check_same_thread=False: the writer connection is reused by whichever
+        # thread holds self._lock; every other connection stays on one thread.
         connection = sqlite3.connect(
-            self.database_path, timeout=5, isolation_level=None, uri=True
+            self.database_path, timeout=5, isolation_level=None, uri=True,
+            check_same_thread=False,
         )
         try:
             connection.row_factory = sqlite3.Row
@@ -821,7 +947,13 @@ class ObservabilityAuthority:
         )
 
     def _preflight_attempt(self) -> bool:
-        """Check one snapshot; False when the store files changed meanwhile."""
+        """Check one snapshot; False when the store files changed meanwhile.
+
+        A clean store (no -wal data and no -journal holding changes; PERSIST
+        leaves a zeroed journal behind after every commit) is read in place
+        through an immutable URI, without the whole-file quick_check.  Only a
+        hot journal or WAL file is recovered on a private copy and fully checked.
+        """
         before = _store_file_signature(self.database_path)
         if before[0] is None or before[0][1] == 0:
             # Removed or emptied meanwhile: the normal initialization creates it.
@@ -831,14 +963,21 @@ class ObservabilityAuthority:
             for suffix, entry in zip(_PREFLIGHT_SIDECAR_SUFFIXES, before[1:])
             if entry is not None
         ]
+        hot = [
+            suffix
+            for suffix, entry in zip(_PREFLIGHT_SIDECAR_SUFFIXES, before[1:])
+            if _sidecar_is_hot(f"{self.database_path}{suffix}", suffix, entry)
+        ]
         failure: ObservabilityError | None = None
+        state: dict[str, Any] | None = None
         try:
-            if not sidecars:
-                _preflight_check_file(
+            if not hot:
+                state = _preflight_check_file(
                     self.database_path.as_uri() + "?mode=ro&immutable=1",
                     uri=True,
                     header_path=self.database_path,
                     collectors=self._startup_collectors,
+                    integrity=False,
                 )
             else:
                 with tempfile.TemporaryDirectory(
@@ -855,7 +994,7 @@ class ObservabilityAuthority:
                     except FileNotFoundError:
                         # A committing writer removed a file this attempt saw.
                         return False
-                    _preflight_check_file(
+                    state = _preflight_check_file(
                         copy, uri=False, header_path=copy, collectors=self._startup_collectors
                     )
         except ObservabilityError as error:
@@ -864,6 +1003,8 @@ class ObservabilityAuthority:
             return False
         if failure is not None:
             raise failure
+        if state is not None:
+            self._preflight_state = {**state, "signature": before, "clean": not hot}
         return True
 
     def _initialize(self) -> None:
@@ -877,6 +1018,22 @@ class ObservabilityAuthority:
             saved_size = 0
         if saved_size > 0:
             self._preflight_existing()
+        state = self._preflight_state
+        if (
+            state is not None
+            and state["clean"]
+            and state["complete"]
+            and state["version"] in (OBSERVABILITY_STORE_SCHEMA_VERSION, SEGMENTED_STORE_VERSION)
+            and _store_file_signature(self.database_path) == state["signature"]
+        ):
+            # The settled snapshot already holds every product object, the
+            # generation row and a supported version: the schema transaction
+            # would write nothing new, so its synchronous=EXTRA commit is skipped.
+            # chmod only when needed: it changes ctime, which the saved
+            # signature (reused by register_collectors) includes.
+            if os.name != "nt" and stat.S_IMODE(self.database_path.stat().st_mode) != 0o600:
+                os.chmod(self.database_path, 0o600)
+            return
         with self._connection() as connection:
             # Serialize initialization. Closing on failure rolls back schema
             # and metadata together.
@@ -914,38 +1071,238 @@ class ObservabilityAuthority:
                 ).fetchone()[0]
             )
 
+    # -- persistent writer -------------------------------------------------
+
+    def _file_identity(self) -> tuple[int, int] | None:
+        try:
+            status = os.stat(self.database_path)
+        except OSError:
+            return None
+        return (status.st_dev, status.st_ino)
+
+    def _writer(self) -> sqlite3.Connection:
+        """The reused writer connection; the caller holds self._lock.
+
+        It is opened through self._connection() (same pragmas, same test hooks)
+        and reopened when that factory is replaced or the store file itself was
+        replaced.  Between transactions it holds no SQLite lock.
+        """
+        factory = self._connection
+        key = getattr(factory, "__func__", factory)
+        connection = self._writer_conn
+        if connection is not None and (
+            key is not self._writer_key or self._file_identity() != self._writer_identity
+        ):
+            if self._file_identity() != self._writer_identity:
+                # The store was replaced: its old segments' filters and retry throttles no longer apply.
+                with self._filter_lock:
+                    self._frozen_filters.clear()
+                    self._filter_attempts.clear()
+            self._discard_writer()
+            connection = None
+        if connection is None:
+            manager = factory()
+            connection = manager.__enter__()
+            self._writer_cm, self._writer_conn, self._writer_key = manager, connection, key
+            self._writer_identity = self._file_identity()
+            self._writer_tables = None
+            self._writer_segment_key = None
+        return connection
+
+    def _discard_writer(self) -> None:
+        """Roll back and close the writer; the next write opens a fresh one."""
+        manager, connection = self._writer_cm, self._writer_conn
+        self._writer_cm = self._writer_conn = self._writer_key = None
+        self._writer_identity = self._writer_tables = self._writer_segment_key = None
+        if connection is not None:
+            try:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+        if manager is not None:
+            try:
+                manager.__exit__(None, None, None)
+            except Exception:
+                pass
+        if connection is not None:
+            try:
+                connection.close()
+            except Exception:
+                pass
+
+    def _release_writer(self) -> None:
+        """After a top-level write: close the writer unless it is kept open."""
+        if not self._keep_writer_open:
+            self._discard_writer()
+
+    def close(self) -> None:
+        """Close the writer connection (reads never hold one).  A later write reopens it."""
+        with self._lock:
+            self._discard_writer()
+
+    def __del__(self) -> None:
+        try:
+            self._discard_writer()
+        except Exception:
+            pass
+
+    def _segment_key(self, connection: sqlite3.Connection) -> tuple[Any, ...]:
+        """What the cached segment attachments depend on: index rows, version, files."""
+        rows = connection.execute(
+            "SELECT segment_id,first_sequence,last_sequence,event_count "
+            "FROM main.observability_segments ORDER BY segment_id LIMIT 8"
+        ).fetchall()
+        version = connection.execute("PRAGMA main.user_version").fetchone()[0]
+        identities = []
+        for row in rows:
+            try:
+                status = os.stat(self._segments.path_for(int(row[0])))
+            except (OSError, TypeError, ValueError):
+                identities.append(None)
+            else:
+                identities.append((status.st_dev, status.st_ino))
+        return (version, tuple(tuple(row) for row in rows), tuple(identities))
+
+    def _begin_write(
+        self, connection: sqlite3.Connection
+    ) -> tuple[sqlite3.Connection, list[str]]:
+        """BEGIN IMMEDIATE with validated segment attachments; the caller holds self._lock.
+
+        Attachments survive between transactions.  They are reused while the
+        segment index, version and segment files are exactly as this writer
+        last committed them; otherwise a fresh connection attaches and fully
+        validates them again (DETACH is refused inside a transaction).
+        """
+        connection.execute("BEGIN IMMEDIATE")
+        key = self._segment_key(connection)
+        if self._writer_tables is not None and key == self._writer_segment_key:
+            return connection, list(self._writer_tables)
+        attached = [
+            row[1] for row in connection.execute("PRAGMA database_list").fetchall()
+            if row[1] not in ("main", "temp")
+        ]
+        if attached:
+            connection.execute("ROLLBACK")
+            self._discard_writer()
+            connection = self._writer()
+            connection.execute("BEGIN IMMEDIATE")
+            key = self._segment_key(connection)
+        tables = self._segments.attach_existing(connection)
+        self._writer_tables = list(tables)
+        self._writer_segment_key = key
+        return connection, tables
+
+    def _remember_segments(self, connection: sqlite3.Connection, tables: list[str]) -> None:
+        """Before COMMIT: record the segment state this transaction leaves behind."""
+        self._writer_segment_key = self._segment_key(connection)
+        self._writer_tables = list(tables)
+
+    # -- collectors ---------------------------------------------------------
+
     def register_collector(self, definition: CollectorDefinition) -> None:
         if not isinstance(definition, CollectorDefinition):
             raise TypeError("definition must be a CollectorDefinition")
-        raw = _canonical_bytes(definition.as_dict())
-        digest = _collector_digest(definition)
-        with self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            count = int(
-                connection.execute(
-                    "SELECT COUNT(*) FROM observability_collectors"
-                ).fetchone()[0]
-            )
-            row = connection.execute(
-                "SELECT definition_sha256 FROM observability_collectors WHERE collector_id=?",
-                (definition.collector_id,),
-            ).fetchone()
-            if row is None:
-                if count >= MAX_OBSERVABILITY_COLLECTORS:
-                    raise ObservabilityError("collector registry is full")
-                connection.execute(
-                    "INSERT INTO observability_collectors VALUES "
-                    "(?,?,?,'never_collected','unknown','unknown',NULL,NULL,NULL,NULL,NULL,0,0,0,NULL,?)",
-                    (definition.collector_id, digest, raw, max(time.time_ns(), 1)),
-                )
-            elif row["definition_sha256"] != digest:
-                raise ObservabilityConflict(
-                    "collector identity changed without a new collector_id"
-                )
-            connection.execute("COMMIT")
+        self.register_collectors((definition,))
 
-    def record_collector_run(
-        self,
+    def register_collectors(self, definitions: Iterable[CollectorDefinition]) -> None:
+        """Register several collectors in at most one write transaction.
+
+        Collectors already saved with the same definition need no write: the
+        start check's settled snapshot proves it while the store files are
+        unchanged, and otherwise a plain read does.  Missing ones are inserted
+        together; a changed definition is refused as before.
+        """
+        prepared: dict[str, tuple[str, bytes]] = {}
+        for definition in definitions:
+            if not isinstance(definition, CollectorDefinition):
+                raise TypeError("definition must be a CollectorDefinition")
+            digest = _collector_digest(definition)
+            raw = _canonical_bytes(definition.as_dict())
+            if prepared.setdefault(definition.collector_id, (digest, raw))[0] != digest:
+                raise ValueError("collectors repeat a collector_id with different definitions")
+        if not prepared:
+            return
+        with self._lock:
+            state = self._preflight_state
+            if (
+                state is not None
+                and set(prepared) <= state["registered"]
+                and all(
+                    self._startup_collectors.get(collector_id) == digest
+                    for collector_id, (digest, _raw) in prepared.items()
+                )
+                and _store_file_signature(self.database_path) == state["signature"]
+            ):
+                return
+            batch = self._batch
+            in_batch = batch is not None and batch["thread_id"] == threading.get_ident()
+            savepoint_active = False
+            connection = None
+            try:
+                if in_batch:
+                    connection, _tables = self._batch_ensure_tx(batch)
+                    # One call is all or nothing inside the batch, as an event or collector run is.
+                    connection.execute("SAVEPOINT obs_register_collectors")
+                    savepoint_active = True
+                else:
+                    connection = self._writer()
+                    placeholders = ",".join("?" for _ in prepared)
+                    saved = dict(
+                        connection.execute(
+                            "SELECT collector_id,definition_sha256 FROM observability_collectors "
+                            f"WHERE collector_id IN ({placeholders})",
+                            tuple(prepared),
+                        ).fetchall()
+                    )
+                    if all(saved.get(cid) == digest for cid, (digest, _raw) in prepared.items()):
+                        return
+                    connection.execute("BEGIN IMMEDIATE")
+                count = int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM observability_collectors"
+                    ).fetchone()[0]
+                )
+                for collector_id, (digest, raw) in prepared.items():
+                    row = connection.execute(
+                        "SELECT definition_sha256 FROM observability_collectors WHERE collector_id=?",
+                        (collector_id,),
+                    ).fetchone()
+                    if row is None:
+                        if count >= MAX_OBSERVABILITY_COLLECTORS:
+                            raise ObservabilityError("collector registry is full")
+                        connection.execute(
+                            "INSERT INTO observability_collectors VALUES "
+                            "(?,?,?,'never_collected','unknown','unknown',NULL,NULL,NULL,NULL,NULL,0,0,0,NULL,?)",
+                            (collector_id, digest, raw, max(time.time_ns(), 1)),
+                        )
+                        count += 1
+                    elif row[0] != digest:
+                        raise ObservabilityConflict(
+                            "collector identity changed without a new collector_id"
+                        )
+                if in_batch:
+                    connection.execute("RELEASE SAVEPOINT obs_register_collectors")
+                    savepoint_active = False
+                    batch["dirty"] = True
+                else:
+                    connection.execute("COMMIT")
+            except BaseException:
+                if not in_batch:
+                    self._discard_writer()
+                elif savepoint_active and connection is not None and connection.in_transaction:
+                    try:
+                        connection.execute("ROLLBACK TO SAVEPOINT obs_register_collectors")
+                        connection.execute("RELEASE SAVEPOINT obs_register_collectors")
+                    except sqlite3.Error:
+                        pass
+                raise
+            finally:
+                if not in_batch:
+                    self._release_writer()
+
+    @staticmethod
+    def _collector_run_parameters(
         collector_id: str,
         *,
         state: str,
@@ -959,7 +1316,7 @@ class ObservabilityAuthority:
         watermark: str | None = None,
         error_code: str | None = None,
         observed_at_ns: int | None = None,
-    ) -> None:
+    ) -> tuple[Any, ...]:
         collector_id = _identifier(collector_id, "collector_id")
         if state not in OBSERVABILITY_COLLECTOR_STATES:
             raise ValueError("collector state is unsupported")
@@ -989,48 +1346,112 @@ class ObservabilityAuthority:
             if observed_at_ns is None
             else _positive(observed_at_ns, "observed_at_ns")
         )
+        return (
+            state,
+            freshness,
+            completeness,
+            observed,
+            state,
+            observed,
+            coverage_start_ns,
+            coverage_end_ns,
+            watermark,
+            accepted_events,
+            dropped_events,
+            rejected_events,
+            error_code,
+            observed,
+            collector_id,
+        )
+
+    @staticmethod
+    def _apply_collector_run(connection: sqlite3.Connection, parameters: tuple[Any, ...]) -> None:
+        row = connection.execute(
+            "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+            (parameters[-1],),
+        ).fetchone()
+        if row is None:
+            raise KeyError("collector is not registered")
+        connection.execute(
+            "UPDATE observability_collectors SET state=?,freshness=?,completeness=?,"
+            "last_attempt_ns=?,last_success_ns=CASE WHEN ? IN ('healthy','degraded') THEN ? ELSE last_success_ns END,"
+            "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
+            "accepted_events=accepted_events+?,dropped_events=dropped_events+?,"
+            "rejected_events=rejected_events+?,error_code=?,updated_at_ns=? WHERE collector_id=?",
+            parameters,
+        )
+
+    @staticmethod
+    def _apply_collected_events(
+        connection: sqlite3.Connection, collector_id: str, update: Mapping[str, Any]
+    ) -> None:
+        """The healthy accounting of `update["accepted"]` accepted live events at once.
+
+        Equivalent to one per-event update each: the last event's times and
+        cursor win, and the accepted count adds up.
+        """
+        observed, occurred, cursor = update["last"]
+        connection.execute(
+            "UPDATE observability_collectors SET state='healthy',freshness='fresh',"
+            "completeness='complete',last_attempt_ns=?,last_success_ns=?,"
+            "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
+            "accepted_events=accepted_events+?,error_code=NULL,updated_at_ns=? "
+            "WHERE collector_id=?",
+            (observed, observed, occurred, occurred, cursor, update["accepted"], observed,
+             collector_id),
+        )
+
+    def record_collector_run(
+        self,
+        collector_id: str,
+        *,
+        state: str,
+        freshness: str,
+        completeness: str,
+        accepted_events: int,
+        dropped_events: int = 0,
+        rejected_events: int = 0,
+        coverage_start_ns: int | None = None,
+        coverage_end_ns: int | None = None,
+        watermark: str | None = None,
+        error_code: str | None = None,
+        observed_at_ns: int | None = None,
+    ) -> None:
+        parameters = self._collector_run_parameters(
+            collector_id,
+            state=state,
+            freshness=freshness,
+            completeness=completeness,
+            accepted_events=accepted_events,
+            dropped_events=dropped_events,
+            rejected_events=rejected_events,
+            coverage_start_ns=coverage_start_ns,
+            coverage_end_ns=coverage_end_ns,
+            watermark=watermark,
+            error_code=error_code,
+            observed_at_ns=observed_at_ns,
+        )
+        collector_id = parameters[-1]
         with self._lock:
             batch = self._batch
             if batch is not None and batch["thread_id"] == threading.get_ident():
                 connection, _tables = self._batch_ensure_tx(batch)
                 connection.execute("SAVEPOINT obs_collector_run")
                 savepoint_active = True
+                # Accounting this batch deferred for the collector goes first, so
+                # the result equals applying every update in order.
+                pending = batch["collector_updates"].pop(collector_id, None)
                 try:
-                    row = connection.execute(
-                        "SELECT 1 FROM observability_collectors WHERE collector_id=?",
-                        (collector_id,),
-                    ).fetchone()
-                    if row is None:
-                        raise KeyError("collector is not registered")
-                    connection.execute(
-                        "UPDATE observability_collectors SET state=?,freshness=?,completeness=?,"
-                        "last_attempt_ns=?,last_success_ns=CASE WHEN ? IN ('healthy','degraded') THEN ? ELSE last_success_ns END,"
-                        "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
-                        "accepted_events=accepted_events+?,dropped_events=dropped_events+?,"
-                        "rejected_events=rejected_events+?,error_code=?,updated_at_ns=? WHERE collector_id=?",
-                        (
-                            state,
-                            freshness,
-                            completeness,
-                            observed,
-                            state,
-                            observed,
-                            coverage_start_ns,
-                            coverage_end_ns,
-                            watermark,
-                            accepted_events,
-                            dropped_events,
-                            rejected_events,
-                            error_code,
-                            observed,
-                            collector_id,
-                        ),
-                    )
+                    if pending is not None:
+                        self._apply_collected_events(connection, collector_id, pending)
+                    self._apply_collector_run(connection, parameters)
                     connection.execute("RELEASE SAVEPOINT obs_collector_run")
                     savepoint_active = False
                     batch["dirty"] = True
                     return
                 except BaseException:
+                    if pending is not None:
+                        batch["collector_updates"][collector_id] = pending
                     if savepoint_active and connection.in_transaction:
                         try:
                             connection.execute("ROLLBACK TO SAVEPOINT obs_collector_run")
@@ -1038,39 +1459,29 @@ class ObservabilityAuthority:
                         except sqlite3.Error:
                             pass
                     raise
-            with self._connection() as connection:
+            connection = self._writer()
+            try:
                 connection.execute("BEGIN IMMEDIATE")
-                row = connection.execute(
-                    "SELECT 1 FROM observability_collectors WHERE collector_id=?",
-                    (collector_id,),
-                ).fetchone()
-                if row is None:
-                    raise KeyError("collector is not registered")
-                connection.execute(
-                    "UPDATE observability_collectors SET state=?,freshness=?,completeness=?,"
-                    "last_attempt_ns=?,last_success_ns=CASE WHEN ? IN ('healthy','degraded') THEN ? ELSE last_success_ns END,"
-                    "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
-                    "accepted_events=accepted_events+?,dropped_events=dropped_events+?,"
-                    "rejected_events=rejected_events+?,error_code=?,updated_at_ns=? WHERE collector_id=?",
-                    (
-                        state,
-                        freshness,
-                        completeness,
-                        observed,
-                        state,
-                        observed,
-                        coverage_start_ns,
-                        coverage_end_ns,
-                        watermark,
-                        accepted_events,
-                        dropped_events,
-                        rejected_events,
-                        error_code,
-                        observed,
-                        collector_id,
-                    ),
-                )
+                self._apply_collector_run(connection, parameters)
                 connection.execute("COMMIT")
+            except BaseException:
+                self._discard_writer()
+                raise
+            finally:
+                self._release_writer()
+
+    def record_collector_runs(self, runs: Iterable[Mapping[str, Any]]) -> None:
+        """Apply several record_collector_run updates in one transaction (one commit).
+
+        Each mapping holds record_collector_run's arguments, `collector_id`
+        included.  Any invalid or unregistered entry rolls all of them back.
+        """
+        runs = [dict(run) for run in runs]
+        if not runs:
+            return
+        with self.write_batch():
+            for run in runs:
+                self.record_collector_run(**run)
 
     @staticmethod
     def _event_from_row(row: sqlite3.Row) -> dict[str, Any]:
@@ -1145,65 +1556,67 @@ class ObservabilityAuthority:
                     pass
 
     def _batch_ensure_tx(self, batch: dict[str, Any]) -> tuple[sqlite3.Connection, list[str]]:
-        if batch["connection"] is None:
-            cm = self._connection()
-            connection = cm.__enter__()
-            batch["cm"] = cm
-            batch["connection"] = connection
-        connection = batch["connection"]
         if not batch["in_tx"]:
-            connection.execute("BEGIN IMMEDIATE")
+            connection = self._writer()
             try:
-                batch["tables"] = self._segments.attach_existing(connection)
+                connection, tables = self._begin_write(connection)
             except BaseException:
-                if connection.in_transaction:
-                    try:
-                        connection.execute("ROLLBACK")
-                    except sqlite3.Error:
-                        pass
-                self._batch_close_connection(batch, commit=False)
+                self._discard_writer()
                 raise
+            batch["connection"] = connection
+            batch["tables"] = tables
             batch["in_tx"] = True
-        return connection, batch["tables"]
+        return batch["connection"], batch["tables"]
 
-    def _batch_close_connection(self, batch: dict[str, Any], *, commit: bool) -> None:
-        cm = batch["cm"]
+    def _batch_finish(self, batch: dict[str, Any], *, commit: bool) -> None:
+        """Commit (with the batch's deferred metadata) or roll back the batch transaction."""
         connection = batch["connection"]
         in_tx = batch["in_tx"]
-        batch["cm"] = None
+        tables = batch["tables"]
+        segment_counts = batch["segment_counts"]
+        collector_updates = batch["collector_updates"]
         batch["connection"] = None
         batch["tables"] = None
         batch["in_tx"] = False
         batch["dirty"] = False
-        if connection is None:
+        batch["segment_counts"] = {}
+        batch["collector_updates"] = {}
+        batch["collectors"] = set()
+        if connection is None or not in_tx:
             return
         try:
-            if in_tx:
-                if commit:
-                    connection.execute("COMMIT")
-                    batch["committed"] += batch["uncommitted"]
-                    batch["uncommitted"] = 0
-                elif connection.in_transaction:
-                    connection.execute("ROLLBACK")
+            if commit:
+                # Segment and collector metadata are written once per commit,
+                # grouped per segment and per collector, not once per row.
+                for segment_id, (count, last_sequence) in segment_counts.items():
+                    connection.execute(
+                        "UPDATE main.observability_segments SET last_sequence=?,"
+                        "event_count=event_count+? WHERE segment_id=?",
+                        (last_sequence, count, segment_id),
+                    )
+                for collector_id, update in collector_updates.items():
+                    self._apply_collected_events(connection, collector_id, update)
+                if segment_counts:
+                    self._remember_segments(connection, tables)
+                connection.execute("COMMIT")
+                batch["committed"] += batch["uncommitted"]
+                batch["uncommitted"] = 0
+            elif connection.in_transaction:
+                connection.execute("ROLLBACK")
         except BaseException:
-            if connection.in_transaction:
-                try:
-                    connection.execute("ROLLBACK")
-                except sqlite3.Error:
-                    pass
+            self._discard_writer()
             raise
-        finally:
-            if cm is not None:
-                cm.__exit__(None, None, None)
 
     @contextmanager
     def write_batch(self) -> Iterator[dict[str, int]]:
-        """Coalesce queued telemetry writes into one short-lived PERSIST/EXTRA transaction.
+        """Coalesce queued telemetry writes into one PERSIST/EXTRA transaction.
 
-        Preserves identical durability (rollback journal + synchronous=EXTRA, closed on exit)
-        while sharing a warm page cache and a single fsync commit across a burst of rows.
-        Individual row failures roll back only their own savepoint; segment rollovers close
-        the batch connection cleanly and run on a fresh connection to avoid duplicate ATTACH.
+        Durability is unchanged (rollback journal + synchronous=EXTRA, one
+        commit per batch) on the reused writer connection, whose page cache and
+        segment attachments stay warm.  Individual row failures roll back only
+        their own savepoint; a segment rollover commits the rows so far and runs
+        in its own transaction.  Segment and collector metadata are updated once
+        per commit.
         """
         with self._lock:
             if self._batch is not None:
@@ -1211,13 +1624,17 @@ class ObservabilityAuthority:
                 return
             batch: dict[str, Any] = {
                 "thread_id": threading.get_ident(),
-                "cm": None,
                 "connection": None,
                 "in_tx": False,
                 "tables": None,
                 "dirty": False,
                 "committed": 0,
                 "uncommitted": 0,
+                # segment_id -> [rows added, last sequence]; collector_id -> accounting.
+                "segment_counts": {},
+                "collector_updates": {},
+                # Collectors seen registered inside the current transaction.
+                "collectors": set(),
             }
             self._batch = batch
             aborted = False
@@ -1228,7 +1645,10 @@ class ObservabilityAuthority:
                 raise
             finally:
                 self._batch = None
-                self._batch_close_connection(batch, commit=not aborted)
+                try:
+                    self._batch_finish(batch, commit=not aborted)
+                finally:
+                    self._release_writer()
 
     def _append(
         self, event: ObservabilityEvent, *, record_collection: bool
@@ -1245,9 +1665,188 @@ class ObservabilityAuthority:
                     batch, event, raw, digest, record_collection, entering
                 )
             entering("connection")
-            with self._connection() as connection:
+            connection = self._writer()
+            try:
                 return self._append_transaction(connection, event, raw, digest,
                                                 record_collection, entering)
+            except BaseException:
+                self._discard_writer()
+                raise
+            finally:
+                self._release_writer()
+
+    # -- duplicate lookup ---------------------------------------------------
+
+    def _segment_file(self, table: str) -> str:
+        if table == "main":
+            return str(self.database_path)
+        return str(self._segments.path_for(int(table[3:])))
+
+    def _remember_identity(self, event: ObservabilityEvent, table: str, sequence: int) -> None:
+        recent = self._recent_identities
+        for key in _identity_keys(event.event_id, event.source_id, event.source_cursor):
+            recent[key] = (table, sequence)
+            recent.move_to_end(key)
+        while len(recent) > _RECENT_IDENTITY_LIMIT:
+            recent.popitem(last=False)
+
+    def _find_existing(
+        self, connection: sqlite3.Connection, tables: list[str], event: ObservabilityEvent
+    ) -> sqlite3.Row | None:
+        """The stored row holding the event's event_id or source pair, if any.
+
+        Exact: a recent-identity hit is re-read by sequence and checked; the
+        active segment is always searched; an older (frozen) segment is skipped
+        only when its identity filter proves the identities are absent.
+        """
+        keys = _identity_keys(event.event_id, event.source_id, event.source_cursor)
+        pair = (event.source_id, event.source_cursor)
+        for key in keys:
+            remembered = self._recent_identities.get(key)
+            if remembered is None or remembered[0] not in tables:
+                continue
+            row = connection.execute(
+                f"SELECT * FROM {remembered[0]}.observability_events WHERE sequence=?",
+                (remembered[1],),
+            ).fetchone()
+            if row is not None and (
+                row["event_id"] == event.event_id
+                or (row["source_id"], row["source_cursor"]) == pair
+            ):
+                self._recent_identities.move_to_end(key)
+                return row
+        for index, table in enumerate(reversed(tables)):
+            if index and not self._frozen_may_contain(connection, table, keys):
+                continue
+            row = connection.execute(
+                f"SELECT * FROM {table}.observability_events WHERE event_id=? OR "
+                "(source_id=? AND source_cursor=?)",
+                (event.event_id, event.source_id, event.source_cursor),
+            ).fetchone()
+            if row is not None:
+                return row
+        return None
+
+    def _frozen_may_contain(
+        self, connection: sqlite3.Connection, table: str, keys: tuple[int, int]
+    ) -> bool:
+        """False only when the frozen segment provably holds neither identity."""
+        top = connection.execute(
+            f"SELECT sequence FROM {table}.observability_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        if top is None:
+            return False  # An empty segment holds no identity.
+        path = self._segment_file(table)
+        try:
+            status = os.stat(path)
+        except OSError:
+            return True  # Cannot prove the file is the one filtered: search it.
+        token = (status.st_dev, status.st_ino, int(top[0]))
+        with self._filter_lock:
+            current = self._frozen_filters.get(path)
+        if current is not None and current.token == token:
+            return current.may_contain(keys)
+        self._schedule_frozen_filter(path)
+        return True
+
+    def _schedule_frozen_filter(self, path: str) -> None:
+        """Build a frozen segment's filter on a background thread, never on startup."""
+        now = time.monotonic()
+        with self._filter_lock:
+            last = self._filter_attempts.get(path)
+            if last is not None and now - last < _FROZEN_FILTER_RETRY_SECONDS:
+                return
+            self._filter_attempts[path] = now
+            thread = threading.Thread(
+                target=self._build_frozen_filter, args=(path,),
+                name="ar-observability-identity-filter", daemon=True,
+            )
+            self._filter_threads = [item for item in self._filter_threads if item.is_alive()]
+            self._filter_threads.append(thread)
+        thread.start()
+
+    def _build_frozen_filter(self, path: str) -> None:
+        """Read a frozen segment's two unique indexes in short chunks and keep their hashes.
+
+        Each chunk is its own short read, so a writer's commit never waits for
+        the whole scan.  The filter is kept only if the segment file's identity
+        (st_dev, st_ino) and highest sequence were the same before and after
+        the scan.
+        """
+
+        def file_identity() -> tuple[int, int] | None:
+            try:
+                status = os.stat(path)
+            except OSError:
+                return None
+            return (status.st_dev, status.st_ino)
+
+        identity = file_identity()
+        if identity is None:
+            return
+        try:
+            connection = sqlite3.connect(
+                Path(path).as_uri() + "?mode=ro", uri=True, timeout=5, isolation_level=None
+            )
+        except sqlite3.Error:
+            return
+        try:
+            connection.execute("PRAGMA busy_timeout=5000")
+            connection.execute("PRAGMA trusted_schema=OFF")
+            connection.execute("PRAGMA cache_size=-16384")
+
+            def highest() -> int | None:
+                row = connection.execute(
+                    "SELECT sequence FROM observability_events ORDER BY sequence DESC LIMIT 1"
+                ).fetchone()
+                return None if row is None else int(row[0])
+
+            top = highest()
+            if top is None:
+                return
+            values: list[int] = []
+            last_id = ""
+            while True:
+                rows = connection.execute(
+                    "SELECT event_id FROM observability_events WHERE event_id>? "
+                    "ORDER BY event_id LIMIT ?",
+                    (last_id, _FROZEN_FILTER_CHUNK_ROWS),
+                ).fetchall()
+                values.extend(hash(("event_id", row[0])) for row in rows)
+                if len(rows) < _FROZEN_FILTER_CHUNK_ROWS:
+                    break
+                last_id = rows[-1][0]
+            last_pair: tuple[str, str] = ("", "")
+            while True:
+                rows = connection.execute(
+                    "SELECT source_id,source_cursor FROM observability_events "
+                    "WHERE (source_id,source_cursor)>(?,?) "
+                    "ORDER BY source_id,source_cursor LIMIT ?",
+                    (*last_pair, _FROZEN_FILTER_CHUNK_ROWS),
+                ).fetchall()
+                values.extend(hash(("source", row[0], row[1])) for row in rows)
+                if len(rows) < _FROZEN_FILTER_CHUNK_ROWS:
+                    break
+                last_pair = (rows[-1][0], rows[-1][1])
+            if highest() != top or file_identity() != identity:
+                return
+            built = _FrozenIdentityFilter((*identity, top), array("q", sorted(values)))
+        except (sqlite3.Error, OverflowError):
+            return
+        finally:
+            connection.close()
+        with self._filter_lock:
+            self._frozen_filters[path] = built
+
+    def _wait_for_frozen_filters(self, timeout: float = 10.0) -> None:
+        """For tests: wait for the identity-filter builds started so far."""
+        deadline = time.monotonic() + timeout
+        with self._filter_lock:
+            threads = list(self._filter_threads)
+        for thread in threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
+
+    # -- appends ------------------------------------------------------------
 
     def _append_in_batch(
         self,
@@ -1264,21 +1863,15 @@ class ObservabilityAuthority:
         savepoint_active = True
         try:
             entering("collector_lookup")
-            if record_collection and connection.execute(
-                "SELECT 1 FROM observability_collectors WHERE collector_id=?",
-                (event.source_id,),
-            ).fetchone() is None:
-                raise KeyError("collector is not registered")
+            if record_collection and event.source_id not in batch["collectors"]:
+                if connection.execute(
+                    "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+                    (event.source_id,),
+                ).fetchone() is None:
+                    raise KeyError("collector is not registered")
+                batch["collectors"].add(event.source_id)
             entering("duplicate_lookup")
-            existing = None
-            for table in reversed(tables):
-                existing = connection.execute(
-                    f"SELECT * FROM {table}.observability_events WHERE event_id=? OR "
-                    "(source_id=? AND source_cursor=?)",
-                    (event.event_id, event.source_id, event.source_cursor),
-                ).fetchone()
-                if existing is not None:
-                    break
+            existing = self._find_existing(connection, tables, event)
             if existing is not None:
                 if existing["event_sha256"] != digest:
                     raise ObservabilityConflict(
@@ -1306,22 +1899,33 @@ class ObservabilityAuthority:
                     next_sequence = max(next_sequence, int(counter[0]) + 1)
             if next_sequence > 2**63 - 1:
                 raise ObservabilityError('observability sequence capacity is exhausted')
+            segment_id = len(tables) - 1
             full = self._segments.bytes_used(connection, table) >= self.max_segment_bytes
             if not full:
-                full = self._event_capacity_exhausted(connection) if table == 'main' else connection.execute(
-                    'SELECT event_count FROM main.observability_segments ORDER BY segment_id DESC LIMIT 1'
-                ).fetchone()[0] >= self.max_events
+                if table == 'main':
+                    full = self._event_capacity_exhausted(connection)
+                else:
+                    # Rows this batch added are counted once at commit; include them here.
+                    pending = batch["segment_counts"].get(segment_id, (0, 0))[0]
+                    full = connection.execute(
+                        'SELECT event_count FROM main.observability_segments '
+                        'ORDER BY segment_id DESC LIMIT 1'
+                    ).fetchone()[0] + pending >= self.max_events
             if full:
-                # Segment rollover uses ATTACH DATABASE; commit & close the current batch
-                # connection cleanly and run this rollover event on a fresh connection.
+                # Rollover attaches a new segment: commit the rows so far, then
+                # run this event in its own transaction on the same writer.
                 connection.execute("ROLLBACK TO SAVEPOINT obs_batch_item")
                 connection.execute("RELEASE SAVEPOINT obs_batch_item")
                 savepoint_active = False
-                self._batch_close_connection(batch, commit=True)
-                with self._connection() as rollover_connection:
+                self._batch_finish(batch, commit=True)
+                writer = self._writer()
+                try:
                     return self._append_transaction(
-                        rollover_connection, event, raw, digest, record_collection, entering
+                        writer, event, raw, digest, record_collection, entering
                     )
+                except BaseException:
+                    self._discard_writer()
+                    raise
             self._segments.enforce_total_budget(connection, tables)
             columns = list(OBSERVABILITY_IDENTITY_FIELDS)
             values = [event.identities.get(name) for name in columns]
@@ -1360,29 +1964,24 @@ class ObservabilityAuthority:
             ).fetchone()
             if row is None:
                 raise ObservabilityError("accepted observability event row is missing")
-            if table != 'main':
-                connection.execute(
-                    'UPDATE main.observability_segments SET last_sequence=?,event_count=event_count+1 '
-                    'WHERE segment_id=?', (sequence, len(tables) - 1)
-                )
-            if record_collection:
-                entering("collector_update")
-                connection.execute(
-                    "UPDATE observability_collectors SET state='healthy',freshness='fresh',"
-                    "completeness='complete',last_attempt_ns=?,last_success_ns=?,"
-                    "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
-                    "accepted_events=accepted_events+1,error_code=NULL,updated_at_ns=? "
-                    "WHERE collector_id=?",
-                    (event.observed_at_ns, event.observed_at_ns,
-                     event.occurred_at_ns, event.occurred_at_ns, event.source_cursor,
-                     event.observed_at_ns, event.source_id),
-                )
             # Enforce post-insert total budget inside the savepoint so an over-budget
             # row rolls back only itself and never discards earlier valid rows in the batch.
             self._segments.enforce_total_budget(connection, tables)
             connection.execute("RELEASE SAVEPOINT obs_batch_item")
             savepoint_active = False
+            # Metadata for the accepted row is deferred to the batch commit.
+            if table != 'main':
+                counted = batch["segment_counts"].get(segment_id, (0, 0))[0]
+                batch["segment_counts"][segment_id] = (counted + 1, sequence)
+            if record_collection:
+                entering("collector_update")
+                update = batch["collector_updates"].setdefault(
+                    event.source_id, {"accepted": 0, "last": None}
+                )
+                update["accepted"] += 1
+                update["last"] = (event.observed_at_ns, event.occurred_at_ns, event.source_cursor)
             batch["dirty"] = True
+            self._remember_identity(event, table, sequence)
             entering("decode_and_close")
             return self._event_from_row(row)
         except BaseException:
@@ -1400,8 +1999,7 @@ class ObservabilityAuthority:
         entering: Callable[[str], None],
     ) -> dict[str, Any]:
         entering("transaction")
-        connection.execute("BEGIN IMMEDIATE")
-        tables = self._segments.attach_existing(connection)
+        connection, tables = self._begin_write(connection)
         entering("collector_lookup")
         if record_collection and connection.execute(
             "SELECT 1 FROM observability_collectors WHERE collector_id=?",
@@ -1409,15 +2007,7 @@ class ObservabilityAuthority:
         ).fetchone() is None:
             raise KeyError("collector is not registered")
         entering("duplicate_lookup")
-        existing = None
-        for table in reversed(tables):
-            existing = connection.execute(
-                f"SELECT * FROM {table}.observability_events WHERE event_id=? OR "
-                "(source_id=? AND source_cursor=?)",
-                (event.event_id, event.source_id, event.source_cursor),
-            ).fetchone()
-            if existing is not None:
-                break
+        existing = self._find_existing(connection, tables, event)
         if existing is not None:
             if existing["event_sha256"] != digest:
                 raise ObservabilityConflict(
@@ -1513,7 +2103,10 @@ class ObservabilityAuthority:
             )
         entering("commit")
         self._segments.enforce_total_budget(connection, tables)
+        if table != 'main':
+            self._remember_segments(connection, tables)
         connection.execute("COMMIT")
+        self._remember_identity(event, table, sequence)
         entering("decode_and_close")
         return self._event_from_row(row)
 
@@ -2004,7 +2597,21 @@ class ObservabilityAuthority:
                 redaction_policy="agent-rocko.content-free-observability/1",
             )
             try:
-                self.append(event)
+                # The event and its collector accounting share one transaction
+                # (one commit); a failure rolls both back before it is counted.
+                with self.write_batch():
+                    self.append(event)
+                    self.record_collector_run(
+                        collector_id,
+                        state="healthy",
+                        freshness="fresh",
+                        completeness="complete",
+                        accepted_events=1,
+                        coverage_start_ns=started_at_ns,
+                        coverage_end_ns=completed_at_ns,
+                        watermark=cursor,
+                        observed_at_ns=event.observed_at_ns,
+                    )
             except Exception:
                 try:
                     self.record_collector_run(
@@ -2019,17 +2626,6 @@ class ObservabilityAuthority:
                     )
                 finally:
                     raise
-            self.record_collector_run(
-                collector_id,
-                state="healthy",
-                freshness="fresh",
-                completeness="complete",
-                accepted_events=1,
-                coverage_start_ns=started_at_ns,
-                coverage_end_ns=completed_at_ns,
-                watermark=cursor,
-                observed_at_ns=event.observed_at_ns,
-            )
 
         emit._observability_authority = self
         return emit
@@ -2165,8 +2761,21 @@ class ObservabilityAuthority:
                     )
                 )
             try:
-                for event in events:
-                    self.append(event)
+                # Both events and the collector accounting share one transaction.
+                with self.write_batch():
+                    for event in events:
+                        self.append(event)
+                    self.record_collector_run(
+                        collector_id,
+                        state="healthy",
+                        freshness="fresh",
+                        completeness="complete",
+                        accepted_events=len(events),
+                        coverage_start_ns=observed,
+                        coverage_end_ns=observed,
+                        watermark="context:" + cursor_digest,
+                        observed_at_ns=max(time.time_ns(), observed),
+                    )
             except Exception:
                 self.record_collector_run(
                     collector_id,
@@ -2179,17 +2788,6 @@ class ObservabilityAuthority:
                     observed_at_ns=max(time.time_ns(), observed),
                 )
                 raise
-            self.record_collector_run(
-                collector_id,
-                state="healthy",
-                freshness="fresh",
-                completeness="complete",
-                accepted_events=len(events),
-                coverage_start_ns=observed,
-                coverage_end_ns=observed,
-                watermark="context:" + cursor_digest,
-                observed_at_ns=max(time.time_ns(), observed),
-            )
 
         emit._observability_authority = self
         return emit
@@ -2374,6 +2972,7 @@ class OperationLogSinkQueue:
     REPORT_SECONDS = 60.0
     CLOSE_SECONDS = 2.0
     COALESCE_SECONDS = 0.25
+    BATCH_ROWS = 64  # Rows per write_batch transaction (one commit).
 
     def __init__(self, sink: Callable[[Mapping[str, Any]], None], report: Callable[..., Any] | None = None, *,
                  maxsize: int = QUEUE_ROWS, coalesce_seconds: float = COALESCE_SECONDS) -> None:
@@ -2428,7 +3027,7 @@ class OperationLogSinkQueue:
             coalesce = (authority is not None and not saw_none and self._coalesce_seconds > 0
                         and not self._closing.is_set())
             coalesce_deadline = time.monotonic() + self._coalesce_seconds
-            while authority is not None and len(batch) < 64 and not self._abandon.is_set():
+            while authority is not None and len(batch) < self.BATCH_ROWS and not self._abandon.is_set():
                 try:
                     nxt = self._queue.get_nowait()
                 except queue.Empty:
@@ -2454,10 +3053,13 @@ class OperationLogSinkQueue:
                     return
                 continue
             try:
-                if authority is not None and len(items) >= 2:
+                # Every round, a single row included, goes through write_batch: the
+                # store's lock is taken once per round and its metadata written once.
+                manager = batch_context(authority)
+                if manager is not None:
                     batch_state: dict[str, Any] | None = None
                     try:
-                        with authority.write_batch() as batch_state:
+                        with manager as batch_state:
                             for rec in items:
                                 try:
                                     self._sink(rec)
@@ -2667,8 +3269,7 @@ def register_product_observability_collectors(
 
     if not isinstance(authority, ObservabilityAuthority):
         raise TypeError("authority must be an ObservabilityAuthority")
-    for definition in product_observability_collectors():
-        authority.register_collector(definition)
+    authority.register_collectors(product_observability_collectors())
     record_product_observability_collector_states(
         authority,
         host_resources_available=host_resources_available,
@@ -2714,16 +3315,19 @@ def record_product_observability_collector_states(
         "evaluation-regression-events",
     ):
         states[collector_id] = ("healthy", "fresh", "complete", None)
-    for collector_id, (state, freshness, completeness, error_code) in states.items():
-        authority.record_collector_run(
-            collector_id,
-            state=state,
-            freshness=freshness,
-            completeness=completeness,
-            accepted_events=0,
-            error_code=error_code,
-            observed_at_ns=observed,
-        )
+    # One transaction (one synchronous=EXTRA commit) for every collector.
+    authority.record_collector_runs(
+        {
+            "collector_id": collector_id,
+            "state": state,
+            "freshness": freshness,
+            "completeness": completeness,
+            "accepted_events": 0,
+            "error_code": error_code,
+            "observed_at_ns": observed,
+        }
+        for collector_id, (state, freshness, completeness, error_code) in states.items()
+    )
 
 
 def _application_error(error: BaseException) -> ApplicationServiceError:
@@ -2878,16 +3482,22 @@ def open_observability_authority(
     The given collectors are checked against the saved registry before any
     write and then registered here, so a conflict also yields None.
     """
+    authority: ObservabilityAuthority | None = None
     try:
         collectors = tuple(collectors)
         authority = ObservabilityAuthority(
             database_path, operation_log=operation_log, collectors=collectors, **kwargs
         )
-        for definition in collectors:
-            authority.register_collector(definition)
+        # Unchanged collectors need no write; missing ones share one transaction.
+        authority.register_collectors(collectors)
         return authority
     except Exception as exc:
-        # An authority holds no open connection between calls, so nothing is left to close.
+        # Close the writer connection a failed start may have opened.
+        if authority is not None:
+            try:
+                authority.close()
+            except Exception:
+                pass
         note_failure(
             "observability.store_unavailable",
             "The saved observability store could not be opened at start; telemetry history is "
