@@ -8646,7 +8646,8 @@ class OrchestratorFabric:
                             spec["role"] == "reviewer" and (len(edit_dependencies) != 1 or not self.task_workspace_authority)):
                         return run_read_only_step(self, provider, capsule, request, server_factory, cancellation,
                             read_workspace="repository.read" in binding.role.authorities and workspace_task is not None,
-                            public_web=binding.phase == "operation.public-research.worker" and "web.read_page" in effects)
+                            public_web=binding.phase == "operation.public-research.worker" and "web.read_page" in effects,
+                            reviewer=spec["role"] == "reviewer")
                     if spec["role"] == "worker" and spec["routing_phase"] == AUTHOR_PHASE:
                         # way2-2 (road line 6): the change is written by a CLI job; the host seals the candidate.
                         return run_self_build_author(self, executor=provider, capsule_id=spec["capsule_id"],
@@ -8664,7 +8665,8 @@ class OrchestratorFabric:
                     worker_task = self.task_workspace_authority.assignment_context(
                         original_by_id[edit_dependencies[0]]["capsule_id"], workflow_context.get('original_request'))
                     if not worker_task:
-                        return run_read_only_step(self, provider, capsule, request, server_factory, cancellation)
+                        return run_read_only_step(self, provider, capsule, request, server_factory, cancellation,
+                            reviewer=spec["role"] == "reviewer")
                     assignment_s, mark = time.monotonic() - mark, time.monotonic()
                     review_outputs = {**workflow_context["prior_outputs"], **outputs}
                     test_files = saved_outputs(self, {
