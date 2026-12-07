@@ -9,6 +9,7 @@ AR_INSTALLED_SOURCE="${AR_INSTALLED_SOURCE:-/usr/local/share/agent-rocko/source}
 pid_file="$AR_RUN_ROOT/supervisor.pid"
 lock_file="$AR_RUN_ROOT/supervisor.lock"
 instance_file="$AR_RUN_ROOT/distro-instance-id"
+source_update_root_file="$AR_RUN_ROOT/source-update-root"
 supervisor_script="$AR_INSTALLED_SOURCE/packaging/linux/run_service.py"
 
 # True only while a process holds start.sh's supervisor.lock. If this shell can
@@ -40,6 +41,23 @@ supervisor_alive() {
   kill -0 "$1" 2>/dev/null && supervisor_matches "$1"
 }
 
+# A stop request without the guardian's application-source folder reuses the one
+# start.sh kept, so shutdown can still record its state word there. An explicitly
+# passed folder wins; a linked, relative or missing saved folder is ignored.
+load_source_update_root() {
+  local root=""
+  if [[ -z "${AGENT_ROCKO_SOURCE_UPDATE_ROOT:-}" && -f "$source_update_root_file" && \
+        -r "$source_update_root_file" && ! -L "$source_update_root_file" ]]; then
+    IFS= read -r root < "$source_update_root_file" || true
+    if [[ -n "$root" && "$root" == /* && ! -L "$root" && -d "$root" ]]; then
+      AGENT_ROCKO_SOURCE_UPDATE_ROOT="$root"
+    fi
+  fi
+  if [[ -n "${AGENT_ROCKO_SOURCE_UPDATE_ROOT:-}" ]]; then
+    export AGENT_ROCKO_SOURCE_UPDATE_ROOT
+  fi
+}
+
 shutdown_runtime() {
   if [[ ! -x "$AR_PYTHON" ]]; then
     echo "Agent Rocko Python is unavailable; exact shutdown cannot run." >&2
@@ -49,6 +67,7 @@ shutdown_runtime() {
   export AR_DISTRO_INSTANCE_ID AR_WORKLOAD_CGROUP AR_CGROUP_V2_ROOT
   export AR_REQUIRE_CGROUP_V2
   export PYTHONNOUSERSITE=1
+  load_source_update_root
   env -u PYTHONPATH "$AR_PYTHON" -m agent_rocko.cli distro shutdown
 }
 
@@ -132,7 +151,7 @@ fi
 
 if [[ "$shutdown_status" -eq 0 && "$supervisor_survived" -eq 0 && \
       "${#cgroup_survivors[@]}" -eq 0 ]]; then
-  rm -f -- "$pid_file" "$instance_file"
+  rm -f -- "$pid_file" "$instance_file" "$source_update_root_file"
   rmdir -- "$AR_WORKLOAD_CGROUP" 2>/dev/null || true
   rmdir -- "$AR_CGROUP_V2_ROOT/agent-rocko/$AR_DISTRO_INSTANCE_ID" 2>/dev/null || true
   exit 0

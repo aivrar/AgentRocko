@@ -912,3 +912,99 @@ def test_deferred_policy_check_returns_to_normal_record_and_receipt_verification
     write(installation.control/'active.json', update.encoded({'base_build_id':installation.build_id(),'record_sha256':'0'*64}))
     with pytest.raises(ValueError, match='source update receipt'):
         verify_source_update(installation.record, installation.build_id(), installation.control)
+
+
+def _trace_hashing(monkeypatch):
+    hashed, walked = [], []
+    real_digest, real_inventory = update.digest, update.inventory
+
+    def digest(path):
+        hashed.append(Path(path).as_posix())
+        return real_digest(path)
+
+    def inventory(root, directory, **options):
+        walked.append(directory)
+        return real_inventory(root, directory, **options)
+
+    monkeypatch.setattr(update, 'digest', digest)
+    monkeypatch.setattr(update, 'inventory', inventory)
+    return hashed, walked
+
+
+@pytest.mark.parametrize('refused', ['pyproject', 'graph', 'catalog'])
+def test_startup_policy_refusal_precedes_any_tree_hashing(installed, monkeypatch, refused):
+    installation, candidate, control = startup_fixture(installed)
+    change(candidate)
+    if refused == 'pyproject':
+        write(candidate / 'pyproject.toml', b'[project]\nname="requires-new-image"\n')
+        match = 'Dependency/build input changed: pyproject.toml'
+    elif refused == 'graph':
+        write(candidate / 'config/product/shared-python-graph.json', b'changed graph\n')
+        match = 'Dependency/build input changed: config/product/shared-python-graph.json'
+    else:
+        write(candidate / 'config/product/optional-components.json', b'changed catalog\n')
+        match = 'needs a new image'
+
+        def adoption(_candidate, *, source_revision):
+            raise update.CheckoutRefusal('optional-components.json needs a new image.')
+        monkeypatch.setattr(installation, 'catalog_adoption', adoption)
+    hashed, walked = _trace_hashing(monkeypatch)
+    with pytest.raises(update.CheckoutRefusal, match=match):
+        installation.prepare_startup(candidate, control)
+    assert walked == []
+    trees = ('/packaging/', '/native/', '/src/', '/contracts/', '/engines/')
+    assert not [path for path in hashed if any(tree in path for tree in trees)]
+
+
+def test_plan_hashes_each_sealed_host_input_once(installed, monkeypatch):
+    installation, candidate, bundle = installed
+    change(candidate)
+    hashed, walked = _trace_hashing(monkeypatch)
+    plan = installation.plan(candidate)
+    host = [path for path in hashed if '/packaging/' in path or '/native/' in path]
+    installed_host = [path for path in host if path.startswith(installation.source.as_posix())]
+    assert sorted(installed_host) == sorted(set(installed_host)) and len(installed_host) == 3
+    for name in ('packaging/linux/requirements/core.lock', 'packaging/windows/start.ps1',
+                 'native/windows_guardian/src/main.rs'):
+        assert plan['dependencies'][name] == update.digest(installation.source / name)
+    assert walked.count('native') == 2  # installed and candidate inventories, no second pass
+
+
+def test_unchanged_startup_skips_host_inputs_and_changed_startup_seals_them(installed, monkeypatch):
+    installation, candidate, _control = startup_fixture(installed)
+    _hashed, walked = _trace_hashing(monkeypatch)
+    plan = installation.plan(candidate, local_checkout=True, allow_empty=True, checkout_observation={})
+    assert plan['changes'] == [] and not {'packaging/linux', 'packaging/windows', 'native'} & set(walked)
+    change(candidate)
+    walked.clear()
+    plan = installation.plan(candidate, local_checkout=True, allow_empty=True, checkout_observation={})
+    assert walked.count('native') == 1
+    assert plan['dependencies']['native/windows_guardian/src/main.rs'] == update.digest(
+        installation.source / 'native/windows_guardian/src/main.rs')
+
+
+@pytest.mark.parametrize('tampered', [None, 'source', 'package', 'contract'])
+def test_parallel_installed_checkout_verification_detects_each_tampered_side(installed, tampered):
+    installation, _candidate, _control = installed
+    for index in range(40):
+        name = f'src/agent_rocko/many/m{index}.py'
+        data = f'value = {index}\n'.encode()
+        write(installation.source / name, data)
+        target = installation.site / name[4:]
+        write(target, data)
+        sha = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('=')
+        with installation.record.open('a', newline='') as stream:
+            csv.writer(stream).writerow([os.path.relpath(target, installation.site).replace(os.sep, '/'),
+                                         'sha256=' + sha, str(len(data))])
+    if tampered is None:
+        installation.verify_installed_checkout()
+        return
+    path, name = {
+        'source': (installation.source / 'src/agent_rocko/many/m31.py', 'm31.py'),
+        'package': (installation.site / 'agent_rocko/many/m7.py', 'm7.py'),
+        'contract': (installation.prefix / 'agent_rocko_contracts/foundation/example.json', 'example.json'),
+    }[tampered]
+    path.write_bytes(path.read_bytes() + b'# tampered\n')
+    # The message names the path with the platform's separator.
+    with pytest.raises(ValueError, match=r'Installed source/package disagree: .*[\\/]' + name.replace('.', r'\.') + '$'):
+        installation.verify_installed_checkout()
