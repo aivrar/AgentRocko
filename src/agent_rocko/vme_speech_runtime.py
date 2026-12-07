@@ -150,7 +150,7 @@ class VmeSpeechBatchRuntime:
     def _admission(self):
         if not self._accepting:
             raise ApplicationServiceError("vme.speech_stopping", "Speech batches are shutting down", status=503)
-        if self._active is not None:
+        if self._active is not None or (self._thread is not None and self._thread.is_alive()):
             raise ApplicationServiceError("vme.speech_busy", "A timeline Speech batch is already running", status=409)
 
     def _launch(self, batch, context):
