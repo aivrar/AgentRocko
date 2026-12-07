@@ -6753,12 +6753,11 @@ class OrchestratorFabric:
             review_contract=review_contract,
         )
 
-    @staticmethod
-    def _validate_recursive_coordination_capsule(capsule: AgentCapsule) -> None:
+    def _validate_recursive_coordination_capsule(self, capsule: AgentCapsule) -> None:
         if (capsule.capsule_kind != "sub_orchestrator"
                 or not capsule.can_create_children
                 or capsule.max_descendant_depth <= 0
-                or "orchestrators.manage" not in capsule.capability_ids):
+                or not capsule_has_capability(self, capsule, "orchestrators.manage")):
             raise PermissionError(
                 "recursive coordination requires an authorized sub-orchestrator "
                 "with child creation, positive depth, and orchestrators.manage"

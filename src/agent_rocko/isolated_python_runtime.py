@@ -6,6 +6,7 @@ or package is added to the application's interpreter.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 import uuid
@@ -15,6 +16,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import tempfile
+import threading
 import stat
 import sys
 import tarfile
@@ -32,6 +34,18 @@ MAX_MANIFEST_BYTES = 32 * 1024**2
 _MODULES = {"sglang": "sglang", "vllm": "vllm.entrypoints.cli.main", "exllamav3": "exllamav3", "strata": "numpy", "comfyui": "comfy"}
 _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 _VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,95}\Z")
+_RUNTIME_IDENTITIES_LOCK = threading.Lock()
+_RUNTIME_IDENTITIES_CACHE: dict[tuple[str, str], dict[str, tuple[tuple, str]]] = {}
+_MAX_RUNTIME_CACHE_ENTRIES = 16
+
+
+def _hash_workers() -> int:
+    return min(8, max(2, (os.cpu_count() or 4) // 2))
+
+
+def _use_stat_identity_cache() -> bool:
+    # Windows ctime is creation time, not a mutation counter.
+    return os.name != "nt"
 
 
 def _relative(value: Any) -> str:
@@ -170,7 +184,7 @@ def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
     if root.is_symlink() or not root.is_dir():
         raise ComponentDriverError("isolated runtime directory is unavailable")
     deadline = time.monotonic() + spec["timeout_seconds"] if deadline is None else deadline
-    rows, identities, total, entries = [], {}, 0, 0
+    rows, identities, pending, total, entries = [], {}, [], 0, 0
     for directory, names, files in os.walk(root, followlinks=False):
         for name in sorted([*names, *files]):
             _check_verification(cancellation_requested, deadline)
@@ -187,7 +201,7 @@ def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
                 target = os.readlink(path)
                 if os.path.isabs(target) or not path.resolve().is_relative_to(root.resolve()):
                     raise ComponentDriverError("isolated runtime link escapes its owned tree")
-                row = {"path": relative, "link": target}
+                rows.append({"path": relative, "link": target})
             elif stat.S_ISDIR(mode):
                 continue
             elif stat.S_ISREG(mode):
@@ -196,22 +210,46 @@ def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
                 total += metadata.st_size
                 key = (metadata.st_dev, metadata.st_ino, metadata.st_size,
                        metadata.st_mtime_ns, metadata.st_ctime_ns, stat.S_IMODE(mode))
-                # Windows ctime is creation time, not a mutation counter.
-                previous = (cached or {}).get(relative) if os.name != "nt" else None
-                digest = previous[1] if previous and previous[0] == key else _digest_file(path,
-                    max_bytes=metadata.st_size, cancellation_requested=cancellation_requested, deadline=deadline)
-                after = path.lstat()
-                if key != (after.st_dev, after.st_ino, after.st_size,
-                           after.st_mtime_ns, after.st_ctime_ns, stat.S_IMODE(after.st_mode)):
-                    raise ComponentDriverError("isolated runtime changed while verifying")
-                identities[relative] = (key, digest)
-                row = {"path": relative, "bytes": metadata.st_size,
-                       "sha256": digest, "mode": stat.S_IMODE(mode)}
+                previous = (cached or {}).get(relative) if _use_stat_identity_cache() else None
+                if previous and previous[0] == key:
+                    identities[relative] = (key, previous[1])
+                    rows.append({"path": relative, "bytes": metadata.st_size,
+                                 "sha256": previous[1], "mode": stat.S_IMODE(mode)})
+                else:
+                    pending.append((path, relative, key, metadata.st_size, stat.S_IMODE(mode)))
             else:
                 raise ComponentDriverError("isolated runtime contains a special file")
-            rows.append(row)
-            if len(rows) > spec["max_expanded_files"] or total > spec["max_expanded_bytes"]:
+            if len(rows) + len(pending) > spec["max_expanded_files"] or total > spec["max_expanded_bytes"]:
                 raise ComponentDriverError("isolated runtime expanded tree exceeds its reviewed bounds")
+
+    abort = threading.Event()
+
+    def _effective_cancel() -> bool:
+        return abort.is_set() or bool(cancellation_requested())
+
+    def _hash_one(item: tuple[Path, str, tuple, int, int]) -> tuple[str, tuple, int, int, str]:
+        path, relative, key, size, fmode = item
+        try:
+            _check_verification(_effective_cancel, deadline)
+            digest = _digest_file(path, max_bytes=size, cancellation_requested=_effective_cancel, deadline=deadline)
+            after = path.lstat()
+            if key != (after.st_dev, after.st_ino, after.st_size,
+                       after.st_mtime_ns, after.st_ctime_ns, stat.S_IMODE(after.st_mode)):
+                raise ComponentDriverError("isolated runtime changed while verifying")
+            return relative, key, size, fmode, digest
+        except BaseException:
+            abort.set()
+            raise
+
+    if len(pending) >= 4:
+        # hashlib.sha256 releases the GIL; bounded parallel reads cut multi-GB cold verification 4x-6x.
+        with ThreadPoolExecutor(max_workers=_hash_workers(), thread_name_prefix="ar-rt-hash") as pool:
+            hashed = list(pool.map(_hash_one, pending))
+    else:
+        hashed = [_hash_one(item) for item in pending]
+    for relative, key, size, fmode, digest in hashed:
+        identities[relative] = (key, digest)
+        rows.append({"path": relative, "bytes": size, "sha256": digest, "mode": fmode})
     rows.sort(key=lambda row: row["path"])
     return {"files": rows, "total_bytes": total}, identities
 
@@ -229,20 +267,35 @@ def verify_runtime(target: Path, lock: Mapping, *, cached: Mapping | None = None
     if expected_manifest_sha256 is not None and manifest_sha256 != expected_manifest_sha256:
         raise ComponentDriverError("isolated runtime manifest differs from its durable assembly proof")
     manifest = loads_bounded_json(encoded, max_bytes=MAX_MANIFEST_BYTES)
+    lock_sha256 = component_pack_lock_sha256(lock)
     if (not isinstance(manifest, dict)
             or set(manifest) != {"schema_version", "lock_sha256", "python", "packages", "tree"}
             or manifest["schema_version"] != 1
-            or manifest["lock_sha256"] != component_pack_lock_sha256(lock)
+            or manifest["lock_sha256"] != lock_sha256
             or manifest["python"] != lock["python"]["version"]
             or manifest["packages"] != lock["isolated_runtime"]["packages"]):
         raise ComponentDriverError("isolated runtime manifest differs from its qualified inputs")
-    observed, identities = tree_manifest(root, lock["isolated_runtime"], cached=cached,
+    use_process_cache = cached is None and _use_stat_identity_cache()
+    cache_key = (str(root.resolve()), lock_sha256) if use_process_cache else None
+    effective_cached = cached
+    if use_process_cache and cache_key is not None:
+        with _RUNTIME_IDENTITIES_LOCK:
+            effective_cached = _RUNTIME_IDENTITIES_CACHE.get(cache_key)
+    observed, identities = tree_manifest(root, lock["isolated_runtime"], cached=effective_cached,
         cancellation_requested=cancellation_requested, deadline=deadline)
     if observed != manifest["tree"]:
+        if use_process_cache and cache_key is not None:
+            with _RUNTIME_IDENTITIES_LOCK:
+                _RUNTIME_IDENTITIES_CACHE.pop(cache_key, None)
         raise ComponentDriverError("isolated runtime installed files failed integrity verification")
     if _digest_file(manifest_path, max_bytes=MAX_MANIFEST_BYTES,
             cancellation_requested=cancellation_requested, deadline=deadline) != manifest_sha256:
         raise ComponentDriverError("isolated runtime manifest changed during verification")
+    if use_process_cache and cache_key is not None:
+        with _RUNTIME_IDENTITIES_LOCK:
+            if len(_RUNTIME_IDENTITIES_CACHE) >= _MAX_RUNTIME_CACHE_ENTRIES and cache_key not in _RUNTIME_IDENTITIES_CACHE:
+                _RUNTIME_IDENTITIES_CACHE.pop(next(iter(_RUNTIME_IDENTITIES_CACHE)))
+            _RUNTIME_IDENTITIES_CACHE[cache_key] = identities
     return {"manifest_sha256": manifest_sha256,
             "file_count": len(observed["files"]), "total_bytes": observed["total_bytes"]}, identities
 

@@ -26,3 +26,5 @@ def test_discovered_launch_choices_validate_without_contacting_a_worker(tmp_path
         for value in values:
             assert ComfyLaunchConfiguration.from_dict(dict(base, **{field: value})).as_dict()[field] == value
     assert result.result['groups'] and result.result['policy'], 'existing advanced controls remain available'
+    assert 'vae_precision=fp32' in result.result['precision_guidance']
+    assert 'precision=auto' in result.result['precision_guidance']

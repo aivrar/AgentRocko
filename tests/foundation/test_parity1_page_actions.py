@@ -71,6 +71,12 @@ def test_sub_orchestrator_with_no_list_has_rockos_tools_a_narrowed_one_keeps_its
     with pytest.raises(Exception, match='lacks orchestrators.manage'):
         fabric.require_orchestrator_management_authority(principal_id='capsule/narrow', action='capabilities',
                                                          payload={})
+    # Wide sub-orchestrators (capability_ids == ()) also pass recursive coordination checks.
+    wide_coord = _capsule(fabric, 'wide-coord', 'sub_orchestrator', (), depth=1)
+    fabric._validate_recursive_coordination_capsule(wide_coord)
+    narrow_coord = _capsule(fabric, 'narrow-coord', 'sub_orchestrator', ('orchestrators.read',), depth=1)
+    with pytest.raises(PermissionError, match='orchestrators.manage'):
+        fabric._validate_recursive_coordination_capsule(narrow_coord)
 
 
 def _services_fabric(tmp_path):
@@ -87,6 +93,8 @@ def test_an_empty_child_of_a_narrowed_parent_gets_nothing(tmp_path):
     child = _capsule(fabric, 'empty-child', 'sub_orchestrator', (), parent='lead')
     assert not uses_every_capability(fabric, child)
     assert _tool_ids(fabric, child) == set()  # What an empty list meant before parity-1: nothing.
+    with pytest.raises(PermissionError, match='orchestrators.manage'):
+        fabric._validate_recursive_coordination_capsule(child)
 
 
 def test_an_empty_grandchild_of_a_wide_sub_orchestrator_is_wide(tmp_path):

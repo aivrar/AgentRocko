@@ -1,4 +1,5 @@
 """Foreground work must not consume background completion retries."""
+import sqlite3
 import threading
 
 import pytest
@@ -140,4 +141,51 @@ def test_busy_probe_checks_other_requests_in_same_capsule_without_writes(tmp_pat
     assert runtime.store.read_stream(stream) == before
     with fabric._active_chat_lock:
         fabric._active_chat_cancellations.clear()
+    _clear(scenario.broker)
+
+
+def test_nested_delivery_sqlite_busy_waits_for_parent_instead_of_blocking(tmp_path, monkeypatch):
+    scenario = _Scenario(tmp_path, mode='approved')
+    runtime = BoundedWorkflowRuntime(scenario.controller)
+    _completed_without_delivery(scenario, runtime)
+    journal = scenario.controller._journal(scenario.workflow_id)
+    original_snapshot = journal.snapshot
+    real_root = runtime.delivery.journal.validate_workflow(original_snapshot()['config'])
+
+    def snapshot_with_parent():
+        snap = original_snapshot()
+        cfg = dict(snap['config'])
+        cd = dict(cfg['completion_delivery'])
+        cd['parent'] = {
+            'workflow_id': 'parent-wf',
+            'operation_id': 'parent-op',
+            'workload_id': 'parent-step',
+            'capsule_id': 'rocko',
+            'attempt': 1,
+            'round_index': 0,
+            'graph_sha256': 'a' * 64,
+            'assignment_sha256': 'b' * 64,
+            'context_sha256': 'c' * 64,
+            'accepted_event': {
+                'stream_id': 'operation/parent',
+                'event_id': 'evt-1',
+                'event_hash': 'd' * 64,
+            },
+        }
+        cfg['completion_delivery'] = cd
+        return {**snap, 'config': cfg}
+
+    monkeypatch.setattr(journal, 'snapshot', snapshot_with_parent)
+    monkeypatch.setattr(scenario.controller, '_journal', lambda _wf_id: journal)
+    monkeypatch.setattr(runtime.delivery.journal, 'validate_workflow', lambda _cfg: real_root)
+    busy = sqlite3.OperationalError('database is locked')
+    busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
+    monkeypatch.setattr(
+        runtime.nested,
+        'delivery_gate',
+        lambda _cfg: (_ for _ in ()).throw(busy),
+    )
+    result = runtime.delivery.deliver_one(scenario.workflow_id)
+    assert result['state'] == 'waiting_parent'
+    assert result['reason'] == 'nested_parent_busy'
     _clear(scenario.broker)
