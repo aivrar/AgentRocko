@@ -52,6 +52,19 @@ def _native_service_class_stand_in():
         "from_environment.return_value.catalog": {"components": []}})
 
 
+# Python 3.11 allows at most 20 statically nested blocks per function, so the serve tests
+# enter these four plain patches as one context manager.
+@contextlib.contextmanager
+def _patched_media_runtimes():
+    with (
+        patch("agent_rocko.cli.DurableJobDocumentStore"),
+        patch("agent_rocko.cli.PrivateWorkerComfyInstanceProvider"),
+        patch("agent_rocko.cli.ComfyWorkflowRuntime"),
+        patch("agent_rocko.cli.FinishedMediaRuntime"),
+    ):
+        yield
+
+
 class CliTests(unittest.TestCase):
     def _verdict(self, checkpoint_path: Path) -> ReviewVerdict:
         state = RepositoryVerticalSliceOperation.reconstruct(checkpoint_path).state
@@ -431,10 +444,7 @@ class CliTests(unittest.TestCase):
                 "agent_rocko.cli.build_vme_application_service_bindings",
                 return_value=(Mock(capability_id="vme.timeline"),),
             ),
-            patch("agent_rocko.cli.DurableJobDocumentStore"),
-            patch("agent_rocko.cli.PrivateWorkerComfyInstanceProvider"),
-            patch("agent_rocko.cli.ComfyWorkflowRuntime"),
-            patch("agent_rocko.cli.FinishedMediaRuntime"),
+            _patched_media_runtimes(),
             patch(
                 "agent_rocko.cli.build_finished_media_application_service_bindings",
                 return_value=(Mock(capability_id="media.finish"),),
@@ -710,10 +720,7 @@ class CliTests(unittest.TestCase):
                 "agent_rocko.cli.build_vme_application_service_bindings",
                 return_value=(Mock(capability_id="vme.timeline"),),
             ),
-            patch("agent_rocko.cli.DurableJobDocumentStore"),
-            patch("agent_rocko.cli.PrivateWorkerComfyInstanceProvider"),
-            patch("agent_rocko.cli.ComfyWorkflowRuntime"),
-            patch("agent_rocko.cli.FinishedMediaRuntime"),
+            _patched_media_runtimes(),
             patch(
                 "agent_rocko.cli.build_finished_media_application_service_bindings",
                 return_value=(Mock(capability_id="media.finish"),),
