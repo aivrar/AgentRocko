@@ -129,3 +129,44 @@ def test_resource_shutdown_refuses_to_invent_activity_cleanup(tmp_path):
         reason="fixture_owner_confirmed",
     )
     assert participant.stop()["clean"]
+
+
+def test_resource_shutdown_recovers_activity_whose_exact_local_owner_exited(tmp_path):
+    broker = _broker(tmp_path)
+    containment = _containment(tmp_path)
+    receipt = _admit(broker, "dead-owner-activity")
+    # Have a short-lived child process bind the local-owner activity and exit
+    # without releasing it, mimicking a crashed server process during shutdown.
+    script = (
+        "import json, sys, time\n"
+        "from pathlib import Path\n"
+        "from agent_rocko.global_resource_broker import GlobalResourceBroker\n"
+        "from agent_rocko.global_resource_contracts import GlobalResourceLeaseReceipt\n"
+        "from agent_rocko.resource_contracts import ResourceBudget\n"
+        "db, budget_json, receipt_json = sys.argv[1:4]\n"
+        "broker = GlobalResourceBroker(Path(db), ResourceBudget.from_dict(json.loads(budget_json)))\n"
+        "receipt = GlobalResourceLeaseReceipt.from_dict(json.loads(receipt_json))\n"
+        "broker.bind_activity(receipt, activity_kind='provider_request', activity_id='provider-request-dead-owner', now_ns=max(time.time_ns(), 1), local_owner=True)\n"
+    )
+    import json, subprocess
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(broker.database_path),
+            json.dumps(broker.budget.as_dict()),
+            json.dumps(receipt.as_dict()),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
+    assert broker.snapshot()["active_activity_count"] == 1
+
+    participant = GlobalResourceShutdownParticipant(broker, containment)
+    result = participant.stop()
+    assert result["clean"]
+    assert broker.snapshot()["active_count"] == 0
+    assert broker.snapshot()["active_activity_count"] == 0

@@ -51,6 +51,11 @@ class GlobalResourceShutdownParticipant:
             raise DistroShutdownIncomplete(
                 "resource process binding remains live or indeterminate"
             )
+        # Reconcile local-owner provider/model activities whose exact recorded
+        # owner process has already exited (never invents cleanup for live or
+        # ownerless activities).
+        for view in self.broker.active_leases():
+            self.broker.recover_stopped_local_requests(view.receipt, now_ns=now)
         remaining_activities = self.broker.activity_bindings(active_only=True)
         if remaining_activities:
             raise DistroShutdownIncomplete(
