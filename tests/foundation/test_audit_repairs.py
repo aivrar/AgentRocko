@@ -124,7 +124,8 @@ def test_status_projection_passes_fleet_parser_and_retries_only_after_backoff(tm
     manager=OnDemandModels(tmp_path,fleet=Fleet())
     ref=save(manager)['route_ref']
     record=manager.snapshot()['setups'][0]
-    import threading, time
+    import threading
+    import time
     manager._routes[ref]={'lock':threading.RLock(),'active':0,'record':record,
         'error':'temporary failure','retry_after':time.monotonic()+30}
     parsed=_model_route_statuses(manager.route_statuses())[ref]

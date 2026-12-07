@@ -7,7 +7,6 @@ The desktop app, installer scripts and model acquisition are never invoked.
 from pathlib import Path, PurePosixPath
 import hashlib
 import json
-import os
 import re
 import tarfile
 import time

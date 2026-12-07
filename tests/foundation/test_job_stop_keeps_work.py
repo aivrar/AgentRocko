@@ -1167,7 +1167,6 @@ def test_real_child_a_stop_during_a_slow_diff_step_ends_it_after_the_short_time(
         return real_step(command, **values)
     monkeypatch.setattr(cli_job_runner, "_watched_step", step)
     run, seen = _real(stand_in, monkeypatch)
-    started = time.monotonic()
     with pytest.raises(fab.OwnToolsError) as stopped:
         run(prompt="slow_diff", cancellation=stop)
     assert stop.is_set() and stopped.value.code == "cli_job_capture_failed"

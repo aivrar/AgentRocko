@@ -60,7 +60,7 @@ from .mediated_tool_registry import MediatedToolRegistry
 from .model_provider import CancellationSignal, ModelExecutionCancelled
 from .start_change import START_CHANGE_TOOL_ID
 from .follow_up_suggestions import START_SUGGESTED_TOOL_ID  # Source309b
-from .operation_debug_log import OperationDebugLog, OperationDebugLogError, activity_detail
+from .operation_debug_log import OperationDebugLog, OperationDebugLogError
 
 
 _ACTIVE_TOOL_WORKLOAD_STATES = frozenset({"running", "verifying"})

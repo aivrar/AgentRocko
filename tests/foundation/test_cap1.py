@@ -45,7 +45,7 @@ class Adapter:
 
 
 def owner_at(root, rows=None, broker=None, log=None):
-    owner = GatewayCliRoutes(root, installed=lambda transport: True, adapter_factory=lambda r, row, l: Adapter(row),
+    owner = GatewayCliRoutes(root, installed=lambda transport: True, adapter_factory=lambda r, row, log_: Adapter(row),
                              broker=broker, operation_log=log)
     if rows is not None:
         owner.configure(rows)

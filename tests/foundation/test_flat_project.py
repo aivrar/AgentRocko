@@ -116,7 +116,6 @@ def test_the_schema_offers_the_parent_at_96_only():
 def test_the_workflow_schema_says_time_is_free_and_takes_the_project_size():
     new = _typed_request(FLOW, 'capsule/rocko', discovery_version=96)['schema']['properties']
     old = _typed_request(FLOW, 'capsule/rocko', discovery_version=95)['schema']['properties']
-    item = 'workloads', 'items', 'properties', 'task_budget_seconds'
     budget = lambda schema: schema['workloads']['items']['properties']['task_budget_seconds']['description']
     deadline = lambda schema: schema['policy']['properties']['deadline_seconds']['description']
     scopes = lambda schema: schema['policy']['properties']['file_scopes']['additionalProperties']['maxItems']

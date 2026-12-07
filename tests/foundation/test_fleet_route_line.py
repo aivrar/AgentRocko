@@ -30,7 +30,7 @@ class _Route:
         self.record = record = _ready_record(configuration)
         record["launch_contract_sha256"] = "4" * 64
         process = SimpleNamespace(pid=42_424, process_start_token="linux-proc-startticks-42424")
-        self.worker = worker = SimpleNamespace(generation=1, state="loaded", process=process)
+        self.worker = SimpleNamespace(generation=1, state="loaded", process=process)
         self.entered, self.release = threading.Semaphore(0), threading.Event()
         self.reads = 0
         owner = self

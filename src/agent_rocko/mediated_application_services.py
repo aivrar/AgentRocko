@@ -2167,7 +2167,7 @@ def _typed_request(
             request["schema"]["required"].remove(field)
             if tool_id == "application.orchestrators.create" and discovery_version >= 96:
                 request["schema"]["properties"][field] = {**parent_field, "description": (
-                    f"Omit to create your own child. Set it to a blank project owner you made for this task to put a "
+                    "Omit to create your own child. Set it to a blank project owner you made for this task to put a "
                     "worker or reviewer directly under that project, sharing its copy.")}
                 request["description"] += f" The calling orchestrator {capsule_id} owns this request."
             else:

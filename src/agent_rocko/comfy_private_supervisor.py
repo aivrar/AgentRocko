@@ -585,7 +585,6 @@ class ComfyPrivateSupervisor:
                 "NUMBA_CACHE_DIR": str(self.cache_root.parent / "numba"),
                 "MPLCONFIGDIR": str(self.cache_root.parent / "matplotlib"),
                 "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-                "PYTHONDONTWRITEBYTECODE": "1",
                 "AR_COMFY_INSTANCE_ID": self.configuration.instance_id,
             }
         )

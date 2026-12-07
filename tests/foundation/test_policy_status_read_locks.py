@@ -1,5 +1,6 @@
 """Routine current-policy status verifies history without one long read lock."""
-import sqlite3,threading
+import sqlite3
+import threading
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 import pytest

@@ -11,10 +11,11 @@ from .model_failure_steps import FREE_POLICIES, RETRY as _RETRY, STOP as _STOP, 
 from .model_route_cooling import ceiling as route_ceiling, left as cooling_left, only_unreliable
 from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, require_agent_tool_support, select_model_route
 from .provider_failure_receipts import PROVIDER_FAILURE_CODES, restore_provider_failure, RECOVERABLE_ROUTE_CODES
-PICTURE_ROUTE_CODE = 'route_cannot_make_pictures'  # markfix1: cli_job_fabric.PICTURE_ROUTE_CODE (a test pins both).
 from .model_provider import ModelRoute, model_identities_overlap, review_identities_conflict
 from .recorded_model_identity import recorded_output_route
 from .log_failure_note import note_failure
+
+PICTURE_ROUTE_CODE = 'route_cannot_make_pictures'  # markfix1: cli_job_fabric.PICTURE_ROUTE_CODE (a test pins both).
 
 # A user switch, on by default (the user, 2026-11-02): the saved harness setting `paid_reviewer_backups`; only an
 # explicit off is exported at start, as "0" (Sources 126 and 127).
@@ -1087,7 +1088,7 @@ class WorkflowFailureRecovery:
                     candidate_identity = identity(cid, role, historical=False)
                 except ModelRouteExecutionUnavailable as exc:
                     passed_over(wid, lambda: capsules[cid].model_route_ref or 'model-route:' + role,
-                                lambda: 'named_backup_unavailable:' + str(getattr(exc, 'code', 'unavailable'))[:64])
+                                lambda _exc=exc: 'named_backup_unavailable:' + str(getattr(_exc, 'code', 'unavailable'))[:64])
                     continue
                 if not any(model_identities_overlap(candidate_identity, known) for known in used_identities):
                     candidates.append((cid, capsules[cid].model_route_ref or 'model-route:' + role))
@@ -1122,7 +1123,7 @@ class WorkflowFailureRecovery:
                 try:
                     candidate_identity = route_identity(current, role, ref)
                 except ModelRouteExecutionUnavailable as exc:
-                    passed_over(wid, ref, lambda: 'route_unavailable:' + str(getattr(exc, 'code', 'unavailable'))[:64])
+                    passed_over(wid, ref, lambda _exc=exc: 'route_unavailable:' + str(getattr(_exc, 'code', 'unavailable'))[:64])
                     continue
                 if ref in thinking_off or not any(model_identities_overlap(candidate_identity, known)
                                                   for known in used_identities):

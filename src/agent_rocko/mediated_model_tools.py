@@ -77,15 +77,15 @@ from .model_request_context import (
 from .route_limits import DEFAULT_BYTES_PER_TOKEN, valid_bytes_per_token
 from .model_context_budget import CountedRequestBudget, ContextCountReplayError, qualified_local_counter
 from .native_cli_provider import NativeCliModelAdapter, _NativeCliTerminalFailure
-
-# The plain provider error, and a CLI's own terminal report of the same kind of failure. The cancellation, cleanup and
-# busy subclasses never replay.
-_REPLAYABLE = (ModelProviderError, _NativeCliTerminalFailure)
 from .operation_debug_log import OperationDebugLog, OperationDebugLogError, activity_detail
 from .resource_governed_execution import GlobalResourceNativeProcessObserver, _retry_resource_cleanup
 from .provider_failure_receipts import (
     RecordedModelExecutionCancelled, capture_provider_failure, request_context_need, restore_provider_failure,
 )
+
+# The plain provider error, and a CLI's own terminal report of the same kind of failure. The cancellation, cleanup and
+# busy subclasses never replay.
+_REPLAYABLE = (ModelProviderError, _NativeCliTerminalFailure)
 
 
 MEDIATED_MODEL_TOOL_SCHEMA_VERSION = "1.0.0"
@@ -5009,6 +5009,8 @@ class MediatedModelToolTurnRunner:
         # step turn: `turn` numbers each exchange (its events), `shift` counts the retries, so the step's own turn is
         # turn - shift and its last exchange is max_turns + shift. think_retry is this exchange's retry, if it is one.
         shift, pending_retry, turn = 0, None, 0
+        # Both places that queue a retry set these first; they are read only on a "room" retry.
+        previous_reply_tokens, previous_thinking = 0, None
         while turn < max_turns + shift:
             turn += 1
             if turn == 2 and any(m.history_reference_start is not None for m in base_request.messages):

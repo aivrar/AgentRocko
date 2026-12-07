@@ -148,7 +148,7 @@ def harness_request_schemas():
                 'else': {'not': {'anyOf': [{'required': ['brief']}, {'required': ['wrap_up']}]}}}]
         if name == "create_workflow":
             from .mediated_orchestrator_tools import (
-                WORKFLOW_FAILURE_RECOVERY, workflow_repeat_request, workflow_revision_request,
+                workflow_repeat_request, workflow_revision_request,
             )
             from .mediated_application_services import _typed_request
             # Reuse the already supported native-project evidence selector;

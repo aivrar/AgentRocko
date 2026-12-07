@@ -45,7 +45,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .harness_event_store import HarnessExecutionLeaseUnavailable, session_stream_id
-from .workspace_experiments import WorkspaceExperimentCancellationError, WorkspaceExperimentConflict, _canonical_bytes
+from .workspace_experiments import WorkspaceExperimentCancellationError, _canonical_bytes
 
 PROJECT_COPY_DAYS_RANGE = (0, 365)
 PROJECT_COPY_DAYS_DEFAULT = 7

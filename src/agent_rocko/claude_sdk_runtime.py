@@ -43,8 +43,7 @@ def latest_compatible_version(document):
         if version.is_prerelease or version.local is not None:
             continue
         for file in document["releases"][value]:
-            if file["packagetype"] != "bdist_wheel" or file.get("yanked") or not (
-                    platform.python_version() in SpecifierSet(file.get("requires_python") or "")):
+            if file["packagetype"] != "bdist_wheel" or file.get("yanked") or platform.python_version() not in SpecifierSet(file.get("requires_python") or ""):
                 continue
             try:
                 _, wheel_version, _, supported = parse_wheel_filename(file["filename"])

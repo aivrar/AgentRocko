@@ -1,5 +1,4 @@
 """Bind a Comfy worker to one verified source/interpreter and durable use holds."""
-from contextlib import ExitStack
 import hashlib
 import json
 from pathlib import Path

@@ -76,7 +76,7 @@ from .creative_resource_monitor import (
     CreativeResourceMonitorShutdownParticipant,
 )
 from .control_application_services import (
-    DurableControlReceiptStore,
+    DurableControlReceiptStore,  # noqa: F401 - self_build_tests check cli.py imports this
     application_service_cancel_adapter,
     build_control_application_service_bindings,
     open_control_receipt_store,
@@ -91,11 +91,11 @@ from .git_publication_application_services import (
     build_git_publication_application_service_bindings,
 )
 from .git_publication_authority import (
-    ReviewedGitPublicationAuthority,
+    ReviewedGitPublicationAuthority,  # noqa: F401 - self_build_tests check cli.py imports this
     open_git_publication_authority,
 )
 from .inference_team_adoption import (
-    InferenceTeamAdoptionAuthority,
+    InferenceTeamAdoptionAuthority,  # noqa: F401 - self_build_tests check cli.py imports this
     open_inference_team_adoption_authority,
 )
 from .inference_model_fleet import (
@@ -217,7 +217,6 @@ from .first_party_ui import load_first_party_ui_owner, page_poll_request, set_pa
 from .served_ui import make_server_from_checkpoint
 from .settings_application_services import build_settings_application_service_bindings, first_party_scope_authorizer
 from .settings_authority import SettingsAuthority
-from .settings_contracts import SettingScope
 from .shared_dependency_graph import SharedPythonGraph
 from .remote_ingress import (
     RemoteIngressAuthority,
@@ -255,7 +254,7 @@ from .vme_transcription import (
 from .workspace_experiment_application_services import (
     build_workspace_experiment_application_service_bindings,
 )
-from .workspace_experiments import WorkspaceExperimentAuthority, open_workspace_experiment_authority
+from .workspace_experiments import WorkspaceExperimentAuthority, open_workspace_experiment_authority  # noqa: F401 - self_build_tests check cli.py imports this
 
 
 logger = logging.getLogger(__name__)

@@ -324,7 +324,6 @@ def test_d_the_probe_holds_a_slot_like_any_request_and_waits_in_line(engine, tmp
     import threading
     port, seen = engine("probe")
     life = _lifecycle(tmp_path, _Management(port, _snapshot()))
-    held = threading.Event()
     real = life.executor("inst-1")
     during = {}
     original = real.adapter.execute

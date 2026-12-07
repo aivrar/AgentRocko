@@ -490,8 +490,8 @@ class JobSandbox:
         result["worker_stages"] = list(worker)
         # Native Grok/direct Codex have no Python worker. Their clock starts at sandbox spawn.
         origin = origin if origin is not None else parent.get("sandbox_spawned")
-        for field, stamps in (("worker_stage_ms", worker), ("bridge_stage_ms", bridge), ("parent_stage_ms", parent)):
-            result[field] = {k: (v - origin) // 1_000_000 if origin is not None and v is not None else None
+        for stage_key, stamps in (("worker_stage_ms", worker), ("bridge_stage_ms", bridge), ("parent_stage_ms", parent)):
+            result[stage_key] = {k: (v - origin) // 1_000_000 if origin is not None and v is not None else None
                              for k, v in stamps.items()}
         return result
 

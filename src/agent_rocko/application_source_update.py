@@ -536,7 +536,7 @@ class ApplicationSourceUpdates:
         resources = self.fabric.resource_broker.snapshot()
         leases = [lease for lease in resources.get('active_leases', ()) if isinstance(lease, Mapping)]
         if resources['cleanup_required_count']:
-            return ('resource_cleanup', self._kind(l for l in leases if l.get('status') == 'cleanup_required')), {}
+            return ('resource_cleanup', self._kind(lease for lease in leases if lease.get('status') == 'cleanup_required')), {}
         if not (resources['active_count'] or resources['active_activity_count'] or resources['active_process_count']):
             return None, {}
         idle = self._idle_comfy() if comfy and any(self._kind((lease,)) == 'omni' for lease in leases) else {}

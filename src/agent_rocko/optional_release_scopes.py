@@ -293,7 +293,7 @@ class OptionalReleaseScopes:
     def native_manager(self, scope_id, *, cache_root, log_root):
         from .native_component_product import NativeComponentProductService
         body, directory = self.read(scope_id)
-        lock = validate_qualified_native_component_lock(body["lock"])
+        validate_qualified_native_component_lock(body["lock"])  # refuses a scope whose saved lock is not valid
         source = body["catalog"]["components"][0]["target"]["source"]
 
         def resolve(selected_source):

@@ -14,7 +14,6 @@ import signal
 import stat
 import subprocess
 import sys
-import time
 
 VERSION = "0.1.44.1.ar2"
 MAX_PREPARED_BYTES = 32 * 1024**3

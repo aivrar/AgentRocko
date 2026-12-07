@@ -22,7 +22,6 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from typing import Any
 
 from .harness_event_store import session_stream_id
 from .log_failure import _code_value

@@ -32,7 +32,6 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from typing import Any
 
 FAILURE_KINDS = ("network", "provider", "clock", "process", "input", "permission", "resource", "internal",
                  "cancelled", "unknown")

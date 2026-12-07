@@ -1,4 +1,5 @@
-import hashlib,json
+import hashlib
+import json
 from agent_rocko.native_cli_diagnostics import exit_diagnostics
 
 

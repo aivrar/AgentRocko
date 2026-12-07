@@ -176,14 +176,12 @@ def legacy(self, capsule, request_id, base, value, workflow_id):
             if (accepted and anchor
                     == hashlib.sha256(latest_context.encode("utf-8")).hexdigest()):
                 return latest_context
-            framed = False
             if execution_continuation and value["completion"]["status"] == "blocked":
                 candidate = latest_context.replace(
                     "Current host turn: report the completed workflow identified below. ",
                     "Current host turn: the user's task is not finished. The workflow identified below ended blocked. A repair limit ends that workflow, not the task, and this turn may start new work. Read why it stopped, then start a corrected workflow while this task's limits last. Report instead only if a limit is used up or the next step needs the user. ", 1)
                 if len((self.harness.runtime.system_prompt + "\n\n" + candidate).encode("utf-8")) <= MAX_ROUTED_PROMPT_BYTES:
-                    # Source194 (auditor 162055): framed says whether the opening was really replaced.
-                    latest_context, framed = candidate, candidate != latest_context
+                    latest_context = candidate
                 else:
                     dropped("blocked_opening", candidate)
             return latest_context

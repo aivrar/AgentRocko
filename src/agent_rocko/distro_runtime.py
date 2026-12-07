@@ -20,10 +20,6 @@ from .distro_containment import (
     DistroShutdownReceipt,
     LinuxCgroupV2Containment,
 )
-
-# Source170: after an incomplete pass, how long the shutdown keeps retrying by itself before telling the person.
-SHUTDOWN_TOTAL_SECONDS = 30.0  # Source172: one budget for the whole shutdown, first pass included.
-SHUTDOWN_RETRY_PAUSE_SECONDS = 2.0
 from .operation_debug_log import OperationDebugLog
 from .global_resource_broker import GlobalResourceBroker
 from .global_resource_configuration import GlobalResourceConfiguration
@@ -32,6 +28,10 @@ from .private_worker_lifecycle import (
     PrivateWorkerShutdownParticipant,
 )
 from .resource_shutdown import GlobalResourceShutdownParticipant
+
+# Source170: after an incomplete pass, how long the shutdown keeps retrying by itself before telling the person.
+SHUTDOWN_TOTAL_SECONDS = 30.0  # Source172: one budget for the whole shutdown, first pass included.
+SHUTDOWN_RETRY_PAUSE_SECONDS = 2.0
 
 
 DISTRO_INSTANCE_FILENAME = "distro-instance-id"

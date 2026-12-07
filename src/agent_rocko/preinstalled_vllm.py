@@ -16,7 +16,6 @@ import io
 import json
 import os
 import stat
-import sys
 import sysconfig
 import zipfile
 from importlib import metadata

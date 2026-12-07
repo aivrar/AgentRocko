@@ -48,7 +48,7 @@ from .log_failure import FAILURE_KINDS, NOT_COMPLETE_WORDS, failure_line, failur
 from .model_cancellation import cancellation_deadline_unix_ns
 from .log_index import (CATCH_UP_WAIT_SECONDS, FAILURE_COUNTS, FAILURE_GROUPS, NO_VALUE, QUERY_BUDGET_SECONDS,
                         Budget, IndexTimeout, failure_text, fold, row_failure,
-                        row_ids_and_links, split_correlation)
+                        row_ids_and_links)
 from .operation_debug_log import (
     _PROTECTED_CONTENT_KEYS,
     MAX_LOG_QUERY_RECORDS,
