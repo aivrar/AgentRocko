@@ -912,13 +912,13 @@ fn stopping_requires_ownership_a_stopped_distro_and_quiet_exclusively_readable_f
     let disk = PathBuf::from("ext4.vhdx");
     let owned = || Ok(Some(disk.clone()));
     let yes = || Ok(true);
-    assert!(confirm_stop(&[], false, owned, yes, yes, |_| Ok(Some(1)), || {}).is_ok());
+    assert!(confirm_stop(&[], false, owned, yes, yes, |_| Ok(Some(1)), || {}, || false).is_ok());
     for check in [0, 1, 2, 3] {
         let mut reads = 0;
         assert!(confirm_stop(&[], false, owned, || Ok(check != 0), || Ok(check != 1), |_| {
             reads += 1;
             if check == 2 { Err(fail("file in use")) } else { Ok(Some(reads)) }
-        }, || {}).is_err());
+        }, || {}, || false).is_err());
     }
     let unexpected_call = std::cell::Cell::new(false);
     let unexpected = |message| {
@@ -926,15 +926,63 @@ fn stopping_requires_ownership_a_stopped_distro_and_quiet_exclusively_readable_f
         fail(message)
     };
     let never = || Err(unexpected("cannot terminate an unowned registration"));
-    assert!(confirm_stop(&[], false, || Err(fail("registered elsewhere")), never, yes, |_| Ok(Some(1)), || {}).is_err());
+    assert!(confirm_stop(&[], false, || Err(fail("registered elsewhere")), never, yes, |_| Ok(Some(1)), || {}, || false).is_err());
     let absent = || Ok(None);
     let missing = |_: &Path| Ok(None::<u64>);
     let files = [disk];
-    assert!(confirm_stop(&files, false, absent, never, yes, missing, || {}).is_err());
-    assert!(confirm_stop(&files, true, absent, never, yes, missing, || {}).is_ok());
+    assert!(confirm_stop(&files, false, absent, never, yes, missing, || {}, || false).is_err());
+    assert!(confirm_stop(&files, true, absent, never, yes, missing, || {}, || false).is_ok());
     assert!(super::finish_import(Err(std::io::Error::other(windows_seam::helper::Unsettled)),
         || Err(unexpected("queried incomplete registration")), || Err(unexpected("discarded unconfirmed import"))).is_err());
     assert!(!unexpected_call.get());
+}
+
+#[test]
+fn stopping_waits_a_bounded_time_for_wsl_to_let_its_disk_go() {
+    use super::{DISK_STILL_OPEN, STILL_CHANGING, confirm_stop, fail};
+    use std::cell::Cell;
+    let disk = PathBuf::from("ext4.vhdx");
+    let owned = || Ok(Some(disk.clone()));
+    // Each transient answer clears after two waits, within a budget of three.
+    for transient in [DISK_STILL_OPEN, STILL_CHANGING] {
+        let (busy, waits, terminated) = (Cell::new(2), Cell::new(0), Cell::new(0));
+        let still = || busy.get() > 0;
+        let result = confirm_stop(&[], false, owned,
+            || { terminated.set(terminated.get() + 1); Ok(true) },
+            || Ok(!(transient == STILL_CHANGING && still())),
+            |_| if transient == DISK_STILL_OPEN && still() { Err(fail(DISK_STILL_OPEN)) } else { Ok(Some(1)) },
+            || {},
+            || { busy.set(busy.get() - 1); waits.set(waits.get() + 1); waits.get() <= 3 });
+        assert!(result.is_ok(), "{transient}");
+        assert_eq!((waits.get(), terminated.get()), (2, 1), "{transient}");
+    }
+    // A budget that runs out keeps the transient answer as the refusal.
+    let waits = Cell::new(0);
+    let refused = confirm_stop(&[], false, owned, || Ok(true), || Ok(true),
+        |_| Err::<Option<u8>, _>(fail(DISK_STILL_OPEN)), || {},
+        || { waits.set(waits.get() + 1); waits.get() <= 3 });
+    assert_eq!(refused.err().map(|error| error.0), Some(DISK_STILL_OPEN.to_owned()));
+    assert_eq!(waits.get(), 4);
+    // Any other refusal never waits, and the stability checks after the first answer never wait either.
+    let waits = Cell::new(0);
+    assert!(confirm_stop(&[], false, owned, || Ok(true), || Ok(true), |_| Err::<Option<u8>, _>(fail("file in use")),
+        || {}, || { waits.set(waits.get() + 1); true }).is_err());
+    let reads = Cell::new(0);
+    assert!(confirm_stop(&[], false, owned, || Ok(true), || Ok(true), |_| {
+        reads.set(reads.get() + 1);
+        if reads.get() > 1 { Err(fail(DISK_STILL_OPEN)) } else { Ok(Some(1)) }
+    }, || {}, || { waits.set(waits.get() + 1); true }).is_err());
+    assert_eq!(waits.get(), 0);
+}
+
+#[test]
+fn a_settle_budget_is_counted_from_its_first_use() {
+    let mut settle = super::settle_within(std::time::Duration::from_millis(30), std::time::Duration::from_millis(10));
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    let mut waits = 0;
+    while settle() { waits += 1; }
+    assert!((1..=3).contains(&waits), "{waits}");
+    assert!(!settle());
 }
 
 #[test]

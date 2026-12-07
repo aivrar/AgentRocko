@@ -17,6 +17,9 @@ const MAX_LAUNCH_LOG_BYTES: u64 = 16 * 1024 * 1024;
 const HELPER: &[u8] = include_bytes!("../../../packaging/linux/update_application_source.py");
 /// The checkout a prepared startup request was planned from, until that request ends.
 const SNAPSHOT: &str = "startup-fingerprint.pending";
+/// A policy refusal (`exit 3`) and the exact state it described: an unchanged start is refused again at once.
+const REFUSAL: &str = "startup-refusal-fingerprint";
+const CHECK_LOG: &str = "application-source/startup-check.log";
 
 pub const fn catalog_validation_code() -> &'static str {
     include_str!("../../../src/agent_rocko/catalog_overlay.py")
@@ -199,6 +202,56 @@ fn remember_check(directory: &Path, log: &Path, checkout: Option<&str>, build: &
     Ok(())
 }
 
+fn remove_refusal(directory: &Path) {
+    // Advisory, like the key: a refusal key that survives still holds the whole state it described.
+    let _ = fs::remove_file(directory.join(REFUSAL));
+}
+
+fn valid_reason(reason: &str) -> bool {
+    !reason.is_empty() && reason.len() <= 1024 && reason.bytes().all(|b| (32..=126).contains(&b))
+}
+
+/// The refusal notice the helper wrote still says exactly this reason.
+fn notice_says(state: &Path, directory: &Path, reason: &str) -> Result<bool> {
+    let notice = directory.join("retained-differences.json");
+    checked(state, &notice)?;
+    if !fs::symlink_metadata(&notice).is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(false);
+    }
+    let notice = read_bounded(&notice, 65536)?;
+    Ok(String::from_utf8_lossy(&notice).contains(&format!(r#""startup_refusal":"{}""#, super::json_escape(reason))))
+}
+
+/// Saved after a confirmed policy refusal: its key over the checkout, the installed side with the notice the
+/// refusal wrote, the build and the helper, and the refusal's reason.
+fn remember_refusal(state: &Path, directory: &Path, checkout: Option<&str>, build: &str, helper: &str, reason: &str)
+    -> Result<()> {
+    let (Some(checkout), Some(installed)) = (checkout, source_fingerprint::refused(directory)) else {
+        return Ok(());
+    };
+    if !valid_reason(reason) || !notice_says(state, directory, reason)? {
+        return Ok(());
+    }
+    let path = directory.join(REFUSAL);
+    checked(state, &path)?;
+    atomic_write(&path, format!("{}\n{reason}\n", source_fingerprint::key(checkout, &installed, build, helper)).as_bytes())
+}
+
+/// The saved refusal's reason, only while everything it described is unchanged and its notice still says it.
+fn unchanged_since_refusal(state: &Path, directory: &Path, checkout: Option<&str>, build: &str, helper: &str)
+    -> Option<String> {
+    let checkout = checkout?;
+    let path = directory.join(REFUSAL);
+    checked(state, &path).ok()?;
+    let saved = String::from_utf8(read_bounded(&path, 2048).ok()?).ok()?;
+    let (key, reason) = saved.strip_suffix('\n')?.split_once('\n')?;
+    if !valid_reason(reason) || !notice_says(state, directory, reason).ok()? {
+        return None;
+    }
+    let installed = source_fingerprint::refused(directory)?;
+    (key == source_fingerprint::key(checkout, &installed, build, helper)).then(|| reason.to_owned())
+}
+
 /// Saved when the start check prepares a request from the checkout: the parts
 /// of the key that describe what that request will install.
 fn remember_prepared(directory: &Path, request: &str, checkout: Option<&str>, build: &str, helper: &str) -> Result<()> {
@@ -217,6 +270,7 @@ fn settle_accepted(state: &Path, directory: &Path, snapshot: Option<&str>, reque
         return Ok(());
     }
     let Some(installed) = source_fingerprint::installed(directory) else { return Ok(()); };
+    remove_refusal(directory);
     let stored = directory.join("startup-fingerprint");
     checked(state, &stored)?;
     atomic_write(&stored, source_fingerprint::key(checkout, &installed, build, helper).as_bytes())?;
@@ -225,6 +279,7 @@ fn settle_accepted(state: &Path, directory: &Path, snapshot: Option<&str>, reque
 }
 
 fn check_passed(state: &Path, directory: &Path, log: &Path, checkout: Option<&str>, build: &str, helper: &str) -> Result<bool> {
+    remove_refusal(directory);
     retained_notice(state, directory)?;
     if let Some(request) = read(state, "pending.guard")? {
         // Advisory: without it the next start only checks in full, as before.
@@ -254,6 +309,7 @@ pub fn record_launched_revision(state: &Path, skipped: bool) -> Result<()> {
         let stored = directory.join("startup-fingerprint");
         checked(state, &stored)?;
         if stored.exists() { fs::remove_file(stored)?; }
+        remove_refusal(&directory);
         fs::remove_file(path)?;
         append_event(state, "guardian.application-source.startup", "revision-changed", &[("source_revision", revision)])?;
     }
@@ -264,6 +320,7 @@ pub fn record_launched_revision(state: &Path, skipped: bool) -> Result<()> {
 /// Advisory: the build in the key and the revision check at ready still apply.
 pub fn forget_check(state: &Path) {
     let _ = fs::remove_file(state.join("application-source/startup-fingerprint"));
+    let _ = fs::remove_file(state.join("application-source").join(REFUSAL));
 }
 
 /// Consumed on every launch, so any exit that is not clean forces a full check.
@@ -279,6 +336,22 @@ pub fn mark_clean_exit(state: &Path) -> Result<()> {
     atomic_write(&path, b"clean\n")
 }
 
+/// True when the start check need not run: nothing it reads changed since a passed check, or since a refusal,
+/// which is then refused again at once with its notice kept.
+fn skip_unchanged(state: &Path, directory: &Path, checkout: Option<&str>, build: &str, helper: &str) -> Result<bool> {
+    if unchanged_since_check(directory, checkout, build, helper) {
+        append_event(state, "guardian.application-source.startup", "skipped", &[])?;
+        retained_notice(state, directory)?;
+        return Ok(true);
+    }
+    if let Some(reason) = unchanged_since_refusal(state, directory, checkout, build, helper) {
+        append_event(state, "guardian.application-source.startup", "refused",
+            &[("reason", reason), ("cached", "true".to_owned()), ("log", CHECK_LOG.to_owned())])?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 /// Ordinary operator edits in the colocated checkout are picked up when the
 /// same EXE is reopened. Agent candidates keep their existing reviewed path.
 ///
@@ -286,7 +359,7 @@ pub fn mark_clean_exit(state: &Path) -> Result<()> {
 pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConfig>, build: &str, may_skip: bool, switch: Option<&str>) -> Result<bool> {
     if !install.join("src/agent_rocko/__init__.py").is_file() || !install.join("pyproject.toml").is_file() {
         let directory = root(state)?;
-        for name in ["retained-differences.json", "startup-fingerprint"] {
+        for name in ["retained-differences.json", "startup-fingerprint", REFUSAL] {
             let path = directory.join(name);
             checked(state, &path)?;
             if path.exists() { fs::remove_file(path)?; }
@@ -305,14 +378,13 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
         "Checking the source folder", &[])?;
     let checkout = output.status.success().then(|| String::from_utf8(output.stdout).ok()).flatten()
         .filter(|key| validate_sha256(key, "checkout key").is_ok());
-    if switch.is_none() && may_skip && unchanged_since_check(&directory, checkout.as_deref(), build, &helper_sha256) {
-        append_event(state, "guardian.application-source.startup", "skipped", &[])?;
-        retained_notice(state, &directory)?;
+    if switch.is_none() && may_skip && skip_unchanged(state, &directory, checkout.as_deref(), build, &helper_sha256)? {
         return Ok(true);
     }
     // Advisory, like the key itself: it holds the checkout hash, so a key that
     // survives here can only match when nothing changed.
     let _ = fs::remove_file(&stored);
+    remove_refusal(&directory);
     let helper = directory.join("worker.py");
     checked(state, &helper)?;
     atomic_write(&helper, &helper_bytes())?;
@@ -336,7 +408,12 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     match wait_source(&mut command, &log)? {
         Finished::Exited(status) if status.success() =>
             check_passed(state, &directory, &log, checkout.as_deref(), build, &helper_sha256),
-        Finished::Exited(status) => startup_failure(state, status.code(), &log),
+        Finished::Exited(status) => {
+            let reason = startup_refusal(state, status.code(), &log)?;
+            // Advisory: without it the next start only checks in full, as before.
+            let _ = remember_refusal(state, &directory, checkout.as_deref(), build, &helper_sha256, &reason);
+            Ok(false)
+        }
         Finished::Stalled(reason) => {
             append_event(state, "guardian.application-source.startup", reason,
                 &[("log", "application-source/startup-check.log".to_owned())])?;
@@ -345,8 +422,15 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     }
 }
 
+#[cfg(test)]
 fn startup_failure(state: &Path, code: Option<i32>, log: &Path) -> Result<bool> {
-    let log_path = ("log", "application-source/startup-check.log".to_owned());
+    startup_refusal(state, code, log).map(|_| false)
+}
+
+/// A confirmed policy refusal (`exit 3`, its reason in the log and in the notice) returns that reason and the
+/// start continues on the installed source; anything else stops the start.
+fn startup_refusal(state: &Path, code: Option<i32>, log: &Path) -> Result<String> {
+    let log_path = ("log", CHECK_LOG.to_owned());
     if code == Some(3) {
         let raw = read_bounded(log, MAX_HELPER_LOG_BYTES)?;
         let notice = root(state)?.join("retained-differences.json");
@@ -356,8 +440,7 @@ fn startup_failure(state: &Path, code: Option<i32>, log: &Path) -> Result<bool> 
                 .filter_map(|line| line.strip_suffix(b"\r").unwrap_or(line)
                     .strip_prefix(b"AR_STARTUP_CHECKOUT_DEFERRED "))
                 .filter_map(|reason| std::str::from_utf8(reason).ok())
-                .filter(|reason| !reason.is_empty() && reason.len() <= 1024
-                    && reason.bytes().all(|b| (32..=126).contains(&b)))
+                .filter(|reason| valid_reason(reason))
                 .peekable();
             if reasons.peek().is_some() {
                 let notice = read_bounded(&notice, 65536)?;
@@ -366,7 +449,7 @@ fn startup_failure(state: &Path, code: Option<i32>, log: &Path) -> Result<bool> 
                     &format!(r#""startup_refusal":"{}""#, super::json_escape(reason)))) {
                     append_event(state, "guardian.application-source.startup", "refused",
                         &[("reason", reason.to_owned()), log_path])?;
-                    return Ok(false);
+                    return Ok(reason.to_owned());
                 }
             }
         }
@@ -853,6 +936,123 @@ mod tests {
         assert!(!recover(&state, None, &active)?);
         assert!(!directory.join("active.guard").exists());
         assert!(finish(&state, &request, "rolled_back").is_err());
+        Ok(())
+    }
+
+    const REFUSED: &str = r#"Running the installed version. catalog needs a "new" image"#;
+
+    /// One confirmed policy refusal of the checkout "tree", as `stage_startup` leaves it.
+    fn refused_once(state: &Path) -> Result<PathBuf> {
+        let directory = root(state)?;
+        let log = directory.join("startup-check.log");
+        fs::write(directory.join("retained-differences.json"),
+            format!(r#"{{"retained_differences":[],"startup_refusal":"{}"}}"#, crate::json_escape(REFUSED)))?;
+        fs::write(&log, format!("AR_STARTUP_CHECKOUT_DEFERRED {REFUSED}\n"))?;
+        let reason = startup_refusal(state, Some(3), &log)?;
+        remember_refusal(state, &directory, Some("tree"), "build-1", "helper", &reason)?;
+        assert!(directory.join(REFUSAL).is_file());
+        Ok(directory)
+    }
+
+    fn skips(state: &Path, checkout: Option<&str>, build: &str, helper: &str) -> Result<bool> {
+        skip_unchanged(state, &root(state)?, checkout, build, helper)
+    }
+
+    #[test]
+    fn an_unchanged_refusal_is_refused_again_without_a_check_and_keeps_its_notice() -> Result<()> {
+        let state = fresh_state("refusal-cached")?;
+        let directory = refused_once(&state)?;
+        let notice = fs::read(directory.join("retained-differences.json"))?;
+        assert!(skips(&state, Some("tree"), "build-1", "helper")?);
+        assert!(skips(&state, Some("tree"), "build-1", "helper")?, "a cached refusal stays until something changes");
+        assert_eq!(fs::read(directory.join("retained-differences.json"))?, notice);
+        let log = fs::read_to_string(state.join("operations.jsonl"))?;
+        assert_eq!(log.matches("\"cached\":\"true\"").count(), 2, "{log}");
+        assert!(log.contains("\"outcome\":\"refused\"") && log.contains("catalog needs a"), "{log}");
+        // Any other checkout, build or helper checks in full.
+        for (checkout, build, helper) in [(Some("edited"), "build-1", "helper"), (None, "build-1", "helper"),
+            (Some("tree"), "build-2", "helper"), (Some("tree"), "build-1", "new-helper")] {
+            assert!(!skips(&state, checkout, build, helper)?, "{checkout:?} {build} {helper}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_confirmed_refusal_with_its_own_notice_is_remembered() -> Result<()> {
+        let state = fresh_state("refusal-unconfirmed")?;
+        let directory = root(&state)?;
+        let log = directory.join("startup-check.log");
+        fs::write(&log, format!("AR_STARTUP_CHECKOUT_DEFERRED {REFUSED}\n"))?;
+        // A failure that is not a confirmed refusal stops the start: nothing is remembered.
+        assert!(startup_refusal(&state, Some(3), &log).is_err());
+        assert!(startup_refusal(&state, Some(2), &log).is_err());
+        // A notice that says another reason is not this refusal's.
+        fs::write(directory.join("retained-differences.json"), r#"{"startup_refusal":"another reason"}"#)?;
+        remember_refusal(&state, &directory, Some("tree"), "build-1", "helper", REFUSED)?;
+        assert!(!directory.join(REFUSAL).exists());
+        // No checkout key, no saved refusal.
+        refused_once(&state)?;
+        fs::remove_file(directory.join(REFUSAL))?;
+        remember_refusal(&state, &directory, None, "build-1", "helper", REFUSED)?;
+        assert!(!directory.join(REFUSAL).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn anything_the_refusal_did_not_see_forces_a_full_check() -> Result<()> {
+        type Change = fn(&Path, &Path) -> Result<()>;
+        let changes: [(&str, Change); 5] = [
+            ("notice deleted", |_, directory| Ok(fs::remove_file(directory.join("retained-differences.json"))?)),
+            ("notice rewritten", |_, directory| Ok(fs::write(directory.join("retained-differences.json"),
+                r#"{"startup_refusal":"Running the installed version. pyproject.toml needs a new image"}"#)?)),
+            ("new baseline", |_, directory| Ok(fs::write(directory.join("startup.json"), "{}")?)),
+            ("transaction result", |_, directory| {
+                fs::create_dir_all(directory.join("results"))?;
+                Ok(fs::write(directory.join("results/source-1.guard"), "x")?)
+            }),
+            ("saved key changed", |_, directory| Ok(fs::write(directory.join(REFUSAL),
+                format!("{}\n{REFUSED}\n", "0".repeat(64)))?)),
+        ];
+        for (name, change) in changes {
+            let state = fresh_state("refusal-changed")?;
+            let directory = refused_once(&state)?;
+            change(&state, &directory)?;
+            assert!(!skips(&state, Some("tree"), "build-1", "helper")?, "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn every_end_of_a_saved_check_also_ends_a_saved_refusal() -> Result<()> {
+        type End = fn(&Path, &Path) -> Result<()>;
+        let ends: [(&str, End); 5] = [
+            ("new linux image", |state, _| { forget_check(state); Ok(()) }),
+            ("checkout removed", |state, _| stage_startup(state, state, None, "unused", true, None).map(|_| ())),
+            ("check passed", |state, directory| {
+                let log = directory.join("startup-check.log");
+                fs::write(&log, "{\"status\": \"unchanged\"}\n")?;
+                check_passed(state, directory, &log, Some("tree"), "build-1", "helper").map(|_| ())
+            }),
+            ("revision changed", |state, _| {
+                launched(state, "older")?;
+                record_launched_revision(state, true)
+            }),
+            ("request accepted", |state, directory| {
+                fs::write(directory.join("startup.json"), "{}")?;
+                atomic_write(&directory.join(SNAPSHOT), b"startup-six-6\ntree\nbuild-1\nhelper\n")?;
+                atomic_write(&directory.join("active.guard"), startup_request("startup-six-6").as_bytes())?;
+                accept(state)
+            }),
+        ];
+        for (name, end) in ends {
+            let state = fresh_state("refusal-ended")?;
+            launched(&state, "one")?;
+            record_launched_revision(&state, false)?;
+            let directory = refused_once(&state)?;
+            end(&state, &directory)?;
+            assert!(!directory.join(REFUSAL).exists(), "{name}");
+            assert!(unchanged_since_refusal(&state, &directory, Some("tree"), "build-1", "helper").is_none(), "{name}");
+        }
         Ok(())
     }
 }

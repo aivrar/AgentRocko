@@ -129,6 +129,19 @@ pub fn word(raw: &[u8], instance: &str) -> Word {
     }
 }
 
+/// After this launch said "stopping": its backend is down. Either the distro stopped, or it still runs with no
+/// server, start, stop or serve process left, for this launch (or with its identity already removed). Anything
+/// unread, or a stop still under way, is not an answer.
+pub fn stop_finished(running: Option<bool>, guest: Option<&Guest>, instance: &str) -> bool {
+    match (running, guest) {
+        (Some(false), _) => true,
+        (Some(true), Some(guest)) => matches!(guest.server, Server::Dead | Server::Absent)
+            && !guest.serving && !guest.starting && !guest.stopping
+            && guest.instance.as_deref().is_none_or(|seen| seen == instance),
+        _ => false,
+    }
+}
+
 /// What one check concluded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Judgement {

@@ -723,43 +723,28 @@ print('catalog validated')
     def plan(self, candidate, *, local_checkout=False, allow_empty=False, checkout_observation=None):
         candidate = plain(candidate)
         require(not self.pending.exists(), 'Interrupted source update requires recovery')
-        # These inputs retain the existing dependency/bootstrap/native contract.
-        guards = ['pyproject.toml', 'config/product/optional-components.json',
-                  'config/product/shared-python-graph.json']
-        omitted = set()
-        for directory in ('packaging/linux', 'packaging/windows', 'native'):
-            old = inventory(self.source, directory)
-            # Normal developer startup syncs application files only. Compiled
-            # host/bootstrap and optional-engine inputs remain installed, sealed
-            # and unchanged. Reviewed candidate preparation remains strict.
-            new = old if local_checkout else inventory(candidate, directory)
-            # Production self-build seals the guardian sources but deliberately
-            # does not copy the Windows host. An absent whole host subtree means
-            # "retain installed", never "delete/update native". If provided,
-            # every host source must still match. Seal retained hashes too so a
-            # host change between prepare and apply continues to be refused.
-            if directory == 'native' and not plain(candidate / 'native/windows_host').exists():
-                omitted.update(name for name in old if name.startswith('native/windows_host/'))
-            require({k: v for k, v in old.items() if k not in omitted} == new,
-                    f'{directory} changed; use its runtime/component build path')
-            guards.extend(old)
         immutable = {}
-        for name in guards:
-            observed = digest(self.source / name)
-            compatible = name in omitted or local_checkout
-            if local_checkout and name == 'pyproject.toml':
-                # Source assets are installed directly, without rebuilding the
-                # wheel. All dependency, Python and other build settings must
-                # still match; a source restart never installs libraries.
-                installed_inputs = pyproject_build_inputs(self.source / name)
-                with folder_input(name):
-                    compatible = installed_inputs == pyproject_build_inputs(candidate / name)
-            elif local_checkout and name == 'config/product/shared-python-graph.json':
-                with folder_input(name):
-                    compatible = digest(candidate / name) == observed
-            if not compatible and digest(candidate / name) != observed:
-                raise CheckoutRefusal(f'Dependency/build input changed: {name}; use a runtime build (new image)')
-            immutable[name] = observed
+
+        def seal_build_inputs():
+            # These inputs retain the existing dependency/bootstrap contract.
+            for name in ('pyproject.toml', 'config/product/optional-components.json',
+                         'config/product/shared-python-graph.json'):
+                observed = digest(self.source / name)
+                compatible = local_checkout
+                if local_checkout and name == 'pyproject.toml':
+                    # Source assets are installed directly, without rebuilding the
+                    # wheel. All dependency, Python and other build settings must
+                    # still match; a source restart never installs libraries.
+                    installed_inputs = pyproject_build_inputs(self.source / name)
+                    with folder_input(name):
+                        compatible = installed_inputs == pyproject_build_inputs(candidate / name)
+                elif local_checkout and name == 'config/product/shared-python-graph.json':
+                    with folder_input(name):
+                        compatible = digest(candidate / name) == observed
+                if not compatible and digest(candidate / name) != observed:
+                    raise CheckoutRefusal(f'Dependency/build input changed: {name}; use a runtime build (new image)')
+                immutable[name] = observed
+
         catalog_update = None
         def catalog_differs(name):
             path = 'config/product/' + name
@@ -769,9 +754,40 @@ print('catalog validated')
             with folder_input(path):
                 return digest(candidate / path) != installed
 
-        if local_checkout and any(catalog_differs(name) for name in CATALOG_CONFIG):
-            with self.component_lock():
-                catalog_update = self.catalog_adoption(candidate, source_revision='0'*64)
+        if local_checkout:
+            # Policy refusals are decided from a few small files before any
+            # tree is hashed, so a refused restart costs milliseconds.
+            seal_build_inputs()
+            if any(catalog_differs(name) for name in CATALOG_CONFIG):
+                with self.component_lock():
+                    catalog_update = self.catalog_adoption(candidate, source_revision='0'*64)
+
+        def seal_host_inputs():
+            # Native, bootstrap and packaging inputs: hashed once, sealed in the
+            # plan and re-checked by preflight. A startup sync never applies them,
+            # so it seals them only when it has changes to apply.
+            omitted = set()
+            for directory in ('packaging/linux', 'packaging/windows', 'native'):
+                old = inventory(self.source, directory)
+                # Normal developer startup syncs application files only. Compiled
+                # host/bootstrap and optional-engine inputs remain installed, sealed
+                # and unchanged. Reviewed candidate preparation remains strict.
+                new = old if local_checkout else inventory(candidate, directory)
+                # Production self-build seals the guardian sources but deliberately
+                # does not copy the Windows host. An absent whole host subtree means
+                # "retain installed", never "delete/update native". If provided,
+                # every host source must still match. Seal retained hashes too so a
+                # host change between prepare and apply continues to be refused.
+                if directory == 'native' and not plain(candidate / 'native/windows_host').exists():
+                    omitted.update(name for name in old if name.startswith('native/windows_host/'))
+                require({k: v for k, v in old.items() if k not in omitted} == new,
+                        f'{directory} changed; use its runtime/component build path')
+                # The inventory digests are the sealed values; preflight re-checks
+                # them before apply. Hashing these trees a second time adds nothing.
+                immutable.update(old)
+        if not local_checkout:
+            seal_host_inputs()
+            seal_build_inputs()
         before, after = {}, {}
         for directory in ('src', 'contracts'):
             before.update(inventory(self.source, directory))
@@ -846,6 +862,8 @@ print('catalog validated')
             raise CheckoutConflict(conflicts)
         require_compilable_python(candidate, changes)
         require(changes or allow_empty, 'No application source changes')
+        if local_checkout and changes:
+            seal_host_inputs()
         rollback_before = []
         for row in changes:
             rollback_before.extend(self.backup_description(path) for path in self.targets(row['path']))
@@ -992,6 +1010,7 @@ print('catalog validated')
         # checks. Verify mirrors before letting launch verify the serving RECORD.
         contracts = self.prefix / 'agent_rocko_contracts'
         product = self.prefix / 'agent_rocko_config/product'
+        mirrored = []
         for target, (_, recorded, _) in owned.items():
             if target.is_relative_to(contracts):
                 name = Path('contracts') / target.relative_to(contracts)
@@ -1004,9 +1023,21 @@ print('catalog validated')
                 name = Path('src') / tail
             else:
                 continue
+            mirrored.append((target, recorded, name))
+
+        def check(row):
+            target, recorded, name = row
             sha = digest(self.source / name)
             expected = 'sha256=' + base64.urlsafe_b64encode(bytes.fromhex(sha)).decode().rstrip('=')
             require(recorded == expected and digest(target) == sha, f'Installed source/package disagree: {name}')
+
+        # Every mirror is still fully hashed on both sides, over a worker pool.
+        workers = min(8, max(2, getattr(os, 'process_cpu_count', os.cpu_count)() or 1))
+        rows = iter(mirrored)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while batch := tuple(islice(rows, workers * 4)):
+                for _ in pool.map(check, batch):
+                    pass
 
     def record_refusal(self, control, error):
         # This comparison covers mirrored checkout files. The guardian then uses

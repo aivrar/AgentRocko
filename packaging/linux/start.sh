@@ -192,12 +192,29 @@ instance_file="$AR_RUN_ROOT/distro-instance-id"
 instance_temporary="$AR_RUN_ROOT/.distro-instance-id.$$"
 pid_file="$AR_RUN_ROOT/supervisor.pid"
 pid_temporary="$AR_RUN_ROOT/.supervisor.pid.$$"
+source_update_root_file="$AR_RUN_ROOT/source-update-root"
+source_update_root_temporary="$AR_RUN_ROOT/.source-update-root.$$"
+
+# Keep the guardian's application-source folder for stop.sh: a stop request can
+# arrive without it, and shutdown still records its state word in that folder.
+persist_source_update_root() {
+  local root="${AGENT_ROCKO_SOURCE_UPDATE_ROOT:-}"
+  rm -f -- "$source_update_root_file"
+  [[ -n "$root" ]] || return 0
+  if [[ "$root" == *$'\n'* || "$root" != /* || -L "$root" || ! -d "$root" ]]; then
+    echo "Ignoring an invalid guardian source-update folder." >&2
+    return 0
+  fi
+  (umask 077 && printf '%s\n' "$root" > "$source_update_root_temporary")
+  chmod 0600 -- "$source_update_root_temporary"
+  mv -f -- "$source_update_root_temporary" "$source_update_root_file"
+}
 
 cleanup_start_failure() {
   status=$?
-  rm -f -- "$instance_temporary" "$pid_temporary"
+  rm -f -- "$instance_temporary" "$pid_temporary" "$source_update_root_temporary"
   if [[ "$status" -ne 0 ]]; then
-    rm -f -- "$instance_file" "$pid_file"
+    rm -f -- "$instance_file" "$pid_file" "$source_update_root_file"
     rmdir -- "$AR_WORKLOAD_CGROUP" 2>/dev/null || true
     rmdir -- "$AR_CGROUP_V2_ROOT/agent-rocko/$AR_DISTRO_INSTANCE_ID" 2>/dev/null || true
   fi
@@ -207,6 +224,7 @@ trap cleanup_start_failure EXIT
 
 printf '%s\n' "$AR_DISTRO_INSTANCE_ID" > "$instance_temporary"
 mv -f -- "$instance_temporary" "$instance_file"
+persist_source_update_root
 "$AR_PYTHON" -I -B "$AR_INSTALLED_SOURCE/packaging/linux/initialize_state.py" \
   --checkpoint "$AR_CHECKPOINT"
 ar_bootstrap_stage checkpoint

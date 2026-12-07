@@ -97,6 +97,32 @@ pub fn installed(control: &Path) -> Option<String> {
     Some(hex_sha256(lines.join("\n").as_bytes()))
 }
 
+/// The installed side of a refused check: like `installed`, but a first start may have no `startup.json` yet,
+/// and the refusal's own notice (`retained-differences.json`) must still be the one the check wrote.
+pub fn refused(control: &Path) -> Option<String> {
+    let mut lines = vec!["refused".to_owned()];
+    for name in ["startup.json", "retained-differences.json"] {
+        match fs::symlink_metadata(control.join(name)) {
+            Ok(metadata) if metadata.is_file() && metadata.file_attributes() & REPARSE_POINT == 0 =>
+                lines.push(line(name, &metadata)),
+            Err(error) if error.kind() == ErrorKind::NotFound && name == "startup.json" =>
+                lines.push(format!("{name}\tmissing")),
+            _ => return None,
+        }
+    }
+    match fs::read_dir(control.join("results")) {
+        Ok(entries) => {
+            for entry in entries {
+                lines.push(format!("results/{}", entry.ok()?.file_name().into_string().ok()?));
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+    lines.sort_unstable();
+    Some(hex_sha256(lines.join("\n").as_bytes()))
+}
+
 pub fn key(checkout: &str, installed: &str, build: &str, helper: &str) -> String {
     hex_sha256(format!("{checkout}\n{installed}\n{build}\n{helper}\n").as_bytes())
 }
@@ -287,6 +313,28 @@ mod tests {
         assert_ne!(after_result, before);
         fs::write(root.join("startup.json"), "{\"a\":1}")?;
         assert_ne!(installed(&root), after_result);
+        Ok(())
+    }
+
+    #[test]
+    fn a_refusal_needs_its_notice_and_sees_every_installed_change() -> Result<()> {
+        let root = tree()?;
+        assert_eq!(refused(&root), None, "no notice, no answer");
+        fs::write(root.join("retained-differences.json"), "{\"startup_refusal\":\"x\"}")?;
+        let first = refused(&root);
+        assert!(first.is_some(), "a first start has no startup.json yet");
+        assert_eq!(installed(&root), None, "the ordinary key is unchanged by this");
+        fs::write(root.join("startup.json"), "{}")?;
+        let baseline = refused(&root);
+        assert_ne!(baseline, first);
+        fs::create_dir(root.join("results"))?;
+        fs::write(root.join("results/source-1.guard"), "x")?;
+        let result = refused(&root);
+        assert_ne!(result, baseline);
+        fs::write(root.join("retained-differences.json"), "{\"startup_refusal\":\"other\"}")?;
+        assert_ne!(refused(&root), result);
+        fs::remove_file(root.join("retained-differences.json"))?;
+        assert_eq!(refused(&root), None);
         Ok(())
     }
 
