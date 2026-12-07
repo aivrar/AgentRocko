@@ -3175,7 +3175,7 @@ def build_observability_application_service_bindings(
                 }
             raise ApplicationServiceError(
                 "resources.action_unsupported",
-                "Resource observation action is unsupported",
+                "Resource observation action is unsupported. Supported actions: capabilities, events, hardware, host, snapshot.",
             )
         except ApplicationServiceError:
             raise

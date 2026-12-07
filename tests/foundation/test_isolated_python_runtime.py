@@ -238,3 +238,61 @@ def test_normal_resolver_uses_owned_runtime_after_relocation_without_shared_pyth
     assert after.runtime_identity_sha256 == before.runtime_identity_sha256
     assert after.native_component_root == moved
     assert after.executable == moved / "components/inference.vllm/bin/vllm"
+
+
+def test_parallel_tree_manifest_and_process_cache_detect_tampering(tmp_path, monkeypatch):
+    from agent_rocko import isolated_python_runtime as ipr
+
+    root = tmp_path / "runtime"
+    root.mkdir()
+    for index in range(8):
+        (root / f"mod_{index:02d}.py").write_bytes(f"payload-{index}\n".encode("utf-8"))
+    spec = {
+        "timeout_seconds": 30,
+        "max_expanded_files": 64,
+        "max_expanded_bytes": 1024 * 1024,
+    }
+    first, identities = tree_manifest(root, spec)
+    assert len(first["files"]) == 8
+    assert [row["path"] for row in first["files"]] == sorted(row["path"] for row in first["files"])
+
+    # Exercise warm reuse when running under POSIX semantics.
+    hashed_paths: list[str] = []
+    real_digest = ipr._digest_file
+
+    def counting_digest(path, **kwargs):
+        hashed_paths.append(path.name)
+        return real_digest(path, **kwargs)
+
+    monkeypatch.setattr(ipr, "_digest_file", counting_digest)
+    monkeypatch.setattr(ipr, "_use_stat_identity_cache", lambda: True)
+    second, _ = tree_manifest(root, spec, cached=identities)
+    assert second == first
+    assert hashed_paths == []
+
+    # Mutating a single file must invalidate its stat key and re-hash that file immediately.
+    target = root / "mod_03.py"
+    target.write_bytes(b"tampered-payload-3\n")
+    third, _ = tree_manifest(root, spec, cached=identities)
+    assert third != first
+    assert hashed_paths == ["mod_03.py"]
+
+
+def test_parallel_pack_verify_rejects_tampered_file(tmp_path):
+    from agent_rocko import component_packs as cp
+
+    manager, _, lock, _ = runtime_fixture(tmp_path)
+    install(manager)
+    cp._VERIFIED_PACK_FILE_CACHE.clear()
+    first = manager.verify("inference.vllm")
+    assert first["integrity"] == "verified"
+    assert first["verified_files"] == len(lock["files"])
+
+    # Tamper with one installed pack file and confirm verification rejects it.
+    first_entry = lock["files"][0]
+    target = (manager.install_root / "components/inference.vllm").joinpath(*first_entry["relative_path"].split("/"))
+    target.chmod(0o600)
+    target.write_bytes(b"x" * first_entry["size_bytes"])
+    with pytest.raises(ComponentPackError, match="failed integrity verification"):
+        manager.verify("inference.vllm")
+

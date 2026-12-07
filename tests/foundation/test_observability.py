@@ -581,3 +581,20 @@ def test_read_bindings_project_safe_logs_resources_and_streams(tmp_path: Path, m
     )
     assert terminal["next_sequence"] == 1
     assert emitted[0].event_type == "observability.event"
+
+
+def test_resources_read_unsupported_action_lists_supported_actions(tmp_path: Path):
+    authority = ObservabilityAuthority(tmp_path / "observability.sqlite3")
+    bindings = {
+        item.capability_id: item
+        for item in build_observability_application_service_bindings(authority)
+    }
+    context = ApplicationServiceContext(
+        "read-request",
+        ApplicationPrincipal.internal("observer", ("resources:read",)),
+    )
+    with pytest.raises(
+        ApplicationServiceError,
+        match="Supported actions: capabilities, events, hardware, host, snapshot",
+    ):
+        bindings["resources.read"].handler(context, {"action": "status"})
