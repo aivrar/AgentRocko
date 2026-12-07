@@ -71,9 +71,12 @@ def test_sub_orchestrator_with_no_list_has_rockos_tools_a_narrowed_one_keeps_its
     with pytest.raises(Exception, match='lacks orchestrators.manage'):
         fabric.require_orchestrator_management_authority(principal_id='capsule/narrow', action='capabilities',
                                                          payload={})
-    # Wide sub-orchestrators (capability_ids == ()) also pass recursive coordination checks.
+    # Wide sub-orchestrators (capability_ids == ()) also pass recursive coordination checks
+    # and receive coordination tools in _recursive_tool_registry.
     wide_coord = _capsule(fabric, 'wide-coord', 'sub_orchestrator', (), depth=1)
     fabric._validate_recursive_coordination_capsule(wide_coord)
+    wide_registry = fabric._recursive_tool_registry(wide_coord, recursive_coordination=True, discovery_version=80)
+    assert 'application.orchestrators.create_workflow' in wide_registry._entries
     narrow_coord = _capsule(fabric, 'narrow-coord', 'sub_orchestrator', ('orchestrators.read',), depth=1)
     with pytest.raises(PermissionError, match='orchestrators.manage'):
         fabric._validate_recursive_coordination_capsule(narrow_coord)
