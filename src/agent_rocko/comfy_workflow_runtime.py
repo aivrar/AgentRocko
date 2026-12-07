@@ -2948,6 +2948,16 @@ class ComfyWorkflowRuntime:
                 if exc.reason == "timeout":
                     return finish("timeout")
                 raise
+            except ComfyApiRequestError as exc:
+                check()
+                # ComfyUI can stall HTTP while loading large checkpoints; retry transient disconnects until deadline.
+                if exc.status is not None:
+                    raise
+                if self._recorded_instance(document, expected=instance).generation != instance.generation:
+                    raise ComfyWorkflowConflict("The owning ComfyUI process generation changed") from exc
+                if time.monotonic() >= deadline:
+                    return finish("timeout")
+                continue
             check()
             # A stop/restart during HTTP must not attribute the replacement's
             # observations to the old process or claim its outputs are saved.

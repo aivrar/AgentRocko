@@ -156,8 +156,11 @@ _HOST_FAILURE_LOG = logging.getLogger(__name__ + ".host_failure")
 
 def _private_failure(error, context, *, step="dispatch", started_ns=None):
     """Private bounded evidence only; never serialize the exception or payload."""
+    from .model_http_control import HTTPExecutionStopped
     classes = {sqlite3.OperationalError: "sqlite_operational", sqlite3.DatabaseError: "sqlite_database",
-               TimeoutError: "timeout", OSError: "os_error", RuntimeError: "runtime_error"}
+               TimeoutError: "timeout", OSError: "os_error", RuntimeError: "runtime_error",
+               ComfyApiError: "comfy_api", ComfyWorkflowRuntimeError: "comfy_runtime",
+               HTTPExecutionStopped: "http_stopped"}
     try:
         now = time.monotonic_ns()
         value = {"cause": classes.get(type(error), "unknown"),
@@ -208,6 +211,11 @@ def _translate(error: BaseException, context=None, *, step="dispatch", started_n
         return ApplicationServiceError("comfy.runtime_failed", str(error), status=500)
     if isinstance(error, ComfyWorkflowCatalogError):
         return ApplicationServiceError("comfy.catalog_failed", str(error), status=500)
+    from .model_http_control import HTTPExecutionStopped
+    if isinstance(error, HTTPExecutionStopped):
+        if error.reason == "timeout":
+            return ApplicationServiceError("comfy.deadline_exceeded", "Comfy workflow request deadline expired", status=408)
+        return ApplicationServiceError("comfy.cancelled", "Comfy workflow request was cancelled", status=409)
     note_failure("comfy.request_failed_unexpectedly",
                  "A Comfy request failed in a way AR did not expect; the person is told only that processing failed.",
                  component="comfy_application_services", error=error, code="comfy.internal_failure",

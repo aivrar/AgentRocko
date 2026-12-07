@@ -143,11 +143,13 @@ class CapsuleMemoryStore:
         for candidate in (path, Path(str(path) + "-journal")):
             if candidate.exists() or candidate.is_symlink():
                 _regular(candidate)
-        connection = sqlite3.connect(path, timeout=2.0, isolation_level=None)
+        connection = sqlite3.connect(path, timeout=15.0, isolation_level=None)
         connection.row_factory = sqlite3.Row
         try:
+            connection.execute("PRAGMA busy_timeout=15000")
             connection.execute("PRAGMA synchronous=FULL")
-            connection.execute("PRAGMA journal_mode=PERSIST")
+            if str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "persist":
+                connection.execute("PRAGMA journal_mode=PERSIST")
             connection.execute("PRAGMA journal_size_limit=1048576")
             if connection.execute("PRAGMA page_size").fetchone()[0] != 4096:
                 raise ValueError("Unsupported memory database page size")
