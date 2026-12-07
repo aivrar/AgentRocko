@@ -1333,9 +1333,7 @@ class VmeProjectRenderRuntime:
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 devices = []
                 inventory_error = type(exc).__name__
-            cases = [(VideoEncoding(), None), *[(VideoEncoding("h264_nvenc", row["uuid"]), row) for row in devices]]
-            rows, cpu = [], None
-            for index, (encoding, device) in enumerate(cases):
+            def _run_case(index, encoding, device):
                 if stop.is_set():
                     raise VmeRenderRuntimeError("Encoder check cancelled or timed out")
                 result = self.process_runner.run(
@@ -1347,15 +1345,21 @@ class VmeProjectRenderRuntime:
                     environment_overrides=encoding.environment())
                 if stop.is_set():
                     raise VmeRenderRuntimeError("Encoder check cancelled or timed out")
-                row = {"encoder": encoding.encoder, "device_uuid": encoding.device_uuid,
+                return {"encoder": encoding.encoder, "device_uuid": encoding.device_uuid,
                     "physical_index": None if device is None else int(device["id"].split(":")[1]),
                     "name": "CPU" if device is None else device["name"], "available": result.status == "completed",
                     "reason": None if result.status == "completed" else "One-frame encode " + result.status,
                     "process": self._public_process(result)}
-                if device is None:
-                    cpu = row
-                else:
-                    rows.append(row)
+
+            cpu = _run_case(0, VideoEncoding(), None)
+            gpu_cases = [(index, VideoEncoding("h264_nvenc", row["uuid"]), row) for index, row in enumerate(devices, 1)]
+            if len(gpu_cases) <= 1:
+                rows = [_run_case(index, encoding, device) for index, encoding, device in gpu_cases]
+            else:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=min(4, len(gpu_cases)), thread_name_prefix="ar-vme-probe") as pool:
+                    futures = [pool.submit(_run_case, index, encoding, device) for index, encoding, device in gpu_cases]
+                    rows = [fut.result() for fut in futures]
             snapshot = {"schema_version": 1, "ffmpeg_sha256": evidence["sha256"], "checked_at_ns": time.time_ns(),
                 "valid_for_seconds": 300, "devices": rows, "cpu": cpu, "inventory_error": inventory_error,
                 "unavailable_families": [{"encoder": name, "name": title, "reason": "No qualified non-CUDA device/resource binding on this runtime"}
