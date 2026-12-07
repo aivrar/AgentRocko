@@ -28,7 +28,7 @@ browser-camoufox = [
     "playwright==1.60.0",
 ]
 test = [
-    "pytest==8.3.5",
+    "pytest==9.2.0",
     "jsonschema==4.26.0",
     "referencing==0.37.0",
     "ruff==0.15.21",
