@@ -3711,7 +3711,7 @@ def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, canc
         return None, fallback
 
 
-def run_read_only_step(fabric, cli, capsule, request, server_factory, cancellation, *, read_workspace=False, public_web=False):
+def run_read_only_step(fabric, cli, capsule, request, server_factory, cancellation, *, read_workspace=False, public_web=False, reviewer=False):
     """Use the assigned workspace view only when the role can read it."""
     from .chat_native_turn import _drop_if_settled, _look_at_earlier_turns, TURN_PREFIX
     from dataclasses import replace
@@ -3740,7 +3740,12 @@ def run_read_only_step(fabric, cli, capsule, request, server_factory, cancellati
                 extra_read_only=extra), cancellation, owner=capsule.capsule_id, purpose="read-only step")
             if not outcome.ok:
                 raise _failed(outcome, "read-only step")
-            return _result(cli, request, outcome.session_text, started, outcome, len(outcome.steps))
+            content = outcome.session_text
+            if reviewer:
+                extracted = _trailing_review_json(content)
+                if extracted is not None:
+                    content = extracted
+            return _result(cli, request, content, started, outcome, len(outcome.steps))
         finally:
             if folder == private:
                 private.rmdir()
@@ -4628,6 +4633,24 @@ class JudgmentRefused(ValueError):
     def __init__(self, rule: str, message: str) -> None:
         super().__init__(message)
         self.rule = rule
+
+
+def _trailing_review_json(text: str) -> str | None:
+    """Return the exact raw trailing JSON judgment object when a multi-turn CLI reviewer
+    emitted tool-turn narration (e.g. Grok's accumulated pre-tool text) before its JSON."""
+    if not isinstance(text, str) or not text:
+        return None
+    decoder = json.JSONDecoder()
+    position = text.rfind("{")
+    while position >= 0:
+        try:
+            value, end = decoder.raw_decode(text, position)
+            if isinstance(value, dict) and "verdict" in value and not text[end:].strip().strip("`").strip():
+                return text[position:end]
+        except ValueError:
+            pass
+        position = text.rfind("{", 0, position)
+    return None
 
 
 def _last_json_object(text: str):
