@@ -8,6 +8,7 @@ the same lock and review contract but remain build-only candidate inputs.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import hashlib
 import json
@@ -113,6 +114,26 @@ _PROJECTION_STORAGE = frozenset({"shared-hardlink", "isolated-copy"})
 
 class PythonEnvironmentNotBuilt(ComponentDriverError):
     """Baby step 8 (W4): the install committed; its Python environment was refused (plain words for the person)."""
+
+
+_VERIFIED_PACK_FILE_LOCK = threading.Lock()
+_VERIFIED_PACK_FILE_CACHE: dict[str, tuple[tuple[int, int, int, int, int, int], str]] = {}
+_MAX_VERIFIED_PACK_FILE_CACHE_ENTRIES = 8192
+
+
+def _pack_verify_workers() -> int:
+    return min(8, max(2, (os.cpu_count() or 4) // 2))
+
+
+def _pack_file_stat_key(metadata: os.stat_result) -> tuple[int, int, int, int, int, int]:
+    return (
+        metadata.st_dev,
+        metadata.st_ino,
+        metadata.st_size,
+        metadata.st_mtime_ns,
+        metadata.st_ctime_ns,
+        stat.S_IMODE(metadata.st_mode),
+    )
 
 
 class ComponentPackError(RuntimeError):
@@ -2757,19 +2778,60 @@ class QualifiedComponentPackManager:
                 from .native_inference_runtime import verify_runtime
             assembly = read_assembly_proof(self.install_root, lock)
             runtime_proof, _ = verify_runtime(target, lock, expected_manifest_sha256=assembly["manifest_sha256"])
+        use_stat_cache = os.name != "nt"
+        pending: list[tuple[Path, str, tuple[int, int, int, int, int, int], str]] = []
         checked = 0
         for file_entry in lock["files"]:
             path = target.joinpath(*PurePosixPath(file_entry["relative_path"]).parts)
             if path.is_symlink() or not path.is_file():
                 raise ComponentPackError("installed pack file is unavailable")
-            if (
-                path.stat().st_size != file_entry["size_bytes"]
-                or SharedBlobPackInstallDriver._hash_file(path, cancel_check=cancel_check) != file_entry["sha256"]
-            ):
+            metadata = path.lstat()
+            if metadata.st_size != file_entry["size_bytes"]:
                 raise ComponentPackError(
                     "installed pack file failed integrity verification"
                 )
-            checked += 1
+            stat_key = _pack_file_stat_key(metadata)
+            cache_key = str(path.resolve()) if use_stat_cache else ""
+            if use_stat_cache:
+                with _VERIFIED_PACK_FILE_LOCK:
+                    cached_entry = _VERIFIED_PACK_FILE_CACHE.get(cache_key)
+                if cached_entry is not None and cached_entry[0] == stat_key and cached_entry[1] == file_entry["sha256"]:
+                    checked += 1
+                    continue
+            pending.append((path, cache_key, stat_key, file_entry["sha256"]))
+
+        abort = threading.Event()
+
+        def _effective_cancel() -> bool:
+            return abort.is_set() or (cancel_check is not None and bool(cancel_check()))
+
+        def _verify_one(item: tuple[Path, str, tuple[int, int, int, int, int, int], str]) -> tuple[str, tuple[int, int, int, int, int, int], str]:
+            file_path, cache_key, stat_key, expected_sha256 = item
+            try:
+                digest = SharedBlobPackInstallDriver._hash_file(file_path, cancel_check=_effective_cancel)
+                after = file_path.lstat()
+                if digest != expected_sha256 or _pack_file_stat_key(after) != stat_key:
+                    raise ComponentPackError(
+                        "installed pack file failed integrity verification"
+                    )
+                return cache_key, stat_key, digest
+            except BaseException:
+                abort.set()
+                raise
+
+        if len(pending) >= 4:
+            # hashlib.sha256 releases the GIL; bounded parallel reads accelerate multi-GB wheel verification.
+            with ThreadPoolExecutor(max_workers=_pack_verify_workers(), thread_name_prefix="ar-pack-hash") as pool:
+                verified = list(pool.map(_verify_one, pending))
+        else:
+            verified = [_verify_one(item) for item in pending]
+        if use_stat_cache and verified:
+            with _VERIFIED_PACK_FILE_LOCK:
+                for cache_key, stat_key, digest in verified:
+                    if len(_VERIFIED_PACK_FILE_CACHE) >= _MAX_VERIFIED_PACK_FILE_CACHE_ENTRIES and cache_key not in _VERIFIED_PACK_FILE_CACHE:
+                        _VERIFIED_PACK_FILE_CACHE.pop(next(iter(_VERIFIED_PACK_FILE_CACHE)))
+                    _VERIFIED_PACK_FILE_CACHE[cache_key] = (stat_key, digest)
+        checked += len(verified)
         return {
             "component_id": component_id,
             "lock_sha256": component_pack_lock_sha256(lock),

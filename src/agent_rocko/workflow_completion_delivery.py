@@ -908,6 +908,8 @@ class WorkflowCompletionDelivery:
                 except HarnessExecutionLeaseUnavailable:
                     return update("waiting_parent", reason="nested_parent_busy")
                 except Exception as error:
+                    if is_sqlite_busy(error):
+                        return update("waiting_parent", reason="nested_parent_busy")
                     if not isinstance(error, WorkflowDeliveryChanged):  # A concurrent control won the race: normal.
                         note_failure("workflow_delivery.nested_evidence_failed",
                                      "The nested parent check failed; the delivery was set to blocked.",
