@@ -117,7 +117,7 @@ def test_an_unreceipted_old_style_partial_is_removed_and_the_entry_copied(tmp_pa
 def test_a_receipted_entry_of_that_name_is_kept_and_refused_with_words(tmp_path, monkeypatch):
     """A source file really named `<name>.ar-copy-partial` is a copied entry once a receipt names it: it is never
     removed, and the copy of `<name>` beside it stops with words that say what to do."""
-    m = load()
+    load()
     case = tree(tmp_path)
     real = case / 'old/models/big.bin.ar-copy-partial'
     real.write_bytes(b'a real model file with that name')

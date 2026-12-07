@@ -148,7 +148,8 @@ def test_resource_shutdown_recovers_activity_whose_exact_local_owner_exited(tmp_
         "receipt = GlobalResourceLeaseReceipt.from_dict(json.loads(receipt_json))\n"
         "broker.bind_activity(receipt, activity_kind='provider_request', activity_id='provider-request-dead-owner', now_ns=max(time.time_ns(), 1), local_owner=True)\n"
     )
-    import json, subprocess
+    import json
+    import subprocess
     proc = subprocess.run(
         [
             sys.executable,

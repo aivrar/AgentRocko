@@ -5214,6 +5214,7 @@ class ModelHarnessRuntime:
         from .mediated_model_tools import ROOM_MARGIN_TOKENS, request_size_tokens
         from .model_context_budget import context_ceiling
         attempted = request
+        failure = None  # the first attempt always sets it before a second attempt runs
         for attempt in range(2):
             if cancellation.is_set():
                 raise_model_cancellation(cancellation)

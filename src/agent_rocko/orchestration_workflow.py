@@ -9,6 +9,7 @@ import time
 from collections import OrderedDict
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 from .harness_artifacts import ImmutableHarnessArtifact
 from .durable_operation_graph import DurableOperationGraphConflict

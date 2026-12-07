@@ -608,7 +608,7 @@ def test_mixed_history_pages_do_not_skip_interleaved_inputs(tmp_path):
               ('user-after', 'chat.user.message', 'latest')]
     saved = []
     for request_id, kind, content in inputs:
-        receipt = runtime.store.append_command(
+        runtime.store.append_command(
             command_id='input-' + request_id, command={'input': request_id},
             stream_id=stream, stream_kind='session', session=capsule.session, operation_id=None,
             correlation_id=request_id, events=(HarnessEventSpec(kind, {'content': content}),))

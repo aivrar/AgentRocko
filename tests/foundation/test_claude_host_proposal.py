@@ -1,5 +1,6 @@
 """SDK tool blocks are unexecuted proposals only for the exact AR wire catalog."""
-import asyncio,json
+import asyncio
+import json
 from types import SimpleNamespace
 import pytest
 from agent_rocko.claude_sdk_worker import run

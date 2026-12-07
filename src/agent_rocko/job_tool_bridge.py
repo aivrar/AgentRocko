@@ -33,9 +33,10 @@ if __name__ == "__main__" and not any(arg.startswith("--") for arg in sys.argv[1
         pass
     _stage("started")
 
-import json
-import socket
-import threading
+# Imported after the "started" stage on purpose: the stages time these imports.
+import json  # noqa: E402
+import socket  # noqa: E402
+import threading  # noqa: E402
 
 _stage("imports_done")
 

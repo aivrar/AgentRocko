@@ -642,7 +642,8 @@ def test_application_approval_resume_is_bound_to_exact_owner_and_paused_notice(u
 
 
 def test_retained_source_export_has_exact_bytes_and_deletions_then_cleans_on_convergence(separately_applied_source):
-    import json,zipfile
+    import json
+    import zipfile
     from tests.packaging.test_application_source_update import write
     installation,checkout,control=separately_applied_source
     assert installation.prepare_startup(checkout,control)['status']=='unchanged'

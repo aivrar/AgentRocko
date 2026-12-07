@@ -12,7 +12,6 @@ own call takes (preparation, approval or task grant, receipt), so this module gr
 """
 import hashlib
 import json
-import os
 import re
 import unicodedata
 from collections.abc import Mapping
