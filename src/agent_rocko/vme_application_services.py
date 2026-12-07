@@ -2796,7 +2796,11 @@ def build_vme_application_service_bindings(
         try:
             action = _text(payload.get("action"), "action", maximum=16)
             if not isinstance(action, str) or action not in VME_MEDIA_UPLOAD_ACTIONS:
-                raise ApplicationServiceError("vme.action_unsupported", "Media upload action is unsupported")
+                raise ApplicationServiceError(
+                "vme.action_unsupported",
+                "Media upload action is unsupported. Supported actions: "
+                + ", ".join(sorted(VME_MEDIA_UPLOAD_ACTIONS)),
+            )
             owner = context.principal.principal_id
             if action == "capabilities":
                 _fields(payload, {"action"})
@@ -2835,7 +2839,11 @@ def build_vme_application_service_bindings(
             if action == "abort":
                 _fields(payload, {"action", "upload_id"})
                 return authority.media_uploads.abort(owner, payload.get("upload_id"))
-            raise ApplicationServiceError("vme.action_unsupported", "Media upload action is unsupported")
+            raise ApplicationServiceError(
+                "vme.action_unsupported",
+                "Media upload action is unsupported. Supported actions: "
+                + ", ".join(sorted(VME_MEDIA_UPLOAD_ACTIONS)),
+            )
         except VmeMediaUploadError as exc:
             raise ApplicationServiceError(exc.code, exc.message, status=exc.status) from exc
         except ProductArtifactCancellationError as exc:
@@ -2855,7 +2863,9 @@ def build_vme_application_service_bindings(
             action = _text(payload.get("action"), "action", maximum=32)
             if not isinstance(action, str) or action not in VME_PROJECT_ACTIONS:
                 raise ApplicationServiceError(
-                    "vme.action_unsupported", "VME project action is unsupported"
+                    "vme.action_unsupported",
+                    "VME project action is unsupported. Supported actions: "
+                    + ", ".join(sorted(VME_PROJECT_ACTIONS)),
                 )
             if action == "capabilities":
                 _fields(payload, {"action"})
@@ -3079,7 +3089,9 @@ def build_vme_application_service_bindings(
             action = _text(payload.get("action"), "action", maximum=32)
             if not isinstance(action, str) or action not in VME_TIMELINE_ACTIONS:
                 raise ApplicationServiceError(
-                    "vme.action_unsupported", "VME timeline action is unsupported"
+                    "vme.action_unsupported",
+                    "VME timeline action is unsupported. Supported actions: "
+                    + ", ".join(sorted(VME_TIMELINE_ACTIONS)),
                 )
             if action == "capabilities":
                 _fields(payload, {"action"})
@@ -3715,7 +3727,9 @@ def build_vme_render_application_service_binding(
             action = _text(payload.get("action"), "action", maximum=32)
             if not isinstance(action, str) or action not in VME_RENDER_ACTIONS:
                 raise ApplicationServiceError(
-                    "vme.action_unsupported", "VME render action is unsupported"
+                    "vme.action_unsupported",
+                    "VME render action is unsupported. Supported actions: "
+                    + ", ".join(sorted(VME_RENDER_ACTIONS)),
                 )
             if action == "capabilities":
                 _fields(payload, {"action"})

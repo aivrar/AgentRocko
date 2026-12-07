@@ -282,11 +282,31 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _proc_meminfo_available_mb() -> int | None:
+    try:
+        text = Path("/proc/meminfo").read_text(encoding="ascii", errors="ignore")
+    except OSError:
+        return None
+    values: dict[str, int] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].endswith(":") and parts[1].isdigit():
+            values[parts[0][:-1]] = int(parts[1])
+    if "MemAvailable" in values:
+        return values["MemAvailable"] // 1024
+    if "MemFree" in values:
+        return (values["MemFree"] + values.get("Buffers", 0) + values.get("Cached", 0)) // 1024
+    return None
+
+
 def _available_worker_memory_mb() -> int:
     try:
         import psutil
     except ImportError as exc:
-        raise RuntimeError("psutil is required for Omni host-memory analysis") from exc
+        available_mb = _proc_meminfo_available_mb()
+        if available_mb is None:
+            raise RuntimeError("psutil is required for Omni host-memory analysis") from exc
+        return max(0, available_mb - 4096)
     return max(0, int(psutil.virtual_memory().available / 1024**2) - 4096)
 
 
@@ -842,7 +862,7 @@ def build_omni_management_application_service_binding(
             action = _text(payload, "action")
             if not isinstance(action, str) or action not in OMNI_MANAGE_ACTIONS:
                 raise ApplicationServiceError(
-                    "omni.action_unsupported", "Omni management action is unsupported"
+                    "omni.action_unsupported", "Omni management action is unsupported. Supported actions: " + ", ".join(sorted(OMNI_MANAGE_ACTIONS))
                 )
             if action == "schema":
                 _fields(payload, {"action", "engine_id", "mode", "worker_id"})
@@ -1269,7 +1289,7 @@ def build_omni_management_application_service_binding(
                     placement,
                 )
             raise ApplicationServiceError(
-                "omni.action_unsupported", "Omni management action is unsupported"
+                "omni.action_unsupported", "Omni management action is unsupported. Supported actions: " + ", ".join(sorted(OMNI_MANAGE_ACTIONS))
             )
         except ApplicationServiceError:
             raise
@@ -2448,7 +2468,7 @@ def build_omni_generation_application_service_binding(
             }
         if action != "generate":
             raise ApplicationServiceError(
-                "omni.action_unsupported", "Omni generation action is unsupported"
+                "omni.action_unsupported", "Omni generation action is unsupported. Supported actions: " + ", ".join(sorted(OMNI_GENERATE_ACTIONS))
             )
         _fields(
             payload,
@@ -3058,7 +3078,7 @@ def build_omni_generation_application_service_binding(
             }
         if action != "generate":
             raise ApplicationServiceError(
-                "omni.action_unsupported", "Omni generation action is unsupported"
+                "omni.action_unsupported", "Omni generation action is unsupported. Supported actions: " + ", ".join(sorted(OMNI_GENERATE_ACTIONS))
             )
         _fields(
             payload,
@@ -3302,7 +3322,7 @@ def build_omni_generation_application_service_binding(
             action = _text(payload, "action")
             if not isinstance(action, str) or action not in OMNI_GENERATE_ACTIONS:
                 raise ApplicationServiceError(
-                    "omni.action_unsupported", "Omni generation action is unsupported"
+                    "omni.action_unsupported", "Omni generation action is unsupported. Supported actions: " + ", ".join(sorted(OMNI_GENERATE_ACTIONS))
                 )
             requested_engine = payload.get("engine_id")
             if (
@@ -3570,7 +3590,7 @@ def build_omni_generation_application_service_binding(
                 }
             if action != "generate":
                 raise ApplicationServiceError(
-                    "omni.action_unsupported", "Omni generation action is unsupported"
+                    "omni.action_unsupported", "Omni generation action is unsupported. Supported actions: " + ", ".join(sorted(OMNI_GENERATE_ACTIONS))
                 )
             _fields(
                 payload,

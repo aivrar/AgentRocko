@@ -1700,7 +1700,7 @@ def build_tts_application_service_bindings(
             action = _text(payload, "action")
             if not isinstance(action, str) or action not in TTS_MANAGE_ACTIONS:
                 raise ApplicationServiceError(
-                    "tts.action_unsupported", "TTS management action is unsupported"
+                    "tts.action_unsupported", "TTS management action is unsupported. Supported actions: " + ", ".join(sorted(TTS_MANAGE_ACTIONS))
                 )
             if action == "transcription_status":
                 _fields(payload, {"action", "operation_id"})
@@ -2359,7 +2359,7 @@ def build_tts_application_service_bindings(
                     metadata=identity,
                 )
             raise ApplicationServiceError(
-                "tts.action_unsupported", "TTS management action is unsupported"
+                "tts.action_unsupported", "TTS management action is unsupported. Supported actions: " + ", ".join(sorted(TTS_MANAGE_ACTIONS))
             )
         except ApplicationServiceError:
             raise
@@ -2373,7 +2373,7 @@ def build_tts_application_service_bindings(
             action = _text(payload, "action")
             if not isinstance(action, str) or action not in TTS_SYNTHESIZE_ACTIONS:
                 raise ApplicationServiceError(
-                    "tts.action_unsupported", "TTS synthesis action is unsupported"
+                    "tts.action_unsupported", "TTS synthesis action is unsupported. Supported actions: " + ", ".join(sorted(TTS_SYNTHESIZE_ACTIONS))
                 )
             if action == "history":
                 _fields(payload, {"action", "limit", "after_operation_id", "order"})
@@ -3027,7 +3027,7 @@ def build_tts_application_service_bindings(
                     }
                 return imported
             raise ApplicationServiceError(
-                "tts.action_unsupported", "TTS synthesis action is unsupported"
+                "tts.action_unsupported", "TTS synthesis action is unsupported. Supported actions: " + ", ".join(sorted(TTS_SYNTHESIZE_ACTIONS))
             )
         except ApplicationServiceError:
             raise
@@ -3061,7 +3061,7 @@ def build_tts_application_service_bindings(
         try:
             if not isinstance((_text(payload, "action")), str) or (_text(payload, "action")) not in TTS_TRANSCRIBE_ACTIONS:
                 raise ApplicationServiceError(
-                    "tts.action_unsupported", "TTS transcription action is unsupported"
+                    "tts.action_unsupported", "TTS transcription action is unsupported. Supported actions: " + ", ".join(sorted(TTS_TRANSCRIBE_ACTIONS))
                 )
             if _text(payload, "action") == "recover_result":
                 _fields(payload, {"action", "operation_id", "idempotency_key", "target_operation_id"})
@@ -3083,7 +3083,7 @@ def build_tts_application_service_bindings(
             )
             if _text(payload, "action") != "transcribe":
                 raise ApplicationServiceError(
-                    "tts.action_unsupported", "TTS transcription action is unsupported"
+                    "tts.action_unsupported", "TTS transcription action is unsupported. Supported actions: " + ", ".join(sorted(TTS_TRANSCRIBE_ACTIONS))
                 )
             artifact_id = _text(payload, "input_artifact_id", maximum=80)
             manifest = artifact_store.verify(artifact_id)
