@@ -1097,6 +1097,7 @@ class _PlaywrightSessionDriver:
         self, url: str, *, policy: str, timeout_ms: int
     ) -> Mapping[str, Any]:
         decision = self._policy.validate(url, policy=policy)
+        previous_policy = self._active_policy
         self._active_policy = policy
         self._connection_proxy.set_policy(policy)
         self._last_blocked = None
@@ -1107,6 +1108,8 @@ class _PlaywrightSessionDriver:
                 timeout=timeout_ms,
             )
         except Exception as exc:
+            self._active_policy = previous_policy
+            self._connection_proxy.set_policy(previous_policy)
             if self._last_blocked is not None:
                 raise self._last_blocked from exc
             raise BrowserControlDriverFailure("browser navigation failed") from exc
@@ -1114,6 +1117,8 @@ class _PlaywrightSessionDriver:
         try:
             final_decision = self._policy.validate(final_url, policy=policy)
         except BrowserNavigationRejected:
+            self._active_policy = previous_policy
+            self._connection_proxy.set_policy(previous_policy)
             try:
                 self._page.goto("about:blank", timeout=min(timeout_ms, 3_000))
             except Exception:

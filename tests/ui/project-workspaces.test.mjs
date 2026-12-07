@@ -1518,3 +1518,16 @@ test("VME media handoff filters out non-media artifacts such as JSON render repo
   assert.equal(isVmeImportableMediaType(""), false);
   assert.equal(isVmeImportableMediaType(null), false);
 });
+
+test("timelineExtent prefers trimmed out_time over stale duration matching clipTiming", () => {
+  const project = {
+    timeline: {
+      clips: [
+        { id: "trimmed-video", track: 0, timeline_start: 2, in_time: 1, out_time: 4, duration: 10 },
+        { id: "still-image", track: 0, timeline_start: 5, duration: 2.5 }
+      ]
+    }
+  };
+  assert.equal(timelineExtent(project), 7.5);
+  assert.equal(timelineExtent({ timeline: { clips: [{ timeline_start: 1, in_time: 0.5, out_time: 2.5, duration: 9 }] } }), 3);
+});
