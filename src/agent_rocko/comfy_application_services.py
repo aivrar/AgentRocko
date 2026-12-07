@@ -211,6 +211,13 @@ def _translate(error: BaseException, context=None, *, step="dispatch", started_n
         return ApplicationServiceError("comfy.runtime_failed", str(error), status=500)
     if isinstance(error, ComfyWorkflowCatalogError):
         return ApplicationServiceError("comfy.catalog_failed", str(error), status=500)
+    from .component_transaction import ComponentExecutionLockBusy
+    if isinstance(error, ComponentExecutionLockBusy):
+        return ApplicationServiceError(
+            "comfy.conflict",
+            "ComfyUI runtime verification or startup is already in progress; try again once it completes",
+            status=409,
+        )
     from .model_http_control import HTTPExecutionStopped
     if isinstance(error, HTTPExecutionStopped):
         if error.reason == "timeout":

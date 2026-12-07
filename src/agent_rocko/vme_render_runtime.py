@@ -1336,13 +1336,20 @@ class VmeProjectRenderRuntime:
             def _run_case(index, encoding, device):
                 if stop.is_set():
                     raise VmeRenderRuntimeError("Encoder check cancelled or timed out")
-                result = self.process_runner.run(
-                    self._resource_request(operation_id=operation_id, stage="encoder-"+str(index), attempt=1,
-                        threads=1, timeout_seconds=20, probe=False, encoding=encoding, width=640, height=480),
-                    (str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
-                     "color=c=black:s=640x480:d=0.1:r=30", "-frames:v", "1", *encoding.arguments(), "-threads", "1", "-f", "null", "-"),
-                    cwd=self.artifacts.temporary_root, timeout_seconds=20, cancellation=stop,
-                    environment_overrides=encoding.environment())
+                try:
+                    result = self.process_runner.run(
+                        self._resource_request(operation_id=operation_id, stage="encoder-"+str(index), attempt=1,
+                            threads=1, timeout_seconds=20, probe=False, encoding=encoding, width=640, height=480),
+                        (str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+                         "color=c=black:s=640x480:d=0.1:r=30", "-frames:v", "1", *encoding.arguments(), "-threads", "1", "-f", "null", "-"),
+                        cwd=self.artifacts.temporary_root, timeout_seconds=20, cancellation=stop,
+                        environment_overrides=encoding.environment())
+                except NativeProcessAdmissionRejected as exc:
+                    return {"encoder": encoding.encoder, "device_uuid": encoding.device_uuid,
+                        "physical_index": None if device is None else int(device["id"].split(":")[1]),
+                        "name": "CPU" if device is None else device["name"], "available": False,
+                        "reason": f"Resource admission rejected ({exc.reason_code})",
+                        "process": None}
                 if stop.is_set():
                     raise VmeRenderRuntimeError("Encoder check cancelled or timed out")
                 return {"encoder": encoding.encoder, "device_uuid": encoding.device_uuid,

@@ -3371,7 +3371,15 @@ def build_orchestrator_application_service_bindings(
                 if action == "search":
                     result = result.as_dict()
                 return dict(result, index_state=fabric.self_index.state(result.get("generation")), **overview)
-            raise ValueError("implementation action is unsupported")
+            raise ValueError(
+                "implementation action is unsupported. Supported actions: "
+                "capabilities, capability, describe, donor_behavior_dispositions, "
+                "donor_behavior_library, donor_feature_dispositions, "
+                "donor_required_tool_dispositions, donor_required_tool_library, "
+                "donor_source_archive, donor_tool_library, inventory, map, "
+                "qualified_skills, refresh, search, self_model, source, status, "
+                "verify_donor_sources"
+            )
         except BaseException as exc:
             raise _translate(exc, "implementation.read") from None
 

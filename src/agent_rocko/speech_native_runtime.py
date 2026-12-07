@@ -28,7 +28,13 @@ def _retain_process_read_lease(install_root):
             lease = component_execution_lock(
                 install_root / '.component-runtime-use/tts.audiocpp', blocking=False, shared=True)
             lease.__enter__()
+            try:
+                assert_no_pending_native_maintenance(install_root, 'tts.audiocpp')
+            except BaseException:
+                lease.__exit__(None, None, None)
+                raise
             _process_leases[key] = lease
+            return
     assert_no_pending_native_maintenance(install_root, 'tts.audiocpp')
 
 
