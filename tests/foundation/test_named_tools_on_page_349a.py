@@ -237,9 +237,9 @@ def test_a_real_child_model_server_receives_the_named_tool_beside_the_planning_t
 
 # --- Full auto may restart AR (execution policy 81) ----------------------------------------------------------------
 
-def test_policy_82_is_current_and_the_full_auto_text_of_81_and_82_is_80s():
-    assert _POLICY_VERSION == 82  # fullread1: 82 adds each tool's own reads; the text does not change.
-    for version in (81, 82):
+def test_policy_83_is_current_and_the_full_auto_text_of_81_to_83_is_80s():
+    assert _POLICY_VERSION == 83  # fullread1: 82 adds own reads; Wave 9: 83 adds recover_workflow; text unchanged.
+    for version in (81, 82, 83):
         for maximum in (1, 4, 128):
             assert _context_text(maximum, version) == _context_text(maximum, 80)
             assert (_context_text(maximum, version, public_research=True)
