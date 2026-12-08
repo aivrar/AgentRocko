@@ -12,26 +12,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Pre-existing UI test files that fail or hang. They stay out of the blocking
-  # job and run in the non-blocking visibility job below.
-  LEGACY_UI_TESTS: >-
-    cli-login-notes.test.mjs
-    conversation-activity.test.mjs
-    conversation-client.test.mjs
-    governance-workspaces.test.mjs
-    model-workspaces.test.mjs
-    render-chat-completion.test.mjs
-    work-operations-workspaces.test.mjs
-    workflow-client.test.mjs
-    workflow-panel.test.mjs
-    workspace-file-handoff.test.mjs
-
 jobs:
   qualify:
     name: Python ${{ matrix.python-version }} on Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -62,7 +47,7 @@ jobs:
       # Unpinned so each Python leg takes the newest wheel it supports; heavy ML
       # packages such as torch stay out and their tests skip.
       - name: Install test-time optional packages
-        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart websockets
+        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart pytest-xdist websockets
 
       - name: Validate the installed product contract
         run: python -m agent_rocko product validate
@@ -80,13 +65,7 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          files=()
-          for path in tests/ui/*.test.mjs; do
-            case " ${LEGACY_UI_TESTS} " in
-              *" $(basename "$path") "*) continue ;;
-            esac
-            files+=("$path")
-          done
+          files=(tests/ui/*.test.mjs)
           echo "Running ${#files[@]} UI test files"
           if [ "${#files[@]}" -eq 0 ]; then
             echo "No UI test files found" >&2
@@ -95,13 +74,13 @@ jobs:
           timeout 180 node --test --test-timeout=30000 "${files[@]}"
 
       - name: Run the complete deterministic suite
-        run: python -m pytest
+        run: python -m pytest -n auto --dist loadfile
 
       - name: Build the Linux wheel artifact
         run: python -m pip wheel --no-deps --wheel-dir dist .
 
-  self-build-and-legacy-ui:
-    name: Self-build tests and legacy UI files (non-blocking)
+  self-build-tests:
+    name: Full self-build tests (non-blocking)
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 10
@@ -116,26 +95,8 @@ jobs:
           python-version: "3.13"
           cache: pip
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-
       - name: Install foundation and qualification tools
         run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
 
       - name: Run the full self-build tests
-        continue-on-error: true
         run: python -m pytest src/agent_rocko/self_build_tests
-
-      - name: Run the legacy UI test files
-        if: always()
-        continue-on-error: true
-        shell: bash
-        run: |
-          files=()
-          for name in ${LEGACY_UI_TESTS}; do
-            files+=("tests/ui/$name")
-          done
-          echo "Running ${#files[@]} legacy UI test files"
-          timeout 60 node --test --test-timeout=15000 --test-force-exit "${files[@]}"

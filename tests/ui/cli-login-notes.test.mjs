@@ -33,11 +33,11 @@ async function shown(status) {
 test("a held CLI login says why and until when, with Claude's limit use",async()=>{
   const text=await shown([{...row,held_note:"out (allowance used) until Thu 09:00",
     account_note:"5-hour limit reached, resets 14:00; 40% of the weekly limit used, resets Thu 09:00"}]);
-  assert.match(text,/login checked on request; out \(allowance used\) until Thu 09:00; 5-hour limit reached, resets 14:00; 40% of the weekly limit used, resets Thu 09:00\./);
+  assert.match(text,/not checked yet; out \(allowance used\) until Thu 09:00; 5-hour limit reached, resets 14:00; 40% of the weekly limit used, resets Thu 09:00\./);
 });
 
 test("a login with nothing known says nothing more",async()=>{
   const text=await shown([row]);
-  assert.match(text,/login checked on request\./);
+  assert.match(text,/not checked yet\./);
   assert.doesNotMatch(text,/undefined|until/);
 });

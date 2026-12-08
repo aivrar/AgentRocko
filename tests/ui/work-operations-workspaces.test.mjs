@@ -344,7 +344,7 @@ test("Govern uses one current self-model without a separate full source scan", a
     assert.match(target.textContent, /Implementation integrityverified/);
     assert.match(target.textContent, /Implementation generation71/);
     assert.match(target.textContent, /Self-update controlsavailable/);
-    assert.match(target.textContent, /Check a missing capability/);
+    assert.match(target.textContent, /Assess a capability gap/);
     assert.match(target.textContent, /Rocko source checkpoints/);
     generation = 72;
     find(target, node => node.tag === "button" && node.textContent === "Refresh tools").listeners.click();

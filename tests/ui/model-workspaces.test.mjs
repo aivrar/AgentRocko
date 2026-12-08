@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 
 import { createModelWorkspaceRenderers } from "../../src/agent_rocko/ui/model-workspaces.js";
 
@@ -29,6 +29,19 @@ class FakeElement {
 
   get textContent() {
     return this._text + this.children.map((child) => child.textContent).join("");
+  }
+
+  get classList() {
+    const names = () => this.className.split(/\s+/).filter(Boolean);
+    return {
+      add: (...added) => { this.className = [...new Set([...names(), ...added])].join(" "); },
+      remove: (...removed) => { this.className = names().filter((name) => !removed.includes(name)).join(" "); },
+      contains: (name) => names().includes(name),
+      toggle: (name, force = !names().includes(name)) => {
+        this.className = force ? [...new Set([...names(), name])].join(" ") : names().filter((item) => item !== name).join(" ");
+        return force;
+      }
+    };
   }
 
   get lastElementChild() {
@@ -132,27 +145,36 @@ function fillEndpoint(root) {
   }
 }
 
-test("Connections saves explicit DeepSeek Off and omits reasoning for other providers", async () => {
+test("Connections saves explicit DeepSeek Off, keeps it for remote providers and omits it for local ones", async () => {
   let saved;
   let revision=0;
-  const state=endpointSettings({provider_limits:{openrouter:2,deepseek:1}});
+  const state=endpointSettings({provider_limits:{openrouter:2,deepseek:1,lmstudio:1}});
   const t=harness(async (_path,{body})=>{
     if(body.action === "endpoints.status") return state;
     assert.equal(body.action,"endpoints.update");saved=body.route;
-    return {schema_version:1,saved:{...state.saved,revision:++revision,routes:[saved]}};
+    state.saved={...state.saved,revision:++revision,routes:[saved]};
+    return {schema_version:1,saved:state.saved};
   });
   const mount=t.renderers.connections();await settle();
   fillEndpoint(t.workspace);
   const provider=fieldControl(t.workspace,"Provider");provider.value="deepseek";provider.dispatch("change");
   const url=fieldControl(t.workspace,"Base URL");url.value="https://api.deepseek.com/v1";url.dispatch("input");
-  const reasoning=fieldControl(t.workspace,"DeepSeek reasoning");
+  const reasoning=fieldControl(t.workspace,"Reasoning effort");
   assert.equal(reasoning.disabled,false);reasoning.value="none";reasoning.dispatch("change");
   byText(t.workspace,"button","Save connection").click();await settle();
   assert.equal(saved.reasoning_effort,"none");
+  // Reasoning effort applies to any OpenAI-compatible remote endpoint that accepts it.
   provider.value="openrouter";provider.dispatch("change");
-  assert.equal(reasoning.disabled,true);assert.equal(reasoning.value,"");
+  assert.equal(reasoning.disabled,false);assert.equal(reasoning.value,"none");
   url.value="https://openrouter.ai/api/v1";url.dispatch("input");
   byText(t.workspace,"button","Save connection").click();await settle();
+  assert.equal(saved.provider_id,"openrouter");assert.equal(saved.reasoning_effort,"none");
+  // Local/LM Studio routes never send it: the choice is cleared, disabled and left out of the save.
+  provider.value="lmstudio";provider.dispatch("change");
+  assert.equal(reasoning.disabled,true);assert.equal(reasoning.value,"");
+  url.value="http://127.0.0.1:1234/v1";url.dispatch("input");
+  byText(t.workspace,"button","Save connection").click();await settle();
+  assert.equal(saved.provider_id,"lmstudio");
   assert.equal(Object.hasOwn(saved,"reasoning_effort"),false);
   mount.dispose();
 });
@@ -172,13 +194,13 @@ test("Connections exposes guided controls and saves one route without inference"
   await settle();
   assert.equal(fieldControl(t.workspace, "Provider").tagName, "SELECT");
   assert.equal(fieldControl(t.workspace, "Saved credential").tagName, "SELECT");
-  assert.equal(fieldControl(t.workspace, "Context tokens").value, "8192");
+  assert.equal(fieldControl(t.workspace, "Context tokens").value, "16384");
   assert.match(t.workspace.textContent, /Shared provider limit: 2/);
   fillEndpoint(t.workspace);
   byText(t.workspace, "button", "Save connection").click();
   await settle();
   assert.equal(saved.expected_revision, 0);
-  assert.equal(saved.route.context_tokens, 8192);
+  assert.equal(saved.route.context_tokens, 16384);
   assert.equal(saved.route.capacity, 1);
   assert.equal(saved.route.timeout_seconds, 120);
   assert.equal(saved.route.credential_ref, null);
@@ -477,7 +499,7 @@ test("Connections shows the follow-up switch, on by default, applying right away
   const label = "Rocko may start follow-up work by itself";
   const follow = keyInput(t.workspace, label);
   assert.equal(follow.value, "");  // On, the default.
-  assert.ok(t.workspace.textContent.includes("Only you can change this, in this screen. Applies right away; no restart needed."));
+  assert.ok(t.workspace.textContent.includes("Rocko can change it too when you ask, as any setting. Applies right away; no restart needed."));
   follow.value = "off"; follow.dispatch("change");
   byText(t.workspace, "button", "Save harness settings").click(); await settle();
   assert.equal(saved.settings.full_auto_follow_ups, false);
@@ -1147,8 +1169,26 @@ class FakeApplicationClient {
 
   async invoke(path, options) {
     this.calls.push({ path, options });
+    // GC: Connections also reads the Windows guardian's start options; those have their own tests.
+    if (options?.body?.action === "endpoints.guardian_options") return { available: false, reason: "Not in this test." };
     return this.handler(path, options);
   }
+}
+
+// Every mounted workspace is disposed after its test, so a failing assertion cannot leave a
+// mounted workspace's refresh timer running and keep the test process alive.
+const openMounts = new Set();
+afterEach(() => {
+  for (const mount of openMounts) mount?.dispose?.();
+  openMounts.clear();
+});
+
+function tracked(renderers) {
+  return Object.freeze(Object.fromEntries(Object.entries(renderers).map(([name, render]) => [name, (...args) => {
+    const mount = render(...args);
+    openMounts.add(mount);
+    return mount;
+  }])));
 }
 
 function harness(
@@ -1166,7 +1206,7 @@ function harness(
   const errors = [];
   const notices = [];
   const navigation = [];
-  const renderers = createModelWorkspaceRenderers({
+  const renderers = tracked(createModelWorkspaceRenderers({
     panel: () => workspace,
     applicationClient: application,
     apiClient: {
@@ -1185,7 +1225,7 @@ function harness(
     consumeModelSource,
     consumeModelUrl,
     documentRef: new FakeDocument()
-  });
+  }));
   return { workspace, application, apiCalls, errors, notices, navigation, renderers };
 }
 
@@ -3038,7 +3078,9 @@ test("Connections announces unavailable reads instead of success even with a dra
     assert.doesNotMatch(feedback(), /Connections loaded|Settings refreshed/);
     assert.equal(fieldControl(t.workspace, "Connection ID").value, "endpoint:helper");
     assert.equal(byText(t.workspace, "button", "Save connection").disabled, true);
-    assert.equal(t.application.calls.length, 3);
+    // Three status reads, plus the one read of the Windows start options at mount.
+    assert.deepEqual(t.application.calls.map(call => call.options.body.action).sort(),
+      ["endpoints.guardian_options", "endpoints.status", "endpoints.status", "endpoints.status"]);
     assert.deepEqual(t.errors, []);
   } finally { mount.dispose(); }
 });

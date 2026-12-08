@@ -664,7 +664,8 @@ for (const status of ["failed", "waiting_approval"]) {
       assert.equal(state.turns[0].status, status);
       assert.equal(state.turns[0].assistant, null);
       assert.equal(state.phase, status === "failed" ? "ready" : "waiting_approval");
-      assert.equal(state.sendAllowed, status === "failed");
+      // approve1 (C): a waiting card does not block a new message; the server supersedes it.
+      assert.equal(state.sendAllowed, true);
       assert.equal(state.stopAllowed, status === "waiting_approval");
       if (status === "failed") {
         assert.deepEqual(state.turns[0].failure, {
@@ -720,7 +721,13 @@ test("activity watching yields to a local stream and cleanup leaves it running",
       assert.equal(f.client.state(f.handle).stopAllowed, true);
       const reads = f.calls.length;
       const activityReads = f.count("chat_work_activity");
+      // cardfix1: the open stream keeps its own watch timer, separate from the shared activity timer.
+      const [watchId, watchTimer] = [...f.clock.pending].at(-1);
+      assert.equal(f.clock.pending.size, 2);
+      assert.equal(watchTimer.delay, 5000);
+      f.clock.pending.delete(watchId);
       await f.clock.fire();
+      f.clock.pending.set(watchId, watchTimer);
       assert.equal(f.count("chat_work_activity"), activityReads);
       assert.equal(f.calls.length, reads);
       assert.equal(f.client.state(f.handle).phase, "streaming");
@@ -728,7 +735,7 @@ test("activity watching yields to a local stream and cleanup leaves it running",
       assert.equal(f.client.state(f.handle).activeTurn.requestId, "local-request");
       stopWatching();
       unsubscribe();
-      assert.equal(f.clock.pending.size, 0);
+      assert.deepEqual([...f.clock.pending.keys()], [watchId], "only the open stream's own watch remains");
       assert.equal(streamOptions.signal.aborted, false);
     } finally {
       stopWatching();
