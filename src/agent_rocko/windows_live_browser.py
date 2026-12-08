@@ -13,7 +13,8 @@ import base64
 import ipaddress
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import re
 import subprocess
 import sys
 import threading
@@ -498,6 +499,45 @@ def _run_windows_host_sta(profile_dir: Path, initial_url: str | None, title: str
         exit_box[0] = 1
 
 
+# Per-user python.org installs tried first, in this order (the WebView2 host's tested versions); others follow,
+# newest first.
+_PREFERRED_WINDOWS_PYTHONS = ("Python313", "Python312", "Python314")
+# Shared Windows profiles that never hold a person's per-user Python install.
+_SHARED_WINDOWS_PROFILES = frozenset({"public", "default", "default user", "all users", "defaultapppool"})
+
+
+def _windows_user_dirs(users_root: Path) -> list[Path]:
+    """Person profiles under users_root; the current Windows user's (USERPROFILE / USERNAME) first."""
+    try:
+        entries = list(users_root.iterdir())
+    except OSError:
+        return []
+    found = []
+    for item in entries:
+        if item.name.lower() in _SHARED_WINDOWS_PROFILES:
+            continue
+        try:
+            if not item.is_dir():
+                continue
+        except OSError:  # one unreadable (ACL-restricted) profile must not hide the others
+            continue
+        found.append(item)
+    found.sort(key=lambda item: item.name.lower())
+    wanted = []
+    for name in (PureWindowsPath(os.environ.get("USERPROFILE", "")).name, os.environ.get("USERNAME", "")):
+        if name and name.lower() not in wanted:
+            wanted.append(name.lower())
+    first = [item for name in wanted for item in found if item.name.lower() == name]
+    return first + [item for item in found if item not in first]
+
+
+def _python_install_rank(folder: Path) -> tuple[int, int, str]:
+    if folder.name in _PREFERRED_WINDOWS_PYTHONS:
+        return (0, _PREFERRED_WINDOWS_PYTHONS.index(folder.name), "")
+    match = re.fullmatch(r"Python3(\d+)(.*)", folder.name)
+    return (1, -int(match.group(1)) if match else 0, folder.name)
+
+
 def _find_windows_python() -> str | None:
     """Find a Windows Python interpreter capable of hosting WebView2."""
     env_py = os.environ.get("AR_WINDOWS_PYTHON")
@@ -505,24 +545,23 @@ def _find_windows_python() -> str | None:
         return env_py
     if os.name == "nt":
         return sys.executable
-    # Inside WSL, check standard Windows Python locations via /mnt/c
-    candidates = [
-        "/mnt/c/Users/chris/AppData/Local/Programs/Python/Python313/python.exe",
-        "/mnt/c/Users/chris/AppData/Local/Programs/Python/Python312/python.exe",
-        "/mnt/c/Users/chris/AppData/Local/Programs/Python/Python314/python.exe",
-    ]
-    users_root = Path("/mnt/c/Users")
-    if users_root.is_dir():
-        for user_dir in sorted(users_root.iterdir()):
-            py_root = user_dir / "AppData/Local/Programs/Python"
-            if py_root.is_dir():
-                for ver in sorted(py_root.glob("Python3*"), reverse=True):
-                    exe = ver / "python.exe"
-                    if exe.is_file():
-                        candidates.append(str(exe))
-    for path in candidates:
-        if Path(path).is_file():
-            return path
+    return _find_profile_python(Path("/mnt/c/Users"))
+
+
+def _find_profile_python(users_root: Path) -> str | None:
+    """Inside WSL: a per-user python.org install in a Windows profile under users_root (/mnt/c/Users)."""
+    for user_dir in _windows_user_dirs(users_root):
+        try:
+            installs = sorted((user_dir / "AppData/Local/Programs/Python").glob("Python3*"), key=_python_install_rank)
+        except OSError:
+            continue
+        for folder in installs:
+            exe = folder / "python.exe"
+            try:
+                if exe.is_file():
+                    return str(exe)
+            except OSError:
+                continue
     return None
 
 

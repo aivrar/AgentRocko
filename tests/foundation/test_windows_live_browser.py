@@ -1,8 +1,11 @@
 """Tests for Agent Rocko's interactive Windows Edge WebView2 Live Browser contract."""
 
+from pathlib import Path
+
 import pytest
 
 from agent_rocko.windows_live_browser import (
+    _find_profile_python,
     _is_blocked_navigation_uri,
     validate_live_browser_url,
 )
@@ -39,3 +42,63 @@ def test_navigation_uri_guard_blocks_control_origin_and_file_schemes():
     assert _is_blocked_navigation_uri("http://127.0.0.1:10190/") is True
     assert _is_blocked_navigation_uri("file:///etc/passwd") is True
     assert _is_blocked_navigation_uri("javascript:void(0)") is True
+
+
+def _install(users_root: Path, user: str, version: str) -> Path:
+    exe = users_root / user / "AppData/Local/Programs/Python" / version / "python.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    return exe
+
+
+def test_profile_python_prefers_current_windows_user_and_tested_versions(tmp_path, monkeypatch):
+    for shared in ("Public", "Default", "All Users"):
+        _install(tmp_path, shared, "Python313")
+    alice = _install(tmp_path, "alice", "Python313")
+    _install(tmp_path, "bob", "Python39")
+    _install(tmp_path, "bob", "Python311")
+    bob = _install(tmp_path, "bob", "Python312")
+    monkeypatch.delenv("USERNAME", raising=False)
+    monkeypatch.setenv("USERPROFILE", r"C:\Users\Bob")
+    assert _find_profile_python(tmp_path) == str(bob)  # current user first; tested 3.12 before 3.11 / 3.9
+    monkeypatch.delenv("USERPROFILE")
+    assert _find_profile_python(tmp_path) == str(alice)
+
+
+def test_profile_python_skips_shared_profiles_and_orders_other_versions_newest_first(tmp_path, monkeypatch):
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.delenv("USERNAME", raising=False)
+    _install(tmp_path, "Public", "Python313")
+    _install(tmp_path, "carol", "Python39")
+    newest = _install(tmp_path, "carol", "Python311")
+    assert _find_profile_python(tmp_path) == str(newest)
+    assert _find_profile_python(tmp_path / "missing") is None
+
+
+def _deny(monkeypatch, method, blocked):
+    original = getattr(Path, method)
+
+    def guarded(self):
+        if self == blocked:
+            raise PermissionError(13, "Access is denied", str(self))
+        return original(self)
+
+    monkeypatch.setattr(Path, method, guarded)
+
+
+def test_profile_python_skips_unreadable_sibling_profile(tmp_path, monkeypatch):
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.delenv("USERNAME", raising=False)
+    (tmp_path / "aaron").mkdir()
+    valid = _install(tmp_path, "zoe", "Python312")
+    _deny(monkeypatch, "is_dir", tmp_path / "aaron")
+    assert _find_profile_python(tmp_path) == str(valid)
+
+
+def test_profile_python_skips_unreadable_sibling_python_exe(tmp_path, monkeypatch):
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.delenv("USERNAME", raising=False)
+    blocked = _install(tmp_path, "aaron", "Python312")
+    valid = _install(tmp_path, "zoe", "Python312")
+    _deny(monkeypatch, "is_file", blocked)
+    assert _find_profile_python(tmp_path) == str(valid)
