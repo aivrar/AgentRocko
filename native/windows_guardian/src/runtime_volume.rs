@@ -85,15 +85,16 @@ mod tests {
     }
 
     #[test]
-    fn embedded_storage_scripts_fit_the_windows_command_line_and_report_their_exact_hashes() {
+    fn embedded_storage_scripts_fit_the_windows_command_line_and_report_their_exact_hashes() -> super::super::Result<()> {
         for code in [helper_code(), super::super::persistent_archive_code()] {
             let conservative_quoted_units = code.encode_utf16().count()
                 + code.matches('\\').count() + code.matches('"').count();
             assert!(conservative_quoted_units < 30_000);
         }
-        let capabilities = super::super::storage_capabilities_json();
-        assert!(capabilities.contains(&super::super::hex_sha256(helper_code().as_bytes())));
-        assert!(capabilities.contains(&super::super::hex_sha256(super::super::persistent_archive_code().as_bytes())));
+        let capabilities = super::super::storage_capabilities_json()?;
+        assert!(capabilities.contains(&super::super::hex_sha256(helper_code().as_bytes())?));
+        assert!(capabilities.contains(&super::super::hex_sha256(super::super::persistent_archive_code().as_bytes())?));
         assert!(capabilities.starts_with("{\"schema\":1,"));
+        Ok(())
     }
 }

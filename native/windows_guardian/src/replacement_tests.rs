@@ -475,7 +475,7 @@ fn accepted_health_record_resumes_publication_across_a_lagging_pointer() -> Resu
         let mut fixture = ReplacementFixture::new()?;
         let dir = fixture.state.join("application-source");
         fs::create_dir(&dir)?;
-        let id = super::hex_sha256(fixture.journal.transaction_id.as_bytes());
+        let id = super::hex_sha256(fixture.journal.transaction_id.as_bytes())?;
         fs::write(dir.join(format!("baseline-{id}.json")), "observed before health")?;
         fs::write(fixture.state.join("active.guard"), active_content(&fixture.candidate))?;
         "activated".clone_into(&mut fixture.journal.phase);
@@ -496,7 +496,7 @@ fn staging_failure_is_advisory_and_failed_health_retires_only_its_baseline() -> 
     let mut fixture = ReplacementFixture::new()?;
     let dir = fixture.state.join("application-source");
     fs::create_dir(&dir)?;
-    let id = super::hex_sha256(fixture.journal.transaction_id.as_bytes());
+    let id = super::hex_sha256(fixture.journal.transaction_id.as_bytes())?;
     let staged = dir.join(format!("baseline-{id}.json"));
     fs::write(&staged, "candidate")?;
     fs::write(dir.join("startup.json"), "prior")?;

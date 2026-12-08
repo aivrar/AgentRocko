@@ -99,12 +99,13 @@ mod tests {
             let backup = root.join("backups").join(&id);
             fs::create_dir_all(backup.join("linux"))?;
             fs::write(backup.join("linux/rootfs.tar.gz"), b"archive")?;
+            let archive_sha256 = super::super::hex_sha256(b"archive")?;
             let active = super::super::ActiveState {
                 build_id: format!("build-old-{number}"), activated_at_ns: 1,
                 health_host: "127.0.0.1".to_owned(), health_port: 10190,
                 health_timeout_ms: 1000, max_restart_attempts: 1,
                 files: super::super::ENVELOPE_PATHS.iter().map(|name| super::super::FileIdentity {
-                    relative_path: (*name).to_owned(), bytes: 7, sha256: super::super::hex_sha256(b"archive"),
+                    relative_path: (*name).to_owned(), bytes: 7, sha256: archive_sha256.clone(),
                 }).collect(),
             };
             fs::write(backup.join("active.guard"), super::super::active_content(&active))?;

@@ -73,7 +73,7 @@ pub fn checkout(install: &Path) -> Option<String> {
     lines.push(line("pyproject.toml", &project));
     lines.push(format!("native/windows_host\t{}", install.join("native/windows_host").is_dir()));
     lines.sort_unstable();
-    Some(hex_sha256(lines.join("\n").as_bytes()))
+    hex_sha256(lines.join("\n").as_bytes()).ok()
 }
 
 /// Taken after the helper, which itself writes `startup.json` when it commits
@@ -94,7 +94,7 @@ pub fn installed(control: &Path) -> Option<String> {
         Err(_) => return None,
     }
     lines.sort_unstable();
-    Some(hex_sha256(lines.join("\n").as_bytes()))
+    hex_sha256(lines.join("\n").as_bytes()).ok()
 }
 
 /// The installed side of a refused check: like `installed`, but a first start may have no `startup.json` yet,
@@ -120,11 +120,12 @@ pub fn refused(control: &Path) -> Option<String> {
         Err(_) => return None,
     }
     lines.sort_unstable();
-    Some(hex_sha256(lines.join("\n").as_bytes()))
+    hex_sha256(lines.join("\n").as_bytes()).ok()
 }
 
-pub fn key(checkout: &str, installed: &str, build: &str, helper: &str) -> String {
-    hex_sha256(format!("{checkout}\n{installed}\n{build}\n{helper}\n").as_bytes())
+/// `None` only when the hash itself fails; callers then run the full check.
+pub fn key(checkout: &str, installed: &str, build: &str, helper: &str) -> Option<String> {
+    hex_sha256(format!("{checkout}\n{installed}\n{build}\n{helper}\n").as_bytes()).ok()
 }
 
 /// The source revision of the last start in `runtime-launch.log`.
@@ -341,6 +342,7 @@ mod tests {
     #[test]
     fn the_key_changes_with_the_build_and_the_helper() {
         let base = key("a", "b", "build-1", "helper-1");
+        assert!(base.is_some());
         assert_ne!(key("a", "b", "build-2", "helper-1"), base);
         assert_ne!(key("a", "b", "build-1", "helper-2"), base);
         assert_ne!(key("a2", "b", "build-1", "helper-1"), base);

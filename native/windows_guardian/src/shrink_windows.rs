@@ -5,7 +5,7 @@
 //! `GetVirtualDiskOperationProgress` can give the documented percentage; this side always waits for it to end.
 use super::shrink::{Compacted, Copied, Facts, GuestDisk, Measured, ShrinkSeam, WINDOW_TEXT, WINDOW_TITLE, parse_measured};
 use super::startup_status::Status;
-use super::{FileSha256, Path, PathBuf, WslDistroConfig, attach_core, elevation, wsl_owned_disk};
+use super::{Path, PathBuf, Sha256, WslDistroConfig, attach_core, elevation, wsl_owned_disk};
 use std::ffi::{OsStr, c_void};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -260,7 +260,7 @@ impl Real {
 
 /// Copies with readers only allowed on the source, so nothing writes the disk while it is copied.
 fn transfer(mut source: File, mut target: Option<File>, cancel: &mut dyn FnMut() -> bool) -> super::Result<String> {
-    let mut hasher = FileSha256::new()?;
+    let mut hasher = Sha256::new()?;
     let mut buffer = vec![0; if target.is_some() { COPY_PIECE } else { PIECE }];
     loop {
         if cancel() { return Ok("cancelled".into()); }

@@ -109,8 +109,8 @@ pub fn record_first_prepare(root: &Path, registered: bool, seam: &mut dyn Seam) 
     write_status(root, &state, seam, Some((Choice::ApproveOnce, outcome)));
 }
 
-pub fn run_value_name(install_root: &Path) -> String {
-    format!("Agent Rocko {}", approve_once::id8(install_root))
+pub fn run_value_name(install_root: &Path) -> Result<String> {
+    Ok(format!("Agent Rocko {}", approve_once::id8(install_root)?))
 }
 
 pub fn run_value_data(install_root: &Path) -> String {
@@ -129,7 +129,7 @@ fn confirmed(install_root: &Path, choice: Choice, chosen: bool, seam: &mut dyn S
             Look::Changed(_) => "changed",
         },
         Choice::StartWithWindows => {
-            let name = run_value_name(install_root);
+            let Ok(name) = run_value_name(install_root) else { return "missing" };
             match seam.run_value(&name) {
                 Some(data) if data == run_value_data(install_root) => {
                     if seam.startup_turned_off(&name) { "turned-off-in-windows" } else { "ready" }
@@ -205,7 +205,7 @@ pub fn change(install_root: &Path, state_root: &Path, choice: Choice, on: bool, 
             let name = run_value_name(install_root);
             if !seam.yes_no(START_QUESTION) {
                 "declined"
-            } else if seam.set_run_value(&name, &run_value_data(install_root)) {
+            } else if name.is_ok_and(|name| seam.set_run_value(&name, &run_value_data(install_root))) {
                 after.start_with_windows = true;
                 "on"
             } else {
@@ -213,7 +213,7 @@ pub fn change(install_root: &Path, state_root: &Path, choice: Choice, on: bool, 
             }
         }
         (Choice::StartWithWindows, false) => {
-            if seam.delete_run_value(&run_value_name(install_root)) {
+            if run_value_name(install_root).is_ok_and(|name| seam.delete_run_value(&name)) {
                 after.start_with_windows = false;
                 "off"
             } else {

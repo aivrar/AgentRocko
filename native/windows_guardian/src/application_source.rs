@@ -107,7 +107,7 @@ pub fn prepare_runtime(state: &Path, command: &mut Command) -> Result<()> {
     let helper = directory.join("worker.py");
     checked(state, &helper)?;
     atomic_write(&helper, &helper_bytes())?;
-    command.env("AGENT_ROCKO_SOURCE_UPDATE_HELPER_SHA256", super::hex_sha256(&helper_bytes()));
+    command.env("AGENT_ROCKO_SOURCE_UPDATE_HELPER_SHA256", super::hex_sha256(&helper_bytes())?);
     Ok(())
 }
 
@@ -174,7 +174,7 @@ fn retained_notice(state: &Path, directory: &Path) -> Result<()> {
         if bytes != b"{\"retained_differences\":[]}\n" {
             append_event(state, "guardian.application-source.retained-config", "notice",
                 &[("details", "application-source/retained-differences.json".to_owned()),
-                  ("sha256", super::hex_sha256(&bytes))])?;
+                  ("sha256", super::hex_sha256(&bytes)?)])?;
         }
     }
     Ok(())
@@ -190,13 +190,14 @@ fn unchanged_since_check(directory: &Path, checkout: Option<&str>, build: &str, 
     let (Some(checkout), Some(installed)) = (checkout, source_fingerprint::installed(directory)) else {
         return false;
     };
-    stored_key(directory).as_deref() == Some(source_fingerprint::key(checkout, &installed, build, helper).as_str())
+    source_fingerprint::key(checkout, &installed, build, helper)
+        .is_some_and(|key| stored_key(directory).as_deref() == Some(key.as_str()))
 }
 
 fn remember_check(directory: &Path, log: &Path, checkout: Option<&str>, build: &str, helper: &str) -> Result<()> {
     let settled = read_bounded(log, MAX_HELPER_LOG_BYTES).is_ok_and(|raw| source_fingerprint::settled(&raw));
-    if let (true, Some(checkout), Some(installed)) = (settled, checkout, source_fingerprint::installed(directory)) {
-        let key = source_fingerprint::key(checkout, &installed, build, helper);
+    if let (true, Some(checkout), Some(installed)) = (settled, checkout, source_fingerprint::installed(directory))
+        && let Some(key) = source_fingerprint::key(checkout, &installed, build, helper) {
         atomic_write(&directory.join("startup-fingerprint"), key.as_bytes())?;
     }
     Ok(())
@@ -232,9 +233,12 @@ fn remember_refusal(state: &Path, directory: &Path, checkout: Option<&str>, buil
     if !valid_reason(reason) || !notice_says(state, directory, reason)? {
         return Ok(());
     }
+    let Some(key) = source_fingerprint::key(checkout, &installed, build, helper) else {
+        return Ok(());
+    };
     let path = directory.join(REFUSAL);
     checked(state, &path)?;
-    atomic_write(&path, format!("{}\n{reason}\n", source_fingerprint::key(checkout, &installed, build, helper)).as_bytes())
+    atomic_write(&path, format!("{key}\n{reason}\n").as_bytes())
 }
 
 /// The saved refusal's reason, only while everything it described is unchanged and its notice still says it.
@@ -249,7 +253,7 @@ fn unchanged_since_refusal(state: &Path, directory: &Path, checkout: Option<&str
         return None;
     }
     let installed = source_fingerprint::refused(directory)?;
-    (key == source_fingerprint::key(checkout, &installed, build, helper)).then(|| reason.to_owned())
+    (key == source_fingerprint::key(checkout, &installed, build, helper)?).then(|| reason.to_owned())
 }
 
 /// Saved when the start check prepares a request from the checkout: the parts
@@ -270,10 +274,11 @@ fn settle_accepted(state: &Path, directory: &Path, snapshot: Option<&str>, reque
         return Ok(());
     }
     let Some(installed) = source_fingerprint::installed(directory) else { return Ok(()); };
+    let Some(key) = source_fingerprint::key(checkout, &installed, build, helper) else { return Ok(()); };
     remove_refusal(directory);
     let stored = directory.join("startup-fingerprint");
     checked(state, &stored)?;
-    atomic_write(&stored, source_fingerprint::key(checkout, &installed, build, helper).as_bytes())?;
+    atomic_write(&stored, key.as_bytes())?;
     append_event(state, "guardian.application-source.startup", "accepted-key-saved",
         &[("request_id", request.to_owned())])
 }
@@ -373,7 +378,7 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     let directory = root(state)?;
     let stored = directory.join("startup-fingerprint");
     checked(state, &stored)?;
-    let helper_sha256 = super::hex_sha256(&helper_bytes());
+    let helper_sha256 = super::hex_sha256(&helper_bytes())?;
     let output = super::helper::output(Command::new(std::env::current_exe()?).arg("--guardian-checkout-key").arg(install),
         "Checking the source folder", &[])?;
     let checkout = output.status.success().then(|| String::from_utf8(output.stdout).ok()).flatten()

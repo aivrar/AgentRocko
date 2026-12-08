@@ -108,7 +108,7 @@ pub fn validate(config: &WslDistroConfig, state: &Path, root: &Path, archive: &P
     registration_owned(config, root)?;
     let mut evidence = if manifest.as_os_str().is_empty() { Vec::new() }
         else { read_bounded(manifest, super::MAX_CONTROL_BYTES)? };
-    if !evidence.is_empty() && super::hex_sha256(&evidence) != manifest_sha {
+    if !evidence.is_empty() && super::hex_sha256(&evidence)? != manifest_sha {
         return Err(fail("Import evidence differs from the exact verified envelope"));
     }
     if !evidence.windows(b"\"import_tail\"".len()).any(|value|value==b"\"import_tail\"") {
@@ -145,7 +145,7 @@ fn validate_evidence(config: &WslDistroConfig, state: &Path, root: &Path, build:
     registration_owned(config, root)?;
     let code = format!("{}\n{}", include_str!("../../../packaging/linux/import_completeness.py"),
         include_str!("initialize_import.py"));
-    let evidence_sha = super::hex_sha256(evidence);
+    let evidence_sha = super::hex_sha256(evidence)?;
     // The loader is invoked directly only to diagnose extraction. Missing
     // links or package files are refused, never recreated.
     // A real file prevents a guest which never reads stdin from blocking the watchdog.
