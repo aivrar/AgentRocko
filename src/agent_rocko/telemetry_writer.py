@@ -13,6 +13,7 @@ the operation log keeps its own line for each audit row.
 import collections
 import logging
 import math
+import sqlite3
 import threading
 import time
 
@@ -21,7 +22,22 @@ REPORT_SECONDS = 60
 STOP_SECONDS = 10
 COALESCE_SECONDS = 0.25
 BATCH_ROWS = 64  # Rows for one store per write_batch transaction (one commit).
+# W7: a batch whose commit met a transient SQLite lock, with none of its rows saved, is written again
+# up to this many times, waiting RETRY_SECONDS * attempt first. The store matches rows by identity,
+# so a row written twice is saved once. The retries add at most 1.5 s, also while stop() drains.
+BUSY_RETRIES = 2
+RETRY_SECONDS = 0.5
 logger = logging.getLogger(__name__)
+
+
+def transient_lock_error(error):
+    """True for SQLite's "database is locked" (SQLITE_BUSY/SQLITE_LOCKED): another connection held a lock."""
+    if not isinstance(error, sqlite3.OperationalError):
+        return False
+    code = getattr(error, "sqlite_errorcode", None)
+    if isinstance(code, int) and code & 0xFF in (5, 6):
+        return True
+    return "locked" in str(error).lower()
 
 
 def batch_context(authority):
@@ -120,27 +136,14 @@ class TelemetryWriter:
                 # store's lock is taken once and its segment/collector metadata written once per commit.
                 manager = batch_context(authority)
                 if manager is not None:
-                    batch_state = None
-                    try:
-                        with manager as batch_state:
-                            for r_sink, r_item, _ in batch:
-                                try:
-                                    r_sink(r_item)
-                                    if batch_state["in_tx"]:
-                                        batch_state["uncommitted"] += 1
-                                    else:
-                                        batch_state["committed"] += 1
-                                except Exception:
-                                    self.failed += 1
-                                    logger.exception("A telemetry row could not be written")
-                    except Exception:
-                        if batch_state is not None:
-                            self.written += batch_state["committed"]
-                            self.failed += batch_state["uncommitted"]
-                        logger.exception("A telemetry batch could not be committed")
-                    else:
-                        if batch_state is not None:
-                            self.written += batch_state["committed"] + batch_state["uncommitted"]
+                    attempt = 0
+                    while not self._write_round(manager, batch, final=attempt >= BUSY_RETRIES):
+                        attempt += 1
+                        time.sleep(RETRY_SECONDS * attempt)
+                        manager = batch_context(authority)
+                        if manager is None:
+                            self.failed += len(batch)
+                            break
                 else:
                     sink, item, _queued = batch[0]
                     try:
@@ -151,6 +154,38 @@ class TelemetryWriter:
                         logger.exception("A telemetry row could not be written")
             if time.monotonic() >= self._next_report:
                 self.report("minute")
+
+    def _write_round(self, manager, batch, *, final):
+        """Write one round in one write_batch. False (nothing counted) asks for one more try."""
+        batch_state = None
+        row_failures = 0
+        try:
+            with manager as batch_state:
+                for r_sink, r_item, _ in batch:
+                    try:
+                        r_sink(r_item)
+                        if batch_state["in_tx"]:
+                            batch_state["uncommitted"] += 1
+                        else:
+                            batch_state["committed"] += 1
+                    except Exception:
+                        row_failures += 1
+                        logger.exception("A telemetry row could not be written")
+        except Exception as error:
+            committed = 0 if batch_state is None else batch_state["committed"]
+            if not final and not committed and transient_lock_error(error):
+                logger.warning("A telemetry batch met a locked store and is written again: %s", error)
+                return False
+            self.failed += row_failures
+            if batch_state is not None:
+                self.written += batch_state["committed"]
+                self.failed += batch_state["uncommitted"]
+            logger.exception("A telemetry batch could not be committed")
+        else:
+            self.failed += row_failures
+            if batch_state is not None:
+                self.written += batch_state["committed"] + batch_state["uncommitted"]
+        return True
 
     def report(self, reason):
         """Send the backlog to `report`. Once a minute only if something changed or rows are waiting."""
