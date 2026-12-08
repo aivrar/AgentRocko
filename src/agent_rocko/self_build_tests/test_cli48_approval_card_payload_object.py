@@ -14,6 +14,8 @@ import fs from "node:fs";
 import vm from "node:vm";
 import {personOnlySettingLines, personOnlySettingValues, permissionLevelLines}
   from "./conversation-client.js";
+import {accountAccessApproval, githubRepositoryApproval, upstreamContributionApproval, upstreamPreviewRequest}
+  from "./connector-accounts.js";
 
 const source = fs.readFileSync("app.js", "utf8").replaceAll("\r\n", "\n");
 const start = source.indexOf("  const showApprovalReview =");
@@ -35,6 +37,8 @@ async function render(toolId, args, revision = 3) {
   const approvalDetails = element("div");
   const context = {review, approvalReview: review, approvalDetails, element,
     personOnlySettingLines, personOnlySettingValues, permissionLevelLines,
+    accountAccessApproval, githubRepositoryApproval, upstreamContributionApproval, upstreamPreviewRequest,
+    capsule: null,
     applicationClient: {invoke: async () => ({harness: {saved: {revision, settings: {}}}})},
     STORAGE_APPLY_TOOL: "storage", clearApprovalTimer() {}, updateApprovalDeadline() {},
     approvalSubmitting: false, approvalConfirm: {}, reviewApproval: {}, approvalConfirmLabel: {},

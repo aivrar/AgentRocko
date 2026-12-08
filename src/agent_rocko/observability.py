@@ -766,6 +766,10 @@ _FROZEN_FILTER_RETRY_SECONDS = 30.0
 # W7: a COMMIT refused with SQLITE_BUSY keeps its transaction; it is retried for this long.
 _COMMIT_BUSY_RETRY_SECONDS = 30.0
 _COMMIT_BUSY_MAX_DELAY_SECONDS = 1.0
+# A read refused with SQLITE_BUSY (a writer's EXCLUSIVE commit lock outlasted busy_timeout) is
+# retried for this long; nothing was read, so a retry cannot double-count anything.
+_READ_BUSY_RETRY_SECONDS = 10.0
+_READ_BUSY_MAX_DELAY_SECONDS = 0.5
 
 
 def _sqlite_busy(error: BaseException) -> bool:
@@ -1090,12 +1094,16 @@ class ObservabilityAuthority:
         cached = self._generation_cache
         if identity is not None and identity[1] and cached is not None and cached[0] == identity:
             return cached[1]
-        with self._connection() as connection:
-            value = str(
-                connection.execute(
-                    "SELECT generation FROM observability_meta WHERE singleton=1"
-                ).fetchone()[0]
-            )
+
+        def read() -> str:
+            with self._connection() as connection:
+                return str(
+                    connection.execute(
+                        "SELECT generation FROM observability_meta WHERE singleton=1"
+                    ).fetchone()[0]
+                )
+
+        value = self._read_retrying(read)
         if identity is not None and identity[1] and self._file_identity() == identity:
             self._generation_cache = (identity, value)
         return value
@@ -1175,6 +1183,26 @@ class ObservabilityAuthority:
             self._discard_writer()
         except Exception:
             pass
+
+    @staticmethod
+    def _read_retrying(read: Callable[[], Any]) -> Any:
+        """Run a read-only `read()`, retried while SQLite reports a transient lock.
+
+        A reader needs a SHARED lock, which a writer's EXCLUSIVE commit lock can
+        hold past busy_timeout on slow storage.  A read refused that way changed
+        nothing, so it is simply run again with a growing pause, for at most
+        _READ_BUSY_RETRY_SECONDS.  Any other error is raised at once.
+        """
+        deadline = time.monotonic() + _READ_BUSY_RETRY_SECONDS
+        delay = 0.05
+        while True:
+            try:
+                return read()
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error) or time.monotonic() + delay >= deadline:
+                    raise
+            time.sleep(delay)
+            delay = min(delay * 2, _READ_BUSY_MAX_DELAY_SECONDS)
 
     @staticmethod
     def _commit(connection: sqlite3.Connection) -> None:
@@ -2252,10 +2280,14 @@ class ObservabilityAuthority:
 
     def collectors(self, *, now_ns: int | None = None) -> tuple[dict[str, Any], ...]:
         now = max(time.time_ns(), 1) if now_ns is None else _positive(now_ns, "now_ns")
-        with self._connection() as connection:
-            rows = connection.execute(
-                "SELECT * FROM observability_collectors ORDER BY collector_id"
-            ).fetchall()
+
+        def read() -> list[sqlite3.Row]:
+            with self._connection() as connection:
+                return connection.execute(
+                    "SELECT * FROM observability_collectors ORDER BY collector_id"
+                ).fetchall()
+
+        rows = self._read_retrying(read)
         result = []
         for row in rows:
             definition = loads_bounded_json(

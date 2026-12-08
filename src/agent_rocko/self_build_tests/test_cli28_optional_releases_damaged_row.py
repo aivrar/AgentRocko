@@ -39,6 +39,7 @@ from agent_rocko.job_document_store import (
     JobDocumentError,
     JobDocumentIntegrityError,
 )
+from agent_rocko.native_release_preparation import _MAX_EXPANDED, _MAX_SOURCE
 from agent_rocko.optional_components import (
     OptionalComponentStateAuthority,
     OptionalComponentStateError,
@@ -65,8 +66,9 @@ TRUNCATED_REVIEW_JSON = b'{"owner_id":'
 TRUNCATED_STATE_JSON = b'{"schema_version":'
 OWNER = "capsule/cli28-owner"
 MAX_REVIEWS = 64
-MAX_SOURCE_BYTES = 512 * 1024**2
-MAX_EXPANDED_BYTES = 4 * 1024**3
+# The review's byte bounds are the code-owned recipe's own; a stale copy is refused as a changed recipe.
+MAX_SOURCE_BYTES = _MAX_SOURCE
+MAX_EXPANDED_BYTES = _MAX_EXPANDED
 
 _REPOS = {
     "inference.llama-cpp.stock": "ggml-org/llama.cpp",
