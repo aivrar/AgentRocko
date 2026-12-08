@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import logging
 import os
@@ -14,134 +15,10 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence
 
 from .bounded_json import BoundedJsonError, loads_bounded_json, read_bounded_json
 from .group_launch import base_interpreter
-from .application_readiness import project_application_readiness
-from .connector_application_services import (
-    build_connector_invoke_binding,
-    build_connector_manage_binding,
-    build_connector_manager,
-)
-from .mediated_backend_tools import MediatedBackendToolCatalog
-from .web_search import WebSearchRunner
-from .web_page_reader import WebPageReader
-from .browser_control import (
-    BrowserControlRuntime,
-    BrowserControlShutdownParticipant,
-    build_browser_control_application_service_binding,
-)
-from .canvas_application_services import build_canvas_application_service_bindings
-from .canvas_preview import CanvasPreviewRuntime, CanvasPreviewShutdownParticipant
-from .canvas_authority import CanvasAuthority, open_canvas_authority
-from .checkpoint_status import (
-    CheckpointStatusError,
-    create_status_adapter,
-)
-from .checkpoint_status_text import render_status_text
-from .distro_containment import ModelHarnessShutdownParticipant
-from .distro_runtime import DistroRuntimeComposition
-from .comfy_application_services import build_comfy_application_service_bindings
-from .comfy_bridge import ComfyBridge
-from .comfy_model_bindings import ComfyModelBindings
-from .comfy_private_supervisor import (
-    ComfySupervisorDirectory,
-    ComfySupervisorShutdownParticipant,
-)
-from .comfy_workflow_runtime import (
-    ComfyWorkflowRuntime,
-    PrivateWorkerComfyInstanceProvider,
-)
-from .comfy_workflow_catalog import ComfyWorkflowCatalog
-from .component_application_services import (
-    build_component_application_service_bindings,
-)
-from .component_pack_acquisition import (
-    ComponentPackResourceRequestFactory,
-    HttpsComponentPackDownloader,
-    QualifiedComponentPackAcquirer,
-)
-from .component_packs import (
-    QualifiedComponentPackManager,
-    QualifiedPackCacheProvider,
-    load_component_pack_locks,
-)
-from .creative_resource_leases import (
-    CreativeResourceLeaseAuthority,
-    CreativeResourceShutdownParticipant,
-)
-from .creative_resource_monitor import (
-    CreativeResourceLifecycleMonitor,
-    CreativeResourceMonitorShutdownParticipant,
-)
-from .control_application_services import (
-    DurableControlReceiptStore,  # noqa: F401 - self_build_tests check cli.py imports this
-    application_service_cancel_adapter,
-    build_control_application_service_bindings,
-    open_control_receipt_store,
-)
-from .api_contracts import build_api_contract_application_service_binding
-from .application_services import load_application_service_catalog
-from .harness_bootstrap import model_harness_enabled, model_harness_from_environment, inference_runtime_from_environment
-from .harness_application_services import (
-    build_harness_application_service_bindings,
-)
-from .git_publication_application_services import (
-    build_git_publication_application_service_bindings,
-)
-from .git_publication_authority import (
-    ReviewedGitPublicationAuthority,  # noqa: F401 - self_build_tests check cli.py imports this
-    open_git_publication_authority,
-)
-from .inference_team_adoption import (
-    InferenceTeamAdoptionAuthority,  # noqa: F401 - self_build_tests check cli.py imports this
-    open_inference_team_adoption_authority,
-)
-from .inference_model_fleet import (
-    InferenceModelFleetManager,
-    InferenceModelFleetShutdownParticipant,
-)
-from .inference_model_resolution import (
-    InferenceModelResolver,
-    InferenceRuntimeResolver,
-)
-from .hugging_face_access import HuggingFaceAccess
-from .provider_credentials import ProviderCredentialAuthority, provider_credential_root
-from .model_hub import ModelHubDownloadManager, ModelHubShutdownParticipant
-from .model_hub_application_services import (
-    build_model_hub_application_service_bindings,
-)
-from .model_route_execution import build_model_route_execution_resolver
-from .orchestrator_application_services import (
-    build_orchestrator_application_service_bindings,
-)
-from .orchestrator_fabric import OrchestratorFabric
-from .finished_media_application_services import (
-    build_finished_media_application_service_bindings,
-)
-from .finished_media_runtime import FinishedMediaRuntime
-from .hosted_media_runtime import HostedMediaRuntime
-from .hosted_media_application_services import (
-    HostedMediaShutdownParticipant, build_hosted_media_application_service_binding,
-)
-from .job_document_store import DurableJobDocumentStore
-from .media_audio_application_services import (
-    MediaAudioRuntime,
-    build_media_audio_application_service_binding,
-)
-from .native_component_product import NativeComponentProductService
-from .native_cli_startup import NativeCliStartupUpdates
-from .observability_segments import DEFAULT_SEGMENT_BYTES, DEFAULT_SEGMENT_EVENTS, MAX_SEGMENTS
-from .omni_application_services import (
-    MINIMAX_MUSIC3_ENGINE_ID,
-    build_omni_generation_application_service_binding,
-    build_omni_management_application_service_binding,
-)
-from .omni_private_worker import (
-    OmniPrivateWorkerManager,
-    OmniPrivateWorkerShutdownParticipant,
-)
 from .product_registry import (
     AGENT_ROCKO_SERVICE_ID,
     DEFAULT_AGENT_ROCKO_HOST,
@@ -150,111 +27,528 @@ from .product_registry import (
     ProductManifestValidationError,
     load_product_manifest,
 )
-from .product_application_services import build_core_product_application_services
-from .product_artifacts import ProductArtifactStore
-from .product_operation_contracts import ProductOperationProjectionDirectory
-from .product_operation_identity import ProductOperationIdentityRegistry
-from .product_state import (
-    ProductArtifactStoreStateProvider,
-    ProductOperationDirectoryStateProvider,
-    ProductStateProjection,
-)
-from .product_state_domain_providers import (
-    GlobalResourceStateProvider,
-    ModelRouteStateProvider,
-    ObservabilityTelemetryStateProvider,
-    OptionalComponentStateProvider,
-    OrchestratorGraphStateProvider,
-    PrivateWorkerStateProvider,
-    SelfBuildStatusStateProvider,
-    VmeProjectInventoryStateProvider,
-)
-from .resource_governed_native_process import ResourceGovernedNativeProcessRunner
-from .resource_contracts import ResourceVector
-from .production_self_build import host_self_build_resources
-from .product_operations import (
-    DiagnosticBundleBuilder,
-    ProductDoctor,
-    ProductUpdateProjection,
-)
-from .published_skill_route_application_services import (
-    build_published_skill_route_application_service_bindings,
-)
 from .operation_debug_log import OperationDebugLog
-from .log_application_services import build_log_application_service_binding
-from .observability import (
-    APPLICATION_AUDIT_COLLECTOR_ID,
-    ObservabilityAuthority,
-    build_observability_application_service_bindings,
-    open_observability_authority,
-    product_observability_collectors,
-    record_product_observability_collector_states,
-)
-from .optional_components import OptionalComponentStateAuthority
-from .repository_operation_runner import run_repository_operation
-from .repository_vertical_slice import RepositoryVerticalSliceOperation
-from .portable_qualification_profile import (
-    fresh_core_profile_from_environment,
-    reconcile_component_startup,
-)
-from .runtime_supervisor import (
-    AgentRockoRuntimeSupervisor,
-    RuntimeSupervisorShutdownParticipant,
-)
-from .schedule_dispatch_service import (
-    BoundedScheduleDispatchService,
-    ScheduleDispatchShutdownParticipant,
-)
-from .orchestration_workflow import OrchestrationWorkflowController
-from .orchestration_workflow_runtime import (
-    BoundedWorkflowRuntime,
-    workflow_max_active,
-    WorkflowRuntimeShutdownParticipant,
-)
-from .system_resource_observer import default_resource_counter_source
-from .tts_application_services import build_tts_application_service_bindings
 from .first_party_ui import load_first_party_ui_owner, page_poll_request, set_page_poll_rule
-from .served_ui import make_server_from_checkpoint
-from .settings_application_services import build_settings_application_service_bindings, first_party_scope_authorizer
-from .settings_authority import SettingsAuthority
-from .shared_dependency_graph import SharedPythonGraph
-from .remote_ingress import (
-    RemoteIngressAuthority,
-    RemoteIngressBindPolicy,
-    RemoteIngressConfiguration,
-    RemoteIngressLimits,
-    load_remote_ingress_configuration,
-)
-from .vme_project_store import AgentRockoVmeProjectStore
-from .vme_application_services import (
-    VmeApplicationAuthority,
-    build_vme_application_service_bindings,
-    build_vme_render_application_service_binding,
-)
-from .vme_audio_generation import (
-    VmeAudioGenerationRuntime,
-    build_vme_audio_application_service_binding,
-)
-from .vme_fluidsynth import VmeFluidSynthRenderer
-from .qualified_native_component import resolve_qualified_native_component_lock
-from .vme_beat_analysis import (
-    VmeBeatAnalysisRuntime,
-    VmeBeatShutdownParticipant,
-    build_vme_beat_analysis_application_service_binding,
-)
-from .vme_render_runtime import VmeProjectRenderRuntime, VmeRenderShutdownParticipant
-from .render_completion_delivery import RenderCompletionDelivery
-from .comfy_completion_delivery import ComfyCompletionDelivery
-from .production_stage_delivery import ProductionStageDelivery
-from .vme_speech_runtime import VmeSpeechBatchRuntime, VmeSpeechShutdownParticipant
-from .creator_production import CreatorProductionRuntime, CreatorProductionShutdownParticipant
-from .vme_transcription import (
-    build_vme_transcription_application_service_binding,
-)
-from .workspace_experiment_application_services import (
-    build_workspace_experiment_application_service_bindings,
-)
-from .workspace_experiments import WorkspaceExperimentAuthority, open_workspace_experiment_authority  # noqa: F401 - self_build_tests check cli.py imports this
+
+if TYPE_CHECKING:
+    # Wave 10 (boot): these names are imported on first use (_LAZY_MODULES below), not when cli is imported, so
+    # `import agent_rocko.cli` no longer loads every service module before main() runs. The imports stay here
+    # for readers, linters and the startup-wiring tests that read this file.
+    from .application_readiness import project_application_readiness
+    from .connector_application_services import (
+        build_connector_invoke_binding,
+        build_connector_manage_binding,
+        build_connector_manager,
+    )
+    from .mediated_backend_tools import MediatedBackendToolCatalog
+    from .web_search import WebSearchRunner
+    from .web_page_reader import WebPageReader
+    from .browser_control import (
+        BrowserControlRuntime,
+        BrowserControlShutdownParticipant,
+        build_browser_control_application_service_binding,
+    )
+    from .canvas_application_services import build_canvas_application_service_bindings
+    from .canvas_preview import CanvasPreviewRuntime, CanvasPreviewShutdownParticipant
+    from .canvas_authority import CanvasAuthority, open_canvas_authority
+    from .checkpoint_status import (
+        CheckpointStatusError,
+        create_status_adapter,
+    )
+    from .checkpoint_status_text import render_status_text
+    from .distro_containment import ModelHarnessShutdownParticipant
+    from .distro_runtime import DistroRuntimeComposition
+    from .comfy_application_services import build_comfy_application_service_bindings
+    from .comfy_bridge import ComfyBridge
+    from .comfy_model_bindings import ComfyModelBindings
+    from .comfy_private_supervisor import (
+        ComfySupervisorDirectory,
+        ComfySupervisorShutdownParticipant,
+    )
+    from .comfy_workflow_runtime import (
+        ComfyWorkflowRuntime,
+        PrivateWorkerComfyInstanceProvider,
+    )
+    from .comfy_workflow_catalog import ComfyWorkflowCatalog
+    from .component_application_services import (
+        build_component_application_service_bindings,
+    )
+    from .component_pack_acquisition import (
+        ComponentPackResourceRequestFactory,
+        HttpsComponentPackDownloader,
+        QualifiedComponentPackAcquirer,
+    )
+    from .component_packs import (
+        QualifiedComponentPackManager,
+        QualifiedPackCacheProvider,
+        load_component_pack_locks,
+    )
+    from .creative_resource_leases import (
+        CreativeResourceLeaseAuthority,
+        CreativeResourceShutdownParticipant,
+    )
+    from .creative_resource_monitor import (
+        CreativeResourceLifecycleMonitor,
+        CreativeResourceMonitorShutdownParticipant,
+    )
+    from .control_application_services import (
+        DurableControlReceiptStore,  # noqa: F401 - self_build_tests check cli.py imports this
+        application_service_cancel_adapter,
+        build_control_application_service_bindings,
+        open_control_receipt_store,
+    )
+    from .api_contracts import build_api_contract_application_service_binding
+    from .application_services import load_application_service_catalog
+    from .harness_bootstrap import model_harness_enabled, model_harness_from_environment, inference_runtime_from_environment
+    from .harness_application_services import (
+        build_harness_application_service_bindings,
+    )
+    from .git_publication_application_services import (
+        build_git_publication_application_service_bindings,
+    )
+    from .git_publication_authority import (
+        ReviewedGitPublicationAuthority,  # noqa: F401 - self_build_tests check cli.py imports this
+        open_git_publication_authority,
+    )
+    from .inference_team_adoption import (
+        InferenceTeamAdoptionAuthority,  # noqa: F401 - self_build_tests check cli.py imports this
+        open_inference_team_adoption_authority,
+    )
+    from .inference_model_fleet import (
+        InferenceModelFleetManager,
+        InferenceModelFleetShutdownParticipant,
+    )
+    from .inference_model_resolution import (
+        InferenceModelResolver,
+        InferenceRuntimeResolver,
+    )
+    from .hugging_face_access import HuggingFaceAccess
+    from .provider_credentials import ProviderCredentialAuthority, provider_credential_root
+    from .model_hub import ModelHubDownloadManager, ModelHubShutdownParticipant
+    from .model_hub_application_services import (
+        build_model_hub_application_service_bindings,
+    )
+    from .model_route_execution import build_model_route_execution_resolver
+    from .orchestrator_application_services import (
+        build_orchestrator_application_service_bindings,
+    )
+    from .orchestrator_fabric import OrchestratorFabric
+    from .finished_media_application_services import (
+        build_finished_media_application_service_bindings,
+    )
+    from .finished_media_runtime import FinishedMediaRuntime
+    from .hosted_media_runtime import HostedMediaRuntime
+    from .hosted_media_application_services import (
+        HostedMediaShutdownParticipant, build_hosted_media_application_service_binding,
+    )
+    from .job_document_store import DurableJobDocumentStore
+    from .media_audio_application_services import (
+        MediaAudioRuntime,
+        build_media_audio_application_service_binding,
+    )
+    from .native_component_product import NativeComponentProductService
+    from .native_cli_startup import NativeCliStartupUpdates
+    from .observability_segments import DEFAULT_SEGMENT_BYTES, DEFAULT_SEGMENT_EVENTS, MAX_SEGMENTS
+    from .omni_application_services import (
+        MINIMAX_MUSIC3_ENGINE_ID,
+        build_omni_generation_application_service_binding,
+        build_omni_management_application_service_binding,
+    )
+    from .omni_private_worker import (
+        OmniPrivateWorkerManager,
+        OmniPrivateWorkerShutdownParticipant,
+    )
+    from .product_application_services import build_core_product_application_services
+    from .product_artifacts import ProductArtifactStore
+    from .product_operation_contracts import ProductOperationProjectionDirectory
+    from .product_operation_identity import ProductOperationIdentityRegistry
+    from .product_state import (
+        ProductArtifactStoreStateProvider,
+        ProductOperationDirectoryStateProvider,
+        ProductStateProjection,
+    )
+    from .product_state_domain_providers import (
+        GlobalResourceStateProvider,
+        ModelRouteStateProvider,
+        ObservabilityTelemetryStateProvider,
+        OptionalComponentStateProvider,
+        OrchestratorGraphStateProvider,
+        PrivateWorkerStateProvider,
+        SelfBuildStatusStateProvider,
+        VmeProjectInventoryStateProvider,
+    )
+    from .resource_governed_native_process import ResourceGovernedNativeProcessRunner
+    from .resource_contracts import ResourceVector
+    from .production_self_build import host_self_build_resources
+    from .product_operations import (
+        DiagnosticBundleBuilder,
+        ProductDoctor,
+        ProductUpdateProjection,
+    )
+    from .published_skill_route_application_services import (
+        build_published_skill_route_application_service_bindings,
+    )
+    from .log_application_services import build_log_application_service_binding
+    from .observability import (
+        APPLICATION_AUDIT_COLLECTOR_ID,
+        ObservabilityAuthority,
+        build_observability_application_service_bindings,
+        open_observability_authority,
+        product_observability_collectors,
+        record_product_observability_collector_states,
+    )
+    from .optional_components import OptionalComponentStateAuthority
+    from .repository_operation_runner import run_repository_operation
+    from .repository_vertical_slice import RepositoryVerticalSliceOperation
+    from .portable_qualification_profile import (
+        fresh_core_profile_from_environment,
+        reconcile_component_startup,
+    )
+    from .runtime_supervisor import (
+        AgentRockoRuntimeSupervisor,
+        RuntimeSupervisorShutdownParticipant,
+    )
+    from .schedule_dispatch_service import (
+        BoundedScheduleDispatchService,
+        ScheduleDispatchShutdownParticipant,
+    )
+    from .orchestration_workflow import OrchestrationWorkflowController
+    from .orchestration_workflow_runtime import (
+        BoundedWorkflowRuntime,
+        workflow_max_active,
+        WorkflowRuntimeShutdownParticipant,
+    )
+    from .system_resource_observer import default_resource_counter_source
+    from .tts_application_services import build_tts_application_service_bindings
+    from .served_ui import make_server_from_checkpoint
+    from .settings_application_services import build_settings_application_service_bindings, first_party_scope_authorizer
+    from .settings_authority import SettingsAuthority
+    from .shared_dependency_graph import SharedPythonGraph
+    from .remote_ingress import (
+        RemoteIngressAuthority,
+        RemoteIngressBindPolicy,
+        RemoteIngressConfiguration,
+        RemoteIngressLimits,
+        load_remote_ingress_configuration,
+    )
+    from .vme_project_store import AgentRockoVmeProjectStore
+    from .vme_application_services import (
+        VmeApplicationAuthority,
+        build_vme_application_service_bindings,
+        build_vme_render_application_service_binding,
+    )
+    from .vme_audio_generation import (
+        VmeAudioGenerationRuntime,
+        build_vme_audio_application_service_binding,
+    )
+    from .vme_fluidsynth import VmeFluidSynthRenderer
+    from .qualified_native_component import resolve_qualified_native_component_lock
+    from .vme_beat_analysis import (
+        VmeBeatAnalysisRuntime,
+        VmeBeatShutdownParticipant,
+        build_vme_beat_analysis_application_service_binding,
+    )
+    from .vme_render_runtime import VmeProjectRenderRuntime, VmeRenderShutdownParticipant
+    from .render_completion_delivery import RenderCompletionDelivery
+    from .comfy_completion_delivery import ComfyCompletionDelivery
+    from .production_stage_delivery import ProductionStageDelivery
+    from .vme_speech_runtime import VmeSpeechBatchRuntime, VmeSpeechShutdownParticipant
+    from .creator_production import CreatorProductionRuntime, CreatorProductionShutdownParticipant
+    from .vme_transcription import (
+        build_vme_transcription_application_service_binding,
+    )
+    from .workspace_experiment_application_services import (
+        build_workspace_experiment_application_service_bindings,
+    )
+    from .workspace_experiments import WorkspaceExperimentAuthority, open_workspace_experiment_authority  # noqa: F401 - self_build_tests check cli.py imports this
+
+
+# Wave 10 (boot): module -> names imported lazily. Kept in step with the TYPE_CHECKING imports above (a self-build
+# test compares the two). A name is imported the first time something asks for it: an attribute read of the module
+# (cli.Name, from-import, patch) through __getattr__, or a _load_lazy() call before a function uses it by name.
+_LAZY_MODULES: dict[str, tuple[str, ...]] = {
+    ".application_readiness": ("project_application_readiness",),
+    ".connector_application_services": (
+        "build_connector_invoke_binding",
+        "build_connector_manage_binding",
+        "build_connector_manager",
+    ),
+    ".mediated_backend_tools": ("MediatedBackendToolCatalog",),
+    ".web_search": ("WebSearchRunner",),
+    ".web_page_reader": ("WebPageReader",),
+    ".browser_control": (
+        "BrowserControlRuntime",
+        "BrowserControlShutdownParticipant",
+        "build_browser_control_application_service_binding",
+    ),
+    ".canvas_application_services": ("build_canvas_application_service_bindings",),
+    ".canvas_preview": (
+        "CanvasPreviewRuntime",
+        "CanvasPreviewShutdownParticipant",
+    ),
+    ".canvas_authority": (
+        "CanvasAuthority",
+        "open_canvas_authority",
+    ),
+    ".checkpoint_status": (
+        "CheckpointStatusError",
+        "create_status_adapter",
+    ),
+    ".checkpoint_status_text": ("render_status_text",),
+    ".distro_containment": ("ModelHarnessShutdownParticipant",),
+    ".distro_runtime": ("DistroRuntimeComposition",),
+    ".comfy_application_services": ("build_comfy_application_service_bindings",),
+    ".comfy_bridge": ("ComfyBridge",),
+    ".comfy_model_bindings": ("ComfyModelBindings",),
+    ".comfy_private_supervisor": (
+        "ComfySupervisorDirectory",
+        "ComfySupervisorShutdownParticipant",
+    ),
+    ".comfy_workflow_runtime": (
+        "ComfyWorkflowRuntime",
+        "PrivateWorkerComfyInstanceProvider",
+    ),
+    ".comfy_workflow_catalog": ("ComfyWorkflowCatalog",),
+    ".component_application_services": ("build_component_application_service_bindings",),
+    ".component_pack_acquisition": (
+        "ComponentPackResourceRequestFactory",
+        "HttpsComponentPackDownloader",
+        "QualifiedComponentPackAcquirer",
+    ),
+    ".component_packs": (
+        "QualifiedComponentPackManager",
+        "QualifiedPackCacheProvider",
+        "load_component_pack_locks",
+    ),
+    ".creative_resource_leases": (
+        "CreativeResourceLeaseAuthority",
+        "CreativeResourceShutdownParticipant",
+    ),
+    ".creative_resource_monitor": (
+        "CreativeResourceLifecycleMonitor",
+        "CreativeResourceMonitorShutdownParticipant",
+    ),
+    ".control_application_services": (
+        "DurableControlReceiptStore",
+        "application_service_cancel_adapter",
+        "build_control_application_service_bindings",
+        "open_control_receipt_store",
+    ),
+    ".api_contracts": ("build_api_contract_application_service_binding",),
+    ".application_services": ("load_application_service_catalog",),
+    ".harness_bootstrap": (
+        "model_harness_enabled",
+        "model_harness_from_environment",
+        "inference_runtime_from_environment",
+    ),
+    ".harness_application_services": ("build_harness_application_service_bindings",),
+    ".git_publication_application_services": ("build_git_publication_application_service_bindings",),
+    ".git_publication_authority": (
+        "ReviewedGitPublicationAuthority",
+        "open_git_publication_authority",
+    ),
+    ".inference_team_adoption": (
+        "InferenceTeamAdoptionAuthority",
+        "open_inference_team_adoption_authority",
+    ),
+    ".inference_model_fleet": (
+        "InferenceModelFleetManager",
+        "InferenceModelFleetShutdownParticipant",
+    ),
+    ".inference_model_resolution": (
+        "InferenceModelResolver",
+        "InferenceRuntimeResolver",
+    ),
+    ".hugging_face_access": ("HuggingFaceAccess",),
+    ".provider_credentials": (
+        "ProviderCredentialAuthority",
+        "provider_credential_root",
+    ),
+    ".model_hub": (
+        "ModelHubDownloadManager",
+        "ModelHubShutdownParticipant",
+    ),
+    ".model_hub_application_services": ("build_model_hub_application_service_bindings",),
+    ".model_route_execution": ("build_model_route_execution_resolver",),
+    ".orchestrator_application_services": ("build_orchestrator_application_service_bindings",),
+    ".orchestrator_fabric": ("OrchestratorFabric",),
+    ".finished_media_application_services": ("build_finished_media_application_service_bindings",),
+    ".finished_media_runtime": ("FinishedMediaRuntime",),
+    ".hosted_media_runtime": ("HostedMediaRuntime",),
+    ".hosted_media_application_services": (
+        "HostedMediaShutdownParticipant",
+        "build_hosted_media_application_service_binding",
+    ),
+    ".job_document_store": ("DurableJobDocumentStore",),
+    ".media_audio_application_services": (
+        "MediaAudioRuntime",
+        "build_media_audio_application_service_binding",
+    ),
+    ".native_component_product": ("NativeComponentProductService",),
+    ".native_cli_startup": ("NativeCliStartupUpdates",),
+    ".observability_segments": (
+        "DEFAULT_SEGMENT_BYTES",
+        "DEFAULT_SEGMENT_EVENTS",
+        "MAX_SEGMENTS",
+    ),
+    ".omni_application_services": (
+        "MINIMAX_MUSIC3_ENGINE_ID",
+        "build_omni_generation_application_service_binding",
+        "build_omni_management_application_service_binding",
+    ),
+    ".omni_private_worker": (
+        "OmniPrivateWorkerManager",
+        "OmniPrivateWorkerShutdownParticipant",
+    ),
+    ".product_application_services": ("build_core_product_application_services",),
+    ".product_artifacts": ("ProductArtifactStore",),
+    ".product_operation_contracts": ("ProductOperationProjectionDirectory",),
+    ".product_operation_identity": ("ProductOperationIdentityRegistry",),
+    ".product_state": (
+        "ProductArtifactStoreStateProvider",
+        "ProductOperationDirectoryStateProvider",
+        "ProductStateProjection",
+    ),
+    ".product_state_domain_providers": (
+        "GlobalResourceStateProvider",
+        "ModelRouteStateProvider",
+        "ObservabilityTelemetryStateProvider",
+        "OptionalComponentStateProvider",
+        "OrchestratorGraphStateProvider",
+        "PrivateWorkerStateProvider",
+        "SelfBuildStatusStateProvider",
+        "VmeProjectInventoryStateProvider",
+    ),
+    ".resource_governed_native_process": ("ResourceGovernedNativeProcessRunner",),
+    ".resource_contracts": ("ResourceVector",),
+    ".production_self_build": ("host_self_build_resources",),
+    ".product_operations": (
+        "DiagnosticBundleBuilder",
+        "ProductDoctor",
+        "ProductUpdateProjection",
+    ),
+    ".published_skill_route_application_services": ("build_published_skill_route_application_service_bindings",),
+    ".log_application_services": ("build_log_application_service_binding",),
+    ".observability": (
+        "APPLICATION_AUDIT_COLLECTOR_ID",
+        "ObservabilityAuthority",
+        "build_observability_application_service_bindings",
+        "open_observability_authority",
+        "product_observability_collectors",
+        "record_product_observability_collector_states",
+    ),
+    ".optional_components": ("OptionalComponentStateAuthority",),
+    ".repository_operation_runner": ("run_repository_operation",),
+    ".repository_vertical_slice": ("RepositoryVerticalSliceOperation",),
+    ".portable_qualification_profile": (
+        "fresh_core_profile_from_environment",
+        "reconcile_component_startup",
+    ),
+    ".runtime_supervisor": (
+        "AgentRockoRuntimeSupervisor",
+        "RuntimeSupervisorShutdownParticipant",
+    ),
+    ".schedule_dispatch_service": (
+        "BoundedScheduleDispatchService",
+        "ScheduleDispatchShutdownParticipant",
+    ),
+    ".orchestration_workflow": ("OrchestrationWorkflowController",),
+    ".orchestration_workflow_runtime": (
+        "BoundedWorkflowRuntime",
+        "workflow_max_active",
+        "WorkflowRuntimeShutdownParticipant",
+    ),
+    ".system_resource_observer": ("default_resource_counter_source",),
+    ".tts_application_services": ("build_tts_application_service_bindings",),
+    ".served_ui": ("make_server_from_checkpoint",),
+    ".settings_application_services": (
+        "build_settings_application_service_bindings",
+        "first_party_scope_authorizer",
+    ),
+    ".settings_authority": ("SettingsAuthority",),
+    ".shared_dependency_graph": ("SharedPythonGraph",),
+    ".remote_ingress": (
+        "RemoteIngressAuthority",
+        "RemoteIngressBindPolicy",
+        "RemoteIngressConfiguration",
+        "RemoteIngressLimits",
+        "load_remote_ingress_configuration",
+    ),
+    ".vme_project_store": ("AgentRockoVmeProjectStore",),
+    ".vme_application_services": (
+        "VmeApplicationAuthority",
+        "build_vme_application_service_bindings",
+        "build_vme_render_application_service_binding",
+    ),
+    ".vme_audio_generation": (
+        "VmeAudioGenerationRuntime",
+        "build_vme_audio_application_service_binding",
+    ),
+    ".vme_fluidsynth": ("VmeFluidSynthRenderer",),
+    ".qualified_native_component": ("resolve_qualified_native_component_lock",),
+    ".vme_beat_analysis": (
+        "VmeBeatAnalysisRuntime",
+        "VmeBeatShutdownParticipant",
+        "build_vme_beat_analysis_application_service_binding",
+    ),
+    ".vme_render_runtime": (
+        "VmeProjectRenderRuntime",
+        "VmeRenderShutdownParticipant",
+    ),
+    ".render_completion_delivery": ("RenderCompletionDelivery",),
+    ".comfy_completion_delivery": ("ComfyCompletionDelivery",),
+    ".production_stage_delivery": ("ProductionStageDelivery",),
+    ".vme_speech_runtime": (
+        "VmeSpeechBatchRuntime",
+        "VmeSpeechShutdownParticipant",
+    ),
+    ".creator_production": (
+        "CreatorProductionRuntime",
+        "CreatorProductionShutdownParticipant",
+    ),
+    ".vme_transcription": ("build_vme_transcription_application_service_binding",),
+    ".workspace_experiment_application_services": ("build_workspace_experiment_application_service_bindings",),
+    ".workspace_experiments": (
+        "WorkspaceExperimentAuthority",
+        "open_workspace_experiment_authority",
+    ),
+}
+_LAZY_IMPORTS: dict[str, tuple[str, str]] = {
+    name: (module, name) for module, names in _LAZY_MODULES.items() for name in names
+}
+
+
+def _resolve(name: str) -> Any:
+    """The value of one lazily imported name, imported on first use. A value this module already holds (an earlier
+    resolve, or a test's monkeypatch or patch) wins, exactly as it would over an eager import."""
+    namespace = globals()
+    try:
+        return namespace[name]
+    except KeyError:
+        pass
+    try:
+        module_name, attribute = _LAZY_IMPORTS[name]
+    except KeyError:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from None
+    value = getattr(importlib.import_module(module_name, __package__), attribute)
+    return namespace.setdefault(name, value)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_IMPORTS:
+        return _resolve(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY_IMPORTS))
+
+
+def _load_lazy(*names: str) -> None:
+    """Bind the named lazy imports (every one when none is named, in the original import order) before a function
+    uses them by bare name. A name a test already patched keeps its patched value."""
+    for name in names or tuple(_LAZY_IMPORTS):
+        _resolve(name)
 
 
 logger = logging.getLogger(__name__)
@@ -275,6 +569,7 @@ def _build_generic_omni_manager(
 ) -> OmniPrivateWorkerManager | None:
     """Join generic Omni workers to the one existing H1/H2 composition."""
 
+    _load_lazy("OmniPrivateWorkerManager")
     if composition.resource_broker is None:
         return None
     default_cache_root = (
@@ -303,6 +598,11 @@ def _build_vme_fluidsynth_renderer(
     pack_service: QualifiedComponentPackManager,
 ) -> VmeFluidSynthRenderer | None:
     """Bind exact managed assets without loading or installing the synthesizer."""
+    _load_lazy(
+        "ResourceGovernedNativeProcessRunner",
+        "VmeFluidSynthRenderer",
+        "resolve_qualified_native_component_lock",
+    )
     if composition.resource_broker is None or composition.containment is None:
         return None
     entry = next((item for item in native_service.catalog["components"]
@@ -341,6 +641,14 @@ def _build_component_pack_service(
 ) -> QualifiedComponentPackManager:
     """Bind qualified pack cache acquisition to the live product H2 authority."""
 
+    _load_lazy(
+        "ComponentPackResourceRequestFactory",
+        "HttpsComponentPackDownloader",
+        "QualifiedComponentPackAcquirer",
+        "QualifiedComponentPackManager",
+        "QualifiedPackCacheProvider",
+        "load_component_pack_locks",
+    )
     default_cache_root = (
         Path("/var/cache/agent-rocko")
         if os.name == "posix"
@@ -689,6 +997,7 @@ def _load_review_verdict(path: Path | None) -> Any:
 
 
 def _product_operations_context(requested_mode: str) -> dict[str, Any]:
+    _load_lazy("OptionalComponentStateAuthority")
     marker = Path("/etc/agent-rocko-release")
     mode = (
         "installed"
@@ -749,6 +1058,7 @@ def _configured_remote_ingress_authority(
     *,
     audit_sink=None,
 ) -> tuple[RemoteIngressAuthority, RemoteIngressConfiguration]:
+    _load_lazy("RemoteIngressAuthority", "load_remote_ingress_configuration")
     configuration = load_remote_ingress_configuration()
     authority = RemoteIngressAuthority(
         database_path,
@@ -1267,6 +1577,7 @@ def _combined_application_service_audit_sink(
     off the caller's thread, keeping the time it happened.
     """
 
+    _load_lazy("APPLICATION_AUDIT_COLLECTOR_ID")
     log_sink = _application_service_audit_sink(operation_log)
     read_sink = None if read_log is None else _application_service_audit_sink(read_log)
     # F8 P4: with no observability store (it could not be opened at start), audits still reach the logs.
@@ -1381,6 +1692,7 @@ def _combined_application_service_audit_sink(
 
 
 def _remote_ingress_transport(args: argparse.Namespace):
+    _load_lazy("RemoteIngressBindPolicy")
     if (args.tls_cert is None) != (args.tls_key is None):
         raise ValueError("TLS certificate and key must be provided together")
     if args.trusted_reverse_proxy and args.tls_cert is not None:
@@ -1421,6 +1733,7 @@ def _resume_operation(
     run_inputs: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Recover and resume only the authoritative repository checkpoint."""
+    _load_lazy("RepositoryVerticalSliceOperation", "run_repository_operation")
     operation = RepositoryVerticalSliceOperation.reconstruct(checkpoint)
     state = operation.state
     if state.path.operation_status == "completed":
@@ -1478,6 +1791,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run the narrow AgentRocko foundation command."""
     args = _parser().parse_args(argv)
     if args.command == "remote-client":
+        _load_lazy("RemoteIngressLimits")
         try:
             authority, ingress_configuration = _configured_remote_ingress_authority(
                 _remote_ingress_database()
@@ -1542,6 +1856,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 1
     if args.command == "distro":
+        _load_lazy("DistroRuntimeComposition")
         if args.distro_command != "shutdown":  # pragma: no cover
             return 2
         # Source348a: the first act, before anything is stopped, so the guardian never restarts a Shut down.
@@ -1564,6 +1879,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         return 0
     if args.command == "product" and args.product_command == "component":
+        _load_lazy("NativeComponentProductService")
         try:
             service = NativeComponentProductService.from_environment()
             if args.component_command == "plan":
@@ -1602,6 +1918,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "updates",
         "diagnostics",
     }:
+        _load_lazy(
+            "OptionalComponentStateAuthority",
+            "ProductUpdateProjection",
+            "ProductDoctor",
+            "DiagnosticBundleBuilder",
+        )
         try:
             context = _product_operations_context(getattr(args, "mode", "auto"))
             operation_log = context["operation_log"]
@@ -1682,6 +2004,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.port < 0 or args.port > 65535:
             print("error: port must be between 0 and 65535", file=sys.stderr)
             return 1
+        # Wave 10 (boot): serve composes every service, so it binds every lazy import here, before its
+        # startup clock starts (as before, the milestones measure composition, not imports).
+        _load_lazy()
         runtime = None
         harness = None
         vme_runtime = None
@@ -3171,6 +3496,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 _startup_milestone("application_bindings")
                 self_index_monitor = orchestrator_fabric.prepare_self_index(application_services)
+                # Wave 10: hold the first schedule clock tick until AR serves (serving() below the listener).
+                schedule_dispatch_service.hold()
                 schedule_dispatch_service.start()
                 # The historical workflow scan waits until AR serves (serving() below the listener); new
                 # submissions still launch at once.
@@ -3277,6 +3604,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 self_index_monitor.serving()  # The same point; the implementation index opens after its settle.
             if workflow_runtime is not None:
                 workflow_runtime.serving()  # The same point; the historical workflow scan may begin.
+            if schedule_dispatch_service is not None:
+                schedule_dispatch_service.serving()  # Wave 10: the same point; the schedule clock may begin.
             if composition is not None and composition.resource_broker is not None:
                 resource_retention_thread = _start_resource_retention(
                     composition.resource_broker, resource_retention_stop
@@ -3310,6 +3639,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 signal.signal(signal.SIGTERM, previous_sigterm)
         return result
     if args.command == "operation":
+        _load_lazy("run_repository_operation", "CheckpointStatusError", "create_status_adapter", "render_status_text")
         if args.operation_command in {"run", "resume"}:
             try:
                 run_inputs = {

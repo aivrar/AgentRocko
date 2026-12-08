@@ -9,14 +9,18 @@ from __future__ import annotations
 from .runtime_distro import runtime_distro
 
 import hashlib
+import hmac
 import json
 import math
+import operator
 import os
 import queue
 import re
 import shutil
 import sqlite3
 import stat
+import struct
+import sys
 import tempfile
 import threading
 import time
@@ -27,6 +31,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -763,6 +768,25 @@ _RECENT_IDENTITY_LIMIT = 4096
 _FROZEN_FILTER_CHUNK_ROWS = 2000
 _FROZEN_FILTER_CHUNK_PAUSE_SECONDS = 0.002
 _FROZEN_FILTER_RETRY_SECONDS = 30.0
+# W10: a chunk refused with SQLITE_BUSY is retried (lock released between tries) for this long,
+# so one short lock hiccup no longer throws away a whole scan for _FROZEN_FILTER_RETRY_SECONDS.
+_FROZEN_FILTER_BUSY_RETRY_SECONDS = 10.0
+_FROZEN_FILTER_BUSY_MAX_DELAY_SECONDS = 0.25
+# W10: a frozen segment's filter is persisted beside it, so a restart loads ~1-2 MiB instead
+# of rescanning its two unique indexes.  The file is only a cache: any mismatch, damage or
+# I/O error is ignored and the filter is rebuilt by the background scan.
+_FILTER_SIDECAR_SUFFIX = ".idfilter"
+_FILTER_SIDECAR_MAGIC = b"AROBSFLT\x01"
+_FILTER_SIDECAR_VERSION = 1
+_FILTER_SIDECAR_HASH_ALG = "blake2b-64-le"
+_FILTER_SIDECAR_MAX_BYTES = 64 * 1024**2
+_FILTER_SIDECAR_MAX_HEADER_BYTES = 4096
+_FILTER_SIDECAR_DIGEST_BYTES = 32
+# W10: the persistent writer's page cache (64 MiB) and, on POSIX only, a bounded memory map
+# (256 MiB) keep a ~128 MiB segment's unique-index B-trees resident.  mmap stays off on
+# Windows, where a mapped file blocks renames and unlinks of the store and its journal.
+_OBSERVABILITY_CACHE_SIZE_KIB = 65536
+_OBSERVABILITY_MMAP_BYTES = 268435456
 # W7: a COMMIT refused with SQLITE_BUSY keeps its transaction; it is retried for this long.
 _COMMIT_BUSY_RETRY_SECONDS = 30.0
 _COMMIT_BUSY_MAX_DELAY_SECONDS = 1.0
@@ -804,9 +828,196 @@ def _sidecar_is_hot(path: str, suffix: str, entry: Any) -> bool:
     return len(header) < _JOURNAL_HEADER_BYTES or any(header)
 
 
+_INT64_LE = struct.Struct("<q")
+_UINT32_LE = struct.Struct("<I")
+
+
+def _identity_hash(domain: bytes, *parts: Any) -> int:
+    """Deterministic signed 64-bit hash of length-prefixed UTF-8 parts under a domain.
+
+    Unlike hash(), it is the same in every process (no PYTHONHASHSEED salt), so
+    a filter built by one run can be persisted and reused by the next.
+    """
+    chunks = [_UINT32_LE.pack(len(domain)), domain]
+    for part in parts:
+        encoded = str(part).encode("utf-8", "surrogatepass")
+        chunks.append(_UINT32_LE.pack(len(encoded)))
+        chunks.append(encoded)
+    return _INT64_LE.unpack(hashlib.blake2b(b"".join(chunks), digest_size=8).digest())[0]
+
+
 def _identity_keys(event_id: str, source_id: str, source_cursor: str) -> tuple[int, int]:
-    """In-process hashes of an event's two unique identities (event_id; source pair)."""
-    return hash(("event_id", event_id)), hash(("source", source_id, source_cursor))
+    """Stable hashes of an event's two unique identities (event_id; source pair)."""
+    return (
+        _identity_hash(b"event_id", event_id),
+        _identity_hash(b"source", source_id, source_cursor),
+    )
+
+
+def _frozen_filter_sidecar_path(segment_path: str | Path) -> str:
+    return f"{segment_path}{_FILTER_SIDECAR_SUFFIX}"
+
+
+def _frozen_filter_sidecar_header(
+    *, generation: str, segment_id: int, top_sequence: int, st_size: int, count: int
+) -> bytes:
+    return json.dumps(
+        {
+            "version": _FILTER_SIDECAR_VERSION,
+            "hash_alg": _FILTER_SIDECAR_HASH_ALG,
+            "generation": generation,
+            "segment_id": segment_id,
+            "top_sequence": top_sequence,
+            "st_size": st_size,
+            "count": count,
+        },
+        sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+    ).encode("ascii")
+
+
+def _encode_frozen_filter_sidecar(
+    hashes: array, *, generation: str, segment_id: int, top_sequence: int, st_size: int
+) -> bytes:
+    """magic, u32 header length, JSON header, little-endian int64 hashes, SHA-256 of all before."""
+    values = array("q", hashes)
+    if sys.byteorder == "big":
+        values.byteswap()
+    header = _frozen_filter_sidecar_header(
+        generation=generation, segment_id=segment_id, top_sequence=top_sequence,
+        st_size=st_size, count=len(values),
+    )
+    body = b"".join((_FILTER_SIDECAR_MAGIC, _UINT32_LE.pack(len(header)), header, values.tobytes()))
+    return body + hashlib.sha256(body).digest()
+
+
+def _decode_frozen_filter_sidecar(
+    data: bytes, *, generation: str, segment_id: int, top_sequence: int, st_size: int
+) -> array | None:
+    """The sorted hashes, or None unless every byte and binding checks out."""
+    magic = _FILTER_SIDECAR_MAGIC
+    start = len(magic) + _UINT32_LE.size
+    if len(data) < start + _FILTER_SIDECAR_DIGEST_BYTES or not data.startswith(magic):
+        return None
+    body = data[:-_FILTER_SIDECAR_DIGEST_BYTES]
+    if not hmac.compare_digest(
+        hashlib.sha256(body).digest(), data[-_FILTER_SIDECAR_DIGEST_BYTES:]
+    ):
+        return None
+    (header_length,) = _UINT32_LE.unpack_from(body, len(magic))
+    if header_length > _FILTER_SIDECAR_MAX_HEADER_BYTES or start + header_length > len(body):
+        return None
+    try:
+        header = json.loads(body[start:start + header_length].decode("ascii"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    expected: dict[str, Any] = {
+        "version": _FILTER_SIDECAR_VERSION,
+        "hash_alg": _FILTER_SIDECAR_HASH_ALG,
+        "generation": generation,
+        "segment_id": segment_id,
+        "top_sequence": top_sequence,
+        "st_size": st_size,
+    }
+    if not isinstance(header, dict) or set(header) != {*expected, "count"}:
+        return None
+    for key, value in expected.items():
+        if type(header[key]) is not type(value) or header[key] != value:
+            return None
+    count = header["count"]
+    payload = body[start + header_length:]
+    if type(count) is not int or count < 0 or count * 8 != len(payload):
+        return None
+    hashes = array("q")
+    hashes.frombytes(payload)
+    if sys.byteorder == "big":
+        hashes.byteswap()
+    # bisect needs ascending order; a reordered payload would hide identities.
+    if not all(map(operator.le, hashes, islice(hashes, 1, None))):
+        return None
+    return hashes
+
+
+def _load_frozen_filter_sidecar(
+    segment_path: str, *, token: tuple[int, int, int, int], generation: str, segment_id: int
+) -> "_FrozenIdentityFilter | None":
+    """A validated persisted filter for the segment file `token` describes, else None.
+
+    token is (st_dev, st_ino, top_sequence, st_size) of the segment file now.
+    A symlink, non-regular or oversized file, or any read error, is ignored.
+    """
+    sidecar = _frozen_filter_sidecar_path(segment_path)
+    try:
+        status = os.lstat(sidecar)
+        if not stat.S_ISREG(status.st_mode) or status.st_size > _FILTER_SIDECAR_MAX_BYTES:
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(sidecar, flags)
+        try:
+            opened = os.fstat(descriptor)
+            if not stat.S_ISREG(opened.st_mode) or opened.st_size > _FILTER_SIDECAR_MAX_BYTES:
+                return None
+            chunks: list[bytes] = []
+            remaining = _FILTER_SIDECAR_MAX_BYTES + 1
+            while remaining > 0:
+                chunk = os.read(descriptor, min(remaining, 1024 * 1024))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        return None
+    data = b"".join(chunks)
+    if len(data) > _FILTER_SIDECAR_MAX_BYTES:
+        return None
+    hashes = _decode_frozen_filter_sidecar(
+        data, generation=generation, segment_id=segment_id,
+        top_sequence=token[2], st_size=token[3],
+    )
+    return None if hashes is None else _FrozenIdentityFilter(token, hashes)
+
+
+def _save_frozen_filter_sidecar(
+    segment_path: str, hashes: array, *,
+    generation: str, segment_id: int, top_sequence: int, st_size: int,
+) -> bool:
+    """Atomically replace the segment's sidecar; False (and no partial file) on any OSError."""
+    data = _encode_frozen_filter_sidecar(
+        hashes, generation=generation, segment_id=segment_id,
+        top_sequence=top_sequence, st_size=st_size,
+    )
+    if len(data) > _FILTER_SIDECAR_MAX_BYTES:
+        return False
+    sidecar = _frozen_filter_sidecar_path(segment_path)
+    temporary = os.path.join(
+        os.path.dirname(sidecar) or ".",
+        f".{os.path.basename(sidecar)}.{os.getpid()}.{uuid.uuid4().hex}.tmp",
+    )
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL
+             | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    created = False
+    try:
+        descriptor = os.open(temporary, flags, 0o600)
+        created = True
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(descriptor, view):]
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        os.replace(temporary, sidecar)
+        created = False
+        return True
+    except OSError:
+        return False
+    finally:
+        if created:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
 
 
 @dataclass(frozen=True)
@@ -815,12 +1026,12 @@ class _FrozenIdentityFilter:
 
     A hash match only means "maybe": the segment is then searched in SQLite.
     No match proves the identity is absent, as long as `token` (the segment
-    file's (st_dev, st_ino) and its highest sequence) is unchanged, so a store
-    replaced at the same path never reuses the old file's filter.  Hash
-    collisions can only cause extra searches, never a missed duplicate.
+    file's (st_dev, st_ino), its highest sequence and its size) is unchanged,
+    so a store replaced at the same path never reuses the old file's filter.
+    Hash collisions can only cause extra searches, never a missed duplicate.
     """
 
-    token: tuple[int, int, int]
+    token: tuple[int, ...]
     hashes: array
 
     def may_contain(self, keys: Iterable[int]) -> bool:
@@ -853,10 +1064,14 @@ class ObservabilityAuthority:
         operation_log: OperationDebugLog | None = None,
         collectors: Sequence[CollectorDefinition] = (),
         keep_writer_open: bool | None = None,
+        read_only: bool = False,
     ) -> None:
         if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
             raise TypeError("operation_log must be OperationDebugLog or null")
         self._operation_log = operation_log
+        # read_only: never write or delete identity-filter sidecars, and leave an
+        # existing store's directory and file modes alone.
+        self._read_only = bool(read_only)
         # One writer connection, opened on first write and reused under self._lock,
         # keeps its page cache and segment attachments between transactions.
         self._keep_writer_open = (
@@ -874,6 +1089,8 @@ class ObservabilityAuthority:
         self._frozen_filters: dict[str, _FrozenIdentityFilter] = {}
         self._filter_attempts: dict[str, float] = {}
         self._filter_threads: list[threading.Thread] = []
+        # Segment path -> file token whose sidecar was already found unusable.
+        self._sidecar_misses: dict[str, tuple[int, ...]] = {}
         # Collectors the caller registers next: a saved store whose rows for them
         # differ is refused by the read-only start check, before any write.
         startup_collectors: dict[str, str] = {}
@@ -906,7 +1123,8 @@ class ObservabilityAuthority:
         self._initialize()
 
     def _prepare(self) -> None:
-        self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not (self._read_only and self.database_path.parent.is_dir()):
+            self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         mode = self.database_path.parent.lstat().st_mode
         if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
             raise ObservabilityError("observability parent must be a real directory")
@@ -941,8 +1159,13 @@ class ObservabilityAuthority:
             connection.execute(
                 f"PRAGMA journal_size_limit={MAX_OBSERVABILITY_RETAINED_JOURNAL_BYTES}"
             )
-            # CLI12: 16 MiB page cache (default 2 MiB) so a batch keeps interior B-tree pages warm.
-            connection.execute("PRAGMA cache_size=-16384")
+            # W10 (was CLI12's 16 MiB): a 64 MiB page cache keeps the unique-index B-trees of
+            # the active and frozen segments warm for random SHA-256 identities.
+            connection.execute(f"PRAGMA cache_size=-{_OBSERVABILITY_CACHE_SIZE_KIB}")
+            if os.name != "nt":
+                # Bounded read mapping; durability is unchanged (writes still go through
+                # the rollback journal with synchronous=EXTRA).
+                connection.execute(f"PRAGMA mmap_size={_OBSERVABILITY_MMAP_BYTES}")
             yield connection
         finally:
             connection.close()
@@ -1054,7 +1277,11 @@ class ObservabilityAuthority:
             # would write nothing new, so its synchronous=EXTRA commit is skipped.
             # chmod only when needed: it changes ctime, which the saved
             # signature (reused by register_collectors) includes.
-            if os.name != "nt" and stat.S_IMODE(self.database_path.stat().st_mode) != 0o600:
+            if (
+                not self._read_only
+                and os.name != "nt"
+                and stat.S_IMODE(self.database_path.stat().st_mode) != 0o600
+            ):
                 os.chmod(self.database_path, 0o600)
             return
         with self._connection() as connection:
@@ -1083,7 +1310,7 @@ class ObservabilityAuthority:
             connection.execute("COMMIT")
             if int(connection.execute("PRAGMA user_version").fetchone()[0]) not in (OBSERVABILITY_STORE_SCHEMA_VERSION, SEGMENTED_STORE_VERSION):
                 raise ObservabilityError("observability database schema is unsupported")
-        if os.name != "nt":
+        if os.name != "nt" and not (self._read_only and saved_size > 0):
             os.chmod(self.database_path, 0o600)
 
     def generation(self) -> str:
@@ -1133,8 +1360,12 @@ class ObservabilityAuthority:
             if self._file_identity() != self._writer_identity:
                 # The store was replaced: its old segments' filters and retry throttles no longer apply.
                 with self._filter_lock:
+                    stale = [path for path in self._frozen_filters if path in self._segment_files()]
                     self._frozen_filters.clear()
                     self._filter_attempts.clear()
+                    self._sidecar_misses.clear()
+                for path in stale:
+                    self._remove_frozen_filter_sidecar(path)
             self._discard_writer()
             connection = None
         if connection is None:
@@ -1272,9 +1503,19 @@ class ObservabilityAuthority:
             connection.execute("BEGIN IMMEDIATE")
             key = self._segment_key(connection)
         tables = self._segments.attach_existing(connection)
+        self._size_segment_caches(connection, tables)
         self._writer_tables = list(tables)
         self._writer_segment_key = key
         return connection, tables
+
+    @staticmethod
+    def _size_segment_caches(connection: sqlite3.Connection, tables: list[str]) -> None:
+        """Give attached segments the writer's page cache: an unqualified cache_size
+        sets only main, and the active segment takes every insert.  The cache grows
+        only as pages are read, so a rarely searched frozen segment stays small."""
+        for schema in tables:
+            if schema != "main":
+                connection.execute(f"PRAGMA {schema}.cache_size=-{_OBSERVABILITY_CACHE_SIZE_KIB}")
 
     def _remember_segments(self, connection: sqlite3.Connection, tables: list[str]) -> None:
         """Before COMMIT: record the segment state this transaction leaves behind."""
@@ -1605,7 +1846,8 @@ class ObservabilityAuthority:
         def entering(name: str) -> None:
             nonlocal stage, started
             now = time.monotonic_ns()
-            durations[stage] = (now - started) / 1_000_000
+            # A stage can be entered twice (duplicate_lookup before and after the insert).
+            durations[stage] = durations.get(stage, 0.0) + (now - started) / 1_000_000
             stage, started = name, now
 
         completed = False
@@ -1773,14 +2015,35 @@ class ObservabilityAuthority:
         while len(recent) > _RECENT_IDENTITY_LIMIT:
             recent.popitem(last=False)
 
+    def _find_existing_in_table(
+        self, connection: sqlite3.Connection, table: str, event: ObservabilityEvent
+    ) -> sqlite3.Row | None:
+        """The row in one segment holding the event's event_id or source pair, if any."""
+        # Two point lookups on the two UNIQUE indexes; the second runs only on
+        # a miss.  (One OR query made SQLite build a MULTI-INDEX OR rowset.)
+        row = connection.execute(
+            f"SELECT * FROM {table}.observability_events WHERE event_id=?",
+            (event.event_id,),
+        ).fetchone()
+        if row is None:
+            row = connection.execute(
+                f"SELECT * FROM {table}.observability_events "
+                "WHERE source_id=? AND source_cursor=?",
+                (event.source_id, event.source_cursor),
+            ).fetchone()
+        return row
+
     def _find_existing(
-        self, connection: sqlite3.Connection, tables: list[str], event: ObservabilityEvent
+        self, connection: sqlite3.Connection, tables: list[str], event: ObservabilityEvent,
+        *, include_active: bool = True,
     ) -> sqlite3.Row | None:
         """The stored row holding the event's event_id or source pair, if any.
 
-        Exact: a recent-identity hit is re-read by sequence and checked; the
-        active segment is always searched; an older (frozen) segment is skipped
-        only when its identity filter proves the identities are absent.
+        Exact: a recent-identity hit is re-read by sequence and checked; an
+        older (frozen) segment is skipped only when its identity filter proves
+        the identities are absent.  The active segment is searched unless
+        include_active is False: an append then leaves it to the INSERT, whose
+        UNIQUE indexes reject a stored identity, and reads the row back only then.
         """
         keys = _identity_keys(event.event_id, event.source_id, event.source_cursor)
         pair = (event.source_id, event.source_cursor)
@@ -1799,23 +2062,34 @@ class ObservabilityAuthority:
                 self._recent_identities.move_to_end(key)
                 return row
         for index, table in enumerate(reversed(tables)):
-            if index and not self._frozen_may_contain(connection, table, keys):
+            if index == 0:
+                if not include_active:
+                    continue
+            elif not self._frozen_may_contain(connection, table, keys):
                 continue
-            # Two point lookups on the two UNIQUE indexes; the second runs only on
-            # a miss.  (One OR query made SQLite build a MULTI-INDEX OR rowset.)
-            row = connection.execute(
-                f"SELECT * FROM {table}.observability_events WHERE event_id=?",
-                (event.event_id,),
-            ).fetchone()
-            if row is None:
-                row = connection.execute(
-                    f"SELECT * FROM {table}.observability_events "
-                    "WHERE source_id=? AND source_cursor=?",
-                    pair,
-                ).fetchone()
+            row = self._find_existing_in_table(connection, table, event)
             if row is not None:
                 return row
         return None
+
+    def _segment_files(self) -> set[str]:
+        """Every file this store's segments can occupy (main is segment 0)."""
+        return {str(self.database_path)} | {
+            str(self._segments.path_for(number)) for number in range(1, MAX_SEGMENTS)
+        }
+
+    def _store_generation(self, connection: sqlite3.Connection) -> str:
+        """The store generation, read through the writer and cached per store file."""
+        identity = self._writer_identity
+        cached = self._generation_cache
+        if identity is not None and cached is not None and cached[0] == identity:
+            return cached[1]
+        value = str(connection.execute(
+            "SELECT generation FROM main.observability_meta WHERE singleton=1"
+        ).fetchone()[0])
+        if identity is not None and identity[1]:
+            self._generation_cache = (identity, value)
+        return value
 
     def _frozen_may_contain(
         self, connection: sqlite3.Connection, table: str, keys: tuple[int, int]
@@ -1831,15 +2105,50 @@ class ObservabilityAuthority:
             status = os.stat(path)
         except OSError:
             return True  # Cannot prove the file is the one filtered: search it.
-        token = (status.st_dev, status.st_ino, int(top[0]))
+        token = (status.st_dev, status.st_ino, int(top[0]), status.st_size)
         with self._filter_lock:
             current = self._frozen_filters.get(path)
+            missed = self._sidecar_misses.get(path) == token
         if current is not None and current.token == token:
             return current.may_contain(keys)
-        self._schedule_frozen_filter(path)
+        segment_id = 0 if table == "main" else int(table[3:])
+        try:
+            generation: str | None = self._store_generation(connection)
+        except (sqlite3.Error, TypeError):
+            generation = None
+        if generation is not None and not missed:
+            # A filter persisted by an earlier run: one sequential read, no index scan.
+            loaded = _load_frozen_filter_sidecar(
+                path, token=token, generation=generation, segment_id=segment_id
+            )
+            with self._filter_lock:
+                if loaded is not None:
+                    self._frozen_filters[path] = loaded
+                    self._sidecar_misses.pop(path, None)
+                else:
+                    self._sidecar_misses[path] = token
+            if loaded is not None:
+                return loaded.may_contain(keys)
+        self._schedule_frozen_filter(path, generation=generation, segment_id=segment_id)
         return True
 
-    def _schedule_frozen_filter(self, path: str) -> None:
+    def _remove_frozen_filter_sidecar(self, path: str) -> None:
+        """Delete one segment's persisted filter (never in read-only mode)."""
+        if self._read_only:
+            return
+        try:
+            os.unlink(_frozen_filter_sidecar_path(path))
+        except OSError:
+            pass
+
+    def clear_frozen_filter_sidecars(self) -> None:
+        """Delete every persisted identity filter of this store; they are rebuilt on demand."""
+        for path in sorted(self._segment_files()):
+            self._remove_frozen_filter_sidecar(path)
+
+    def _schedule_frozen_filter(
+        self, path: str, *, generation: str | None = None, segment_id: int | None = None
+    ) -> None:
         """Build a frozen segment's filter on a background thread, never on startup."""
         now = time.monotonic()
         with self._filter_lock:
@@ -1849,13 +2158,16 @@ class ObservabilityAuthority:
             self._filter_attempts[path] = now
             thread = threading.Thread(
                 target=self._build_frozen_filter, args=(path,),
+                kwargs={"generation": generation, "segment_id": segment_id},
                 name="ar-observability-identity-filter", daemon=True,
             )
             self._filter_threads = [item for item in self._filter_threads if item.is_alive()]
             self._filter_threads.append(thread)
         thread.start()
 
-    def _build_frozen_filter(self, path: str) -> None:
+    def _build_frozen_filter(
+        self, path: str, *, generation: str | None = None, segment_id: int | None = None
+    ) -> None:
         """Read a frozen segment's two unique indexes in short chunks and keep their hashes.
 
         Each chunk is its own short read, taken under the store lock: it never
@@ -1863,17 +2175,20 @@ class ObservabilityAuthority:
         needs the EXCLUSIVE lock, also on the main file that holds the segment
         catalog) never waits for the scan's SHARED lock, and the scan never
         waits for a commit.  Between chunks the lock is released and the thread
-        pauses briefly so waiting writers go first.  The filter is kept only if
-        the segment file's identity (st_dev, st_ino) and highest sequence were
-        the same before and after the scan.
+        pauses briefly so waiting writers go first; a chunk refused as busy is
+        retried that way for a bounded time.  The filter is kept only if the
+        segment file's identity (st_dev, st_ino), size and highest sequence were
+        the same before and after the scan; it is then persisted beside the
+        segment, bound to the store generation and segment number read from the
+        segment file itself (unless this authority is read-only).
         """
 
-        def file_identity() -> tuple[int, int] | None:
+        def file_identity() -> tuple[int, int, int] | None:
             try:
                 status = os.stat(path)
             except OSError:
                 return None
-            return (status.st_dev, status.st_ino)
+            return (status.st_dev, status.st_ino, status.st_size)
 
         identity = file_identity()
         if identity is None:
@@ -1885,16 +2200,25 @@ class ObservabilityAuthority:
         except sqlite3.Error:
             return
         try:
-            # Chunk reads hold self._lock: a busy file abandons this optional build
-            # after 250 ms instead of blocking writers for a 5 s lock wait.
+            # Chunk reads hold self._lock: a busy chunk gives up its 250 ms wait and the
+            # lock, then is retried, instead of blocking writers for a 5 s lock wait.
             connection.execute("PRAGMA busy_timeout=250")
             connection.execute("PRAGMA trusted_schema=OFF")
             connection.execute("PRAGMA cache_size=-16384")
 
             def read(sql: str, parameters: tuple[Any, ...] = ()) -> list[Any]:
                 # One short autocommit read under the store lock; SHARED ends with it.
-                with self._lock:
-                    return connection.execute(sql, parameters).fetchall()
+                deadline = time.monotonic() + _FROZEN_FILTER_BUSY_RETRY_SECONDS
+                delay = 0.01
+                while True:
+                    try:
+                        with self._lock:
+                            return connection.execute(sql, parameters).fetchall()
+                    except sqlite3.OperationalError as error:
+                        if not _sqlite_busy(error) or time.monotonic() + delay >= deadline:
+                            raise
+                    time.sleep(delay)
+                    delay = min(delay * 2, _FROZEN_FILTER_BUSY_MAX_DELAY_SECONDS)
 
             def highest() -> int | None:
                 rows = read(
@@ -1902,9 +2226,28 @@ class ObservabilityAuthority:
                 )
                 return None if not rows else int(rows[0][0])
 
+            def bound_identity() -> tuple[str, int] | None:
+                # The binding comes from the segment file, not from the caller.
+                if path == str(self.database_path):
+                    rows = read("SELECT generation FROM observability_meta WHERE singleton=1")
+                    return None if not rows else (str(rows[0][0]), 0)
+                rows = read("SELECT generation,segment_id FROM segment_identity")
+                if len(rows) != 1 or type(rows[0][1]) is not int:
+                    return None
+                return (str(rows[0][0]), rows[0][1])
+
             top = highest()
             if top is None:
                 return
+            try:
+                binding = bound_identity()
+            except sqlite3.Error:
+                binding = None
+            if binding is not None and (
+                (generation is not None and generation != binding[0])
+                or (segment_id is not None and segment_id != binding[1])
+            ):
+                binding = None  # Not the segment the caller expected: keep it in memory only.
             values: list[int] = []
             last_id = ""
             while True:
@@ -1913,7 +2256,7 @@ class ObservabilityAuthority:
                     "ORDER BY event_id LIMIT ?",
                     (last_id, _FROZEN_FILTER_CHUNK_ROWS),
                 )
-                values.extend(hash(("event_id", row[0])) for row in rows)
+                values.extend(_identity_hash(b"event_id", row[0]) for row in rows)
                 if len(rows) < _FROZEN_FILTER_CHUNK_ROWS:
                     break
                 last_id = rows[-1][0]
@@ -1926,20 +2269,27 @@ class ObservabilityAuthority:
                     "ORDER BY source_id,source_cursor LIMIT ?",
                     (*last_pair, _FROZEN_FILTER_CHUNK_ROWS),
                 )
-                values.extend(hash(("source", row[0], row[1])) for row in rows)
+                values.extend(_identity_hash(b"source", row[0], row[1]) for row in rows)
                 if len(rows) < _FROZEN_FILTER_CHUNK_ROWS:
                     break
                 last_pair = (rows[-1][0], rows[-1][1])
                 time.sleep(_FROZEN_FILTER_CHUNK_PAUSE_SECONDS)
             if highest() != top or file_identity() != identity:
                 return
-            built = _FrozenIdentityFilter((*identity, top), array("q", sorted(values)))
+            hashes = array("q", sorted(values))
+            built = _FrozenIdentityFilter((identity[0], identity[1], top, identity[2]), hashes)
         except (sqlite3.Error, OverflowError):
             return
         finally:
             connection.close()
         with self._filter_lock:
             self._frozen_filters[path] = built
+            self._sidecar_misses.pop(path, None)
+        if binding is not None and not self._read_only:
+            _save_frozen_filter_sidecar(
+                path, hashes, generation=binding[0], segment_id=binding[1],
+                top_sequence=top, st_size=identity[2],
+            )
 
     def _wait_for_frozen_filters(self, timeout: float = 10.0) -> None:
         """For tests: wait for the identity-filter builds started so far."""
@@ -1951,89 +2301,30 @@ class ObservabilityAuthority:
 
     # -- appends ------------------------------------------------------------
 
-    def _append_in_batch(
-        self,
-        batch: dict[str, Any],
-        event: ObservabilityEvent,
-        raw: bytes,
-        digest: str,
-        record_collection: bool,
-        entering: Callable[[str], None],
-    ) -> dict[str, Any]:
-        entering("transaction")
-        connection, tables = self._batch_ensure_tx(batch)
-        connection.execute("SAVEPOINT obs_batch_item")
-        savepoint_active = True
+    @staticmethod
+    def _check_replay(existing: sqlite3.Row, digest: str) -> None:
+        if existing["event_sha256"] != digest:
+            raise ObservabilityConflict(
+                "observability event/source identity was reused with different data"
+            )
+
+    def _insert_or_find(
+        self, connection: sqlite3.Connection, table: str, event: ObservabilityEvent,
+        raw: bytes, digest: str, next_sequence: int, entering: Callable[[str], None],
+    ) -> sqlite3.Row | None:
+        """INSERT the event into the active segment; None when it was inserted.
+
+        The segment's UNIQUE(event_id) and UNIQUE(source_id,source_cursor)
+        reject an identity it already holds.  SQLite then undoes only this
+        statement (the transaction and any savepoint stay open) and the stored
+        row is read back and returned for replay or conflict handling.  Any
+        other integrity failure (trigger, CHECK, NOT NULL, sequence) is raised
+        unchanged.
+        """
+        columns = list(OBSERVABILITY_IDENTITY_FIELDS)
+        values = [event.identities.get(name) for name in columns]
+        placeholders = ",".join("?" for _ in columns)
         try:
-            entering("collector_lookup")
-            if record_collection and event.source_id not in batch["collectors"]:
-                if connection.execute(
-                    "SELECT 1 FROM observability_collectors WHERE collector_id=?",
-                    (event.source_id,),
-                ).fetchone() is None:
-                    raise KeyError("collector is not registered")
-                batch["collectors"].add(event.source_id)
-            entering("duplicate_lookup")
-            existing = self._find_existing(connection, tables, event)
-            if existing is not None:
-                if existing["event_sha256"] != digest:
-                    raise ObservabilityConflict(
-                        "observability event/source identity was reused with different data"
-                    )
-                connection.execute("RELEASE SAVEPOINT obs_batch_item")
-                savepoint_active = False
-                entering("decode_and_close")
-                return self._event_from_row(existing)
-            entering("capacity")
-            if connection.execute(
-                "SELECT sequence FROM main.observability_events WHERE sequence<=0 LIMIT 1"
-            ).fetchone() is not None:
-                raise ObservabilityError("observability event sequence is invalid")
-            table = tables[-1]
-            head = connection.execute(
-                f'SELECT sequence FROM {table}.observability_events ORDER BY sequence DESC LIMIT 1'
-            ).fetchone()
-            next_sequence = 1 if head is None else int(head[0]) + 1
-            if table == 'main':
-                counter = connection.execute(
-                    "SELECT seq FROM main.sqlite_sequence WHERE name='observability_events'"
-                ).fetchone()
-                if counter is not None:
-                    next_sequence = max(next_sequence, int(counter[0]) + 1)
-            if next_sequence > 2**63 - 1:
-                raise ObservabilityError('observability sequence capacity is exhausted')
-            segment_id = len(tables) - 1
-            full = self._segments.bytes_used(connection, table) >= self.max_segment_bytes
-            if not full:
-                if table == 'main':
-                    full = self._event_capacity_exhausted(connection)
-                else:
-                    # Rows this batch added are counted once at commit; include them here.
-                    pending = batch["segment_counts"].get(segment_id, (0, 0))[0]
-                    full = connection.execute(
-                        'SELECT event_count FROM main.observability_segments '
-                        'ORDER BY segment_id DESC LIMIT 1'
-                    ).fetchone()[0] + pending >= self.max_events
-            if full:
-                # Rollover attaches a new segment: commit the rows so far, then
-                # run this event in its own transaction on the same writer.
-                connection.execute("ROLLBACK TO SAVEPOINT obs_batch_item")
-                connection.execute("RELEASE SAVEPOINT obs_batch_item")
-                savepoint_active = False
-                self._batch_finish(batch, commit=True)
-                writer = self._writer()
-                try:
-                    return self._append_transaction(
-                        writer, event, raw, digest, record_collection, entering
-                    )
-                except BaseException:
-                    self._discard_writer()
-                    raise
-            self._segments.enforce_total_budget(connection, tables)
-            columns = list(OBSERVABILITY_IDENTITY_FIELDS)
-            values = [event.identities.get(name) for name in columns]
-            placeholders = ",".join("?" for _ in columns)
-            entering("insert")
             connection.execute(
                 f"INSERT INTO {table}.observability_events "
                 "(sequence,event_id,event_sha256,occurred_at_ns,observed_at_ns,domain,event_type,"
@@ -2058,6 +2349,121 @@ class ObservabilityAuthority:
                     *values,
                 ),
             )
+        except sqlite3.IntegrityError:
+            entering("duplicate_lookup")
+            existing = self._find_existing_in_table(connection, table, event)
+            if existing is None:
+                raise
+            return existing
+        return None
+
+    def _append_in_batch(
+        self,
+        batch: dict[str, Any],
+        event: ObservabilityEvent,
+        raw: bytes,
+        digest: str,
+        record_collection: bool,
+        entering: Callable[[str], None],
+    ) -> dict[str, Any]:
+        entering("transaction")
+        connection, tables = self._batch_ensure_tx(batch)
+        connection.execute("SAVEPOINT obs_batch_item")
+        savepoint_active = True
+
+        def replay(existing: sqlite3.Row) -> dict[str, Any]:
+            nonlocal savepoint_active
+            self._check_replay(existing, digest)
+            connection.execute("RELEASE SAVEPOINT obs_batch_item")
+            savepoint_active = False
+            entering("decode_and_close")
+            return self._event_from_row(existing)
+
+        try:
+            entering("collector_lookup")
+            if record_collection and event.source_id not in batch["collectors"]:
+                if connection.execute(
+                    "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+                    (event.source_id,),
+                ).fetchone() is None:
+                    raise KeyError("collector is not registered")
+                batch["collectors"].add(event.source_id)
+            entering("duplicate_lookup")
+            # The active segment is left to the INSERT's UNIQUE indexes (read back below).
+            existing = self._find_existing(connection, tables, event, include_active=False)
+            if existing is not None:
+                return replay(existing)
+            entering("capacity")
+            table = tables[-1]
+            try:
+                if connection.execute(
+                    "SELECT sequence FROM main.observability_events WHERE sequence<=0 LIMIT 1"
+                ).fetchone() is not None:
+                    raise ObservabilityError("observability event sequence is invalid")
+                head = connection.execute(
+                    f'SELECT sequence FROM {table}.observability_events ORDER BY sequence DESC LIMIT 1'
+                ).fetchone()
+                next_sequence = 1 if head is None else int(head[0]) + 1
+                if table == 'main':
+                    counter = connection.execute(
+                        "SELECT seq FROM main.sqlite_sequence WHERE name='observability_events'"
+                    ).fetchone()
+                    if counter is not None:
+                        next_sequence = max(next_sequence, int(counter[0]) + 1)
+                if next_sequence > 2**63 - 1:
+                    raise ObservabilityError('observability sequence capacity is exhausted')
+            except ObservabilityError:
+                # A stored identity is still a replay or conflict, never this error.
+                existing = self._find_existing_in_table(connection, table, event)
+                if existing is None:
+                    raise
+            if existing is not None:
+                return replay(existing)
+            segment_id = len(tables) - 1
+            full = self._segments.bytes_used(connection, table) >= self.max_segment_bytes
+            if not full:
+                if table == 'main':
+                    full = self._event_capacity_exhausted(connection)
+                else:
+                    # Rows this batch added are counted once at commit; include them here.
+                    pending = batch["segment_counts"].get(segment_id, (0, 0))[0]
+                    full = connection.execute(
+                        'SELECT event_count FROM main.observability_segments '
+                        'ORDER BY segment_id DESC LIMIT 1'
+                    ).fetchone()[0] + pending >= self.max_events
+            if full:
+                # An identity already in the full active segment is a replay or a
+                # conflict: it must never roll over or report capacity.
+                existing = self._find_existing_in_table(connection, table, event)
+                if existing is not None:
+                    return replay(existing)
+                # Rollover attaches a new segment: commit the rows so far, then
+                # run this event in its own transaction on the same writer.
+                connection.execute("ROLLBACK TO SAVEPOINT obs_batch_item")
+                connection.execute("RELEASE SAVEPOINT obs_batch_item")
+                savepoint_active = False
+                self._batch_finish(batch, commit=True)
+                writer = self._writer()
+                try:
+                    return self._append_transaction(
+                        writer, event, raw, digest, record_collection, entering
+                    )
+                except BaseException:
+                    self._discard_writer()
+                    raise
+            try:
+                self._segments.enforce_total_budget(connection, tables)
+            except ObservabilityError:
+                existing = self._find_existing_in_table(connection, table, event)
+                if existing is None:
+                    raise
+            if existing is not None:
+                return replay(existing)
+            entering("insert")
+            existing = self._insert_or_find(connection, table, event, raw, digest,
+                                            next_sequence, entering)
+            if existing is not None:
+                return replay(existing)
             entering("readback")
             sequence = int(
                 connection.execute("SELECT last_insert_rowid()").fetchone()[0]
@@ -2109,35 +2515,44 @@ class ObservabilityAuthority:
             (event.source_id,),
         ).fetchone() is None:
             raise KeyError("collector is not registered")
-        entering("duplicate_lookup")
-        existing = self._find_existing(connection, tables, event)
-        if existing is not None:
-            if existing["event_sha256"] != digest:
-                raise ObservabilityConflict(
-                    "observability event/source identity was reused with different data"
-                )
+        def replay(existing: sqlite3.Row) -> dict[str, Any]:
+            self._check_replay(existing, digest)
             entering("commit")
             self._commit(connection)
             entering("decode_and_close")
             return self._event_from_row(existing)
+
+        entering("duplicate_lookup")
+        # The active segment is left to the INSERT's UNIQUE indexes (read back below).
+        existing = self._find_existing(connection, tables, event, include_active=False)
+        if existing is not None:
+            return replay(existing)
         entering("capacity")
-        if connection.execute(
-            "SELECT sequence FROM main.observability_events WHERE sequence<=0 LIMIT 1"
-        ).fetchone() is not None:
-            raise ObservabilityError("observability event sequence is invalid")
         table = tables[-1]
-        head = connection.execute(
-            f'SELECT sequence FROM {table}.observability_events ORDER BY sequence DESC LIMIT 1'
-        ).fetchone()
-        next_sequence = 1 if head is None else int(head[0]) + 1
-        if table == 'main':
-            counter = connection.execute(
-                "SELECT seq FROM main.sqlite_sequence WHERE name='observability_events'"
+        try:
+            if connection.execute(
+                "SELECT sequence FROM main.observability_events WHERE sequence<=0 LIMIT 1"
+            ).fetchone() is not None:
+                raise ObservabilityError("observability event sequence is invalid")
+            head = connection.execute(
+                f'SELECT sequence FROM {table}.observability_events ORDER BY sequence DESC LIMIT 1'
             ).fetchone()
-            if counter is not None:
-                next_sequence = max(next_sequence, int(counter[0]) + 1)
-        if next_sequence > 2**63 - 1:
-            raise ObservabilityError('observability sequence capacity is exhausted')
+            next_sequence = 1 if head is None else int(head[0]) + 1
+            if table == 'main':
+                counter = connection.execute(
+                    "SELECT seq FROM main.sqlite_sequence WHERE name='observability_events'"
+                ).fetchone()
+                if counter is not None:
+                    next_sequence = max(next_sequence, int(counter[0]) + 1)
+            if next_sequence > 2**63 - 1:
+                raise ObservabilityError('observability sequence capacity is exhausted')
+        except ObservabilityError:
+            # A stored identity is still a replay or conflict, never this error.
+            existing = self._find_existing_in_table(connection, table, event)
+            if existing is None:
+                raise
+        if existing is not None:
+            return replay(existing)
         # A legacy file can already exceed the new rollover target. Its byte
         # watermark suffices; avoid COUNT over that entire cold event index.
         full = self._segments.bytes_used(connection, table) >= self.max_segment_bytes
@@ -2145,37 +2560,31 @@ class ObservabilityAuthority:
             full = self._event_capacity_exhausted(connection) if table == 'main' else connection.execute(
                 'SELECT event_count FROM main.observability_segments ORDER BY segment_id DESC LIMIT 1'
             ).fetchone()[0] >= self.max_events
+        rolled_over = False
         if full:
+            # An identity already in the full active segment is a replay or a
+            # conflict: it must never roll over or report capacity.
+            existing = self._find_existing_in_table(connection, table, event)
+            if existing is not None:
+                return replay(existing)
             table = self._segments.create_next(connection, tables, next_sequence)
-        self._segments.enforce_total_budget(connection, tables)
-        columns = list(OBSERVABILITY_IDENTITY_FIELDS)
-        values = [event.identities.get(name) for name in columns]
-        placeholders = ",".join("?" for _ in columns)
+            self._size_segment_caches(connection, [table])
+            rolled_over = True
+        try:
+            self._segments.enforce_total_budget(connection, tables)
+        except ObservabilityError:
+            # After a rollover the previous active segment was searched just above.
+            if not rolled_over:
+                existing = self._find_existing_in_table(connection, table, event)
+            if existing is None:
+                raise
+        if existing is not None:
+            return replay(existing)
         entering("insert")
-        connection.execute(
-            f"INSERT INTO {table}.observability_events "
-            "(sequence,event_id,event_sha256,occurred_at_ns,observed_at_ns,domain,event_type,"
-            "source_id,source_cursor,outcome,confidence,event_json,"
-            + ",".join(columns)
-            + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,"
-            + placeholders
-            + ")",
-            (
-                next_sequence,
-                event.event_id,
-                digest,
-                event.occurred_at_ns,
-                event.observed_at_ns,
-                event.domain,
-                event.event_type,
-                event.source_id,
-                event.source_cursor,
-                event.outcome,
-                event.confidence,
-                raw,
-                *values,
-            ),
-        )
+        existing = self._insert_or_find(connection, table, event, raw, digest,
+                                        next_sequence, entering)
+        if existing is not None:
+            return replay(existing)
         entering("readback")
         sequence = int(
             connection.execute("SELECT last_insert_rowid()").fetchone()[0]

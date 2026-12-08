@@ -12,6 +12,7 @@ from agent_rocko.observability import (
     register_product_observability_collectors,
 )
 from agent_rocko.operation_debug_log import OperationDebugLog
+from tests.foundation.test_observability import _event
 from tests.foundation.test_observability_atomic_audit import _audit
 
 
@@ -41,7 +42,6 @@ def authority_with_clock(tmp_path, monkeypatch, delayed_statement):
 
 @pytest.mark.parametrize(('statement', 'stage'), [
     ('BEGIN IMMEDIATE', 'transaction'),
-    ('SELECT * FROM main.observability_events WHERE event_id=', 'duplicate_lookup'),
     ('INSERT INTO main.observability_events', 'insert'),
     ('UPDATE observability_collectors', 'collector_update'),
     ('COMMIT', 'commit'),
@@ -61,6 +61,25 @@ def test_slow_stage_is_reported_without_recursive_collection(tmp_path, monkeypat
     # The diagnostic must not itself become another incident or telemetry event.
     assert len(authority.query()['events']) == 1
     assert next(c for c in authority.collectors() if c['collector_id'] == APPLICATION_AUDIT_COLLECTOR_ID)['accepted_events'] == 1
+
+
+def test_active_segment_duplicate_is_timed_on_the_insert_conflict_path(tmp_path, monkeypatch):
+    # W10: no pre-insert lookup runs on the active segment; its UNIQUE indexes reject a
+    # stored identity and only then is the row read back, timed as duplicate_lookup.
+    authority, log, _ = authority_with_clock(
+        tmp_path, monkeypatch, 'SELECT * FROM main.observability_events WHERE event_id=')
+    event = _event('w10-dup', 'w10-dup-c')
+    stored = authority.append(event)
+    assert not log.path.exists()  # The happy path ran no identity lookup at all.
+    authority._recent_identities.clear()
+    assert authority.append(event) == stored  # Exact replay, found via IntegrityError.
+    records = [json.loads(line) for line in log.path.read_text(encoding='utf-8').splitlines()]
+    assert len(records) == 1
+    stages = records[0]['details']['stages_ms']
+    assert records[0]['details']['completed'] is True
+    # duplicate_lookup is entered before and after the INSERT; both spans are summed.
+    assert stages['duplicate_lookup'] == records[0]['duration_ms'] == 300
+    assert [row['event_id'] for row in authority.query()['events']] == ['w10-dup']
 
 
 def test_fast_append_creates_no_diagnostic(tmp_path, monkeypatch):

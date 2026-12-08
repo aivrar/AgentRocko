@@ -147,7 +147,8 @@ test("initial settings finish before automatic streams, discovery or visibility 
   h.migrations[0].resolve({ snapshot: snapshot("initial") });
   await pending;
   assert.equal(h.uiState.settingsReady, true);
-  assert.deepEqual(h.starts, ["product"]);
+  // Discovery starts with the status stream; it does not wait for the first status read.
+  assert.deepEqual(h.starts, ["product", "orchestrators"]);
   h.pulse();
   assert.deepEqual(h.starts, ["product", "orchestrators"]);
   h.resumeBrowserFoundation();
@@ -216,28 +217,35 @@ test("disposal during settings initialization does not start background clients"
 });
 
 for (const status of ["ready", "error"]) {
-  test(`orchestrator discovery waits for the first status ${status} and runs once`, async () => {
+  test(`orchestrator discovery starts without waiting for status ${status} and runs once`, async () => {
     const h = harness();
     const pending = h.initializeServerClients();
     h.migrations[0].resolve({ snapshot: snapshot() });
     await pending;
+    assert.deepEqual(h.starts, ["product", "orchestrators"]);
     h.pulse({ status: "loading", snapshot: null, error: null });
     h.pulse({ status: "suspended", snapshot: null, error: null });
-    assert.deepEqual(h.starts, ["product"]);
+    assert.deepEqual(h.starts, ["product", "orchestrators"]);
     h.pulse({ status, snapshot: status === "ready" ? {} : null, error: status === "error" ? timeout() : null });
     h.pulse(); h.pulse();
     assert.deepEqual(h.starts, ["product", "orchestrators"]);
   });
 }
 
-test("disposal while the first status read is pending cannot start discovery", async () => {
+test("disposal while the first status read is pending cannot start discovery again", async () => {
   const h = harness();
   const pending = h.initializeServerClients();
   h.migrations[0].resolve({ snapshot: snapshot() });
   await pending;
+  assert.deepEqual(h.starts, ["product", "orchestrators"]);
   h.runtime.disposed = true;
   h.pulse();
-  assert.deepEqual(h.starts, ["product"]);
+  assert.deepEqual(h.starts, ["product", "orchestrators"]);
+  // The disposed guard holds even if the single-discovery latch were clear.
+  h.runtime.orchestratorDiscoveryStarted = false;
+  h.maybeDiscoverStartupOrchestrator();
+  h.pulse();
+  assert.deepEqual(h.starts, ["product", "orchestrators"]);
 });
 function assertReadOnly(h) {
   assert.equal(h.migrations.length, 1);

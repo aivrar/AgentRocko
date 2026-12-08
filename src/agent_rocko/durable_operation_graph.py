@@ -750,6 +750,53 @@ class DurableOperationGraphAuthority:
                 self._cached_stream_head_hash,
             )
 
+    def read_stream_head(
+        self, *, expected_sequence: int | None = None,
+    ) -> tuple[int, str | None] | None:
+        """Wave 10: this stream's durable (sequence, head hash), or None when it has no events.
+
+        Prefer the store's descriptor-only lookup. Otherwise verify the expected
+        position with a page read that returns no rows when nothing was appended
+        after it; a position past the stream head yields None (callers replay).
+        Integrity failures propagate.
+        """
+
+        if expected_sequence is not None and (
+            isinstance(expected_sequence, bool) or not isinstance(expected_sequence, int)
+        ):
+            raise TypeError("expected_sequence must be an integer or null")
+        read_head = getattr(self.event_store, "read_stream_head", None)
+        if callable(read_head):
+            head = read_head(self.stream_id)
+            if head is None:
+                return None
+            sequence, head_hash = head
+            if int(sequence) <= 0:
+                return None
+            return int(sequence), head_hash
+        if expected_sequence is not None and expected_sequence >= 1:
+            try:
+                page = self.event_store.read_stream_page(
+                    self.stream_id, after_sequence=expected_sequence, limit=1
+                )
+            except ValueError:
+                return None
+        else:
+            page = self.event_store.read_stream_page(
+                self.stream_id, after_sequence=0, limit=1
+            )
+        if page.stream_sequence <= 0:
+            return None
+        return page.stream_sequence, page.stream_head_hash
+
+    def cached_stream_position(self) -> tuple[int, str | None] | None:
+        """Wave 10: the verified stream position of the in-memory snapshot, if one was read."""
+
+        with self._snapshot_lock:
+            if not self._snapshot_cache_initialized:
+                return None
+            return self._cached_stream_sequence, self._cached_stream_head_hash
+
     def _suspension_event(
         self,
         event_type: str,
