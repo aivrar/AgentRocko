@@ -59,7 +59,8 @@ def route(stand_in, monkeypatch):
                                    if isinstance(cell.cell_contents, _CliExecutor))
     del cli.run_job  # The stand-in of the other tests' seam; the class's own run_job is under test here.
     cli.route = NS(provider_id=CODEX)
-    cli._invoke = lambda call, request, *, cancellation=None: call(request, cancellation=cancellation)
+    # 06ccab4: run_job also names the slot's owner, purpose and wait observer; the stand-in slot ignores them.
+    cli._invoke = lambda call, request, *, cancellation=None, **_slot: call(request, cancellation=cancellation)
     return run
 
 
@@ -152,7 +153,8 @@ def test_a_job_that_never_ran_tells_the_record_nothing():
     from agent_rocko.gateway_cli_routes import _CliExecutor
     cli = object.__new__(_CliExecutor)
     cli.adapter, cli.route = NS(provider_name="codex"), NS(provider_id=CODEX)
-    cli._invoke = lambda call, request, *, cancellation=None: call(request, cancellation=cancellation)
+    # 06ccab4: run_job also names the slot's owner, purpose and wait observer; the stand-in slot ignores them.
+    cli._invoke = lambda call, request, *, cancellation=None, **_slot: call(request, cancellation=cancellation)
 
     def refused(adapter, cancellation):
         raise SandboxUnavailable("no sandbox here")

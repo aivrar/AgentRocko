@@ -16,6 +16,7 @@ def adapter(limit):
     cli = GrokCliModelAdapter.__new__(GrokCliModelAdapter)
     cli.route = ROUTE
     cli.context_tokens = limit
+    cli.managed_cli_state_root = None  # As __init__ sets it for a CLI AR does not manage.
 
     def reached(_prompt):
         raise ReachedTheCall

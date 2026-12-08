@@ -990,6 +990,8 @@ def test_stream_receiver_disconnect_sets_request_cancellation():
 
 def test_a_chat_page_letting_go_of_its_stream_is_no_rejection(monkeypatch):
     monkeypatch.setattr("agent_rocko.first_party_ui.HOST_OWNED_STREAMS", frozenset({"system.stream"}))
+    # 3246c97: the audit outcome is read through application_services.quiet_answer, which reads its own set.
+    monkeypatch.setattr("agent_rocko.application_services.HOST_OWNED_STREAMS", frozenset({"system.stream"}))
     audits = []
 
     def stream_handler(_context, _payload, emit):
@@ -1007,6 +1009,8 @@ def test_a_chat_page_letting_go_of_its_stream_is_no_rejection(monkeypatch):
 
 def test_a_person_stopping_a_chat_is_no_rejection_and_a_real_conflict_still_is(monkeypatch):
     monkeypatch.setattr("agent_rocko.first_party_ui.HOST_OWNED_STREAMS", frozenset({"system.stream"}))
+    # 3246c97: the audit outcome is read through application_services.quiet_answer, which reads its own set.
+    monkeypatch.setattr("agent_rocko.application_services.HOST_OWNED_STREAMS", frozenset({"system.stream"}))
     for code, expected in (("orchestrators.chat.stopped", "completed"), ("orchestrators.chat.conflict", "rejected")):
         audits = []
 

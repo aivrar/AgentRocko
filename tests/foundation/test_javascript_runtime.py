@@ -4,12 +4,20 @@ import io
 import os
 from pathlib import Path
 import shutil
+import sys
 import tarfile
 
 import pytest
 
 from agent_rocko import javascript_runtime as runtime
 from agent_rocko import self_build_behavioral_qualification as gate
+
+
+# The real runs make their own cgroup under /sys/fs/cgroup, start bubblewrap and run the image's verified Node: root
+# on Linux with /usr/bin/bwrap and the installed runtime, as AR's distro is (a hosted CI runner is not).
+real_sandbox = pytest.mark.skipif(
+    sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists() or os.geteuid() != 0
+    or not (runtime.NODE_ROOT / 'node').exists(), reason='needs the Linux sandbox, root and the installed Node')
 
 
 @pytest.fixture
@@ -89,6 +97,7 @@ def test_install_refuses_another_installer_owner(installer):
     assert not target.exists()
 
 
+@real_sandbox
 @pytest.mark.parametrize('passes', [True, False])
 def test_real_javascript_runs_with_existing_containment_and_propagates_failure(tmp_path, passes):
     # Copy only the product and replace its candidate tests with one JS exercise.
@@ -125,6 +134,7 @@ assert.equal(1 + 1, EXPECTED);
 
 
 
+@real_sandbox
 @pytest.mark.parametrize("passes", [True, False])
 def test_workspace_python_command_can_execute_bundled_javascript_without_node_on_path(tmp_path, passes):
     # Exercise the same workspace-command sandbox used by a chat-created project,

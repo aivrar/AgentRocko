@@ -33,6 +33,16 @@ def help_text(component, *, without=None):
     ) + "\n").encode()
 
 
+def _allow_mock_bwrap(monkeypatch):
+    """Report /usr/bin/bwrap as executable; only for tests whose mocked Popen stands in for it."""
+    sandbox = str(Path("/usr/bin/bwrap"))
+    real_is_file = Path.is_file
+    real_access = compatibility.os.access
+    monkeypatch.setattr(Path, "is_file", lambda self: True if str(self) == sandbox else real_is_file(self))
+    monkeypatch.setattr(compatibility.os, "access",
+                        lambda path, mode, *args, **kwargs: True if str(path) == sandbox else real_access(path, mode, *args, **kwargs))
+
+
 @pytest.mark.parametrize("component,option", [(component, option) for component, options in OPTIONS.items() for option in options])
 def test_each_adapter_option_must_have_its_own_declaration(component, option):
     text = help_text(component, without=option)
@@ -136,10 +146,11 @@ def test_help_probe_is_isolated_bounded_and_reaps_its_process(tmp_path, monkeypa
         home = kwargs["cwd"]
         assert home.parent == tmp_path
         assert set(kwargs["env"]) == {"PATH", "HOME", "CODEX_HOME", "GROK_HOME", "NO_COLOR",
-                                     "GROK_NO_AUTO_UPDATE", "GROK_DISABLE_AUTOUPDATER"}
+                                     "GROK_NO_AUTO_UPDATE", "GROK_DISABLE_AUTOUPDATER", "AGY_CLI_DISABLE_AUTO_UPDATE"}
+        assert kwargs["env"]["AGY_CLI_DISABLE_AUTO_UPDATE"] == "1"
         assert kwargs["env"]["GROK_NO_AUTO_UPDATE"] == kwargs["env"]["GROK_DISABLE_AUTOUPDATER"] == "1"
         assert kwargs["env"]["HOME"] == str(home)
-        for name in (".codex", ".grok"):
+        for name in (".codex", ".grok", ".gemini"):
             assert (home / name).is_dir() and not list((home / name).iterdir())
         payload = b"x" * (compatibility.MAX_HELP_BYTES + 1) if failure and "oversize" in failure else help_text("cli.codex")
         kwargs["stdout"].write(payload)
@@ -210,6 +221,7 @@ def test_grok_argument_probe_has_no_auth_or_network_and_reaps(tmp_path, monkeypa
         observed.append(home)
         return process
 
+    _allow_mock_bwrap(monkeypatch)
     monkeypatch.setattr(compatibility.subprocess, "Popen", popen)
     if failure == "timeout":
         moments = iter((0, compatibility.HELP_TIMEOUT_SECONDS + 1))
@@ -328,11 +340,6 @@ def test_active_requalification_survives_rejected_newer_candidate(tmp_path, monk
 def updater_fixture(tmp_path, monkeypatch, component):
     store = NativeCliRuntimeStore(tmp_path)
     if os.name == "nt":
-        # The subprocess below is simulated. Satisfy its availability lookup with a fixture file.
-        if component == "cli.grok":
-            sandbox = tmp_path / "mock-bwrap.exe"
-            sandbox.write_bytes(b"fixture")
-            monkeypatch.setattr(compatibility, "Path", lambda path: sandbox if path == "/usr/bin/bwrap" else Path(path))
         monkeypatch.setattr(store, "lock", lambda *args, **kwargs: nullcontext())
         extract = worker.extract
 
@@ -364,6 +371,8 @@ def updater_fixture(tmp_path, monkeypatch, component):
         kwargs["stdout"].flush()
         return Process(control["returncode"])
 
+    if component == "cli.grok":
+        _allow_mock_bwrap(monkeypatch)
     monkeypatch.setattr(compatibility.subprocess, "Popen", popen)
     release(monkeypatch, component, "1.2.3")
     worker.update(store, component)

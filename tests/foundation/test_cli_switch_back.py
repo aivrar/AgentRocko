@@ -249,5 +249,5 @@ def test_an_agent_can_ask_to_switch_back_from_discovery_94():
     request = _typed_request(tool, "rocko", discovery_version=94)
     assert request["action"] == "runtime_cli_switch_back" and request["action"] in MANAGE_ACTIONS
     assert request["effect"] == "external_effect"
-    assert request["schema"]["properties"]["component_ids"]["items"]["enum"] == ["cli.codex", "cli.grok", "cli.claude"]
+    assert request["schema"]["properties"]["component_ids"]["items"]["enum"] == ["cli.codex", "cli.grok", "cli.claude", "cli.antigravity"]
     assert set(request["schema"]["required"]) == {"component_ids", "confirmed", "operation_id"}

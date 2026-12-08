@@ -1185,6 +1185,13 @@ _REASON_WORDS = {
     "model_unavailable": "its provider did not have the model it asked for",
     "provider_failed": "its provider reported a failed turn",
     "approval_requested": "it asked for an approval nobody could give",
+    # 60588d5 / 06ccab4: the CLI's own tools and AR's tool server in a job. The lead read the bare word before.
+    "config_refused": "its CLI refused the job's tool settings",
+    "disallowed_tool": "its CLI used a tool or did something this job does not allow",
+    "second_agent": "it tried to start a second agent, which a job may not do",
+    "bridge_refused": "its CLI refused AR's tool server",
+    "response_before_list": "its CLI began answering before AR had given it its tools",
+    "model_access_refused": "its provider refused it access to the model it asked for",
     "cancelled": "it was cancelled",
     "cli_not_found": "the CLI's program was not found",
     "cli_permission_denied": "AR was not allowed to start the CLI",

@@ -1,8 +1,11 @@
 """VibeVoice worker boundaries for managed assets, context, precision and cleanup."""
 import ast
+import contextlib
+import functools
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -36,8 +39,11 @@ def test_loader_uses_owned_tokenizer_and_selected_precision(tmp_path, monkeypatc
     ns = {"_model_name": "vibevoice", "_loaded": False, "_model_obj": None,
           "_device": device, "_precision": precision, "MODELS_DIR": tmp_path,
           "_resolve_device": lambda x: x, "require_observed_runtime_content": Mock(),
-          "logger": Mock(), "time": time}
-    functions({"load_model", "_resolve_precision"}, ns)
+          "logger": Mock(), "time": time,
+          # load_model keeps its own decorator: the use lock and the memory booking (_resources None: none booked).
+          "functools": functools, "contextlib": contextlib, "_worker_use_lock": threading.RLock(), "_resources": None,
+          "get_adapter": lambda model: None}  # No registry adapter: VibeVoice keeps load_model's own branch.
+    functions({"load_model", "_resolve_precision", "_allocated_model_load"}, ns)
     ns["load_model"]()
     assert ns["_model_obj"][0] is model and ns["_loaded"]
     assert model_load.call_args.kwargs["dtype"] is getattr(torch, dtype)

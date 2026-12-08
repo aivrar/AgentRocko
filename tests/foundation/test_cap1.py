@@ -107,7 +107,7 @@ def test_start_values_by_login_kind_and_the_status_says_automatic(tmp_path):
     owner = owner_at(tmp_path)
     shown = {row["route_ref"].rsplit("/", 1)[1]: (row["capacity"], row["available_capacity"], row["automatic_capacity"])
              for row in owner.route_statuses()}
-    assert shown == {"codex": (2, 2, 2), "claude": (2, 2, 2), "grok": (1, 1, 1)}
+    assert shown == {"codex": (2, 2, 2), "claude": (2, 2, 2), "grok": (1, 1, 1), "antigravity": (1, 1, 1)}
     # Decided by the login kind, never a provider's name: a CLI whose login turns live starts at 2.
     from agent_rocko import cli_job_sandbox
     original = dict(cli_job_sandbox.LOGIN_LIVE)

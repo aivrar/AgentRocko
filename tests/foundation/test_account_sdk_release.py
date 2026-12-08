@@ -28,7 +28,11 @@ def test_catalog_has_three_optional_latest_offers():
     schema = Path(__file__).resolve().parents[2] / "contracts/product/optional-component-catalog.schema.json"
     Draft202012Validator(json.loads(schema.read_text("utf-8"))).validate(catalog)
     rows = {row["id"]: row for row in catalog["components"]}
+    # cli.antigravity is offered by Runtime updates only: a catalog row needs a new image (immutable catalog).
+    assert set(ACCOUNT_SOURCES) - set(rows) == {"cli.antigravity"}
     for name, (_, source) in ACCOUNT_SOURCES.items():
+        if name == "cli.antigravity":
+            continue
         row = rows[name]
         assert not row["default_installed"]
         assert row["target"] == {"version": None, "ref": "latest-stable", "source": source,
@@ -143,7 +147,7 @@ def test_explicit_check_offers_newer_version_without_installing(tmp_path, monkey
     publish(store)
     state = Obj(catalog={"components": []}, observe=lambda: {"components": {}})
     result = inventory.RuntimeUpdateInventory(tmp_path, state, updates, fetcher=Metadata()).refresh()
-    assert result["checked_sources"] == 3
+    assert result["checked_sources"] == len(ACCOUNT_SOURCES) == 4  # Codex, Claude, Grok and Antigravity.
     row = next(row for row in result["inventory"]["cli_updates"]["components"] if row["component_id"] == "cli.codex")
     assert (row["installed_version"], row["latest_version"], row["status"]) == ("1.2.3", "4.0.0.post1", "update_available")
     assert store.record()["current"]["sdk_version"] == "1.2.3"
@@ -261,7 +265,9 @@ def test_sdk_job_preserves_ar_tool_selection_and_runs_read_only_chat(tmp_path, m
     assert "workspace-write" not in job_command(adapter, reviewer=True, **args)
     chat = job_command(adapter, chat=True, tools="/usr/bin/python3", **{**args, "settings": JobSettings(internet=False)})
     assert chat[chat.index("--sandbox") + 1] == "read-only"
-    assert "features.shell_tool=false" in chat and tables[0].split("startup_timeout")[0] in " ".join(chat)
+    # A chat turn's bridge runs through the traced launcher (bridge_stdio); the same bridge program and arguments.
+    assert "features.shell_tool=false" in chat and ('mcp_servers={ar={command="/bin/sh",args=["/run/ar-job/bridge-launch",'
+                                                    '"-I","/run/ar-job/tools-bridge.py"],required=true,') in " ".join(chat)
 
 
 def test_unsigned_probe_opens_each_real_call_policy_without_starting_a_turn():
@@ -496,7 +502,8 @@ def test_codex_probe_home_is_outside_release_tree_and_removed(tmp_path, monkeypa
 
 
 def test_failed_sdk_step_logs_exit_code_and_bounded_output_tail(tmp_path):
-    script = "import sys; print('x' * 5000); print('pip said: boom\\x1b[31m'); sys.exit(3)"
+    # Raw bytes: a text-mode print would end each line with CR LF on Windows (the installer runs on Linux).
+    script = "import sys; sys.stdout.buffer.write(b'x' * 5000 + b'\\npip said: boom\\x1b[31m\\n'); sys.exit(3)"
     with pytest.raises(RuntimeError, match=r"compatibility check failed \(exit 3\)") as caught:
         installer.run([sys.executable, "-I", "-c", script], tmp_path, {"PATH": "/usr/bin:/bin"}, timeout=10)
     message = str(caught.value)

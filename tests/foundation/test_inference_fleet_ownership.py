@@ -84,8 +84,8 @@ def test_old_drain_cannot_stop_replacement_generation(tmp_path, monkeypatch):
     new_slot = threading.BoundedSemaphore(config.capacity)
 
     @contextmanager
-    def replace_during_drain(instance):
-        with original(instance) as owner:
+    def replace_during_drain(instance, **kwargs):  # release() passes idle_only and idle_seconds.
+        with original(instance, **kwargs) as owner:
             with manager._lock, manager._process_lock():
                 manager._save_record(replacement)
                 manager._supervisors[instance] = new_supervisor

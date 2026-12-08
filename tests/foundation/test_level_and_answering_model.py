@@ -66,9 +66,9 @@ def test_generation_119_is_policy_2_144_and_118_still_resolves():
 def test_every_cli_route_says_the_level_it_really_sends(tmp_path):
     owner = GatewayCliRoutes(tmp_path, installed=lambda transport: True)
     shown = {ref: row['reasoning_effort'] for ref, row in owner.model_route_display_metadata().items()}
-    # No level is set on the three default routes; each sends the one default (Source314a) and now says so.
+    # No level is set on the four default routes; each sends the one default (Source314a) and now says so.
     assert shown == {'model-route:cli/codex': 'medium', 'model-route:cli/grok': 'medium',
-                     'model-route:cli/claude': 'medium'}
+                     'model-route:cli/claude': 'medium', 'model-route:cli/antigravity': 'medium'}
     with owner._lock:
         owner._rows[1]['reasoning_effort'] = 'high'
     shown = {ref: row['reasoning_effort'] for ref, row in owner.model_route_display_metadata().items()}

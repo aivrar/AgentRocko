@@ -160,7 +160,7 @@ def test_codex_s_one_tool_server_is_ar_s_bridge_and_a_project_s_servers_stay_out
 def test_claude_worker_bridge_and_supported_providers():
     assert _command("claude-sdk", "/usr/bin/python3")[-2:] == ["--job-tools", "/usr/bin/python3"]
     assert "--job-tools" not in _command("claude-sdk", None)
-    assert set(REAL_TOOLS_PROVIDERS) == {"grok", "codex", "claude-sdk"}
+    assert set(REAL_TOOLS_PROVIDERS) == {"grok", "codex", "claude-sdk", "antigravity"}
 
 
 def test_claude_job_options_enable_only_the_assigned_ar_server():

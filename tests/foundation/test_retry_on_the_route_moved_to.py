@@ -75,11 +75,11 @@ def _three_deaths(tmp_path, monkeypatch, cli_model, work=None, before_run=None):
     stubbed = fab.own_tools_step  # "own" for wa, on the executor it was asked about.
 
     def own_tools_step(fabric, executor, *, capsule_id, role, spec, workspace_task=None, reviews_edit=False,
-                       author_job=False):  # way2-2: way 2's step passes author_job
+                       author_job=False, **more):  # way2-2: author_job; the fabric also passes report/exact
         """The run's question, answered for wa as AR answers it for a CLI login on a role-default route: the job
         runs on that login's published CLI route (AR's real _published_cli_route), else on the route itself."""
         mode, same = stubbed(fabric, executor, capsule_id=capsule_id, role=role, spec=spec,
-                             workspace_task=workspace_task, reviews_edit=reviews_edit, author_job=author_job)
+                             workspace_task=workspace_task, reviews_edit=reviews_edit, author_job=author_job, **more)
         if mode != "own" or spec["workload_id"] != "wa":
             return mode, same
         published = None if fab.cli_route_executor(executor) is not None else fab._published_cli_route(

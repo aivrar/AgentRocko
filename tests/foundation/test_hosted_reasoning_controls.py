@@ -41,15 +41,16 @@ def test_saved_setting_reaches_exact_wire_body_and_route_identity(effort):
 
 
 @pytest.mark.parametrize('override', [dict(reasoning_effort='medium'),dict(reasoning_effort=True),
-    dict(reasoning_effort='low',provider_id='other'),dict(reasoning_effort='low',endpoint='https://example.com/v1')])
+    dict(reasoning_effort='low',provider_id='lmstudio'),dict(reasoning_effort='low',endpoint='https://example.com/v1')])
 def test_unsupported_controls_fail_before_transport_or_secret_access(override):
     with pytest.raises(ValueError):
         normalize_endpoint_configurations([{**config(),**override}])
 
 
 def test_adapter_cannot_apply_hosted_controls_to_an_unrelated_route():
+    # 7c87316: a generic hosted route may carry the setting; a local route never does.
     with pytest.raises(ValueError):
-        OpenAICompatibleModelAdapter(ModelRoute('other','https://example.com/v1','model','remote_allowed'), reasoning_effort='none')
+        OpenAICompatibleModelAdapter(ModelRoute('lmstudio','http://127.0.0.1:1234/v1','model','local_only'), reasoning_effort='none')
 
 
 def test_unqualified_thinking_tool_continuity_fails_before_network(monkeypatch):

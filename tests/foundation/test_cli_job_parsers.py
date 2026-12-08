@@ -155,12 +155,16 @@ def test_claude_job_keeps_the_complete_reply_for_chat_and_saves_its_suffix(tmp_p
                               num_turns=1, usage={})
 
     sdk = SimpleNamespace(query=query, ClaudeAgentOptions=SimpleNamespace, StreamEvent=(), AssistantMessage=(),
-                          ResultMessage=SimpleNamespace)
+                          SystemMessage=(), ResultMessage=SimpleNamespace)
     terminal = asyncio.run(claude_sdk_worker.run_job(
         "hi", model="claude-test", effort="low", max_output_tokens=32_000, timeout_seconds=5, proxy_port=1,
         internet=False, sdk=sdk, read_only=not chat, chat_tools=tools_python if chat else None))
     assert terminal["error"] is None
     lines = capsys.readouterr().out.encode("ascii").splitlines(keepends=True)
+    # A chat job also says its SDK discovery step (bounded tags only) before the reply; it stays in the stream.
+    said = [line for line in lines if json.loads(line)["event"] != "result"]
+    assert [json.loads(line)["event"] for line in said] == (["sdk_discovery"] if chat else [])
+    lines = [line for line in lines if json.loads(line)["event"] == "result"]
     if mode in ("single", "non-chat"):
         line, = lines
         assert json.loads(line) == {"type": "job", "event": "result", "text": whole}
@@ -172,7 +176,7 @@ def test_claude_job_keeps_the_complete_reply_for_chat_and_saves_its_suffix(tmp_p
     elif mode.startswith("missing-"):
         del lines[("first", "middle", "last").index(mode.removeprefix("missing-"))]
     assert all(len(line) <= native_cli_provider.MAX_NATIVE_CLI_LINE_BYTES for line in lines)
-    raw = b"".join(lines) + json.dumps(terminal).encode("ascii") + b"\n"
+    raw = b"".join(said + lines) + json.dumps(terminal).encode("ascii") + b"\n"
     stdout_limit = native_cli_provider.MAX_NATIVE_CLI_STDOUT_BYTES
     if mode == "over-8-mib":
         assert stdout_limit < len(raw) <= 2 * stdout_limit
@@ -232,7 +236,7 @@ def test_claude_job_keeps_the_complete_reply_for_chat_and_saves_its_suffix(tmp_p
                            folder=tmp_path, hidden=(), extra=(), mode="both")
     request = ModelRequest("req-1", (ModelMessage("user", "hi"),))
     monkeypatch.setattr(cli_job_runner, "run_cli_job", lambda *args, **kwargs: outcome)
-    monkeypatch.setattr(cli_job_fabric, "_run_job", lambda cli, run, cancellation, **activity: run(None, cancellation))
+    monkeypatch.setattr(cli_job_fabric, "_run_job", lambda cli, run, cancellation, **activity: run(cli.adapter, cancellation))
     monkeypatch.setattr(cli_job_fabric, "_job_settings", lambda cli: cli_job_runner.JobSettings())
     monkeypatch.setattr(chat_native_turn, "turn_prompt", lambda request, turn, **context: "prompt")
     fabric = SimpleNamespace(operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)), state_root=tmp_path)

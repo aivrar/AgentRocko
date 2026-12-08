@@ -264,6 +264,8 @@ def test_openapi_is_deterministic_and_exactly_matches_generated_file():
         "skill_catalog",
         "skill_candidates",
         "skill_candidate",
+        "skill_suite_run",
+        "skill_artifact_state",
         "capsule",
         "inbox",
         "operation",
@@ -294,6 +296,7 @@ def test_openapi_is_deterministic_and_exactly_matches_generated_file():
         "project_agents",
         "workspace_tasks",
         "execution_grants",
+        "failure_cases",
         "examples",
     ]
     assert orchestrator_parameters["request_id"]["schema"]["maxLength"] == 128

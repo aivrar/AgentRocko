@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -84,7 +85,10 @@ def test_verified_summary_bounds_failure_text_and_keeps_exact_counts(tmp_path, f
         execution_summary(SimpleNamespace(state_root=tmp_path), receipt)
 
 
-@pytest.mark.skipif(sys.platform != 'linux', reason='actual contained candidate execution')
+# The real run makes its own cgroup under /sys/fs/cgroup and starts bubblewrap: root on Linux with /usr/bin/bwrap,
+# as in AR's distro (and test_workspace_run_box). A hosted CI runner is neither, so the run there is skipped.
+@pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists() or os.geteuid() != 0,
+                    reason='actual contained candidate execution needs root and bubblewrap on Linux')
 def test_real_failed_candidate_is_rejected_with_counts_and_clean_containment(tmp_path):
     source = Path(__file__).resolve().parents[2] / 'src'
     def ignore(path, names):

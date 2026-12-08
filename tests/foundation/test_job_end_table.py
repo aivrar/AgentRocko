@@ -27,6 +27,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -53,6 +54,7 @@ KEEPS = "tests/foundation/test_job_stop_keeps_work.py"
 NEW = "tests/foundation/test_host_fault_stops_and_report_counts.py"
 REC = "tests/foundation/test_job_record_whole_bounded_and_truthful.py"
 REAL = HERE + "::test_real_child_each_ending_says_why_keeps_the_work_and_leaves_no_private_folder"
+TOOLS = HERE + "::test_a_job_that_refuses_its_tool_settings_or_leaves_its_tool_boundary_ends_with_its_own_stop"
 
 
 def _line(**document):
@@ -119,6 +121,28 @@ TABLE = [
     dict(word="approval_requested", code="job_waiting_input", words="it asked for an approval nobody could give",
          kept=PATCH, next="fallback", proof=REAL,
          real=dict(prompt="says:" + _line(type="exec_approval_request", command="rm -rf /"))),
+    dict(word="model_access_refused", code="provider_failed",
+         words="its provider refused it access to the model it asked for", kept=PATCH, next="fallback",
+         proof="tests/foundation/test_cli_job_parsers.py"
+               "::test_provider_only_confirms_access_refusal_with_model_specific_evidence", real=None),
+    # --- the CLI's own tools and AR's tool server in a job (60588d5 / 06ccab4) -----------------------------------------
+    dict(word="config_refused", code="cli_job_failed", words="its CLI refused the job's tool settings", kept=PATCH,
+         next="fallback", proof=TOOLS, real=None),
+    dict(word="disallowed_tool", code="cli_tool_boundary",
+         words="its CLI used a tool or did something this job does not allow", kept=PATCH, next="fallback",
+         proof=TOOLS, real=None),
+    dict(word="second_agent", code="cli_tool_boundary", words="it tried to start a second agent, which a job may not do",
+         kept=PATCH, next="fallback",
+         proof="tests/foundation/test_cli_job_watch_second_agent.py::test_second_claude_cli_fails_closed_with_second_agent",
+         real=None),
+    dict(word="bridge_refused", code="cli_tool_bridge_unavailable", words="its CLI refused AR's tool server",
+         kept=PATCH, next="fallback",
+         proof="tests/foundation/test_worker_startup.py::test_discovery_clock_spans_cold_import_then_bounds_vendor",
+         real=None),
+    dict(word="response_before_list", code="cli_tool_bridge_unavailable",
+         words="its CLI began answering before AR had given it its tools", kept=PATCH, next="fallback",
+         proof="tests/foundation/test_account_toolsets.py"
+               "::test_cli_that_ignores_the_server_falls_back_on_its_own_route", real=None),
     # --- a signal ended it (model_cancellation.CANCEL_CAUSES) -------------------------------------------------------
     dict(word="user_cancelled", code="cancelled", words="the person pressed Stop", kept=PATCH, next="stop",
          proof=REAL, real=dict(prompt="thinks", setup="signal")),
@@ -490,13 +514,70 @@ def test_what_the_step_does_next_is_the_one_table_s_answer_for_each_row():
         assert _next(error) == row["next"], row["word"]
 
 
+def _job_on_lines(tmp_path, monkeypatch, line, *, served):
+    """run_cli_job itself (its line handler, watch and end) on a Codex job whose process prints `line`. Only the
+    sandbox, the proxy and the process are stand-ins. `served`: AR's tool server had already answered a call."""
+    job_root = tmp_path / "job"
+    (job_root / "tmp").mkdir(parents=True)
+    sandbox = Mock()
+    sandbox.available.return_value = True
+    sandbox.return_value.login_copy_record.return_value = None
+    sandbox.return_value.environment.return_value = {}
+    sandbox.return_value.bridge_evidence.return_value = {}
+    proxy = Mock()
+    proxy.signal.return_value = {}
+    proxy.hosts, proxy.refusal_counts = {}, {}
+    monkeypatch.setattr(cli_job_runner, "JobSandbox", sandbox)
+    monkeypatch.setattr(cli_job_runner, "JobProxy", lambda *args, **kwargs: proxy)
+    monkeypatch.setattr(cli_job_runner, "proxy_socket_fits", lambda path: True)
+    monkeypatch.setattr(cli_job_runner, "read_job_copy_record", lambda copy: {"base": None})
+    monkeypatch.setattr(cli_job_runner, "job_tools_python", lambda: "/usr/bin/python3")
+
+    def process(command, *, on_stdout_line, watch=None, **kwargs):
+        on_stdout_line(json.dumps(line).encode())
+        if watch is not None:
+            watch.check()
+        return SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+    monkeypatch.setattr(native_cli_provider, "_run_bounded_process", process)
+    adapter = SimpleNamespace(provider_name="codex", executable="/opt/cli", reasoning_effort="medium",
+                              service_tier=None, route=SimpleNamespace(model="m", provider_id="codex"),
+                              process_group_recovery_supported=True, login_environment_name=None, environment={},
+                              note_answering_model=Mock())
+    server = Mock()
+    server.counts = {"calls": 1}
+    return cli_job_runner.run_cli_job(adapter, copy=tmp_path, prompt="hi", job_root=job_root,
+                                      settings=JobSettings(internet=False),
+                                      job_tools=Mock(return_value=server) if served else None)
+
+
+@pytest.mark.parametrize("line, word", [
+    ({"type": "turn.failed", "error": {"code": "cli_config_refused"}}, "config_refused"),
+    ({"type": "turn.failed", "error": {"code": "cli_tool_boundary"}}, "disallowed_tool"),
+    ({"type": "item.started", "item": {"id": "c", "type": "collab_tool_call"}}, "disallowed_tool"),
+], ids=["config_refused", "boundary_reported", "second_agent_tool"])
+def test_a_job_that_refuses_its_tool_settings_or_leaves_its_tool_boundary_ends_with_its_own_stop(
+        tmp_path, monkeypatch, line, word):
+    expected = BY_WORD[word]
+    outcome = _job_on_lines(tmp_path, monkeypatch, line, served=True)
+    assert (outcome.ok, outcome.code, outcome.stopped_by) == (False, expected["code"], word)
+    assert fab.stop_said({"code": outcome.code, "stopped_by": outcome.stopped_by})["reason"] == expected["words"]
+    assert _next(fab.OwnToolsError(outcome.code, "x")) == expected["next"]
+    if word == "config_refused":
+        # Before AR's tools served anything the same refusal is a tool discovery refusal (the step falls back to
+        # AR's own tools), not a job's ending.
+        from agent_rocko.cli_job_sandbox import ToolDiscoveryRefused
+        with pytest.raises(ToolDiscoveryRefused) as refused:
+            _job_on_lines(tmp_path / "unserved", monkeypatch, line, served=False)
+        assert refused.value.check == "config_refused"
+
+
 def test_the_learned_quiet_stop_never_runs_on_the_live_path():
-    """Its limit reaches a job only as run_cli_job's `learned`, and nothing in AR passes that: the fabric's three calls
-    (the worker's, the reviewer's and, way2-2, the self-build author's) do not, and nothing calls learned_job_gaps,
-    which would read it."""
+    """Its limit reaches a job only as run_cli_job's `learned`, and nothing in AR passes that: the fabric's four calls
+    (the worker's, the reviewer's, way2-2's self-build author's and a read-only step's, run_read_only_step) do not,
+    and nothing calls learned_job_gaps, which would read it."""
     calls = [node for node in ast.walk(ast.parse(_source(fab))) if isinstance(node, ast.Call)
              and getattr(node.func, "id", getattr(node.func, "attr", None)) == "run_cli_job"]
-    assert len(calls) == 3 and all("learned" not in {keyword.arg for keyword in call.keywords} for call in calls)
+    assert len(calls) == 4 and all("learned" not in {keyword.arg for keyword in call.keywords} for call in calls)
     package = Path(fab.__file__).resolve().parent
     callers = [path.name for path in package.glob("*.py")
                if re.search(r"(?<!def )learned_job_gaps\(", path.read_text(encoding="utf-8"))]
@@ -508,31 +589,59 @@ def test_the_learned_quiet_stop_never_runs_on_the_live_path():
 NEVER_A_JOB_S_ENDING = [
     dict(word="deadline_exhausted", what="a step's own deadline (the step budget of a mediated turn)",
          why="an own-tools step runs under the workflow's signal, AR's stop and the route owner's stop only; the "
-             "step budget is built for the mediated turn, a path an own-tools step does not take",
+             "step budget is built for the mediated turn's own runner, and the own-tools job is handed the step's "
+             "signal, never the budget's",
          proof=HERE + "::test_a_step_s_own_deadline_is_never_in_the_signal_an_own_tools_job_runs_under"),
 ]
 
 
 def test_a_step_s_own_deadline_is_never_in_the_signal_an_own_tools_job_runs_under():
     """Question 6 of the review. The step budget (_TaskBudget; its end is "deadline_exhausted") is built in one place,
-    the mediated turn. The step's runner hands the model call either the own-tools function or the mediated one,
-    never both, and the own-tools function gives the fabric's worker or reviewer the signal it was handed. Nothing
-    between there and the job (the fabric, the CLI route, the job runner) knows a step budget."""
+    the mediated turn's runner. A workflow step's model call is execute_step; for an own-tools step it hands the
+    mediated turn its own `native` function, which the mediated turn calls with the composition, the effects and the
+    copy only (never a signal). `native` gives run_step_with_toolset and run_native the step's own signal, and
+    run_native gives it, as it is, to the fabric's worker or reviewer. Nothing between there and the job (the fabric,
+    the CLI route, the job runner) knows a step budget."""
     from agent_rocko import gateway_cli_routes, orchestrator_fabric
     package = Path(fab.__file__).resolve().parent
     built = sorted(path.name for path in package.glob("*.py")
                    if re.search(r"(?<!class )_TaskBudget\(", path.read_text(encoding="utf-8")))
     assert built == ["mediated_model_tools.py"], built
     tree = ast.parse(_source(orchestrator_fabric))
-    chosen = [keyword.value for node in ast.walk(tree) if isinstance(node, ast.Call)
-              and getattr(node.func, "attr", None) == "execute_borrowed_role"
+
+    def function(name, within=tree):
+        found, = [node for node in ast.walk(within) if isinstance(node, ast.FunctionDef) and node.name == name]
+        return found
+
+    def calls(within, name):
+        return [node for node in ast.walk(within) if isinstance(node, ast.Call)
+                and getattr(node.func, "id", getattr(node.func, "attr", None)) == name]
+
+    chosen = [keyword.value for node in calls(tree, "execute_borrowed_role")
               for keyword in node.keywords if keyword.arg == "model_execution"]
     assert len(chosen) == 1, "one place runs a workflow step's model call"
     choice, = chosen
-    assert isinstance(choice, ast.IfExp) and ast.unparse(choice.test) == "tools_mode == 'own'"
-    assert ast.unparse(choice.body) == "own_tools_execution", "an own-tools step gets the own-tools function"
-    assert "_execute_mediated_recursive" in ast.unparse(choice.orelse), "the step budget's path is the other one"
-    own, = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "own_tools_execution"]
+    assert isinstance(choice, ast.IfExp) and ast.unparse(choice.test) == "mediated or tools_mode in ('own', 'none')"
+    assert (ast.unparse(choice.body), ast.unparse(choice.orelse)) == ("execute_step", "None")
+    step = function("execute_step")
+    assert "cancellation" in {arg.arg for arg in step.args.kwonlyargs}
+    assert not [node for node in ast.walk(step) if isinstance(node, ast.Name) and node.id == "cancellation"
+                and isinstance(node.ctx, ast.Store)], "the step's signal is never replaced"
+    handed = [keyword.value for node in calls(step, "_execute_mediated_recursive")
+              for keyword in node.keywords if keyword.arg == "native_execution"]
+    assert [ast.unparse(value) for value in handed] == ["native if tools_mode == 'own' else None"], \
+        "an own-tools step hands the mediated turn its own function"
+    native = function("native", within=step)
+    toolset, = calls(native, "run_step_with_toolset")
+    run, signal = toolset.args[5], toolset.args[6]
+    assert isinstance(run, ast.Lambda) and ast.unparse(run.body) == (
+        "run_native(request, binding, make, effects, cancellation, on_stream_event)")
+    assert ast.unparse(signal) == "cancellation", "the toolset step gets the step's signal"
+    mediated_turn = function("_execute_mediated_recursive")
+    assert [ast.unparse(node) for node in calls(mediated_turn, "native_execution")] == [
+        "native_execution(composition, effects, private_copy)"], "the step budget's signal is not handed to it"
+    own = function("run_native")
+    assert [arg.arg for arg in own.args.args].index("cancellation") == 4
     called = {getattr(node.func, "id", getattr(node.func, "attr", None)) for node in ast.walk(own)
               if isinstance(node, ast.Call)}
     assert {"run_worker", "run_reviewer"} <= called and "_execute_mediated_recursive" not in called

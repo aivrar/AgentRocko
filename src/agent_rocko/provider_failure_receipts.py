@@ -27,6 +27,9 @@ PROVIDER_FAILURE_CODES = frozenset({
     "cli_job_interrupted",
     "cli_path_translation_failed", "cli_permission_denied", "cli_start_busy",
     "cli_start_failed", "cli_tool_boundary_unavailable", "context_budget_exhausted",
+    # 60588d5: an own-tools job the CLI broke its tool boundary in, or whose CLI refused or outran AR's tool server
+    # (cli_job_runner, cli_job_watch). They were renamed "provider_failed".
+    "cli_tool_boundary", "cli_tool_bridge_unavailable",
     "empty_response", "invalid_json_output", "invalid_request", "invalid_response", "review_contract_invalid",
     "review_evidence_incomplete",  # revfix1: an approval refused for files the reviewer had not read in full.
     "invalid_tool_protocol", "model_configuration_changed", "model_unloaded",

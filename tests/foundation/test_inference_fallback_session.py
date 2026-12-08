@@ -17,6 +17,7 @@ def test_fallback_binding_requires_launch_session_proof(monkeypatch, group):
         process_bindings=lambda **kwargs: [binding],
         confirm_process_stopped=lambda **kwargs: effects.append('confirmed'),
         lease_view=lambda *args: SimpleNamespace(status='active'),
+        model_load_phase=lambda receipt: None,  # No cold-load phase is recorded for this lease.
         release=lambda **kwargs: effects.append('released'))
     manager = SimpleNamespace(worker_lifecycle=SimpleNamespace(get=lambda *args: None),
         containment=SimpleNamespace(active=lambda **kwargs: []), resource_broker=broker,

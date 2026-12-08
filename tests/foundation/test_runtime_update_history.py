@@ -90,7 +90,9 @@ def test_when_nothing_can_go_it_says_so(tmp_path):
 
 def make_native(jobs, job_id):
     with jobs._lock:
-        jobs._update(job_id, request={"action": "native_install", "component_ids": []})
+        # CLI25: a native record always holds its reviewed bundle; one without it is unreadable and skipped.
+        jobs._update(job_id, request={"action": "native_install", "component_ids": [],
+                                      "reviewed_bundle": {"schema_version": 3}})
 
 
 def test_native_records_stay_for_the_user(tmp_path):

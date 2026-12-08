@@ -1,5 +1,6 @@
 """Source258: a real bubblewrap run keeps exactly the declared files, refuses past a bound, and leaves nothing running."""
 import base64
+import os
 import sys
 import time
 from pathlib import Path
@@ -8,8 +9,9 @@ import pytest
 
 from agent_rocko.self_build_behavioral_qualification import qualify
 
-needs_sandbox = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists(),
-                                   reason='needs Linux bubblewrap')
+# The real run makes its own cgroup under /sys/fs/cgroup: root, as AR's distro service is (a hosted CI runner is not).
+needs_sandbox = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists()
+                                   or os.geteuid() != 0, reason='needs Linux bubblewrap and root')
 
 
 def project(tmp_path, script):

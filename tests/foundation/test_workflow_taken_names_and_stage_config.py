@@ -3,6 +3,7 @@ create reserves nothing under this request (bug A); a generate step that exits 0
 stage's own config, so it goes back to the lead with the host's message instead of into a repair round (gap C)."""
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,8 +20,9 @@ from .test_start_change import ARGS, _Authority, _run
 from .test_workflow_completion_delivery import _create
 from .test_workflow_host_test_stage import _author_edits, host_workflow
 
-needs_sandbox = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists(),
-                                   reason='needs Linux bubblewrap')
+# The real run makes its own cgroup under /sys/fs/cgroup: root, as AR's distro service is (a hosted CI runner is not).
+needs_sandbox = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists()
+                                   or os.geteuid() != 0, reason='needs Linux bubblewrap and root')
 
 
 def test_an_earlier_requests_workflow_holds_its_name_and_is_never_reserved_here(tmp_path):

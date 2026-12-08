@@ -543,7 +543,10 @@ def test_read_bindings_project_safe_logs_resources_and_streams(tmp_path: Path, m
         context, {"action": "capabilities"}
     )
     assert capabilities["actions"] == ["capabilities", "events", "hardware", "host", "snapshot"]
-    host = bindings["resources.read"].handler(context, {"action": "host"})
+    host = dict(bindings["resources.read"].handler(context, {"action": "host"}))
+    # 276f688: with no state_directory the authority's own folder is measured; its free bytes are the real disk's.
+    free = host.pop("state_filesystem_free_bytes")
+    assert type(free) is int and free >= 0
     assert host == {
         "linux_distro": {"name": "linbox-Agent_Rocko", "state": "live", "source": "WSL_DISTRO_NAME"},
         "state": "available",
@@ -570,6 +573,8 @@ def test_read_bindings_project_safe_logs_resources_and_streams(tmp_path: Path, m
         item.capability_id: item
         for item in build_observability_application_service_bindings(authority)
     }["resources.read"].handler(context, {"action": "host"})
+    unavailable = dict(unavailable)
+    assert type(unavailable.pop("state_filesystem_free_bytes")) is int
     assert unavailable == {"state": "unavailable", "freshness": "unknown",
                            "linux_distro": {"state": "unknown", "source": None, "name": None}}
 

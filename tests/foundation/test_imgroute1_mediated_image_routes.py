@@ -100,7 +100,8 @@ def _listing(tmp_path, resolver, *, starts=False, mediated=None):
         image_worker_routes=lambda: frozenset({CLI_REF}), mediated_image_routes=mediated or marks,
         worker_comfy_starts=lambda: starts)}["models.fleet"]
     context = ApplicationServiceContext("imgroute1", ApplicationPrincipal.internal("capsule/rocko", ("models:read",)))
-    return binding.handler(context, {"action": "routes"}), seen
+    # A model caller gets a bounded page by default (af7b8e2); these checks read the whole rows.
+    return binding.handler(context, {"action": "routes", "whole": True}), seen
 
 
 @pytest.mark.parametrize("starts", [False, True])

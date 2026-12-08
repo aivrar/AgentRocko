@@ -100,7 +100,8 @@ def test_account_chat_empty_memory_and_required_read_envelope(tmp_path):
     for tool in ("application.history.memory_search", "application.orchestrators.read", "application.resources.read"):
         server.call("tool_schema", {"tool_id": tool})
     listed = server._handle(b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}')[0]["result"]["tools"]
-    by_id = {server._bindings[item["name"]].tool_id: item for item in listed}
+    from agent_rocko.chat_tool_server import TRAMPOLINE  # Listed too, for clients that do not refresh the list.
+    by_id = {server._bindings[item["name"]].tool_id: item for item in listed if item["name"] != TRAMPOLINE}
     resources = by_id["application.resources.read"]
     assert resources["inputSchema"]["required"] == ["payload"]
     assert '"action":"host"' in resources["inputSchema"]["properties"]["payload"]["description"]

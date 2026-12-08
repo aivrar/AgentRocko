@@ -28,6 +28,9 @@ PROCESS_MARKERS = (
     "agent_rocko.tts_engine_server",
     "agent_rocko.minimax_music3_worker",
 )
+# Account runtimes offered by the immutable optional-component catalog. cli.antigravity is offered by Runtime
+# updates only; a catalog row for it needs a new image.
+CATALOG_ACCOUNT_OFFERS = frozenset({"cli.codex", "cli.grok", "cli.claude"})
 LEGACY_LOOPBACK_REQUEST_HEADER = "X-Agent-Rocko-Legacy-Request"
 REMOTE_SCOPES = (
     "artifacts:read",
@@ -350,7 +353,7 @@ def _account_offers(offers):
                     or target["update_policy"] != "explicit_check"):
                 raise RuntimeError(f"Invalid fresh account runtime offer for {name}")
             observed[name] = target["source"]
-    if observed.keys() != ACCOUNT_SOURCES.keys():
+    if observed.keys() != CATALOG_ACCOUNT_OFFERS:
         raise RuntimeError("Fresh startup must offer all three account runtimes")
     return observed
 

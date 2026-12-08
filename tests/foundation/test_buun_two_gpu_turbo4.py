@@ -47,6 +47,7 @@ def test_runtime_gate_checks_installed_lock_not_only_current_offer(tmp_path,monk
     assert resolver.resolve(cfg).runtime_build=='buun'
     # Same version/ref but different payload metadata is not interchangeable.
     changed=replace(selected,artifact_sha256='0'*64)
-    monkeypatch.setattr(resolution,'resolve_qualified_native_component_lock',lambda source:(tmp_path/'lock',changed))
+    # The resolver keeps the lock source it was built with, so the changed lock is given to it, not the module.
+    monkeypatch.setattr(resolver,'native_lock_resolver',lambda source:(tmp_path/'lock',changed))
     with pytest.raises(resolution.InferenceRuntimeUnavailable,match='two-GPU TurboQuant'):
         resolver.resolve(cfg)

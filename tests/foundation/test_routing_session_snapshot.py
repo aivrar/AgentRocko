@@ -93,7 +93,7 @@ def test_an_append_after_the_captured_head_is_left_out_and_an_edit_fails_the_rea
                                "WHERE rowid=(SELECT MIN(rowid) FROM harness_events)")
         return typed(*args, **kwargs)
     store.read_stream_events_of_types = edit_first
-    with pytest.raises(ContextCheckpointIntegrityError, match="changed while its routing events were read"):
+    with pytest.raises(ContextCheckpointIntegrityError, match="history changed while its policy snapshot was read"):
         windows.read_policy_snapshot(stream, every=ROUTING_BLOCKER_EVENT_TYPES)
 
 
@@ -300,6 +300,11 @@ def test_a_head_set_back_over_later_rows_fails_the_typed_read(tmp_path):
     with sqlite3.connect(store.database_path) as connection:
         connection.execute("UPDATE harness_streams SET sequence=?, head_hash=? WHERE stream_id=?",
                            (events[-2].sequence, events[-2].event_hash, stream))
-    with pytest.raises(HarnessEventStoreIntegrityError, match="past the stream head"):
+    # 5b8bc77: the snapshot's first page read already refuses a head that no longer names the last event.
+    with pytest.raises(HarnessEventStoreIntegrityError, match="stream descriptor does not match its last event"):
         runtime.context_checkpoint_store.history_windows.read_policy_snapshot(
             stream, every=ROUTING_BLOCKER_EVENT_TYPES)
+    # And the typed read itself still refuses the rows past the set-back head (Source266).
+    with pytest.raises(HarnessEventStoreIntegrityError, match="past the stream head"):
+        store.read_stream_events_of_types(stream, ROUTING_BLOCKER_EVENT_TYPES, after_sequence=0,
+                                          before_sequence=events[-2].sequence + 1)
