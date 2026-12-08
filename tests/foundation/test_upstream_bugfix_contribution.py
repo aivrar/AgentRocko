@@ -479,16 +479,16 @@ def test_secret_in_a_service_call_never_reaches_github_or_the_error(hub_world):
 
 
 def test_local_paths_and_usernames_are_scrubbed_from_pr_text():
-    text = (r"Failed in C:\Users\chris\AppData\x.py and E:\AgentRocko\src\agent_rocko\a.py; "
+    text = (r"Failed in C:\Users\carol\AppData\x.py and E:\AgentRocko\src\agent_rocko\a.py; "
             "also /home/alice/ar/b.py and /Users/bob/c.py")
     scrubbed = upstream.scrub_local_paths(text, [r"E:\AgentRocko"])
-    assert "chris" not in scrubbed and "alice" not in scrubbed and "bob" not in scrubbed
+    assert "carol" not in scrubbed and "alice" not in scrubbed and "bob" not in scrubbed
     assert r"E:\AgentRocko" not in scrubbed
     assert scrubbed.count("<user-home>") == 3 and r"<repo-root>\src\agent_rocko\a.py" in scrubbed
     plan = upstream.prepare_contribution(fix_args(
-        title=r"Crash under C:\Users\chris\x", summary=f"Seen at {REPO_ROOT}/src/a.py by /home/alice",
-        root_cause=r"C:\Users\chris\y broke", verification_summary="ran in /Users/bob/ar"), prefs(), repo_roots=[REPO_ROOT])
-    for leaked in ("chris", "alice", "bob", REPO_ROOT):
+        title=r"Crash under C:\Users\carol\x", summary=f"Seen at {REPO_ROOT}/src/a.py by /home/alice",
+        root_cause=r"C:\Users\carol\y broke", verification_summary="ran in /Users/bob/ar"), prefs(), repo_roots=[REPO_ROOT])
+    for leaked in ("carol", "alice", "bob", REPO_ROOT):
         assert leaked not in plan["title"] and leaked not in plan["body"]
     assert "<repo-root>" in plan["body"] and "<user-home>" in plan["title"]
 
@@ -965,12 +965,12 @@ def test_prepare_bug_report_scrubs_local_paths_and_refuses_secrets():
     prefs = {"mode": "ask", "upstream_repository": "aivrar/AgentRocko", "account_id": "acc-1", "source_revision": "abcdef1"}
     plan = prepare_bug_report({
         "title": "Canvas card fails on broken external URL",
-        "summary": "Saw error under E:\\AgentRocko\\src\\agent_rocko and C:\\Users\\chris\\docs",
+        "summary": "Saw error under E:\\AgentRocko\\src\\agent_rocko and C:\\Users\\carol\\docs",
         "component": "Canvas",
-        "diagnostics": "Stack trace in C:\\Users\\chris\\AppData\\Local\\Temp\\foo.py",
+        "diagnostics": "Stack trace in C:\\Users\\carol\\AppData\\Local\\Temp\\foo.py",
     }, prefs, repo_roots=[r"E:\AgentRocko"])
     assert plan["title"] == "[ar-bug] Canvas card fails on broken external URL"
-    assert "C:\\Users\\chris" not in plan["body"]
+    assert "C:\\Users\\carol" not in plan["body"]
     assert "<user-home>" in plan["body"]
     assert plan["bug_fingerprint"] == compute_bug_fingerprint("Canvas", "Canvas card fails on broken external URL")
 
@@ -1047,7 +1047,7 @@ def test_patch_edits_validate_apply_and_refuse_secrets_or_ambiguous_spans():
         prepare_contribution(fix_args(files=[{
             "path": "README.md",
             "action": "patch",
-            "edits": [{"find": "ok", "replacement": r"See C:\Users\chris\secret.txt"}],
+            "edits": [{"find": "ok", "replacement": r"See C:\Users\carol\secret.txt"}],
         }]), prefs)
 
 

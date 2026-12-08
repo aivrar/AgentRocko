@@ -119,7 +119,7 @@ For live native development qualification, launch the guardian with `--gui`.
 The Grok executable values are already Linux interop paths and must cross
 `WSLENV` without `/p` path translation:
 
-`/mnt/c/Users/chris/.grok/bin/grok.exe`
+`/mnt/c/Users/<user>/.grok/bin/grok.exe`
 
 Use `grok-4.6` for worker/chat and `grok-4.5` for reviewer. Do not use `--help`
 or `--status` as read-only probes on the generic runtime host: they are product

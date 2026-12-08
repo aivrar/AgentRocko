@@ -12,7 +12,7 @@ or qualified.
 - Python: 3.13.11
 - Former executable: `E:\AgentRocko\.venv\Scripts\python.exe`
 - Base Python:
-  `C:\Users\chris\AppData\Local\Programs\Python\Python313\python.exe`
+  `%USERPROFILE%\AppData\Local\Programs\Python\Python313\python.exe`
 - Approximate size: 59,210,341 bytes (56.47 MiB)
 - Agent Rocko was installed editable from `E:\AgentRocko`.
 

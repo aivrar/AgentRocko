@@ -49,7 +49,7 @@ headset, earpiece, microphone, or headband.
 - Built-in image generation tool, not API/CLI fallback.
 - Asset: `website/site/assets/signal-engine.png`, original 1672 x 941 PNG.
 - Generated source retained at
-  `C:/Users/chris/.codex/generated_images/019fba40-ed73-7700-8a55-c8c7550089fd/exec-67d8b011-d66c-4eef-b6d6-42c0d264daca.png`.
+  `%USERPROFILE%/.codex/generated_images/019fba40-ed73-7700-8a55-c8c7550089fd/exec-67d8b011-d66c-4eef-b6d6-42c0d264daca.png`.
 - Original generated pixels are copied unchanged. Composition, blending, and
   motion are implemented by the page's CSS/JavaScript.
 - This artwork is a metaphor, not a photograph or claim of physical hardware.

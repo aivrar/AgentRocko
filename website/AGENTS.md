@@ -39,7 +39,7 @@ hold supporting notes).
 ## First server access check
 
 Tested account/IP: aivrar@160.153.177.57, port 22. Native OpenSSH:
-C:/WINDOWS/System32/OpenSSH/ssh.exe. Accepted key: C:/Users/chris/.ssh/id_rsa (never read it).
+C:/WINDOWS/System32/OpenSSH/ssh.exe. Accepted key: %USERPROFILE%/.ssh/id_rsa (never read it).
 
 ~~~powershell
 ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes aivrar@160.153.177.57 'systemctl is-active caddy'
