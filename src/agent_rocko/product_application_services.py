@@ -32,11 +32,22 @@ from .product_artifacts import (
 from .product_operation_contracts import ProductOperationProjectionDirectory
 from .product_state import (
     MAX_PRODUCT_STATE_PAGE_SIZE,
+    PRODUCT_STATE_POLL_REUSE_SECONDS,
     ProductStateCollectionCancelled,
     ProductStateProjection,
     ProductStateReadRequest,
     ProductStateArtifactSummary,
 )
+
+
+def _page_poll(context: ApplicationServiceContext) -> bool:
+    """W7: whether the page's own timer made this request (the first-party UI marks it while in flight)."""
+    try:
+        from .first_party_ui import page_poll_request
+
+        return page_poll_request(context.request_id) is True
+    except Exception:
+        return False
 
 
 HealthProvider = Callable[[], Mapping[str, Any]]
@@ -514,6 +525,33 @@ def build_core_product_application_services(
             )
             return request, authorized_provider_ids
 
+        def collect_product_state(
+            context: ApplicationServiceContext,
+            request: ProductStateReadRequest,
+            supplemental_provider_ids: tuple[str, ...],
+        ) -> Any:
+            # W7: only a page-timer poll may join an identical in-flight collection
+            # or be given a snapshot completed in the last couple of seconds; any
+            # other read collects afresh so it never misses an earlier change.
+            def cancelled() -> bool:
+                return context.cancelled() or context.deadline_expired()
+
+            read_shared = getattr(product_state_projection, "read_shared", None)
+            if not callable(read_shared):
+                return product_state_projection.read(
+                    request,
+                    cancellation_requested=cancelled,
+                    supplemental_provider_ids=supplemental_provider_ids,
+                )
+            return read_shared(
+                request,
+                cancellation_requested=cancelled,
+                supplemental_provider_ids=supplemental_provider_ids,
+                max_age_seconds=(
+                    PRODUCT_STATE_POLL_REUSE_SECONDS if _page_poll(context) else 0.0
+                ),
+            )
+
         def read_product_state(
             context: ApplicationServiceContext,
             payload: Mapping[str, Any],
@@ -528,12 +566,8 @@ def build_core_product_application_services(
                 context, payload
             )
             try:
-                snapshot = product_state_projection.read(
-                    request,
-                    cancellation_requested=lambda: (
-                        context.cancelled() or context.deadline_expired()
-                    ),
-                    supplemental_provider_ids=supplemental_provider_ids,
+                snapshot = collect_product_state(
+                    context, request, supplemental_provider_ids
                 )
             except ProductStateCollectionCancelled as exc:
                 raise ApplicationServiceError(
@@ -564,12 +598,8 @@ def build_core_product_application_services(
                 context, payload
             )
             try:
-                snapshot = product_state_projection.read(
-                    request,
-                    cancellation_requested=lambda: (
-                        context.cancelled() or context.deadline_expired()
-                    ),
-                    supplemental_provider_ids=supplemental_provider_ids,
+                snapshot = collect_product_state(
+                    context, request, supplemental_provider_ids
                 )
             except ProductStateCollectionCancelled as exc:
                 raise ApplicationServiceError(

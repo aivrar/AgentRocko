@@ -8,8 +8,12 @@ are reported as a vector rather than collapsed into a fictional global cursor.
 
 from __future__ import annotations
 
+import itertools
+import math
 import re
+import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -42,6 +46,11 @@ MAX_PRODUCT_STATE_PAGE_SIZE = (
 PRODUCT_STATE_AVAILABILITY_STATES = ("available", "partial", "unavailable")
 PRODUCT_STATE_FRESHNESS_STATES = ("fresh", "stale", "unknown")
 PRODUCT_STATE_COMPLETENESS_STATES = ("complete", "partial", "unknown")
+# W7: how old a completed snapshot a page-timer poll may be given (read_shared max_age_seconds).
+PRODUCT_STATE_POLL_REUSE_SECONDS = 2.0
+MAX_PRODUCT_STATE_REUSE_SECONDS = 60.0
+_SHARED_READ_WAIT_SECONDS = 0.02
+_MAX_RECENT_PRODUCT_STATE_READS = 16
 
 _OPAQUE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 _PROVIDER_ID = re.compile(r"^[a-z][a-z0-9._-]{0,127}$")
@@ -1233,6 +1242,22 @@ def _aggregate_health(
     )
 
 
+class _SharedProductStateRead:
+    """One in-flight collection that identical concurrent reads wait for."""
+
+    __slots__ = ("done", "snapshot", "error", "waiters", "started_order")
+
+    def __init__(self, started_order: int) -> None:
+        self.done = threading.Event()
+        # Start order of this collection (taken under the shared lock); a
+        # collection never replaces a recent result from one that started later.
+        self.started_order = started_order
+        self.snapshot: ProductStateSnapshot | None = None
+        self.error: BaseException | None = None
+        # Each waiting caller's own cancellation check (None: it never cancels).
+        self.waiters: dict[object, Callable[[], bool] | None] = {}
+
+
 class ProductStateProjection:
     """Stateless composition of explicit, independently-watermarked providers."""
 
@@ -1281,6 +1306,14 @@ class ProductStateProjection:
         )
         self._clock_ns = clock_ns
         self._provider_failure_sink = provider_failure_sink
+        # read_shared only: in-flight collections and recent results, by request.
+        self._shared_lock = threading.Lock()
+        self._shared_reads: dict[object, _SharedProductStateRead] = {}
+        # key -> (completed monotonic time, snapshot, collection start order).
+        self._recent_reads: OrderedDict[
+            object, tuple[float, ProductStateSnapshot, int]
+        ] = OrderedDict()
+        self._shared_read_order = itertools.count(1)
 
     @property
     def supplemental_provider_ids(self) -> tuple[str, ...]:
@@ -1353,6 +1386,162 @@ class ProductStateProjection:
             collection_completed_at_ns=completed_at_ns,
             section=section,
         )
+
+    def read_shared(
+        self,
+        request: ProductStateReadRequest | None = None,
+        *,
+        cancellation_requested: Callable[[], bool] | None = None,
+        supplemental_provider_ids: Sequence[str] | None = None,
+        max_age_seconds: float = 0.0,
+    ) -> ProductStateSnapshot:
+        """`read`, with identical concurrent polls sharing one collection.
+
+        `max_age_seconds` > 0 (page-timer polls): the read may return an
+        identical read's (same request and provider selection) snapshot
+        completed at most that long ago, or wait for an identical collection
+        already in flight instead of starting another, so slow sources are read
+        once rather than once per waiting poll.
+
+        `max_age_seconds` == 0 (the default): the read never returns a
+        completed snapshot and never joins a collection that started before
+        it, so a read that starts after a change never misses it.  It collects
+        afresh; later polls may join that collection while it runs (when no
+        older one is in flight) and may reuse its result once it completes.
+
+        The first caller collects on its own thread; the collection stops at a
+        cancellation point only once every waiting caller is cancelled.  Any
+        caller whose own cancellation is requested raises
+        `ProductStateCollectionCancelled`, even when the collection finished
+        for the others; a joined caller stops waiting at once.  If the
+        collection a caller joined was cancelled for everyone else, it collects
+        again for itself.  A result never replaces a newer collection's result
+        for later polls.  `read` itself is unchanged and never shares.
+        """
+        if request is None:
+            request = ProductStateReadRequest()
+        if cancellation_requested is not None and not callable(cancellation_requested):
+            raise TypeError("cancellation_requested must be callable or null")
+        if (
+            isinstance(max_age_seconds, bool)
+            or not isinstance(max_age_seconds, (int, float))
+            or not math.isfinite(max_age_seconds)
+            or not 0 <= max_age_seconds <= MAX_PRODUCT_STATE_REUSE_SECONDS
+        ):
+            raise ValueError("max_age_seconds must be a finite number from 0 to 60")
+        if supplemental_provider_ids is None:
+            selection: tuple[str, ...] | None = None
+        elif isinstance(
+            supplemental_provider_ids, (str, bytes, bytearray)
+        ) or not isinstance(supplemental_provider_ids, Sequence):
+            selection = None
+        else:
+            selection = tuple(supplemental_provider_ids)
+        key = (request, selection)
+        try:
+            hash(key)
+        except TypeError:
+            key = None
+        if not isinstance(request, ProductStateReadRequest) or key is None or (
+            selection is None and supplemental_provider_ids is not None
+        ):
+            # Invalid input: `read` raises exactly as it always has.
+            return self.read(
+                request,
+                cancellation_requested=cancellation_requested,
+                supplemental_provider_ids=supplemental_provider_ids,
+            )
+        while True:
+            _raise_if_cancelled(cancellation_requested)
+            token = object()
+            with self._shared_lock:
+                in_flight = self._shared_reads.get(key)
+                if max_age_seconds > 0:
+                    recent = self._recent_reads.get(key)
+                    if recent is not None and time.monotonic() - recent[0] <= max_age_seconds:
+                        return recent[1]
+                    shared = in_flight
+                else:
+                    # Never join a collection that started before this read.
+                    shared = None
+                leading = shared is None
+                if shared is None:
+                    shared = _SharedProductStateRead(next(self._shared_read_order))
+                    if in_flight is None:
+                        # Later polls may coalesce onto this collection; an
+                        # older in-flight one keeps its slot until it ends.
+                        self._shared_reads[key] = shared
+                shared.waiters[token] = cancellation_requested
+            if leading:
+                return self._collect_shared(
+                    key, shared, request, selection, cancellation_requested
+                )
+            while not shared.done.wait(_SHARED_READ_WAIT_SECONDS):
+                if cancellation_requested is not None and cancellation_requested():
+                    with self._shared_lock:
+                        shared.waiters.pop(token, None)
+                    raise ProductStateCollectionCancelled(
+                        "product-state collection cancelled"
+                    )
+            if cancellation_requested is not None and cancellation_requested():
+                with self._shared_lock:
+                    shared.waiters.pop(token, None)
+                raise ProductStateCollectionCancelled(
+                    "product-state collection cancelled"
+                )
+            if shared.error is None and shared.snapshot is not None:
+                return shared.snapshot
+            if shared.error is not None and not isinstance(
+                shared.error, ProductStateCollectionCancelled
+            ):
+                raise shared.error
+            # Everyone else gave up meanwhile; this caller has not, so collect again.
+
+    def _collect_shared(
+        self,
+        key: object,
+        shared: _SharedProductStateRead,
+        request: ProductStateReadRequest,
+        selection: tuple[str, ...] | None,
+        cancellation_requested: Callable[[], bool] | None,
+    ) -> ProductStateSnapshot:
+        def everyone_cancelled() -> bool:
+            with self._shared_lock:
+                waiters = tuple(shared.waiters.values())
+            return all(check is not None and check() for check in waiters)
+
+        try:
+            snapshot = self.read(
+                request,
+                cancellation_requested=everyone_cancelled,
+                supplemental_provider_ids=selection,
+            )
+        except BaseException as exc:
+            shared.error = exc
+            raise
+        else:
+            shared.snapshot = snapshot
+        finally:
+            with self._shared_lock:
+                if self._shared_reads.get(key) is shared:
+                    del self._shared_reads[key]
+                stored = self._recent_reads.get(key)
+                if shared.snapshot is not None and (
+                    stored is None or shared.started_order >= stored[2]
+                ):
+                    self._recent_reads[key] = (
+                        time.monotonic(),
+                        shared.snapshot,
+                        shared.started_order,
+                    )
+                    self._recent_reads.move_to_end(key)
+                    while len(self._recent_reads) > _MAX_RECENT_PRODUCT_STATE_READS:
+                        self._recent_reads.popitem(last=False)
+            shared.done.set()
+        # The collection finished for the callers still waiting; a leader that
+        # was itself cancelled meanwhile does not receive the snapshot.
+        _raise_if_cancelled(cancellation_requested)
+        return snapshot
 
     def read(
         self,
@@ -1530,6 +1719,7 @@ __all__ = [
     "PRODUCT_STATE_AVAILABILITY_STATES",
     "PRODUCT_STATE_COMPLETENESS_STATES",
     "PRODUCT_STATE_FRESHNESS_STATES",
+    "PRODUCT_STATE_POLL_REUSE_SECONDS",
     "PRODUCT_STATE_SCHEMA_VERSION",
     "ProductArtifactStoreStateProvider",
     "ProductOperationDirectoryStateProvider",
