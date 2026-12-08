@@ -24,7 +24,7 @@ browser = [
 ]
 browser-camoufox = [
     "browserforge==1.2.4",
-    "camoufox==0.5.5",
+    "camoufox==0.5.9",
     "playwright==1.60.0",
 ]
 test = [
