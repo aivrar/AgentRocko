@@ -1,5 +1,5 @@
 """CLI12: telemetry rows that arrive close together share one SQLite transaction, shutdown still ends the wait at
-once, and each observability connection uses a 16 MiB page cache without weakening durability."""
+once, and each observability connection uses a 64 MiB page cache (upgraded from 16 MiB in Wave 10) without weakening durability."""
 
 from __future__ import annotations
 
@@ -166,7 +166,8 @@ class Cli12TelemetryCoalesceAndCacheTests(unittest.TestCase):
 
     def test_connection_uses_16_mib_cache_and_keeps_durability(self) -> None:
         with self.authority._connection() as connection:
-            self.assertEqual(connection.execute("PRAGMA cache_size").fetchone()[0], -16384)
+            # Wave 10 upgraded the page cache from 16 MiB (-16384) to 64 MiB (-65536).
+            self.assertEqual(connection.execute("PRAGMA cache_size").fetchone()[0], -65536)
             self.assertEqual(str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower(), "persist")
             # SQLite reports synchronous EXTRA as 3 (FULL is 2); durability must stay at EXTRA.
             self.assertEqual(connection.execute("PRAGMA synchronous").fetchone()[0], 3)

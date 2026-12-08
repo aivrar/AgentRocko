@@ -11580,7 +11580,7 @@ async function initializeOrchestratorSelection(attempt = 0) {
 
 async function initializeServerClients() {
   // Settings is required to finish startup. Let its initial bounded request
-  // settle before background reads compete for the same durable audit writer.
+  // settle first; after that the status stream and Rocko discovery start together.
   try {
     await initializeSettings();
   } catch (error) {
@@ -11593,10 +11593,10 @@ async function initializeServerClients() {
 }
 
 function maybeDiscoverStartupOrchestrator() {
-  // Let the first bounded status read settle before discovery and its dependent
-  // conversation reads compete for the same durable audit writer.
+  // Wave 10: discovery no longer waits for the first status read. Durable audit writes
+  // are offloaded, so a slow cold product/state must not hold back Rocko's conversation.
   if (runtime.disposed || !runtime.serverClientsStarted || runtime.orchestratorDiscoveryStarted ||
-      waitingForStartupSettingsRecovery() || !["ready", "error"].includes(uiState.productState.status)) return;
+      waitingForStartupSettingsRecovery()) return;
   runtime.orchestratorDiscoveryStarted = true;
   initializeOrchestratorSelection();
 }

@@ -1,4 +1,6 @@
 """Concurrent creative checkpoints keep bounded transcript pages complete."""
+import threading
+
 import pytest
 
 from agent_rocko.harness_event_store import HarnessEventSpec, session_stream_id, operation_stream_id
@@ -11,6 +13,21 @@ def append(fabric, kind, request, payload):
     return fabric.event_store.append_command(command_id=kind + ':' + request, command=payload,
         stream_id=session_stream_id(session), stream_kind='session', session=session,
         operation_id=None, correlation_id=request, events=(HarnessEventSpec(kind, payload),))[0]
+
+
+def in_background(call):
+    # A concurrent writer: the store refuses writes on the thread that holds read_snapshot().
+    result, errors = [], []
+    def run():
+        try:
+            result.append(call())
+        except BaseException as caught:
+            errors.append(caught)
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(60)
+    assert not worker.is_alive() and not errors, errors
+    return result[0]
 
 
 def test_older_page_forward_cursor_keeps_user_and_production_inputs_inside_late_turn(tmp_path):
@@ -46,13 +63,13 @@ def test_older_page_forward_cursor_keeps_user_and_production_inputs_inside_late_
 def test_snapshot_defers_terminal_append_while_correlations_are_projected(tmp_path, monkeypatch):
     fabric, worker = _capacity_fabric(tmp_path)
     initial = append(fabric, 'chat.user.message', 'racing', {'content': 'Finish the saved media'})
-    read = fabric.event_store.read_correlation
+    read = fabric.event_store.read_correlations
     appended = []
-    def racing(stream, request, **kwargs):
-        if request == 'racing' and not appended:
-            appended.append(append(fabric, 'model.execution.cancelled', request, {}))
-        return read(stream, request, **kwargs)
-    monkeypatch.setattr(fabric.event_store, 'read_correlation', racing)
+    def racing(stream, requests, **kwargs):
+        if 'racing' in requests and not appended:
+            appended.append(in_background(lambda: append(fabric, 'model.execution.cancelled', 'racing', {})))
+        return read(stream, requests, **kwargs)
+    monkeypatch.setattr(fabric.event_store, 'read_correlations', racing)
     page = fabric.transcript(capsule_id='rocko', limit=1)
     assert page['turns'][0]['last_sequence'] == initial.sequence
     assert (page['stream_sequence'], page['stream_head_sha256']) == (initial.sequence, initial.event_hash)
@@ -68,25 +85,27 @@ def test_tail_head_cannot_hide_a_terminal_input_added_at_descriptor_read(tmp_pat
     fabric, worker = _capacity_fabric(tmp_path)
     append(fabric, 'chat.user.message', 'old', {'content': 'Old creative task'})
     append(fabric, 'model.execution.cancelled', 'old', {})
-    read = fabric.event_store.read_stream_page
+    read = fabric.event_store.read_stream_head
     late = []
-    def racing(stream, **kwargs):
-        if kwargs.get('after_sequence', 0) == 0 and kwargs.get('limit') == 1 and not late:
-            request, content = 'late', 'New user task'
-            if notification:
-                session = fabric._chat_capsule('rocko').session
-                payload = dict(schema_version=1, production_id='story', owner_capsule_id='rocko',
-                    root_id='bounded-root', occurrence_id='b'*64, state='awaiting_review', snapshot={})
-                event = fabric.event_store.append_command(command_id='late-stage-fixture', command=payload,
-                    stream_id=operation_stream_id(session, 'late-stage-fixture'), stream_kind='operation',
-                    session=session, operation_id='late-stage-fixture', correlation_id='story',
-                    events=(HarnessEventSpec(STAGE_EVENT, payload),))[0]
-                notice = ProductionStageNotice(event=event)
-                request, content = notice.request_id, notice.content
-            late.append(append(fabric, 'chat.notification.message' if notification else 'chat.user.message', request, {'content': content}))
-            append(fabric, 'model.execution.cancelled', request, {})
-        return read(stream, **kwargs)
-    monkeypatch.setattr(fabric.event_store, 'read_stream_page', racing)
+    def add_late():
+        request, content = 'late', 'New user task'
+        if notification:
+            session = fabric._chat_capsule('rocko').session
+            payload = dict(schema_version=1, production_id='story', owner_capsule_id='rocko',
+                root_id='bounded-root', occurrence_id='b'*64, state='awaiting_review', snapshot={})
+            event = fabric.event_store.append_command(command_id='late-stage-fixture', command=payload,
+                stream_id=operation_stream_id(session, 'late-stage-fixture'), stream_kind='operation',
+                session=session, operation_id='late-stage-fixture', correlation_id='story',
+                events=(HarnessEventSpec(STAGE_EVENT, payload),))[0]
+            notice = ProductionStageNotice(event=event)
+            request, content = notice.request_id, notice.content
+        late.append(append(fabric, 'chat.notification.message' if notification else 'chat.user.message', request, {'content': content}))
+        append(fabric, 'model.execution.cancelled', request, {})
+    def racing(stream, *args, **kwargs):
+        if not late:
+            in_background(add_late)
+        return read(stream, *args, **kwargs)
+    monkeypatch.setattr(fabric.event_store, 'read_stream_head', racing)
     page = fabric.transcript(capsule_id='rocko', **({'after_sequence': 0} if forward else {}))
     assert late
     assert any(t['request_id'] == late[0].correlation_id for t in page['turns']) or page['stream_sequence'] < late[0].sequence

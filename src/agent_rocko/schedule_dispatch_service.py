@@ -27,6 +27,8 @@ DEFAULT_SCHEDULE_TICK_SECONDS = 1.0
 DEFAULT_SCHEDULE_FAILURE_BACKOFF_SECONDS = 2.0
 DEFAULT_SCHEDULE_MAX_FAILURE_BACKOFF_SECONDS = 60.0
 DEFAULT_SCHEDULE_STOP_TIMEOUT_SECONDS = 5.0
+# A held clock starts its first pass after serving(), or this long after start().
+DEFAULT_SCHEDULE_HOLD_FALLBACK_SECONDS = 120.0
 
 
 DispatchDueSchedules = Callable[..., Mapping[str, Any]]
@@ -164,6 +166,11 @@ class BoundedScheduleDispatchService:
         self._last_missing_handler_count = 0
         self._last_remaining_due_count = 0
         self._last_idle_log_monotonic_ns = 0
+        # Unheld by default: the first pass needs no listener signal.
+        self._serving = threading.Event()
+        self._serving.set()
+        self._hold_wake = threading.Event()
+        self._hold_fallback_seconds = DEFAULT_SCHEDULE_HOLD_FALLBACK_SECONDS
 
     def _emit(
         self,
@@ -223,11 +230,71 @@ class BoundedScheduleDispatchService:
                 self._last_remaining_due_count,
             )
 
-    def start(self, *, immediate: bool = True) -> ScheduleDispatchServiceSnapshot:
-        """Start one clock thread; repeated starts never create another."""
+    def hold(
+        self,
+        fallback_seconds: float = DEFAULT_SCHEDULE_HOLD_FALLBACK_SECONDS,
+    ) -> None:
+        """Before start(): the first pass waits for serving(), or ``fallback_seconds``.
+
+        Keeps the cold first pass off the disk while the listener binds and the
+        UI hydrates. stop() ends a hold at once, so shutdown is never blocked.
+        """
+
+        fallback = _seconds(
+            fallback_seconds,
+            "fallback_seconds",
+            minimum=0.0,
+            maximum=MAX_SCHEDULE_TICK_SECONDS,
+        )
+        with self._lock:
+            self._hold_fallback_seconds = fallback
+            self._serving.clear()
+
+    def serving(self) -> None:
+        """The listener serves now; a held first pass may begin."""
+
+        self._serving.set()
+        self._hold_wake.set()
+
+    def _await_serving(self, stop_event: threading.Event) -> None:
+        with self._lock:
+            fallback = self._hold_fallback_seconds
+        deadline = time.monotonic() + fallback
+        while True:
+            self._hold_wake.clear()
+            if self._serving.is_set() or stop_event.is_set():
+                break
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            self._hold_wake.wait(left)
+        # A hold covers one first pass only; a later restart is not held.
+        self._serving.set()
+
+    def start(
+        self,
+        *,
+        immediate: bool = True,
+        startup_delay_seconds: float | None = None,
+    ) -> ScheduleDispatchServiceSnapshot:
+        """Start one clock thread; repeated starts never create another.
+
+        Without ``startup_delay_seconds`` the first pass runs at once when
+        ``immediate`` and after ``tick_seconds`` otherwise. With it, the first
+        pass waits exactly that long (after any hold); stop() interrupts it.
+        """
 
         if not isinstance(immediate, bool):
             raise TypeError("immediate must be boolean")
+        if startup_delay_seconds is None:
+            delay = 0.0 if immediate else self.tick_seconds
+        else:
+            delay = _seconds(
+                startup_delay_seconds,
+                "startup_delay_seconds",
+                minimum=0.0,
+                maximum=MAX_SCHEDULE_TICK_SECONDS,
+            )
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 return self.snapshot()
@@ -236,7 +303,7 @@ class BoundedScheduleDispatchService:
             stop_event = threading.Event()
             thread = threading.Thread(
                 target=self._run,
-                args=(generation, stop_event, immediate),
+                args=(generation, stop_event, delay),
                 name="agent-rocko-schedule-dispatch",
                 daemon=True,
             )
@@ -259,6 +326,8 @@ class BoundedScheduleDispatchService:
                 "tick_seconds": self.tick_seconds,
                 "max_dispatches_per_tick": self.max_dispatches_per_tick,
                 "immediate": immediate,
+                "startup_delay_seconds": delay,
+                "held": not self._serving.is_set(),
             },
         )
         return self.snapshot()
@@ -297,6 +366,10 @@ class BoundedScheduleDispatchService:
         observed_at_ns: int | None = None
         with self._lock:
             if generation != self._generation:
+                return False
+            # Cooperative shutdown: never begin a pass once stop() was asked.
+            # A direct call without a running clock has no stop event.
+            if self._stop_event is not None and self._stop_event.is_set():
                 return False
             self._ticks_started += 1
         try:
@@ -385,11 +458,14 @@ class BoundedScheduleDispatchService:
         self,
         generation: int,
         stop_event: threading.Event,
-        immediate: bool,
+        delay: float,
     ) -> None:
-        delay = 0.0 if immediate else self.tick_seconds
         try:
+            if not self._serving.is_set():
+                self._await_serving(stop_event)
             while not stop_event.wait(delay):
+                if stop_event.is_set():
+                    break
                 self._tick(generation)
                 delay = self._next_delay()
         finally:
@@ -431,6 +507,7 @@ class BoundedScheduleDispatchService:
             self._state = "stopping"
             if stop_event is not None:
                 stop_event.set()
+            self._hold_wake.set()
         if thread is not threading.current_thread():
             thread.join(timeout)
         alive = thread.is_alive()
@@ -489,6 +566,7 @@ class ScheduleDispatchShutdownParticipant:
 
 __all__ = [
     "DEFAULT_SCHEDULE_FAILURE_BACKOFF_SECONDS",
+    "DEFAULT_SCHEDULE_HOLD_FALLBACK_SECONDS",
     "DEFAULT_SCHEDULE_MAX_FAILURE_BACKOFF_SECONDS",
     "DEFAULT_SCHEDULE_STOP_TIMEOUT_SECONDS",
     "DEFAULT_SCHEDULE_TICK_SECONDS",

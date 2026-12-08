@@ -43,6 +43,7 @@ sys.meta_path.insert(0, Blocker())
 error = None
 try:
     import agent_rocko.cli
+    agent_rocko.cli._load_lazy()  # The import defers the service modules; bind every one `serve` reaches.
 except BaseException as caught:
     error = f"{type(caught).__name__}: {caught}"
 third_party = sorted({name.partition(".")[0] for name in sys.modules} - before - set(sys.stdlib_module_names)
