@@ -165,6 +165,8 @@ def workflow_max_active(configuration):
 class _Job:
     wake: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
+    directory_head: tuple | None = None  # The scanned head it was launched at; None for fresh work.
+    lease_rejected: bool = False  # Its own thread ended on GlobalResourceLeaseRejected.
 
 
 class BoundedWorkflowRuntime:
@@ -308,6 +310,11 @@ class BoundedWorkflowRuntime:
                 pass
 
     def _failure(self, workflow_id, error, *, cleanup=False):
+        if workflow_id is not None and isinstance(error, GlobalResourceLeaseRejected):
+            with self._lock:
+                job = self._jobs.get(workflow_id)
+                if job is not None and job.thread is threading.current_thread():
+                    job.lease_rejected = True  # _job_exited backs its scanned relaunch off.
         self._record_failure(workflow_id, type(error).__name__, cleanup=cleanup)
 
     def _start_dispatcher_locked(self):
@@ -1160,6 +1167,13 @@ class BoundedWorkflowRuntime:
         if directory_head is None:
             self._failure(workflow_id, error)
             return
+        attempts, delay = self._scan_retry_later(workflow_id, directory_head)
+        self._record_failure(workflow_id, type(error).__name__, scan_diagnostic={
+            **_scan_diagnostic(error, "eligibility", "retry_later"),
+            "retry_attempt": attempts, "retry_in_seconds": delay})
+
+    def _scan_retry_later(self, workflow_id, directory_head):
+        """Not checked again at this head for a growing delay; the same head again counts one attempt more."""
         with self._hint_lock:
             entry = self._scan_retry.pop(workflow_id, None)
             attempts = entry[1] + 1 if entry is not None and entry[0] == directory_head else 1
@@ -1167,9 +1181,15 @@ class BoundedWorkflowRuntime:
             while len(self._scan_retry) >= _HINT_LIMIT:
                 del self._scan_retry[next(iter(self._scan_retry))]
             self._scan_retry[workflow_id] = (directory_head, attempts, time.monotonic() + delay)
-        self._record_failure(workflow_id, type(error).__name__, scan_diagnostic={
-            **_scan_diagnostic(error, "eligibility", "retry_later"),
-            "retry_attempt": attempts, "retry_in_seconds": delay})
+            return attempts, delay
+
+    def _job_exited(self, workflow_id, job):
+        """A scanned job whose run ended on a lease rejection waits a growing delay at its head before the scan
+        launches it again (60 s up to an hour), instead of every 5 s scan pass; any other exit checks at once."""
+        if job.lease_rejected and job.directory_head is not None:
+            self._scan_retry_later(workflow_id, job.directory_head)
+        else:
+            self._scan_retry_clear(workflow_id)
 
     def _dispatch_delay(self, seconds):
         with self._lock:
@@ -1183,15 +1203,16 @@ class BoundedWorkflowRuntime:
     def _launch_pending(self, *, fresh_only=False):
         for _ in range(max(self.max_active, _PENDING_SCAN_LIMIT)):
             with self._lock:
-                dead = [key for key, job in self._jobs.items()
+                dead = [(key, job) for key, job in self._jobs.items()
                         if not job.thread.is_alive()]
-                for key in dead:
-                    self._jobs[key].thread.join()
+                for key, job in dead:
+                    job.thread.join()
                     del self._jobs[key]
             # Notify series only after thread exit, when job ownership is gone.
             # An earlier completion-time wake can race that release and force
             # the series to wait for an unrelated directory scan.
-            for key in dead:
+            for key, job in dead:
+                self._job_exited(key, job)
                 self._settle_exited(key)
             with self._lock:
                 if self._state != "running" or len(self._jobs) >= self.max_active:
@@ -1215,9 +1236,9 @@ class BoundedWorkflowRuntime:
             except Exception as error:
                 self._scan_check_failed(workflow_id, directory_head, error)
                 continue
-            if directory_head is not None:
-                self._scan_retry_clear(workflow_id)
             if not eligible:
+                if directory_head is not None:
+                    self._scan_retry_clear(workflow_id)
                 continue
             with self._lock:
                 if self._state != "running":
@@ -1225,7 +1246,8 @@ class BoundedWorkflowRuntime:
                 if workflow_id in self._jobs:
                     continue
                 self._pending.pop(workflow_id, None)
-                job = _Job()
+                # Its retry entry stays across the launch: a lease rejected again at this head grows the delay.
+                job = _Job(directory_head=directory_head)
                 job.thread = threading.Thread(
                     target=self._worker, args=(workflow_id, job),
                     name="ar-workflow-" + _digest(workflow_id)[:12], daemon=True,
@@ -1358,6 +1380,8 @@ class BoundedWorkflowRuntime:
                         cursors[event_type] = page["next_cursor"] if page["has_more"] else None
                         next_scans[event_type] = time.monotonic() + (0.25 if page["has_more"] else 5)
                         for index, error_type in enumerate(page["failures"]):
+                            if self._stop.is_set():
+                                break
                             self._launch_pending(fresh_only=True)
                             diagnostics = page.get("failure_details", ())
                             self._record_failure(None, error_type, scan_diagnostic=
@@ -1386,7 +1410,7 @@ class BoundedWorkflowRuntime:
                                     self._enqueue(wf_id, directory_head=head)
                                     if first is not None:
                                         first["queued"] += 1
-                        if first is not None:
+                        if first is not None and not self._stop.is_set():
                             first["read_seconds"] += time.monotonic() - read_began
                             first["pages"][event_type] += 1
                             first["streams"] += len(page["items"]) + len(page["failures"])

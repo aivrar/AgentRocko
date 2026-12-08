@@ -53,16 +53,19 @@ def test_app_js_syntax():
 
 def test_tdz_suspended_disposed_before_subscribe():
     source = _source()
-    unsub = source.find(SUBSCRIBE)
-    assert unsub > 0, "Chat subscribe() is missing"
-    before = source[max(0, unsub - 180):unsub]
+    mount = source.find("function mountConversationHandle(")
+    assert mount > 0, "mountConversationHandle is missing"
+    unsub = source.find(SUBSCRIBE, mount)
+    assert unsub > mount, "Chat subscribe() is missing from mountConversationHandle"
+    mount_end = source.find("\n// Source320a:", unsub)
+    assert mount_end > unsub, "mountConversationHandle end marker is missing"
+    before = source[mount:unsub]
+    after = source[unsub:mount_end]
     assert "let suspended = false;" in before, "suspended must be initialized before subscribe"
     assert "let disposed = false;" in before, "disposed must be initialized before subscribe"
-    after = source[unsub:unsub + 160]
     assert "let suspended = false;" not in after
     assert "let disposed = false;" not in after
-    helper = source.find("const readPermissionLevel = () => {")
-    assert 0 < helper < unsub, "readPermissionLevel must be declared before subscribe"
+    assert "const readPermissionLevel = () => {" in before, "readPermissionLevel must be declared before subscribe"
 
 
 def test_six_permission_level_hooks():

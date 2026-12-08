@@ -282,9 +282,25 @@ def _write_state(area: Path, state: dict) -> None:
     state["runs"] = [run for run in runs[:-MAX_RUNS_KEPT] if isinstance(run, dict)
                      and run.get("private_folder_left") is True] + runs[-MAX_RUNS_KEPT:]
     text = _fitting(state)
-    temporary = area / "state.json.tmp"
-    temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, area / "state.json")
+    # wave8: a temporary name of this write's own, so two writers of one area never share (and lose) a temp file.
+    temporary = area / f"state.{uuid.uuid4().hex}.tmp"
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        os.replace(temporary, area / "state.json")
+    except BaseException:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _write_state_locked(area: Path, state: dict) -> None:
+    """wave8: _write_state under the area's lock, so a job's own write never lands in the middle of a recovery's
+    read and write of the same record. The lock is not reentrant: never call this while holding _area_lock(area)."""
+    held = _area_lock(area)  # Kept while the lock is held (_area_lock).
+    with held.lock:
+        _write_state(area, state)
 
 
 SLIMMED = ("handoff", "step_labels", "captured", "context")  # A row's long parts; only the newest run's are read.
@@ -491,7 +507,7 @@ def _begin_run(area: Path, state: dict, run: dict):
     run.update(marker=str(marker), ended=False, started_at_ns=time.time_ns())
     state["runs"].append(run)
     try:
-        _write_state(area, state)
+        _write_state_locked(area, state)
     except BaseException:
         # Source327a (review F4): no run is in the record, so its marker goes before the error goes up. Before, the
         # marker stayed, held by this process until it ended.
@@ -618,7 +634,7 @@ def _end_run(area: Path, state: dict, run: dict, claim, log=None, passes_on: dic
                      **({"passes_on": passes_on} if passes_on is not None else {}))
     written = False
     try:
-        _write_state(area, state)
+        _write_state_locked(area, state)
         written = True
     finally:
         # The job has ended whether or not AR could write that down. Its marker goes either way, so no later look
@@ -733,7 +749,7 @@ def _drop_run(area: Path, state: dict, run: dict, claim) -> None:
     before."""
     try:
         state["runs"] = [row for row in state["runs"] if row is not run]
-        _write_state(area, state)
+        _write_state_locked(area, state)
     finally:
         _release_or_keep({}, run.get("marker"), claim)
 
@@ -4071,17 +4087,19 @@ def _not_started(area: Path, role: str, provider: str, workload_id: str, error) 
     never the run a next try continues from."""
     if getattr(error, "recorded", False):
         return
+    held = _area_lock(area)  # wave8: the read, the new row and the write as one, so no row of another is lost.
     try:
-        state = _read_state(area)
-        now = time.time_ns()
-        state["runs"].append({"run": len(state["runs"]) + 1, "provider": provider, "tools": "own", "role": role,
-                              "ok": False, "code": error.code, "stopped_by": None, "patch": None,
-                              "not_started": True, "no_job_ran": not getattr(error, "ran", False), "ended": True,
-                              "started_at_ns": now, "ended_at_ns": now, "operation": workload_id})
-        said = getattr(error, "stop_said", None)
-        if isinstance(said, str) and said:  # Source339a (b): e.g. the task's permission, in its own words.
-            state["runs"][-1]["stop_said"] = said[:200]
-        _write_state(area, state)
+        with held.lock:
+            state = _read_state(area)
+            now = time.time_ns()
+            state["runs"].append({"run": len(state["runs"]) + 1, "provider": provider, "tools": "own", "role": role,
+                                  "ok": False, "code": error.code, "stopped_by": None, "patch": None,
+                                  "not_started": True, "no_job_ran": not getattr(error, "ran", False),
+                                  "ended": True, "started_at_ns": now, "ended_at_ns": now, "operation": workload_id})
+            said = getattr(error, "stop_said", None)
+            if isinstance(said, str) and said:  # Source339a (b): e.g. the task's permission, in its own words.
+                state["runs"][-1]["stop_said"] = said[:200]
+            _write_state(area, state)
     except (ValueError, OSError) as noted:
         note_failure("cli_job.not_started_write_failed",
                      "The not-started row could not be written into the job record; the stopped step is missing from "
@@ -4365,7 +4383,7 @@ def _worker_job(fabric, *, cli, area, capsule_id: str, spec, request, prompt: st
                                    workload=spec.get("workload_id"), workflow=workflow_id,
                                    original_request=(workflow_context or {}).get("original_request"))
         if last.get("finish_failed"):
-            _write_state(area, state)  # On that run at once, so no later try attempts the finish again.
+            _write_state_locked(area, state)  # On that run at once, so no later try attempts the finish again.
     partly = cut and not finished
     # merge1b (fixes 1, 4): a run whose capture met a clash had its work taken (all but the clashed files), whether
     # the clash came at its own capture or at the finish of one cut short. The round starts from a fresh copy (the
@@ -4994,14 +5012,14 @@ def _reviewer_job(fabric, *, cli, area, capsule_id: str, workload_id: str, reque
             problem = str(error)[:300]
             run["review_unreadable"] = problem
             _review_refused_row(run, error, attempt, len(paths), len(unnamed) if unnamed else None)
-            _write_state(area, state)
+            _write_state_locked(area, state)
             continue
         judged = json.loads(content)
         run.update(verdict=judged["verdict"], paths=paths[:200], content_sha256=hashlib.sha256(
                        content.encode("utf-8")).hexdigest(),
                    findings=[finding["detail"][:300] for finding in judged["blocking_findings"]][:8],
                    notes=len(judged["suggested_tasks"]), round=1 if previous is None else previous.get("round", 1) + 1)
-        _write_state(area, state)
+        _write_state_locked(area, state)
         show({"state": "finished"}, "completed")
         return _result(cli, request, content, started_ns, outcome, show.count)
     show({"state": "stopped", "note": "the judgment could not be read twice"}, "failed")
@@ -5398,7 +5416,8 @@ def run_self_build_author(fabric, *, executor, capsule_id: str, spec, request, p
     from .self_build_workspace import self_build_refresh_guidance
 
     cli = cli_route_executor(executor)
-    area = _area(cli, "self-build", "workload-" + str(spec["workload_id"]))
+    area = _area(cli, _self_build_area_key(job_context, capsule_id=capsule_id, spec=spec),
+                 "workload-" + str(spec["workload_id"]))
     try:
         reason = _wait_for_author_self_index(fabric, cancellation=cancellation, on_stream_event=on_stream_event,
                                              provider=cli.adapter.provider_name)
@@ -5412,6 +5431,24 @@ def run_self_build_author(fabric, *, executor, capsule_id: str, spec, request, p
     except OwnToolsError as error:
         _not_started(area, "author", cli.adapter.provider_name, str(spec["workload_id"]), error)
         raise
+
+
+def _self_build_area_key(job_context, *, capsule_id: str, spec=None) -> str:
+    """wave8: the first key of a self-build author's job area. Before, every self-build shared the one key
+    "self-build", so two workflows whose author steps had the same workload id shared one area and its record
+    (lost runs, a false "AR could not record how it ended"). Now the area is the operation's own: its tries and
+    repairs share it, another workflow's operation has its own. Still cli-jobs/<token>/<token>, the two levels the
+    start's recovery, the storage cleanup and the log reader walk. Without an operation id: the capsule, then the
+    plan, then a fresh id."""
+    context = job_context[0] if isinstance(job_context, (tuple, list)) and job_context else job_context
+    scope = getattr(context, "operation_id", None)
+    if not isinstance(scope, str) or not scope.strip():
+        scope = capsule_id
+    if not isinstance(scope, str) or not scope.strip():
+        scope = spec.get("plan_id") if isinstance(spec, dict) else None
+    if not isinstance(scope, str) or not scope.strip():
+        scope = uuid.uuid4().hex
+    return f"self-build:{scope.strip()}"
 
 
 def _remove_author_copy(copy: Path, log=None) -> None:
@@ -5514,7 +5551,7 @@ def _author_job(fabric, *, cli, area, capsule_id: str, request, prompt: str, job
             # sbfix1: the refusal's code in AR's operation log (the end row was written before the seal).
             refused_row = _run_row("cli_job.run.refused", "AR did not take a self-build author's work", run, "failed")
             try:
-                _write_state(area, state)
+                _write_state_locked(area, state)
             except (ValueError, OSError) as noted:
                 note_failure("cli_job.author_refusal_record_unwritable",
                              "The run record could not be written after a self-build refusal; the job report may "
@@ -5528,7 +5565,7 @@ def _author_job(fabric, *, cli, area, capsule_id: str, request, prompt: str, job
             raise
         run["candidate_id"] = candidate_id
         try:
-            _write_state(area, state)
+            _write_state_locked(area, state)
         except (ValueError, OSError):
             pass  # The candidate is sealed; its own journal is the record that counts.
         show({"state": "finished"}, "completed")

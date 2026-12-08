@@ -168,7 +168,12 @@ class TelemetryWriter:
                             batch_state["uncommitted"] += 1
                         else:
                             batch_state["committed"] += 1
-                    except Exception:
+                    except Exception as error:
+                        if (not final and transient_lock_error(error)
+                                and not batch_state["committed"] and not batch_state["uncommitted"]):
+                            # BEGIN met a transient lock before any row of this round was saved:
+                            # leave write_batch (nothing to roll back) so the whole round is tried again.
+                            raise
                         row_failures += 1
                         logger.exception("A telemetry row could not be written")
         except Exception as error:

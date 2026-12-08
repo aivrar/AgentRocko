@@ -5,9 +5,17 @@ open, notes observability.store_unavailable (outcome "degraded", component "obse
 operation log it is given, and never deletes or rewrites the store.
 
 ObservabilityAuthority._initialize() checks an existing non-empty store before any connection that could
-write to it (PRAGMA journal_mode=PERSIST, BEGIN IMMEDIATE, CREATE TABLE) is opened: through an immutable
-read-only SQLite URI, or, when a -journal/-wal file already exists, on a private copy. The checks are
-PRAGMA integrity_check(1), the file header's format bytes 18/19 (1/1; a WAL-mode file reads 2/2 and is
+write to it (PRAGMA journal_mode=PERSIST, BEGIN IMMEDIATE, CREATE TABLE) is opened. Since Wave 5 (42cb0ba)
+the place of that check depends on whether a sidecar is hot (_sidecar_is_hot):
+- Cold: no -journal/-wal, an empty one, or a -journal whose whole 28-byte header is zero bytes (what PERSIST
+  leaves after every clean commit). The saved store is read in place through ?mode=ro&immutable=1 without the
+  whole-file quick_check; a clean, complete, supported store then also skips the schema/registration write
+  transactions (no BEGIN IMMEDIATE, no journal_mode switch) at open.
+- Hot: a non-empty -wal, or a -journal with any non-zero header byte (a real rollback journal starts with the
+  magic d9 d5 05 f9 20 a1 63 d7) or shorter than its header. The store and its sidecars are copied into a
+  private .observability-preflight-* directory, recovered there, and the copy is checked, PRAGMA
+  quick_check(1) first, before any writable connection to the saved store is opened.
+Either way the checks also cover the file header's format bytes 18/19 (1/1; a WAL-mode file reads 2/2 and is
 refused even when empty), and PRAGMA user_version: 0 only with an empty schema; 1 or 2 only with real
 observability_meta and observability_collectors tables whose complete ordered PRAGMA table_xinfo column
 lists are exact. Every saved product table and index (observability_meta, observability_collectors,
@@ -17,7 +25,9 @@ write path (an identity index may still be the earlier full index); triggers or 
 product table are refused. Created table/index names (and an index's ON table) compare with ASCII case
 folded and simple quoting removed, as SQLite resolves them, so a compatible OBSERVABILITY_META still opens.
 The collectors passed to the opener (collectors=product_observability_collectors() at serve start) are
-checked in the same read-only pass: a saved row whose definition_sha256 differs is an ObservabilityConflict.
+checked in the same read-only pass, which reads every saved observability_collectors row (so a damaged
+collector page is refused even on the cold path): a saved row whose definition_sha256 differs is an
+ObservabilityConflict.
 The opener registers them inside its own failure boundary. A store that fails any check stays
 byte-for-byte as saved with no new -wal/-shm/-journal file, and the opener returns None.
 _connection() only switches the journal mode when it does not already read PERSIST.
@@ -29,7 +39,8 @@ catalog(include_unavailable=False) omits observability.read, while resources.rea
 cli.py opens the store through open_observability_authority with the product collectors, and guards
 everything that needs it.
 
-Fixtures are real SQLite files in a temporary directory. No network.
+Fixtures are real SQLite files in a temporary directory. A hot journal is either a real one (a transaction
+spilled into the store file, captured before its rollback) or a truncated non-zero stub. No network.
 """
 
 from __future__ import annotations
@@ -63,8 +74,15 @@ CLI_PATH = Path(__file__).resolve().parents[1] / "cli.py"
 MODULE_NAME = "agent_rocko.observability"
 HELPER_NAME = "open_observability_authority"
 CLASS_NAME = "ObservabilityAuthority"
-CLASS_TEST_COUNT = 32
+CLASS_TEST_COUNT = 36
 _REAL_CONNECT = sqlite3.connect
+JOURNAL_NAME = f"{DATABASE_NAME}-journal"
+JOURNAL_HEADER_BYTES = 28
+JOURNAL_MAGIC = b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7"
+# A truncated rollback-journal header: shorter than 28 bytes and not all zero, so it is hot.
+HOT_JOURNAL_STUB = JOURNAL_MAGIC[:4]
+# What PERSIST leaves after a clean commit: a journal whose header (and here the rest) is zero bytes.
+COLD_JOURNAL = b"\x00" * 512
 
 META_SQL = (
     "CREATE TABLE observability_meta (singleton INTEGER PRIMARY KEY CHECK(singleton=1), "
@@ -152,6 +170,52 @@ class TestCli61ObservabilityStartupTolerance(unittest.TestCase):
             journal.unlink()
         self.assertEqual(self._sidecars(), [])
 
+    def _crash_with_hot_journal(self) -> bytes:
+        """Leave the store as a writer killed mid-transaction would: changed pages and a hot journal.
+
+        A real transaction is made to spill into the store file (SQLite first journals and syncs the
+        original pages); both files are captured then, the transaction is rolled back, and the captured
+        store and journal are written back. Returns the hot journal's bytes.
+        """
+        journal = self.directory / JOURNAL_NAME
+        saved = self.database.read_bytes()
+        connection = _REAL_CONNECT(self.database, isolation_level=None)
+        try:
+            self.assertEqual(connection.execute("PRAGMA journal_mode=PERSIST").fetchone()[0], "persist")
+            connection.execute("PRAGMA cache_size=1")
+            connection.execute("PRAGMA cache_spill=1")
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("CREATE TABLE cli61_crashed (value BLOB)")
+            connection.execute(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) "
+                "INSERT INTO cli61_crashed SELECT randomblob(2000) FROM n"
+            )
+            crashed_store = self.database.read_bytes()
+            crashed_journal = journal.read_bytes()
+            connection.execute("ROLLBACK")
+        finally:
+            connection.close()
+        self.assertEqual(self.database.read_bytes(), saved, "the fixture's rollback did not restore the store")
+        self.assertNotEqual(crashed_store, saved, "the crashed transaction never reached the store file")
+        self.assertEqual(crashed_journal[:8], JOURNAL_MAGIC, "the fixture must leave a hot journal")
+        self.database.write_bytes(crashed_store)
+        journal.write_bytes(crashed_journal)
+        return crashed_journal
+
+    def _damage_root_page(self, table: str) -> None:
+        connection = _REAL_CONNECT(self.database.as_uri() + "?mode=ro", uri=True)
+        try:
+            rootpage = connection.execute(
+                "SELECT rootpage FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone()[0]
+            page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+        finally:
+            connection.close()
+        self.assertGreater(rootpage, 1)
+        with open(self.database, "r+b") as handle:
+            handle.seek((rootpage - 1) * page_size)
+            handle.write(b"\xff" * page_size)
+
     def _edit_saved_schema(self, statements: str) -> None:
         # Changes a healthy saved store the way an older or foreign writer might, then leaves no sidecar.
         self._opener()
@@ -226,9 +290,23 @@ class TestCli61ObservabilityStartupTolerance(unittest.TestCase):
         self.assertEqual(event["details"]["failure"]["code"], EVENT)
 
     def _assert_unavailable_and_untouched(
-        self, *, extra_files: dict[str, bytes] | None = None, startup: bool = False, **open_kwargs
+        self,
+        *,
+        extra_files: dict[str, bytes] | None = None,
+        expect_copy: bool | None = None,
+        startup: bool = False,
+        **open_kwargs,
     ) -> None:
+        """The opener returns None and leaves every file as saved.
+
+        expect_copy says where the check must have run: True on a private .observability-preflight-
+        copy (a hot sidecar; PRAGMA quick_check(1) ran there), False in place through an immutable
+        read-only URI (no sidecar or only a cold one; no whole-file check). It defaults to whether
+        sidecar files were given, so a test with a cold journal passes expect_copy=False.
+        """
         extra_files = extra_files or {}
+        if expect_copy is None:
+            expect_copy = bool(extra_files)
         before = self.database.read_bytes()
         mode_before = self.database.stat().st_mode
         names_before = sorted(os.listdir(self.directory))
@@ -246,13 +324,20 @@ class TestCli61ObservabilityStartupTolerance(unittest.TestCase):
         self.assertTrue(self.connects, "the opener's SQLite connections were not observed")
         for listing in self.open_listings:
             self.assertEqual(listing, sidecars_before, "a sidecar existed while a store connection was open")
-        if not extra_files:
+        if not expect_copy:
             for target in self.connects:
                 self.assertIsInstance(target, str)
                 self.assertIn("immutable=1", target, "the saved store was opened writable")
+                self.assertNotIn(PREFLIGHT_PREFIX, target, "a cold store was copied")
+            self.assertFalse(
+                any("quick_check" in statement for statement in self.statements),
+                "a cold store ran the whole-file check",
+            )
         else:
             for target in self.connects:
                 self.assertIn(PREFLIGHT_PREFIX, str(target), "the saved store itself was opened")
+                self.assertNotIn("immutable=1", str(target))
+            self.assertIn("PRAGMA quick_check(1)", self.statements, "the hot copy was not fully checked")
         for statement in self.statements:
             self.assertNotIn("journal_mode=", statement.replace(" ", "").lower())
             self.assertNotIn("BEGIN", statement.upper())
@@ -436,15 +521,27 @@ class TestCli61ObservabilityStartupTolerance(unittest.TestCase):
 
     @_as_failure
     def test_event_table_missing_columns_with_journal_is_rejected_on_the_copy(self) -> None:
+        # A hot journal (a real interrupted transaction): recovered and checked on the private copy only.
         self._sqlite(
             META_SQL
             + COLLECTORS_SQL
             + "CREATE TABLE observability_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, "
             "occurred_at_ns INTEGER NOT NULL); PRAGMA user_version=1;"
         )
-        journal = b"\x00" * 512
-        (self.directory / f"{DATABASE_NAME}-journal").write_bytes(journal)
-        self._assert_unavailable_and_untouched(extra_files={f"{DATABASE_NAME}-journal": journal})
+        journal = self._crash_with_hot_journal()
+        self._assert_unavailable_and_untouched(extra_files={JOURNAL_NAME: journal}, expect_copy=True)
+
+    @_as_failure
+    def test_event_table_missing_columns_with_cold_journal_is_rejected_in_place(self) -> None:
+        # A zeroed PERSIST journal holds nothing to recover: the immutable in-place check refuses the store.
+        self._sqlite(
+            META_SQL
+            + COLLECTORS_SQL
+            + "CREATE TABLE observability_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "occurred_at_ns INTEGER NOT NULL); PRAGMA user_version=1;"
+        )
+        (self.directory / JOURNAL_NAME).write_bytes(COLD_JOURNAL)
+        self._assert_unavailable_and_untouched(extra_files={JOURNAL_NAME: COLD_JOURNAL}, expect_copy=False)
 
     @_as_failure
     def test_collector_check_constraint_is_rejected_before_collector_registration(self) -> None:
@@ -473,29 +570,54 @@ class TestCli61ObservabilityStartupTolerance(unittest.TestCase):
 
     @_as_failure
     def test_damaged_page_store_is_left_untouched(self) -> None:
-        self._opener()
-        self._healthy_store()
+        # A clean store skips the whole-file check, but the serve start's collector check reads each saved
+        # product collector row, so a damaged observability_collectors page is still refused in place.
+        module, _ = self._opener()
+        first = self._healthy_store()
+        module.register_product_observability_collectors(
+            first, host_resources_available=True, global_broker_available=False
+        )
+        first.close()
+        del first
         self._drop_cold_journal()
-        connection = _REAL_CONNECT(self.database, isolation_level=None)
-        try:
-            rootpage = connection.execute(
-                "SELECT rootpage FROM sqlite_master WHERE type='table' AND name='observability_collectors'"
-            ).fetchone()[0]
-            page_size = connection.execute("PRAGMA page_size").fetchone()[0]
-        finally:
-            connection.close()
+        self._damage_root_page("observability_collectors")
         self.assertEqual(self._sidecars(), [])
-        with open(self.database, "r+b") as handle:
-            handle.seek((rootpage - 1) * page_size)
-            handle.write(b"\xff" * page_size)
-        self._assert_unavailable_and_untouched()
+        self._assert_unavailable_and_untouched(startup=True, expect_copy=False)
+
+    @_as_failure
+    def test_damaged_data_page_with_hot_journal_is_rejected_by_quick_check(self) -> None:
+        # With a hot journal the copy gets PRAGMA quick_check(1), which finds a damaged event page even
+        # when no collectors are checked.
+        module, _ = self._opener()
+        authority = self._healthy_store()
+        authority.append(
+            module.ObservabilityEvent(
+                schema_version=1, event_id="cli61-damaged", occurred_at_ns=10, observed_at_ns=10,
+                domain="metering", event_type="model.usage", source_id="cli61-collector",
+                source_cursor="cli61-damaged", identities={"request_id": "cli61"}, dimensions={},
+                measures={}, outcome="completed", confidence="verified",
+                redaction_policy="agent-rocko.content-free-observability/1",
+            )
+        )
+        authority.close()
+        del authority
+        self._drop_cold_journal()
+        self._damage_root_page("observability_events")
+        (self.directory / JOURNAL_NAME).write_bytes(HOT_JOURNAL_STUB)
+        self._assert_unavailable_and_untouched(extra_files={JOURNAL_NAME: HOT_JOURNAL_STUB}, expect_copy=True)
 
     @_as_failure
     def test_incompatible_store_with_existing_journal_is_left_untouched(self) -> None:
+        # A hot journal: only the private copy is opened; the saved store and its journal stay as saved.
         self._sqlite("CREATE TABLE unrelated (value TEXT); INSERT INTO unrelated VALUES ('kept');")
-        journal = b"\x00" * 512
-        (self.directory / f"{DATABASE_NAME}-journal").write_bytes(journal)
-        self._assert_unavailable_and_untouched(extra_files={f"{DATABASE_NAME}-journal": journal})
+        journal = self._crash_with_hot_journal()
+        self._assert_unavailable_and_untouched(extra_files={JOURNAL_NAME: journal}, expect_copy=True)
+
+    @_as_failure
+    def test_incompatible_store_with_cold_journal_is_rejected_in_place(self) -> None:
+        self._sqlite("CREATE TABLE unrelated (value TEXT); INSERT INTO unrelated VALUES ('kept');")
+        (self.directory / JOURNAL_NAME).write_bytes(COLD_JOURNAL)
+        self._assert_unavailable_and_untouched(extra_files={JOURNAL_NAME: COLD_JOURNAL}, expect_copy=False)
 
     # Healthy stores keep working ----------------------------------------------------------------------
 
@@ -526,25 +648,73 @@ class TestCli61ObservabilityStartupTolerance(unittest.TestCase):
         module, _ = self._opener()
         first = self._healthy_store()
         generation = first.generation()
+        first.close()
         del first
-        # The PERSIST journal stays beside the store, so the check runs on a private copy.
-        self.assertIn(f"{DATABASE_NAME}-journal", self._sidecars())
+        # The PERSIST journal stays beside the store, zeroed (cold) after the clean commit.
+        journal = (self.directory / JOURNAL_NAME).read_bytes()
+        self.assertIn(JOURNAL_NAME, self._sidecars())
+        self.assertFalse(any(journal[:JOURNAL_HEADER_BYTES]), "the clean PERSIST journal is hot")
+        saved = self.database.read_bytes()
         authority = self._open()
+        connects, statements = list(self.connects), list(self.statements)
         self.assertIsInstance(authority, getattr(module, CLASS_NAME), self._events())
+        # Opened in place through the immutable URI: no copy, no whole-file check, and no schema or
+        # registration write for a clean, complete store, so the store and journal are as saved.
+        self.assertTrue(connects, "the opener's SQLite connections were not observed")
+        for target in connects:
+            self.assertIn("immutable=1", str(target))
+            self.assertNotIn(PREFLIGHT_PREFIX, str(target))
+        self.assertFalse(any("quick_check" in s or "integrity_check" in s for s in statements), statements)
+        self.assertNotIn("BEGIN IMMEDIATE", statements)
+        self.assertFalse(any("journal_mode" in s.lower() for s in statements), statements)
+        self.assertEqual(self.database.read_bytes(), saved)
+        self.assertEqual((self.directory / JOURNAL_NAME).read_bytes(), journal)
         self.assertEqual(authority.generation(), generation)
         self.assertEqual(self._user_version(), module.OBSERVABILITY_STORE_SCHEMA_VERSION)
         self.assertIsInstance(authority.storage(), dict)
         self.assertEqual(self._events(), [])
         self.assertEqual(self._leftovers(), [])
-        self.assertTrue(any(PREFLIGHT_PREFIX in str(target) for target in self.connects), self.connects)
-        # The writable connection reads the journal mode before any switch to PERSIST (a per-connection
-        # rollback setting), and every check ran before that connection was opened.
+
+    @_as_failure
+    def test_healthy_v1_store_with_hot_journal_reopens_via_preflight_copy(self) -> None:
+        module, _ = self._opener()
+        first = self._healthy_store()
+        generation = first.generation()
+        first.close()
+        del first
+        self._crash_with_hot_journal()
+        authority = self._open()
+        self.assertIsInstance(authority, getattr(module, CLASS_NAME), self._events())
+        # Recovery and every check ran on a private copy first ...
+        self.assertIn(PREFLIGHT_PREFIX, str(self.connects[0]), self.connects)
+        self.assertNotIn("immutable=1", str(self.connects[0]))
+        self.assertIn("PRAGMA quick_check(1)", self.statements)
+        checked = self.statements.index("PRAGMA quick_check(1)")
+        # ... before the writable connection read the journal mode, switched it to PERSIST (a
+        # per-connection rollback setting) and ran the schema transaction.
         self.assertIn("PRAGMA journal_mode", self.statements)
+        self.assertIn("BEGIN IMMEDIATE", self.statements)
         switches = [i for i, s in enumerate(self.statements) if "journal_mode=" in s.replace(" ", "").lower()]
         self.assertTrue(switches)
+        self.assertLess(checked, self.statements.index("PRAGMA journal_mode"))
         self.assertLess(self.statements.index("PRAGMA journal_mode"), switches[0])
-        self.assertLess(self.statements.index("PRAGMA integrity_check(1)"), switches[0])
+        self.assertLess(checked, switches[0])
         self.assertLess(switches[0], self.statements.index("BEGIN IMMEDIATE"))
+        # The interrupted transaction was rolled back on the saved store, which keeps its identity.
+        self.assertEqual(authority.generation(), generation)
+        self.assertEqual(self._user_version(), module.OBSERVABILITY_STORE_SCHEMA_VERSION)
+        self.assertIsInstance(authority.storage(), dict)
+        connection = _REAL_CONNECT(self.database.as_uri() + "?mode=ro", uri=True)
+        try:
+            names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
+        finally:
+            connection.close()
+        self.assertNotIn("cli61_crashed", names)
+        journal = self.directory / JOURNAL_NAME
+        if journal.exists():
+            self.assertFalse(any(journal.read_bytes()[:JOURNAL_HEADER_BYTES]), "the journal is still hot")
+        self.assertEqual(self._events(), [])
+        self.assertEqual(self._leftovers(), [])
 
     @_as_failure
     def test_healthy_v1_store_without_journal_reopens_through_the_immutable_check(self) -> None:
