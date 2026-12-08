@@ -90,7 +90,7 @@ fn read(state: &Path, journal: &ActivationJournal, path: &Path, verify: bool) ->
         Ok(file)
     };
     let backup = Backup { archive: file("archive")?, persistent: file("persistent")?,
-        recovering: get("phase")? == "recovering", receipt_sha256: super::hex_sha256(&raw) };
+        recovering: get("phase")? == "recovering", receipt_sha256: super::hex_sha256(&raw)? };
     let pending = root.join("pending.guard");
     if verify && (pending.exists() || pending.is_symlink()) {
         plain(&root, &pending)?;
@@ -112,7 +112,7 @@ pub fn load(state: &Path, journal: &ActivationJournal) -> Result<Option<Backup>>
 pub fn recovering(state: &Path, journal: &ActivationJournal, backup: &Backup, persistent: &Path) -> Result<()> {
     let path = receipt(state, journal)?;
     let raw = read_bounded(&path,4096)?;
-    if super::hex_sha256(&raw) != backup.receipt_sha256 { return Err(fail("Live recovery receipt changed")); }
+    if super::hex_sha256(&raw)? != backup.receipt_sha256 { return Err(fail("Live recovery receipt changed")); }
     let root = state.join("wsl-replacement");
     plain(&root,persistent)?;
     if persistent.parent() != Some(root.as_path()) { return Err(fail("Recovery state escaped its root")); }

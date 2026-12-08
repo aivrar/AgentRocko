@@ -169,7 +169,7 @@ fn install(name: &str) -> super::Result<(PathBuf, Fake)> {
         "AGENT_ROCKO_RUNTIME_VOLUME\t1\nvolume_id\t{RUNTIME_ID}\nfilesystem_uuid\t11234567-89ab-cdef-0123-456789abcdef\n"))?;
     let program_files = root.join("program-files");
     fs::create_dir_all(&program_files)?;
-    let id8 = approve_once::id8(&root);
+    let id8 = approve_once::id8(&root)?;
     let fake = Fake { home: program_files.join("Agent Rocko").join(format!("attach-{id8}")),
         own_task: approve_once::task_name(&id8), program_files, ..Fake::default() };
     Ok((root, fake))
@@ -353,6 +353,7 @@ fn register_writes_the_program_its_settings_and_the_exact_task_in_an_admin_only_
         [("models", MODEL_ID), ("runtimes", RUNTIME_ID)]);
     assert!(fake.calls.contains(&format!("admin_folder {} {SID}", fake.home.display())), "{:?}", fake.calls);
     let system = windows_seam::system_folder().ok_or_else(|| super::fail("no System32"))?;
+    let hash = approve_once::program_sha256()?;
     // The exact text, line by line (Windows line ends), as Task Scheduler receives it.
     let expected = [
         "<?xml version=\"1.0\" encoding=\"UTF-16\"?>",
@@ -387,7 +388,7 @@ fn register_writes_the_program_its_settings_and_the_exact_task_in_an_admin_only_
         "    </Exec>",
         "  </Actions>",
         "</Task>",
-    ].map(|line| line.replace("@SID@", SID).replace("@HASH@", approve_once::program_sha256()).replace("@PROGRAM@", &program.display().to_string())
+    ].map(|line| line.replace("@SID@", SID).replace("@HASH@", hash).replace("@PROGRAM@", &program.display().to_string())
         .replace("@SYSTEM@", &system.display().to_string()) + "\r\n").concat();
     assert_eq!(fake.task.as_deref(), Some(utf16(&expected).as_slice()), "the task is registered byte for byte");
     let create = fake.calls.iter().find(|call| call.starts_with("schtasks /create")).cloned().unwrap_or_default();
@@ -408,10 +409,10 @@ fn an_update_uses_the_exact_helper_approved_for_this_protocol() -> super::Result
     approve_once::register(&root, SID, &mut fake)?;
     turn_on(&root, true, false)?;
     let program = fake.home.join("agent-rocko-attach.exe");
-    let registered = approve_once::task_xml(SID, &program, Path::new(r"C:\Windows\System32"));
+    let registered = approve_once::task_xml(SID, &program, Path::new(r"C:\Windows\System32"))?;
     let earlier = b"MZ earlier build";
     fs::write(&program, earlier)?;
-    let xml = registered.replace(approve_once::program_sha256(), &super::hex_sha256(earlier));
+    let xml = registered.replace(approve_once::program_sha256()?, &super::hex_sha256(earlier)?);
     fake.task = Some(utf16(&xml));
     fake.run_code = Some(0);
     assert!(approve_once::attached_without_asking(&root, None, &mut fake));
@@ -509,7 +510,7 @@ fn turning_options_on_and_off_asks_the_person_and_reports_what_windows_holds() -
     assert!(fake.values.is_empty() && !options::read(&state).start_with_windows);
     fake.yes = true;
     assert_eq!(options::change(&root, &state, Choice::StartWithWindows, true, "settings", &mut fake), "on");
-    let name = options::run_value_name(&root);
+    let name = options::run_value_name(&root)?;
     assert_eq!(fake.values.get(&name), Some(&format!("\"{}\" --auto", root.join("AgentRocko.exe").display())));
     assert!(status().contains("\"start_with_windows\":{\"chosen\":\"on\",\"confirmed\":\"ready\"}"), "{}", status());
     fake.turned_off = true;

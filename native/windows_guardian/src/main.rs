@@ -25,11 +25,22 @@ mod approve_once;
 mod options;
 mod shrink;
 mod shrink_windows;
+mod transaction_journal;
+mod sha256;
 // The approve-once program's checks, also used by the automatic shrink on each disk file before it is compacted.
 #[allow(dead_code)]
 mod attach_core;
 use windows_seam::helper;
 use diagnostics::rotate as rotate_diagnostic_log;
+use sha256::{Sha256, hex_sha256};
+use transaction_journal::{
+    ActivationJournal, atomic_write, complete_activation, journal_content, load_last_journal,
+    load_last_journal_readonly, parse_journal, read_atomic_file_readonly, recover_atomic_file, recover_incomplete,
+    resume_accepted_activation, rollback_transaction, prune_completed_journals_logged, stage_atomic_file,
+    write_journal,
+};
+#[cfg(test)]
+use transaction_journal::{MAX_UNRESOLVED_TRANSACTIONS, prune_completed_journals, require_rollback_authority};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -51,7 +62,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const GUARDIAN_ID: &str = "agent-rocko.windows-guardian/1";
 const ACTIVE_HEADER: &str = "AGENT_ROCKO_GUARDIAN_ACTIVE\t1";
 const PLAN_HEADER: &str = "AGENT_ROCKO_GUARDIAN_PLAN\t1";
-const JOURNAL_HEADER: &str = "AGENT_ROCKO_GUARDIAN_JOURNAL\t1";
 const SAFE_MODE_HEADER: &str = "AGENT_ROCKO_GUARDIAN_SAFE_MODE\t1";
 const MAX_CONTROL_BYTES: u64 = 256 * 1024;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024 * 1024;
@@ -74,114 +84,6 @@ const ENVELOPE_PATHS: [&str; 6] = [
 ];
 
 type Handle = *mut c_void;
-
-#[link(name = "bcrypt")]
-unsafe extern "system" {
-    fn BCryptOpenAlgorithmProvider(
-        algorithm: *mut Handle,
-        name: *const u16,
-        implementation: *const u16,
-        flags: u32,
-    ) -> i32;
-    fn BCryptCreateHash(
-        algorithm: Handle,
-        hash: *mut Handle,
-        object: *mut u8,
-        object_bytes: u32,
-        secret: *mut u8,
-        secret_bytes: u32,
-        flags: u32,
-    ) -> i32;
-    fn BCryptHashData(hash: Handle, input: *const u8, bytes: u32, flags: u32) -> i32;
-    fn BCryptFinishHash(hash: Handle, output: *mut u8, bytes: u32, flags: u32) -> i32;
-    fn BCryptDestroyHash(hash: Handle) -> i32;
-    fn BCryptCloseAlgorithmProvider(algorithm: Handle, flags: u32) -> i32;
-}
-
-/// Streaming Windows SHA-256 for large files; every input byte is still verified.
-/// Handles are local to one hash and retire on success or any error.
-struct FileSha256 {
-    algorithm: Handle,
-    hash: Handle,
-}
-
-impl FileSha256 {
-    fn status(status: i32, operation: &str) -> Result<()> {
-        if status < 0 {
-            return Err(fail(format!(
-                "Windows SHA-256 {operation} failed: {status:08x}"
-            )));
-        }
-        Ok(())
-    }
-
-    fn new() -> Result<Self> {
-        let mut value = Self {
-            algorithm: ptr::null_mut(),
-            hash: ptr::null_mut(),
-        };
-        let name: Vec<u16> = OsStr::new("SHA256").encode_wide().chain(Some(0)).collect();
-        // SAFETY: output handles and the NUL-terminated name remain valid for the calls.
-        // Windows owns the hash object's allocation when its buffer is null/zero.
-        unsafe {
-            Self::status(
-                BCryptOpenAlgorithmProvider(
-                    &raw mut value.algorithm,
-                    name.as_ptr(),
-                    ptr::null(),
-                    0,
-                ),
-                "open",
-            )?;
-            Self::status(
-                BCryptCreateHash(
-                    value.algorithm,
-                    &raw mut value.hash,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null_mut(),
-                    0,
-                    0,
-                ),
-                "create",
-            )?;
-        }
-        Ok(value)
-    }
-
-    fn update(&mut self, input: &[u8]) -> Result<()> {
-        let bytes = u32::try_from(input.len()).map_err(|_| fail("hash input chunk exceeds u32"))?;
-        // SAFETY: this object owns the live hash; input is readable for exactly bytes.
-        Self::status(
-            unsafe { BCryptHashData(self.hash, input.as_ptr(), bytes, 0) },
-            "update",
-        )
-    }
-
-    fn finalize_hex(self) -> Result<String> {
-        let mut digest = [0_u8; 32];
-        // SAFETY: SHA-256 writes exactly 32 bytes into this live output buffer.
-        Self::status(
-            unsafe { BCryptFinishHash(self.hash, digest.as_mut_ptr(), 32, 0) },
-            "finish",
-        )?;
-        Ok(bytes_to_hex(&digest))
-    }
-}
-
-impl Drop for FileSha256 {
-    fn drop(&mut self) {
-        // SAFETY: destroy the owned hash before its provider. Null means not acquired.
-        unsafe {
-            if !self.hash.is_null() {
-                BCryptDestroyHash(self.hash);
-            }
-            if !self.algorithm.is_null() {
-                BCryptCloseAlgorithmProvider(self.algorithm, 0);
-            }
-        }
-    }
-}
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -267,7 +169,7 @@ impl GuardianMutex {
             .share_mode(0)
             .open(state_root.join("instance.lock"))
             .map_err(|error| ownership_error(&error))?;
-        let identity = hex_sha256(install_root.as_os_str().to_string_lossy().as_bytes());
+        let identity = hex_sha256(install_root.as_os_str().to_string_lossy().as_bytes())?;
         let name = format!("Global\\AgentRockoGuardian_{identity}");
         let mut wide: Vec<u16> = OsStr::new(&name).encode_wide().collect();
         wide.push(0);
@@ -359,21 +261,6 @@ struct ReplacementPlan {
     handoff_sha256: String,
     files: Vec<FileIdentity>,
     plan_sha256: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ActivationJournal {
-    transaction_id: String,
-    request_sha256: String,
-    plan_sha256: String,
-    prior_build_id: String,
-    candidate_build_id: String,
-    phase: String,
-    next_file_index: usize,
-    backup_root: PathBuf,
-    handoff_path: PathBuf,
-    handoff_sha256: String,
-    created_at_ns: u128,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -748,102 +635,7 @@ fn parse_plan(payload: &[u8]) -> Result<ReplacementPlan> {
         handoff_bytes,
         handoff_sha256,
         files,
-        plan_sha256: hex_sha256(payload),
-    })
-}
-
-fn journal_content(journal: &ActivationJournal) -> Vec<u8> {
-    let rows = [
-        JOURNAL_HEADER.to_owned(),
-        format!("transaction_id\t{}", journal.transaction_id),
-        format!("request_sha256\t{}", journal.request_sha256),
-        format!("plan_sha256\t{}", journal.plan_sha256),
-        format!("prior_build_id\t{}", journal.prior_build_id),
-        format!("candidate_build_id\t{}", journal.candidate_build_id),
-        format!("phase\t{}", journal.phase),
-        format!("next_file_index\t{}", journal.next_file_index),
-        format!("backup_root\t{}", journal.backup_root.display()),
-        format!("handoff_path\t{}", journal.handoff_path.display()),
-        format!("handoff_sha256\t{}", journal.handoff_sha256),
-        format!("created_at_ns\t{}", journal.created_at_ns),
-    ];
-    (rows.join("\n") + "\n").into_bytes()
-}
-
-fn parse_journal(payload: &[u8]) -> Result<ActivationJournal> {
-    let lines = utf8_lines(payload, JOURNAL_HEADER)?;
-    let mut fields = BTreeMap::new();
-    for line in lines {
-        let parts: Vec<&str> = line.split('\t').collect();
-        if parts.len() != 2 || fields.insert(parts[0], parts[1]).is_some() {
-            return Err(fail("activation journal contains an invalid record"));
-        }
-    }
-    let take = |name: &'static str, fields: &mut BTreeMap<&str, &str>| {
-        fields
-            .remove(name)
-            .map(str::to_owned)
-            .ok_or_else(|| fail(format!("activation journal omitted {name}")))
-    };
-    let transaction_id = take("transaction_id", &mut fields)?;
-    let request_sha256 = take("request_sha256", &mut fields)?;
-    let plan_sha256 = take("plan_sha256", &mut fields)?;
-    let prior_build_id = take("prior_build_id", &mut fields)?;
-    let candidate_build_id = take("candidate_build_id", &mut fields)?;
-    let phase = take("phase", &mut fields)?;
-    for (name, value) in [
-        ("transaction_id", transaction_id.as_str()),
-        ("prior_build_id", prior_build_id.as_str()),
-        ("candidate_build_id", candidate_build_id.as_str()),
-    ] {
-        validate_id(value, name)?;
-    }
-    validate_sha256(&request_sha256, "request_sha256")?;
-    validate_sha256(&plan_sha256, "plan_sha256")?;
-    if !matches!(
-        phase.as_str(),
-        "prepared"
-            | "switching"
-            | "activated"
-            | "health_verified"
-            | "completed"
-            | "rolling_back"
-            | "rolled_back"
-            | "recovery_required"
-    ) {
-        return Err(fail("activation journal phase is invalid"));
-    }
-    let next_file_index = take("next_file_index", &mut fields)?
-        .parse::<usize>()
-        .map_err(|_| fail("journal file index is invalid"))?;
-    if next_file_index > ENVELOPE_PATHS.len() {
-        return Err(fail("journal file index exceeds its bound"));
-    }
-    let backup_root = PathBuf::from(take("backup_root", &mut fields)?);
-    let handoff_path = PathBuf::from(take("handoff_path", &mut fields)?);
-    if !backup_root.is_absolute() || !handoff_path.is_absolute() {
-        return Err(fail("journal paths must be absolute"));
-    }
-    let handoff_sha256 = take("handoff_sha256", &mut fields)?;
-    validate_sha256(&handoff_sha256, "handoff_sha256")?;
-    let created_at_ns = take("created_at_ns", &mut fields)?
-        .parse::<u128>()
-        .map_err(|_| fail("journal created_at_ns is invalid"))?;
-    if !fields.is_empty() {
-        return Err(fail("activation journal contains an unknown field"));
-    }
-    Ok(ActivationJournal {
-        transaction_id,
-        request_sha256,
-        plan_sha256,
-        prior_build_id,
-        candidate_build_id,
-        phase,
-        next_file_index,
-        backup_root,
-        handoff_path,
-        handoff_sha256,
-        created_at_ns,
+        plan_sha256: hex_sha256(payload)?,
     })
 }
 
@@ -896,99 +688,6 @@ fn parse_safe_mode(payload: &[u8]) -> Result<SafeModeState> {
         crash_count,
         entered_at_ns,
     })
-}
-
-fn stage_atomic_file(path: &Path, payload: &[u8]) -> Result<PathBuf> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| fail("state path has no parent directory"))?;
-    fs::create_dir_all(parent)?;
-    if fs::symlink_metadata(parent)?.file_type().is_symlink() {
-        return Err(fail("state parent cannot be a link"));
-    }
-    let temporary = parent.join(format!(
-        ".{}.{}.tmp",
-        path.file_name()
-            .and_then(OsStr::to_str)
-            .ok_or_else(|| fail("state filename is not UTF-8"))?,
-        now_ns()?
-    ));
-    let mut stream = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    stream.write_all(payload)?;
-    stream.sync_all()?;
-    Ok(temporary)
-}
-
-/// The committed prior copy `atomic_write` keeps while it swaps `path`.
-fn previous_atomic_path(path: &Path) -> Result<PathBuf> {
-    Ok(path.with_file_name(format!(
-        ".{}.previous",
-        path.file_name().and_then(OsStr::to_str).ok_or_else(|| fail("state filename is not UTF-8"))?
-    )))
-}
-
-fn atomic_write(path: &Path, payload: &[u8]) -> Result<()> {
-    let temporary = stage_atomic_file(path, payload)?;
-    let previous = previous_atomic_path(path)?;
-    if previous.exists() {
-        fs::remove_file(&previous)?;
-    }
-    if path.exists() {
-        fs::rename(path, &previous)?;
-    }
-    if let Err(error) = fs::rename(&temporary, path) {
-        if previous.exists() && !path.exists() {
-            let _ = fs::rename(&previous, path);
-        }
-        let _ = fs::remove_file(&temporary);
-        return Err(error.into());
-    }
-    if previous.exists() {
-        fs::remove_file(previous)?;
-    }
-    Ok(())
-}
-
-/// Settles an interrupted `atomic_write`. Mutates the directory, so only a
-/// caller holding `GuardianMutex` may use it.
-fn recover_atomic_file(path: &Path) -> Result<()> {
-    let previous = previous_atomic_path(path)?;
-    if !path.exists() && previous.exists() {
-        fs::rename(&previous, path)?;
-    } else if path.exists() && previous.exists() {
-        fs::remove_file(previous)?;
-    }
-    Ok(())
-}
-
-/// Reads the committed copy of an atomically written file without settling it:
-/// `path` first, then the `.previous` copy an interrupted swap left. Nothing is
-/// renamed, created or deleted, so callers that do not own the installation
-/// (`--guardian-status`) can use it. `None` means neither copy exists.
-fn read_atomic_file_readonly(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
-    let previous = previous_atomic_path(path)?;
-    // A concurrent owner's swap can move the committed copy between the two
-    // reads; at every instant one of them exists, so a short retry settles it.
-    for _ in 0..3 {
-        for candidate in [path, previous.as_path()] {
-            match fs::symlink_metadata(candidate) {
-                Ok(_) => match read_bounded(candidate, limit) {
-                    Ok(raw) => return Ok(Some(raw)),
-                    Err(_) if !candidate.exists() => {}
-                    Err(error) => return Err(error),
-                },
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        if !path.exists() && !previous.exists() {
-            return Ok(None);
-        }
-    }
-    Err(fail("state file changed while it was read"))
 }
 
 fn append_event(
@@ -1082,7 +781,7 @@ fn hash_stream(path: &Path, maximum: u64) -> Result<(u64, String)> {
             path.display()
         )));
     }
-    let mut hasher = FileSha256::new()?;
+    let mut hasher = Sha256::new()?;
     let mut reader = BufReader::with_capacity(1024 * 1024, File::open(path)?);
     let mut buffer = vec![0_u8; 1024 * 1024];
     let mut count = 0_u64;
@@ -1273,7 +972,7 @@ fn stage_and_backup(
     }
     let handoff = read_bounded(&plan.handoff_path, 64 * 1024)?;
     if u64::try_from(handoff.len()) != Ok(plan.handoff_bytes)
-        || hex_sha256(&handoff) != plan.handoff_sha256
+        || hex_sha256(&handoff)? != plan.handoff_sha256
     {
         return Err(fail("recovery handoff identity mismatch"));
     }
@@ -1321,24 +1020,6 @@ fn switch_one_file(
     fs::rename(&staged, &destination)?;
     // The complete final envelope is verified before publishing active.guard.
     Ok(())
-}
-
-fn write_journal(state_root: &Path, journal: &ActivationJournal) -> Result<PathBuf> {
-    let path = state_root
-        .join("transactions")
-        .join(format!("{}.guard", journal.transaction_id));
-    atomic_write(&path, &journal_content(journal))?;
-    append_event(
-        state_root,
-        "guardian.replacement.phase",
-        &journal.phase,
-        &[
-            ("transaction_id", journal.transaction_id.clone()),
-            ("candidate_build_id", journal.candidate_build_id.clone()),
-            ("next_file_index", journal.next_file_index.to_string()),
-        ],
-    )?;
-    Ok(path)
 }
 
 fn apply_plan(
@@ -1419,7 +1100,7 @@ fn apply_plan(
     remove_managed_directory(&state_root.join("staging"), &staging_root)?;
     let pending = state_root.join("pending.guard");
     if pending.exists()
-        && hex_sha256(&read_bounded(&pending, MAX_CONTROL_BYTES)?) == plan.plan_sha256
+        && hex_sha256(&read_bounded(&pending, MAX_CONTROL_BYTES)?)? == plan.plan_sha256
     {
         fs::remove_file(pending)?;
     }
@@ -1442,277 +1123,6 @@ fn verify_switched_envelope(
         return Err(GuardianError(format!("replacement final verification failed and rolled back: {error}"), error.1));
     }
     Ok(())
-}
-
-fn restore_file(install_root: &Path, backup_root: &Path, identity: &FileIdentity) -> Result<()> {
-    verify_identity(backup_root, identity)?;
-    let destination = install_root.join(Path::new(&identity.relative_path));
-    let temporary = install_root.join(format!("{}.guardian-restore", identity.relative_path));
-    if let Some(parent) = temporary.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    if temporary.exists() {
-        fs::remove_file(&temporary)?;
-    }
-    materialize_file(
-        &backup_root.join(Path::new(&identity.relative_path)),
-        &temporary,
-    )?;
-    if destination.exists() {
-        fs::remove_file(&destination)?;
-    }
-    fs::rename(&temporary, &destination)?;
-    verify_identity(install_root, identity)
-}
-
-fn require_rollback_authority(state_root: &Path, journal: &ActivationJournal) -> Result<()> {
-    // Only an explicit --guardian-rollback can name a settled transaction.
-    if journal.phase == "rolled_back" {
-        return Err(fail("replacement transaction is already rolled back"));
-    }
-    // Once accepted, the candidate may have written data the prior reader cannot
-    // understand. A retained binary backup is not retained-data compatibility.
-    // The durable record also decides: a caller's copy, such as a lagging
-    // last-transaction.guard, can still say "activated" after acceptance.
-    let path = state_root
-        .join("transactions")
-        .join(format!("{}.guard", journal.transaction_id));
-    recover_atomic_file(&path)?;
-    let recorded = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
-    let accepted = |phase: &str| matches!(phase, "health_verified" | "completed");
-    if accepted(&journal.phase) || accepted(&recorded.phase) {
-        return Err(fail(
-            "accepted replacement cannot be rolled back against retained data; compatible recovery is required",
-        ));
-    }
-    // The durable record settles a finished rollback too: a stale caller copy
-    // or leftover must never replay the restore over the live Linux state.
-    if recorded.phase == "rolled_back" {
-        return Err(fail("replacement transaction is already rolled back"));
-    }
-    if recorded.prior_build_id != journal.prior_build_id
-        || recorded.candidate_build_id != journal.candidate_build_id
-        || recorded.backup_root != journal.backup_root
-    {
-        return Err(fail("rollback journal differs from its transaction record"));
-    }
-    // A later replacement owns the installation; restoring this backup would
-    // downgrade it against data this transaction never saw.
-    let active = read_active(state_root)?;
-    if active.build_id != journal.prior_build_id && active.build_id != journal.candidate_build_id {
-        return Err(fail(
-            "a later build is active; this replacement can no longer be rolled back",
-        ));
-    }
-    Ok(())
-}
-
-fn rollback_transaction(
-    install_root: &Path,
-    state_root: &Path,
-    journal: &mut ActivationJournal,
-) -> Result<()> {
-    require_rollback_authority(state_root, journal)?;
-    let prior_payload = read_bounded(&journal.backup_root.join("active.guard"), MAX_CONTROL_BYTES)?;
-    let prior = parse_active(&prior_payload)?;
-    if prior.build_id != journal.prior_build_id {
-        "recovery_required".clone_into(&mut journal.phase);
-        write_journal(state_root, journal)?;
-        return Err(fail("rollback active identity differs from the journal"));
-    }
-    "rolling_back".clone_into(&mut journal.phase);
-    write_journal(state_root, journal)?;
-    for identity in &prior.files {
-        restore_file(install_root, &journal.backup_root, identity)?;
-    }
-    verify_active(install_root, &prior)?;
-    atomic_write(&state_root.join("active.guard"), &prior_payload)?;
-    if let Err(error) = catalog_after_switch(state_root, journal, "rollback") {
-        if error.1 == ErrorKind::Unconfirmed { return Err(error); }
-        "recovery_required".clone_into(&mut journal.phase);
-        write_journal(state_root, journal)?;
-        return Err(error);
-    }
-    // Catalog recovery above refuses later component work before replacing
-    // Linux. Preserve the corrected, latest persistent state across recovery.
-    if let Some(config) = load_wsl_config(state_root)? {
-        restore_live_wsl_generation(state_root, journal, &config)?;
-    }
-    application_source::advisory_baseline(state_root, application_source::discard_switch_baseline(
-        state_root, &hex_sha256(journal.transaction_id.as_bytes())));
-    "rolled_back".clone_into(&mut journal.phase);
-    write_journal(state_root, journal)?;
-    atomic_write(
-        &state_root.join("last-transaction.guard"),
-        &journal_content(journal),
-    )?;
-    wsl_recovery::cleanup(state_root, journal);
-    Ok(())
-}
-
-fn load_last_journal(state_root: &Path) -> Result<Option<ActivationJournal>> {
-    let path = state_root.join("last-transaction.guard");
-    recover_atomic_file(&path)?;
-    if !path.exists() { return Ok(None); }
-    parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?).map(Some)
-}
-
-/// `load_last_journal` for callers that do not own the installation: never settles files.
-fn load_last_journal_readonly(state_root: &Path) -> Result<Option<ActivationJournal>> {
-    read_atomic_file_readonly(&state_root.join("last-transaction.guard"), MAX_CONTROL_BYTES)?
-        .map(|raw| parse_journal(&raw))
-        .transpose()
-}
-
-/// Only this many unsettled journals may wait for recovery at one start.
-const MAX_UNRESOLVED_TRANSACTIONS: usize = 64;
-/// Settled journals kept as history; older ones are pruned.
-const MAX_RETAINED_COMPLETED_JOURNALS: usize = 16;
-/// Upper bound on directory entries inspected in `transactions/`.
-const MAX_TRANSACTION_INVENTORY: usize = 4096;
-
-fn journal_settled(phase: &str) -> bool {
-    matches!(phase, "completed" | "rolled_back")
-}
-
-/// Journal ids named by `<id>.guard` or by the `.<id>.guard.previous` copy a
-/// crash between `atomic_write`'s two renames leaves alone. Uncommitted
-/// `.*.tmp` stages never carried journal authority and are removed. Neither a
-/// stage nor a `.previous` copy is ever parsed directly as a journal.
-fn transaction_journal_ids(transaction_root: &Path) -> Result<BTreeSet<String>> {
-    let mut ids = BTreeSet::new();
-    for (index, entry) in fs::read_dir(transaction_root)?.enumerate() {
-        if index >= MAX_TRANSACTION_INVENTORY {
-            return Err(fail("guardian transaction inventory exceeds its bound"));
-        }
-        let entry = entry?;
-        if !entry.file_type()?.is_file() {
-            continue;
-        }
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        let id = if let Some(stage) = name.strip_prefix('.') {
-            if let Some(id) = stage.strip_suffix(".guard.previous") {
-                id
-            } else {
-                if Path::new(stage).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("tmp")) {
-                    fs::remove_file(entry.path())?;
-                }
-                continue;
-            }
-        } else if let Some(id) = name.strip_suffix(".guard") {
-            id
-        } else {
-            continue;
-        };
-        if validate_id(id, "transaction_id").is_ok() {
-            ids.insert(id.to_owned());
-        }
-    }
-    Ok(ids)
-}
-
-fn recover_incomplete(install_root: &Path, state_root: &Path) -> Result<()> {
-    let transaction_root = state_root.join("transactions");
-    if !transaction_root.exists() {
-        return Ok(());
-    }
-    let mut journals = Vec::new();
-    let mut unresolved = 0_usize;
-    for id in transaction_journal_ids(&transaction_root)? {
-        let path = transaction_root.join(format!("{id}.guard"));
-        recover_atomic_file(&path)?;
-        let journal = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
-        if !journal_settled(&journal.phase) {
-            unresolved += 1;
-            // Settled history never counts: only unresolved work can refuse a start.
-            if unresolved > MAX_UNRESOLVED_TRANSACTIONS {
-                return Err(fail("guardian transaction count exceeds its bound"));
-            }
-        }
-        journals.push(journal);
-    }
-    for mut journal in journals {
-        if matches!(
-            journal.phase.as_str(),
-            "prepared" | "switching" | "rolling_back"
-        ) {
-            rollback_transaction(install_root, state_root, &mut journal)?;
-        } else if journal_settled(&journal.phase) {
-            // Settled: never replayed, only its leftover recovery files are cleaned.
-            wsl_recovery::cleanup(state_root, &journal);
-        } else if journal.phase == "recovery_required" {
-            return Err(recovery_notice(fail("a replacement transaction requires operator recovery")));
-        }
-    }
-    prune_completed_journals_logged(state_root);
-    Ok(())
-}
-
-/// Delete only old settled (`completed`/`rolled_back`) journal files, keeping
-/// the newest `MAX_RETAINED_COMPLETED_JOURNALS`. Never deletes an unresolved
-/// journal, the last transaction, the one that installed the active build, or
-/// one whose retained rootfs archive `diagnostics::prune_rootfs_backups` still
-/// needs to find. Requires `GuardianMutex`.
-fn prune_completed_journals(state_root: &Path) -> Result<usize> {
-    if state_root.join("pending.guard").exists()
-        || state_root.join("wsl-replacement/pending.guard").exists()
-    {
-        return Ok(0);
-    }
-    let transaction_root = state_root.join("transactions");
-    if !transaction_root.is_dir() {
-        return Ok(0);
-    }
-    managed_child(state_root, &transaction_root)?;
-    let last = load_last_journal(state_root)?.map(|journal| journal.transaction_id);
-    // Without a readable active record nothing can be proven unreferenced.
-    let Ok(active) = read_active(state_root) else { return Ok(0) };
-    let mut settled = Vec::new();
-    for id in transaction_journal_ids(&transaction_root)? {
-        let path = transaction_root.join(format!("{id}.guard"));
-        recover_atomic_file(&path)?;
-        let journal = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
-        if journal_settled(&journal.phase) {
-            settled.push((journal, path));
-        }
-    }
-    settled.sort_by(|(left, _), (right, _)| {
-        right.created_at_ns.cmp(&left.created_at_ns)
-            .then_with(|| right.transaction_id.cmp(&left.transaction_id))
-    });
-    let mut removed = 0;
-    for (journal, path) in settled.iter().skip(MAX_RETAINED_COMPLETED_JOURNALS) {
-        if last.as_ref() == Some(&journal.transaction_id)
-            || journal.candidate_build_id == active.build_id
-            || journal.backup_root.join("linux/rootfs.tar.gz").exists()
-        {
-            continue;
-        }
-        managed_child(&transaction_root, path)?;
-        fs::remove_file(path)?;
-        let previous = previous_atomic_path(path)?;
-        if previous.is_file() {
-            fs::remove_file(previous)?;
-        }
-        removed += 1;
-    }
-    Ok(removed)
-}
-
-/// Retention is housekeeping: a failure is recorded, never fatal to the caller.
-fn prune_completed_journals_logged(state_root: &Path) {
-    match prune_completed_journals(state_root) {
-        Ok(0) => {}
-        Ok(count) => {
-            let _ = append_event(state_root, "guardian.journals.pruned", "completed",
-                &[("journals_removed", count.to_string())]);
-        }
-        Err(error) => {
-            let _ = append_event(state_root, "guardian.journals.prune_failed", "failed",
-                &[("error", error.to_string())]);
-        }
-    }
 }
 
 fn compact_http(value: &[u8]) -> Vec<u8> {
@@ -1952,10 +1362,10 @@ fn persistent_archive_code() -> String {
         include_str!("../../../src/agent_rocko/storage_archive.py")].concat()
 }
 
-fn storage_capabilities_json() -> String {
-    format!("{{\"schema\":1,\"runtime_archive_sha256\":\"{}\",\"runtime_helper_sha256\":\"{}\"}}",
-        hex_sha256(persistent_archive_code().as_bytes()),
-        hex_sha256(runtime_volume::helper_code().as_bytes()))
+fn storage_capabilities_json() -> Result<String> {
+    Ok(format!("{{\"schema\":1,\"runtime_archive_sha256\":\"{}\",\"runtime_helper_sha256\":\"{}\"}}",
+        hex_sha256(persistent_archive_code().as_bytes())?,
+        hex_sha256(runtime_volume::helper_code().as_bytes())?))
 }
 
 fn archive_wsl_persistent_state(install_root: &Path, config: &WslDistroConfig, destination: &Path) -> Result<()> {
@@ -3478,49 +2888,6 @@ fn enter_safe_mode(
     )
 }
 
-fn resume_accepted_activation(state: &Path, mut last: ActivationJournal) -> Result<ActivationJournal> {
-    if last.phase == "activated" {
-        let path = state.join("transactions").join(format!("{}.guard", last.transaction_id));
-        recover_atomic_file(&path)?;
-        let recorded = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
-        if matches!(recorded.phase.as_str(), "health_verified" | "completed") {
-            last.phase.clone_from(&recorded.phase);
-            if last != recorded || read_active(state)?.build_id != recorded.candidate_build_id {
-                return Err(fail("Accepted replacement differs from the active transaction"));
-            }
-            finish_accepted_activation(state, &mut last)?;
-        }
-    }
-    if last.phase == "completed" {
-        application_source::advisory_baseline(state, application_source::accept_switch_baseline(
-            state, &hex_sha256(last.transaction_id.as_bytes())));
-    }
-    Ok(last)
-}
-
-fn complete_activation(state_root: &Path, journal: &mut ActivationJournal) -> Result<()> {
-    verify_handoff_ack(state_root, journal)?;
-    "health_verified".clone_into(&mut journal.phase);
-    write_journal(state_root, journal)?;
-    finish_accepted_activation(state_root, journal)
-}
-
-fn finish_accepted_activation(state_root: &Path, journal: &mut ActivationJournal) -> Result<()> {
-    "completed".clone_into(&mut journal.phase);
-    write_journal(state_root, journal)?;
-    atomic_write(
-        &state_root.join("last-transaction.guard"),
-        &journal_content(journal),
-    )?;
-    if let Err(error) = catalog_after_switch(state_root, journal, "accepted") {
-        if error.1 == ErrorKind::Unconfirmed { return Err(error); }
-        let _ = append_event(state_root, "guardian.catalog.retirement", "deferred", &[("reason", error.to_string())]);
-    }
-    wsl_recovery::cleanup(state_root, journal);
-    prune_completed_journals_logged(state_root);
-    Ok(())
-}
-
 fn record_exit(state_root: &Path, active: &ActiveState, status: ExitStatus) -> Result<bool> {
     let clean = status.success();
     append_event(
@@ -3811,10 +3178,16 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         let model_storage_ms = model_started.elapsed().as_millis();
         let source_started = Instant::now();
         if let Some(status) = feedback.as_ref() { status.update("Checking source updates"); }
-        let switch_baseline = activated.as_ref().map(|j| hex_sha256(j.transaction_id.as_bytes()));
+        let switch_transaction = activated.as_ref().map(|journal| journal.transaction_id.clone());
         if !source_checked || activated.is_some() {
-            let staging = application_source::stage_startup(install_root, state_root, wsl_config.as_ref(),
-                &active.build_id, clean_start && !full_check, switch_baseline.as_deref());
+            let staging = if let Some(journal) = activated.as_ref() {
+                hex_sha256(journal.transaction_id.as_bytes()).and_then(|baseline| application_source::stage_startup(
+                    install_root, state_root, wsl_config.as_ref(), &active.build_id,
+                    clean_start && !full_check, Some(&baseline)))
+            } else {
+                application_source::stage_startup(install_root, state_root, wsl_config.as_ref(),
+                    &active.build_id, clean_start && !full_check, None)
+            };
             if let Err(e) = &staging && matches!(e.1, ErrorKind::Cancelled | ErrorKind::Unconfirmed) { return Err(GuardianError(e.to_string(),e.1)); }
             source_skipped = if activated.is_some() {
                 application_source::advisory_baseline(state_root, staging)
@@ -4006,8 +3379,9 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                     )?;
                     continue;
                 }
-                if let Some(id) = switch_baseline {
-                    application_source::advisory_baseline(state_root, application_source::accept_switch_baseline(state_root, &id));
+                if let Some(transaction) = switch_transaction {
+                    application_source::advisory_baseline(state_root, hex_sha256(transaction.as_bytes())
+                        .and_then(|id| application_source::accept_switch_baseline(state_root, &id)));
                 }
                 crash_count = 0;
                 if let Some(prior) = fresh_try.take() {
@@ -4159,7 +3533,7 @@ fn status_json(state_root: &Path) -> Result<String> {
             |value| format!("\"{}\"", json_escape(&value.transaction_id))
         ),
         safe_mode.as_ref().map_or(0, |value| value.crash_count),
-        now_ns()?, storage_capabilities_json()
+        now_ns()?, storage_capabilities_json()?
     ))
 }
 
@@ -4550,218 +3924,6 @@ fn finish_launch(result: Result<u8>) -> ExitCode {
     }
 }
 
-struct Sha256 {
-    state: [u32; 8],
-    buffer: [u8; 64],
-    buffer_len: usize,
-    total_len: u64,
-}
-
-impl Sha256 {
-    const INITIAL: [u32; 8] = [
-        0x6a09_e667,
-        0xbb67_ae85,
-        0x3c6e_f372,
-        0xa54f_f53a,
-        0x510e_527f,
-        0x9b05_688c,
-        0x1f83_d9ab,
-        0x5be0_cd19,
-    ];
-    const K: [u32; 64] = [
-        0x428a_2f98,
-        0x7137_4491,
-        0xb5c0_fbcf,
-        0xe9b5_dba5,
-        0x3956_c25b,
-        0x59f1_11f1,
-        0x923f_82a4,
-        0xab1c_5ed5,
-        0xd807_aa98,
-        0x1283_5b01,
-        0x2431_85be,
-        0x550c_7dc3,
-        0x72be_5d74,
-        0x80de_b1fe,
-        0x9bdc_06a7,
-        0xc19b_f174,
-        0xe49b_69c1,
-        0xefbe_4786,
-        0x0fc1_9dc6,
-        0x240c_a1cc,
-        0x2de9_2c6f,
-        0x4a74_84aa,
-        0x5cb0_a9dc,
-        0x76f9_88da,
-        0x983e_5152,
-        0xa831_c66d,
-        0xb003_27c8,
-        0xbf59_7fc7,
-        0xc6e0_0bf3,
-        0xd5a7_9147,
-        0x06ca_6351,
-        0x1429_2967,
-        0x27b7_0a85,
-        0x2e1b_2138,
-        0x4d2c_6dfc,
-        0x5338_0d13,
-        0x650a_7354,
-        0x766a_0abb,
-        0x81c2_c92e,
-        0x9272_2c85,
-        0xa2bf_e8a1,
-        0xa81a_664b,
-        0xc24b_8b70,
-        0xc76c_51a3,
-        0xd192_e819,
-        0xd699_0624,
-        0xf40e_3585,
-        0x106a_a070,
-        0x19a4_c116,
-        0x1e37_6c08,
-        0x2748_774c,
-        0x34b0_bcb5,
-        0x391c_0cb3,
-        0x4ed8_aa4a,
-        0x5b9c_ca4f,
-        0x682e_6ff3,
-        0x748f_82ee,
-        0x78a5_636f,
-        0x84c8_7814,
-        0x8cc7_0208,
-        0x90be_fffa,
-        0xa450_6ceb,
-        0xbef9_a3f7,
-        0xc671_78f2,
-    ];
-
-    const fn new() -> Self {
-        Self {
-            state: Self::INITIAL,
-            buffer: [0; 64],
-            buffer_len: 0,
-            total_len: 0,
-        }
-    }
-
-    fn update(&mut self, mut input: &[u8]) {
-        self.total_len = self.total_len.saturating_add(input.len() as u64);
-        if self.buffer_len > 0 {
-            let take = (64 - self.buffer_len).min(input.len());
-            self.buffer[self.buffer_len..self.buffer_len + take].copy_from_slice(&input[..take]);
-            self.buffer_len += take;
-            input = &input[take..];
-            if self.buffer_len == 64 {
-                let block = self.buffer;
-                self.compress(&block);
-                self.buffer_len = 0;
-            }
-        }
-        while input.len() >= 64 {
-            let mut block = [0_u8; 64];
-            block.copy_from_slice(&input[..64]);
-            self.compress(&block);
-            input = &input[64..];
-        }
-        if !input.is_empty() {
-            self.buffer[..input.len()].copy_from_slice(input);
-            self.buffer_len = input.len();
-        }
-    }
-
-    fn compress(&mut self, block: &[u8; 64]) {
-        let mut words = [0_u32; 64];
-        for (index, chunk) in block.chunks_exact(4).enumerate() {
-            words[index] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-        }
-        for index in 16..64 {
-            let s0 = words[index - 15].rotate_right(7)
-                ^ words[index - 15].rotate_right(18)
-                ^ (words[index - 15] >> 3);
-            let s1 = words[index - 2].rotate_right(17)
-                ^ words[index - 2].rotate_right(19)
-                ^ (words[index - 2] >> 10);
-            words[index] = words[index - 16]
-                .wrapping_add(s0)
-                .wrapping_add(words[index - 7])
-                .wrapping_add(s1);
-        }
-        let mut working = self.state;
-        for (index, word) in words.iter().enumerate() {
-            let sum1 = working[4].rotate_right(6)
-                ^ working[4].rotate_right(11)
-                ^ working[4].rotate_right(25);
-            let choose = (working[4] & working[5]) ^ (!working[4] & working[6]);
-            let temporary1 = working[7]
-                .wrapping_add(sum1)
-                .wrapping_add(choose)
-                .wrapping_add(Self::K[index])
-                .wrapping_add(*word);
-            let sum0 = working[0].rotate_right(2)
-                ^ working[0].rotate_right(13)
-                ^ working[0].rotate_right(22);
-            let majority =
-                (working[0] & working[1]) ^ (working[0] & working[2]) ^ (working[1] & working[2]);
-            let temporary2 = sum0.wrapping_add(majority);
-            working = [
-                temporary1.wrapping_add(temporary2),
-                working[0],
-                working[1],
-                working[2],
-                working[3].wrapping_add(temporary1),
-                working[4],
-                working[5],
-                working[6],
-            ];
-        }
-        for (state, value) in self.state.iter_mut().zip(working) {
-            *state = state.wrapping_add(value);
-        }
-    }
-
-    fn finalize(mut self) -> [u8; 32] {
-        let bit_len = self.total_len.wrapping_mul(8);
-        self.buffer[self.buffer_len] = 0x80;
-        self.buffer_len += 1;
-        if self.buffer_len > 56 {
-            self.buffer[self.buffer_len..].fill(0);
-            let block = self.buffer;
-            self.compress(&block);
-            self.buffer = [0; 64];
-            self.buffer_len = 0;
-        }
-        self.buffer[self.buffer_len..56].fill(0);
-        self.buffer[56..64].copy_from_slice(&bit_len.to_be_bytes());
-        let block = self.buffer;
-        self.compress(&block);
-        let mut output = [0_u8; 32];
-        for (index, value) in self.state.iter().enumerate() {
-            output[index * 4..index * 4 + 4].copy_from_slice(&value.to_be_bytes());
-        }
-        output
-    }
-
-    fn finalize_hex(self) -> String {
-        bytes_to_hex(&self.finalize())
-    }
-}
-
-fn bytes_to_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push(char::from(HEX[usize::from(byte >> 4)]));
-        output.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    output
-}
-
-fn hex_sha256(payload: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(payload);
-    hasher.finalize_hex()
-}
-
 #[cfg(test)]
 mod test_dir;
 
@@ -4798,7 +3960,7 @@ mod tests {
     }
 
     use super::{
-        AGENT_ROCKO_WSL_DISTRO, Sha256, WslDistroConfig, compact_http, health_payload_matches,
+        AGENT_ROCKO_WSL_DISTRO, WslDistroConfig, compact_http, health_payload_matches,
         hex_sha256, json_escape, parse_wsl_config, parse_wsl_distro_argument, validate_id,
         wsl_config_content,
     };
@@ -4847,56 +4009,6 @@ mod tests {
     }
 
     #[test]
-    fn sha256_matches_published_vectors() {
-        assert_eq!(
-            hex_sha256(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            hex_sha256(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        let mut hasher = Sha256::new();
-        hasher.update(b"a");
-        hasher.update(b"b");
-        hasher.update(b"c");
-        assert_eq!(
-            hasher.finalize_hex(),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-    }
-
-    #[test]
-    fn windows_file_hash_matches_vectors_and_chunk_boundaries() -> super::Result<()> {
-        for (input, expected) in [
-            (
-                &b""[..],
-                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            ),
-            (
-                &b"abc"[..],
-                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            ),
-        ] {
-            let mut hash = super::FileSha256::new()?;
-            hash.update(input)?;
-            assert_eq!(hash.finalize_hex()?, expected);
-        }
-        let payload = vec![b'a'; 1_000_000];
-        for chunk_size in [1, 63, 64, 65, 8192, 1_000_000] {
-            let mut hash = super::FileSha256::new()?;
-            for chunk in payload.chunks(chunk_size) {
-                hash.update(chunk)?;
-            }
-            assert_eq!(
-                hash.finalize_hex()?,
-                "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
     fn installed_wsl_skips_only_the_unused_rootfs_archive() -> super::Result<()> {
         let root = crate::test_dir::test_tmp_root().join(format!(
             "agent-rocko-guardian-envelope-{}",
@@ -4914,7 +4026,7 @@ mod tests {
                 Ok(super::FileIdentity {
                     relative_path: relative_path.to_owned(),
                     bytes: 8,
-                    sha256: hex_sha256(b"original"),
+                    sha256: hex_sha256(b"original")?,
                 })
             })
             .collect::<super::Result<Vec<_>>>()?;
@@ -4936,30 +4048,6 @@ mod tests {
         std::fs::write(root.join("AgentRockoRuntime.exe"), b"tampered")?;
         assert!(super::verify_runtime_envelope(&root, &active, true).is_err());
         std::fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "one explicit release-build performance comparison"]
-    fn windows_file_hash_throughput() -> super::Result<()> {
-        let chunk = vec![0xa5; 1024 * 1024];
-        let started = std::time::Instant::now();
-        let mut old = Sha256::new();
-        for _ in 0..128 {
-            old.update(&chunk);
-        }
-        let expected = old.finalize_hex();
-        let software_ms = started.elapsed().as_millis();
-        let started = std::time::Instant::now();
-        let mut native = super::FileSha256::new()?;
-        for _ in 0..128 {
-            native.update(&chunk)?;
-        }
-        assert_eq!(native.finalize_hex()?, expected);
-        println!(
-            "bytes=134217728 software_ms={software_ms} windows_ms={}",
-            started.elapsed().as_millis()
-        );
         Ok(())
     }
 
