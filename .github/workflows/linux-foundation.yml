@@ -13,10 +13,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  qualify:
-    name: Python ${{ matrix.python-version }} on Linux
+  qualify-fast:
+    name: Fast checks & wheel (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +47,7 @@ jobs:
       # Unpinned so each Python leg takes the newest wheel it supports; heavy ML
       # packages such as torch stay out and their tests skip.
       - name: Install test-time optional packages
-        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart pytest-xdist websockets
+        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart websockets
 
       - name: Validate the installed product contract
         run: python -m agent_rocko product validate
@@ -73,11 +73,90 @@ jobs:
           fi
           timeout 180 node --test --test-timeout=30000 "${files[@]}"
 
-      - name: Run the complete deterministic suite
-        run: python -m pytest -n auto --dist loadfile
-
       - name: Build the Linux wheel artifact
         run: python -m pip wheel --no-deps --wheel-dir dist .
+
+  pytest-suite:
+    name: Deterministic suite (Python ${{ matrix.python-version }}, shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.11"
+          - "3.13"
+          - "3.14"
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - name: Check out Agent Rocko
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install foundation and qualification tools
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
+
+      # Test-time only: optional runtime packages the deterministic suite imports.
+      # Unpinned so each Python leg takes the newest wheel it supports; heavy ML
+      # packages such as torch stay out and their tests skip.
+      - name: Install test-time optional packages
+        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart pytest-xdist websockets
+
+      # Deterministic round-robin split: every pytest-discoverable file under
+      # tests/ (test_*.py, *_test.py), sorted by POSIX path, goes to shard
+      # (index % SHARD_TOTAL) + 1, so the shards together cover the suite once.
+      - name: Run the deterministic suite shard
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: "4"
+        run: |
+          set -euo pipefail
+          if ! [[ "$SHARD_INDEX" =~ ^[1-9][0-9]*$ && "$SHARD_TOTAL" =~ ^[1-9][0-9]*$ ]] || (( SHARD_INDEX > SHARD_TOTAL )); then
+            echo "Invalid shard ${SHARD_INDEX}/${SHARD_TOTAL}" >&2
+            exit 1
+          fi
+          list_file="${RUNNER_TEMP:-/tmp}/pytest-files-shard-${SHARD_INDEX}.bin"
+          python - > "$list_file" <<'PY'
+          import fnmatch
+          import pathlib
+          import sys
+
+          files = sorted(
+              path.as_posix()
+              for path in pathlib.Path("tests").rglob("*.py")
+              if "__pycache__" not in path.parts
+              and (
+                  fnmatch.fnmatchcase(path.name, "test_*.py")
+                  or fnmatch.fnmatchcase(path.name, "*_test.py")
+              )
+          )
+          sys.stdout.write("".join(f"{name}\0" for name in files))
+          PY
+          mapfile -d '' -t all_files < "$list_file"
+          total_files=${#all_files[@]}
+          if (( total_files == 0 )); then
+            echo "No pytest files found under tests/" >&2
+            exit 1
+          fi
+          shard_files=()
+          for index in "${!all_files[@]}"; do
+            if (( index % SHARD_TOTAL == SHARD_INDEX - 1 )); then
+              shard_files+=("${all_files[$index]}")
+            fi
+          done
+          if (( ${#shard_files[@]} == 0 )); then
+            echo "Shard ${SHARD_INDEX}/${SHARD_TOTAL} has no test files" >&2
+            exit 1
+          fi
+          echo "Shard ${SHARD_INDEX}/${SHARD_TOTAL}: ${#shard_files[@]} of ${total_files} test files"
+          python -m pytest -n auto --dist loadfile "${shard_files[@]}"
 
   self-build-tests:
     name: Full self-build tests (non-blocking)
