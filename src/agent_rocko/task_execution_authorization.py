@@ -191,152 +191,173 @@ _LIFECYCLE_ACTIONS = MappingProxyType({
     'application.tts.manage': frozenset({'worker_stop', 'worker_unload', 'worker_restart', 'whisper_unload', 'unload'}),
     'application.omni.manage': frozenset({'unload', 'worker_unload', 'worker_abort', 'worker_stop'}),
 })
-_ACTIONS_V2 = MappingProxyType({tool: actions - _LIFECYCLE_ACTIONS.get(tool, frozenset())
-                              for tool, actions in _ACTIONS_V1.items()})
 
-# New grants may use the existing mixed project tool for this harmless read.
-# Historical grants retain their original action set and context.
-_ACTIONS_V3 = MappingProxyType({**_ACTIONS_V2,
-    'application.vme.projects': _ACTIONS_V2['application.vme.projects'] | frozenset({'load'})})
-# Wait only observes an owned job; new grants keep the same finite action cap.
-# Saved grants never gain actions from a later policy.
-_ACTIONS_V20 = MappingProxyType({**_ACTIONS_V3,
-    'application.comfy.workflows': _ACTIONS_V3['application.comfy.workflows'] | frozenset({'wait'}),
-    'application.comfy.manage': _ACTIONS_V3['application.comfy.manage'] | frozenset({'instances', 'supervisor_status'})})
-
-
-# These are the existing pure read projections, copied rather than inherited
-# from a mutable shared list. Future additions still require a new grant version.
-_ACTIONS_V22 = MappingProxyType({**_ACTIONS_V20,
-    'application.vme.render': _ACTIONS_V20['application.vme.render'] | frozenset({'analyze', 'capabilities', 'events', 'operation'}),
-    'application.media.finish': _ACTIONS_V20['application.media.finish'] | frozenset({'analyze', 'capabilities', 'events', 'status'})})
-
-
-# A model may choose the mixed tool for the same existing read-only preview.
-# Only new request grants gain it; scopes, handlers and saved policies stay exact.
-_ACTIONS_V23 = MappingProxyType({**_ACTIONS_V22,
-    'application.vme.production': _ACTIONS_V22['application.vme.production'] | frozenset({'preview', 'status', 'list'})})
-
-
-# Only new bounded grants can observe/import an original retained ASR result.
-# Recovery does not upload audio or start another inference.
-_ACTIONS_V24 = MappingProxyType({**_ACTIONS_V23,
-    'application.tts.manage': _ACTIONS_V23['application.tts.manage'] | frozenset({'transcription_status'}),
-    'application.tts.transcribe': _ACTIONS_V23['application.tts.transcribe'] | frozenset({'recover_result'})})
-
-
-# New grants cover the same existing pure generation-read projection.
-# Old grants retain per-call approval; no lifecycle/generation authority is added.
-_ACTIONS_V26 = MappingProxyType({**_ACTIONS_V24,
-    'application.omni.generate': _ACTIONS_V24['application.omni.generate'] | frozenset({'schema', 'status', 'dry_run'})})
-
-
-# The observed production_preview is the existing pure project-builder read.
-# Add it only for new finite request grants; old grants retain exact behavior.
-_ACTIONS_V28 = MappingProxyType({**_ACTIONS_V26,
-    'application.vme.projects': _ACTIONS_V26['application.vme.projects'] | frozenset({'production_preview'})})
-
-
-# Existing diagnostic read, only for new finite Full auto request grants.
-# Saved grants, observer tool catalogs and shared-worker lifecycle rules stay exact.
-_ACTIONS_V30 = MappingProxyType({**_ACTIONS_V28,
-    'application.tts.manage': _ACTIONS_V28['application.tts.manage'] | frozenset({'whisper_status'})})
-
-# Existing pure beat observations may use the mixed tool in new Full auto
-# requests. Historical grants retain their exact action sets and replay text.
-_ACTIONS_V31 = MappingProxyType({**_ACTIONS_V30,
-    'application.vme.beats': _ACTIONS_V30['application.vme.beats'] | frozenset({
-        'capabilities', 'dry_run', 'events', 'manual_preview', 'operation'})})
-
-# Only new grants gain bounded, additive account setup. Historical grants,
-# primary choices, existing connections and credential mutations stay fenced.
-
-_ACTIONS_V40 = MappingProxyType({**_ACTIONS_V31,
-    'application.models.fleet.effects': _ACTIONS_V31['application.models.fleet.effects'] | _CONNECTION_ACTIONS})
-
-# Freeze these existing metadata actions rather than inheriting future hub or
-# SDK additions. Downloads, key changes, unloads and recovery remain separate.
-_ACTIONS_V42 = MappingProxyType({**_ACTIONS_V40,
-    'application.models.hub.read': frozenset({'credential_status', 'status',
-        'search', 'info', 'model_card', 'downloads', 'inventory', 'download_review', 'url_review'}),
-    'application.models.fleet.effects': _ACTIONS_V40['application.models.fleet.effects']
-        | frozenset({'lmstudio.inventory', 'lmstudio.fit', 'lmstudio.load'})})
-
-# The mixed timeline tool has the same pure preview as its observe projection.
-# Only new grants gain it; the original finite cap and revocation checks apply.
-_ACTIONS_V50 = MappingProxyType({**_ACTIONS_V42,
-    'application.vme.timeline': _ACTIONS_V42['application.vme.timeline'] | frozenset({'preview'})})
-
-# Prospective bounded preparation for already downloaded creative models.
-# The existing handler verifies Hub ownership/hash before a code-owned link;
-# no download, install, unbind or runtime-wide stop authority is added.
-_ACTIONS_V51 = MappingProxyType({**_ACTIONS_V50,
-    'application.comfy.manage': _ACTIONS_V50['application.comfy.manage'] | frozenset({'model_bind'}),
-    'application.comfy.workflows': _ACTIONS_V50['application.comfy.workflows'] | frozenset({'compile', 'preview'})})
-
-# Only new grants may save one private inert own-coordinator proposal.
-# Publication/activation and all existing content checks remain separate.
-_ACTIONS_V53 = MappingProxyType({**_ACTIONS_V51,
-    'application.orchestrators.manage': frozenset({'capture_skill_candidate'}),
-    'application.orchestrators.capture_skill_candidate': frozenset({'capture_skill_candidate'})})
-
-# Frozen existing pure VME/media observations through the mixed tools. These
-# remain within each new request's finite grant, expiry and revocation checks.
-# Prefer observer projections; old grants and service permissions are unchanged.
-_ACTIONS_V54 = MappingProxyType({**_ACTIONS_V53,
-    'application.vme.projects': _ACTIONS_V53['application.vme.projects'] | frozenset({'capabilities', 'list', 'load', 'production_preview'}),
-    'application.vme.audio': _ACTIONS_V53['application.vme.audio'] | frozenset({'capabilities', 'dry_run', 'operation', 'styles'}),
-    'application.vme.timeline': _ACTIONS_V53['application.vme.timeline'] | frozenset({'capabilities', 'events', 'preview', 'render_contract', 'render_preflight'}),
-    'application.vme.render': _ACTIONS_V53['application.vme.render'] | frozenset({'analyze', 'capabilities', 'events', 'operation'}),
-    'application.media.audio': _ACTIONS_V53['application.media.audio'] | frozenset({'capabilities', 'dry_run', 'operation', 'peaks'}),
-    'application.media.finish': _ACTIONS_V53['application.media.finish'] | frozenset({'analyze', 'capabilities', 'events', 'status'})})
-
-# Existing history and non-mutating placement planning, used to recover/check a Comfy plan.
-# Freeze these actions for new grants; old approvals and service scope remain.
-_ACTIONS_V55 = MappingProxyType({**_ACTIONS_V54,
-    'application.comfy.workflows': _ACTIONS_V54['application.comfy.workflows'] | frozenset({'history', 'placement'})})
-
-
-# Prospective task-local messages still require exact live graph grants.
-_ACTIONS_V56 = MappingProxyType({**_ACTIONS_V55,
-    'application.orchestrators.manage': _ACTIONS_V55['application.orchestrators.manage'] | frozenset({'message'})})
-
-# This mixed Speech tool exposes the same existing static plan as its pure
-# planning projection. Only new finite grants gain it; no generation or
-# lifecycle authority is added to historical grants.
-_ACTIONS_V57 = MappingProxyType({**_ACTIONS_V56,
-    'application.tts.synthesize': _ACTIONS_V56['application.tts.synthesize'] | frozenset({'dry_run'})})
-
-# Match the existing pure Speech planning surface's history read. Existing
-# grants remain immutable; only new finite grants gain this read action.
-_ACTIONS_V58 = MappingProxyType({**_ACTIONS_V57,
-    'application.tts.synthesize': _ACTIONS_V57['application.tts.synthesize'] | frozenset({'history'})})
-
+# Full auto grant tables by policy version, as one declarative history. A grant keeps the table of the policy version
+# it was saved under; a later version only ever adds, and only through a new row here. Each row is
+# (first policy version, table name, change, actions). 'remove' takes actions away, 'add' unions them in (a new tool
+# starts empty), and 'add_existing' unions them in for tools the earlier table already names.
 # Full auto may install a qualified, approved self-build (Source135). The apply service keeps its own checks.
 _APPLICATION_UPDATE = 'application.self_build.application_update'
-_ACTIONS_V67 = MappingProxyType({**_ACTIONS_V58, _APPLICATION_UPDATE: frozenset({'apply'})})
 # The user (2026-11-04): Full auto may copy files in without asking; writing back still asks (Source175).
 _WORKSPACE_MANAGE = 'application.workspaces.manage'
-_ACTIONS_V68 = MappingProxyType({**_ACTIONS_V67,
-                                 _WORKSPACE_MANAGE: frozenset({'checkpoint_capture', 'experiment_materialize'})})
-# Source185: Full auto may write a project's patch (it reads the copy and writes only AR's own folder).
-_ACTIONS_V69 = MappingProxyType({**_ACTIONS_V68,
-                                 _WORKSPACE_MANAGE: _ACTIONS_V68[_WORKSPACE_MANAGE] | frozenset({'patch'})})
-# Source192: Full auto may prepare a git write-back; write_back and its undo stay with the person's approval.
-_ACTIONS_V71 = MappingProxyType({**_ACTIONS_V69,
-                                 _WORKSPACE_MANAGE: _ACTIONS_V69[_WORKSPACE_MANAGE] | frozenset({'write_back_prepare'})})
 # Source349a (the user, 2026-11-15: "i need that to be full auto"): Full auto may restart AR in place through the
 # guardian, with or without the source check. The restart service still waits until AR is idle.
 _APPLICATION_RESTART = 'application.self_build.application_restart'
-_ACTIONS_V81 = MappingProxyType({**_ACTIONS_V71, _APPLICATION_RESTART: frozenset({'restart'})})
+from .mediated_application_services import _read_projections as _observe_projections  # noqa: E402
 # fullread1 (the user, 2026-11-05: in Full auto a read can never be a stop): new grants cover each effect tool's
 # own read set, the actions its .observe projection serves without a card, in place of hand additions. Only a
 # tool's own set, never a runtime-wide stop/unload. Saved grants keep their tables.
-from .mediated_application_services import _read_projections as _observe_projections  # noqa: E402
-_ACTIONS_V82 = MappingProxyType({**_ACTIONS_V81, **{
-    tool: _ACTIONS_V81[tool] | (item.allowed_actions - _LIFECYCLE_ACTIONS.get(tool, frozenset()))
+_OWN_READS = MappingProxyType({
+    tool: item.allowed_actions - _LIFECYCLE_ACTIONS.get(tool, frozenset())
     for item in _observe_projections(max(TOOL_DISCOVERY_SCHEMA_VERSIONS)) if item.allowed_actions
-    for tool in ('application.' + item.capability_id,) if tool in _ACTIONS_V81}})
+    for tool in ('application.' + item.capability_id,)})
+_POLICY_ACTION_DELTAS = (
+    (2, '_ACTIONS_V2', 'remove', _LIFECYCLE_ACTIONS),
+    # New grants may use the existing mixed project tool for this harmless read.
+    # Historical grants retain their original action set and context.
+    (14, '_ACTIONS_V3', 'add', {'application.vme.projects': {'load'}}),
+    # Wait only observes an owned job; new grants keep the same finite action cap.
+    # Saved grants never gain actions from a later policy.
+    (20, '_ACTIONS_V20', 'add', {'application.comfy.workflows': {'wait'},
+                                 'application.comfy.manage': {'instances', 'supervisor_status'}}),
+    # These are the existing pure read projections, copied rather than inherited
+    # from a mutable shared list. Future additions still require a new grant version.
+    (22, '_ACTIONS_V22', 'add', {'application.vme.render': {'analyze', 'capabilities', 'events', 'operation'},
+                                 'application.media.finish': {'analyze', 'capabilities', 'events', 'status'}}),
+    # A model may choose the mixed tool for the same existing read-only preview.
+    # Only new request grants gain it; scopes, handlers and saved policies stay exact.
+    (23, '_ACTIONS_V23', 'add', {'application.vme.production': {'preview', 'status', 'list'}}),
+    # Only new bounded grants can observe/import an original retained ASR result.
+    # Recovery does not upload audio or start another inference.
+    (24, '_ACTIONS_V24', 'add', {'application.tts.manage': {'transcription_status'},
+                                 'application.tts.transcribe': {'recover_result'}}),
+    # New grants cover the same existing pure generation-read projection.
+    # Old grants retain per-call approval; no lifecycle/generation authority is added.
+    (26, '_ACTIONS_V26', 'add', {'application.omni.generate': {'schema', 'status', 'dry_run'}}),
+    # The observed production_preview is the existing pure project-builder read.
+    # Add it only for new finite request grants; old grants retain exact behavior.
+    (28, '_ACTIONS_V28', 'add', {'application.vme.projects': {'production_preview'}}),
+    # Existing diagnostic read, only for new finite Full auto request grants.
+    # Saved grants, observer tool catalogs and shared-worker lifecycle rules stay exact.
+    (30, '_ACTIONS_V30', 'add', {'application.tts.manage': {'whisper_status'}}),
+    # Existing pure beat observations may use the mixed tool in new Full auto
+    # requests. Historical grants retain their exact action sets and replay text.
+    (31, '_ACTIONS_V31', 'add', {'application.vme.beats': {
+        'capabilities', 'dry_run', 'events', 'manual_preview', 'operation'}}),
+    # Only new grants gain bounded, additive account setup. Historical grants,
+    # primary choices, existing connections and credential mutations stay fenced.
+    (40, '_ACTIONS_V40', 'add', {'application.models.fleet.effects': _CONNECTION_ACTIONS}),
+    # Freeze these existing metadata actions rather than inheriting future hub or
+    # SDK additions. Downloads, key changes, unloads and recovery remain separate.
+    (42, '_ACTIONS_V42', 'add', {
+        'application.models.hub.read': {'credential_status', 'status', 'search', 'info', 'model_card', 'downloads',
+                                        'inventory', 'download_review', 'url_review'},
+        'application.models.fleet.effects': {'lmstudio.inventory', 'lmstudio.fit', 'lmstudio.load'}}),
+    # The mixed timeline tool has the same pure preview as its observe projection.
+    # Only new grants gain it; the original finite cap and revocation checks apply.
+    (50, '_ACTIONS_V50', 'add', {'application.vme.timeline': {'preview'}}),
+    # Prospective bounded preparation for already downloaded creative models.
+    # The existing handler verifies Hub ownership/hash before a code-owned link;
+    # no download, install, unbind or runtime-wide stop authority is added.
+    (51, '_ACTIONS_V51', 'add', {'application.comfy.manage': {'model_bind'},
+                                 'application.comfy.workflows': {'compile', 'preview'}}),
+    # Only new grants may save one private inert own-coordinator proposal.
+    # Publication/activation and all existing content checks remain separate.
+    (53, '_ACTIONS_V53', 'add', {'application.orchestrators.manage': {'capture_skill_candidate'},
+                                 'application.orchestrators.capture_skill_candidate': {'capture_skill_candidate'}}),
+    # Frozen existing pure VME/media observations through the mixed tools. These
+    # remain within each new request's finite grant, expiry and revocation checks.
+    # Prefer observer projections; old grants and service permissions are unchanged.
+    (54, '_ACTIONS_V54', 'add', {
+        'application.vme.projects': {'capabilities', 'list', 'load', 'production_preview'},
+        'application.vme.audio': {'capabilities', 'dry_run', 'operation', 'styles'},
+        'application.vme.timeline': {'capabilities', 'events', 'preview', 'render_contract', 'render_preflight'},
+        'application.vme.render': {'analyze', 'capabilities', 'events', 'operation'},
+        'application.media.audio': {'capabilities', 'dry_run', 'operation', 'peaks'},
+        'application.media.finish': {'analyze', 'capabilities', 'events', 'status'}}),
+    # Existing history and non-mutating placement planning, used to recover/check a Comfy plan.
+    # Freeze these actions for new grants; old approvals and service scope remain.
+    (55, '_ACTIONS_V55', 'add', {'application.comfy.workflows': {'history', 'placement'}}),
+    # Prospective task-local messages still require exact live graph grants.
+    (56, '_ACTIONS_V56', 'add', {'application.orchestrators.manage': {'message'}}),
+    # This mixed Speech tool exposes the same existing static plan as its pure
+    # planning projection. Only new finite grants gain it; no generation or
+    # lifecycle authority is added to historical grants.
+    (57, '_ACTIONS_V57', 'add', {'application.tts.synthesize': {'dry_run'}}),
+    # Match the existing pure Speech planning surface's history read. Existing
+    # grants remain immutable; only new finite grants gain this read action.
+    (58, '_ACTIONS_V58', 'add', {'application.tts.synthesize': {'history'}}),
+    (67, '_ACTIONS_V67', 'add', {_APPLICATION_UPDATE: {'apply'}}),  # Source135
+    (68, '_ACTIONS_V68', 'add', {_WORKSPACE_MANAGE: {'checkpoint_capture', 'experiment_materialize'}}),  # Source175
+    # Source185: Full auto may write a project's patch (it reads the copy and writes only AR's own folder).
+    (69, '_ACTIONS_V69', 'add', {_WORKSPACE_MANAGE: {'patch'}}),
+    # Source192: Full auto may prepare a git write-back; write_back and its undo stay with the person's approval.
+    (71, '_ACTIONS_V71', 'add', {_WORKSPACE_MANAGE: {'write_back_prepare'}}),
+    (81, '_ACTIONS_V81', 'add', {_APPLICATION_RESTART: {'restart'}}),  # Source349a
+    (82, '_ACTIONS_V82', 'add_existing', _OWN_READS),  # fullread1
+)
+
+
+def _policy_action_table():
+    """Build every version's frozen table from _ACTIONS_V1 and the rows above, oldest first."""
+    tables, previous = [(1, '_ACTIONS_V1', _ACTIONS_V1)], _ACTIONS_V1
+    for version, name, change, delta in _POLICY_ACTION_DELTAS:
+        if version <= tables[-1][0]:
+            raise ValueError('Policy action versions must increase')
+        table = dict(previous)
+        for tool, actions in delta.items():
+            if change == 'remove':
+                if tool in table:
+                    table[tool] = table[tool] - frozenset(actions)
+            elif change == 'add' or (change == 'add_existing' and tool in table):
+                table[tool] = table.get(tool, frozenset()) | frozenset(actions)
+            elif change != 'add_existing':
+                raise ValueError(f'Unknown policy action change: {change}')
+        previous = MappingProxyType(table)
+        tables.append((version, name, previous))
+    return tuple(tables)
+
+
+# (first policy version, table name, table), oldest first. policy_actions_for_version reads it.
+_POLICY_ACTION_TABLE = _policy_action_table()
+_POLICY_ACTIONS_BY_NAME = MappingProxyType({name: table for _, name, table in _POLICY_ACTION_TABLE})
+_ACTIONS_V2 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V2']
+_ACTIONS_V3 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V3']
+_ACTIONS_V20 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V20']
+_ACTIONS_V22 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V22']
+_ACTIONS_V23 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V23']
+_ACTIONS_V24 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V24']
+_ACTIONS_V26 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V26']
+_ACTIONS_V28 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V28']
+_ACTIONS_V30 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V30']
+_ACTIONS_V31 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V31']
+_ACTIONS_V40 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V40']
+_ACTIONS_V42 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V42']
+_ACTIONS_V50 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V50']
+_ACTIONS_V51 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V51']
+_ACTIONS_V53 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V53']
+_ACTIONS_V54 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V54']
+_ACTIONS_V55 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V55']
+_ACTIONS_V56 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V56']
+_ACTIONS_V57 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V57']
+_ACTIONS_V58 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V58']
+_ACTIONS_V67 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V67']
+_ACTIONS_V68 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V68']
+_ACTIONS_V69 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V69']
+_ACTIONS_V71 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V71']
+_ACTIONS_V81 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V81']
+_ACTIONS_V82 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V82']
+
+
+def policy_actions_for_version(policy_version):
+    """The frozen action table a grant saved under policy_version may use: the newest row at or below it. Version 1
+    keeps its own table; every other version below 14 uses _ACTIONS_V2, and a version above the newest row uses it."""
+    if policy_version == 1:
+        return _ACTIONS_V1
+    for version, _, table in reversed(_POLICY_ACTION_TABLE[2:]):
+        if policy_version >= version:
+            return table
+    return _ACTIONS_V2
 _COPY_IN_ACTIONS = frozenset({'checkpoint_capture', 'experiment_materialize'})  # What the copy-in switch governs.
 _NOT_FULL_AUTO = 'This message is not Full auto'
 
@@ -2017,32 +2038,7 @@ class TaskExecutionAuthorization:
                 return None
             grant, now = rows[0], time.time_ns()
             value = grant.payload
-            policy_actions = (_ACTIONS_V82 if value['policy_version'] >= 82 else
-                              _ACTIONS_V81 if value['policy_version'] >= 81 else
-                              _ACTIONS_V71 if value['policy_version'] >= 71 else
-                              _ACTIONS_V69 if value['policy_version'] >= 69 else
-                              _ACTIONS_V68 if value['policy_version'] >= 68 else
-                              _ACTIONS_V67 if value['policy_version'] >= 67 else
-                              _ACTIONS_V58 if value['policy_version'] >= 58 else
-                              _ACTIONS_V57 if value['policy_version'] >= 57 else
-                              _ACTIONS_V56 if value['policy_version'] >= 56 else
-                              _ACTIONS_V55 if value['policy_version'] >= 55 else
-                              _ACTIONS_V54 if value['policy_version'] >= 54 else
-                              _ACTIONS_V53 if value['policy_version'] >= 53 else
-                              _ACTIONS_V51 if value['policy_version'] >= 51 else
-                              _ACTIONS_V50 if value['policy_version'] >= 50 else
-                              _ACTIONS_V42 if value['policy_version'] >= 42 else
-                              _ACTIONS_V40 if value['policy_version'] >= 40 else
-                              _ACTIONS_V31 if value['policy_version'] >= 31 else
-                              _ACTIONS_V30 if value['policy_version'] >= 30 else
-                              _ACTIONS_V28 if value['policy_version'] >= 28 else
-                              _ACTIONS_V26 if value['policy_version'] >= 26 else
-                              _ACTIONS_V24 if value['policy_version'] >= 24 else
-                              _ACTIONS_V23 if value['policy_version'] >= 23 else
-                              _ACTIONS_V22 if value['policy_version'] >= 22 else
-                              _ACTIONS_V20 if value['policy_version'] >= 20 else
-                              _ACTIONS_V3 if value['policy_version'] >= 14 else
-                              _ACTIONS_V1 if value['policy_version'] == 1 else _ACTIONS_V2)
+            policy_actions = policy_actions_for_version(value['policy_version'])
             # perm-levels: Ask only for risky actions keeps every stop asking.
             running = frozenset() if level == _levels.ASK_RISKY else _running_switches(value)
             if stop is not None:
