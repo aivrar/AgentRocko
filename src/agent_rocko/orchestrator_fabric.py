@@ -58,7 +58,6 @@ from .orchestration_workflow_plan import (
 )
 from .orchestration_review import parse_workflow_review
 from .contract_spine import SESSION_IDENTITY_SCHEMA_VERSION, SessionIdentity
-from .contract_spine.json_value import encoded_json_size
 from .context_history_window import HistoryCheckUnfinished
 from .context_checkpoint import (
     CONTEXT_CHECKPOINT_TRIGGERS,
@@ -143,7 +142,6 @@ from .model_harness_runtime import (
     HarnessChatExecutionPaused,
     HarnessChatToolTurnLimit,
     HarnessNotificationDeferred,
-    HarnessSessionPolicyMismatch,
     ModelExecutor,
     ModelHarnessRuntimeError,
     RoutingScanYielded,
@@ -163,6 +161,8 @@ from .workflow_completion_notice import WorkflowCompletionNotice
 from .production_stage_notice import ProductionStageNotice
 from .application_source_update import ApplicationUpdateNotice
 from .chat_model_backup import ChatModelBackups, ModelBackupNotice
+from . import orchestrator_chat_lifecycle as _chat_lifecycle
+from .orchestrator_chat_lifecycle import ActiveChatTurnRegistry
 from .global_work_scheduler import (
     GLOBAL_WORK_GRAPH_SCHEMA_VERSION,
     GlobalScheduledWork,
@@ -788,13 +788,16 @@ class OrchestratorFabric:
         startup_stage("event_stores")
         self._registered_operation_sources: set[str] = set()
         self._operation_source_lock = threading.Lock()
-        self._active_chat_cancellations: dict[tuple[str, str], threading.Event] = {}
+        # The running chat and notification turns. These three attributes are the registry's own dict, lock and set
+        # (the same objects), for the modules that read them directly; chat() and notify() register through turn().
+        self._active_chat_registry = ActiveChatTurnRegistry()
+        self._active_chat_cancellations = self._active_chat_registry.cancellations
+        self._active_chat_lock = self._active_chat_registry.lock
+        # approve1 (B): (capsule_id, request_id) of turns that paused for a card; under _active_chat_lock.
+        self._waiting_cards = self._active_chat_registry.waiting_cards
         # B1: notices whose accepted Stop could not be saved yet (the next turn held the chat); this process refuses them.
         self._stopped_notices: set[tuple[str, str]] = set()
         self._nested_workflows = None
-        self._active_chat_lock = threading.Lock()
-        # approve1 (B): (capsule_id, request_id) of turns that paused for a card; under _active_chat_lock.
-        self._waiting_cards: set[tuple[str, str]] = set()
         self._schedule_dispatch_lock = threading.RLock()
         self._schedule_dispatcher: DurableScheduleDispatcher | None = None
         self._history_refresh_lock = threading.Lock()
@@ -4841,320 +4844,16 @@ class OrchestratorFabric:
                 "summary": saved_chat_summary(turn), **page}
 
     def _settle_expired_chat_approval(self, capsule, request_id=None, composition=None):
-        """Lazy exact-pause settlement on normal UI reads/admission, without a model."""
-        from .mediated_tool_control import MediatedToolControlAuthority
-
-        if self.harness is None or self.resource_broker is None:
-            return
-        stream_id = session_stream_id(capsule.session)
-        if request_id is None:
-            # A newer queued notification is not ownership of the paused turn.
-            # Inspect at most eight recent pauses, skipping already closed ones.
-            seen = set()
-            for pause in self.event_store.read_stream_events_by_type(
-                    stream_id, "model.execution.paused", limit=8, newest=True):
-                if pause.correlation_id in seen:
-                    continue
-                seen.add(pause.correlation_id)
-                prior = self.event_store.read_correlation(
-                    stream_id, pause.correlation_id, limit=MAX_CHAT_CORRELATION_EVENTS)
-                if any(event.event_type in {"model.execution.completed", "model.execution.failed",
-                        "model.execution.cancelled", "chat.notification.cancelled"} for event in prior):
-                    continue
-                return self._settle_expired_chat_approval(capsule, pause.correlation_id, composition)
-            return
-        prior = self.event_store.read_correlation(stream_id, request_id, limit=MAX_CHAT_CORRELATION_EVENTS)
-        if not any(event.event_type == "model.execution.paused" for event in prior):
-            return
-        terminal = next((event for event in reversed(prior) if event.event_type in {
-            "model.execution.completed", "model.execution.failed", "model.execution.cancelled",
-            "chat.notification.cancelled"}), None)
-        if terminal is not None and (terminal.event_type != "model.execution.failed"
-                                    or terminal.payload.get("error_code") != "task_timeout"):
-            return
-        operation_id, workload_id, graph_id = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
-        authority = self._operation_authority(operation_id)
-        snapshot = authority.snapshot()
-        if snapshot is None:
-            return
-        window = MediatedToolControlAuthority.approval_window_from_events(
-            authority.event_store.read_stream(authority.stream_id), time.time_ns())
-        if window is None or not window["expired"]:
-            return
-        if terminal is not None:
-            return {"window": window, "turn_closed": True}
-
-        control = None if composition is None else composition.control
-
-        def release_foreground():
-            nonlocal control
-            current = authority.snapshot()
-            if (current is None or current.owner_capsule_id != capsule.capsule_id
-                    or current.graph.graph_id != graph_id or len(current.workloads) != 1
-                    or current.workloads[0].workload_id != workload_id
-                    or current.workloads[0].owner_capsule_id != capsule.capsule_id):
-                raise ModelHarnessRuntimeError("expired chat foreground ownership differs")
-            if current.workloads[0].lease_id is None:
-                # There is no resource identity to release. This closes only
-                # the conversation; broker recovery holds remain untouched.
-                return
-            # Retain completed-action IDs when possible. No provider lookup,
-            # reservation, or cleanup side effects while reconstructing.
-            if control is None:
-                try:
-                    control = self._saved_chat_work_control(capsule, request_id, authority, prior)
-                except Exception as error:
-                    self._emit(level="WARNING", event_type="orchestrator.chat.expiry_receipt_unavailable",
-                        message="Expired turn will close without reconstructing its work receipt.",
-                        details={"capsule_id": capsule.capsule_id, "request_id": request_id,
-                                 "error_type": type(error).__name__}, outcome="receipt_unavailable")
-            workload = current.workloads[0]
-            self._finish_chat_resource_operation(authority, workload_id=workload_id,
-                lease_id=workload.lease_id, fencing_token=workload.fencing_token,
-                succeeded=False, failure_reason="task_timeout")
-
-        result = self.harness.runtime.expire_paused_chat_turn(capsule.session,
-            request_id=request_id, release_foreground=release_foreground)
-        if not result["changed"]:
-            closed = result["status"] in {"completed", "failed", "cancelled"}
-            return {"window": window, "turn_closed": closed,
-                    **({} if closed else {"close_deferred": "session_busy"})}
-        if control is not None:
-            try:
-                self._save_chat_work_receipt(capsule, request_id, control)
-            except Exception as error:
-                self._emit(level="WARNING", event_type="orchestrator.chat.expiry_receipt_unavailable",
-                    message="Expired turn closed; its saved-work receipt is unavailable.",
-                    details={"capsule_id": capsule.capsule_id, "request_id": request_id,
-                             "error_type": type(error).__name__}, outcome="receipt_unavailable")
-        self._cancel_chat_mailbox_message(capsule.capsule_id, request_id)
-        paused = next((event for event in reversed(prior) if event.event_type == "model.execution.paused"), None)
-        record = self._pause_record(capsule.capsule_id, request_id, prior)
-        given = record is None or bool(record & {"mediated_tool.approved", "mediated_tool.succeeded",
-                                                 "mediated_tool.failed", "mediated_tool.indeterminate"})
-        # cardfix1: "ran" false only when the record holds no outcome; true for one; left out when unknown.
-        ran = ({} if record is None or "mediated_tool.indeterminate" in record else
-               {"ran": bool(record & {"mediated_tool.succeeded", "mediated_tool.failed"})})
-        self._emit(level="WARNING", event_type="orchestrator.chat.approval_expired",
-            message=("The turn's time ran out after its approval, before it continued." if given else
-                     "An approval expired before it was given. The paused request did not run."),
-            details={"capsule_id": capsule.capsule_id, "request_id": request_id,
-                     **({} if paused is None else _paused_tool_label(paused)), "approval_given": given,
-                     **ran},
-            outcome="expired")
-        self.historical_archive.refresh(default_chat_history_binding(stream_id, capsule.capsule_id))
-        return {"window": window, "turn_closed": True}
+        return _chat_lifecycle.settle_expired_chat_approval(self, capsule, request_id, composition)
 
     def chat_activity(self, *, capsule_id: str) -> dict[str, Any]:
-        """Snapshot currently owned handlers, not historical completion status."""
-
-        capsule = self._chat_capsule(capsule_id)
-        self._settle_expired_chat_approval(capsule)
-        from .chat_tool_server import held_call
-        active_requests: list[dict[str, str]] = []
-        with self._active_chat_lock:
-            for (owner_id, request_id), cancellation in self._active_chat_cancellations.items():
-                if owner_id != capsule.capsule_id:
-                    continue
-                if len(active_requests) >= 64:
-                    raise ValueError("chat activity exceeds 64 active requests")
-                active_requests.append(
-                    {
-                        "request_id": request_id,
-                        "status": "stopping" if cancellation.is_set() else "working",
-                        # 5b: the running turn holds a card in its CLI's call; the page shows it without a pause.
-                        **({"card": "held"} if not cancellation.is_set()
-                           and held_call(owner_id, request_id) is not None else {}),
-                    }
-                )
-        active_requests.sort(key=lambda item: item["request_id"])
-        # Read after releasing the ownership lock. This non-atomic sequence is
-        # a change hint for canonical transcript reconciliation, not an outcome.
-        stream_sequence = self.event_store.read_stream_page(
-            session_stream_id(capsule.session), limit=1
-        ).stream_sequence
-        return {
-            "schema_version": 1,
-            "capsule_id": capsule.capsule_id,
-            "session_id": capsule.session.session_id,
-            "active_requests": active_requests,
-            "stream_sequence": stream_sequence,
-        }
+        return _chat_lifecycle.chat_activity(self, capsule_id=capsule_id)
 
     def _cancel_pending_notification_resources(self, capsule, request_id):
-        operation_id, workload_id, graph_id = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
-        authority = self._operation_authority(operation_id)
-        snapshot = authority.snapshot()
-        if snapshot is None:
-            return
-        if (snapshot.owner_capsule_id != capsule.capsule_id or snapshot.graph.graph_id != graph_id
-                or len(snapshot.workloads) != 1 or snapshot.workloads[0].workload_id != workload_id
-                or snapshot.workloads[0].owner_capsule_id != capsule.capsule_id):
-            raise ModelHarnessRuntimeError("queued notification resource ownership differs")
-        workload = snapshot.workloads[0]
-        if (workload.attempt != 0 or workload.lease_id is not None or workload.fencing_token is not None
-                or workload.state not in {"pending", "cancelled"}):
-            raise ModelHarnessRuntimeError("queued notification unexpectedly owns admitted resources")
-        if snapshot.status == "cancelled":
-            return
-        authority.change_status(
-            "cancelled", expected_operation_revision=snapshot.revision,
-            observed_at_ns=max(time.time_ns(), snapshot.updated_at_ns + 1),
-            command_id=f"chat-notification-cancel-{workload_id}",
-        )
+        return _chat_lifecycle.cancel_pending_notification_resources(self, capsule, request_id)
 
     def cancel_chat(self, *, capsule_id: str, request_id: str) -> dict[str, Any]:
-        """Signal an active turn or durably close paused/restart-orphaned work."""
-
-        started = time.monotonic()
-        if self.harness is None:
-            raise RuntimeError("the optional model harness is not enabled")
-        capsule = self._chat_capsule(capsule_id)
-        request_id = _identifier(request_id, "request_id", maximum=128)
-        key = (capsule.capsule_id, request_id)
-        with self._active_chat_lock:
-            active = self._active_chat_cancellations.get(key)
-            if active is not None:
-                active.set()
-                return {
-                    "capsule_id": capsule.capsule_id,
-                    "session_id": capsule.session.session_id,
-                    "request_id": request_id,
-                    "status": "cancel_requested",
-                    "accepted": True,
-                }
-
-        stream_id = session_stream_id(capsule.session)
-        prior = self.event_store.read_correlation(
-            stream_id,
-            request_id,
-            limit=MAX_CHAT_CORRELATION_EVENTS,
-        )
-        if not prior:
-            raise KeyError(request_id)
-        terminal = next(
-            (
-                item.event_type.removeprefix("model.execution.").removeprefix("chat.notification.")
-                for item in reversed(prior)
-                if item.event_type
-                in {
-                    "model.execution.cancelled",
-                    "model.execution.completed",
-                    "model.execution.failed",
-                    "chat.notification.cancelled",
-                }
-            ),
-            None,
-        )
-        if terminal is not None:
-            if any(item.event_type == "chat.notification.cancelled" for item in prior):
-                self._cancel_pending_notification_resources(capsule, request_id)
-            return {
-                "capsule_id": capsule.capsule_id,
-                "session_id": capsule.session.session_id,
-                "request_id": request_id,
-                "status": terminal,
-                "accepted": False,
-            }
-
-        pending_notification = (any(item.event_type == "chat.notification.message" for item in prior)
-                                and not any(item.event_type == "model.execution.started" for item in prior))
-        def release_foreground():
-            if pending_notification or not self._mediated_chat_available(capsule):
-                return
-            # Only run after H1 proves that no resumed executor owns this turn.
-            operation_id, workload_id, graph_id = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
-            authority = self._operation_authority(operation_id)
-            snapshot = authority.snapshot()
-            if snapshot is None:
-                return
-            if (snapshot.owner_capsule_id != capsule.capsule_id
-                    or snapshot.graph.graph_id != graph_id or len(snapshot.workloads) != 1
-                    or snapshot.workloads[0].workload_id != workload_id
-                    or snapshot.workloads[0].owner_capsule_id != capsule.capsule_id):
-                raise ModelHarnessRuntimeError("cancelled chat foreground ownership differs")
-            workload = snapshot.workloads[0]
-            if workload.lease_id is None:
-                return  # Conversation cancellation is not proof of resource cleanup.
-            self._finish_chat_resource_operation(authority, workload_id=workload_id,
-                lease_id=workload.lease_id, fencing_token=workload.fencing_token,
-                succeeded=False, failure_reason="user_cancelled")
-
-        def checked_release_foreground():
-            try:
-                release_foreground()
-            except Exception as exc:
-                try:
-                    self._emit(level="WARNING", event_type="orchestrator.chat.cancel_cleanup_failed",
-                        message="Foreground cleanup could not be confirmed during Stop.",
-                        details={"capsule_id": capsule.capsule_id, "request_id": request_id,
-                                 "error_type": type(exc).__name__}, outcome="cleanup_unconfirmed")
-                except Exception:
-                    pass  # Diagnostics never replace the cleanup failure.
-                raise ChatForegroundCleanupPending(
-                    "Resource cleanup could not be verified. Review request status before trying Stop again."
-                ) from exc
-
-        result = self.harness.runtime.cancel_chat_turn(capsule.session,
-            request_id=request_id, release_foreground=checked_release_foreground)
-        if result["status"] == "working":
-            with self._active_chat_lock:
-                active = self._active_chat_cancellations.get(key)
-                if active is not None:
-                    active.set()
-            return {"capsule_id": capsule_id, "session_id": capsule.session.session_id,
-                    "request_id": request_id, "status": "cancel_requested" if active is not None else "working",
-                    "accepted": active is not None}
-        if result["changed"] and not pending_notification and self._mediated_chat_available(capsule):
-            try:
-                operation_id, _, _ = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
-                control = self._saved_chat_work_control(capsule, request_id, self._operation_authority(operation_id), prior)
-                self._save_chat_work_receipt(capsule, request_id, control)
-            except Exception as receipt_error:
-                self._emit(level="WARNING", event_type="orchestrator.chat.cancel_receipt_unavailable",
-                    message="Saved work receipt unavailable; cancellation completed.",
-                    details={"capsule_id": capsule.capsule_id, "request_id": request_id,
-                             "error_type": type(receipt_error).__name__}, outcome="receipt_unavailable")
-
-        closing_note = None
-        if result["changed"] and not pending_notification:
-            # Step 5a: a cut own-tools turn's record names the AR calls that ran; Stop closes it with that note.
-            try:
-                from .chat_native_turn import CUT_ROW, cut_turn_note
-                closed = cut_turn_note(self, capsule.capsule_id, request_id)
-                if closed is not None:
-                    closing_note = closed["note"]
-                    self._emit(level="WARNING", event_type="orchestrator.chat.cut_turn_closed",
-                               message=CUT_ROW.format(count=len(closed["steps"])),
-                               details={"capsule_id": capsule.capsule_id, "request_id": request_id,
-                                        "found_at": "stop", "steps": closed["steps"]}, outcome="closed")
-            except Exception:
-                closing_note = None  # The note never blocks Stop.
-        if pending_notification:
-            self._cancel_pending_notification_resources(capsule, request_id)
-        self._cancel_chat_mailbox_message(capsule.capsule_id, request_id)
-        self.historical_archive.refresh(
-            default_chat_history_binding(stream_id, capsule.capsule_id)
-        )
-        self._emit(
-            level="WARNING",
-            event_type="orchestrator.chat.cancelled",
-            message="Cancelled one exact capsule chat turn.",
-            details={
-                "capsule_id": capsule.capsule_id,
-                "request_id": request_id,
-            },
-            outcome="cancelled",
-            duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
-        )
-        return {
-            "capsule_id": capsule.capsule_id,
-            "session_id": capsule.session.session_id,
-            "request_id": request_id,
-            "status": result["status"],
-            "accepted": result["changed"],
-            **({} if closing_note is None else {"closing_note": closing_note}),
-        }
+        return _chat_lifecycle.cancel_chat(self, capsule_id=capsule_id, request_id=request_id)
 
     def chat_tool_control(
         self,
@@ -5170,156 +4869,15 @@ class OrchestratorFabric:
         check_approval: Callable[[MediatedToolInvocation], bool] | None = None,
         expected_plan_hash: str | None = None,
     ) -> dict[str, Any]:
-        if self.harness is None:
-            raise RuntimeError("the optional model harness is not enabled")
-        request_id = _identifier(request_id, "request_id", maximum=128)
-        from .model_route_switching import request_capsule
-        capsule = request_capsule(self, self._chat_capsule(capsule_id), request_id)
-        if action == "approve" and invocation_id is not None:
-            # approve1: a card that ended unapproved (declined, not answered, superseded) is never approved after.
-            from .chat_approval_answer import lapsed_message, lapsed_reason
-            lapsed = lapsed_reason(self, capsule, request_id, str(invocation_id))
-            if lapsed is not None:
-                raise ValueError(lapsed_message(lapsed))
-        settlement = self._settle_expired_chat_approval(capsule, request_id)
-        if settlement is not None:
-            closure = {key: value for key, value in settlement.items() if key != "window"}
-            expired_window = settlement["window"]
-            operation_id, _, _ = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
-            if action == "pending":
-                return {"operation_id": operation_id, "pending": [], "approval_window": expired_window, **closure}
-            if action in {"approve", "decline"}:
-                raise ValueError("This turn has expired; no approval was saved. Send a new request to continue from saved work.")
-            if action == "status":
-                if invocation_id is None:
-                    raise ValueError("invocation_id is required for tool status")
-                authority = self._operation_authority(operation_id)
-                events = authority.event_store.read_correlation(authority.stream_id, "tool/" + invocation_id)
-                if not events:
-                    raise KeyError(invocation_id)
-                if (any(event.event_type in {"mediated_tool.approval_required", "mediated_tool.approved"}
-                        for event in events)
-                        and not any(event.event_type in {"mediated_tool.succeeded", "mediated_tool.failed",
-                                                        "mediated_tool.indeterminate"} for event in events)):
-                    return {"state": "expired", "receipt": None, "pending": None, **closure}
-        provider = self._capsule_model_executor(
-            capsule,
-            role="worker",
-            request_id=request_id,
-            dispatch_id=self._model_dispatch_id(
-                "chat-control", capsule.capsule_id, request_id
-            ),
-        )
-        self._verify_chat_executor(capsule, request_id, provider)
-        system_context = self._chat_request_system_context(capsule, request_id)
-        binding = self.harness.runtime.routing_policy.bind(
-            "chat",
-            provider.route,
-            core_system_prompt=self.harness.runtime.system_prompt
-            + "\n\n"
-            + system_context,
-        )
-        composition = self._chat_tool_composition(
-            capsule,
-            request_id,
-            binding,
-            provider,
-            request=None,
-        )
-        window = composition.control.approval_window()
-        expired = window is not None and window["expired"]
-        closure = {}
-        if expired:
-            settlement = self._settle_expired_chat_approval(capsule, request_id, composition)
-            if settlement is not None:
-                closure = {key: value for key, value in settlement.items() if key != "window"}
-        if action == "pending":
-            return {
-                "operation_id": composition.control.operation_id,
-                "pending": [] if expired else [item.as_dict() for item in composition.control.pending()],
-                **({"approval_window": window} if window is not None else {}),
-                **closure,
-            }
-        if action == "status":
-            if invocation_id is None:
-                raise ValueError("invocation_id is required for tool status")
-            result = composition.control.status(invocation_id)
-            if expired and result["state"] in {"approval_required", "approved"}:
-                return {"state": "expired", "receipt": None, "pending": None, **closure}
-            return result
-        if action == "approve":
-            if expired:
-                raise ValueError("This turn has expired; no approval was saved. Send a new request to continue from saved work.")
-            required = {
-                "invocation_id": invocation_id,
-                "expected_invocation_sha256": expected_invocation_sha256,
-                "approval_id": approval_id,
-                "approved_by": approved_by,
-                "expires_at_ns": expires_at_ns,
-            }
-            if any(value is None for value in required.values()):
-                raise ValueError("exact tool approval fields are required")
-            # 5b: read before the answer is saved (the server lets go of a call once it sees its answer).
-            from .chat_tool_server import held_call
-            held = held_call(capsule.capsule_id, request_id) == str(invocation_id)
-            result = composition.control.approve(
-                str(invocation_id),
-                expected_invocation_sha256=str(expected_invocation_sha256),
-                approval_id=str(approval_id),
-                approved_by=str(approved_by),
-                expires_at_ns=int(expires_at_ns),
-                check_approval=check_approval,
-                expected_plan_hash=expected_plan_hash,
-            )
-            # 5b: a call the running turn holds on this card goes on in that turn; the page does not resume it.
-            return {**result, "resume_required": not held}
-        if action == "decline":
-            # approve1 (A): the person's own Decline on this chat's card; then the page's own resume, as after Approve.
-            if expired:
-                raise ValueError("This turn has expired; no approval was saved. Send a new request to continue from saved work.")
-            if invocation_id is None or expected_invocation_sha256 is None:
-                raise ValueError("exact tool decline fields are required")
-            from .chat_tool_server import held_call
-            held = held_call(capsule.capsule_id, request_id) == str(invocation_id)  # 5b, as for approve
-            result = composition.control.decline(str(invocation_id),
-                expected_invocation_sha256=str(expected_invocation_sha256), reason="declined")
-            from .chat_approval_answer import lapsed_row
-            lapsed_row(self, capsule.capsule_id, request_id, "declined", 1)
-            return {**result, "resume_required": not held}
-        raise ValueError("chat tool control action is unsupported")
+        return _chat_lifecycle.chat_tool_control(
+            self, capsule_id=capsule_id, request_id=request_id, action=action, invocation_id=invocation_id,
+            expected_invocation_sha256=expected_invocation_sha256, approval_id=approval_id, approved_by=approved_by,
+            expires_at_ns=expires_at_ns, check_approval=check_approval, expected_plan_hash=expected_plan_hash)
 
     def _chat_mailbox_input_matches(
         self, payload: Any, *, request_id: str, prompt: str,
     ) -> bool:
-        """Verify retained input without publishing or repairing replay evidence."""
-        if not isinstance(payload, Mapping) or payload.get("request_id") != request_id:
-            return False
-        if set(payload) == {"request_id", "prompt"}:
-            return isinstance(payload["prompt"], str) and payload["prompt"] == prompt
-        if set(payload) != {"request_id", "prompt_artifact"}:
-            return False
-        reference = payload["prompt_artifact"]
-        if not isinstance(reference, Mapping) or set(reference) != {
-            "artifact_id", "sha256", "size_bytes", "media_type", "relative_path",
-        }:
-            return False
-        content = prompt.encode("utf-8")
-        digest = hashlib.sha256(content).hexdigest()
-        # Accept only the exact representation produced by our private text store.
-        if (
-            type(reference["size_bytes"]) is not int
-            or reference["size_bytes"] != len(content)
-            or reference["artifact_id"] != f"sha256:{digest}"
-            or reference["sha256"] != digest
-            or reference["media_type"] != "text/plain; charset=utf-8"
-            or reference["relative_path"] != f"blobs/sha256/{digest[:2]}/{digest}"
-        ):
-            return False
-        try:
-            artifact = ImmutableHarnessArtifact(**dict(reference))
-            return self.artifact_store.read(artifact) == content
-        except (OSError, ValueError, TypeError) as exc:
-            raise RuntimeError("chat prompt artifact failed integrity verification") from exc
+        return _chat_lifecycle.chat_mailbox_input_matches(self, payload, request_id=request_id, prompt=prompt)
 
     def _prepare_chat_mailbox_once(
         self,
@@ -5328,122 +4886,7 @@ class OrchestratorFabric:
         request_id: str,
         prompt: str,
     ) -> tuple[str, str]:
-        """Idempotently enqueue and deliver one exact durable chat assignment."""
-
-        snapshot = self.agent_graph.snapshot()
-        mailbox = next(
-            item
-            for item in snapshot.mailboxes
-            if item.owner_agent_id == capsule.capsule_id
-        )
-        message_id = f"chat-{request_id}"
-        command_token = hashlib.sha256(
-            f"{capsule.capsule_id}\0{request_id}".encode("utf-8")
-        ).hexdigest()
-        existing_message = next(
-            (item for item in mailbox.messages if item.message_id == message_id),
-            None,
-        )
-        if existing_message is not None:
-            if not self._chat_mailbox_input_matches(
-                existing_message.payload, request_id=request_id, prompt=prompt,
-            ):
-                raise RuntimeError(
-                    "chat request identity conflicts with durable mailbox input"
-                )
-            if existing_message.state in {"rejected", "expired", "cancelled"}:
-                raise RuntimeError("chat request already reached a terminal failure")
-            enqueued_snapshot = snapshot
-        else:
-            graph = self.agent_graph
-            original = graph.event_store.read_correlation(
-                graph.stream_id, f"chat-enqueue-{command_token}"
-            )
-            if original:
-                enqueues = [
-                    event for event in original
-                    if event.event_type == "agent_graph.mailbox_message_enqueued"
-                ]
-                if len(enqueues) != 1:
-                    raise RuntimeError("chat enqueue journal identity is invalid")
-                recorded = enqueues[0].payload
-                if (
-                    recorded.get("message_id") != message_id
-                    or recorded.get("sender_agent_id") != "user"
-                    or recorded.get("recipient_agent_id") != capsule.capsule_id
-                    or not self._chat_mailbox_input_matches(
-                        recorded.get("payload"), request_id=request_id, prompt=prompt,
-                    )
-                ):
-                    raise RuntimeError(
-                        "chat request identity conflicts with durable mailbox input"
-                    )
-                transitions = [
-                    event
-                    for command in (f"chat-ack-{command_token}", f"chat-reject-{command_token}")
-                    for event in graph.event_store.read_correlation(graph.stream_id, command)
-                    if event.event_type == "agent_graph.mailbox_message_transitioned"
-                ]
-                if any(
-                    event.payload.get("owner_agent_id") != capsule.capsule_id
-                    or event.payload.get("message_id") != message_id
-                    for event in transitions
-                ):
-                    raise RuntimeError("chat transition journal identity is invalid")
-                if any(
-                    event.payload.get("state") in {"rejected", "expired", "cancelled"}
-                    for event in transitions
-                ):
-                    raise RuntimeError("chat request already reached a terminal failure")
-                if not any(
-                    event.payload.get("state") == "acknowledged"
-                    for event in transitions
-                ):
-                    raise RuntimeError(
-                        "released chat request has no durable successful acknowledgement"
-                    )
-                # An empty message ID skips mailbox transitions; runtime.chat
-                # still performs durable replay and authority checks.
-                return "", command_token
-            # Publish only after both retained and journal identities are absent.
-            mailbox_payload = {"request_id": request_id, "prompt": prompt}
-            if encoded_json_size(mailbox_payload) > MAX_CHAT_INLINE_MAILBOX_BYTES:
-                mailbox_payload = {
-                    "request_id": request_id,
-                    "prompt_artifact": self.artifact_store.put_text(prompt).as_dict(),
-                }
-            enqueued_snapshot = self.agent_graph.enqueue_message(
-                expected_graph_revision=snapshot.revision,
-                expected_mailbox_revision=mailbox.revision,
-                message_id=message_id,
-                sender_agent_id="user",
-                recipient_agent_id=capsule.capsule_id,
-                message_type="assignment",
-                visibility="private",
-                created_at_ns=max(time.time_ns(), 1),
-                deadline_at_ns=None,
-                payload=mailbox_payload,
-                command_id=f"chat-enqueue-{command_token}",
-            ).snapshot
-        delivered_mailbox = next(
-            item
-            for item in enqueued_snapshot.mailboxes
-            if item.owner_agent_id == capsule.capsule_id
-        )
-        current_message = next(
-            item for item in delivered_mailbox.messages if item.message_id == message_id
-        )
-        if current_message.state == "queued":
-            self.agent_graph.transition_message(
-                expected_graph_revision=enqueued_snapshot.revision,
-                owner_agent_id=capsule.capsule_id,
-                expected_mailbox_revision=delivered_mailbox.revision,
-                message_id=message_id,
-                state="delivered",
-                observed_at_ns=max(time.time_ns(), 1),
-                command_id=f"chat-deliver-{command_token}",
-            )
-        return message_id, command_token
+        return _chat_lifecycle.prepare_chat_mailbox_once(self, capsule=capsule, request_id=request_id, prompt=prompt)
 
     def _prepare_chat_mailbox(
         self,
@@ -5452,217 +4895,24 @@ class OrchestratorFabric:
         request_id: str,
         prompt: str,
     ) -> tuple[str, str]:
-        capacity_errors = {
-            "mailbox enqueue rejected: mailbox_byte_limit",
-            "mailbox enqueue rejected: mailbox_message_limit",
-        }
-        last_capacity_error = None
-        for _attempt in range(4):
-            try:
-                return self._prepare_chat_mailbox_once(
-                    capsule=capsule,
-                    request_id=request_id,
-                    prompt=prompt,
-                )
-            except DurableAgentGraphConflict as exc:
-                reason = str(exc)
-                if reason not in capacity_errors:
-                    if (
-                        reason.startswith("mailbox enqueue rejected:")
-                        and reason != "mailbox enqueue rejected: revision_mismatch"
-                    ):
-                        raise ValueError(reason) from exc
-                    continue
-                last_capacity_error = reason
-                snapshot = self.agent_graph.snapshot()
-                mailbox = next(
-                    item for item in snapshot.mailboxes
-                    if item.owner_agent_id == capsule.capsule_id
-                )
-                prefix = []
-                for message in mailbox.messages:
-                    if message.state not in {"acknowledged", "rejected", "expired", "cancelled"}:
-                        break
-                    prefix.append(message)
-                    if len(prefix) == 16:
-                        break
-                if not prefix:
-                    raise RuntimeError(
-                        f"{last_capacity_error}; no terminal mailbox prefix can be reclaimed"
-                    ) from exc
-                if _attempt == 3:
-                    break
-                through_sequence = prefix[-1].sequence
-                release_token = hashlib.sha256(
-                    f"{capsule.capsule_id}\0{request_id}\0{snapshot.revision}\0{mailbox.revision}\0{through_sequence}".encode("utf-8")
-                ).hexdigest()
-                try:
-                    self.agent_graph.release_terminal_mailbox_messages(
-                        expected_graph_revision=snapshot.revision,
-                        owner_agent_id=capsule.capsule_id,
-                        expected_mailbox_revision=mailbox.revision,
-                        through_sequence=through_sequence,
-                        command_id=f"chat-release-{release_token}",
-                    )
-                except DurableAgentGraphConflict:
-                    continue
-                # Retry enqueue against fresh graph and mailbox revisions.
-        if last_capacity_error is not None:
-            raise RuntimeError(
-                f"{last_capacity_error}; bounded mailbox reclamation retries exhausted"
-            )
-        raise RuntimeError("chat mailbox setup repeatedly conflicted")
+        return _chat_lifecycle.prepare_chat_mailbox(self, capsule=capsule, request_id=request_id, prompt=prompt)
 
     def _chat_request_system_context(
         self, capsule: AgentCapsule, request_id: str,
         *, notice: WorkflowCompletionNotice | None = None,
         master_facts: str = "",
     ) -> str:
-        stage_delivery = getattr(self, "production_stage_delivery", None)
-        application_updates = getattr(self, 'application_updates', None)
-        if isinstance(notice, ModelBackupNotice):
-            return self.chat_backups.system_context(capsule, notice)
-        if isinstance(notice, ApplicationUpdateNotice):
-            if application_updates is None:
-                raise ModelHarnessRuntimeError('Application update authority is not composed')
-            return application_updates.system_context(capsule, notice)
-        if isinstance(notice, ProductionStageNotice):
-            if stage_delivery is None:
-                raise ModelHarnessRuntimeError("Production stage authority is not composed")
-            return stage_delivery.system_context(capsule, notice)
-        # Approval/cancellation reconstructs the same typed notice, never a user prompt.
-        stage_events = self.harness.runtime.store.read_correlation(session_stream_id(capsule.session), request_id)
-        stage_inputs = [e for e in stage_events if e.event_type == "chat.notification.message"]
-        if stage_inputs and json.loads(stage_inputs[0].payload['content']).get('origin') == 'model.backup':
-            return self.chat_backups.system_context(capsule, self.chat_backups.accepted_notice(stage_inputs[0]))
-        if stage_inputs and json.loads(stage_inputs[0].payload['content']).get('origin') == 'application.source.result':
-            if application_updates is None:
-                raise ModelHarnessRuntimeError('Application update authority is not composed')
-            return application_updates.system_context(capsule, application_updates.accepted_notice(stage_inputs[0]))
-        if stage_inputs and json.loads(stage_inputs[0].payload["content"]).get("origin") == "production.stage":
-            if stage_delivery is None:
-                raise ModelHarnessRuntimeError("Production stage authority is not composed")
-            return stage_delivery.system_context(capsule, stage_delivery.accepted_notice(stage_inputs[0]))
-        base = self._request_context_base(capsule, request_id)
-        # Already accepted notifications retain the exact authority context they
-        # hashed, including legacy paused turns. Never rewrite their identities.
-        prior = self.harness.runtime.store.read_correlation(
-            session_stream_id(capsule.session), request_id,
-        )
-        accepted = [event for event in prior if event.event_type == "chat.notification.message"]
-        if len(accepted) > 1:
-            raise ModelHarnessRuntimeError("notification request identity has duplicate notices")
-        started = next((event.payload for event in reversed(prior)
-                        if event.event_type == "model.execution.started"), None)
-        users = [event for event in prior if event.event_type == "chat.user.message"]
-        inputs = accepted or users
-        anchor = ((started or {}).get("system_context_sha256")
-                  or (inputs[0].payload.get("system_context_sha256") if len(inputs) == 1 else None))
-        # Source244 (auditor S3): a started turn replays the exact bytes it bound, stored when it started.
-        stored = next((event.payload.get("system_context") for event in reversed(prior)
-                       if event.event_type == "turn.context.stored"
-                       and event.payload.get("system_context_sha256") == anchor), None) if anchor else None
-        if isinstance(stored, str) and hashlib.sha256(stored.encode("utf-8")).hexdigest() == anchor:
-            return stored
-        if accepted:
-            # Reconstruct the same context for exact tool approval/cancellation.
-            # The routing hash still rejects any context that differs from admission.
-            value = json.loads(accepted[0].payload["content"])
-            if value.get("origin") != "workflow.completion" or value.get("instruction_authority") is not False:
-                raise ModelHarnessRuntimeError("notification provenance is invalid")
-        elif notice is not None:
-            if notice.request_id != request_id:
-                raise ModelHarnessRuntimeError("notification request identity mismatch")
-            value = notice.as_dict()
-        else:
-            # A user request is composed from the current state. The runtime refuses a replay whose context no
-            # longer matches its accepted hash (Source245: no base-only anchor). The copy label is immutable branch
-            # metadata, so a released copy never prevents reconstructing a saved reply or grants access to its files.
-            if len(users) > 1:
-                raise ModelHarnessRuntimeError("chat request identity has duplicate inputs")
-            from .workspace_session_bindings import (
-                capsule_workspace_context, capsule_workspace_reference,
-            )
-            resolver = capsule_workspace_reference if users else capsule_workspace_context
-            reference = resolver(self, capsule.capsule_id)
-            if not users:
-                base += master_facts
-            if reference is None:
-                return base
-            return base + (
-                "\n\nHost workspace copy reference: use this exact experiment_id "
-                "for workspace file listing and reads; a capsule ID is not a copy ID. "
-                "This metadata does not grant permissions or prove files are still "
-                "available. Tools enforce current access and copy state.\n"
-                + json.dumps({"workspace_copy": reference}, sort_keys=True,
-                             ensure_ascii=True, separators=(",", ":"))
-            )
-        workflow_id = _identifier(value["completion"]["workflow_id"], "workflow_id", maximum=128)
-        # Source244: a started turn returned its stored bytes above; anything else is composed from typed parts.
-        return self._workflow_return_context(capsule, request_id, base, value, workflow_id)
+        return _chat_lifecycle.chat_request_system_context(self, capsule, request_id, notice=notice,
+                                                           master_facts=master_facts)
 
     def _request_context_base(self, capsule: AgentCapsule, request_id: str) -> str:
-        base = self._capsule_system_context(capsule)
-        if self.task_build_authority is not None:
-            base += self.task_build_authority.context_suffix(capsule, request_id)
-        if self.task_workspace_authority is not None:
-            base += self.task_workspace_authority.context_suffix(capsule, request_id)
-        if self.task_execution_authority is not None:
-            base += self.task_execution_authority.context_suffix(capsule, request_id)
-        return base
+        return _chat_lifecycle.request_context_base(self, capsule, request_id)
 
     def _workflow_return_context(self, capsule, request_id, base, value, workflow_id):
-        """Source244 (auditor S3): the return turn's instruction, composed from typed parts. No replace on text."""
-        from . import harness_routing
-        from .workflow_return_context import compose, compose_without_reader
-        if not capsule_has_capability(self, capsule, "orchestrators.read"):
-            return compose_without_reader(base, request_id=request_id, workflow_id=workflow_id)
-        system_prompt = self.harness.runtime.system_prompt
-
-        def fits(candidate):
-            # Optional guidance must fit the same core-prompt limit as bind() (retfix1: bind's own bound, not a skill's
-            # 16K text cap); the call's route-window context fit still checks the whole request. The 32 KiB is the
-            # runtime's own system_context bound (model_harness_runtime), so a context over it could not be sent.
-            return (len((system_prompt + "\n\n" + candidate).encode("utf-8")) <= harness_routing.MAX_ROUTED_PROMPT_BYTES
-                    and len(candidate.encode("utf-8")) <= 32 * 1024)
-        execution, workspace = self.task_execution_authority, self.task_workspace_authority
-        compact = getattr(execution, "compact_workflow_continuation_context", None)
-        context, facts = compose(
-            base, request_id=request_id, workflow_id=workflow_id, status=value["completion"]["status"],
-            round_count=value["completion"]["round_count"],
-            card=(execution.workflow_continuation_context(capsule, request_id, workflow_id)
-                  if execution is not None else ""),
-            compact_card=(lambda: compact(capsule, request_id, workflow_id)) if callable(compact) else None,
-            workspace_card=(workspace.workflow_continuation_context(capsule, request_id, workflow_id)
-                            if workspace is not None else ""),
-            fits=fits)
-        for layer, candidate in facts["dropped"]:
-            # Source209 (auditor 212151): an optional layer left out for size says which, and by how much.
-            self._emit(level="WARNING", event_type="orchestrator.optional_layer.dropped",
-                       message="Optional guidance was left out because it does not fit.", outcome="degraded",
-                       details={"layer": layer, "workflow_id": workflow_id,
-                                "core_bytes": len((system_prompt + "\n\n" + candidate).encode("utf-8")),
-                                "core_limit_bytes": harness_routing.MAX_ROUTED_PROMPT_BYTES,
-                                "context_bytes": len(candidate.encode("utf-8")), "context_limit_bytes": 32 * 1024})
-        self._emit(level="INFO", event_type="orchestrator.workflow_return.context",
-                   message="Workflow return context composed.", outcome="success",
-                   details={"status": value["completion"]["status"], "framed": facts["framed"],
-                            "chars": len(context), "card": facts["card"]})
-        return context
+        return _chat_lifecycle.workflow_return_context(self, capsule, request_id, base, value, workflow_id)
 
     def notification_busy(self, capsule_id: str) -> str | None:
-        """Read-only hint; normal notification admission still owns the race."""
-        capsule = self._chat_capsule(capsule_id)
-        with self._active_chat_lock:
-            if any(key[0] == capsule.capsule_id for key in self._active_chat_cancellations):
-                return "session_busy"
-        if self.harness is None:
-            return None
-        runtime = self.harness.runtime
-        events = runtime.context_checkpoint_store.read_chat_window(session_stream_id(capsule.session))
-        if events and runtime._conversation_state(events, capsule.session).status == "awaiting_reply":
-            return "conversation_busy"
-        return None
+        return _chat_lifecycle.notification_busy(self, capsule_id)
 
     @using_primary
     def notify(
@@ -5737,6 +4987,8 @@ class OrchestratorFabric:
         turn_key = (capsule_id, request_id)
         explicit_cancellation = threading.Event()
         registered = False
+        # Holds this notice's active-turn registration; closed first in the finally below, so it can never leak.
+        turn_scope = ExitStack()
         execution_entered = False
         provider = None
         primary_error: BaseException | None = None
@@ -5746,16 +4998,18 @@ class OrchestratorFabric:
             "request_id": request_id,
             identity_key: notice_identity[identity_key],
         }
+
+        def on_register(cancellation):  # Runs under _active_chat_lock, atomically with the registration.
+            if startup := getattr(self, "account_tool_startup", None):
+                startup.interrupt()
+            if turn_key in getattr(self, "_stopped_notices", ()):
+                cancellation.set()  # B1: stopped before; it never runs, and is closed under its lease.
+
         try:
-            with self._active_chat_lock:
-                if turn_key in self._active_chat_cancellations:
-                    raise HarnessNotificationDeferred("session_busy")
-                self._active_chat_cancellations[turn_key] = explicit_cancellation
-                registered = True
-                if startup := getattr(self, "account_tool_startup", None):
-                    startup.interrupt()
-                if turn_key in getattr(self, "_stopped_notices", ()):
-                    explicit_cancellation.set()  # B1: stopped before; it never runs, and is closed under its lease.
+            turn_scope.enter_context(self._active_chat_registry.turn(
+                capsule_id, request_id, event=explicit_cancellation,
+                duplicate_error_factory=lambda: HarnessNotificationDeferred("session_busy"), on_register=on_register))
+            registered = True
             provider = self._capsule_model_executor(
                 capsule,
                 role="worker",
@@ -5918,10 +5172,7 @@ class OrchestratorFabric:
                 self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
             raise
         finally:
-            if registered:
-                with self._active_chat_lock:
-                    if self._active_chat_cancellations.get(turn_key) is explicit_cancellation:
-                        del self._active_chat_cancellations[turn_key]
+            turn_scope.close()
             if registered and explicit_cancellation.is_set() and event_status != "completed":
                 # B1: a Stop accepted after the harness let go of this notice (it closes the rest under its lease):
                 # close exactly this request's notice. While another turn holds the chat it cannot be written; this
@@ -6008,66 +5259,13 @@ class OrchestratorFabric:
         return ChatReferenceCache(self)
 
     def _chat_tool_history_reader(self, capsule, mediated):
-        if not mediated:
-            return None
-        from .mediated_tool_builtin import tool_discovery_version_for_binding
-        available = None
-
-        def authorized():
-            current = self._retained_capsule(capsule.capsule_id)
-            return (capsule_has_capability(self, current, "history.read") and capsule.capsule_id
-                    in self.history_authority("capsule/" + capsule.capsule_id).readable_capsule_ids)
-
-        def lookup(event, binding):
-            nonlocal available
-            if available is None:
-                if not authorized():
-                    raise PermissionError("Earlier tool evidence is not readable")
-                catalog = self._chat_application_catalog(capsule,
-                    discovery_version=tool_discovery_version_for_binding(binding))
-                available = ({"application.service.read", "tool.invoke"}.issubset(binding.role.authorities)
-                             and any(s.skill_id == "application.services" for s in binding.selected_skills)
-                             and any(e["capability_id"] == "history.read" for e in catalog.entries()))
-            return self._chat_reference_cache.lines(capsule.capsule_id, event,
-                tool_discovery_version_for_binding(binding) >= 72) if available else ()
-        lookup.authorized = authorized
-        return lookup
+        return _chat_lifecycle.chat_tool_history_reader(self, capsule, mediated)
 
     def _chat_memory_context(self, capsule, prompt, cancellation):
-        """Own opt-in records and explicit granted block sources under H1."""
-        from .conversation_branches import branch_metadata
-        metadata = branch_metadata(self, capsule.capsule_id)
-        if metadata is not None and metadata.get("automatic_memory") is False:
-            return None
-        # The master inherits the application catalog, just like ordinary chat
-        # tools; descendants use their explicitly assigned capabilities (parity-1: or every one, as the master).
-        if not capsule_has_capability(self, capsule, "history.read"):
-            return None
-        def check():
-            if cancellation is not None and cancellation.is_set():
-                raise ModelExecutionCancelled()
-            self.require_capsule_permission(principal_id=f"capsule/{capsule.capsule_id}",
-                capsule_id=capsule.capsule_id, permission="read_content")
-        def check_source(source_id):
-            check()
-            self.require_capsule_permission(principal_id=f"capsule/{capsule.capsule_id}",
-                capsule_id=source_id, permission="read_content")
-        snapshot = self.memory.recall(capsule_id=capsule.capsule_id, prompt=prompt,
-            observed_at_ms=time.time_ns() // 1_000_000, check=check,
-            check_source=check_source)
-        from .conversation_auto_recall import recall_conversation
-        return recall_conversation(self, capsule, prompt, snapshot, check)
+        return _chat_lifecycle.chat_memory_context(self, capsule, prompt, cancellation)
 
     def completed_chat_reply(self, capsule_id: str, request_id: str, prompt: str) -> dict[str, Any] | None:
-        if self.harness is None:
-            return None
-        capsule = self._chat_capsule(capsule_id)
-        request_id = _identifier(request_id, "request_id", maximum=128)
-        outcome = self.harness.runtime.completed_chat_reply(capsule.session, request_id, prompt)
-        if outcome is None:
-            return None
-        from .chat_native_turn import present_reply
-        return present_reply(self, capsule.capsule_id, outcome)
+        return _chat_lifecycle.completed_chat_reply(self, capsule_id, request_id, prompt)
 
     @using_primary
     def chat(
@@ -6110,11 +5308,9 @@ class OrchestratorFabric:
                 raise ModelProviderError("account_software_missing", install)
             self.harness.runtime.primary_changes.resolved(self.harness.runtime.worker, provider)
             self._verify_chat_executor(capsule, request_id, provider)
-        turn_key = (capsule_id, request_id)
         explicit_cancellation = threading.Event()
-        with self._active_chat_lock:
-            if turn_key in self._active_chat_cancellations:
-                raise RuntimeError("chat request already has an active executor")
+        if self._active_chat_registry.is_registered(capsule_id, request_id):
+            raise RuntimeError("chat request already has an active executor")
         if not saved_reply_only:
             # approve1 (C), fix round 1 (3): after every check here that can refuse this message, just before the
             # runtime admits it: a new message while a card waits declines the card ("superseded"), cancels the
@@ -6122,193 +5318,185 @@ class OrchestratorFabric:
             # refuses the message plainly and cancels nothing (ChatApprovalWaiting).
             from .chat_approval_answer import supersede_waiting_turns
             supersede_waiting_turns(self, capsule, request_id)
-        # M-P1-02: anything that can raise runs before the turn is registered, so a failure here can never leave
-        # this request marked active (the try/finally below is what removes the entry).
+        # M-P1-02: anything that can raise runs before the turn is registered, and the with block below removes the
+        # entry on every exit, so a failure can never leave this request marked active.
         if startup := getattr(self, "account_tool_startup", None):
             startup.interrupt()
         mediated = False if saved_reply_only else self._mediated_chat_available(capsule)
-        with self._active_chat_lock:
-            if turn_key in self._active_chat_cancellations:
-                raise RuntimeError("chat request already has an active executor")
-            self._active_chat_cancellations[turn_key] = explicit_cancellation
-        _message_id, command_token = "", ""
-        direct_fallback_notice = None
+        with self._active_chat_registry.turn(
+                capsule_id, request_id, event=explicit_cancellation,
+                duplicate_error_factory=lambda: RuntimeError("chat request already has an active executor")):
+            _message_id, command_token = "", ""
+            direct_fallback_notice = None
 
-        def prepare_context(lease):
-            nonlocal _message_id, command_token, direct_fallback_notice
-            # Grant and canonical message admission share the runtime's lease.
-            # A busy rejection saves neither permission nor mailbox delivery.
-            # Reject a known unavailable copy before durable grant/mailbox work.
-            # Accepted inputs reconstruct their immutable reference for replay.
-            prior = self.event_store.read_correlation(
-                session_stream_id(capsule.session), request_id,
-            )
-            if not any(event.event_type == "chat.user.message" for event in prior):
-                from .workspace_session_bindings import capsule_workspace_context
-                capsule_workspace_context(self, capsule_id)
-            if prepare_task is not None:
-                prepare_task(lease)
-            if provider is not None:
-                if not mediated and not saved_reply_only:
-                    from .chat_native_turn import note_missing_catalog
-                    direct_fallback_notice = note_missing_catalog(self, capsule, request_id, provider, defer_notice=True)
-                rate_scope.enter_context(chat_context_rate(self, capsule, request_id, provider))
-                pin_request_executor(self, capsule, request_id, provider)
-            _message_id, command_token = self._prepare_chat_mailbox(
-                capsule=capsule, request_id=request_id, prompt=prompt,
-            )
-            fresh_master = capsule_id == self.master_capsule_id and not any(
-                event.event_type == "chat.user.message" for event in prior
-            )
-            if not fresh_master:
-                return self._chat_request_system_context(capsule, request_id)
-            from .installation_birth import FIRST_GUIDANCE, age_status, birth_context
-            from .model_harness_runtime import PreparedChatContext
-
-            first_conversation, companion = self._master_conversation(capsule)
-            birth = self.installation_birth()
-            facts = birth_context(birth) + (FIRST_GUIDANCE if first_conversation else "")
-            # Ordinary mediated chat already supplies the date in its tail host note.
-            # The direct and Claude own-tools paths can run without that note.
-            from .task_execution_authorization import OWNER_CHAT_LIMITS
-
-            has_host_date = (
-                mediated and self.task_execution_authority is not None
-                and self.harness.runtime.resource_governor.lease_duration_ns >= OWNER_CHAT_LIMITS["task_budget_seconds"] * 10**9
-                and provider.route.provider_id != "anthropic.claude-sdk"
-            )
-            age = "" if has_host_date else age_status(birth)
-            return PreparedChatContext(
-                self._chat_request_system_context(capsule, request_id, master_facts=facts), age, companion,
-            )
-
-        from .model_route_switching import chat_context_rate
-        try:
-            with ExitStack() as rate_scope:
-                cli_pool = getattr(self.model_route_execution_resolver, "cli_routes", None)
-                if capsule.capsule_kind == "master_orchestrator" and hasattr(cli_pool, "master_turn"):
-                    rate_scope.enter_context(cli_pool.master_turn(provider, capsule.capsule_id))
-                outcome = self.harness.runtime.chat(
-                    capsule.session,
-                    request_id=request_id,
-                    prompt=prompt,
-                    prepare_context=prepare_context,
-                    persist_system_context=capsule_id == self.master_capsule_id,
-                    earlier_tool_results=self._chat_tool_history_reader(capsule, mediated),
-                    recall_memory=lambda: self._chat_memory_context(capsule, prompt,
-                        _AnyCancellationSignal(cancellation, explicit_cancellation)),
-                    cancellation=_AnyCancellationSignal(
-                        cancellation,
-                        explicit_cancellation,
-                    ),
-                    on_stream_event=on_stream_event,
-                    model_execution=(
-                        None
-                        if not mediated
-                        else lambda request, binding, *, cancellation=None, on_stream_event=None: (
-                            self._execute_mediated_chat(
-                                capsule,
-                                request_id,
-                                request,
-                                binding,
-                                provider,
-                                cancellation=cancellation,
-                                on_stream_event=on_stream_event,
-                            )
-                        )
-                    ),
-                    executor=provider,
+            def prepare_context(lease):
+                nonlocal _message_id, command_token, direct_fallback_notice
+                # Grant and canonical message admission share the runtime's lease.
+                # A busy rejection saves neither permission nor mailbox delivery.
+                # Reject a known unavailable copy before durable grant/mailbox work.
+                # Accepted inputs reconstruct their immutable reference for replay.
+                prior = self.event_store.read_correlation(
+                    session_stream_id(capsule.session), request_id,
                 )
-                if direct_fallback_notice:
-                    from .chat_native_turn import save_fallback_notice
-                    save_fallback_notice(self, capsule_id, request_id, direct_fallback_notice)
-        except HarnessChatExecutionPaused as exc:
-            if hasattr(cli_pool, "remember_pause"):
-                cli_pool.remember_pause(capsule, request_id, provider)
-            self._emit(
-                level="INFO",
-                event_type="orchestrator.chat.paused",
-                message="A capsule chat turn is waiting for exact tool approval.",
-                details={
+                if not any(event.event_type == "chat.user.message" for event in prior):
+                    from .workspace_session_bindings import capsule_workspace_context
+                    capsule_workspace_context(self, capsule_id)
+                if prepare_task is not None:
+                    prepare_task(lease)
+                if provider is not None:
+                    if not mediated and not saved_reply_only:
+                        from .chat_native_turn import note_missing_catalog
+                        direct_fallback_notice = note_missing_catalog(self, capsule, request_id, provider, defer_notice=True)
+                    rate_scope.enter_context(chat_context_rate(self, capsule, request_id, provider))
+                    pin_request_executor(self, capsule, request_id, provider)
+                _message_id, command_token = self._prepare_chat_mailbox(
+                    capsule=capsule, request_id=request_id, prompt=prompt,
+                )
+                fresh_master = capsule_id == self.master_capsule_id and not any(
+                    event.event_type == "chat.user.message" for event in prior
+                )
+                if not fresh_master:
+                    return self._chat_request_system_context(capsule, request_id)
+                from .installation_birth import FIRST_GUIDANCE, age_status, birth_context
+                from .model_harness_runtime import PreparedChatContext
+
+                first_conversation, companion = self._master_conversation(capsule)
+                birth = self.installation_birth()
+                facts = birth_context(birth) + (FIRST_GUIDANCE if first_conversation else "")
+                # Ordinary mediated chat already supplies the date in its tail host note.
+                # The direct and Claude own-tools paths can run without that note.
+                from .task_execution_authorization import OWNER_CHAT_LIMITS
+
+                has_host_date = (
+                    mediated and self.task_execution_authority is not None
+                    and self.harness.runtime.resource_governor.lease_duration_ns >= OWNER_CHAT_LIMITS["task_budget_seconds"] * 10**9
+                    and provider.route.provider_id != "anthropic.claude-sdk"
+                )
+                age = "" if has_host_date else age_status(birth)
+                return PreparedChatContext(
+                    self._chat_request_system_context(capsule, request_id, master_facts=facts), age, companion,
+                )
+
+            from .model_route_switching import chat_context_rate
+            try:
+                with ExitStack() as rate_scope:
+                    cli_pool = getattr(self.model_route_execution_resolver, "cli_routes", None)
+                    if capsule.capsule_kind == "master_orchestrator" and hasattr(cli_pool, "master_turn"):
+                        rate_scope.enter_context(cli_pool.master_turn(provider, capsule.capsule_id))
+                    outcome = self.harness.runtime.chat(
+                        capsule.session,
+                        request_id=request_id,
+                        prompt=prompt,
+                        prepare_context=prepare_context,
+                        persist_system_context=capsule_id == self.master_capsule_id,
+                        earlier_tool_results=self._chat_tool_history_reader(capsule, mediated),
+                        recall_memory=lambda: self._chat_memory_context(capsule, prompt,
+                            _AnyCancellationSignal(cancellation, explicit_cancellation)),
+                        cancellation=_AnyCancellationSignal(
+                            cancellation,
+                            explicit_cancellation,
+                        ),
+                        on_stream_event=on_stream_event,
+                        model_execution=(
+                            None
+                            if not mediated
+                            else lambda request, binding, *, cancellation=None, on_stream_event=None: (
+                                self._execute_mediated_chat(
+                                    capsule,
+                                    request_id,
+                                    request,
+                                    binding,
+                                    provider,
+                                    cancellation=cancellation,
+                                    on_stream_event=on_stream_event,
+                                )
+                            )
+                        ),
+                        executor=provider,
+                    )
+                    if direct_fallback_notice:
+                        from .chat_native_turn import save_fallback_notice
+                        save_fallback_notice(self, capsule_id, request_id, direct_fallback_notice)
+            except HarnessChatExecutionPaused as exc:
+                if hasattr(cli_pool, "remember_pause"):
+                    cli_pool.remember_pause(capsule, request_id, provider)
+                self._emit(
+                    level="INFO",
+                    event_type="orchestrator.chat.paused",
+                    message="A capsule chat turn is waiting for exact tool approval.",
+                    details={
+                        "capsule_id": capsule_id,
+                        "request_id": request_id,
+                        "pause_id": exc.pause_id,
+                        "reason": exc.reason,
+                    },
+                    outcome="waiting",
+                    duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
+                )
+                return {
+                    "session_id": capsule.session.session_id,
+                    "request_id": request_id,
+                    "status": "waiting_approval",
+                    "pause": {
+                        "pause_id": exc.pause_id,
+                        "reason": exc.reason,
+                        "details": exc.details,
+                    },
+                    "replayed": False,
+                }
+            except BaseException as exc:
+                if _message_id:
+                    self._transition_chat_mailbox_message(
+                        capsule_id=capsule_id,
+                        request_id=request_id,
+                        state=(
+                            "cancelled"
+                            if isinstance(exc, ModelExecutionCancelled)
+                            else "rejected"
+                        ),
+                        command_id=f"chat-reject-{command_token}",
+                    )
+                self._close_changed_chat_settings(capsule, request_id, exc)
+                failed_row = None if isinstance(exc, ModelExecutionCancelled) else _chat_failure_details(  # chat1 (C2)
+                    exc, "orchestrator.chat.failed")
+                turn_details = {
                     "capsule_id": capsule_id,
                     "request_id": request_id,
-                    "pause_id": exc.pause_id,
-                    "reason": exc.reason,
-                },
-                outcome="waiting",
-                duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
-            )
-            return {
-                "session_id": capsule.session.session_id,
-                "request_id": request_id,
-                "status": "waiting_approval",
-                "pause": {
-                    "pause_id": exc.pause_id,
-                    "reason": exc.reason,
-                    "details": exc.details,
-                },
-                "replayed": False,
-            }
-        except BaseException as exc:
-            if _message_id:
-                self._transition_chat_mailbox_message(
-                    capsule_id=capsule_id,
-                    request_id=request_id,
-                    state=(
+                    "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+                    "error_type": type(exc).__name__,
+                    "failure_detail": activity_detail(exc.__cause__ or exc),
+                    **(failed_row or {}),
+                }
+                self._emit(
+                    level=(
+                        "WARNING" if isinstance(exc, ModelExecutionCancelled) else "ERROR"
+                    ),
+                    event_type=(
+                        "orchestrator.chat.cancelled"
+                        if isinstance(exc, ModelExecutionCancelled)
+                        else "orchestrator.chat.failed"
+                    ),
+                    message=(
+                        ("A capsule chat turn was cancelled after durable delivery." if _message_id
+                         else "A capsule chat turn was cancelled before durable delivery.")
+                        if isinstance(exc, ModelExecutionCancelled)
+                        else ("A capsule chat turn failed after durable delivery." if _message_id
+                              else "A capsule chat turn failed before durable delivery.")
+                    ),
+                    details=turn_details,
+                    outcome=(
                         "cancelled"
                         if isinstance(exc, ModelExecutionCancelled)
-                        else "rejected"
+                        else "failed"
                     ),
-                    command_id=f"chat-reject-{command_token}",
+                    duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
                 )
-            self._close_changed_chat_settings(capsule, request_id, exc)
-            failed_row = None if isinstance(exc, ModelExecutionCancelled) else _chat_failure_details(  # chat1 (C2)
-                exc, "orchestrator.chat.failed")
-            turn_details = {
-                "capsule_id": capsule_id,
-                "request_id": request_id,
-                "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-                "error_type": type(exc).__name__,
-                "failure_detail": activity_detail(exc.__cause__ or exc),
-                **(failed_row or {}),
-            }
-            self._emit(
-                level=(
-                    "WARNING" if isinstance(exc, ModelExecutionCancelled) else "ERROR"
-                ),
-                event_type=(
-                    "orchestrator.chat.cancelled"
-                    if isinstance(exc, ModelExecutionCancelled)
-                    else "orchestrator.chat.failed"
-                ),
-                message=(
-                    ("A capsule chat turn was cancelled after durable delivery." if _message_id
-                     else "A capsule chat turn was cancelled before durable delivery.")
-                    if isinstance(exc, ModelExecutionCancelled)
-                    else ("A capsule chat turn failed after durable delivery." if _message_id
-                          else "A capsule chat turn failed before durable delivery.")
-                ),
-                details=turn_details,
-                outcome=(
-                    "cancelled"
-                    if isinstance(exc, ModelExecutionCancelled)
-                    else "failed"
-                ),
-                duration_ms=max(0, int(round((time.monotonic() - started) * 1000))),
-            )
-            if failed_row is not None:  # chat1 (C2): written; the error carries this row's failure, if it counts.
-                _chat_failure_written(exc, "orchestrator.chat.failed", {"outcome": "failed", "details": turn_details})
-            if not explicit_cancellation.is_set():  # B1: a Stop the person gave this turn wins over any backup.
-                self._tag_context_failure(exc, provider)
-                self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
-            raise
-        finally:
-            with self._active_chat_lock:
-                if (
-                    self._active_chat_cancellations.get(turn_key)
-                    is explicit_cancellation
-                ):
-                    del self._active_chat_cancellations[turn_key]
+                if failed_row is not None:  # chat1 (C2): written; the error carries this row's failure, if it counts.
+                    _chat_failure_written(exc, "orchestrator.chat.failed", {"outcome": "failed", "details": turn_details})
+                if not explicit_cancellation.is_set():  # B1: a Stop the person gave this turn wins over any backup.
+                    self._tag_context_failure(exc, provider)
+                    self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
+                raise
         if _message_id:
             self._transition_chat_mailbox_message(
                 capsule_id=capsule_id,
@@ -7074,104 +6262,10 @@ class OrchestratorFabric:
         return tuple(levels)
 
     def start_idle_routing_rebind(self) -> threading.Thread | None:
-        """Source214: after startup, move idle chat agents to an installed routing update in the background, so the
-        first chat after an update finds its agent current instead of waiting for the whole-history scan."""
-        if self.harness is None or _manual_routing_updates():
-            return None
-        thread = threading.Thread(target=self._idle_routing_rebind_pass, name="ar-routing-rebind", daemon=True)
-        thread.start()
-        return thread
+        return _chat_lifecycle.start_idle_routing_rebind(self)
 
     def _idle_routing_rebind_pass(self) -> dict[str, int]:
-        """One pass over the chat agents used in the recent window, most recently used first (Source216, auditor
-        020437 F1). Older agents move on their next chat, as before 214. Before each agent it waits while other work
-        runs, so it never competes with a chat, workflow or media job for the disk. A busy or blocked agent is left
-        to its next chat, as before. One agent's failure never stops the pass; it is logged, and that agent's next
-        chat checks again."""
-        started = time.monotonic_ns()
-        days = _routing_update_recent_days()
-        cutoff = time.time_ns() - days * 86_400 * 1_000_000_000
-        chats = [item for item in self.agent_graph.snapshot().capsules
-                 if item.capsule_kind in _CHAT_CAPSULE_KINDS and item.status in _CHAT_CAPSULE_STATES]
-        # Source217 (auditor 024839 F2): the history reads that date each agent wait for running work too, and are
-        # timed, so the summary shows whether they need one grouped query.
-        waited = self._wait_while_work_runs() if days and chats else 0
-        read_started = time.monotonic_ns()
-        dated = self._last_messages_at_ns(chats) if days else {}  # Source220: one read for every agent.
-        used = [(dated.get(item.capsule_id, 0), item) for item in chats] if days else []
-        capsules = [item for at, item in sorted(used, key=lambda row: row[0], reverse=True) if at >= cutoff]
-        result = {"examined": 0, "moved": 0, "failed": 0, "left_for_next_chat": len(chats) - len(capsules),
-                  "waited_ms": waited, "recent_days": days, "prefixes_saved": 0, "yielded": 0,
-                  "recency_read_ms": (time.monotonic_ns() - read_started) // 1_000_000}
-        for capsule in capsules:
-            result["examined"] += 1
-            try:
-                result["waited_ms"] += self._wait_while_work_runs()
-                moved = self._rebind_routing_when_idle(capsule, background=True)
-                result["moved"] += int(moved)
-                # Source265: the background pass, not a read, keeps the history prefix verified for a restart.
-                # Even when a recently-used agent is already on the current routing policy, warm and persist
-                # its verified history prefix once while idle so UI/status reads do not re-verify thousands of
-                # events in small timed slices after startup.
-                windows = self.harness.runtime.context_checkpoint_store.history_windows
-                stream_id = session_stream_id(capsule.session)
-                if not moved and hasattr(windows, "read_policy_events"):
-                    try:
-                        windows.read_policy_events(
-                            stream_id,
-                            should_yield=lambda cid=capsule.capsule_id: (
-                                self._routing_waited_on(cid) or self._work_running()
-                            ),
-                        )
-                    except HistoryCheckUnfinished:
-                        # Save whatever verified prefix progress was made before yielding.
-                        result["prefixes_saved"] += int(windows.save_verified(stream_id))
-                        raise
-                result["prefixes_saved"] += int(windows.save_verified(stream_id))
-            except (RoutingScanYielded, HistoryCheckUnfinished):  # sw28: the history walk yields the same way.
-                result["yielded"] += 1  # Source266: a chat was waiting on this agent; it checks the agent itself.
-            except Exception as exc:
-                result["failed"] += 1
-                self._emit(level="WARNING", event_type="orchestrator.routing.policy.idle_pass_failed",
-                           message="An agent's background routing check failed; its next chat checks again.",
-                           details={"capsule_id": capsule.capsule_id, "error": type(exc).__name__}, outcome="failed")
-        # OW34 / Burst #2: ensure optional workflow-dispatch index exists off the
-        # startup path, persist the verified agent_graph prefix, and drain stale locks.
-        try:
-            self._wait_while_work_runs()
-            if hasattr(self.event_store, "ensure_workflow_dispatch_index"):
-                self.event_store.ensure_workflow_dispatch_index()
-            if hasattr(self.event_store, "ensure_stream_seq_hash_index"):
-                self.event_store.ensure_stream_seq_hash_index()
-        except Exception as exc:
-            logging.getLogger(__name__).warning(
-                "Background maintenance could not ensure event-store indexes (%s: %s)", type(exc).__name__, exc,
-            )
-        try:
-            self._wait_while_work_runs()
-            self.agent_graph.save_verified_prefix()
-        except Exception as exc:
-            logging.getLogger(__name__).warning(
-                "Background maintenance could not save the verified agent-graph prefix (%s: %s)",
-                type(exc).__name__, exc,
-            )
-        try:
-            for _ in range(12):
-                self._wait_while_work_runs()
-                removed = self.event_store.cleanup_stale_execution_locks(
-                    limit=1000, max_seconds=1.5
-                )
-                if removed == 0:
-                    break
-        except Exception as exc:
-            logging.getLogger(__name__).warning(
-                "Background maintenance could not clean up stale execution locks (%s: %s)", type(exc).__name__, exc,
-            )
-        self._emit(level="INFO", event_type="orchestrator.routing.policy.idle_pass",
-                   message="The background routing check after startup finished.",
-                   details={**result, "elapsed_ms": (time.monotonic_ns() - started) // 1_000_000},
-                   outcome="completed")
-        return result
+        return _chat_lifecycle.idle_routing_rebind_pass(self)
 
     def _last_message_at_ns(self, capsule) -> int:
         """Source216: when this agent was last used, from its newest user or notification message (0 if none). A
@@ -7179,11 +6273,7 @@ class OrchestratorFabric:
         return self._last_messages_at_ns([capsule]).get(capsule.capsule_id, 0)
 
     def _last_messages_at_ns(self, capsules) -> dict[str, int]:
-        """Source220 (auditor 024839 F2): every agent's last use in one read, not two per agent. It only orders
-        and skips agents in the background pass; each agent's own check still reads and verifies its history."""
-        streams = {session_stream_id(item.session): item.capsule_id for item in capsules}
-        newest = self.event_store.newest_event_times(streams, ("chat.user.message", "chat.notification.message"))
-        return {capsule_id: newest.get(stream, 0) for stream, capsule_id in streams.items()}
+        return _chat_lifecycle.last_messages_at_ns(self, capsules)
 
     def has_active_chat(self) -> bool:
         """A foreground chat or notification turn runs in this process; background scans yield to it."""
@@ -7191,141 +6281,27 @@ class OrchestratorFabric:
             return bool(self._active_chat_cancellations)
 
     def _work_running(self) -> bool:
-        """Source216: a chat turn in this process, or any unexpired active resource lease (chats, model calls,
-        workflow steps, builds, tools and media jobs all hold one while they run)."""
-        with self._active_chat_lock:
-            if self._active_chat_cancellations:
-                return True
-        with self._routing_rebind_locks_guard:
-            if self._routing_waiting:  # Source266: a caller waiting on an agent's routing check is work too.
-                return True
-        if self.resource_broker is None:
-            return False
-        now = time.time_ns()
-        return any(lease.status == "active" and lease.receipt.expires_at_ns > now
-                   for lease in self.resource_broker.active_leases())
+        return _chat_lifecycle.work_running(self)
 
     def _wait_while_work_runs(self) -> int:
-        """Source216 (auditor 020437 F1): the background pass yields to real work instead of sleeping between agents.
-        It wakes on the broker's release signal; the 30 s recheck covers work released in another process or
-        expired, which that signal does not see. Returns the milliseconds waited."""
-        started = time.monotonic_ns()
-        while True:
-            seen = None if self.resource_broker is None else self.resource_broker.release_count()
-            if not self._work_running():
-                return (time.monotonic_ns() - started) // 1_000_000
-            with self._routing_rebind_locks_guard:
-                waiting = bool(self._routing_waiting)
-                if waiting:
-                    self._routing_waiting_gone.clear()
-            if waiting:
-                # Source266 (gk3): a caller waiting on an agent's check releases no broker lease; its leaving wakes this.
-                self._routing_waiting_gone.wait(_ROUTING_PASS_RECHECK_SECONDS)
-            elif seen is None:
-                time.sleep(_ROUTING_PASS_RECHECK_SECONDS)
-            else:
-                self.resource_broker.wait_for_release(seen, _ROUTING_PASS_RECHECK_SECONDS)
+        return _chat_lifecycle.wait_while_work_runs(self)
 
     def _rebind_routing_when_idle(self, capsule, *, background=False) -> bool:
-        """Source214: one routing check per agent at a time. Source266: a foreground caller (a chat, a notice, a
-        workflow preflight) first checks the agent without the lock and goes on when it is current. Otherwise it marks
-        the agent waiting and takes the lock; the background pass after startup stands down at its next stream or
-        step, so the caller runs the check itself rather than waiting out the whole pass."""
-        if background:
-            with self._routing_agent_lock(capsule.capsule_id):
-                return self._rebind_routing_when_idle_once(capsule, background=True)
-        try:
-            self.harness.runtime.validate_session_policy_compatibility(capsule.session)
-            if not self._routing_agent_lock(capsule.capsule_id).locked():
-                return False
-            # Current, but a check of this agent is still finishing (gk3: the archive refresh after its rebind holds
-            # the archive's write lock): wait for it as a foreground caller rather than meet that lock in recall.
-        except HarnessSessionPolicyMismatch as exc:
-            if exc.policy_kind != "routing":
-                return False
-        with self._foreground_routing(capsule.capsule_id):
-            return self._rebind_routing_when_idle_once(capsule)
+        return _chat_lifecycle.rebind_routing_when_idle(self, capsule, background=background)
 
     def _routing_agent_lock(self, capsule_id) -> threading.Lock:
         with self._routing_rebind_locks_guard:
             return self._routing_rebind_locks.setdefault(capsule_id, threading.Lock())
 
-    @contextmanager
     def _foreground_routing(self, capsule_id):
-        """Source266: hold one agent's routing lock for a foreground caller, marked waiting while it waits and works,
-        so the background pass yields to it."""
-        with self._routing_rebind_locks_guard:
-            self._routing_waiting[capsule_id] = self._routing_waiting.get(capsule_id, 0) + 1
-        try:
-            with self._routing_agent_lock(capsule_id):
-                yield
-        finally:
-            with self._routing_rebind_locks_guard:
-                left = self._routing_waiting.pop(capsule_id) - 1
-                if left:
-                    self._routing_waiting[capsule_id] = left
-                elif not self._routing_waiting:
-                    self._routing_waiting_gone.set()
+        return _chat_lifecycle.foreground_routing(self, capsule_id)
 
     def _routing_waited_on(self, capsule_id) -> bool:
         with self._routing_rebind_locks_guard:
             return capsule_id in self._routing_waiting
 
     def _rebind_routing_when_idle_once(self, capsule, *, background=False) -> bool:
-        """After a routing-policy update, move an idle agent to the installed policy by itself, with the receipt
-        Manage > Update model routing writes. True when it moved. A busy or blocked session, a system-prompt
-        mismatch, or the saved manual setting leaves it to the explicit update, refused as before."""
-        if _manual_routing_updates():
-            return False
-        runtime = self.harness.runtime
-        compat_started = time.monotonic_ns()  # Source220
-        try:
-            runtime.validate_session_policy_compatibility(capsule.session)
-            return False
-        except HarnessSessionPolicyMismatch as exc:
-            if exc.policy_kind != "routing":
-                return False
-        compat_ns = time.monotonic_ns() - compat_started
-        scan = {}
-        should_yield = None
-        if background:
-            def should_yield():
-                return self._routing_waited_on(capsule.capsule_id)
-        status = runtime.session_routing_policy_status(capsule.session, timing=scan, should_yield=should_yield)
-        # Source214: where the history scan spent its time (session stream, operation streams), on the automatic path.
-        self._emit(level="INFO", event_type="orchestrator.routing.policy.status_scanned",
-                   message="Timed an idle agent's routing check.",
-                   details={"capsule_id": capsule.capsule_id, "rebind_allowed": bool(status.get("rebind_allowed")),
-                            "operation_streams": scan.get("operation_streams", 0),
-                            "streams_read": scan.get("streams_read", 0), "events_read": scan.get("events_read", 0),
-                            "session_stream_ms": scan.get("session_stream_ns", 0) // 1_000_000,
-                            "operation_streams_ms": scan.get("operation_streams_ns", 0) // 1_000_000,
-                            "policy_events_ms": scan.get("policy_events_ns", 0) // 1_000_000,
-                            "stream_listing_ms": scan.get("stream_listing_ns", 0) // 1_000_000,
-                            "compat_check_ms": compat_ns // 1_000_000,
-                            "records_used": scan.get("records_used", 0)},  # Source261
-                   outcome="measured")
-        if not status.get("rebind_allowed"):
-            return False
-        if should_yield is not None and should_yield():
-            raise RoutingScanYielded("routing check yielded to a waiting caller")
-        old, new = status["persisted_policy_sha256"], status["current_policy_sha256"]
-        try:
-            # One command per agent and policy pair: a repeat is the same receipt, never a second rebind.
-            key = hashlib.sha256(f"{capsule.capsule_id}:{old}:{new}".encode()).hexdigest()[:40]
-            self.rebind_capsule_routing_policy(
-                capsule_id=capsule.capsule_id, expected_previous_policy_sha256=old,
-                command_id="auto-routing-rebind-" + key,
-                observed_at_ns=int(status["observed_at_ns"]), should_yield=should_yield)
-            runtime.validate_session_policy_compatibility(capsule.session)
-        except RoutingScanYielded:
-            raise
-        except Exception as exc:
-            self._emit(level="WARNING", event_type="orchestrator.routing.policy.auto_rebind_failed",
-                       message="An idle agent could not move to the installed routing policy by itself.",
-                       details={"capsule_id": capsule.capsule_id, "error": type(exc).__name__}, outcome="failed")
-            return False
-        return True
+        return _chat_lifecycle.rebind_routing_when_idle_once(self, capsule, background=background)
 
     def _validate_operation_session_policies(self, capsules, specs) -> None:
         """Use one read-only policy gate for workflow creation and previews."""
