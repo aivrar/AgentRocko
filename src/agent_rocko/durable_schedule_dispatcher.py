@@ -34,6 +34,16 @@ _TERMINAL_EVENT_TYPES = frozenset(
         "schedule_dispatch.succeeded",
     }
 )
+# Every event type a dispatch occurrence can own. The cold bootstrap reads
+# exactly these through the (stream_id, event_type, sequence) index.
+_DISPATCH_EVENT_TYPES = (
+    "schedule_dispatch.prepared",
+    "schedule_dispatch.succeeded",
+    "schedule_dispatch.failed",
+    "schedule_dispatch.indeterminate",
+)
+# read_stream_events_by_type enforces 1 <= limit <= 1_000.
+_MAX_TYPED_EVENT_PAGE = 1_000
 
 
 class DurableScheduleDispatcherError(RuntimeError):
@@ -216,11 +226,78 @@ class DurableScheduleDispatcher:
         except OperationDebugLogError:
             return
 
+    def _bootstrap_dispatch_events(self) -> dict[str, tuple[HarnessEvent, ...]]:
+        """Cold start: read only dispatch events through the type index.
+
+        The shared session stream holds thousands of unrelated conversation and
+        graph events; a full replay fetched and hashed every one of them only
+        to discard it (Wave 10: 129.7 s on a cold 407 MiB store). The stream
+        head and the typed reads share one SQLite read snapshot, so no append
+        can land between them. Every selected row's predecessor link and the
+        stream head are verified by the store; the projection is published
+        only after the whole snapshot succeeds. Later ticks continue from the
+        verified head through the hash-chain-anchored tail read.
+        """
+        store = self.agent_graph.event_store
+        stream_id = self.agent_graph.stream_id
+        page_limit = max(1, min(SCHEDULE_DISPATCH_EVENT_PAGE_SIZE, _MAX_TYPED_EVENT_PAGE))
+        collected: list[HarnessEvent] = []
+        with store.read_snapshot():
+            _, stream_sequence, stream_head_hash, _ = store.session_routing_fingerprint(
+                self.agent_graph.session, include_operations=False
+            )
+            if stream_sequence > MAX_SCHEDULE_DISPATCH_EVENTS:
+                raise DurableScheduleDispatchIntegrityError(
+                    "schedule dispatch stream exceeds its reconstruction limit"
+                )
+            if stream_sequence > 0:
+                for event_type in _DISPATCH_EVENT_TYPES:
+                    type_cursor = 0
+                    while True:
+                        chunk = store.read_stream_events_by_type(
+                            stream_id,
+                            event_type,
+                            after_sequence=type_cursor,
+                            limit=page_limit,
+                        )
+                        for event in chunk:
+                            if (
+                                event.stream_id != stream_id
+                                or event.event_type != event_type
+                                or not type_cursor < event.sequence <= stream_sequence
+                            ):
+                                raise DurableScheduleDispatchIntegrityError(
+                                    "schedule dispatch index page is out of order"
+                                )
+                            type_cursor = event.sequence
+                            collected.append(event)
+                        if len(chunk) < page_limit or type_cursor >= stream_sequence:
+                            break
+        collected.sort(key=lambda event: event.sequence)
+        grouped: dict[str, list[HarnessEvent]] = {}
+        previous_sequence = 0
+        for event in collected:
+            if event.sequence == previous_sequence:
+                raise DurableScheduleDispatchIntegrityError(
+                    "schedule dispatch index returned one sequence twice"
+                )
+            previous_sequence = event.sequence
+            if event.payload.get("graph_id") != self.agent_graph.graph_id:
+                continue
+            grouped.setdefault(event.correlation_id, []).append(event)
+        # Publish only after the entire snapshot verified.
+        self._replayed_dispatches = {key: tuple(value) for key, value in grouped.items()}
+        self._replay_sequence = stream_sequence
+        self._replay_head_hash = stream_head_hash
+        return dict(self._replayed_dispatches)
+
     def _dispatch_events(self) -> dict[str, tuple[HarnessEvent, ...]]:
-        # Like the durable agent graph, replay the shared append-only stream
-        # once, then verify only its tail against our last accepted head. Keep
-        # only dispatch events, never the unrelated conversation/graph history.
+        # Cold: indexed dispatch events anchored to one verified stream head.
+        # Warm: verify only the tail after our last accepted head, keeping only
+        # dispatch events, never the unrelated conversation/graph history.
         with self._replay_lock:
+            if self._replay_sequence == 0:
+                return self._bootstrap_dispatch_events()
             cursor = self._replay_sequence
             previous_hash = self._replay_head_hash
             grouped: dict[str, list[HarnessEvent]] | None = None

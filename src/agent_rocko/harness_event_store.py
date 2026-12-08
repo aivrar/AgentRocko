@@ -48,6 +48,8 @@ _OPAQUE_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}\Z")
 _EVENT_TYPE = re.compile(r"\A[a-z0-9][a-z0-9._-]{0,127}\Z")
 _HASH = re.compile(r"\A[0-9a-f]{64}\Z")
 _STREAM_KINDS = frozenset({"session", "operation"})
+_CORRELATION_BATCH = 200  # read_correlations: correlation ids per IN (...) query.
+_CORRELATION_FETCH_ROWS = 512  # read_correlations: rows per fetch, so an over-bound correlation stops early.
 
 
 class HarnessEventStoreError(RuntimeError):
@@ -806,6 +808,9 @@ class HarnessEventStore:
             raise
         return connection
 
+    # Wave 10 (boot): harness_streams_descriptor_cover holds every harness_streams column, so descriptor reads by
+    # stream_id never touch a table page. Listed here, an existing schema-v1 database lacking it takes the normal
+    # IF NOT EXISTS initialization once (a one-time scan of harness_streams); no schema-version change.
     _REQUIRED_SCHEMA_OBJECTS = frozenset({
         ("table", "harness_streams"),
         ("table", "harness_events"),
@@ -821,6 +826,7 @@ class HarnessEventStore:
         ("index", "harness_streams_session_kind_stream"),
         ("index", "harness_streams_session_stream"),
         ("index", "harness_streams_operation_stream"),
+        ("index", "harness_streams_descriptor_cover"),
         ("trigger", "harness_history_event_update"),
         ("trigger", "harness_history_event_delete"),
         ("trigger", "harness_history_identity_update"),
@@ -956,6 +962,9 @@ class HarnessEventStore:
                     ON harness_streams(session_json, stream_id);
                 CREATE INDEX IF NOT EXISTS harness_streams_operation_stream
                     ON harness_streams(operation_id, stream_id);
+                CREATE INDEX IF NOT EXISTS harness_streams_descriptor_cover
+                    ON harness_streams(stream_id, stream_kind, operation_id, session_json, sequence, head_hash,
+                                       created_at_ns);
                 CREATE TABLE IF NOT EXISTS harness_history_revision (
                     singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL
                 );
@@ -1520,10 +1529,14 @@ class HarnessEventStore:
                 # A flat join grouped in index order streams pages straight off
                 # the partial index; the former DISTINCT subquery made SQLite
                 # sort every remaining graph stream for each page (temp B-tree).
+                # Wave 10 (boot): each descriptor comes from the covering index,
+                # never from a harness_streams table page. Without it, a cold
+                # restart paid one random table read per graph stream (19.8 s).
                 rows = connection.execute(
                     "SELECT s.* "
                     "FROM harness_events e INDEXED BY harness_events_operation_graph_created "
-                    "CROSS JOIN harness_streams s ON s.stream_id = e.stream_id "
+                    "CROSS JOIN harness_streams s INDEXED BY harness_streams_descriptor_cover "
+                    "ON s.stream_id = e.stream_id "
                     "WHERE e.event_type='operation_graph.created'"
                     + cursor_clause
                     + kind_clause
@@ -1768,6 +1781,116 @@ class HarnessEventStore:
             raise
         finally:
             connection.close()
+
+    def read_stream_head(self, stream_id: str) -> tuple[int, str | None] | None:
+        """Wave 10 (boot): the stream's recorded (sequence, head_hash), or None for an unknown stream. One lookup in
+        the stream directory's covering index: no event row is read. Borrows an active read_snapshot()."""
+        stream_id = _opaque_id(stream_id, "stream_id")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            row = connection.execute(
+                "SELECT sequence, head_hash FROM harness_streams INDEXED BY harness_streams_descriptor_cover "
+                "WHERE stream_id=?",
+                (stream_id,),
+            ).fetchone()
+            connection.execute("COMMIT")
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+        if row is None:
+            return None
+        return int(row["sequence"]), row["head_hash"]
+
+    def read_correlations(
+        self,
+        stream_id: str,
+        correlation_ids: Sequence[str],
+        *,
+        limit_per_correlation: int = MAX_HARNESS_CORRELATION_EVENTS,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> dict[str, tuple[HarnessEvent, ...]]:
+        """Wave 10 (boot): read_correlation() for many correlation ids of one stream in one read transaction.
+
+        Returns {correlation_id: events} for every distinct id asked (in the order asked), each tuple in ascending
+        sequence order and () for an id with no events, exactly as read_correlation() would return per id. Rows are
+        fetched through harness_events_correlation in chunks of 200 ids, and every selected row gets the same
+        hash-chain, predecessor and stream-head verification as read_correlation(). A correlation holding more than
+        limit_per_correlation events fails closed. cancel_check, when given, is asked before each chunk and before
+        decoding; True raises HarnessStreamReadCancelled. Borrows an active read_snapshot()."""
+        stream_id = _opaque_id(stream_id, "stream_id")
+        if isinstance(correlation_ids, (str, bytes)):
+            raise TypeError("correlation_ids must be a sequence of correlation ids, not one string")
+        if (
+            isinstance(limit_per_correlation, bool)
+            or not isinstance(limit_per_correlation, int)
+            or not 1 <= limit_per_correlation <= MAX_HARNESS_CORRELATION_EVENTS
+        ):
+            raise ValueError(
+                "correlation limit must be between 1 and "
+                f"{MAX_HARNESS_CORRELATION_EVENTS}"
+            )
+        if cancel_check is not None and not callable(cancel_check):
+            raise TypeError("cancel_check must be callable or None")
+        unique_ids = tuple(dict.fromkeys(_opaque_id(value, "correlation_id") for value in correlation_ids))
+
+        def check_cancelled() -> None:
+            if cancel_check is not None and cancel_check():
+                raise HarnessStreamReadCancelled("correlation read cancelled")
+
+        check_cancelled()
+        if not unique_ids:
+            return {}
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            stream = connection.execute(
+                "SELECT * FROM harness_streams INDEXED BY harness_streams_descriptor_cover WHERE stream_id=?",
+                (stream_id,),
+            ).fetchone()
+            if stream is None:
+                connection.execute("COMMIT")
+                return {value: () for value in unique_ids}
+            rows: list[sqlite3.Row] = []
+            counts: dict[str, int] = {}
+            for offset in range(0, len(unique_ids), _CORRELATION_BATCH):
+                check_cancelled()
+                chunk = unique_ids[offset:offset + _CORRELATION_BATCH]
+                # No ORDER BY: sorting by sequence would let SQLite walk the whole stream by primary key instead of
+                # seeking each id in harness_events_correlation. Rows are sorted below.
+                cursor = connection.execute(
+                    "SELECT * FROM harness_events INDEXED BY harness_events_correlation "
+                    "WHERE stream_id=? AND correlation_id IN (" + ",".join("?" for _ in chunk) + ")",
+                    (stream_id, *chunk),
+                )
+                while True:
+                    fetched = cursor.fetchmany(_CORRELATION_FETCH_ROWS)
+                    if not fetched:
+                        break
+                    for row in fetched:
+                        correlation_id = row["correlation_id"]
+                        counts[correlation_id] = counts.get(correlation_id, 0) + 1
+                        if counts[correlation_id] > limit_per_correlation:
+                            raise HarnessEventStoreIntegrityError(
+                                "correlation event count exceeds its read bound"
+                            )
+                    rows.extend(fetched)
+            rows.sort(key=lambda row: int(row["sequence"]))
+            check_cancelled()
+            events = self._decode_selected_snapshot(connection, stream, rows)
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+        grouped: dict[str, list[HarnessEvent]] = {value: [] for value in unique_ids}
+        for event in events:
+            grouped[event.correlation_id].append(event)
+        return {value: tuple(found) for value, found in grouped.items()}
 
     def read_command_range(self, command_id: str) -> tuple[str, int, int] | None:
         """Source331a (baby step 5): the stream and the first and last sequence that one recorded command wrote, or

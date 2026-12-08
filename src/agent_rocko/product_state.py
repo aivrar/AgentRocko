@@ -8,16 +8,26 @@ are reported as a vector rather than collapsed into a fictional global cursor.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import itertools
+import json
 import math
+import os
 import re
+import secrets
+import stat
+import sys
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
+
+from .durable_operation_graph import DurableOperationGraphAuthority
 
 from .product_artifacts import (
     MAX_ARTIFACT_DIRECTORY_PAGE,
@@ -29,6 +39,7 @@ from .product_operation_contracts import (
     PRODUCT_LIFECYCLE_PHASES,
     PRODUCT_OPERATION_MODES,
     PRODUCT_OPERATION_STATES,
+    DurableGraphProjectionSource,
     ProductOperationProjectionDirectory,
     ProductOperationSnapshot,
 )
@@ -823,6 +834,489 @@ def _page_health(
     )
 
 
+_TERMINAL_OPERATION_STATES = frozenset({"completed", "failed", "cancelled"})
+TERMINAL_SUMMARY_CACHE_SCHEMA_VERSION = 1
+MAX_TERMINAL_SUMMARY_CACHE_ENTRIES = 4096
+MAX_TERMINAL_SUMMARY_CACHE_BYTES = 8 * 1024 * 1024
+_MAX_TERMINAL_SUMMARY_CACHE_FILES = 64
+_MAX_PROJECTION_SOURCE_BYTES = 4 * 1024 * 1024
+_STREAM_HEAD_HASH = re.compile(r"^[0-9a-f]{64}$")
+_SUMMARY_FIELDS = frozenset(ProductStateOperationSummary.__dataclass_fields__)
+_CACHE_ENTRY_FIELDS = frozenset(
+    {"operation_id", "stream_id", "stream_sequence", "stream_head_hash", "summary"}
+)
+_CACHE_ENVELOPE_FIELDS = frozenset(
+    {"schema_version", "projection", "history", "entries", "sha256"}
+)
+_projection_fingerprint_lock = threading.Lock()
+_projection_fingerprint_value: list[str | None] = []
+
+
+def _projection_fingerprint() -> str | None:
+    """Wave 10: digest of the code that turns an operation stream into a summary.
+
+    A cached terminal summary is valid only for the projection code that wrote
+    it, so a source update invalidates the whole cache. Unreadable source
+    disables the cache (fail closed).
+    """
+
+    with _projection_fingerprint_lock:
+        if not _projection_fingerprint_value:
+            value: str | None
+            try:
+                from . import (
+                    durable_operation_graph,
+                    operation_graph_contracts,
+                    product_operation_contracts,
+                )
+
+                digest = hashlib.sha256()
+                for module in (
+                    sys.modules[__name__],
+                    product_operation_contracts,
+                    durable_operation_graph,
+                    operation_graph_contracts,
+                ):
+                    path = getattr(module, "__file__", None)
+                    if not isinstance(path, str) or not path.endswith(".py"):
+                        raise ValueError("projection source is unavailable")
+                    with open(path, "rb") as handle:
+                        data = handle.read(_MAX_PROJECTION_SOURCE_BYTES + 1)
+                    if len(data) > _MAX_PROJECTION_SOURCE_BYTES:
+                        raise ValueError("projection source exceeds its bound")
+                    name = module.__name__.encode("utf-8")
+                    digest.update(len(name).to_bytes(4, "big") + name)
+                    digest.update(len(data).to_bytes(8, "big") + data)
+                value = digest.hexdigest()
+            except Exception:
+                value = None
+            _projection_fingerprint_value.append(value)
+        return _projection_fingerprint_value[0]
+
+
+def _canonical_json(value: object) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("utf-8")
+
+
+def _cached_terminal_summary(
+    operation_id: str, stream_id: str, entry: object
+) -> ProductStateOperationSummary | None:
+    """Rebuild one cached terminal summary, or None unless every binding checks out."""
+
+    if not isinstance(entry, dict) or set(entry) != _CACHE_ENTRY_FIELDS:
+        return None
+    if entry["operation_id"] != operation_id or entry["stream_id"] != stream_id:
+        return None
+    sequence = entry["stream_sequence"]
+    head_hash = entry["stream_head_hash"]
+    data = entry["summary"]
+    if type(sequence) is not int or sequence < 1:
+        return None
+    if not isinstance(head_hash, str) or _STREAM_HEAD_HASH.fullmatch(head_hash) is None:
+        return None
+    if not isinstance(data, dict) or set(data) != _SUMMARY_FIELDS:
+        return None
+    summary = ProductStateOperationSummary(**data)
+    if (
+        summary.operation_id != operation_id
+        or summary.state not in _TERMINAL_OPERATION_STATES
+        or summary.source_authority != "durable_operation_graph"
+        or summary.event_cursor != sequence
+        or _canonical_json(summary.as_dict()) != _canonical_json(data)
+    ):
+        return None
+    return summary
+
+
+class _TerminalSummaryCacheFile:
+    """Wave 10: one persisted, advisory terminal-operation summary file.
+
+    Entries bind an operation to its exact (stream_id, stream_sequence,
+    stream_head_hash); readers verify that against the live stream before use.
+    The envelope binds the store's (store_id, inode, schema, history revision),
+    so an out-of-band UPDATE/DELETE that leaves the stream heads unchanged still
+    invalidates every entry. The file is reparsed only when its (mtime_ns, size,
+    inode) changes, and a corrupt, oversized, tampered or foreign-projection file
+    reads as empty.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._signature: object = None
+        self._loaded = False
+        self._history: object = None
+        self._entries: dict[str, object] = {}
+
+    def entries(self, history: list[object]) -> dict[str, object]:
+        # The returned mapping is replaced, never mutated, so callers may hold it.
+        with self._lock:
+            self._refresh_locked()
+            return self._entries if self._history == history else {}
+
+    def _refresh_locked(self) -> None:
+        try:
+            status = os.lstat(self.path)
+        except FileNotFoundError:
+            signature: object = "missing"
+        except OSError:
+            self._signature, self._loaded, self._entries = None, False, {}
+            return
+        else:
+            signature = (status.st_mtime_ns, status.st_size, status.st_ino)
+        if self._loaded and signature == self._signature:
+            return
+        self._signature = signature
+        self._loaded = True
+        self._history, self._entries = None, {}
+        if signature == "missing":
+            return
+        try:
+            if not stat.S_ISREG(status.st_mode) or status.st_size > MAX_TERMINAL_SUMMARY_CACHE_BYTES:
+                return
+            # No symlink TOCTOU: never follow a link, and read only the regular file lstat saw.
+            descriptor = os.open(
+                self.path,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0),
+            )
+            try:
+                handle = os.fdopen(descriptor, "rb")
+            except BaseException:
+                os.close(descriptor)
+                raise
+            with handle:
+                opened = os.fstat(handle.fileno())
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or (opened.st_dev, opened.st_ino) != (status.st_dev, status.st_ino)
+                    or opened.st_size > MAX_TERMINAL_SUMMARY_CACHE_BYTES
+                ):
+                    return
+                raw = handle.read(MAX_TERMINAL_SUMMARY_CACHE_BYTES + 1)
+            if len(raw) > MAX_TERMINAL_SUMMARY_CACHE_BYTES:
+                return
+            envelope = json.loads(raw.decode("utf-8"))
+            fingerprint = _projection_fingerprint()
+            if (
+                fingerprint is None
+                or not isinstance(envelope, dict)
+                or set(envelope) != _CACHE_ENVELOPE_FIELDS
+                or type(envelope["schema_version"]) is not int
+                or envelope["schema_version"] != TERMINAL_SUMMARY_CACHE_SCHEMA_VERSION
+                or envelope["projection"] != fingerprint
+                or not isinstance(envelope["history"], list)
+                or not isinstance(envelope["entries"], dict)
+                or len(envelope["entries"]) > MAX_TERMINAL_SUMMARY_CACHE_ENTRIES
+                or envelope["sha256"]
+                != hashlib.sha256(_canonical_json(envelope["entries"])).hexdigest()
+            ):
+                return
+            self._history, self._entries = envelope["history"], envelope["entries"]
+        except Exception:
+            self._history, self._entries = None, {}
+
+    def write(
+        self,
+        staged: dict[str, dict[str, object]],
+        stale: dict[str, object],
+        history: list[object],
+    ) -> None:
+        """Merge and atomically replace the file. Best effort: errors leave it as it was.
+
+        Entries recorded under another store history are dropped, never merged.
+        """
+
+        with self._lock:
+            fingerprint = _projection_fingerprint()
+            if fingerprint is None:
+                return
+            self._refresh_locked()
+            current = self._entries if self._history == history else {}
+            merged = dict(current)
+            for operation_id, entry in stale.items():
+                if merged.get(operation_id) == entry:
+                    del merged[operation_id]
+            merged.update(staged)
+            if merged == current and self._history == history:
+                return
+            if len(merged) > MAX_TERMINAL_SUMMARY_CACHE_ENTRIES:
+
+                def recency(item: tuple[str, object]) -> tuple[int, str]:
+                    entry = item[1]
+                    summary = entry.get("summary") if isinstance(entry, dict) else None
+                    updated = summary.get("updated_at_ns") if isinstance(summary, dict) else None
+                    return (updated if type(updated) is int else 0, item[0])
+
+                kept = sorted(merged.items(), key=recency)[-MAX_TERMINAL_SUMMARY_CACHE_ENTRIES:]
+                merged = dict(kept)
+            body = _canonical_json(merged)
+            data = _canonical_json({
+                "schema_version": TERMINAL_SUMMARY_CACHE_SCHEMA_VERSION,
+                "projection": fingerprint,
+                "history": history,
+                "entries": merged,
+                "sha256": hashlib.sha256(body).hexdigest(),
+            })
+            if len(data) > MAX_TERMINAL_SUMMARY_CACHE_BYTES:
+                return
+            temporary = self.path.parent / (
+                f".{self.path.name}.{os.getpid()}.{threading.get_ident()}."
+                f"{secrets.token_hex(6)}.tmp"
+            )
+            flags = (
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            )
+            try:
+                descriptor = os.open(temporary, flags, 0o600)
+                try:
+                    handle = os.fdopen(descriptor, "wb")
+                except BaseException:
+                    os.close(descriptor)
+                    raise
+                with handle:
+                    handle.write(data)
+                    handle.flush()
+                os.replace(temporary, self.path)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.unlink(temporary)
+                return
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(temporary)
+                raise
+            self._history, self._entries = history, merged
+            try:
+                status = os.lstat(self.path)
+                self._signature = (status.st_mtime_ns, status.st_size, status.st_ino)
+            except OSError:
+                self._loaded = False
+
+
+_terminal_cache_files: OrderedDict[str, _TerminalSummaryCacheFile] = OrderedDict()
+_terminal_cache_files_lock = threading.Lock()
+
+
+def _terminal_summary_cache_path(event_store: object) -> Path | None:
+    database_path = getattr(event_store, "database_path", None)
+    if database_path is None:
+        return None
+    database_path = Path(os.fspath(database_path))
+    return database_path.parent / f"{database_path.stem}.terminal-operation-summaries.json"
+
+
+def _terminal_summary_cache_for(event_store: object) -> _TerminalSummaryCacheFile | None:
+    path = _terminal_summary_cache_path(event_store)
+    if path is None:
+        return None
+    key = os.path.normcase(os.path.abspath(path))
+    with _terminal_cache_files_lock:
+        cache = _terminal_cache_files.get(key)
+        if cache is None:
+            cache = _TerminalSummaryCacheFile(Path(key))
+            _terminal_cache_files[key] = cache
+            while len(_terminal_cache_files) > _MAX_TERMINAL_SUMMARY_CACHE_FILES:
+                _terminal_cache_files.popitem(last=False)
+        else:
+            _terminal_cache_files.move_to_end(key)
+        return cache
+
+
+def _store_history_token(event_store: object) -> list[object] | None:
+    """The store's (store_id, inode, schema, history revision) as JSON, or None to disable the cache."""
+
+    read_history = getattr(event_store, "context_history_revision", None)
+    if not callable(read_history):
+        return None
+    try:
+        token = read_history()
+    except Exception:
+        return None
+    if (
+        not isinstance(token, tuple)
+        or len(token) != 4
+        or not isinstance(token[0], str)
+        or not token[0]
+        or any(type(item) is not int for item in token[1:])
+    ):
+        return None
+    return list(token)
+
+
+def _terminal_summary_cache_writable(event_store: object, path: Path) -> bool:
+    if getattr(event_store, "read_only", False):
+        return False
+    try:
+        return os.access(path.parent, os.W_OK) and (
+            not os.path.lexists(path) or os.access(path, os.W_OK)
+        )
+    except OSError:
+        return False
+
+
+def _unmodified(instance: object, name: str, function: object) -> bool:
+    """True only when instance.name is the stock method: no subclass or instance override."""
+
+    return getattr(getattr(instance, name, None), "__func__", None) is function
+
+
+class _TerminalSummaryPass:
+    """Wave 10: one read_operations pass over the persisted terminal summary cache.
+
+    Only unmodified directory/source/authority types take part, so scripted or
+    overridden readers keep their exact behavior. Every failure is a cache miss
+    except product-state cancellation, which always propagates.
+    """
+
+    def __init__(self, directory: ProductOperationProjectionDirectory) -> None:
+        self._directory = directory
+        self._enabled = (
+            _unmodified(directory, "snapshot", ProductOperationProjectionDirectory.snapshot)
+            and _projection_fingerprint() is not None
+        )
+        self._attempted: set[str] = set()
+        self._files: dict[
+            int,
+            tuple[object, _TerminalSummaryCacheFile | None, dict[str, object], list[object] | None],
+        ] = {}
+        self._staged: dict[int, dict[str, dict[str, object]]] = {}
+        self._stale: dict[int, dict[str, object]] = {}
+
+    def _authority(self, operation_id: str) -> DurableOperationGraphAuthority | None:
+        if not self._enabled:
+            return None
+        sources = getattr(self._directory, "_sources", None)
+        lock = getattr(self._directory, "_lock", None)
+        if not isinstance(sources, dict) or lock is None:
+            return None
+        with lock:
+            source = sources.get(operation_id)
+        if not isinstance(source, DurableGraphProjectionSource) or not _unmodified(
+            source, "snapshot", DurableGraphProjectionSource.snapshot
+        ):
+            return None
+        authority = source.authority
+        if (
+            not isinstance(authority, DurableOperationGraphAuthority)
+            or authority.operation_id != operation_id
+            or not _unmodified(
+                authority,
+                "snapshot_with_stream_position",
+                DurableOperationGraphAuthority.snapshot_with_stream_position,
+            )
+        ):
+            return None
+        return authority
+
+    def _file(
+        self, authority: DurableOperationGraphAuthority
+    ) -> tuple[object, _TerminalSummaryCacheFile | None, dict[str, object], list[object] | None]:
+        # One history read per store per pass; without a verifiable history the cache is off.
+        store = authority.event_store
+        found = self._files.get(id(store))
+        if found is None or found[0] is not store:
+            cache = _terminal_summary_cache_for(store)
+            history = None if cache is None else _store_history_token(store)
+            if history is None:
+                cache = None
+            found = (store, cache, {} if cache is None else cache.entries(history), history)
+            self._files[id(store)] = found
+        return found
+
+    def lookup(
+        self, operation_id: str
+    ) -> tuple[ProductStateOperationSummary, ProductStateItemWatermark] | None:
+        if operation_id in self._attempted:
+            return None
+        self._attempted.add(operation_id)
+        try:
+            authority = self._authority(operation_id)
+            if authority is None:
+                return None
+            store, cache, entries, _history = self._file(authority)
+            entry = entries.get(operation_id) if cache is not None else None
+            if entry is None:
+                return None
+            summary = _cached_terminal_summary(operation_id, authority.stream_id, entry)
+            if summary is None:
+                return None
+            head = authority.read_stream_head(expected_sequence=summary.event_cursor)
+            if (
+                head is None
+                or head[0] != summary.event_cursor
+                or head[1] != entry["stream_head_hash"]
+            ):
+                self._stale.setdefault(id(store), {})[operation_id] = entry
+                return None
+            return summary, ProductStateItemWatermark(
+                item_id=summary.operation_id,
+                generation=summary.generation,
+                revision=summary.source_revision,
+                sequence=summary.event_cursor,
+            )
+        except ProductStateCollectionCancelled:
+            raise
+        except Exception:
+            return None
+
+    def remember(self, operation_id: str, summary: ProductStateOperationSummary) -> None:
+        try:
+            if (
+                summary.operation_id != operation_id
+                or summary.state not in _TERMINAL_OPERATION_STATES
+                or summary.source_authority != "durable_operation_graph"
+            ):
+                return
+            authority = self._authority(operation_id)
+            if authority is None:
+                return
+            position = authority.cached_stream_position()
+            if position is None:
+                return
+            sequence, head_hash = position
+            if (
+                type(sequence) is not int
+                or sequence < 1
+                or summary.event_cursor != sequence
+                or not isinstance(head_hash, str)
+                or _STREAM_HEAD_HASH.fullmatch(head_hash) is None
+            ):
+                return
+            store, cache, entries, _history = self._file(authority)
+            if cache is None:
+                return
+            entry: dict[str, object] = {
+                "operation_id": operation_id,
+                "stream_id": authority.stream_id,
+                "stream_sequence": sequence,
+                "stream_head_hash": head_hash,
+                "summary": summary.as_dict(),
+            }
+            if entries.get(operation_id) != entry:
+                self._staged.setdefault(id(store), {})[operation_id] = entry
+        except ProductStateCollectionCancelled:
+            raise
+        except Exception:
+            return
+
+    def flush(self) -> None:
+        """Persist this pass's changes once per store; never fails the read."""
+
+        for key, (store, cache, _entries, history) in self._files.items():
+            staged = self._staged.get(key, {})
+            stale = self._stale.get(key, {})
+            if cache is None or history is None or (not staged and not stale):
+                continue
+            try:
+                if _terminal_summary_cache_writable(store, cache.path):
+                    cache.write(staged, stale, history)
+            except Exception:
+                continue
+
+
 class _OperationMissing(LookupError):
     """A registered operation returned no snapshot of its own identity."""
 
@@ -882,8 +1376,15 @@ class ProductOperationDirectoryStateProvider:
         # not read cleanly under the pin is read again on its own, exactly as
         # before, so a pin older than another thread's cache costs one retry
         # and never a result.
+        # Wave 10: an unchanged terminal operation is served from its persisted
+        # summary once its live stream head matches; anything else is read as before.
+        terminal_cache = _TerminalSummaryPass(self._directory)
         pinned_reads: dict[
-            str, tuple[ProductOperationSnapshot, ProductStateItemWatermark]
+            str,
+            tuple[
+                ProductOperationSnapshot | ProductStateOperationSummary,
+                ProductStateItemWatermark,
+            ],
         ] = {}
         if selected_ids:
             with ExitStack() as session:
@@ -899,6 +1400,10 @@ class ProductOperationDirectoryStateProvider:
                 if pinned:
                     for operation_id in selected_ids:
                         _raise_if_cancelled(cancellation_requested)
+                        cached = terminal_cache.lookup(operation_id)
+                        if cached is not None:
+                            pinned_reads[operation_id] = cached
+                            continue
                         try:
                             pinned_reads[operation_id] = self._read_operation(
                                 operation_id
@@ -911,6 +1416,8 @@ class ProductOperationDirectoryStateProvider:
             result = pinned_reads.get(operation_id)
             if result is None:
                 _raise_if_cancelled(cancellation_requested)
+                result = terminal_cache.lookup(operation_id)
+            if result is None:
                 try:
                     result = self._read_operation(operation_id)
                 except _OperationMissing:
@@ -921,10 +1428,16 @@ class ProductOperationDirectoryStateProvider:
                 except Exception:
                     failure_codes.add("product_state.operation_read_failed")
                     continue
-            snapshot, watermark = result
-            operations.append(ProductStateOperationSummary.from_snapshot(snapshot))
+            item, watermark = result
+            if isinstance(item, ProductStateOperationSummary):
+                summary = item
+            else:
+                summary = ProductStateOperationSummary.from_snapshot(item)
+                terminal_cache.remember(operation_id, summary)
+            operations.append(summary)
             watermarks.append(watermark)
         _raise_if_cancelled(cancellation_requested)
+        terminal_cache.flush()
         omitted = len(selected_ids) - len(operations)
         if omitted:
             state = "partial" if operations else "unavailable"
