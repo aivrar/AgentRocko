@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import ast
+import contextlib
+import functools
 from pathlib import Path
 import sys
 import threading
@@ -17,7 +19,10 @@ import numpy as np
 def worker(tmp_path, monkeypatch):
     source = Path(__file__).resolve().parents[2] / "engines/tts_server/server/tts_worker.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
-    names = {"load_model", "_resolve_precision", "_teardown_model_obj", "unload_model"}
+    # The worker's own decorators are kept: load_model holds the worker's use lock and books its memory
+    # (_resources is None here, so no booking), unload_model is serialized the same way.
+    names = {"load_model", "_resolve_precision", "_teardown_model_obj", "unload_model",
+             "_allocated_model_load", "_serialized_worker", "_release_model_resources"}
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     torch = SimpleNamespace(float16=object(), bfloat16=object(), float32=object(),
                             cuda=SimpleNamespace(empty_cache=Mock()))
@@ -30,6 +35,9 @@ def worker(tmp_path, monkeypatch):
         "_resolve_device": lambda value: value,
         "require_observed_runtime_content": Mock(), "logger": Mock(), "time": time,
         "_load_lock": threading.Lock(), "gc": SimpleNamespace(collect=Mock()),
+        "functools": functools, "contextlib": contextlib, "_worker_use_lock": threading.RLock(), "_resources": None,
+        # No registry adapter: this engine keeps load_model's own branch (speech_adapters.get_adapter is None).
+        "get_adapter": lambda model: None, "_adapter": None, "_adapter_ctx": None,
         "_vibevoice_reference_cache": {}, "_vibevoice_prepared_reference_cache": {},
     }
 

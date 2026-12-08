@@ -53,6 +53,8 @@ def test_collector_update_failure_rolls_back_event_and_reports_rejection(tmp_pat
                    "WHEN NEW.state='healthy' BEGIN SELECT RAISE(ABORT,'health-write-failed'); END")
     with pytest.raises(sqlite3.IntegrityError, match='health-write-failed'):
         authority.application_service_audit_sink('application-audit')(_audit())
+    with authority._connection() as db:  # The injected fault goes: a reopen refuses foreign triggers (276f688).
+        db.execute("DROP TRIGGER fail_health")
     restored = ObservabilityAuthority(authority.database_path)
     assert restored.query()['events'] == []
     collector = restored.collectors()[0]
@@ -97,13 +99,18 @@ def test_separate_collectors_share_capacity_without_partial_acceptance(tmp_path)
     assert collector['accepted_events'] == 3 and collector['rejected_events'] == 3
 
 
-def test_exact_audit_replay_does_not_increment_collector(monkeypatch,tmp_path):
-    # Stable observation time reproduces an exact same-event delivery.
-    monkeypatch.setattr('agent_rocko.observability.time.time_ns',lambda:123456)
+def test_exact_audit_replay_does_not_increment_collector(tmp_path):
+    # Each sink delivery carries its own cursor nonce, so an exact replay is the same event appended again.
     authority = _authority(tmp_path)
-    sink = authority.application_service_audit_sink('application-audit')
-    sink(_audit())
-    sink(_audit())
+    appended, append = [], authority._append
+    def keep(event, **kwargs):
+        appended.append((event, kwargs))
+        return append(event, **kwargs)
+    authority._append = keep
+    authority.application_service_audit_sink('application-audit')(_audit())
+    event, kwargs = appended[0]
+    assert kwargs == {'record_collection': True}
+    append(event, **kwargs)
     assert len(authority.query()['events']) == 1
     assert authority.collectors()[0]['accepted_events'] == 1
 

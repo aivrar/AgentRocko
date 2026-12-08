@@ -388,10 +388,11 @@ def test_maintenance_cannot_latch_while_a_request_is_inflight(updates):
     assert registry.begin_application_maintenance()
     ran = []
     context = ApplicationServiceContext('request', ApplicationPrincipal.internal('user', ()))
-    result = registry._maintenance_invoke('orchestrators.chat', context, {}, lambda: ran.append(True))
+    result = registry._maintenance_invoke('orchestrators.chat', context, {}, lambda: ran.append(True),
+                                          audit_operation='invoke')
     assert result.status == 503 and not ran
     registry.end_application_maintenance()
-    registry._maintenance_invoke('orchestrators.chat', context, {}, lambda: ran.append(True))
+    registry._maintenance_invoke('orchestrators.chat', context, {}, lambda: ran.append(True), audit_operation='invoke')
     assert ran == [True]
 
 

@@ -2,6 +2,7 @@
 bubblewrap sandbox, as JobWatch watches a CLI's tools: output bytes and the CPU time and I/O of every process in its
 cgroup. A run where nothing moves stops then, not at its own timeout; a silent run that is working, or a quiet one
 that prints, keeps going. The run's result records what was seen."""
+import os
 import sys
 import time
 from pathlib import Path
@@ -10,8 +11,9 @@ import pytest
 
 from agent_rocko import self_build_behavioral_qualification as sandbox
 
-pytestmark = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists(),
-                                reason='needs Linux bubblewrap')
+# The real run makes its own cgroup under /sys/fs/cgroup: root, as AR's distro service is (a hosted CI runner is not).
+pytestmark = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists()
+                                or os.geteuid() != 0, reason='needs Linux bubblewrap and root')
 
 
 def _run(tmp_path, monkeypatch, name, script, runtime='bash'):

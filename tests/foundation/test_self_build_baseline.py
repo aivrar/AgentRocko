@@ -2,8 +2,10 @@
 from dataclasses import replace
 import hashlib
 import json
+import os
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+import sys
 import threading
 import time
 
@@ -60,7 +62,13 @@ def _clear(owner):
         'active_process_count', 'cleanup_required_count'))
 
 
-@pytest.mark.skipif(__import__('sys').platform != 'linux', reason='production bubblewrap boundary')
+# The real baseline makes its own cgroup under /sys/fs/cgroup and starts bubblewrap: root on Linux with
+# /usr/bin/bwrap, as AR's distro service is (a hosted CI runner is not).
+real_sandbox = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists() or os.geteuid() != 0,
+                                  reason='production bubblewrap boundary needs root')
+
+
+@real_sandbox
 @pytest.mark.parametrize('candidate,expected', [
     (TEST, 'regression_reproduced'),
     (TEST.replace('self.assertFalse(accepts(True))', 'self.assertTrue(accepts(1))'), 'not_reproduced'),
@@ -209,7 +217,7 @@ def test_completed_baseline_diagnostics_are_bounded_and_not_a_verdict(candidate,
     assert owner._journal_path(build.candidate_id).read_bytes() == before
 
 
-@pytest.mark.skipif(__import__('sys').platform != 'linux', reason='production bubblewrap boundary')
+@real_sandbox
 @pytest.mark.parametrize('candidate', [TEST.replace('self.assertFalse(accepts(True))',
     'import time; time.sleep(30)')], indirect=True)
 def test_running_baseline_cancellation_cleans_its_sandbox(candidate):

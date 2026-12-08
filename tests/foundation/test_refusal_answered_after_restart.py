@@ -71,9 +71,9 @@ def _setup(tmp, case, *, create, put):
     scenario = _open(tmp, create=create, backup=case != "reviewer")
     scenario.workloads = [spec for spec in scenario.workloads if spec["workload_id"] in {"wa", "ra"}]
     if case == "reviewer":
-        # Source329a's case: the reviewer uses its CLI's own tools on the provider of the work it reviews, so the run
-        # refuses it at its start. Another route, at another provider, that no step names.
-        scenario.reviewer.route = replace(scenario.reviewer.route, provider_id=scenario.worker.route.provider_id)
+        # Source329a's case: the reviewer's route resolves to the author's model at its step's start (while the
+        # authority fingerprint stays unchanged), so the run refuses it at its start and recovery moves it to another
+        # route at another provider that no step names.
         other = _Adapter("reviewer", _review)
         other.route = replace(other.route, provider_id="resolved.other-reviewer", model="other-model")
         other.native_tool_owner, other.context_tokens, other.host_only_exchange = False, 32768, True
@@ -82,17 +82,31 @@ def _setup(tmp, case, *, create, put):
         real_step, provider = fab.own_tools_step, scenario.worker.route.provider_id
 
         def own_tools_step(fabric, executor, *, capsule_id, role, spec, workspace_task=None, reviews_edit=False,
-                           author_job=False):  # way2-2: way 2's step passes author_job
+                           author_job=False, **more):  # way2-2: author_job; the fabric also passes report/exact
             if spec["workload_id"] == "ra" and executor.route.provider_id == provider:
                 return "own", executor
             return real_step(fabric, executor, capsule_id=capsule_id, role=role, spec=spec,
-                             workspace_task=workspace_task, reviews_edit=reviews_edit, author_job=author_job)
+                             workspace_task=workspace_task, reviews_edit=reviews_edit, author_job=author_job, **more)
         put(fab, "own_tools_step", own_tools_step)
     return scenario
 
 
 def _uncovered(scenario, case):
     """What makes the step's record in the child: the route lookups (gone at the round's admission) or the call."""
+    if case == "reviewer":
+        resolve = scenario.resolver.resolve
+
+        def reviewer_resolution(route_ref, **kwargs):
+            resolved = resolve(route_ref, **kwargs)
+            if route_ref == "model-route:reviewer" and str(kwargs.get("dispatch_id", "")).startswith("recursive-run-"):
+                conflict = _Adapter("reviewer", _review)
+                conflict.route = scenario.worker.route
+                conflict.native_tool_owner = resolved.native_tool_owner
+                conflict.context_tokens = resolved.context_tokens
+                conflict.host_only_exchange = resolved.host_only_exchange
+                return conflict
+            return resolved
+        scenario.resolver.resolve = reviewer_resolution
     if case == "changed":
         resolve = scenario.resolver.resolve
 

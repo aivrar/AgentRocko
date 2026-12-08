@@ -175,6 +175,7 @@ def test_environment_bootstrap_uses_one_state_tree_and_distinct_routes(
             "worker_generation": None,
             "capacity": 1,
             "active_invocation_count": 0,
+            "active_calls": [],
             "available_capacity": 1,
             "queued_invocation_count": 0,
             "queueing_enabled": True,
@@ -189,6 +190,7 @@ def test_environment_bootstrap_uses_one_state_tree_and_distinct_routes(
             "worker_generation": None,
             "capacity": 1,
             "active_invocation_count": 0,
+            "active_calls": [],
             "available_capacity": 1,
             "queued_invocation_count": 0,
             "queueing_enabled": True,
@@ -476,7 +478,7 @@ def test_environment_bootstrap_rejects_unknown_model_transport(
     _configure(monkeypatch, tmp_path)
     monkeypatch.setenv("AR_HARNESS_WORKER_TRANSPORT", "mystery")
 
-    with pytest.raises(ValueError, match="openai_compatible, codex_cli, grok_cli, or claude_agent_sdk"):
+    with pytest.raises(ValueError, match="openai_compatible, codex_cli, grok_cli, claude_agent_sdk, or antigravity_cli"):
         model_harness_from_environment()
 
 

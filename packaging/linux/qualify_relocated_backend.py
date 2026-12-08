@@ -96,6 +96,9 @@ PUBLIC_EXPORTS = {
     "mediated_self_build_plan_definition": "agent_rocko.mediated_self_build",
     "resolve_qualified_native_component_lock": "agent_rocko.qualified_native_component",
 }
+# Account runtimes offered by the immutable optional-component catalog. cli.antigravity is offered by Runtime
+# updates only; a catalog row for it needs a new image.
+CATALOG_ACCOUNT_OFFERS = frozenset({"cli.codex", "cli.grok", "cli.claude"})
 COMPONENT_LOCK_PATH = Path(
     "/usr/local/agent_rocko_config/product/component-locks/tts.audiocpp-linux-x86_64.json"
 )
@@ -315,22 +318,29 @@ def _fresh_account_offers(product):
     observed = NativeCliStartupUpdates(product).observe()
     if observed["automatic_check_on_startup"] or observed["automatic_installation"]:
         raise RuntimeError("Fresh account runtimes must be installed explicitly")
-    offers = {}
+    catalog = {item["id"]: item for item in product.catalog["components"]}
+    offers, runtime_only = {}, set()
     for row in observed["components"]:
         component = row["component_id"]
-        catalog = next(item for item in product.catalog["components"] if item["id"] == component)
-        target = catalog["target"]
         roots = [product.install_root / "components" / component,
                  product.state_root / "component-updates/runtimes" / component]
         if component == "cli.codex":
             roots.append(roots[-1].with_name("cli.codex-sdk"))
         if (row["update_phase"] != "not_checked" or row["installed_version"] is not None
-                or any(os.path.lexists(root) for root in roots) or catalog["default_installed"]
+                or any(os.path.lexists(root) for root in roots)
+                or row["source_url"] != ACCOUNT_SOURCES[component][1]):
+            raise RuntimeError(f"Expected a fresh, unpinned install offer for {component}")
+        if component not in catalog:
+            # Offered by Runtime updates only (cli.antigravity): a catalog row needs a new image.
+            runtime_only.add(component)
+            continue
+        target = catalog[component]["target"]
+        if (catalog[component]["default_installed"]
                 or target["version"] is not None or target["ref"] != "latest-stable"
                 or target["source"] != ACCOUNT_SOURCES[component][1] or target["update_policy"] != "explicit_check"):
             raise RuntimeError(f"Expected a fresh, unpinned install offer for {component}")
         offers[component] = target["source"]
-    if set(offers) != {"cli.codex", "cli.grok", "cli.claude"}:
+    if set(offers) != CATALOG_ACCOUNT_OFFERS or runtime_only != set(ACCOUNT_SOURCES) - CATALOG_ACCOUNT_OFFERS:
         raise RuntimeError("Missing account runtime offer")
     return offers
 

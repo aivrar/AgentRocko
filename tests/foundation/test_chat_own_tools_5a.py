@@ -302,7 +302,7 @@ def test_outside_its_case_the_turn_runs_as_today(claude, monkeypatch, tmp_path, 
         fabric.bound = claude.root / "link"
     assert _turn(claude, monkeypatch, composition, fabric) is None
     # 5afix1: a view that cannot be made writes its one fallback row; every other case writes nothing.
-    fallback = [{"reason": "no_view"}] if why in ("no_folder", "folder_is_a_link") else []
+    fallback = [{"reason": "no_view", "cause": "the chat's read-only workspace was unavailable"}] if why in ("no_folder", "folder_is_a_link") else []
     assert claude.cli.started == [] and calls == []
     assert [row["details"] for row in fabric.operation_log.rows] == fallback
     assert not (claude.root / "cli-jobs").exists(), "nothing made for the turn"
@@ -592,7 +592,9 @@ def test_the_chat_worker_holds_three_read_tools_and_ar_s_one_server_only():
     assert {"Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "TodoWrite", "Task", "Agent", "WebFetch",
             "WebSearch"} <= set(options["disallowed_tools"])
     assert options["strict_mcp_config"] is True and list(options["mcp_servers"]) == ["ar"]
-    assert options["mcp_servers"]["ar"]["args"] == ["-I", claude_sdk_worker.JOB_TOOLS_BRIDGE]
+    # The chat bridge runs through the traced launcher (cli_job_sandbox.bridge_stdio): same bridge, same arguments.
+    assert options["mcp_servers"]["ar"]["command"] == "/bin/sh"
+    assert options["mcp_servers"]["ar"]["args"] == ["/run/ar-job/bridge-launch", "-I", claude_sdk_worker.JOB_TOOLS_BRIDGE]
     assert options["sandbox"]["allowUnsandboxedCommands"] is False and options["setting_sources"] == []
     for bad in ({"job_tools": "/usr/bin/python3"}, {"chat_tools": "/home/x/python"}):
         values = dict(model="m", effort="low", max_output_tokens=10, timeout_seconds=60, proxy_port=1,
