@@ -167,6 +167,7 @@ class _Job:
     thread: threading.Thread | None = None
     directory_head: tuple | None = None  # The scanned head it was launched at; None for fresh work.
     lease_rejected: bool = False  # Its own thread ended on GlobalResourceLeaseRejected.
+    lease_unavailable: bool = False  # Its own thread ended on HarnessExecutionLeaseUnavailable.
 
 
 class BoundedWorkflowRuntime:
@@ -316,6 +317,13 @@ class BoundedWorkflowRuntime:
                 if job is not None and job.thread is threading.current_thread():
                     job.lease_rejected = True  # _job_exited backs its scanned relaunch off.
         self._record_failure(workflow_id, type(error).__name__, cleanup=cleanup)
+
+    def _mark_lease_unavailable(self, workflow_id):
+        if workflow_id is not None:
+            with self._lock:
+                job = self._jobs.get(workflow_id)
+                if job is not None and job.thread is threading.current_thread():
+                    job.lease_unavailable = True  # _job_exited backs its scanned relaunch off.
 
     def _start_dispatcher_locked(self):
         # Caller holds self._lock and has checked that a start is allowed.
@@ -1184,9 +1192,10 @@ class BoundedWorkflowRuntime:
             return attempts, delay
 
     def _job_exited(self, workflow_id, job):
-        """A scanned job whose run ended on a lease rejection waits a growing delay at its head before the scan
-        launches it again (60 s up to an hour), instead of every 5 s scan pass; any other exit checks at once."""
-        if job.lease_rejected and job.directory_head is not None:
+        """A scanned job whose run ended on a lease rejection or an unavailable execution lease waits a growing delay
+        at its head before the scan launches it again (60 s up to an hour), instead of every 5 s scan pass; any other
+        exit checks at once."""
+        if (job.lease_rejected or job.lease_unavailable) and job.directory_head is not None:
             self._scan_retry_later(workflow_id, job.directory_head)
         else:
             self._scan_retry_clear(workflow_id)
@@ -1691,6 +1700,7 @@ class BoundedWorkflowRuntime:
                         run_id=(state["latest_run_request"] or {}).get("run_id", "repeat-cleanup"),
                         cancellation=self.nested.cancellation(state["config"], self._stop))
             except HarnessExecutionLeaseUnavailable:
+                self._mark_lease_unavailable(workflow_id)
                 return
             except Exception as error:
                 self._execution_failed(workflow_id, journal, error)
@@ -1702,6 +1712,7 @@ class BoundedWorkflowRuntime:
         try:
             self._reconcile(journal, workflow_id, owner)
         except HarnessExecutionLeaseUnavailable:
+            self._mark_lease_unavailable(workflow_id)
             return
         except Exception as error:
             self._execution_failed(workflow_id, journal, error)
@@ -1757,6 +1768,7 @@ class BoundedWorkflowRuntime:
             try:
                 lease = self.store.acquire_execution_lease("workflow-job-" + suffix)
             except HarnessExecutionLeaseUnavailable:
+                self._mark_lease_unavailable(workflow_id)
                 return
             with self._owned(lease, workflow_id):
                 if not self._stop.is_set():
