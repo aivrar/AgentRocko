@@ -37,14 +37,18 @@ pub const NOTE: &str = "Approve once is on, but its Windows task is missing, cha
     instead. Turn it off and on in Settings to repair.";
 static NOTED: AtomicBool = AtomicBool::new(false);
 
-pub fn program_sha256() -> &'static str {
+pub fn program_sha256() -> Result<&'static str> {
     static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| hex_sha256(PROGRAM))
+    if let Some(hash) = HASH.get() {
+        return Ok(hash);
+    }
+    let hash = hex_sha256(PROGRAM)?;
+    Ok(HASH.get_or_init(|| hash))
 }
 
 /// This installation's short name, from the same install-root hash the guardian mutex uses.
-pub fn id8(install_root: &Path) -> String {
-    hex_sha256(install_root.as_os_str().to_string_lossy().as_bytes())[..8].to_owned()
+pub fn id8(install_root: &Path) -> Result<String> {
+    Ok(hex_sha256(install_root.as_os_str().to_string_lossy().as_bytes())?[..8].to_owned())
 }
 
 pub fn task_name(id8: &str) -> String {
@@ -52,7 +56,8 @@ pub fn task_name(id8: &str) -> String {
 }
 
 fn home(seam: &mut dyn Seam, install_root: &Path) -> Option<PathBuf> {
-    seam.program_files().map(|files| files.join("Agent Rocko").join(format!("attach-{}", id8(install_root))))
+    let own = id8(install_root).ok()?;
+    seam.program_files().map(|files| files.join("Agent Rocko").join(format!("attach-{own}")))
 }
 
 /// This installation's disks: the model disk, then the runtime disk when one is configured.
@@ -92,14 +97,14 @@ fn approval(hash: &str) -> String {
 
 /// The task: this user, highest run level, interactive token only (no stored password), no trigger (on demand
 /// only), one instance, a 5-minute limit, and one action: the fixed program with no arguments.
-pub fn task_xml(sid: &str, program: &Path, system: &Path) -> String {
+pub fn task_xml(sid: &str, program: &Path, system: &Path) -> Result<String> {
     let lines = [
         "<?xml version=\"1.0\" encoding=\"UTF-16\"?>".to_owned(),
         "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">".to_owned(),
         "  <RegistrationInfo>".to_owned(),
         "    <Description>Agent Rocko approve once: attaches this installation's disks without a Windows prompt. \
             Turn it off in Agent Rocko's Settings.</Description>".to_owned(),
-        format!("    <Documentation>{}</Documentation>", approval(program_sha256())),
+        format!("    <Documentation>{}</Documentation>", approval(program_sha256()?)),
         "  </RegistrationInfo>".to_owned(),
         "  <Principals>".to_owned(),
         "    <Principal id=\"Author\">".to_owned(),
@@ -128,7 +133,7 @@ pub fn task_xml(sid: &str, program: &Path, system: &Path) -> String {
         "  </Actions>".to_owned(),
         "</Task>".to_owned(),
     ];
-    lines.join("\r\n") + "\r\n"
+    Ok(lines.join("\r\n") + "\r\n")
 }
 
 /// schtasks prints UTF-16 or the console's 8-bit text; both are read.
@@ -185,7 +190,8 @@ pub fn look(install_root: &Path, seam: &mut dyn Seam) -> Look {
     let (Some(home), Some((sid, account))) = (home(seam, install_root), seam.user()) else {
         return Look::Missing;
     };
-    let name = task_name(&id8(install_root));
+    let Ok(own) = id8(install_root) else { return Look::Missing };
+    let name = task_name(&own);
     let Some((0, xml)) = seam.schtasks(&[OsStr::new("/query"), OsStr::new("/tn"), OsStr::new(&name),
         OsStr::new("/xml")]) else {
         return Look::Missing;
@@ -197,10 +203,12 @@ pub fn look(install_root: &Path, seam: &mut dyn Seam) -> Look {
     let Ok(bytes) = read_bounded(&home.join(PROGRAM_NAME), 16 * 1024 * 1024) else {
         return Look::Changed("program");
     };
-    let hash = hex_sha256(&bytes);
+    let Ok(hash) = hex_sha256(&bytes) else {
+        return Look::Changed("program");
+    };
     let legacy = !xml.contains("<Documentation") && SETTINGS_HEADER == "AGENT_ROCKO_ATTACH\t1"
         && RESULT_HEADER == "AGENT_ROCKO_ATTACH_RESULT\t1"
-        && (hash == program_sha256() || LEGACY_V1_HASHES.contains(&hash.as_str()));
+        && (program_sha256().is_ok_and(|own| hash == own) || LEGACY_V1_HASHES.contains(&hash.as_str()));
     if !legacy && tag(&xml, "Documentation").as_deref() != Some(&approval(&hash)) {
         return Look::Changed("program");
     }
@@ -227,7 +235,7 @@ fn read_result(home: &Path) -> Option<(u128, u32)> {
 pub fn run_task(install_root: &Path, seam: &mut dyn Seam) -> std::result::Result<(), String> {
     let home = home(seam, install_root).ok_or_else(|| "program-files".to_owned())?;
     let started = seam.now_ns();
-    let name = task_name(&id8(install_root));
+    let name = task_name(&id8(install_root).map_err(|_| "hash".to_owned())?);
     match seam.schtasks(&[OsStr::new("/run"), OsStr::new("/tn"), OsStr::new(&name)]) {
         Some((0, _)) => {}
         Some((code, _)) => return Err(format!("run-{code}")),
@@ -294,7 +302,7 @@ pub fn homes(seam: &mut dyn Seam) -> BTreeSet<String> {
 
 /// The elevated registrar removes stale installations. Its unelevated caller records what disappeared.
 pub fn record_removals(root: &Path, before: &BTreeSet<String>, seam: &mut dyn Seam) {
-    let own = id8(root);
+    let Ok(own) = id8(root) else { return };
     for gone in before.difference(&homes(seam)).filter(|id| **id != own) {
         let _ = append_event(&root.join("guardian-state"), "guardian.options.approve-once", "stale-removed",
             &[("id8", gone.clone())]);
@@ -346,7 +354,7 @@ pub fn register(install_root: &Path, expected_sid: &str, seam: &mut dyn Seam) ->
     if is_link(&base) {
         return Err(fail("The Agent Rocko folder in Program Files is a link; nothing was set up"));
     }
-    let own = id8(install_root);
+    let own = id8(install_root)?;
     remove_stale(&base, &own, seam);
     let home = base.join(format!("attach-{own}"));
     remove_home(&home)?;
@@ -355,14 +363,14 @@ pub fn register(install_root: &Path, expected_sid: &str, seam: &mut dyn Seam) ->
     }
     let program = home.join(PROGRAM_NAME);
     fs::write(&program, PROGRAM)?;
-    if hex_sha256(&fs::read(&program)?) != program_sha256() {
+    if hex_sha256(&fs::read(&program)?)? != program_sha256()? {
         let _ = remove_home(&home);
         return Err(fail("The written attach program differs from the one in the guardian; nothing was set up"));
     }
     fs::write(home.join(SETTINGS_NAME), settings_text(&sid, install_root, &disks))?;
     let definition = home.join("task.xml");
     let system = windows_seam::system_folder().ok_or_else(|| fail("Cannot find System32"))?;
-    fs::write(&definition, utf16_with_bom(&task_xml(&sid, &program, &system)))?;
+    fs::write(&definition, utf16_with_bom(&task_xml(&sid, &program, &system)?))?;
     let created = seam.schtasks(&[OsStr::new("/create"), OsStr::new("/tn"), OsStr::new(&task_name(&own)),
         OsStr::new("/xml"), definition.as_os_str(), OsStr::new("/f")]);
     let _ = fs::remove_file(&definition);
@@ -379,7 +387,7 @@ pub fn register(install_root: &Path, expected_sid: &str, seam: &mut dyn Seam) ->
 /// `--guardian-unregister-attach`, run elevated: removes the task and the folder; confirms the task is gone.
 pub fn unregister(install_root: &Path, seam: &mut dyn Seam) -> Result<()> {
     let base = seam.program_files().ok_or_else(|| fail("Cannot find Program Files"))?.join("Agent Rocko");
-    let own = id8(install_root);
+    let own = id8(install_root)?;
     let name = task_name(&own);
     let _ = seam.schtasks(&[OsStr::new("/delete"), OsStr::new("/tn"), OsStr::new(&name), OsStr::new("/f")]);
     remove_home(&base.join(format!("attach-{own}")))?;
