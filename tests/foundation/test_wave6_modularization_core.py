@@ -236,7 +236,7 @@ def test_chat_refuses_an_active_request_and_keeps_its_event(tmp_path):
 # ----------------------------------------------------------------------------------------------------------------
 # task_execution_authorization: the declarative versioned grant table
 
-VERSIONS = (1, 2, 3, 20, 22, 23, 24, 26, 28, 30, 31, 40, 42, 50, 51, 53, 54, 55, 56, 57, 58, 67, 68, 69, 71, 81, 82)
+VERSIONS = (1, 2, 3, 20, 22, 23, 24, 26, 28, 30, 31, 40, 42, 50, 51, 53, 54, 55, 56, 57, 58, 67, 68, 69, 71, 81, 82, 83)
 # Table -> the first policy version that uses it (V3 starts at 14; V2 covers 2..13).
 FIRST_POLICY = {**{version: version for version in VERSIONS}, 3: 14}
 WM = "application.workspaces.manage"
@@ -273,6 +273,7 @@ EXPECTED_DELTAS = {
     69: {WM: {"patch"}},
     71: {WM: {"write_back_prepare"}},
     81: {"application.self_build.application_restart": {"restart"}},
+    83: {"application.orchestrators.manage": {"recover_workflow"}},
 }
 
 
@@ -289,7 +290,7 @@ def _delta(older, newer):
     return changed
 
 
-def test_all_27_version_tables_exist_as_frozen_maps():
+def test_all_version_tables_exist_as_frozen_maps():
     names = sorted((name for name in vars(tea) if name.startswith("_ACTIONS_V")), key=lambda name: int(name[10:]))
     assert names == [f"_ACTIONS_V{version}" for version in VERSIONS]
     for version in VERSIONS:
@@ -340,6 +341,6 @@ def test_policy_actions_for_version_matches_the_threshold_ladder(policy_version)
 
 
 @pytest.mark.parametrize("policy_version,expected", [(0, 2), (-1, 2), (13, 2), (14, 3), (19, 3), (20, 20), (81, 81),
-                                                     (82, 82), (10**6, 82)])
+                                                     (82, 82), (83, 83), (10**6, 83)])
 def test_policy_actions_for_version_edges(policy_version, expected):
     assert tea.policy_actions_for_version(policy_version) is _table(expected)

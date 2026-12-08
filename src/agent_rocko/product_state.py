@@ -891,6 +891,8 @@ class ProductOperationDirectoryStateProvider:
                     pinned = session.enter_context(
                         self._directory.read_session(selected_ids)
                     )
+                except ProductStateCollectionCancelled:
+                    raise
                 except Exception:
                     # No pin: every operation is read on its own below.
                     pinned = False
@@ -901,6 +903,8 @@ class ProductOperationDirectoryStateProvider:
                             pinned_reads[operation_id] = self._read_operation(
                                 operation_id
                             )
+                        except ProductStateCollectionCancelled:
+                            raise
                         except Exception:
                             continue
         for operation_id in selected_ids:
@@ -912,6 +916,8 @@ class ProductOperationDirectoryStateProvider:
                 except _OperationMissing:
                     failure_codes.add("product_state.operation_missing")
                     continue
+                except ProductStateCollectionCancelled:
+                    raise
                 except Exception:
                     failure_codes.add("product_state.operation_read_failed")
                     continue
@@ -1630,6 +1636,8 @@ class ProductStateProjection:
                 or artifacts.requested_limit != request.artifacts_limit
             ):
                 raise TypeError("artifact provider returned an invalid section")
+        except ProductStateCollectionCancelled:
+            raise
         except Exception as exc:
             self._report_failure(
                 self._artifact_provider_id, exc, artifact_observed_at_ns
@@ -1673,6 +1681,8 @@ class ProductStateProjection:
                     or section.requested_limit != request.supplemental_limit
                 ):
                     raise TypeError("supplemental provider returned an invalid section")
+            except ProductStateCollectionCancelled:
+                raise
             except Exception as exc:
                 self._report_failure(provider_id, exc, provider_observed_at_ns)
                 section = _unavailable_supplemental_section(

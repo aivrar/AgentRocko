@@ -1559,6 +1559,25 @@ class OrchestratorFabric:
                 "waiting_approval",
             }:
                 chat_controls.append("cancel")
+                # Wave 9: a live own-tools turn holding a call on an approval card. Opaque ids only; the
+                # durable "status" stays the transcript's, and no key is added when nothing is held.
+                with self._active_chat_lock:
+                    stop = self._active_chat_cancellations.get(
+                        (capsule_id, last_turn["request_id"])
+                    )
+                held_invocation_id: str | None = None
+                if stop is None or not stop.is_set():
+                    from .chat_tool_server import held_call
+
+                    held_invocation_id = held_call(capsule_id, last_turn["request_id"])
+                if held_invocation_id is not None:
+                    transcript_summary["last_turn"][
+                        "held_approval_invocation_id"
+                    ] = held_invocation_id
+                    transcript_summary["held_approval"] = {
+                        "request_id": last_turn["request_id"],
+                        "invocation_id": held_invocation_id,
+                    }
 
         operations: list[dict[str, Any]] = []
         for operation_id in selected_operation_ids:
@@ -1795,7 +1814,7 @@ class OrchestratorFabric:
         if action in {"run_operation", "control_operation"}:
             require_branch(operation_owner(payload_id("operation_id")))
             return
-        if action in {"run_workflow", "control_workflow"}:
+        if action in {"run_workflow", "control_workflow", "recover_workflow"}:
             from .orchestration_workflow import OrchestrationWorkflowController
 
             snapshot = OrchestrationWorkflowController(self)._journal(

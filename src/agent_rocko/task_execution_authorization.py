@@ -154,7 +154,7 @@ _FILES_FOR_WORKERS_V76 = (
     'and credential folders are always refused.')
 # Source317a: 80 no longer says "allow a repair in deadline_seconds". The lead then sent a limit with every change,
 # and a sent limit was fixed: in TRIAL17B it cut a working repair round. 79 keeps its text.
-_POLICY_VERSION = 82  # Source349a: 81 adds Rocko's restart to Full auto; fullread1: 82 adds own reads. Text is 80's.
+_POLICY_VERSION = 83  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow. Text is 80's.
 # The owner chat turn's bounds have one copy, in mediated_model_tools (which also checks saved turns against them).
 OWNER_CHAT_LIMITS = {'max_turns': MAX_OWNER_CHAT_MODEL_TURNS, 'max_total_tool_calls': MAX_OWNER_CHAT_TOOL_CALLS,
                      'task_budget_seconds': MAX_OWNER_CHAT_BUDGET_SECONDS}
@@ -295,6 +295,8 @@ _POLICY_ACTION_DELTAS = (
     (71, '_ACTIONS_V71', 'add', {_WORKSPACE_MANAGE: {'write_back_prepare'}}),
     (81, '_ACTIONS_V81', 'add', {_APPLICATION_RESTART: {'restart'}}),  # Source349a
     (82, '_ACTIONS_V82', 'add_existing', _OWN_READS),  # fullread1
+    # Wave 9: recover_workflow verifies cleanup and executes zero work; only new grants gain it.
+    (83, '_ACTIONS_V83', 'add', {'application.orchestrators.manage': {'recover_workflow'}}),
 )
 
 
@@ -347,6 +349,7 @@ _ACTIONS_V69 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V69']
 _ACTIONS_V71 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V71']
 _ACTIONS_V81 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V81']
 _ACTIONS_V82 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V82']
+_ACTIONS_V83 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V83']
 
 
 def policy_actions_for_version(policy_version):
@@ -1956,7 +1959,7 @@ class TaskExecutionAuthorization:
             if invocation.tool_id == _WORKSPACE_MANAGE:
                 actions = _ACTIONS_V71[_WORKSPACE_MANAGE]  # Only the saved grant's own table permits it (Source175).
             if invocation.tool_id == 'application.orchestrators.manage':
-                actions = (actions or frozenset()) | {'model_select', 'capture_skill_candidate', 'message'}
+                actions = (actions or frozenset()) | {'model_select', 'capture_skill_candidate', 'message', 'recover_workflow'}
             if invocation.tool_id == 'application.models.hub.read':
                 actions = _ACTIONS_V42[invocation.tool_id]
             if invocation.tool_id == 'application.browser.control.effects':
@@ -1966,7 +1969,8 @@ class TaskExecutionAuthorization:
                 # Candidate recognition preserves lifecycle denials below; only the
                 # saved grant's version-specific table can actually authorize a call.
                 actions = (actions | _ACTIONS_V58.get(invocation.tool_id, frozenset())
-                           | _ACTIONS_V82.get(invocation.tool_id, frozenset()))  # fullread1: own reads.
+                           | _ACTIONS_V82.get(invocation.tool_id, frozenset())  # fullread1: own reads.
+                           | _ACTIONS_V83.get(invocation.tool_id, frozenset()))  # Wave 9: recover_workflow.
             if actions is None:
                 payload, stop = None, 'Execution grant cannot authorize this tool'
             else:

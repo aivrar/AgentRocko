@@ -53,9 +53,10 @@ class FullAutoOwnReadsPin(unittest.TestCase):
             self.assertFalse(actions & (authorization._ACTIONS_V82.get(tool, frozenset())
                                         - authorization._ACTIONS_V81.get(tool, frozenset())), tool)
 
-    def test_new_grants_record_policy_82_and_folder_allow_stays_a_stop(self):
-        self.assertEqual(authorization._POLICY_VERSION, 82)
+    def test_new_grants_record_policy_83_and_folder_allow_stays_a_stop(self):
+        self.assertEqual(authorization._POLICY_VERSION, 83)  # Wave 9: 83 adds recover_workflow only.
         self.assertNotIn('folder_allow', authorization._ACTIONS_V82['application.workspaces.manage'])
+        self.assertNotIn('folder_allow', authorization._ACTIONS_V83['application.workspaces.manage'])
         self.assertEqual(authorization._lifting_switch('application.workspaces.manage', {'action': 'folder_allow'}),
                          'folder_access')
 

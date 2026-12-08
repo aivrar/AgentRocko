@@ -13,7 +13,9 @@ import unittest
 from types import SimpleNamespace
 
 from agent_rocko.global_resource_broker import GlobalResourceLeaseRejected
+from agent_rocko.harness_event_store import HarnessExecutionLeaseUnavailable
 from agent_rocko.orchestration_workflow_runtime import _SCAN_RETRY_SECONDS, BoundedWorkflowRuntime
+from agent_rocko.resource_governed_execution import GlobalResourceAdmissionDenied
 from agent_rocko.workflow_completion_delivery import WorkflowScanStopped
 
 WF = "workflow-lease"
@@ -55,6 +57,61 @@ def _runtime(*, rejected=True, eligible=True):
             runtime._failure(workflow_id, GlobalResourceLeaseRejected("lease rejected"))
 
     runtime._worker = worker
+    return runtime
+
+
+class _Lease:
+    def __exit__(self, *exc):
+        return False
+
+
+def _real_runtime(path):
+    """The real _worker and _execute_owned; only the store, journal, controller and admission are stand-ins.
+
+    path: "worker" (job lease busy), "repeat" (controller.run finds the driver lease busy), "reconcile" (the
+    driver lease in _reconcile is busy), "admission" (the coordinator admission is denied) or "clean"."""
+    runtime = _runtime(rejected=False)
+    del runtime._worker  # The class's own _worker runs.
+    runtime.path = path
+    runtime.nested = SimpleNamespace(cancellation=lambda config, stop: None, expired=lambda config: False)
+
+    def busy(*_args, **_kwargs):
+        raise HarnessExecutionLeaseUnavailable("another process owns the executor")
+
+    def acquire_execution_lease(name):
+        runtime.go.acquire(timeout=5)
+        if runtime.path == "worker":
+            busy()
+        return _Lease()
+
+    def snapshot():
+        config = {"repeat": {"every": 60}} if runtime.path == "repeat" else {}
+        return {"config": config, "latest_run_request": None, "run_requests": [{"run_id": "r"}],
+                "status": "running", "desired_control": "running"}
+
+    def execution_lease():
+        if runtime.path == "reconcile":
+            busy()
+        return _Lease()
+
+    journal = SimpleNamespace(stream_id="stream-lease", operation_id="operation-lease", snapshot=snapshot,
+                              execution_lease=execution_lease)
+    runtime.store = SimpleNamespace(acquire_execution_lease=acquire_execution_lease)
+    runtime.controller = SimpleNamespace(
+        session=None, _journal=lambda workflow_id: journal, run=busy,
+        read=lambda workflow_id: {"status": "running", "resource_status": "clear"},
+    )
+
+    def reconcile(journal, workflow_id, owner):
+        if runtime.path == "reconcile":  # The real _reconcile, whose driver lease is busy.
+            BoundedWorkflowRuntime._reconcile(runtime, journal, workflow_id, owner)
+
+    def admitted(request, workflow_id):
+        raise GlobalResourceAdmissionDenied("the batch class is full")
+
+    runtime._reconcile = reconcile
+    runtime._complete = lambda journal: None
+    runtime._admitted = admitted
     return runtime
 
 
@@ -171,6 +228,97 @@ class LeaseRejectionBackoffTest(unittest.TestCase):
             self.assertEqual((diagnostic["retry_attempt"], diagnostic["retry_in_seconds"]),
                              (attempts, _SCAN_RETRY_SECONDS[attempts - 1]))
             self.assert_waiting(runtime, attempts, _SCAN_RETRY_SECONDS[attempts - 1])
+
+
+class LeaseUnavailableBackoffTest(unittest.TestCase):
+    """Wave 9: an execution lease held by another process backs the scanned relaunch off like a lease rejection,
+    without recording a failure; an admission denial does not back off."""
+
+    launch_and_exit = LeaseRejectionBackoffTest.launch_and_exit
+    expire = LeaseRejectionBackoffTest.expire
+    assert_waiting = LeaseRejectionBackoffTest.assert_waiting
+
+    def test_busy_lease_grows_the_delay_through_the_ladder_without_failures(self):
+        for path in ("worker", "repeat", "reconcile"):
+            with self.subTest(path=path):
+                runtime = _real_runtime(path)
+                for attempts in range(1, len(_SCAN_RETRY_SECONDS) + 2):
+                    job = self.launch_and_exit(runtime)
+                    self.assertTrue(job.lease_unavailable)
+                    self.assertFalse(job.lease_rejected)
+                    self.assert_waiting(runtime, attempts,
+                                        _SCAN_RETRY_SECONDS[min(attempts, len(_SCAN_RETRY_SECONDS)) - 1])
+                    self.expire(runtime)
+                self.assertEqual(_SCAN_RETRY_SECONDS[-1], 3600)
+                self.assertEqual(list(runtime._failures), [])
+                self.assertEqual(runtime.settled, [WF] * (len(_SCAN_RETRY_SECONDS) + 1))
+
+    def test_busy_lease_reported_from_another_thread_does_not_mark_the_job(self):
+        runtime = _real_runtime("clean")
+        runtime._execute_owned = lambda *args: None
+        with runtime._lock:
+            runtime._pending[WF] = HEAD
+        runtime._launch_pending()
+        job = runtime._jobs[WF]
+        runtime._mark_lease_unavailable(WF)
+        self.assertFalse(job.lease_unavailable)
+        runtime.go.release()
+        job.thread.join(5)
+        runtime._launch_pending()
+        self.assertFalse(job.lease_unavailable)
+        self.assertNotIn(WF, runtime._scan_retry)
+        self.assertEqual(list(runtime._failures), [])
+
+    def test_admission_denial_does_not_back_off(self):
+        runtime = _real_runtime("worker")
+        self.launch_and_exit(runtime)
+        self.expire(runtime)
+        runtime.path = "admission"
+        job = self.launch_and_exit(runtime)
+        self.assertFalse(job.lease_unavailable)
+        self.assertFalse(job.lease_rejected)
+        self.assertNotIn(WF, runtime._scan_retry)  # The earlier retry is cleared.
+        self.assertEqual(list(runtime._failures), [])
+
+    def test_clean_exit_clears_the_busy_lease_retry(self):
+        runtime = _real_runtime("worker")
+        self.launch_and_exit(runtime)
+        self.expire(runtime)
+        runtime.path = "clean"
+        runtime._execute_owned = lambda *args: None
+        job = self.launch_and_exit(runtime)
+        self.assertFalse(job.lease_unavailable)
+        self.assertNotIn(WF, runtime._scan_retry)
+        self.assertEqual(list(runtime._failures), [])
+
+    def test_moved_head_starts_the_busy_lease_ladder_over(self):
+        runtime = _real_runtime("reconcile")
+        self.launch_and_exit(runtime)
+        self.expire(runtime)
+        self.launch_and_exit(runtime)
+        self.assert_waiting(runtime, 2, _SCAN_RETRY_SECONDS[1])
+        moved = (8, "head-8")
+        self.assertFalse(runtime._scan_retry_waiting(WF, moved))
+        self.assertNotIn(WF, runtime._scan_retry)
+        self.launch_and_exit(runtime, head=moved)
+        self.assert_waiting(runtime, 1, _SCAN_RETRY_SECONDS[0], head=moved)
+
+    def test_fresh_work_clears_the_busy_lease_retry_and_is_never_backed_off(self):
+        runtime = _real_runtime("repeat")
+        self.launch_and_exit(runtime)
+        self.assertTrue(runtime._scan_retry_waiting(WF, HEAD))
+        runtime._enqueue(WF)
+        self.assertNotIn(WF, runtime._scan_retry)
+        self.assertEqual(runtime._pending, {WF: None})
+        runtime._launch_pending()
+        job = runtime._jobs[WF]
+        self.assertIsNone(job.directory_head)
+        runtime.go.release()
+        job.thread.join(5)
+        runtime._launch_pending()
+        self.assertTrue(job.lease_unavailable)
+        self.assertNotIn(WF, runtime._scan_retry)  # Fresh work (no head) clears instead of backing off.
+        self.assertEqual(list(runtime._failures), [])
 
 
 class StopEndsTheScanTest(unittest.TestCase):
