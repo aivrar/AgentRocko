@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from threading import RLock
 import time
@@ -824,175 +824,182 @@ class DurableAgentGraphAuthority:
                 else None
             )
             try:
-                checkpoint = None
                 cold = not self._snapshot_cache_initialized
                 revision = self.event_store.context_history_revision()
-                if cold and self._checkpoint_archive is not None:
-                    records = self.event_store.read_stream_events_by_type(
-                        self.stream_id, GRAPH_CHECKPOINT_EVENT, newest=True, limit=1)
-                    if records:
-                        try:
-                            checkpoint = AgentGraphCheckpoint.read(records[0], self._checkpoint_archive, self.graph_id)
-                            self._checkpoint_revision = checkpoint.snapshot.revision
-                            self._checkpoint_state = 'available'
-                        except (OSError, ValueError):
-                            self._checkpoint_state = 'unavailable'
-                prefix_revision, prefix_graph_hash = 0, None
-                checkpoint_anchor_seen = checkpoint is None
-                checkpoint_event_seen = checkpoint is None
-                verified_count = replayed_count = 0
-                used_verified_checkpoint = False
-                checkpoint_binding_hash = None
-                if (
-                    cold
-                    and checkpoint is not None
-                    and checkpoint.source_sequence >= 64
-                    and revision is not None
-                ):
-                    # OW34: require a disjoint, cryptographically bound checkpoint
-                    # proof recorded at this exact history_revision, plus live anchor
-                    # reads for both checkpoint.event and checkpoint.source_head_hash.
-                    checkpoint_binding_hash = self._checkpoint_binding_hash(
-                        checkpoint_event_sequence=checkpoint.event.sequence,
-                        checkpoint_event_hash=checkpoint.event.event_hash,
-                        source_sequence=checkpoint.source_sequence,
-                        source_head_hash=checkpoint.source_head_hash,
-                        snapshot_revision=checkpoint.snapshot.revision,
-                        snapshot_last_event_hash=checkpoint.snapshot.last_event_hash,
-                    )
-                    durable = self.event_store.verified_prefix(
-                        self._verified_checkpoint_key, revision
-                    )
-                    if durable == (checkpoint.event.sequence, checkpoint_binding_hash):
-                        try:
-                            ckpt_anchor = self.event_store.read_event_by_hash(
-                                self.stream_id, checkpoint.event.event_hash
-                            )
-                            source_anchor = self.event_store.read_event_by_hash(
-                                self.stream_id, checkpoint.source_head_hash
-                            )
-                        except (HarnessEventStoreIntegrityError, ValueError):
-                            ckpt_anchor = None
-                            source_anchor = None
-                        if (
-                            ckpt_anchor is not None
-                            and ckpt_anchor.sequence == checkpoint.event.sequence
-                            and source_anchor is not None
-                            and source_anchor.sequence == checkpoint.source_sequence
-                            and self.event_store.context_history_revision() == revision
-                        ):
-                            cursor = checkpoint.source_sequence
-                            previous_hash = checkpoint.source_head_hash
-                            state = checkpoint.snapshot
-                            checkpoint_anchor_seen = True
-                            used_verified_checkpoint = True
-                            self._saved_verified_checkpoint = (
-                                checkpoint.event.sequence,
-                                checkpoint_binding_hash,
-                                revision,
-                            )
-                while True:
-                    page = self.event_store.read_stream_page(
-                        self.stream_id,
-                        after_sequence=cursor,
-                        limit=AGENT_GRAPH_EVENT_PAGE_SIZE,
-                    )
-                    if page.stream_sequence > MAX_AGENT_GRAPH_STREAM_EVENTS:
-                        raise DurableAgentGraphIntegrityError(
-                            "agent graph stream exceeds its reconstruction limit"
+                # Wave 11: the checkpoint lookup, its anchors and the replay share one read_snapshot() (one SQLite
+                # connection, not one per page). It ends before the live history-revision checks below, so an
+                # UPDATE or DELETE committed meanwhile by another connection is never hidden by the snapshot.
+                read_snapshot = getattr(self.event_store, "read_snapshot", None)
+                with read_snapshot() if callable(read_snapshot) else nullcontext():
+                    checkpoint = None
+                    if cold and self._checkpoint_archive is not None:
+                        records = self.event_store.read_stream_events_by_type(
+                            self.stream_id, GRAPH_CHECKPOINT_EVENT, newest=True, limit=1)
+                        if records:
+                            try:
+                                checkpoint = AgentGraphCheckpoint.read(records[0], self._checkpoint_archive, self.graph_id)
+                                self._checkpoint_revision = checkpoint.snapshot.revision
+                                self._checkpoint_state = 'available'
+                            except (OSError, ValueError):
+                                self._checkpoint_state = 'unavailable'
+                    prefix_revision, prefix_graph_hash = 0, None
+                    checkpoint_anchor_seen = checkpoint is None
+                    checkpoint_event_seen = checkpoint is None
+                    verified_count = replayed_count = 0
+                    used_verified_checkpoint = False
+                    checkpoint_binding_hash = None
+                    if (
+                        cold
+                        and checkpoint is not None
+                        and checkpoint.source_sequence >= 64
+                        and revision is not None
+                    ):
+                        # OW34: require a disjoint, cryptographically bound checkpoint
+                        # proof recorded at this exact history_revision, plus live anchor
+                        # reads for both checkpoint.event and checkpoint.source_head_hash.
+                        checkpoint_binding_hash = self._checkpoint_binding_hash(
+                            checkpoint_event_sequence=checkpoint.event.sequence,
+                            checkpoint_event_hash=checkpoint.event.event_hash,
+                            source_sequence=checkpoint.source_sequence,
+                            source_head_hash=checkpoint.source_head_hash,
+                            snapshot_revision=checkpoint.snapshot.revision,
+                            snapshot_last_event_hash=checkpoint.snapshot.last_event_hash,
                         )
-                    for event in page.events:
-                        if event.previous_event_hash != previous_hash:
-                            raise DurableAgentGraphIntegrityError(
-                                "agent graph cache anchor does not match event chain"
-                            )
-                        previous_hash = event.event_hash
-                        verified_count += 1
-                        if checkpoint is not None and event.sequence <= checkpoint.source_sequence:
-                            if (event.event_type.startswith(AGENT_GRAPH_EVENT_PREFIX)
-                                    and event.payload.get('graph_id') == self.graph_id):
-                                if (event.event_type not in AGENT_GRAPH_EVENT_TYPES
-                                        or event.payload.get('schema_version') != AGENT_GRAPH_SCHEMA_VERSION
-                                        or type(event.payload.get('expected_graph_revision')) is not int
-                                        or event.payload.get('expected_graph_revision') != prefix_revision):
-                                    raise DurableAgentGraphIntegrityError('checkpoint prefix graph revision is invalid')
-                                prefix_revision += 1
-                                prefix_graph_hash = event.event_hash
-                            if event.sequence == checkpoint.source_sequence:
-                                if (event.event_hash != checkpoint.source_head_hash
-                                        or prefix_revision != checkpoint.snapshot.revision
-                                        or prefix_graph_hash != checkpoint.snapshot.last_event_hash):
-                                    raise DurableAgentGraphIntegrityError('checkpoint source does not match verified journal')
+                        durable = self.event_store.verified_prefix(
+                            self._verified_checkpoint_key, revision
+                        )
+                        if durable == (checkpoint.event.sequence, checkpoint_binding_hash):
+                            try:
+                                ckpt_anchor = self.event_store.read_event_by_hash(
+                                    self.stream_id, checkpoint.event.event_hash
+                                )
+                                source_anchor = self.event_store.read_event_by_hash(
+                                    self.stream_id, checkpoint.source_head_hash
+                                )
+                            except (HarnessEventStoreIntegrityError, ValueError):
+                                ckpt_anchor = None
+                                source_anchor = None
+                            if (
+                                ckpt_anchor is not None
+                                and ckpt_anchor.sequence == checkpoint.event.sequence
+                                and source_anchor is not None
+                                and source_anchor.sequence == checkpoint.source_sequence
+                                and self.event_store.context_history_revision() == revision
+                            ):
+                                cursor = checkpoint.source_sequence
+                                previous_hash = checkpoint.source_head_hash
                                 state = checkpoint.snapshot
                                 checkpoint_anchor_seen = True
-                            continue
-                        if checkpoint is not None and event.sequence == checkpoint.event.sequence:
-                            if event.event_hash != checkpoint.event.event_hash:
-                                raise DurableAgentGraphIntegrityError('checkpoint event changed during restoration')
-                            checkpoint_event_seen = True
-                        if not event.event_type.startswith(AGENT_GRAPH_EVENT_PREFIX):
-                            continue
-                        if event.payload.get("graph_id") != self.graph_id:
-                            continue
-                        try:
-                            state = _apply_event(
-                                state,
-                                event_type=event.event_type,
-                                payload=event.payload,
-                                event_hash=event.event_hash,
-                            )
-                            replayed_count += 1
-                        except DurableAgentGraphError:
-                            raise
-                        except Exception as exc:
-                            raise DurableAgentGraphIntegrityError(
-                                f"agent graph event {event.event_id} is invalid"
-                            ) from exc
-                    if not page.has_more:
-                        if not checkpoint_anchor_seen or not checkpoint_event_seen:
-                            raise DurableAgentGraphIntegrityError('checkpoint anchor is missing from verified journal')
-                        if previous_hash != page.stream_head_hash:
-                            raise DurableAgentGraphIntegrityError(
-                                "agent graph cache does not match stream head"
-                            )
-                        if used_verified_checkpoint and self.event_store.context_history_revision() != revision:
-                            raise DurableAgentGraphIntegrityError(
-                                "agent graph history changed during restoration"
-                            )
-                        self._cached_snapshot = state
-                        self._cached_stream_sequence = page.next_sequence
-                        self._cached_stream_head_hash = page.stream_head_hash
-                        self._snapshot_cache_initialized = True
-                        after_revision = self.event_store.context_history_revision()
-                        if cold and revision is not None and after_revision == revision:
-                            self._verified_from_seq1_revision = revision
-                            if checkpoint is not None and checkpoint.source_sequence >= 64:
-                                binding_hash = checkpoint_binding_hash or self._checkpoint_binding_hash(
-                                    checkpoint_event_sequence=checkpoint.event.sequence,
-                                    checkpoint_event_hash=checkpoint.event.event_hash,
-                                    source_sequence=checkpoint.source_sequence,
-                                    source_head_hash=checkpoint.source_head_hash,
-                                    snapshot_revision=checkpoint.snapshot.revision,
-                                    snapshot_last_event_hash=checkpoint.snapshot.last_event_hash,
-                                )
-                                self._verified_checkpoint = (
+                                used_verified_checkpoint = True
+                                self._saved_verified_checkpoint = (
                                     checkpoint.event.sequence,
-                                    binding_hash,
+                                    checkpoint_binding_hash,
                                     revision,
                                 )
-                        elif after_revision != self._verified_from_seq1_revision:
-                            self._verified_from_seq1_revision = None
-                            self._verified_checkpoint = None
-                        if cold:
-                            self._restore_verified_events = verified_count
-                            self._restore_replayed_events = replayed_count
-                            self._checkpoint_restored = checkpoint is not None
-                        return state
-                    if page.next_sequence <= cursor:
-                        raise DurableAgentGraphIntegrityError(
-                            "agent graph event paging made no progress"
+                    while True:
+                        page = self.event_store.read_stream_page(
+                            self.stream_id,
+                            after_sequence=cursor,
+                            limit=AGENT_GRAPH_EVENT_PAGE_SIZE,
                         )
-                    cursor = page.next_sequence
+                        if page.stream_sequence > MAX_AGENT_GRAPH_STREAM_EVENTS:
+                            raise DurableAgentGraphIntegrityError(
+                                "agent graph stream exceeds its reconstruction limit"
+                            )
+                        for event in page.events:
+                            if event.previous_event_hash != previous_hash:
+                                raise DurableAgentGraphIntegrityError(
+                                    "agent graph cache anchor does not match event chain"
+                                )
+                            previous_hash = event.event_hash
+                            verified_count += 1
+                            if checkpoint is not None and event.sequence <= checkpoint.source_sequence:
+                                if (event.event_type.startswith(AGENT_GRAPH_EVENT_PREFIX)
+                                        and event.payload.get('graph_id') == self.graph_id):
+                                    if (event.event_type not in AGENT_GRAPH_EVENT_TYPES
+                                            or event.payload.get('schema_version') != AGENT_GRAPH_SCHEMA_VERSION
+                                            or type(event.payload.get('expected_graph_revision')) is not int
+                                            or event.payload.get('expected_graph_revision') != prefix_revision):
+                                        raise DurableAgentGraphIntegrityError('checkpoint prefix graph revision is invalid')
+                                    prefix_revision += 1
+                                    prefix_graph_hash = event.event_hash
+                                if event.sequence == checkpoint.source_sequence:
+                                    if (event.event_hash != checkpoint.source_head_hash
+                                            or prefix_revision != checkpoint.snapshot.revision
+                                            or prefix_graph_hash != checkpoint.snapshot.last_event_hash):
+                                        raise DurableAgentGraphIntegrityError('checkpoint source does not match verified journal')
+                                    state = checkpoint.snapshot
+                                    checkpoint_anchor_seen = True
+                                continue
+                            if checkpoint is not None and event.sequence == checkpoint.event.sequence:
+                                if event.event_hash != checkpoint.event.event_hash:
+                                    raise DurableAgentGraphIntegrityError('checkpoint event changed during restoration')
+                                checkpoint_event_seen = True
+                            if not event.event_type.startswith(AGENT_GRAPH_EVENT_PREFIX):
+                                continue
+                            if event.payload.get("graph_id") != self.graph_id:
+                                continue
+                            try:
+                                state = _apply_event(
+                                    state,
+                                    event_type=event.event_type,
+                                    payload=event.payload,
+                                    event_hash=event.event_hash,
+                                )
+                                replayed_count += 1
+                            except DurableAgentGraphError:
+                                raise
+                            except Exception as exc:
+                                raise DurableAgentGraphIntegrityError(
+                                    f"agent graph event {event.event_id} is invalid"
+                                ) from exc
+                        if not page.has_more:
+                            if not checkpoint_anchor_seen or not checkpoint_event_seen:
+                                raise DurableAgentGraphIntegrityError(
+                                    'checkpoint anchor is missing from verified journal')
+                            if previous_hash != page.stream_head_hash:
+                                raise DurableAgentGraphIntegrityError(
+                                    "agent graph cache does not match stream head"
+                                )
+                            break
+                        if page.next_sequence <= cursor:
+                            raise DurableAgentGraphIntegrityError(
+                                "agent graph event paging made no progress"
+                            )
+                        cursor = page.next_sequence
+                if used_verified_checkpoint and self.event_store.context_history_revision() != revision:
+                    raise DurableAgentGraphIntegrityError(
+                        "agent graph history changed during restoration"
+                    )
+                self._cached_snapshot = state
+                self._cached_stream_sequence = page.next_sequence
+                self._cached_stream_head_hash = page.stream_head_hash
+                self._snapshot_cache_initialized = True
+                after_revision = self.event_store.context_history_revision()
+                if cold and revision is not None and after_revision == revision:
+                    self._verified_from_seq1_revision = revision
+                    if checkpoint is not None and checkpoint.source_sequence >= 64:
+                        binding_hash = checkpoint_binding_hash or self._checkpoint_binding_hash(
+                            checkpoint_event_sequence=checkpoint.event.sequence,
+                            checkpoint_event_hash=checkpoint.event.event_hash,
+                            source_sequence=checkpoint.source_sequence,
+                            source_head_hash=checkpoint.source_head_hash,
+                            snapshot_revision=checkpoint.snapshot.revision,
+                            snapshot_last_event_hash=checkpoint.snapshot.last_event_hash,
+                        )
+                        self._verified_checkpoint = (
+                            checkpoint.event.sequence,
+                            binding_hash,
+                            revision,
+                        )
+                elif after_revision != self._verified_from_seq1_revision:
+                    self._verified_from_seq1_revision = None
+                    self._verified_checkpoint = None
+                if cold:
+                    self._restore_verified_events = verified_count
+                    self._restore_replayed_events = replayed_count
+                    self._checkpoint_restored = checkpoint is not None
+                return state
             except (HarnessEventStoreIntegrityError, ValueError) as exc:
                 raise DurableAgentGraphIntegrityError(str(exc)) from exc
 

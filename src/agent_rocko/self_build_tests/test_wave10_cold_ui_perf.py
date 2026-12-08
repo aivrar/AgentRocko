@@ -723,10 +723,16 @@ class TerminalSummaryCacheTests(unittest.TestCase):
             self.assertEqual([path.name for path in self.root.iterdir() if path.name.endswith(".tmp")], [])
 
     def test_cancellation_propagates_for_cached_and_uncached_operations(self) -> None:
-        # Cancelled before anything is written: no cache file appears.
+        # Cancelled before any operation is verified: no cache file appears.
+        with self.assertRaises(ProductStateCollectionCancelled):
+            _World(self.root).read(cancellation_requested=_cancel_on_call(2))
+        self.assertFalse(self.cache_path.exists())
+        # Wave 11: cancelled after op-a is verified: op-a's summary is kept.
+        self._new_process()
         with self.assertRaises(ProductStateCollectionCancelled):
             _World(self.root).read(cancellation_requested=_cancel_on_call(3))
-        self.assertFalse(self.cache_path.exists())
+        self.assertEqual(set(self._envelope()["entries"]), {"op-a-cancelled"})
+        self._new_process()
         _World(self.root).read()
         self.assertTrue(self.cache_path.exists())
         # Checks: page start, then one per operation; op-a is a cache hit, op-c is not.

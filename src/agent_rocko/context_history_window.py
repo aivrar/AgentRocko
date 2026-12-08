@@ -1,5 +1,6 @@
 """Bounded chat input over canonical history; no second conversation store."""
 from collections import OrderedDict, deque
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 import threading
 
@@ -90,6 +91,17 @@ class _Prefix:
 _SAVE_EVERY_EVENTS = 256  # Source261: the most a restart re-verifies of a stream whose prefix was saved.
 
 
+class BackgroundPrefixCheckpointing:
+    """Wave 11: one thread's background_prefix_checkpointing() scope. verify() saves the stream's verified prefix
+    every `every_events` newly verified events of a cold walk and when it yields, so an interrupted background walk
+    resumes from there after a restart. uncounted_periodic_streams holds the streams such a save wrote that no later
+    save_verified() call on this thread has reported yet: the caller counts each of them once."""
+
+    def __init__(self, every_events):
+        self.every_events = every_events
+        self.uncounted_periodic_streams = set()
+
+
 class HistoryCheckUnfinished(Exception):
     """sw28: a history read stopped at its caller's deadline or stop before it finished; nothing is answered from it.
     What verify() proved stays as the stream's prefix (in memory, as a finished walk keeps it), so the next read of
@@ -119,14 +131,40 @@ class ContextHistoryWindows:
         # Source261: how far each stream's whole-stream prefix is saved durably, so a restart starts from it.
         self.saved = OrderedDict()
         self.rejected_records = 0  # Saved prefixes whose event didn't match; each meant a full verify.
+        self._background = threading.local()  # Wave 11: this thread's BackgroundPrefixCheckpointing, if any.
+
+    @contextmanager
+    def background_prefix_checkpointing(self, *, every_events=1024):
+        """Wave 11: let verify() on this thread write its verified prefix during a long cold walk (every
+        `every_events` events) and when it yields. Off on every thread unless entered; only background passes enter
+        it, so a foreground read still writes nothing. A nested scope replaces the outer one until it ends."""
+        if isinstance(every_events, bool) or not isinstance(every_events, int) or every_events < 1:
+            raise ValueError("every_events must be a positive integer")
+        scope = BackgroundPrefixCheckpointing(every_events)
+        outer = getattr(self._background, "scope", None)
+        self._background.scope = scope
+        try:
+            yield scope
+        finally:
+            self._background.scope = outer
+
+    def _read_batch(self):
+        """Wave 11: one read_snapshot() for a run of verify() reads (one SQLite connection, not one per page)."""
+        opener = getattr(self.events, "read_snapshot", None)
+        return opener() if callable(opener) else nullcontext()
+
+    def _outer_snapshot_held(self):
+        """A caller's read_snapshot() is open on this thread: verify() can neither leave it nor write inside it."""
+        return getattr(getattr(self.events, "_pinned", None), "connection", None) is not None
+
+    def _checkpoint(self, scope, stream_id):
+        if self._save_verified(stream_id):
+            scope.uncounted_periodic_streams.add(stream_id)
 
     def verify(self, source, expected=None, *, should_yield=None):
         # sw28: should_yield (a caller's deadline or stop) is checked after each page, so every call makes progress;
         # when it answers True the walk keeps what it proved and raises HistoryCheckUnfinished. With no history
         # revision nothing can be kept, so such a walk never stops early: it runs to its end, as before.
-        from .context_checkpoint import ContextCheckpointIntegrityError
-        from .harness_event_store import HarnessEventStoreIntegrityError
-
         expected = expected or {}
         revision = self.events.context_history_revision()
         key = (source.stream_id, source.first_sequence)
@@ -134,6 +172,24 @@ class ContextHistoryWindows:
             prior = self.prefixes.get(key) if revision is not None else None
         if prior is not None and prior.revision != revision:
             prior = None
+        # Wave 11: the reads share one read_snapshot() per batch. A batch ends before every live history-revision
+        # check, so an UPDATE or DELETE committed meanwhile by another connection is never hidden by the snapshot.
+        # Inside a caller's snapshot the reads simply borrow it, as before, and nothing is written.
+        outer_snapshot = self._outer_snapshot_held()
+        scope = getattr(self._background, "scope", None)
+        if outer_snapshot or revision is None or source.first_sequence != 1:
+            scope = None
+        batch = ExitStack()
+        try:
+            batch.enter_context(self._read_batch())
+            return self._verify_in_batches(source, expected, should_yield, revision, key, prior, batch, scope)
+        finally:
+            batch.close()
+
+    def _verify_in_batches(self, source, expected, should_yield, revision, key, prior, batch, scope):
+        from .context_checkpoint import ContextCheckpointIntegrityError
+        from .harness_event_store import HarnessEventStoreIntegrityError
+
         if prior is None and revision is not None and source.first_sequence == 1:
             # Source261: after a restart, start from the prefix verified at this exact history revision. Appends
             # only extend a hash-chained stream, and any SQL edit of history changes the revision.
@@ -164,6 +220,7 @@ class ContextHistoryWindows:
                 raise ContextCheckpointIntegrityError("checkpoint source boundary changed")
             cursor, last_hash = source.last_sequence, boundary.event_hash
         observed = {}
+        unsaved = 0  # Events verified since this walk's last background checkpoint.
         try:
             while cursor < source.last_sequence:
                 page = self.events.read_stream_page(source.stream_id,
@@ -175,13 +232,29 @@ class ContextHistoryWindows:
                 for event in page.events:
                     if event.event_id in expected:
                         observed[event.event_id] = event
+                unsaved += page.next_sequence - cursor
                 cursor, last_hash = page.next_sequence, page.events[-1].event_hash
                 if (should_yield is not None and revision is not None and cursor < source.last_sequence
                         and should_yield()):
+                    batch.close()
                     if self.events.context_history_revision() == revision:
                         self._keep(key, revision, cursor, last_hash)
+                        if scope is not None:
+                            self._checkpoint(scope, source.stream_id)
                     raise HistoryCheckUnfinished(cursor - source.first_sequence + 1,
                                                  source.last_sequence - source.first_sequence + 1)
+                if scope is not None and unsaved >= scope.every_events and cursor < source.last_sequence:
+                    # Wave 11: a background walk saves its progress outside the snapshot (no write runs inside
+                    # one), then goes on in a fresh one. A changed revision would refuse the walk at its end anyway.
+                    batch.close()
+                    if self.events.context_history_revision() != revision:
+                        with self.lock:
+                            self.prefixes.clear()
+                        raise ContextCheckpointIntegrityError("checkpoint source changed during verification")
+                    self._keep(key, revision, cursor, last_hash)
+                    self._checkpoint(scope, source.stream_id)
+                    unsaved = 0
+                    batch.enter_context(self._read_batch())
             if last_hash != source.head_event_hash:
                 raise ContextCheckpointIntegrityError("checkpoint source head hash mismatch")
             # A cached prefix never substitutes for exact cited message reads.
@@ -189,6 +262,7 @@ class ContextHistoryWindows:
             for event in self.events.read_events(source.stream_id, missing):
                 if source.first_sequence <= event.sequence <= source.last_sequence:
                     observed[event.event_id] = event
+            batch.close()
             after = self.events.context_history_revision()
             if after != revision:
                 with self.lock:
@@ -220,6 +294,15 @@ class ContextHistoryWindows:
         (a checkpoint commit) and the idle routing pass after startup call this. Written once it spares a restart 256
         or more events of verify, then after each 256 more. A failed write only means a fuller verify after the next
         restart. True when a record was written."""
+        if not self._save_verified(stream_id):
+            return False
+        scope = getattr(self._background, "scope", None)
+        if scope is not None:
+            # Wave 11: this call reports the stream itself; a periodic save of it is no longer uncounted.
+            scope.uncounted_periodic_streams.discard(stream_id)
+        return True
+
+    def _save_verified(self, stream_id):
         revision = self.events.context_history_revision()
         with self.lock:
             prefix = self.prefixes.get((stream_id, 1))

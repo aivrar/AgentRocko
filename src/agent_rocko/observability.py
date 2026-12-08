@@ -30,6 +30,7 @@ from bisect import bisect_left
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
@@ -787,6 +788,8 @@ _FILTER_SIDECAR_DIGEST_BYTES = 32
 # Windows, where a mapped file blocks renames and unlinks of the store and its journal.
 _OBSERVABILITY_CACHE_SIZE_KIB = 65536
 _OBSERVABILITY_MMAP_BYTES = 268435456
+# W11: the same POSIX-only rule for attached segments and the frozen-filter scan.
+_OBSERVABILITY_MMAP_ENABLED = os.name != "nt"
 # W7: a COMMIT refused with SQLITE_BUSY keeps its transaction; it is retried for this long.
 _COMMIT_BUSY_RETRY_SECONDS = 30.0
 _COMMIT_BUSY_MAX_DELAY_SECONDS = 1.0
@@ -1043,6 +1046,11 @@ class _FrozenIdentityFilter:
         return False
 
 
+# One collectors() row: (definition_json, parsed definition, row fields with the
+# stored freshness).  Never mutated; collectors() returns deep copies.
+_CollectorEntry = tuple[bytes, dict[str, Any], dict[str, Any]]
+
+
 class ObservabilityAuthority:
     """Bounded SQLite history and collector-health registry."""
 
@@ -1119,6 +1127,18 @@ class ObservabilityAuthority:
         self._batch: dict[str, Any] | None = None
         # (st_dev, st_ino) of the store file and its generation, read once per file.
         self._generation_cache: tuple[tuple[int, int], str] | None = None
+        # W11: collectors() snapshot (file token, parsed rows).  It has its own lock, so
+        # a reader never waits for self._lock or a writer's SQLite lock; it is served
+        # while the token (identity, size, mtime, SQLite change counter) still matches
+        # the store file, or while this authority's own write holds the write lock.
+        # It starts cold and only a read warms it; a warm one is re-read after each
+        # of this authority's commits.
+        self._collectors_cache_lock = threading.Lock()
+        self._collectors_cache: (
+            tuple[tuple[int, int, int, int, int], tuple[_CollectorEntry, ...]] | None
+        ) = None
+        self._collectors_own_write = 0
+        self._writer_tracks_collectors_write = False
         self._prepare()
         self._initialize()
 
@@ -1359,6 +1379,8 @@ class ObservabilityAuthority:
         ):
             if self._file_identity() != self._writer_identity:
                 # The store was replaced: its old segments' filters and retry throttles no longer apply.
+                with self._collectors_cache_lock:
+                    self._collectors_cache = None
                 with self._filter_lock:
                     stale = [path for path in self._frozen_filters if path in self._segment_files()]
                     self._frozen_filters.clear()
@@ -1398,6 +1420,8 @@ class ObservabilityAuthority:
                 connection.close()
             except Exception:
                 pass
+        # A write discarded before its COMMIT returned (rolled back, failed or closed).
+        self._end_collectors_write()
 
     def _release_writer(self) -> None:
         """After a top-level write: close the writer unless it is kept open."""
@@ -1491,6 +1515,7 @@ class ObservabilityAuthority:
         connection.execute("BEGIN IMMEDIATE")
         key = self._segment_key(connection)
         if self._writer_tables is not None and key == self._writer_segment_key:
+            self._begin_collectors_write()
             return connection, list(self._writer_tables)
         attached = [
             row[1] for row in connection.execute("PRAGMA database_list").fetchall()
@@ -1506,16 +1531,24 @@ class ObservabilityAuthority:
         self._size_segment_caches(connection, tables)
         self._writer_tables = list(tables)
         self._writer_segment_key = key
+        self._begin_collectors_write()
         return connection, tables
 
     @staticmethod
     def _size_segment_caches(connection: sqlite3.Connection, tables: list[str]) -> None:
         """Give attached segments the writer's page cache: an unqualified cache_size
         sets only main, and the active segment takes every insert.  The cache grows
-        only as pages are read, so a rarely searched frozen segment stays small."""
+        only as pages are read, so a rarely searched frozen segment stays small.
+        W11: on POSIX each segment also gets main's bounded read mapping (an older
+        SQLite that refuses it keeps the page cache alone); journal and sync are unchanged."""
         for schema in tables:
             if schema != "main":
                 connection.execute(f"PRAGMA {schema}.cache_size=-{_OBSERVABILITY_CACHE_SIZE_KIB}")
+                if _OBSERVABILITY_MMAP_ENABLED:
+                    try:
+                        connection.execute(f"PRAGMA {schema}.mmap_size={_OBSERVABILITY_MMAP_BYTES}")
+                    except sqlite3.OperationalError:
+                        pass
 
     def _remember_segments(self, connection: sqlite3.Connection, tables: list[str]) -> None:
         """Before COMMIT: record the segment state this transaction leaves behind."""
@@ -1582,6 +1615,7 @@ class ObservabilityAuthority:
                     if all(saved.get(cid) == digest for cid, (digest, _raw) in prepared.items()):
                         return
                     connection.execute("BEGIN IMMEDIATE")
+                    self._begin_collectors_write()
                 count = int(
                     connection.execute(
                         "SELECT COUNT(*) FROM observability_collectors"
@@ -1610,7 +1644,7 @@ class ObservabilityAuthority:
                     savepoint_active = False
                     batch["dirty"] = True
                 else:
-                    self._commit(connection)
+                    self._commit_write(connection)
             except BaseException:
                 if not in_batch:
                     self._discard_writer()
@@ -1786,8 +1820,9 @@ class ObservabilityAuthority:
             connection = self._writer()
             try:
                 connection.execute("BEGIN IMMEDIATE")
+                self._begin_collectors_write()
                 self._apply_collector_run(connection, parameters)
-                self._commit(connection)
+                self._commit_write(connection)
             except BaseException:
                 self._discard_writer()
                 raise
@@ -1923,11 +1958,13 @@ class ObservabilityAuthority:
                     self._apply_collected_events(connection, collector_id, update)
                 if segment_counts:
                     self._remember_segments(connection, tables)
-                self._commit(connection)
+                self._commit_write(connection)
                 batch["committed"] += batch["uncommitted"]
                 batch["uncommitted"] = 0
-            elif connection.in_transaction:
-                connection.execute("ROLLBACK")
+            else:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                self._end_collectors_write()
         except BaseException:
             self._discard_writer()
             raise
@@ -2204,7 +2241,14 @@ class ObservabilityAuthority:
             # lock, then is retried, instead of blocking writers for a 5 s lock wait.
             connection.execute("PRAGMA busy_timeout=250")
             connection.execute("PRAGMA trusted_schema=OFF")
-            connection.execute("PRAGMA cache_size=-16384")
+            # W11: the writer's page cache and (POSIX only) bounded read mapping, so a
+            # 128 MiB segment's index scan reads warm pages instead of taking minutes.
+            connection.execute(f"PRAGMA cache_size=-{_OBSERVABILITY_CACHE_SIZE_KIB}")
+            if _OBSERVABILITY_MMAP_ENABLED:
+                try:
+                    connection.execute(f"PRAGMA mmap_size={_OBSERVABILITY_MMAP_BYTES}")
+                except sqlite3.OperationalError:
+                    pass
 
             def read(sql: str, parameters: tuple[Any, ...] = ()) -> list[Any]:
                 # One short autocommit read under the store lock; SHARED ends with it.
@@ -2518,7 +2562,7 @@ class ObservabilityAuthority:
         def replay(existing: sqlite3.Row) -> dict[str, Any]:
             self._check_replay(existing, digest)
             entering("commit")
-            self._commit(connection)
+            self._commit_write(connection)
             entering("decode_and_close")
             return self._event_from_row(existing)
 
@@ -2617,7 +2661,7 @@ class ObservabilityAuthority:
         self._segments.enforce_total_budget(connection, tables)
         if table != 'main':
             self._remember_segments(connection, tables)
-        self._commit(connection)
+        self._commit_write(connection)
         self._remember_identity(event, table, sequence)
         entering("decode_and_close")
         return self._event_from_row(row)
@@ -2688,7 +2732,27 @@ class ObservabilityAuthority:
         }
 
     def collectors(self, *, now_ns: int | None = None) -> tuple[dict[str, Any], ...]:
+        """Every registered collector, freshness judged at now_ns.
+
+        Served without SQLite from the snapshot while it provably equals the
+        stored registry (see _collectors_cache), so a product-state read never
+        waits for a telemetry write.  Otherwise read as before; the read warms
+        the snapshot when the store file was unchanged across it.
+        """
         now = max(time.time_ns(), 1) if now_ns is None else _positive(now_ns, "now_ns")
+        with self._collectors_cache_lock:
+            cached = self._collectors_cache
+            if cached is not None and self._collectors_own_write > 0:
+                # This authority's write holds the store's write lock: nothing committed since.
+                return self._render_collectors(cached[1], now)
+        if cached is not None:
+            token = self._collectors_file_token()
+            with self._collectors_cache_lock:
+                cached = self._collectors_cache
+                if cached is not None and (
+                    self._collectors_own_write > 0 or (token is not None and cached[0] == token)
+                ):
+                    return self._render_collectors(cached[1], now)
 
         def read() -> list[sqlite3.Row]:
             with self._connection() as connection:
@@ -2696,36 +2760,163 @@ class ObservabilityAuthority:
                     "SELECT * FROM observability_collectors ORDER BY collector_id"
                 ).fetchall()
 
+        before = self._collectors_file_token()
         rows = self._read_retrying(read)
-        result = []
+        entries = self._collector_entries(rows, () if cached is None else cached[1])
+        after = self._collectors_file_token()
+        if before is not None and before == after:
+            with self._collectors_cache_lock:
+                # During an own write the snapshot it validated stays authoritative.
+                if self._collectors_own_write == 0:
+                    self._collectors_cache = (after, entries)
+        return self._render_collectors(entries, now)
+
+    # -- collectors() snapshot -------------------------------------------------
+
+    def _collectors_file_token(self) -> tuple[int, int, int, int, int] | None:
+        """(st_dev, st_ino, st_size, st_mtime_ns, SQLite file change counter) of the store.
+
+        The change counter (header bytes 24..28) grows with every commit that
+        changes the file, also when its size and a coarse mtime do not.  The
+        read takes no SQLite lock (those live at 0x40000000), so it never waits.
+        """
+        try:
+            with open(self.database_path, "rb") as handle:
+                status = os.fstat(handle.fileno())
+                handle.seek(24)
+                header = handle.read(4)
+        except OSError:
+            return None
+        if len(header) != 4:
+            return None
+        return (
+            status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns,
+            int.from_bytes(header, "big"),
+        )
+
+    @staticmethod
+    def _collector_entries(
+        rows: Iterable[sqlite3.Row], known: Iterable[_CollectorEntry] = ()
+    ) -> tuple[_CollectorEntry, ...]:
+        """Parse collector rows; an unchanged definition_json reuses its parsed definition."""
+        parsed = {raw: definition for raw, definition, _fields in known}
+        entries = []
         for row in rows:
-            definition = loads_bounded_json(
-                bytes(row["definition_json"]), max_bytes=MAX_OBSERVABILITY_EVENT_BYTES
-            )
-            freshness = str(row["freshness"])
-            last_success = row["last_success_ns"]
+            raw = bytes(row["definition_json"])
+            definition = parsed.get(raw)
+            if definition is None:
+                definition = loads_bounded_json(raw, max_bytes=MAX_OBSERVABILITY_EVENT_BYTES)
+            entries.append((raw, definition, {
+                "state": row["state"],
+                "freshness": str(row["freshness"]),
+                "completeness": row["completeness"],
+                "last_attempt_ns": row["last_attempt_ns"],
+                "last_success_ns": row["last_success_ns"],
+                "coverage_start_ns": row["coverage_start_ns"],
+                "coverage_end_ns": row["coverage_end_ns"],
+                "watermark": row["watermark"],
+                "accepted_events": int(row["accepted_events"]),
+                "dropped_events": int(row["dropped_events"]),
+                "rejected_events": int(row["rejected_events"]),
+                "error_code": row["error_code"],
+            }))
+        return tuple(entries)
+
+    @staticmethod
+    def _render_collectors(
+        entries: Iterable[_CollectorEntry], now: int
+    ) -> tuple[dict[str, Any], ...]:
+        """Fresh dicts (deep-copied definitions) with freshness judged at `now`."""
+        result = []
+        for _raw, definition, fields in entries:
+            freshness = fields["freshness"]
+            last_success = fields["last_success_ns"]
             if last_success is not None and now - int(last_success) > int(
                 definition["max_lag_ns"]
             ):
                 freshness = "stale"
-            result.append(
-                {
-                    **definition,
-                    "state": row["state"],
-                    "freshness": freshness,
-                    "completeness": row["completeness"],
-                    "last_attempt_ns": row["last_attempt_ns"],
-                    "last_success_ns": last_success,
-                    "coverage_start_ns": row["coverage_start_ns"],
-                    "coverage_end_ns": row["coverage_end_ns"],
-                    "watermark": row["watermark"],
-                    "accepted_events": int(row["accepted_events"]),
-                    "dropped_events": int(row["dropped_events"]),
-                    "rejected_events": int(row["rejected_events"]),
-                    "error_code": row["error_code"],
-                }
-            )
+            result.append({**deepcopy(definition), **fields, "freshness": freshness})
         return tuple(result)
+
+    def _begin_collectors_write(self) -> None:
+        """Right after BEGIN IMMEDIATE (the caller holds self._lock).
+
+        Until this write's COMMIT returns no other connection can commit, so a
+        snapshot that matches the file now keeps serving readers without a
+        file check.  A cold snapshot stays cold; a stale one is dropped.
+        """
+        if self._collectors_cache is None and not self._writer_tracks_collectors_write:
+            return
+        token = self._collectors_file_token()
+        with self._collectors_cache_lock:
+            if self._writer_tracks_collectors_write:
+                # Never expected: an earlier write's end was missed.  Do not leak it.
+                self._writer_tracks_collectors_write = False
+                self._collectors_own_write = max(0, self._collectors_own_write - 1)
+            cached = self._collectors_cache
+            if cached is None:
+                return
+            if token is not None and cached[0] == token:
+                self._collectors_own_write += 1
+                self._writer_tracks_collectors_write = True
+            else:
+                self._collectors_cache = None
+
+    def _end_collectors_write(self, connection: sqlite3.Connection | None = None) -> None:
+        """After COMMIT returned (connection given) or the write was discarded (None).
+
+        Readers check the file token again from here on.  After a commit the
+        snapshot is re-read on the writer connection with its token, both under
+        one SHARED lock, so the pair is exact even if another connection
+        committed right after this one.
+        """
+        with self._collectors_cache_lock:
+            if not self._writer_tracks_collectors_write:
+                return
+            self._writer_tracks_collectors_write = False
+            self._collectors_own_write = max(0, self._collectors_own_write - 1)
+            cached = self._collectors_cache
+        if connection is None or cached is None:
+            return
+        refreshed = self._read_collectors_snapshot(connection, cached[1])
+        if refreshed is not None:
+            with self._collectors_cache_lock:
+                self._collectors_cache = refreshed
+
+    def _read_collectors_snapshot(
+        self, connection: sqlite3.Connection, known: tuple[_CollectorEntry, ...]
+    ) -> tuple[tuple[int, int, int, int, int], tuple[_CollectorEntry, ...]] | None:
+        """(token, entries) read together on an idle writer; never waits and never raises.
+
+        A busy lock or any failure returns None: the write already committed,
+        and readers then validate the file and read it themselves.
+        """
+        try:
+            timeout = int(connection.execute("PRAGMA busy_timeout").fetchone()[0])
+            connection.execute("PRAGMA busy_timeout=0")
+            try:
+                connection.execute("BEGIN")
+                rows = connection.execute(
+                    "SELECT * FROM observability_collectors ORDER BY collector_id"
+                ).fetchall()
+                # The SHARED lock is held until the transaction ends: no commit meanwhile.
+                token = self._collectors_file_token()
+            finally:
+                try:
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+                finally:
+                    connection.execute(f"PRAGMA busy_timeout={timeout}")
+            if token is None:
+                return None
+            return token, self._collector_entries(rows, known)
+        except Exception:
+            return None
+
+    def _commit_write(self, connection: sqlite3.Connection) -> None:
+        """COMMIT a write, then refresh the collectors() snapshot it kept warm."""
+        self._commit(connection)
+        self._end_collectors_write(connection)
 
     def snapshot(self, *, since_ns: int | None = None) -> dict[str, Any]:
         since = (
