@@ -452,6 +452,10 @@ def is_sqlite_busy(error: BaseException) -> bool:
 
 WAL_SIZE_LIMIT_BYTES = 64 * 1024 ** 2  # After a checkpoint. A long reader can hold it larger until it ends.
 WAL_CHECKPOINT_PAGES = 1000  # SQLite's default.
+# Wave 11: a cold walk of a long stream on a 400+ MiB events.sqlite3 thrashed SQLite's default 2 MiB page cache.
+_SQLITE_CACHE_SIZE_KIB = -65536  # Negative: KiB, so 64 MiB per connection (allocated only as pages are read).
+_SQLITE_POSIX_MMAP_SIZE_BYTES = 536_870_912  # 512 MiB read mapping; POSIX only (Windows keeps plain reads).
+_HISTORY_SCHEMA_DIGEST_MASK = (1 << 63) - 1
 
 
 def _wal_checkpoint_pages() -> int:
@@ -463,6 +467,18 @@ def _wal_checkpoint_pages() -> int:
     if limit == resource.RLIM_INFINITY:
         return WAL_CHECKPOINT_PAGES
     return max(16, min(WAL_CHECKPOINT_PAGES, limit // (2 * 4096)))
+
+
+def _history_schema_digest(connection) -> int:
+    """Wave 11: a positive 63-bit digest of every table and trigger definition (indexes excluded), so additive
+    indexes keep history proofs while any table or trigger change invalidates them."""
+    rows = connection.execute(
+        "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table', 'trigger') "
+        "AND name NOT LIKE 'sqlite_%' ORDER BY type, name").fetchall()
+    canonical = json.dumps([(row[0], row[1], row[2], row[3]) for row in rows],
+                           separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    digest = hashlib.blake2b(canonical, digest_size=8).digest()
+    return (int.from_bytes(digest, "big") & _HISTORY_SCHEMA_DIGEST_MASK) or 1
 
 
 class _SnapshotConnection:
@@ -802,6 +818,9 @@ class HarnessEventStore:
             connection.execute(f"PRAGMA wal_autocheckpoint={_wal_checkpoint_pages()}")
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA trusted_schema=OFF")
+            connection.execute(f"PRAGMA cache_size={_SQLITE_CACHE_SIZE_KIB}")
+            if os.name != "nt":
+                connection.execute(f"PRAGMA mmap_size={_SQLITE_POSIX_MMAP_SIZE_BYTES}")
         except BaseException:
             # Ownership reaches the caller only after every setup step succeeds.
             connection.close()
@@ -810,7 +829,8 @@ class HarnessEventStore:
 
     # Wave 10 (boot): harness_streams_descriptor_cover holds every harness_streams column, so descriptor reads by
     # stream_id never touch a table page. Listed here, an existing schema-v1 database lacking it takes the normal
-    # IF NOT EXISTS initialization once (a one-time scan of harness_streams); no schema-version change.
+    # IF NOT EXISTS initialization once (a one-time scan of harness_streams); user_version stays. SQLite's own
+    # schema_version still moves, which context_history_revision() ignores for indexes since Wave 11.
     _REQUIRED_SCHEMA_OBJECTS = frozenset({
         ("table", "harness_streams"),
         ("table", "harness_events"),
@@ -1256,6 +1276,10 @@ class HarnessEventStore:
         Updates/deletes made through other SQLite clients also fire the triggers.
         A missing guard disables reuse; database replacement/schema changes also
         invalidate proofs. Ordinary appends still require verified suffix reads.
+
+        Wave 11: the schema element is a digest of the tables and triggers only, not PRAGMA schema_version, which
+        SQLite bumps on every DDL. An additive CREATE/DROP INDEX once wiped every verified prefix, routing scan,
+        agent-graph checkpoint proof and terminal summary at once; a table or trigger change still invalidates them.
         """
         identity = self.database_path.stat()
         connection = self._connect()
@@ -1283,7 +1307,7 @@ class HarnessEventStore:
                     "SELECT store_id FROM harness_store_identity WHERE singleton=1").fetchone()
             except sqlite3.OperationalError:
                 return None
-            schema = connection.execute("PRAGMA schema_version").fetchone()[0]
+            schema = _history_schema_digest(connection)
             if (
                 revision is None
                 or store_identity is None

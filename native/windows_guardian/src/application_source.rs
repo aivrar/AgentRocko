@@ -19,6 +19,8 @@ const HELPER: &[u8] = include_bytes!("../../../packaging/linux/update_applicatio
 const SNAPSHOT: &str = "startup-fingerprint.pending";
 /// A policy refusal (`exit 3`) and the exact state it described: an unchanged start is refused again at once.
 const REFUSAL: &str = "startup-refusal-fingerprint";
+/// Marks a saved refusal keyed to the immutable build and catalog inputs instead of the whole checkout.
+const IMMUTABLE_REFUSAL: &str = "immutable-config\t";
 const CHECK_LOG: &str = "application-source/startup-check.log";
 
 pub const fn catalog_validation_code() -> &'static str {
@@ -223,28 +225,48 @@ fn notice_says(state: &Path, directory: &Path, reason: &str) -> Result<bool> {
     Ok(String::from_utf8_lossy(&notice).contains(&format!(r#""startup_refusal":"{}""#, super::json_escape(reason))))
 }
 
+/// The helper scoped its refusal to the immutable build and catalog inputs (`startup_refusal_scope`).
+/// The notice is compact JSON, and inside the escaped reason this exact text cannot occur.
+fn notice_has_immutable_config_scope(state: &Path, directory: &Path) -> Result<bool> {
+    let notice = directory.join("retained-differences.json");
+    checked(state, &notice)?;
+    if !fs::symlink_metadata(&notice).is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(false);
+    }
+    let notice = read_bounded(&notice, 65536)?;
+    Ok(String::from_utf8_lossy(&notice).contains(r#""startup_refusal_scope":"immutable_config""#))
+}
+
 /// Saved after a confirmed policy refusal: its key over the checkout, the installed side with the notice the
-/// refusal wrote, the build and the helper, and the refusal's reason.
-fn remember_refusal(state: &Path, directory: &Path, checkout: Option<&str>, build: &str, helper: &str, reason: &str)
-    -> Result<()> {
-    let (Some(checkout), Some(installed)) = (checkout, source_fingerprint::refused(directory)) else {
+/// refusal wrote, the build and the helper, and the refusal's reason. A refusal the helper scoped to the immutable
+/// build and catalog inputs is keyed to those files instead of the whole checkout, so `src/` edits keep it.
+fn remember_refusal(state: &Path, directory: &Path, checkout: Option<&str>, immutable_config: Option<&str>,
+    build: &str, helper: &str, reason: &str) -> Result<()> {
+    let Some(installed) = source_fingerprint::refused(directory) else {
         return Ok(());
     };
     if !valid_reason(reason) || !notice_says(state, directory, reason)? {
         return Ok(());
     }
-    let Some(key) = source_fingerprint::key(checkout, &installed, build, helper) else {
+    let saved = match immutable_config {
+        Some(immutable) if notice_has_immutable_config_scope(state, directory)? =>
+            source_fingerprint::key(immutable, &installed, build, helper)
+                .map(|key| format!("{IMMUTABLE_REFUSAL}{key}\n{reason}\n")),
+        _ => checkout.and_then(|checkout| source_fingerprint::key(checkout, &installed, build, helper))
+            .map(|key| format!("{key}\n{reason}\n")),
+    };
+    let Some(saved) = saved else {
         return Ok(());
     };
     let path = directory.join(REFUSAL);
     checked(state, &path)?;
-    atomic_write(&path, format!("{key}\n{reason}\n").as_bytes())
+    atomic_write(&path, saved.as_bytes())
 }
 
 /// The saved refusal's reason, only while everything it described is unchanged and its notice still says it.
-fn unchanged_since_refusal(state: &Path, directory: &Path, checkout: Option<&str>, build: &str, helper: &str)
-    -> Option<String> {
-    let checkout = checkout?;
+/// An immutable-config refusal also needs its notice to keep that scope and the four files to be unchanged.
+fn unchanged_since_refusal(state: &Path, directory: &Path, checkout: Option<&str>, immutable_config: Option<&str>,
+    build: &str, helper: &str) -> Option<String> {
     let path = directory.join(REFUSAL);
     checked(state, &path).ok()?;
     let saved = String::from_utf8(read_bounded(&path, 2048).ok()?).ok()?;
@@ -252,8 +274,17 @@ fn unchanged_since_refusal(state: &Path, directory: &Path, checkout: Option<&str
     if !valid_reason(reason) || !notice_says(state, directory, reason).ok()? {
         return None;
     }
+    let (key, described) = match key.strip_prefix(IMMUTABLE_REFUSAL) {
+        Some(key) => {
+            if !notice_has_immutable_config_scope(state, directory).ok()? {
+                return None;
+            }
+            (key, immutable_config?)
+        }
+        None => (key, checkout?),
+    };
     let installed = source_fingerprint::refused(directory)?;
-    (key == source_fingerprint::key(checkout, &installed, build, helper)?).then(|| reason.to_owned())
+    (key == source_fingerprint::key(described, &installed, build, helper)?).then(|| reason.to_owned())
 }
 
 /// Saved when the start check prepares a request from the checkout: the parts
@@ -341,20 +372,28 @@ pub fn mark_clean_exit(state: &Path) -> Result<()> {
     atomic_write(&path, b"clean\n")
 }
 
+/// True when a saved refusal still describes everything it read; the start is then refused again at once with its
+/// notice kept. With no checkout key only an immutable-config refusal can match.
+fn skip_refused(state: &Path, directory: &Path, checkout: Option<&str>, immutable_config: Option<&str>, build: &str,
+    helper: &str) -> Result<bool> {
+    let Some(reason) = unchanged_since_refusal(state, directory, checkout, immutable_config, build, helper) else {
+        return Ok(false);
+    };
+    append_event(state, "guardian.application-source.startup", "refused",
+        &[("reason", reason), ("cached", "true".to_owned()), ("log", CHECK_LOG.to_owned())])?;
+    Ok(true)
+}
+
 /// True when the start check need not run: nothing it reads changed since a passed check, or since a refusal,
 /// which is then refused again at once with its notice kept.
-fn skip_unchanged(state: &Path, directory: &Path, checkout: Option<&str>, build: &str, helper: &str) -> Result<bool> {
+fn skip_unchanged(state: &Path, directory: &Path, checkout: Option<&str>, immutable_config: Option<&str>, build: &str,
+    helper: &str) -> Result<bool> {
     if unchanged_since_check(directory, checkout, build, helper) {
         append_event(state, "guardian.application-source.startup", "skipped", &[])?;
         retained_notice(state, directory)?;
         return Ok(true);
     }
-    if let Some(reason) = unchanged_since_refusal(state, directory, checkout, build, helper) {
-        append_event(state, "guardian.application-source.startup", "refused",
-            &[("reason", reason), ("cached", "true".to_owned()), ("log", CHECK_LOG.to_owned())])?;
-        return Ok(true);
-    }
-    Ok(false)
+    skip_refused(state, directory, checkout, immutable_config, build, helper)
 }
 
 /// Ordinary operator edits in the colocated checkout are picked up when the
@@ -379,11 +418,19 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     let stored = directory.join("startup-fingerprint");
     checked(state, &stored)?;
     let helper_sha256 = super::hex_sha256(&helper_bytes())?;
+    // Four file stats, taken before the helper runs. A refusal decided by these
+    // files alone is refused again without walking the checkout or starting WSL.
+    let immutable_config = source_fingerprint::immutable_config(install);
+    if switch.is_none() && may_skip
+        && skip_refused(state, &directory, None, immutable_config.as_deref(), build, &helper_sha256)? {
+        return Ok(true);
+    }
     let output = super::helper::output(Command::new(std::env::current_exe()?).arg("--guardian-checkout-key").arg(install),
         "Checking the source folder", &[])?;
     let checkout = output.status.success().then(|| String::from_utf8(output.stdout).ok()).flatten()
         .filter(|key| validate_sha256(key, "checkout key").is_ok());
-    if switch.is_none() && may_skip && skip_unchanged(state, &directory, checkout.as_deref(), build, &helper_sha256)? {
+    if switch.is_none() && may_skip && skip_unchanged(state, &directory, checkout.as_deref(),
+        immutable_config.as_deref(), build, &helper_sha256)? {
         return Ok(true);
     }
     // Advisory, like the key itself: it holds the checkout hash, so a key that
@@ -416,7 +463,8 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
         Finished::Exited(status) => {
             let reason = startup_refusal(state, status.code(), &log)?;
             // Advisory: without it the next start only checks in full, as before.
-            let _ = remember_refusal(state, &directory, checkout.as_deref(), build, &helper_sha256, &reason);
+            let _ = remember_refusal(state, &directory, checkout.as_deref(), immutable_config.as_deref(), build,
+                &helper_sha256, &reason);
             Ok(false)
         }
         Finished::Stalled(reason) => {
@@ -954,13 +1002,13 @@ mod tests {
             format!(r#"{{"retained_differences":[],"startup_refusal":"{}"}}"#, crate::json_escape(REFUSED)))?;
         fs::write(&log, format!("AR_STARTUP_CHECKOUT_DEFERRED {REFUSED}\n"))?;
         let reason = startup_refusal(state, Some(3), &log)?;
-        remember_refusal(state, &directory, Some("tree"), "build-1", "helper", &reason)?;
+        remember_refusal(state, &directory, Some("tree"), None, "build-1", "helper", &reason)?;
         assert!(directory.join(REFUSAL).is_file());
         Ok(directory)
     }
 
     fn skips(state: &Path, checkout: Option<&str>, build: &str, helper: &str) -> Result<bool> {
-        skip_unchanged(state, &root(state)?, checkout, build, helper)
+        skip_unchanged(state, &root(state)?, checkout, None, build, helper)
     }
 
     #[test]
@@ -993,12 +1041,12 @@ mod tests {
         assert!(startup_refusal(&state, Some(2), &log).is_err());
         // A notice that says another reason is not this refusal's.
         fs::write(directory.join("retained-differences.json"), r#"{"startup_refusal":"another reason"}"#)?;
-        remember_refusal(&state, &directory, Some("tree"), "build-1", "helper", REFUSED)?;
+        remember_refusal(&state, &directory, Some("tree"), None, "build-1", "helper", REFUSED)?;
         assert!(!directory.join(REFUSAL).exists());
         // No checkout key, no saved refusal.
         refused_once(&state)?;
         fs::remove_file(directory.join(REFUSAL))?;
-        remember_refusal(&state, &directory, None, "build-1", "helper", REFUSED)?;
+        remember_refusal(&state, &directory, None, None, "build-1", "helper", REFUSED)?;
         assert!(!directory.join(REFUSAL).exists());
         Ok(())
     }
@@ -1056,7 +1104,205 @@ mod tests {
             let directory = refused_once(&state)?;
             end(&state, &directory)?;
             assert!(!directory.join(REFUSAL).exists(), "{name}");
-            assert!(unchanged_since_refusal(&state, &directory, Some("tree"), "build-1", "helper").is_none(), "{name}");
+            assert!(unchanged_since_refusal(&state, &directory, Some("tree"), None, "build-1", "helper").is_none(),
+                "{name}");
+        }
+        Ok(())
+    }
+
+    const IMMUTABLE_FILES: [&str; 4] = ["pyproject.toml", "config/product/optional-components.json",
+        "config/product/shared-python-graph.json", "config/product/inference-fleet-presets.json"];
+    const SCOPED: &str = r#","startup_refusal_scope":"immutable_config"}"#;
+
+    /// A checkout with `src/` and the four immutable build and catalog inputs.
+    fn config_checkout(state: &Path) -> Result<PathBuf> {
+        let install = checkout_tree(state)?;
+        fs::create_dir_all(install.join("config/product"))?;
+        for name in &IMMUTABLE_FILES[1..] {
+            fs::write(install.join(name), "{}\n")?;
+        }
+        Ok(install)
+    }
+
+    /// The notice the helper writes; `scope` is the text after the reason.
+    fn write_notice(directory: &Path, scope: &str) -> Result<()> {
+        Ok(fs::write(directory.join("retained-differences.json"),
+            format!(r#"{{"startup_refusal":"{}"{scope}"#, crate::json_escape(REFUSED)))?)
+    }
+
+    /// One confirmed policy refusal as `stage_startup` leaves it, with or without the immutable-config scope.
+    fn refused_with(state: &Path, install: &Path, scope: &str) -> Result<PathBuf> {
+        let directory = root(state)?;
+        let log = directory.join("startup-check.log");
+        write_notice(&directory, scope)?;
+        fs::write(&log, format!("AR_STARTUP_CHECKOUT_DEFERRED {REFUSED}\n"))?;
+        let reason = startup_refusal(state, Some(3), &log)?;
+        remember_refusal(state, &directory, source_fingerprint::checkout(install).as_deref(),
+            source_fingerprint::immutable_config(install).as_deref(), "build-1", "helper", &reason)?;
+        assert!(directory.join(REFUSAL).is_file());
+        Ok(directory)
+    }
+
+    /// What `stage_startup` asks: first the immutable-config check alone, then with the whole checkout.
+    fn start_skips(state: &Path, install: &Path, build: &str, helper: &str) -> Result<(bool, bool)> {
+        let directory = root(state)?;
+        let immutable = source_fingerprint::immutable_config(install);
+        let early = skip_refused(state, &directory, None, immutable.as_deref(), build, helper)?;
+        let checkout = source_fingerprint::checkout(install);
+        Ok((early, skip_unchanged(state, &directory, checkout.as_deref(), immutable.as_deref(), build, helper)?))
+    }
+
+    fn edit_src(install: &Path) -> Result<()> {
+        fs::write(install.join("src/agent_rocko/a.py"), "a = 2222\n")?;
+        Ok(fs::write(install.join("src/agent_rocko/added.py"), "b = 1\n")?)
+    }
+
+    #[test]
+    fn an_immutable_config_refusal_stays_cached_across_src_edits() -> Result<()> {
+        let state = fresh_state("immutable-cached")?;
+        let install = config_checkout(&state)?;
+        let directory = refused_with(&state, &install, SCOPED)?;
+        assert!(fs::read_to_string(directory.join(REFUSAL))?.starts_with(IMMUTABLE_REFUSAL));
+        let notice = fs::read(directory.join("retained-differences.json"))?;
+        let before = source_fingerprint::checkout(&install);
+        edit_src(&install)?;
+        assert_ne!(source_fingerprint::checkout(&install), before, "the whole checkout changed");
+        assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (true, true));
+        // A start whose checkout key could not be taken still refuses at once.
+        assert!(skip_refused(&state, &directory, None,
+            source_fingerprint::immutable_config(&install).as_deref(), "build-1", "helper")?);
+        assert_eq!(fs::read(directory.join("retained-differences.json"))?, notice);
+        let log = fs::read_to_string(state.join("operations.jsonl"))?;
+        assert!(log.matches("\"cached\":\"true\"").count() >= 3, "{log}");
+        Ok(())
+    }
+
+    #[test]
+    fn changing_any_immutable_config_file_ends_the_cached_refusal() -> Result<()> {
+        type Change = fn(&Path, &str) -> std::io::Result<()>;
+        let changes: [(&str, Change); 3] = [
+            ("edited", |install, name| fs::write(install.join(name), "edited to another size\n")),
+            ("same size, new time", |install, name| {
+                let file = install.join(name);
+                fs::write(&file, "{}\n")?;
+                fs::File::options().write(true).open(&file)?
+                    .set_modified(std::time::SystemTime::now() + std::time::Duration::from_mins(1))
+            }),
+            ("deleted", |install, name| fs::remove_file(install.join(name))),
+        ];
+        for name in IMMUTABLE_FILES {
+            for (how, change) in changes {
+                let state = fresh_state("immutable-changed")?;
+                let install = config_checkout(&state)?;
+                if name == "pyproject.toml" && how == "same size, new time" {
+                    fs::write(install.join(name), "{}\n")?;
+                }
+                refused_with(&state, &install, SCOPED)?;
+                change(&install, name)?;
+                assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (false, false), "{name} {how}");
+            }
+        }
+        // A catalog file the refusal saw missing, created later.
+        let state = fresh_state("immutable-created")?;
+        let install = config_checkout(&state)?;
+        fs::remove_file(install.join("config/product/inference-fleet-presets.json"))?;
+        refused_with(&state, &install, SCOPED)?;
+        assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (true, true));
+        fs::write(install.join("config/product/inference-fleet-presets.json"), "{}\n")?;
+        assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (false, false));
+        Ok(())
+    }
+
+    #[test]
+    fn a_refusal_without_the_immutable_scope_still_needs_the_whole_checkout() -> Result<()> {
+        let state = fresh_state("immutable-unscoped")?;
+        let install = config_checkout(&state)?;
+        let directory = refused_with(&state, &install, "}")?;
+        assert!(!fs::read_to_string(directory.join(REFUSAL))?.starts_with(IMMUTABLE_REFUSAL));
+        assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (false, true));
+        edit_src(&install)?;
+        assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (false, false), "a src/ edit checks in full");
+        // A scoped notice with no immutable-config answer (a link there) also keeps the whole-checkout key.
+        let state = fresh_state("immutable-unanswered")?;
+        let install = config_checkout(&state)?;
+        let directory = root(&state)?;
+        write_notice(&directory, SCOPED)?;
+        remember_refusal(&state, &directory, source_fingerprint::checkout(&install).as_deref(), None,
+            "build-1", "helper", REFUSED)?;
+        assert!(!fs::read_to_string(directory.join(REFUSAL))?.starts_with(IMMUTABLE_REFUSAL));
+        edit_src(&install)?;
+        assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (false, false));
+        Ok(())
+    }
+
+    #[test]
+    fn anything_else_an_immutable_config_refusal_did_not_see_forces_a_full_check() -> Result<()> {
+        type Change = fn(&Path, &Path) -> Result<()>;
+        let changes: [(&str, Change); 6] = [
+            ("scope removed, same size and time", |_, directory| {
+                let notice = directory.join("retained-differences.json");
+                let modified = fs::metadata(&notice)?.modified()?;
+                write_notice(directory, &SCOPED.replace("immutable_config", "otherwise_config"))?;
+                fs::File::options().write(true).open(&notice)?.set_modified(modified)?;
+                Ok(())
+            }),
+            ("reason changed", |_, directory| Ok(fs::write(directory.join("retained-differences.json"),
+                format!(r#"{{"startup_refusal":"Running the installed version. other"{SCOPED}"#))?)),
+            ("notice deleted", |_, directory| Ok(fs::remove_file(directory.join("retained-differences.json"))?)),
+            ("new baseline", |_, directory| Ok(fs::write(directory.join("startup.json"), "{}")?)),
+            ("transaction result", |_, directory| {
+                fs::create_dir_all(directory.join("results"))?;
+                Ok(fs::write(directory.join("results/source-1.guard"), "x")?)
+            }),
+            ("saved key changed", |_, directory| Ok(fs::write(directory.join(REFUSAL),
+                format!("{IMMUTABLE_REFUSAL}{}\n{REFUSED}\n", "0".repeat(64)))?)),
+        ];
+        for (name, change) in changes {
+            let state = fresh_state("immutable-unseen")?;
+            let install = config_checkout(&state)?;
+            let directory = refused_with(&state, &install, SCOPED)?;
+            change(&state, &directory)?;
+            assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (false, false), "{name}");
+        }
+        for (build, helper) in [("build-2", "helper"), ("build-1", "new-helper")] {
+            let state = fresh_state("immutable-runtime")?;
+            let install = config_checkout(&state)?;
+            refused_with(&state, &install, SCOPED)?;
+            assert_eq!(start_skips(&state, &install, build, helper)?, (false, false), "{build} {helper}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn every_end_of_a_saved_check_also_ends_an_immutable_config_refusal() -> Result<()> {
+        type End = fn(&Path, &Path) -> Result<()>;
+        let ends: [(&str, End); 4] = [
+            ("new linux image", |state, _| { forget_check(state); Ok(()) }),
+            ("check passed", |state, directory| {
+                let log = directory.join("startup-check.log");
+                fs::write(&log, "{\"status\": \"unchanged\"}\n")?;
+                check_passed(state, directory, &log, Some("tree"), "build-1", "helper").map(|_| ())
+            }),
+            ("revision changed", |state, _| {
+                launched(state, "older")?;
+                record_launched_revision(state, true)
+            }),
+            ("request accepted", |state, directory| {
+                fs::write(directory.join("startup.json"), "{}")?;
+                atomic_write(&directory.join(SNAPSHOT), b"startup-seven-7\ntree\nbuild-1\nhelper\n")?;
+                atomic_write(&directory.join("active.guard"), startup_request("startup-seven-7").as_bytes())?;
+                accept(state)
+            }),
+        ];
+        for (name, end) in ends {
+            let state = fresh_state("immutable-ended")?;
+            launched(&state, "one")?;
+            record_launched_revision(&state, false)?;
+            let install = config_checkout(&state)?;
+            let directory = refused_with(&state, &install, SCOPED)?;
+            end(&state, &directory)?;
+            assert!(!directory.join(REFUSAL).exists(), "{name}");
+            assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (false, false), "{name}");
         }
         Ok(())
     }

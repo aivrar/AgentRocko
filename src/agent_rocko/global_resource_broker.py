@@ -69,6 +69,11 @@ DEFAULT_RETAINED_PROVIDER_QUOTA_EVENTS = 50_000
 DEFAULT_RETENTION_BATCH_LIMIT = 500
 MAX_RETENTION_BATCH_LIMIT = 5_000
 DEFAULT_RETENTION_BUSY_TIMEOUT_MS = 250
+# Per-connection read speed-ups. A negative cache_size is KiB (16 MiB of page
+# cache). Memory-mapped reads are enabled on POSIX only; Windows keeps
+# ordinary reads.
+_BROKER_SQLITE_CACHE_SIZE_KIB = -16_384
+_BROKER_SQLITE_MMAP_BYTES = 134_217_728
 _TERMINAL_WORKLOAD_STATUSES = ("released", "expired", "revoked")
 
 
@@ -331,6 +336,9 @@ class GlobalResourceBroker:
             connection.execute("PRAGMA synchronous=FULL")
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA trusted_schema=OFF")
+            connection.execute(f"PRAGMA cache_size={_BROKER_SQLITE_CACHE_SIZE_KIB}")
+            if os.name != "nt":
+                connection.execute(f"PRAGMA mmap_size={_BROKER_SQLITE_MMAP_BYTES}")
         except BaseException:
             connection.close()
             raise

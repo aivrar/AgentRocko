@@ -1386,58 +1386,71 @@ class ProductOperationDirectoryStateProvider:
                 ProductStateItemWatermark,
             ],
         ] = {}
-        if selected_ids:
-            with ExitStack() as session:
-                try:
-                    pinned = session.enter_context(
-                        self._directory.read_session(selected_ids)
-                    )
-                except ProductStateCollectionCancelled:
-                    raise
-                except Exception:
-                    # No pin: every operation is read on its own below.
-                    pinned = False
-                if pinned:
-                    for operation_id in selected_ids:
-                        _raise_if_cancelled(cancellation_requested)
-                        cached = terminal_cache.lookup(operation_id)
-                        if cached is not None:
-                            pinned_reads[operation_id] = cached
-                            continue
-                        try:
-                            pinned_reads[operation_id] = self._read_operation(
-                                operation_id
+        # Wave 11: summaries verified before a cancellation are persisted, so a
+        # cancelled cold poll still advances the next one. The flush runs after
+        # the pinned session has closed and can never mask the real outcome.
+        try:
+            if selected_ids:
+                with ExitStack() as session:
+                    try:
+                        pinned = session.enter_context(
+                            self._directory.read_session(selected_ids)
+                        )
+                    except ProductStateCollectionCancelled:
+                        raise
+                    except Exception:
+                        # No pin: every operation is read on its own below.
+                        pinned = False
+                    if pinned:
+                        for operation_id in selected_ids:
+                            _raise_if_cancelled(cancellation_requested)
+                            cached = terminal_cache.lookup(operation_id)
+                            if cached is not None:
+                                pinned_reads[operation_id] = cached
+                                continue
+                            try:
+                                snapshot, item_watermark = self._read_operation(
+                                    operation_id
+                                )
+                            except ProductStateCollectionCancelled:
+                                raise
+                            except Exception:
+                                continue
+                            pinned_summary = ProductStateOperationSummary.from_snapshot(
+                                snapshot
                             )
-                        except ProductStateCollectionCancelled:
-                            raise
-                        except Exception:
-                            continue
-        for operation_id in selected_ids:
-            result = pinned_reads.get(operation_id)
-            if result is None:
-                _raise_if_cancelled(cancellation_requested)
-                result = terminal_cache.lookup(operation_id)
-            if result is None:
-                try:
-                    result = self._read_operation(operation_id)
-                except _OperationMissing:
-                    failure_codes.add("product_state.operation_missing")
-                    continue
-                except ProductStateCollectionCancelled:
-                    raise
-                except Exception:
-                    failure_codes.add("product_state.operation_read_failed")
-                    continue
-            item, watermark = result
-            if isinstance(item, ProductStateOperationSummary):
-                summary = item
-            else:
-                summary = ProductStateOperationSummary.from_snapshot(item)
-                terminal_cache.remember(operation_id, summary)
-            operations.append(summary)
-            watermarks.append(watermark)
-        _raise_if_cancelled(cancellation_requested)
-        terminal_cache.flush()
+                            terminal_cache.remember(operation_id, pinned_summary)
+                            pinned_reads[operation_id] = (pinned_summary, item_watermark)
+            for operation_id in selected_ids:
+                result = pinned_reads.get(operation_id)
+                if result is None:
+                    _raise_if_cancelled(cancellation_requested)
+                    result = terminal_cache.lookup(operation_id)
+                if result is None:
+                    try:
+                        result = self._read_operation(operation_id)
+                    except _OperationMissing:
+                        failure_codes.add("product_state.operation_missing")
+                        continue
+                    except ProductStateCollectionCancelled:
+                        raise
+                    except Exception:
+                        failure_codes.add("product_state.operation_read_failed")
+                        continue
+                item, watermark = result
+                if isinstance(item, ProductStateOperationSummary):
+                    summary = item
+                else:
+                    summary = ProductStateOperationSummary.from_snapshot(item)
+                    terminal_cache.remember(operation_id, summary)
+                operations.append(summary)
+                watermarks.append(watermark)
+            _raise_if_cancelled(cancellation_requested)
+        finally:
+            try:
+                terminal_cache.flush()
+            except Exception:
+                pass
         omitted = len(selected_ids) - len(operations)
         if omitted:
             state = "partial" if operations else "unavailable"
