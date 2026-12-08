@@ -53,8 +53,14 @@ def test_starter_attempt_ends_on_cleanup_suspend_and_resume():
     mount = source.find("function mountConversationHandle(")
     assert mount > 0
     unsub = source.find(SUBSCRIBE, mount)
-    before = source[max(0, unsub - 180):unsub]
-    assert "let suspended = false;" in before and "let disposed = false;" in before
+    assert unsub > mount, "Chat subscribe() is missing from mountConversationHandle"
+    mount_end = source.find("\n// Source320a:", unsub)
+    assert mount_end > unsub, "mountConversationHandle end marker is missing"
+    before = source[mount:unsub]
+    after = source[unsub:mount_end]
+    for declaration in ("let suspended = false;", "let disposed = false;"):
+        assert declaration in before, f"{declaration} must be declared before subscribe"
+        assert declaration not in after, f"{declaration} must not be declared after subscribe"
     for marker in ("const cleanup = () => {", "cleanup.suspend = () => {", "cleanup.resume = () => {"):
         start = source.find(marker, mount)
         assert start > 0, marker
@@ -86,6 +92,9 @@ const elementSource = app.slice(elementStart, elementEnd);
 const clientModule = await import(pathToFileURL(`${UI_DIR}/conversation-client.js`).href);
 const startersModule = await import(pathToFileURL(`${UI_DIR}/chat-starters.js`).href);
 const savedActivity = await import(pathToFileURL(`${UI_DIR}/saved-chat-activity.js`).href);
+const { createChatTokenVault } = await import(pathToFileURL(`${UI_DIR}/chat-token-vault.js`).href);
+const { UI_OUTDATED_SEND_ERROR } = await import(pathToFileURL(`${UI_DIR}/application-client.js`).href);
+const connectorAccounts = await import(pathToFileURL(`${UI_DIR}/connector-accounts.js`).href);
 const { ConversationClient, CONVERSATION_CLIENT_LIMITS } = clientModule;
 
 const STARTERS = ['Hello there', 'What can you do?'];
@@ -326,7 +335,7 @@ async function mountChat() {
     window: { confirm: () => false },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     conversationClient,
-    applicationClient: { invoke: applicationClient.invoke },
+    applicationClient: { invoke: applicationClient.invoke, isUiOutdated: () => false, onUiOutdated: () => () => {} },
     elements: { connectionNotice },
     uiState: {
       settingsSnapshot: { items: [{ definition: { key: startersModule.CHAT_STARTERS_SETTING }, effective_value: STARTERS }] },
@@ -363,6 +372,12 @@ async function mountChat() {
     STORAGE_APPLY_TOOL: 'storage.apply',
     storageApprovalTitle: () => '',
     storageApprovalWords: () => [],
+    createChatTokenVault,
+    UI_OUTDATED_SEND_ERROR,
+    accountAccessApproval: connectorAccounts.accountAccessApproval,
+    githubRepositoryApproval: connectorAccounts.githubRepositoryApproval,
+    upstreamContributionApproval: connectorAccounts.upstreamContributionApproval,
+    upstreamPreviewRequest: connectorAccounts.upstreamPreviewRequest,
   };
   context.globalThis = context;
   const mountConversationHandle = runInNewContext(
