@@ -11,6 +11,14 @@ use std::os::windows::fs::MetadataExt;
 /// The checkout paths `prepare-startup` reads. `packaging` and `native` are
 /// sealed on a developer start, so they are deliberately not walked.
 const ROOTS: [&str; 4] = ["src", "contracts", "engines", "config/product"];
+/// The only checkout files an immutable-config refusal reads. Image-sealed runtime metadata is covered by the build
+/// in the key; `src/`, component packs and component state are not, so a refusal that reads them is never scoped.
+const IMMUTABLE_CONFIG_FILES: [&str; 4] = [
+    "pyproject.toml",
+    "config/product/optional-components.json",
+    "config/product/shared-python-graph.json",
+    "config/product/inference-fleet-presets.json",
+];
 const REPARSE_POINT: u32 = 0x400;
 
 /// The helper checks every ancestor before reading, so a walk does too.
@@ -72,6 +80,27 @@ pub fn checkout(install: &Path) -> Option<String> {
     }
     lines.push(line("pyproject.toml", &project));
     lines.push(format!("native/windows_host\t{}", install.join("native/windows_host").is_dir()));
+    lines.sort_unstable();
+    hex_sha256(lines.join("\n").as_bytes()).ok()
+}
+
+/// Only the immutable build and catalog inputs, taken before the helper runs like `checkout`. A refusal the helper
+/// scoped to them stays refused across `src/` edits; an edit to any of these four files is seen at once.
+/// Anything uncertain (a link or reparse point, a folder, an unreadable entry) answers `None`.
+pub fn immutable_config(install: &Path) -> Option<String> {
+    // Its own domain, so it can never equal a `checkout` answer.
+    let mut lines = vec!["immutable-config".to_owned()];
+    for name in IMMUTABLE_CONFIG_FILES {
+        plain_ancestors(install, name)?;
+        match fs::symlink_metadata(install.join(name)) {
+            Ok(metadata) if metadata.is_file() && metadata.file_attributes() & REPARSE_POINT == 0 =>
+                lines.push(line(name, &metadata)),
+            // As in `checkout`, a checkout without pyproject.toml has no answer.
+            Err(error) if error.kind() == ErrorKind::NotFound && name != "pyproject.toml" =>
+                lines.push(format!("{name}\tmissing")),
+            _ => return None,
+        }
+    }
     lines.sort_unstable();
     hex_sha256(lines.join("\n").as_bytes()).ok()
 }
@@ -347,6 +376,107 @@ mod tests {
         assert_ne!(key("a", "b", "build-1", "helper-2"), base);
         assert_ne!(key("a2", "b", "build-1", "helper-1"), base);
         assert_ne!(key("a", "b2", "build-1", "helper-1"), base);
+    }
+
+    /// `tree` plus the three immutable catalog and graph files.
+    fn config_tree() -> Result<TempDir> {
+        let root = tree()?;
+        for name in &IMMUTABLE_CONFIG_FILES[1..] {
+            fs::write(root.join(name), "{}\n")?;
+        }
+        Ok(root)
+    }
+
+    /// `cmd.exe` gets native separators only.
+    fn native(root: &Path, name: &str) -> std::path::PathBuf {
+        name.split('/').fold(root.to_path_buf(), |path, part| path.join(part))
+    }
+
+    fn junction(link: &Path, target: &Path) -> Result<()> {
+        let made = Command::new("cmd.exe").arg("/c").arg("mklink").arg("/J").arg(link).arg(target)
+            .stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+        assert!(made.success(), "{}", link.display());
+        Ok(())
+    }
+
+    #[test]
+    fn src_edits_do_not_change_the_immutable_config_answer() -> Result<()> {
+        let root = config_tree()?;
+        let before = immutable_config(&root);
+        assert!(before.is_some());
+        let whole = checkout(&root);
+        fs::write(root.join("src/agent_rocko/a.py"), "a = 222\n")?;
+        fs::write(root.join("src/agent_rocko/new.py"), "n = 1\n")?;
+        fs::write(root.join("contracts/spine/b.json"), "{\"v\": 2}\n")?;
+        fs::write(root.join("config/product/library/d.json"), "[1]\n")?;
+        assert_ne!(checkout(&root), whole, "the whole checkout does see these edits");
+        assert_eq!(immutable_config(&root), before);
+        assert_ne!(immutable_config(&root), checkout(&root));
+        Ok(())
+    }
+
+    #[test]
+    fn editing_creating_or_deleting_an_immutable_config_file_is_seen() -> Result<()> {
+        for name in IMMUTABLE_CONFIG_FILES {
+            let root = config_tree()?;
+            let before = immutable_config(&root);
+            fs::write(root.join(name), "edited to another size\n")?;
+            let edited = immutable_config(&root);
+            assert!(edited.is_some() && edited != before, "{name} edited");
+            let file = root.join(name);
+            fs::write(&file, "edited to another SIZE\n")?;
+            touch(&file)?;
+            assert_ne!(immutable_config(&root), edited, "{name} same size, new time");
+            fs::remove_file(root.join(name))?;
+            let deleted = immutable_config(&root);
+            if name == "pyproject.toml" {
+                assert_eq!(deleted, None, "a missing pyproject.toml has no answer");
+            } else {
+                assert!(deleted.is_some() && deleted != before, "{name} deleted");
+                fs::write(root.join(name), "{}\n")?;
+                let created = immutable_config(&root);
+                assert!(created.is_some() && created != deleted, "{name} created");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_pyproject_has_no_immutable_config_answer() -> Result<()> {
+        let root = config_tree()?;
+        fs::remove_file(root.join("pyproject.toml"))?;
+        assert_eq!(immutable_config(&root), None);
+        // Missing catalog files are an answer, not a failure.
+        let root = tree()?;
+        fs::remove_dir_all(root.join("config"))?;
+        assert!(immutable_config(&root).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn a_junction_on_any_immutable_config_path_refuses_to_answer() -> Result<()> {
+        let elsewhere = config_tree()?;
+        // The install root itself, through a junction in its own scratch folder.
+        let root = config_tree()?;
+        let holder = TempDir::new("ar-source-fingerprint-immutable-link")?;
+        let link = holder.join("linked");
+        junction(&link, &root)?;
+        assert!(immutable_config(&root).is_some());
+        assert_eq!(immutable_config(&link), None, "install");
+        for folder in ["config", "config/product"] {
+            let root = config_tree()?;
+            fs::remove_dir_all(root.join(folder))?;
+            junction(&native(&root, folder), &native(&elsewhere, folder))?;
+            assert_eq!(immutable_config(&root), None, "{folder}");
+        }
+        for name in IMMUTABLE_CONFIG_FILES {
+            let root = config_tree()?;
+            fs::remove_file(root.join(name))?;
+            // A directory junction under the file's name is a reparse point there.
+            junction(&native(&root, name), &elsewhere.join("src"))?;
+            assert_eq!(immutable_config(&root), None, "{name}");
+        }
+        Ok(())
     }
 
     #[test]

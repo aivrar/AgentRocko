@@ -6361,7 +6361,22 @@ class OrchestratorFabric:
         return _chat_lifecycle.start_idle_routing_rebind(self)
 
     def _idle_routing_rebind_pass(self) -> dict[str, int]:
-        return _chat_lifecycle.idle_routing_rebind_pass(self)
+        # Wave 11: this background pass, never a foreground read, lets a long cold history walk save its verified
+        # prefix as it goes (and when it yields), so a restart mid-walk resumes from there instead of event 1.
+        windows = None
+        if self.harness is not None:
+            store = getattr(getattr(self.harness, "runtime", None), "context_checkpoint_store", None)
+            windows = getattr(store, "history_windows", None)
+        checkpointing = getattr(windows, "background_prefix_checkpointing", None)
+        if not callable(checkpointing):
+            return _chat_lifecycle.idle_routing_rebind_pass(self)
+        with checkpointing() as scope:
+            result = _chat_lifecycle.idle_routing_rebind_pass(self)
+            # Streams a periodic save wrote that the pass's own save_verified() calls did not report: count once.
+            uncounted = getattr(scope, "uncounted_periodic_streams", None)
+            if isinstance(uncounted, set) and isinstance(result, dict):
+                result["prefixes_saved"] = result.get("prefixes_saved", 0) + len(uncounted)
+        return result
 
     def _last_message_at_ns(self, capsule) -> int:
         """Source216: when this agent was last used, from its newest user or notification message (0 if none). A

@@ -52,7 +52,15 @@ def startup_trace(stage, started, **details):
 
 
 class CheckoutRefusal(ValueError):
-    """A folder edit cannot be admitted. Installed integrity is checked separately."""
+    """A folder edit cannot be admitted. Installed integrity is checked separately.
+
+    `immutable_config` marks a refusal decided only by the four immutable checkout files (pyproject.toml,
+    optional-components.json, shared-python-graph.json, inference-fleet-presets.json) and image-sealed runtime
+    metadata. The guardian may then keep the refusal cached across src/ edits."""
+
+    def __init__(self, message, *, immutable_config=False):
+        super().__init__(message)
+        self.immutable_config = bool(immutable_config)
 
 
 class CheckoutConflict(CheckoutRefusal):
@@ -81,13 +89,35 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def plain(path):
+def plain(path, _verified=None):
+    """Refuse a link or reparse point on the path or any ancestor.
+
+    `_verified` (one caller's set or frozenset) holds directories this same call chain has already checked: the
+    walk stops at the first of them and checks the rest top-down. Only directories are remembered, and only in a
+    mutable set; a leaf file is lstat()-checked on every call."""
     path = Path(os.path.abspath(path))
+    if _verified is None:
+        for part in (path, *path.parents):
+            if part.exists() or part.is_symlink():
+                mode = part.lstat()
+                require(not stat.S_ISLNK(mode.st_mode) and not getattr(mode, 'st_file_attributes', 0) & 0x400,
+                        f"Link/reparse path refused: {part}")
+        return path
+    unchecked = []
     for part in (path, *path.parents):
-        if part.exists() or part.is_symlink():
+        if part in _verified:
+            break
+        unchecked.append(part)
+    remember = isinstance(_verified, set)
+    for part in reversed(unchecked):
+        try:
             mode = part.lstat()
-            require(not stat.S_ISLNK(mode.st_mode) and not getattr(mode, 'st_file_attributes', 0) & 0x400,
-                    f"Link/reparse path refused: {part}")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        require(not stat.S_ISLNK(mode.st_mode) and not getattr(mode, 'st_file_attributes', 0) & 0x400,
+                f"Link/reparse path refused: {part}")
+        if remember and stat.S_ISDIR(mode.st_mode):
+            _verified.add(part)
     return path
 
 
@@ -119,18 +149,26 @@ def pyproject_build_inputs(path):
 
 
 @contextmanager
-def folder_input(name):
+def folder_input(name, *, immutable_config=False):
     try:
         yield
     except (ValueError, OSError) as error:
-        raise CheckoutRefusal(f'Correct the folder copy of {name}. {error}') from error
+        raise CheckoutRefusal(f'Correct the folder copy of {name}. {error}',
+                              immutable_config=immutable_config) from error
 
 
-def digest(path):
-    path = plain(path)
+def _digest_file(path, verified=None):
+    path = plain(path, _verified=verified)
     require(path.is_file() and path.stat().st_size <= MAX_FILE, f'Invalid source file: {path}')
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def digest(path):
+    return _digest_file(path)
+
+
+_DEFAULT_DIGEST = digest
 
 
 def require_compilable_python(root, changes):
@@ -429,11 +467,13 @@ class Installation:
         rows = list(csv.reader(io.StringIO(self.record.read_text('utf-8')), strict=True))
         require(len(rows) <= MAX_FILES and all(len(row) == 3 for row in rows), 'Invalid package RECORD')
         owned = {}
+        # One call's ancestor checks: each directory once, every listed path itself on every row.
+        verified = set()
         for row in rows:
             name = row[0]
             require(name and not PurePosixPath(name).is_absolute() and '\\' not in name,
                     'Invalid package RECORD path')
-            path = plain(self.site / name)
+            path = plain(self.site / name, _verified=verified)
             require(path.is_relative_to(self.prefix) and path not in owned, 'Invalid package ownership')
             owned[path] = row
         require(self.record in owned, 'Package RECORD lacks self-entry')
@@ -568,14 +608,15 @@ print('catalog validated')
             path = candidate / name
             if partial and not path.exists():
                 return read_json(self.source / name)
-            with folder_input(name):
+            with folder_input(name, immutable_config=True):
                 return read_json(path)
         catalog_name = 'config/product/optional-components.json'
         before = read_json(self.source / catalog_name)
         after = proposed(catalog_name)
         request_path = plain(self.source.parent / 'rootfs-component-build-request.json')
         if not request_path.exists():
-            raise CheckoutRefusal('Changing optional-components.json needs a new image with an immutable catalog identity.')
+            raise CheckoutRefusal('Changing optional-components.json needs a new image with an immutable catalog identity.',
+                                  immutable_config=True)
         request = read_json(request_path)['component_request']
         overlay_path = self.state / 'components/catalog-overlay.json'
         previous = read_json(overlay_path) if overlay_path.exists() else None
@@ -595,7 +636,7 @@ print('catalog validated')
             and [r for r in presets_after['presets'] if r['preset_id'] in old] == presets_before['presets']
             and {k:v for k,v in presets_before.items() if k != 'presets'} ==
                 {k:v for k,v in presets_after.items() if k != 'presets'}):
-            raise CheckoutRefusal('Changes to existing catalog presets need a new image.')
+            raise CheckoutRefusal('Changes to existing catalog presets need a new image.', immutable_config=True)
         state_path = self.state / 'components/installed-state.json'
         state = read_json(state_path) if plain(state_path).exists() else {
             'schema_version': '1.0.0', 'product_id': 'agent-rocko', 'revision': 0,
@@ -736,13 +777,14 @@ print('catalog validated')
                     # wheel. All dependency, Python and other build settings must
                     # still match; a source restart never installs libraries.
                     installed_inputs = pyproject_build_inputs(self.source / name)
-                    with folder_input(name):
+                    with folder_input(name, immutable_config=True):
                         compatible = installed_inputs == pyproject_build_inputs(candidate / name)
                 elif local_checkout and name == 'config/product/shared-python-graph.json':
-                    with folder_input(name):
+                    with folder_input(name, immutable_config=True):
                         compatible = digest(candidate / name) == observed
                 if not compatible and digest(candidate / name) != observed:
-                    raise CheckoutRefusal(f'Dependency/build input changed: {name}; use a runtime build (new image)')
+                    raise CheckoutRefusal(f'Dependency/build input changed: {name}; use a runtime build (new image)',
+                                          immutable_config=True)
                 immutable[name] = observed
 
         catalog_update = None
@@ -751,7 +793,7 @@ print('catalog validated')
             if not (self.source / path).exists() and not (candidate / path).exists():
                 return False
             installed = digest(self.source / path)
-            with folder_input(path):
+            with folder_input(path, immutable_config=True):
                 return digest(candidate / path) != installed
 
         if local_checkout:
@@ -1025,11 +1067,25 @@ print('catalog validated')
                 continue
             mirrored.append((target, recorded, name))
 
+        # Ancestor directories are checked once here, on this thread; the workers share
+        # only the frozen result. Each hashed file is still lstat()-checked before opening.
+        verified = set()
+        for target, _, name in mirrored:
+            for path in (self.source / name, target):
+                parent = Path(os.path.abspath(path)).parent
+                if parent not in verified:
+                    plain(parent, _verified=verified)
+        verified_dirs = frozenset(verified)
+        fast = digest is _DEFAULT_DIGEST
+
+        def hashed(path):
+            return _digest_file(path, verified_dirs) if fast else digest(path)
+
         def check(row):
             target, recorded, name = row
-            sha = digest(self.source / name)
+            sha = hashed(self.source / name)
             expected = 'sha256=' + base64.urlsafe_b64encode(bytes.fromhex(sha)).decode().rstrip('=')
-            require(recorded == expected and digest(target) == sha, f'Installed source/package disagree: {name}')
+            require(recorded == expected and hashed(target) == sha, f'Installed source/package disagree: {name}')
 
         # Every mirror is still fully hashed on both sides, over a worker pool.
         workers = min(8, max(2, getattr(os, 'process_cpu_count', os.cpu_count)() or 1))
@@ -1039,14 +1095,57 @@ print('catalog validated')
                 for _ in pool.map(check, batch):
                     pass
 
-    def record_refusal(self, control, error):
-        # This comparison covers mirrored checkout files. The guardian then uses
-        # the ordinary setup.sh -> installed_runtime verifier before serving.
-        self.verify_installed_checkout()
+    def _verify_active_receipt_for_refusal(self):
+        """True only when the serving RECORD is exactly the one the active source receipt names.
+
+        setup.sh -> installed_runtime then verifies every serving file against that RECORD before launch. Anything
+        missing, unreadable or different answers False and the caller verifies the mirrors in full. A link or
+        reparse point on either path is refused, never answered."""
+        active_path = plain(self.control / 'active.json')
+        record_path = plain(self.record)
+        try:
+            if not (active_path.is_file() and 1 <= active_path.stat().st_size <= 8192
+                    and record_path.is_file() and 1 <= record_path.stat().st_size <= 4 * 1024 * 1024):
+                return None
+            active = read_json(active_path)
+            if not (isinstance(active, dict) and active.get('schema') == 1
+                    and active.get('base_build_id') == self.build_id()
+                    and isinstance(active.get('source_revision'), str)
+                    and re.fullmatch('[0-9a-f]{64}', active['source_revision'])
+                    and isinstance(active.get('record_sha256'), str)
+                    and re.fullmatch('[0-9a-f]{64}', active['record_sha256'])):
+                return None
+            observed = digest(record_path)
+        except (ValueError, OSError, KeyError, TypeError):
+            return None
+        return observed if observed == active['record_sha256'] else None
+
+    def record_refusal(self, control, error, *, switch_id=None):
+        started = time.monotonic()
+        require(not self.pending.exists(), 'Interrupted source update requires recovery')
+        control_root = plain(control)
+        early = (isinstance(error, CheckoutRefusal) and not isinstance(error, CheckoutConflict)
+                 and switch_id is None
+                 and not (control_root / 'pending.guard').exists() and not (control_root / 'active.guard').exists())
+        # An early policy refusal installs nothing. When the serving RECORD is the
+        # one the active receipt names, the guardian's ordinary setup.sh ->
+        # installed_runtime verifier checks every serving file before launch, so
+        # the mirrors are not hashed twice. Anything else compares them in full.
+        verified_record = self._verify_active_receipt_for_refusal() if early else None
+        if verified_record is not None:
+            startup_trace('refusal_fast_verify', started, record_sha256=verified_record)
+        else:
+            self.verify_installed_checkout()
         # Preserve merge details exported by prepare_startup. Replace stale
         # diagnostics for other refusal kinds. The notice is an HTTP header.
         summary = (read_json(control / 'retained-differences.json')
                    if isinstance(error, CheckoutConflict) else {})
+        summary.pop('startup_refusal_scope', None)
+        if (getattr(error, 'immutable_config', False) and not isinstance(error, CheckoutConflict)
+                and switch_id is None):
+            # Decided by immutable build/catalog inputs alone: the guardian may keep
+            # this refusal across src/ edits, keyed to those files.
+            summary['startup_refusal_scope'] = 'immutable_config'
         reason = ('Merge the folder changes with installed source: ' +
                   ', '.join(row['path'] for row in error.differences[:8])
                   if isinstance(error, CheckoutConflict) else str(error))
@@ -1485,7 +1584,7 @@ def main():
                 value = installation.prepare_startup(Path(os.environ['AGENT_ROCKO_STARTUP_SOURCE']),
                                                      control, switch_id=args.switch_id)
             except CheckoutRefusal as error:
-                notice = installation.record_refusal(control, error)
+                notice = installation.record_refusal(control, error, switch_id=args.switch_id)
                 print('AR_STARTUP_CHECKOUT_DEFERRED ' + notice, flush=True)
                 raise SystemExit(3) from error
         elif args.action == 'prepare':
