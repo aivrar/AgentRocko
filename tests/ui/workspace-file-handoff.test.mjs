@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { renderCanvasFileHandoff } from "../../src/agent_rocko/ui/canvas-workspace.js";
+import { renderRichArtifact } from "../../src/agent_rocko/ui/canvas-renderers.js";
 
 class Element {
   constructor(tag) { Object.assign(this,{tag,children:[],attributes:{},listeners:{},dataset:{},value:"",isConnected:true}); }
   set textContent(value) { this.text=String(value);this.children=[]; }
   get textContent() { return (this.text||"")+this.children.map(child=>child.textContent).join(""); }
   append(...children) { this.children.push(...children); }
+  prepend(...children) { this.children.unshift(...children); }
   replaceChildren(...children) { this.children=children; }
   setAttribute(name,value) { this.attributes[name]=value; }
   addEventListener(name,listener) { this.listeners[name]=listener; }
@@ -96,15 +98,23 @@ test("file handoff navigation consumes one bounded draft without changing chat o
 });
 
 test("saved artifact preview downloads the exact authority-owned reference",()=>{
-  const state={artifact:{id:artifactId,status:"ready",detail:{manifest:{media_type:"text/x-python"}},text:"print(1)",truncated:false}};
-  const calls=[];
-  const render=vm.runInNewContext(`${nested("renderArtifactPreview")}\nrenderArtifactPreview`,{
-    MANAGED_PREVIEW_MEDIA_TYPE:"application/vnd.agent-rocko.web-preview+json",
-    state,element:(tag,css,text)=>{const node=new Element(tag);node.className=css;if(text!==undefined)node.textContent=text;return node;},
-    deps:{artifactClient:{nativeContentPath:id=>{calls.push(id);return `/artifacts/content?artifact_id=${id}`;}}}
-  });
-  const root=render({reference_id:artifactId,label:"a.py"});
-  const link=find(root,node=>node.tag==="a"&&node.textContent==="Download file");
-  assert.equal(link.href,`/artifacts/content?artifact_id=${artifactId}`);assert.equal(link.download,"");
-  assert.deepEqual(calls,[artifactId]);assert.match(root.textContent,/print\(1\)/);
+  const state={artifact:{id:artifactId,status:"ready",detail:{manifest:{media_type:"text/x-python"}},text:"print(1)",truncated:false},
+    snapshot:{canvas_id:"canvas-one"}};
+  const calls=[],expanded=[];
+  const previous=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
+  try{
+    const render=vm.runInNewContext(`${nested("renderArtifactPreview")}
+renderArtifactPreview`,{
+      MANAGED_PREVIEW_MEDIA_TYPE:"application/vnd.agent-rocko.web-preview+json",renderRichArtifact,
+      nodeTitle:node=>node.label,cleanups:new Set(),openExpandDialog:(...args)=>expanded.push(args),
+      managedPreview:{render:()=>assert.fail("a Python file is not a managed preview")},
+      state,element:(tag,css,text)=>{const node=new Element(tag);node.className=css;if(text!==undefined)node.textContent=text;return node;},
+      deps:{artifactClient:{nativeContentPath:id=>{calls.push(id);return `/artifacts/content?artifact_id=${id}`;}}}
+    });
+    const root=render({reference_id:artifactId,label:"a.py"});
+    const link=find(root,node=>node.tag==="a"&&node.textContent==="Download");
+    assert.equal(link.href,`/artifacts/content?artifact_id=${artifactId}`);assert.equal(link.download,"a.py");
+    assert.deepEqual(calls,[artifactId]);assert.match(root.textContent,/print\(1\)/);
+    assert.deepEqual(expanded,[],"rendering never opens the expanded view by itself");
+  }finally{globalThis.document=previous;}
 });

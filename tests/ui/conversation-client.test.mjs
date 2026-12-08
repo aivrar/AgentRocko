@@ -750,8 +750,11 @@ test("saved qualification is explicit, preserved as a draft, and cleared after o
   client.dispose(handle);
 });
 
-test("waiting approval is retained as typed truth and blocks another send", async () => {
+test("waiting approval is retained as typed truth and a new message replaces its card", async () => {
   const requestId = "request-approval";
+  const nextId = "request-next";
+  const ids = [requestId, nextId];
+  const bodies = [];
   let reads = 0;
   const waiting = turn({
     requestId,
@@ -760,34 +763,53 @@ test("waiting approval is retained as typed truth and blocks another send", asyn
   });
   const client = new ConversationClient({
     applicationClient: applicationClient({
-      invoke: async () => (++reads === 1 ? transcript() : transcript({ turns: [waiting] })),
-      stream: async () => ({
-        eventCount: 0,
-        result: {
-          session_id: "session-rocko",
-          request_id: requestId,
-          status: "waiting_approval",
-          pause: {
-            pause_id: "invocation-1",
-            reason: "exact_tool_approval_required",
-            details: { bounded: true }
-          },
-          replayed: false
-        }
-      })
+      invoke: async () => {
+        reads++;
+        if (reads === 1) return transcript();
+        if (bodies.length < 2) return transcript({ turns: [waiting] });
+        return transcript({ turns: [turn({ requestId, status: "cancelled" }),
+          turn({ requestId: nextId, firstSequence: 4, prompt: "Do something else", answer: "Done" })] });
+      },
+      stream: async (_path, options) => {
+        bodies.push(options.body);
+        if (bodies.length === 2) return { eventCount: 1, result: completedOutcome(nextId) };
+        return {
+          eventCount: 0,
+          result: {
+            session_id: "session-rocko",
+            request_id: requestId,
+            status: "waiting_approval",
+            pause: {
+              pause_id: "invocation-1",
+              reason: "exact_tool_approval_required",
+              details: { bounded: true }
+            },
+            replayed: false
+          }
+        };
+      }
     }),
     orchestratorClient: new FakeOrchestratorClient(),
-    requestIdFactory: () => requestId
+    requestIdFactory: () => ids.shift()
   });
   const handle = await client.open("rocko");
   await client.send(handle, "Use the tool");
 
   const state = client.state(handle);
   assert.equal(state.phase, "waiting_approval");
-  assert.equal(state.sendAllowed, false);
+  assert.equal(state.activeTurn, null);
+  // approve1 (C): a new message while a card waits is taken; the server declines that card as superseded.
+  assert.equal(state.sendAllowed, true);
   assert.equal(state.stopAllowed, true);
   assert.equal(state.turns[0].pause.pauseId, "invocation-1");
-  await assert.rejects(client.send(handle, "Do something else"), /not ready/);
+  await client.send(handle, "Do something else");
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1].request_id, nextId);
+  const after = client.state(handle);
+  assert.equal(after.phase, "ready");
+  assert.deepEqual(after.turns.map((row) => [row.requestId, row.status]),
+    [[requestId, "cancelled"], [nextId, "completed"]]);
+  client.dispose(handle);
 });
 
 test("a proven stream approval survives a stale accepted transcript and yields to canonical truth", async () => {
@@ -811,7 +833,8 @@ test("a proven stream approval survives a stale accepted transcript and yields t
   try {
     await client.send(handle, "Use the reviewed tool");
     assert.equal(client.state(handle).phase, "waiting_approval");
-    assert.equal(client.state(handle).sendAllowed, false);
+    // approve1 (C): the waiting card does not block a new message; the server supersedes it.
+    assert.equal(client.state(handle).sendAllowed, true);
     assert.equal(client.state(handle).turns[0].pause.pauseId, "invocation-projection-lag");
     await client.refresh(handle);
     assert.equal(client.state(handle).phase, "waiting_approval");
@@ -1123,6 +1146,8 @@ test("Stop receives terminal cancellation and clears its timer without aborting 
   let finishStream;
   let signal;
   const cleared = [];
+  const created = [];
+  let nextTimer = 7;
   const client = new ConversationClient({
     applicationClient: applicationClient({
       async invoke(path) {
@@ -1139,7 +1164,7 @@ test("Stop receives terminal cancellation and clears its timer without aborting 
     }),
     orchestratorClient: new FakeOrchestratorClient(),
     requestIdFactory: () => requestId,
-    setTimeoutImpl: () => 7,
+    setTimeoutImpl: (_callback, delay) => { created.push({ id: nextTimer, delay }); return nextTimer++; },
     clearTimeoutImpl: (id) => cleared.push(id)
   });
   const handle = await client.open("rocko");
@@ -1150,7 +1175,9 @@ test("Stop receives terminal cancellation and clears its timer without aborting 
   finishStream(new Error("Server confirmed cancellation"));
   await pending;
   assert.equal(signal.aborted, false);
-  assert.deepEqual(cleared, [7]);
+  // The open-stream watch (id 7) and the Stop confirmation timer (id 8) are each cleared exactly once.
+  assert.deepEqual(created.map((timer) => timer.id), [7, 8]);
+  assert.deepEqual(cleared.slice().sort((a, b) => a - b), [7, 8]);
   assert.equal(client.state(handle).activityTurns.at(-1).status, "cancelled");
   assert.equal(client.state(handle).phase, "ready");
 });

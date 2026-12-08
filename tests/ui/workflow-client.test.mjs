@@ -507,7 +507,7 @@ test("read query omits capsule, preserves receipts and completion, and freezes i
   const fake = new FakeApplicationClient(response);
   const signal = new AbortController().signal;
   const result = await new OrchestratorClient(fake).readWorkflow("owner", "flow:1", { signal });
-  assert.deepEqual(fake.calls, [{ path: "/orchestrators?action=workflow&workflow_id=flow%3A1", options: { method: "GET", signal } }]);
+  assert.deepEqual(fake.calls, [{ path: "/orchestrators?action=workflow&workflow_id=flow%3A1", options: { method: "GET", signal, poll: false } }]);
   assert.deepEqual(result, response);
   assert.ok(Object.isFrozen(result.workflow.outputs.wa.artifact));
   assert.ok(Object.isFrozen(result.workflow.rounds[0]));

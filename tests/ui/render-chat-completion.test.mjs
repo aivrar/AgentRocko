@@ -99,7 +99,7 @@ test('render completion card opens only its saved media through existing navigat
 
 test('the line by Send says why it is waiting while a reply runs, and only then', () => {
   const source = readFileSync(new URL('../../src/agent_rocko/ui/app.js', import.meta.url), 'utf8');
-  const start = source.indexOf('  const updateComposer = () => {');
+  const start = source.indexOf('  const composerCanSend = () =>');
   const end = source.indexOf('\n  };', start);
   const line = (latest) => {
     const controls = Object.fromEntries(['input','help','allowBuild','buildLimit','reviewIds','send','addSetup',
@@ -110,7 +110,8 @@ test('the line by Send says why it is waiting while a reply runs, and only then'
       latest:{retained:true,executionPolicyDraft:null,...latest},
       CONVERSATION_CLIENT_LIMITS:{maxPromptBytes:49152}, setupChatBridge:{peek:() => null},
       capsule:{capsuleId:'rocko',name:'Rocko'}, elements:{connectionNotice:{hidden:true}},
-      byteCount:{classList:{toggle() {}}}});
+      byteCount:{classList:{toggle() {}}}, applicationClient:{isUiOutdated:() => false},
+      disposed:false, suspended:false, starterPending:false, tokenVault:{isOpen:() => false, render() {}}});
     vm.runInContext(source.slice(start, end + 5) + '\nupdateComposer();', context);
     return controls.help.textContent;
   };
@@ -123,7 +124,7 @@ test('the line by Send says why it is waiting while a reply runs, and only then'
 
 test('visible execution mode follows the one-message permission reset and next draft', () => {
   const source = readFileSync(new URL('../../src/agent_rocko/ui/app.js', import.meta.url), 'utf8');
-  const start = source.indexOf('  const updateComposer = () => {');
+  const start = source.indexOf('  const composerCanSend = () =>');
   const end = source.indexOf('\n  };', start);
   const controls = Object.fromEntries(['input','help','allowBuild','buildLimit','reviewIds','send','addSetup',
     'executionMode','automaticLimit','allowResearch','researchLabel','previewLabel','previewOrigins'].map(name => [name, {}]));
@@ -134,7 +135,8 @@ test('visible execution mode follows the one-message permission reset and next d
     latest:{retained:true,sendAllowed:true,executionPolicyDraft:null},
     CONVERSATION_CLIENT_LIMITS:{maxPromptBytes:49152}, setupChatBridge:{peek:() => null},
     capsule:{capsuleId:'rocko'}, elements:{connectionNotice:{hidden:true}},
-    byteCount:{classList:{toggle() {}}}});
+    byteCount:{classList:{toggle() {}}}, applicationClient:{isUiOutdated:() => false},
+    disposed:false, suspended:false, starterPending:false, tokenVault:{isOpen:() => false, render() {}}});
   vm.runInContext(source.slice(start, end + 5) + '\nupdateComposer();', context);
   assert.equal(controls.executionMode.value, 'approval_guided');
   assert.equal(controls.automaticLimit.hidden, true);

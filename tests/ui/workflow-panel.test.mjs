@@ -837,7 +837,8 @@ test('save sends edited assignments and policy exactly, validates hidden numbers
   f.state.post = async () => ({}); submit(defaults); await settle();
   assert.equal(f.calls.post.length, 2);
   // Source305: the cap is blank by default, so it is left out and repairs go on while they make progress.
-  assert.deepEqual(f.calls.post[1].body.policy, { max_workers: 4, deadline_seconds: 1800, task_list_requested: false });
+  // Source307a: the time limit is blank (Auto) by default too, so the catch-all decides it.
+  assert.deepEqual(f.calls.post[1].body.policy, { max_workers: 4, task_list_requested: false });
 });
 
 test('background reads preserve the focused unviewed picker choice until explicit View', async (t) => {

@@ -16,6 +16,9 @@ class FakeNode {
     this.tagName = tagName.toUpperCase(); this.className = ""; this.children = [];
     this.listeners = new Map(); this.attributes = new Map(); this._text = "";
     this._value = undefined; this.checked = false; this.disabled = false; this.dataset = {};
+    const classes = new Set();
+    this.classList = { add: (...names) => names.forEach((name) => classes.add(name)), remove: (...names) => names.forEach((name) => classes.delete(name)),
+      contains: (name) => classes.has(name), toggle: (name, force = !classes.has(name)) => (force ? classes.add(name) : classes.delete(name), force) };
   }
   get value() {
     if (this.tagName === "SELECT") return this._value ?? this.children.find(c => c.selected)?.value ?? this.children[0]?.value ?? "";
@@ -127,6 +130,7 @@ test("code browser rejects late descriptions after folder changes and continues 
     const findButton = label => nodes(root, n => n.tagName === "BUTTON" && n.textContent === label)[0];
     await findButton("Browse files").listeners.get("click")();
     assert.equal(findButton("Next page").disabled, false);
+    assert.equal(findButton("src/service.py").classList.contains("ar-choice-wrap"), true);
     await findButton("Next page").listeners.get("click")();
     assert.equal(calls[1].cursor, "page-2");
     assert.equal(findButton("Next page").disabled, true);
