@@ -1,6 +1,7 @@
 """Real chat mailbox delivery, artifact integrity, and durable replay coverage."""
 
 import hashlib
+import re
 import time
 
 import pytest
@@ -39,8 +40,11 @@ def files(fabric):
 
 def assert_delivery(worker, prompt):
     assert len(worker.requests) == 1
-    assert [message.content for message in worker.requests[0].messages
-            if message.role == "user"] == [prompt]
+    contents = [message.content for message in worker.requests[0].messages if message.role == "user"]
+    # The prompt goes once, whole; a fresh master chat without a host-date note also carries the installation's
+    # age as one host line after it (504aee6, installation_birth.age_status).
+    assert contents[0] == prompt and len(contents) <= 2, contents[1:]
+    assert all(re.fullmatch(r"Host status: Installation age is \d+ whole days\.", line) for line in contents[1:])
 
 
 def test_maximum_prompt_delivery_and_replay_after_release(tmp_path):

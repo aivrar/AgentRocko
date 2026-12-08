@@ -64,6 +64,10 @@ def test_composition_retains_every_input_before_probe_even_on_failure(tmp_path):
                 artifacts.delete(identity, confirmation=f'delete:{identity}')
         raise RuntimeError('controlled probe failure')
     runtime._probe = stop_at_probe
+    # The probe is replaced, so FFmpeg never runs: stand-in files keep the analysis ready on hosts without it.
+    for name in ('ffmpeg', 'ffprobe'):
+        (tmp_path / name).write_bytes(b'stand-in')
+        setattr(runtime, f'{name}_executable', str(tmp_path / name))
     failed = runtime.submit(plan,operation_id='compose-retention',owner_id='owner',idempotency_key='retention')
     assert failed.state == 'failed'
     for identity in plan.parent_artifact_ids:

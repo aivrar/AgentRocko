@@ -834,7 +834,8 @@ def test_the_dispatcher_says_its_first_full_pass_in_one_line(tmp_path):
     assert set(details) == {"pages", "streams", "milliseconds", "read_milliseconds", "pages_by_scan", "queued",
                             "unreadable"}
     assert details["pages_by_scan"] == {"workflow.run_requested": 1, "workflow.control": 1}, "both scans ended"
-    assert details["pages"] == 2 and details["streams"] == 1 and details["queued"] == 1, "the one saved workflow"
+    # Wave 5 skips already-terminal (accepted) workflows during first_scan via _state_hints/_eligible(), so queued == 0.
+    assert details["pages"] == 2 and details["streams"] == 1 and details["queued"] == 0, "the one saved workflow"
     assert 0 <= details["read_milliseconds"] <= details["milliseconds"] and details["unreadable"] == 0
     assert said[0]["level"] == "INFO" and said[0]["durable"] is True
 
@@ -933,20 +934,26 @@ def _own_tools(scenario, wa, setter):
     calls, real_step = [], fab.own_tools_step
 
     def own_tools_step(fabric, executor, *, capsule_id, role, spec, workspace_task=None, reviews_edit=False,
-                       author_job=False):  # way2-2: way 2's step passes author_job
+                       author_job=False, **more):  # way2-2: author_job; the fabric also passes report/exact
         if spec["workload_id"] == "wa":
             return "own", executor
         return real_step(fabric, executor, capsule_id=capsule_id, role=role, spec=spec,
-                         workspace_task=workspace_task, reviews_edit=reviews_edit, author_job=author_job)
+                         workspace_task=workspace_task, reviews_edit=reviews_edit, author_job=author_job, **more)
 
     def run_worker(fabric, *, executor, capsule_id, spec, request, prompt, workspace_task, workflow_context,
-                   cancellation=None, on_stream_event=None, job_context=None):  # Road line 4: the step's context.
+                   cancellation=None, on_stream_event=None, job_context=None, **_more):  # Road line 4: the step's context.
         assert spec["workload_id"] == "wa"
         calls.append(request.request_id)
         wa(request)
         return executor.execute(request, cancellation=cancellation, on_stream_event=on_stream_event)
+
+    def run_read_only_step(fabric, cli, capsule, request, server_factory, cancellation, **_more):
+        calls.append(request.request_id)
+        wa(request)
+        return cli.execute(request, cancellation=cancellation)
     setter(fab, "own_tools_step", own_tools_step)
     setter(fab, "run_worker", run_worker)
+    setter(fab, "run_read_only_step", run_read_only_step)
     return calls
 
 

@@ -1,10 +1,13 @@
 """Native Higgs boundaries: offline loads, sampling, context and reference cleanup."""
 import ast
+import contextlib
 from contextlib import nullcontext
+import functools
 import json
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -135,8 +138,12 @@ def test_loader_uses_only_owned_assets_and_requested_device(tmp_path, monkeypatc
     namespace = {"_model_name": "higgs", "_loaded": False, "_model_obj": None,
         "_device": device, "_precision": precision, "MODELS_DIR": tmp_path,
         "_resolve_device": lambda value: value, "owned_model_file": lambda relative: tmp_path / relative,
-        "require_observed_runtime_content": Mock(), "logger": Mock(), "time": time}
-    _functions({"load_model", "_resolve_precision"}, namespace)
+        "require_observed_runtime_content": Mock(), "logger": Mock(), "time": time,
+        # load_model keeps its own decorator: the worker's use lock; no memory booking (_resources is None).
+        "functools": functools, "contextlib": contextlib, "_worker_use_lock": threading.RLock(), "_resources": None,
+        # No registry adapter: this engine keeps load_model's own branch (speech_adapters.get_adapter is None).
+        "get_adapter": lambda model: None}
+    _functions({"load_model", "_resolve_precision", "_allocated_model_load"}, namespace)
     namespace["load_model"]()
     assert namespace["_loaded"] is True and namespace["_model_obj"][0] is model
     for loader, expected in ((tokenizer_loader, directory), (codec_loader, tmp_path / "higgs-audio-tokenizer"),

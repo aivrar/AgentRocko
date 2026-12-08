@@ -70,7 +70,7 @@ def test_the_setting_saves_and_reads_through_the_real_settings_store(tmp_path):
     assert "cli_job_tools_codex" not in store_.snapshot()["settings"]
     store_.save({**defaults(), "cli_job_tools_codex": True}, expected_revision=0, command_id="on", actor_id="user")
     saved = store_.snapshot()["settings"]
-    assert saved["cli_job_tools_codex"] is True and set(tools_providers(saved)) == {"claude-sdk", "codex", "grok"}
+    assert saved["cli_job_tools_codex"] is True and set(tools_providers(saved)) == {"claude-sdk", "codex", "grok", "antigravity"}
     assert "cli_job_tools_codex" not in harness_settings.PERSON_ONLY_SETTINGS, "an ordinary setting"
     with pytest.raises(ValueError, match="Codex jobs get AR's tools must be true or false"):
         store_.save({**defaults(), "cli_job_tools_codex": "yes"}, expected_revision=1, command_id="bad",

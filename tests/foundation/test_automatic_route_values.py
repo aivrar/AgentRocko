@@ -1,5 +1,6 @@
 """Source276: CLI route values saved as null are automatic and resolve in one place; reply sizing goes by route."""
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -39,8 +40,9 @@ def _report(executor, window=1_000_000, output=128_000):
 def test_default_rows_are_saved_automatic_and_every_consumer_gets_ints(tmp_path, no_role_roots):
     owner = GatewayCliRoutes(tmp_path, installed=lambda t: True, adapter_factory=lambda *args: None)
     assert all(row[key] is None for row in owner.snapshot()["routes"] for key in AUTOMATIC_START)
-    # cap1: a live-bound login (Codex, Claude) starts at 2, a copied one (Grok) at 1.
-    starts = {"model-route:cli/codex": 2, "model-route:cli/grok": 1, "model-route:cli/claude": 2}
+    # cap1: a live-bound login (Codex, Claude) starts at 2, a copied one (Grok, Antigravity) at 1.
+    starts = {"model-route:cli/codex": 2, "model-route:cli/grok": 1, "model-route:cli/claude": 2,
+              "model-route:cli/antigravity": 1}
     for status in owner.route_statuses():
         start = starts[status["route_ref"]]
         assert (status["context_tokens"], status["capacity"], status["available_capacity"]) == (32768, start, start)
@@ -57,6 +59,8 @@ def _schema_room(executor):
     return mediated_tool_schema_reservation_bytes(executor, max_output_tokens=4096)
 
 
+# route_limits.record_report writes a report only under an fcntl lock (AR's server runs in its Linux distro).
+@pytest.mark.skipif(os.name != "posix", reason="reported limits are recorded only with fcntl file locking")
 def test_a_report_sets_the_ceiling_while_the_working_size_waits_for_the_person(tmp_path, no_role_roots, real_adapters):
     owner = GatewayCliRoutes(tmp_path, installed=lambda t: True)
     claude = owner.executor("model-route:cli/claude")
@@ -68,7 +72,8 @@ def test_a_report_sets_the_ceiling_while_the_working_size_waits_for_the_person(t
     assert context_limits(claude)[:2] == (32768, 1_000_000) and claude.model_output_tokens == 128_000
     assert {r["context_tokens"] for r in owner.route_statuses()} == {32768}
     assert _schema_room(claude) == today, "a 1M report must not grow the optional parts by itself"
-    assert owner.snapshot()["reported_context"] == {"codex": None, "grok": None, "claude": 1_000_000}, (
+    assert owner.snapshot()["reported_context"] == {"codex": None, "grok": None, "claude": 1_000_000,
+                                                    "antigravity": None}, (
         "Settings reads the key the adapter recorded under")
     # Raising the working size is the person's choice, and the optional parts grow with it.
     owner.configure([dict(default_routes()[2], context_tokens=262144)])
@@ -95,7 +100,7 @@ def test_the_timeout_and_capacity_in_use_come_from_the_resolver(tmp_path, no_rol
 
 
 def test_old_rows_read_each_old_default_as_automatic_and_the_file_waits_for_a_save(tmp_path, no_role_roots):
-    codex, grok, claude = default_routes()
+    codex, grok, claude, _ = default_routes()  # Saved before Antigravity: its row is added in memory only.
     old = [dict(codex, context_tokens=32768, capacity=1, timeout_seconds=180),
            dict(grok, context_tokens=65536, capacity=1, timeout_seconds=180),
            dict(claude, context_tokens=32768, capacity=1, timeout_seconds=300)]
@@ -105,7 +110,8 @@ def test_old_rows_read_each_old_default_as_automatic_and_the_file_waits_for_a_sa
     before = path.read_bytes()
     owner = GatewayCliRoutes(tmp_path, installed=lambda t: True, adapter_factory=lambda *args: None)
     rows = {r["id"]: (r["context_tokens"], r["capacity"], r["timeout_seconds"]) for r in owner.snapshot()["routes"]}
-    assert rows == {"codex": (None, None, None), "grok": (65536, None, None), "claude": (None, None, 300)}
+    assert rows == {"codex": (None, None, None), "grok": (65536, None, None), "claude": (None, None, 300),
+                    "antigravity": (None, None, None)}
     note = owner.snapshot()["automatic_note"]
     assert "codex, grok, claude" in note and len(note) <= 512
     assert path.read_bytes() == before, "loading never rewrites the person's file"

@@ -1,5 +1,6 @@
 """Source254: a project run can call python by name, and it is the sandbox's own interpreter."""
 import shutil
+import os
 import sys
 from pathlib import Path
 
@@ -7,8 +8,9 @@ import pytest
 
 from agent_rocko.self_build_behavioral_qualification import WORKSPACE_ALIAS_DIR, WORKSPACE_PATH, qualify
 
-needs_sandbox = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists(),
-                                   reason='needs Linux bubblewrap')
+# The real run makes its own cgroup under /sys/fs/cgroup: root, as AR's distro service is (a hosted CI runner is not).
+needs_sandbox = pytest.mark.skipif(sys.platform != 'linux' or not Path('/usr/bin/bwrap').exists()
+                                   or os.geteuid() != 0, reason='needs Linux bubblewrap and root')
 
 
 def test_the_alias_folder_comes_last_so_a_real_python_wins():

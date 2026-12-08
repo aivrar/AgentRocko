@@ -337,7 +337,8 @@ def test_scoped_tool_server_and_native_process(tmp_path, monkeypatch, stand_in, 
             assert len(captured) == 1 and "finished" in result.content
         else:
             assert json.loads(result.content)["candidate_id"] == "sealed-fixture"
-    assert stand_in == [(agent, role in ("chat", "sub_orchestrator", "reviewer"), role == "chat")]
+    # The master chat waits on its startup stages (master discovery); Grok runs no startup hooks (Grok 1.0.97).
+    assert stand_in == [(agent, role in ("chat", "sub_orchestrator", "reviewer"), role == "chat" and agent != "grok")]
 
 
 @pytest.mark.parametrize("agent", AGENTS)
@@ -448,9 +449,14 @@ def test_cli_that_ignores_the_server_falls_back_on_its_own_route(tmp_path, monke
             event = {"codex": {"type": "item.completed", "item": {"type": "agent_message", "text": "too soon"}},
                      "claude-sdk": {"type": "job", "event": "result", "text": "too soon"},
                      "grok": {"type": "text", "data": "too soon"}}[agent]
-            deliver_list(servers[-1], LIST, io.BytesIO())
-            assert not servers[-1]._worker_permit(f"stream {began}".encode())
-            kwargs["on_stdout_line"](json.dumps(event).encode())  # Drain only after delivery.
+            if agent == "grok":
+                # Grok runs no startup hooks, so no worker permit guards it: the list's delivery is its admission,
+                # and an answer before it is the stop.
+                assert not servers[-1].guard_inference and not servers[-1].catalog_ready.is_set()
+            else:
+                deliver_list(servers[-1], LIST, io.BytesIO())
+                assert not servers[-1]._worker_permit(f"stream {began}".encode())
+            kwargs["on_stdout_line"](json.dumps(event).encode())  # Guarded agents: drained only after delivery.
         if check == "list_undelivered":
             class ClosedPipe(io.BytesIO):
                 def flush(self):

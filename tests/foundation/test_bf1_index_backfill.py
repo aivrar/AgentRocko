@@ -90,10 +90,10 @@ def _counted(index: LogIndex) -> dict:
             # Each slice was due: its budget spent (read after the real check, so never early) or CHUNK_BYTES read.
             seen.setdefault("due", []).append(time.monotonic() >= before or read >= li.CHUNK_BYTES)
 
-    def counting_pass():
+    def counting_pass(*args, **kwargs):  # The pass thread calls run_pass(force_retain=False).
         if not index._caught_up_said:
             seen["passes"] += 1
-        return run_pass()
+        return run_pass(*args, **kwargs)
 
     def counting_insert(db, store, file_id, rows):
         seen["inserted"] += len(rows)
@@ -125,6 +125,12 @@ def _start_until_caught_up(root: Path, timeout: float = 300, stop: bool = True) 
     caught = None
     while caught is None and time.monotonic() < deadline:
         caught = next((details for kind, details in said if kind == "log_index.caught_up"), None)
+        # A pass that raised is retried forever and never says caught_up: fail now, not after `timeout` s.
+        raised = [details for kind, details in said if kind == "log_index.failures"
+                  and any(key.startswith("pass:") for key in details["failures"])]
+        if caught is None and raised:
+            index.stop(30)
+            pytest.fail(f"a pass raised before caught_up: {raised[-1]}")
         time.sleep(0.05)
     if stop:
         assert index.stop(30), "the index thread stopped"

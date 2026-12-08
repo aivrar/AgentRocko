@@ -471,11 +471,11 @@ class CliTests(unittest.TestCase):
             ),
             patch.multiple(
                 "agent_rocko.cli",
-                ObservabilityAuthority=Mock(),
+                open_observability_authority=Mock(),
                 ComfyWorkflowCatalog=Mock(),
                 default_resource_counter_source=Mock(),
                 load_first_party_ui_owner=Mock(return_value="first-party-ui:owner-" + "a" * 32),
-                register_product_observability_collectors=Mock(),
+                record_product_observability_collector_states=Mock(),
                 build_observability_application_service_bindings=Mock(return_value=()),
                 build_log_application_service_binding=Mock(return_value=Mock()),
                 NativeComponentProductService=_native_service_class_stand_in(),
@@ -490,7 +490,7 @@ class CliTests(unittest.TestCase):
                 DurableControlReceiptStore=Mock(),
                 SettingsAuthority=settings_authority_builder,
                 build_settings_application_service_bindings=settings_bindings_builder,
-                CanvasAuthority=canvas_authority_builder,
+                open_canvas_authority=canvas_authority_builder,
                 build_canvas_application_service_bindings=canvas_bindings_builder,
                 BrowserControlRuntime=Mock(),
                 BrowserControlShutdownParticipant=Mock(),
@@ -747,11 +747,11 @@ class CliTests(unittest.TestCase):
             ),
             patch.multiple(
                 "agent_rocko.cli",
-                ObservabilityAuthority=Mock(),
+                open_observability_authority=Mock(),
                 ComfyWorkflowCatalog=Mock(),
                 default_resource_counter_source=Mock(),
                 load_first_party_ui_owner=Mock(return_value="first-party-ui:owner-" + "a" * 32),
-                register_product_observability_collectors=Mock(),
+                record_product_observability_collector_states=Mock(),
                 build_observability_application_service_bindings=Mock(return_value=()),
                 build_log_application_service_binding=Mock(return_value=Mock()),
                 NativeComponentProductService=_native_service_class_stand_in(),
@@ -772,7 +772,7 @@ class CliTests(unittest.TestCase):
                 DurableControlReceiptStore=Mock(),
                 SettingsAuthority=Mock(),
                 build_settings_application_service_bindings=Mock(return_value=()),
-                CanvasAuthority=Mock(),
+                open_canvas_authority=Mock(),
                 build_canvas_application_service_bindings=Mock(return_value=()),
                 BrowserControlRuntime=Mock(),
                 BrowserControlShutdownParticipant=Mock(),
@@ -1023,10 +1023,12 @@ class CliTests(unittest.TestCase):
                 clear=False,
             ):
                 with contextlib.redirect_stdout(output):
-                    result = main(["product", "updates", "cli.codex"])
+                    # cli.codex is an unpinned account agent (pending AR qualification, installed by its own
+                    # check), so the H4 planner blocks it; a qualified optional component shows a ready plan.
+                    result = main(["product", "updates", "tts.edge"])
             plan = json.loads(output.getvalue())
             self.assertEqual(result, 0)
-            self.assertEqual(plan["selected_components"], ["cli.codex"])
+            self.assertEqual(plan["selected_components"], ["tts.edge"])
             self.assertTrue(plan["execution_ready"])
             self.assertFalse(state_root.exists())
 
