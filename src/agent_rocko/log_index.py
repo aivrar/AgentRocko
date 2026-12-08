@@ -1156,11 +1156,19 @@ class LogIndex:
         for line in data.splitlines(keepends=True):
             if not line.strip():
                 continue
+            kept = line
             try:
-                record = json.loads(line)
+                try:
+                    record = json.loads(line)
+                except UnicodeDecodeError:
+                    # Wave 7: a row with bytes that are not UTF-8 (a writer's cut multi-byte character, say) is read
+                    # with U+FFFD in their place, and kept as that valid UTF-8, so search() and failures() read it
+                    # back. A line that is still not a JSON row is counted as one, like any other.
+                    decoded = line.decode("utf-8", errors="replace")
+                    record, kept = json.loads(decoded), decoded.encode("utf-8")
                 if not isinstance(record, dict) or type(record.get("occurred_at_ns")) is not int:
                     raise ValueError("not a log row")
-            except (ValueError, TypeError, UnicodeDecodeError) as error:
+            except (ValueError, TypeError) as error:
                 self._count("row", error)
                 continue
             occurred = record["occurred_at_ns"]
@@ -1171,7 +1179,7 @@ class LogIndex:
             message = record.get("message")
             failure = row_failure(record, lambda error: self._count("failure_rules", error))  # lf1
             rows.append((record, occurred, str(record.get("event_id") or hashlib.sha256(line).hexdigest()),
-                         fold(message) if isinstance(message, str) else None, zlib.compress(line, 1), failure))
+                         fold(message) if isinstance(message, str) else None, zlib.compress(kept, 1), failure))
         return rows, oldest, aged
 
     def _insert(self, db: sqlite3.Connection, store: str, file_id: int, rows: list[tuple]) -> int:

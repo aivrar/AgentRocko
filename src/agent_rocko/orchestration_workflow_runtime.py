@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -23,6 +24,7 @@ from .harness_event_store import (
     is_sqlite_busy,
     operation_stream_id,
 )
+from .global_resource_broker import GlobalResourceLeaseRejected
 from .log_failure_note import note_failure
 from .orchestration_workflow import OrchestrationWorkflowController, _bounded_id
 from .workflow_completion_delivery import (
@@ -40,6 +42,7 @@ from .resource_governed_execution import (
 
 _TERMINAL = frozenset({"accepted", "blocked", "cancelled"})
 _PENDING_SCAN_LIMIT = 32
+_PRUNED_LEASE_CHUNK = 500  # Leases per batched global_resource_events lookup.
 _EXIT_READ_ATTEMPTS = 3  # S1-P2-1: reads of an exited job's journal tried while the store is busy.
 _MESSAGE_TRIGGER_POLL_NS = 1_000_000_000
 # Workflow shutdown budget, inside the distro's 30 s total. In-flight parent
@@ -55,6 +58,13 @@ _SETTLE_WAITS = (.05, .1, .25, .5, 1)  # Source310b: between re-reads of a lease
 # later than the one before means the machine was asleep (or frozen) in between; that time is not charged.
 SLEEP_GAP_SECONDS = 60
 _RESOURCES = ResourceVector(25, 8388608, 0, 0, 0, {})
+_NATIVE_TERMINAL = frozenset({"completed", "failed", "cancelled"})
+# The broker's lease id: resource-lease-<fencing token, 16 hex>-<request digest prefix>.
+_LEASE_ID = re.compile(r"resource-lease-([0-9a-f]{16})-[0-9a-f]{16}")
+# Wave 7: a scanned workflow whose eligibility check fails waits this long (by attempt) before the scan checks it
+# again with the same saved head. A new head, or fresh work for it, checks at once.
+_SCAN_RETRY_SECONDS = (60, 300, 900, 3600)
+_HINT_LIMIT = 4096
 
 
 def _native_cancel_pending(public):
@@ -186,6 +196,8 @@ class BoundedWorkflowRuntime:
         self._hint_lock = threading.Lock()
         self._directory_memo = {}
         self._settled = {}
+        # Wave 7: workflow_id -> (directory head, attempts, monotonic retry time) after a failed scan check.
+        self._scan_retry = {}
         self._failures = deque(maxlen=16)
         self._cleanup_required = False
         self._cleanup_workflows = set()
@@ -305,6 +317,7 @@ class BoundedWorkflowRuntime:
         with self._hint_lock:
             self._directory_memo.clear()
             self._settled.clear()
+            self._scan_retry.clear()
         self._stop.clear()
         self._wake.clear()
         self._state = "running"
@@ -336,6 +349,8 @@ class BoundedWorkflowRuntime:
             raise
 
     def _enqueue(self, workflow_id, *, directory_head=None):
+        if directory_head is None:
+            self._scan_retry_clear(workflow_id)  # Fresh work is checked at once.
         with self._lock:
             job = self._jobs.get(workflow_id)
             if job is not None and job.thread.is_alive():
@@ -491,6 +506,13 @@ class BoundedWorkflowRuntime:
                 self._jobs.clear()
                 self._pending.clear()
                 self._deferred.clear()
+                # Hints only, and every runtime thread has exited. Lock order: _lock, then _hint_lock.
+                hint_lock = getattr(self, "_hint_lock", None)
+                if hint_lock is not None:
+                    with hint_lock:
+                        self._scan_retry.clear()
+                else:
+                    self._scan_retry = {}
                 self._state = "stopped"
         if drainer is not None:
             drainer.join(max(0, deadline - time.monotonic()))
@@ -731,11 +753,151 @@ class BoundedWorkflowRuntime:
             "failures": failures, "failure_details": failure_details,
         }
 
+    def _pruned_lease_ids(self, saved):
+        """Wave 7: the lease ids of `saved` workloads proven to be terminal history the broker's retention removed.
+
+        GlobalResourceBroker.prune_retention() deletes only released, expired or revoked rows, and only once none of
+        their broker events is retained, and it records the pruned event floor. In one read this proves, per lease:
+        the floor is above zero; the id has the broker's form with the saved fencing token; that token was issued
+        (below next_fencing_token); no row holds the id or the token; and no retained event names the id. An active,
+        cleanup-required or reserved lease always keeps its row, so it is never returned here. Any other missing
+        lease (no pruning yet, a forged id or token, a broker without this store) is not returned."""
+        wanted = {}
+        for state in saved["operation"]["workloads"]:
+            lease_id = state.get("lease_id")
+            match = _LEASE_ID.fullmatch(lease_id) if isinstance(lease_id, str) else None
+            token = state.get("fencing_token")
+            if match is not None and type(token) is int and int(match[1], 16) == token:
+                wanted[lease_id] = token
+        connect = getattr(self.broker, "_connect", None)
+        floor = getattr(self.broker, "_pruned_through_revision", None)
+        if not wanted or not callable(connect) or not callable(floor):
+            return frozenset()
+        connection = connect()
+        try:
+            connection.execute("BEGIN")
+            if floor(connection) <= 0:
+                return frozenset()
+            issued = int(connection.execute(
+                "SELECT next_fencing_token FROM global_resource_meta WHERE singleton=1").fetchone()[0])
+            candidates = []
+            for lease_id, token in wanted.items():
+                if not 1 <= token < issued:
+                    continue
+                if connection.execute(
+                        "SELECT 1 FROM global_resource_workloads WHERE lease_id=? OR fencing_token=? LIMIT 1",
+                        (lease_id, token)).fetchone() is not None:
+                    continue
+                candidates.append(lease_id)
+            # One batched lookup (chunked below SQLite's parameter limit) instead of one scan per lease.
+            seen = set()
+            for start in range(0, len(candidates), _PRUNED_LEASE_CHUNK):
+                chunk = candidates[start:start + _PRUNED_LEASE_CHUNK]
+                seen.update(row[0] for row in connection.execute(
+                    "SELECT DISTINCT lease_id FROM global_resource_events WHERE lease_id IN ("
+                    + ",".join("?" * len(chunk)) + ")", chunk))
+            return frozenset(lease_id for lease_id in candidates if lease_id not in seen)
+        finally:
+            try:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+            finally:
+                connection.close()
+
+    def _without_pruned(self, saved):
+        """`saved` with proven pruned leases taken out (a pruned lease was released, expired or revoked, which the
+        resource check counts as clear), or None when no missing lease is proven pruned."""
+        if saved is None:
+            return None
+        pruned = self._pruned_lease_ids(saved)
+        if not pruned:
+            return None
+        operation = dict(saved["operation"])
+        operation["workloads"] = [{**state, "lease_id": None} if state.get("lease_id") in pruned else state
+                                  for state in operation["workloads"]]
+        return {**saved, "operation": operation}
+
+    def _pruned_projection(self, state):
+        """Wave 7: the status fields of controller._projection for a finished or paused workflow whose latest
+        operation names leases the broker's retention has since pruned (the projection's lease read rejects an
+        unknown lease). The same identity check, the same resource check (with only the proven pruned leases taken
+        out; every other lease, the observed cleanup failure and descendants are checked as before) and the same
+        status rules. None when this does not apply, so the caller re-raises the original rejection."""
+        if ("repeat" in state["config"] or not state["rounds"]
+                or (state["status"] not in _TERMINAL and state["desired_control"] != "paused")):
+            return None
+        collected = [(entry, self.controller._saved(entry["operation_id"])) for entry in state["rounds"]]
+        latest = collected[-1][1]
+        self.controller._check_operation_identity(state, *collected[-1])
+        filtered = self._without_pruned(latest)
+        if filtered is None:
+            return None
+        resource_status = self.controller._resource_status(state, filtered)
+        rounds = []
+        for entry, saved in collected:
+            row = {"round_index": entry["round_index"], "operation_id": entry["operation_id"],
+                   "operation_status": saved["operation"]["status"] if saved else "prepared"}
+            with self.controller._lock:
+                observed = self.controller._observed.get(entry["operation_id"])
+            if observed is not None:
+                row["supervisor_status"] = observed
+            rounds.append(row)
+        status = state["status"]
+        if state["desired_control"] == "cancelled" or status == "cancelled":
+            native_pending = latest is not None and latest["operation"]["status"] not in _NATIVE_TERMINAL
+            status = "cancelled" if resource_status == "clear" and not native_pending else "stopping"
+        elif status in {"accepted", "blocked"} and resource_status != "clear":
+            status = "cleanup_required"
+        elif state["desired_control"] == "paused" and status not in _TERMINAL:
+            status = "pausing" if resource_status != "clear" else "paused"
+        return {"schema_version": 1, "workflow_id": state["workflow_id"],
+                "owner_capsule_id": state["config"]["owner_capsule_id"], "status": status,
+                "resource_status": resource_status, "has_run_request": bool(state["run_requests"]),
+                "reason": state["reason"], "desired_control": state["desired_control"],
+                "revision": state["revision"], "rounds": rounds,
+                "current_operation_id": rounds[-1]["operation_id"]}
+
+    def _project(self, state):
+        """controller._projection without suggestions; pruned lease history is handled by _pruned_projection."""
+        try:
+            return self.controller._projection(state, include_suggestions=False)
+        except GlobalResourceLeaseRejected:
+            public = self._pruned_projection(state)
+            if public is None:
+                raise
+            return public
+
+    def _read(self, workflow_id):
+        """controller.read(); pruned lease history is handled by _pruned_projection."""
+        try:
+            return self.controller.read(workflow_id)
+        except GlobalResourceLeaseRejected:
+            public = self._pruned_projection(self.controller._journal(workflow_id).snapshot())
+            if public is None:
+                raise
+            return public
+
+    def _cleanup_pending(self, workflow_id, state):
+        """nested.cleanup_pending(); a parent whose own latest leases are pruned history is checked the same way
+        with only those proven leases taken out."""
+        try:
+            return self.nested.cleanup_pending(workflow_id, state=state)
+        except GlobalResourceLeaseRejected:
+            _entry, saved = self.controller._current_operation(state)
+            filtered = self._without_pruned(saved)
+            if filtered is None:
+                raise
+            if (state["desired_control"] == "cancelled"
+                    and saved["operation"]["status"] not in _NATIVE_TERMINAL):
+                return False
+            return (self.controller._resource_status(state, filtered, include_descendants=False) == "clear"
+                    and not self.nested.terminal_children_clear(state["config"], require_owner_released=True))
+
     def _completion_material(self, journal):
         # Project the verified observation directly. Calling read() would load
         # the same journal again; the full projection still checks identities,
         # output receipts, descendants and current resource ownership.
-        public = self.controller._projection(journal.snapshot(), include_suggestions=False)
+        public = self._project(journal.snapshot())
         if public["status"] not in _TERMINAL or public["resource_status"] != "clear":
             return None
         return {
@@ -937,11 +1099,11 @@ class BoundedWorkflowRuntime:
             if not state["run_requests"] and state["status"] != "cancelled":
                 return False
             if state["status"] == "cancelled":
-                public = self.controller._projection(state, include_suggestions=False)
+                public = self._project(state)
                 if _native_cancel_pending(public):
                     # Older versions could save completion before native cancellation.
                     # Settle the authorized stop first; keep receipt validation intact.
-                    return not self.nested.cleanup_pending(workflow_id, state=state)
+                    return not self._cleanup_pending(workflow_id, state)
                 rounds = public["rounds"]
                 # A prepared but absent native operation is not a proven final
                 # state. Keep checking it after a crash, even with an old receipt.
@@ -951,18 +1113,18 @@ class BoundedWorkflowRuntime:
             # still verifies current operation, child and resource evidence.
             # Actual eligibility checks always reverify; a settled background
             # head hint can skip scheduling this check until intent changes.
-            if state["status"] != "accepted" and self.nested.cleanup_pending(workflow_id, state=state):
+            if state["status"] != "accepted" and self._cleanup_pending(workflow_id, state):
                 return False
             completed = self.completion(workflow_id) is not None
             if completed and cancelled_settled and directory_head is not None:
                 with self._hint_lock:
-                    if workflow_id in self._settled or len(self._settled) < 4096:
+                    if workflow_id in self._settled or len(self._settled) < _HINT_LIMIT:
                         self._settled[workflow_id] = directory_head
             return not completed
         if expired:
             return True
         if state["desired_control"] == "paused":
-            return self.controller._projection(state, include_suggestions=False)["resource_status"] != "clear"
+            return self._project(state)["resource_status"] != "clear"
         if state["rounds"]:
             operation_id = state["rounds"][-1]["operation_id"]
             authority = self.controller.fabric._operation_authority(operation_id)
@@ -975,6 +1137,39 @@ class BoundedWorkflowRuntime:
                     return bool(frontier.ready or frontier.failed_dependency_workload_ids
                                 or any(self.nested.waiting_ready(operation_id, w) for w in waits))
         return True
+
+    def _scan_retry_clear(self, workflow_id):
+        with self._hint_lock:
+            self._scan_retry.pop(workflow_id, None)
+
+    def _scan_retry_waiting(self, workflow_id, directory_head):
+        """Wave 7: True while a scanned workflow whose check failed waits out its retry delay at the same head."""
+        with self._hint_lock:
+            entry = self._scan_retry.get(workflow_id)
+            if entry is None:
+                return False
+            if entry[0] != directory_head:
+                del self._scan_retry[workflow_id]  # Its saved history moved: check at once.
+                return False
+            return time.monotonic() < entry[2]
+
+    def _scan_check_failed(self, workflow_id, directory_head, error):
+        """Wave 7: record a failed eligibility check. Fresh work is reported every time. A scanned workflow is
+        reported, then not checked again at that head for a growing delay (60 s up to an hour), so one unreadable
+        old workflow is reported a bounded number of times rather than on every 5 s scan pass."""
+        if directory_head is None:
+            self._failure(workflow_id, error)
+            return
+        with self._hint_lock:
+            entry = self._scan_retry.pop(workflow_id, None)
+            attempts = entry[1] + 1 if entry is not None and entry[0] == directory_head else 1
+            delay = _SCAN_RETRY_SECONDS[min(attempts, len(_SCAN_RETRY_SECONDS)) - 1]
+            while len(self._scan_retry) >= _HINT_LIMIT:
+                del self._scan_retry[next(iter(self._scan_retry))]
+            self._scan_retry[workflow_id] = (directory_head, attempts, time.monotonic() + delay)
+        self._record_failure(workflow_id, type(error).__name__, scan_diagnostic={
+            **_scan_diagnostic(error, "eligibility", "retry_later"),
+            "retry_attempt": attempts, "retry_in_seconds": delay})
 
     def _dispatch_delay(self, seconds):
         with self._lock:
@@ -1018,8 +1213,10 @@ class BoundedWorkflowRuntime:
                 eligible = self._eligible(workflow_id, directory_head=directory_head,
                                           defer_fresh=directory_head is None)
             except Exception as error:
-                self._failure(workflow_id, error)
+                self._scan_check_failed(workflow_id, directory_head, error)
                 continue
+            if directory_head is not None:
+                self._scan_retry_clear(workflow_id)
             if not eligible:
                 continue
             with self._lock:
@@ -1176,6 +1373,8 @@ class BoundedWorkflowRuntime:
                                     settled = head is not None and self._settled.get(wf_id) == head
                                     if not settled:
                                         self._settled.pop(wf_id, None)
+                                if not settled and head is not None and self._scan_retry_waiting(wf_id, head):
+                                    continue
                                 if not settled:
                                     hint_state = page.get("_state_hints", {}).get(wf_id)
                                     if hint_state is not None and head is not None:
@@ -1489,7 +1688,7 @@ class BoundedWorkflowRuntime:
             state = journal.snapshot()
             if not state["run_requests"] and state["status"] != "cancelled":
                 return
-            public = self.controller.read(workflow_id)
+            public = self._read(workflow_id)
             terminal_clear = (public["status"] in _TERMINAL
                               and public["resource_status"] == "clear")
             # Completion-only jobs retain OS ownership and never admit native work.
@@ -1513,8 +1712,8 @@ class BoundedWorkflowRuntime:
                 with self._admitted(request, workflow_id):
                     self._drive(workflow_id, journal, job)
             # H2 has been released before either cleanup verification or notification.
-            cleanup_pending = self.nested.cleanup_pending(workflow_id)
-            public = self.controller.read(workflow_id)
+            cleanup_pending = self._cleanup_pending(workflow_id, journal.snapshot())
+            public = self._read(workflow_id)
             if public["resource_status"] != "clear" and not cleanup_pending:
                 raise WorkflowRuntimeCleanupRequired()
         except GlobalResourceAdmissionDenied:

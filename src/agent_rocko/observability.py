@@ -758,8 +758,25 @@ _JOURNAL_HEADER_BYTES = 28
 # Recently written identities: a bounded cache whose hits are always re-read by sequence.
 _RECENT_IDENTITY_LIMIT = 4096
 # Frozen-segment identity filters are built off the write path, in short read chunks.
-_FROZEN_FILTER_CHUNK_ROWS = 5000
+# W7: each chunk runs under the store lock (never beside one of its write transactions),
+# so a chunk is kept short and the builder pauses between chunks to let waiting writers in.
+_FROZEN_FILTER_CHUNK_ROWS = 2000
+_FROZEN_FILTER_CHUNK_PAUSE_SECONDS = 0.002
 _FROZEN_FILTER_RETRY_SECONDS = 30.0
+# W7: a COMMIT refused with SQLITE_BUSY keeps its transaction; it is retried for this long.
+_COMMIT_BUSY_RETRY_SECONDS = 30.0
+_COMMIT_BUSY_MAX_DELAY_SECONDS = 1.0
+
+
+def _sqlite_busy(error: BaseException) -> bool:
+    """SQLITE_BUSY or SQLITE_LOCKED: another connection holds a conflicting lock for now."""
+    if not isinstance(error, sqlite3.OperationalError):
+        return False
+    code = getattr(error, "sqlite_errorcode", None)
+    if isinstance(code, int) and code & 0xFF in (5, 6):
+        return True
+    message = str(error).lower()
+    return "database is locked" in message or "database table is locked" in message
 
 
 def _sidecar_is_hot(path: str, suffix: str, entry: Any) -> bool:
@@ -879,6 +896,8 @@ class ObservabilityAuthority:
         )
         self._lock = threading.RLock()
         self._batch: dict[str, Any] | None = None
+        # (st_dev, st_ino) of the store file and its generation, read once per file.
+        self._generation_cache: tuple[tuple[int, int], str] | None = None
         self._prepare()
         self._initialize()
 
@@ -1064,12 +1083,22 @@ class ObservabilityAuthority:
             os.chmod(self.database_path, 0o600)
 
     def generation(self) -> str:
+        # The generation row is written once per store file and never changes, so
+        # it is read once per file identity (a product-state poll asks every time);
+        # a store replaced at the same path has a new identity and is read again.
+        identity = self._file_identity()
+        cached = self._generation_cache
+        if identity is not None and identity[1] and cached is not None and cached[0] == identity:
+            return cached[1]
         with self._connection() as connection:
-            return str(
+            value = str(
                 connection.execute(
                     "SELECT generation FROM observability_meta WHERE singleton=1"
                 ).fetchone()[0]
             )
+        if identity is not None and identity[1] and self._file_identity() == identity:
+            self._generation_cache = (identity, value)
+        return value
 
     # -- persistent writer -------------------------------------------------
 
@@ -1146,6 +1175,32 @@ class ObservabilityAuthority:
             self._discard_writer()
         except Exception:
             pass
+
+    @staticmethod
+    def _commit(connection: sqlite3.Connection) -> None:
+        """COMMIT, retried while SQLite reports a transient lock.
+
+        A rollback-journal COMMIT needs the EXCLUSIVE lock, so it waits for every
+        reader of the file (busy_timeout).  A COMMIT refused with SQLITE_BUSY
+        leaves its transaction open and intact, so it is simply tried again, for
+        at most _COMMIT_BUSY_RETRY_SECONDS.  Content and durability are
+        unchanged; any other error, or a transaction SQLite ended, is raised.
+        """
+        deadline = time.monotonic() + _COMMIT_BUSY_RETRY_SECONDS
+        delay = 0.05
+        while True:
+            try:
+                connection.execute("COMMIT")
+                return
+            except sqlite3.OperationalError as error:
+                if (
+                    not _sqlite_busy(error)
+                    or not connection.in_transaction
+                    or time.monotonic() + delay >= deadline
+                ):
+                    raise
+            time.sleep(delay)
+            delay = min(delay * 2, _COMMIT_BUSY_MAX_DELAY_SECONDS)
 
     def _segment_key(self, connection: sqlite3.Connection) -> tuple[Any, ...]:
         """What the cached segment attachments depend on: index rows, version, files."""
@@ -1286,7 +1341,7 @@ class ObservabilityAuthority:
                     savepoint_active = False
                     batch["dirty"] = True
                 else:
-                    connection.execute("COMMIT")
+                    self._commit(connection)
             except BaseException:
                 if not in_batch:
                     self._discard_writer()
@@ -1463,7 +1518,7 @@ class ObservabilityAuthority:
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 self._apply_collector_run(connection, parameters)
-                connection.execute("COMMIT")
+                self._commit(connection)
             except BaseException:
                 self._discard_writer()
                 raise
@@ -1598,7 +1653,7 @@ class ObservabilityAuthority:
                     self._apply_collected_events(connection, collector_id, update)
                 if segment_counts:
                     self._remember_segments(connection, tables)
-                connection.execute("COMMIT")
+                self._commit(connection)
                 batch["committed"] += batch["uncommitted"]
                 batch["uncommitted"] = 0
             elif connection.in_transaction:
@@ -1718,11 +1773,18 @@ class ObservabilityAuthority:
         for index, table in enumerate(reversed(tables)):
             if index and not self._frozen_may_contain(connection, table, keys):
                 continue
+            # Two point lookups on the two UNIQUE indexes; the second runs only on
+            # a miss.  (One OR query made SQLite build a MULTI-INDEX OR rowset.)
             row = connection.execute(
-                f"SELECT * FROM {table}.observability_events WHERE event_id=? OR "
-                "(source_id=? AND source_cursor=?)",
-                (event.event_id, event.source_id, event.source_cursor),
+                f"SELECT * FROM {table}.observability_events WHERE event_id=?",
+                (event.event_id,),
             ).fetchone()
+            if row is None:
+                row = connection.execute(
+                    f"SELECT * FROM {table}.observability_events "
+                    "WHERE source_id=? AND source_cursor=?",
+                    pair,
+                ).fetchone()
             if row is not None:
                 return row
         return None
@@ -1768,10 +1830,14 @@ class ObservabilityAuthority:
     def _build_frozen_filter(self, path: str) -> None:
         """Read a frozen segment's two unique indexes in short chunks and keep their hashes.
 
-        Each chunk is its own short read, so a writer's commit never waits for
-        the whole scan.  The filter is kept only if the segment file's identity
-        (st_dev, st_ino) and highest sequence were the same before and after
-        the scan.
+        Each chunk is its own short read, taken under the store lock: it never
+        overlaps one of this store's write transactions, so a commit (which
+        needs the EXCLUSIVE lock, also on the main file that holds the segment
+        catalog) never waits for the scan's SHARED lock, and the scan never
+        waits for a commit.  Between chunks the lock is released and the thread
+        pauses briefly so waiting writers go first.  The filter is kept only if
+        the segment file's identity (st_dev, st_ino) and highest sequence were
+        the same before and after the scan.
         """
 
         def file_identity() -> tuple[int, int] | None:
@@ -1786,20 +1852,27 @@ class ObservabilityAuthority:
             return
         try:
             connection = sqlite3.connect(
-                Path(path).as_uri() + "?mode=ro", uri=True, timeout=5, isolation_level=None
+                Path(path).as_uri() + "?mode=ro", uri=True, timeout=0.25, isolation_level=None
             )
         except sqlite3.Error:
             return
         try:
-            connection.execute("PRAGMA busy_timeout=5000")
+            # Chunk reads hold self._lock: a busy file abandons this optional build
+            # after 250 ms instead of blocking writers for a 5 s lock wait.
+            connection.execute("PRAGMA busy_timeout=250")
             connection.execute("PRAGMA trusted_schema=OFF")
             connection.execute("PRAGMA cache_size=-16384")
 
+            def read(sql: str, parameters: tuple[Any, ...] = ()) -> list[Any]:
+                # One short autocommit read under the store lock; SHARED ends with it.
+                with self._lock:
+                    return connection.execute(sql, parameters).fetchall()
+
             def highest() -> int | None:
-                row = connection.execute(
+                rows = read(
                     "SELECT sequence FROM observability_events ORDER BY sequence DESC LIMIT 1"
-                ).fetchone()
-                return None if row is None else int(row[0])
+                )
+                return None if not rows else int(rows[0][0])
 
             top = highest()
             if top is None:
@@ -1807,27 +1880,29 @@ class ObservabilityAuthority:
             values: list[int] = []
             last_id = ""
             while True:
-                rows = connection.execute(
+                rows = read(
                     "SELECT event_id FROM observability_events WHERE event_id>? "
                     "ORDER BY event_id LIMIT ?",
                     (last_id, _FROZEN_FILTER_CHUNK_ROWS),
-                ).fetchall()
+                )
                 values.extend(hash(("event_id", row[0])) for row in rows)
                 if len(rows) < _FROZEN_FILTER_CHUNK_ROWS:
                     break
                 last_id = rows[-1][0]
+                time.sleep(_FROZEN_FILTER_CHUNK_PAUSE_SECONDS)
             last_pair: tuple[str, str] = ("", "")
             while True:
-                rows = connection.execute(
+                rows = read(
                     "SELECT source_id,source_cursor FROM observability_events "
                     "WHERE (source_id,source_cursor)>(?,?) "
                     "ORDER BY source_id,source_cursor LIMIT ?",
                     (*last_pair, _FROZEN_FILTER_CHUNK_ROWS),
-                ).fetchall()
+                )
                 values.extend(hash(("source", row[0], row[1])) for row in rows)
                 if len(rows) < _FROZEN_FILTER_CHUNK_ROWS:
                     break
                 last_pair = (rows[-1][0], rows[-1][1])
+                time.sleep(_FROZEN_FILTER_CHUNK_PAUSE_SECONDS)
             if highest() != top or file_identity() != identity:
                 return
             built = _FrozenIdentityFilter((*identity, top), array("q", sorted(values)))
@@ -2014,7 +2089,7 @@ class ObservabilityAuthority:
                     "observability event/source identity was reused with different data"
                 )
             entering("commit")
-            connection.execute("COMMIT")
+            self._commit(connection)
             entering("decode_and_close")
             return self._event_from_row(existing)
         entering("capacity")
@@ -2105,7 +2180,7 @@ class ObservabilityAuthority:
         self._segments.enforce_total_budget(connection, tables)
         if table != 'main':
             self._remember_segments(connection, tables)
-        connection.execute("COMMIT")
+        self._commit(connection)
         self._remember_identity(event, table, sequence)
         entering("decode_and_close")
         return self._event_from_row(row)
