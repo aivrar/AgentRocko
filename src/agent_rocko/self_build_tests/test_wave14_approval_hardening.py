@@ -26,7 +26,10 @@ from agent_rocko.orchestrator_fabric import OrchestratorFabric
 from agent_rocko.orchestrator_read_actions import PEOPLE_ONLY_READ_ACTIONS, visible_read_actions
 from agent_rocko.task_execution_authorization import requires_local_card_approval, requires_local_tool_approval
 
-ROOT = Path(__file__).resolve().parents[3]
+_CANDIDATE_ROOT = Path(__file__).resolve().parents[3]
+_INSTALLED_ROOT = Path('/usr/local/share/agent-rocko/source')
+ROOT = _CANDIDATE_ROOT if (_CANDIDATE_ROOT / 'config').is_dir() else (
+    _INSTALLED_ROOT if (_INSTALLED_ROOT / 'config').is_dir() else _CANDIDATE_ROOT)
 SCOPES = ('orchestrators:chat', 'orchestrators:read')
 LOCAL = ApplicationPrincipal.internal('user', SCOPES)
 REMOTE = ApplicationPrincipal('user', 'http', SCOPES, True, True)
