@@ -3905,6 +3905,7 @@ audio.media-player-native {
 
 .conversation-panel {
   overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--border);
   border-radius: var(--radius-large);
   background: var(--surface);
@@ -8865,6 +8866,10 @@ html[data-motion="reduced"] .chat-canvas-resizer::after { transition: none; }
 .conversation-inspector .activity-diagnostic { font-size: 0.8125rem; }
 .conversation-approval-panel { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; background: var(--surface); background: color-mix(in srgb, var(--warning) 6%, var(--surface)); }
 .approval-inspector .inspector-body { display: grid; align-content: start; gap: 18px; }
+.conversation-approval-footer { flex-shrink: 0; display: grid; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--border); background: var(--surface); }
+.conversation-meta-approval { color: var(--warning); font-weight: 600; }
+.conversation-jump-latest { display: block; flex-shrink: 0; margin: 6px auto; }
+.conversation-jump-latest[hidden] { display: none; }
 .conversation-approval-details { display: grid; grid-template-columns: minmax(0, 1fr); }
 .conversation-approval-arguments pre { max-height: none; overflow: visible; font-size: 0.8125rem; }
 .conversation-approval-technical > summary { cursor: pointer; padding: 8px 0; color: var(--text-secondary); }

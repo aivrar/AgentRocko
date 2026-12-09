@@ -652,6 +652,74 @@ test("Team renderer mounts exact selected-capsule ownership and Inbox truth", as
   }
 });
 
+test("Direct reports open on active agents and the Show agents choice brings archived ones back", async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = { activeElement: null, createElement: (tagName) => new FakeNode(tagName) };
+  try {
+    const root = new FakeNode("main");
+    const teamGraph = graph();
+    teamGraph.capsules.push(...Array.from({ length: 14 }, (_, index) => capsule(`old-${String(index).padStart(2, '0')}`, {
+      capsule_kind: 'reviewer', parent_capsule_id: 'research', name: `Archived ${index}`, status: 'archived'
+    })));
+    teamGraph.mailboxes = teamGraph.capsules.map(item => mailbox(item.capsule_id));
+    const lookup = predicate => {
+      const visit = node => predicate(node) ? node : node.children.map(visit).find(Boolean);
+      return visit(root);
+    };
+    const byLabel = label => lookup(node => node.attributes.get('aria-label') === label);
+    const flush = () => new Promise(resolve => setImmediate(resolve));
+    const renderers = createOrchestratorWorkspaceRenderers({
+      panel: () => root,
+      getSelectedCapsuleId: () => "research",
+      applicationClient: { invoke: async () => teamGraph },
+      apiClient: { discover: async () => routingCapabilityCatalog([availableRoutingCapability()]) },
+      orchestratorClient: {
+        listOperations: async () => ({ operations: [], nextCursor: null }),
+        resolveCapsule: async () => ({ capsuleId: "research", sessionId: "session-research",
+          capsuleKind: "sub_orchestrator", status: "active", revision: 2, name: "Research lead", projectIds: ["project-one"] })
+      },
+      conversationClient: { open: async () => null, state: () => null, subscribe: () => () => {} },
+      canvasClient: { directory: async () => ({ summaries: [], truncated: false }), snapshot: async () => ({}) },
+      operationsClient: {
+        readOperation: async () => ({}),
+        readInbox: async () => ({ schema_version: 1, capsule_id: "research", mailbox_revision: 0, next_sequence: 1,
+          page: { before_sequence: null, next_before_sequence: null, has_older: false, requested_limit: 50 }, messages: [] }),
+        readLogs: async () => ({ state: "available", records: [] })
+      },
+      governanceClient: { manageOrchestrator: async () => ({ ok: true }) },
+      makeIdentity: (prefix) => `${prefix}-test`,
+      artifactClient: { readDetail: async () => ({}) },
+      productStateClient: { subscribe(_selector, listener) {
+        listener({ state: "idle", label: "idle / unknown", capsule: null, updatedAtMs: null }); return () => true; } }
+    });
+    const mount = renderers.team();
+    await flush();
+    const scope = byLabel('Show agents');
+    assert.equal(scope.tagName, 'SELECT');
+    assert.deepEqual(scope.children.map(option => [option.value, option.textContent]), [['active', 'Active'], ['all', 'All']]);
+    assert.equal(scope.value, 'active');
+    assert.match(root.textContent, /1–1 of 1 agents/, 'only the active worker is listed by default');
+    assert.equal(byLabel('Memory for old-00'), undefined);
+    const next = lookup(node => node.tagName === 'BUTTON' && node.textContent === 'Next agents');
+    assert.equal(next, undefined, 'one page needs no paging');
+    scope.value = 'all';
+    scope.listeners.get('change')();
+    assert.equal(byLabel('Show agents').value, 'all');
+    assert.match(root.textContent, /1–12 of 15 agents/, 'All includes archived agents and starts at the first page');
+    assert.ok(byLabel('Memory for old-00'));
+    const search = byLabel('Search team'); search.value = 'old-13';
+    lookup(node => node.tagName === 'FORM' && node.children.includes(search)).listeners.get('submit')({ preventDefault() {} });
+    assert.match(root.textContent, /1–1 of 1 agents/);
+    const scopeAgain = byLabel('Show agents'); scopeAgain.value = 'active';
+    scopeAgain.listeners.get('change')();
+    assert.match(root.textContent, /0 agents/);
+    assert.match(root.textContent, /No direct reports match this search\./);
+    mount.dispose();
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test("Process preserves live disclosure changes before queued toggle delivery", async () => {
   const previousDocument = globalThis.document;
   globalThis.document = {
