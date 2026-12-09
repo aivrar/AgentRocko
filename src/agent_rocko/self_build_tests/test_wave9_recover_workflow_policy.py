@@ -169,7 +169,7 @@ RECOVER = {'action': 'recover_workflow', 'workflow_id': 'wf-recover-1'}
 class Policy83Table(unittest.TestCase):
     def test_policy_83_adds_only_recover_workflow_and_82_stays_frozen(self):
         v82, v83 = authorization._ACTIONS_V82, authorization._ACTIONS_V83
-        self.assertEqual(authorization._POLICY_VERSION, 83)
+        self.assertGreaterEqual(authorization._POLICY_VERSION, 83)  # Wave 15: 84 adds memory_save.
         self.assertNotIn('recover_workflow', v82[MANAGE])
         self.assertIn('recover_workflow', v83[MANAGE])
         self.assertEqual(set(v83), set(v82))
