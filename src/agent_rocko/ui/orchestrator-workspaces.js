@@ -1321,7 +1321,7 @@ function createProcessRenderer(deps) {
 function createTeamRenderer(deps) {
   return function renderTeam() {
     const state = { status: "loading", error: null, bundle: null, inbox: null, product: null,
-      childQuery: "", childPage: 0, memoryOwner: null, memoryNotice: "" };
+      childQuery: "", childPage: 0, childScope: "active", memoryOwner: null, memoryNotice: "" };
     let target = null;
     let memoryPanel = null;
     function draw(update = null) {
@@ -1354,14 +1354,22 @@ function createTeamRenderer(deps) {
       search.setAttribute("aria-label", "Search team"); search.placeholder = "Find an agent by name or ID";
       search.value = state.childQuery; search.dataset.focusKey = "team.search";
       const find = button("Find agent"); find.type = "submit";
-      filter.append(search, find);
+      // Archived agents stay one choice away; the list opens on the agents still in use.
+      const scope = element("select", "creator-input"); scope.setAttribute("aria-label", "Show agents");
+      scope.dataset.focusKey = "team.scope";
+      for (const [value, label] of [["active", "Active"], ["all", "All"]]) {
+        const option = element("option", "", label); option.value = value; option.selected = state.childScope === value; scope.append(option);
+      }
+      scope.value = state.childScope;
+      scope.addEventListener("change", () => { state.childScope = scope.value === "all" ? "all" : "active"; state.childPage = 0; draw(); });
+      filter.append(search, scope, find);
       filter.addEventListener("submit", event => {
         event.preventDefault(); state.childQuery = search.value.trim().slice(0, 192); state.childPage = 0; draw();
       });
       ownership.append(filter);
       const query = state.childQuery.toLocaleLowerCase();
-      const matching = projection.children.filter(child => !query || child.capsule_id.toLocaleLowerCase().includes(query) ||
-        child.name.toLocaleLowerCase().includes(query));
+      const matching = projection.children.filter(child => (state.childScope === "all" || child.status !== "archived") &&
+        (!query || child.capsule_id.toLocaleLowerCase().includes(query) || child.name.toLocaleLowerCase().includes(query)));
       const pageSize = 12;
       state.childPage = Math.min(state.childPage, Math.max(0, Math.ceil(matching.length / pageSize) - 1));
       const start = state.childPage * pageSize;
