@@ -8554,7 +8554,7 @@ function conversationMessage(role, content, metadata, streaming = false, artifac
 }
 
 function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onDraftFromTurn = null,
-  onStartFollowUp = null, onChangeModel = null) {
+  onStartFollowUp = null, onChangeModel = null, onReviewApproval = null) {
   // Workflow output hashes belong to the harness store, not the Media library.
   // Use the host-recorded workflow identity; never infer a route from model text.
   const artifactNavigation = turn.notification?.workflowId && !turn.notification.productionId
@@ -8641,6 +8641,7 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
   }
   if (turn.status !== "completed") {
     let tone = "info";
+    let reviewHeld = false;
     let title = humanizeToken(turn.status);
     let detail = "This canonical turn has no completed assistant message.";
     if (
@@ -8651,8 +8652,9 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       tone = remoteRequest.status === "stopping" || remoteRequest.card === "held" ? "warning" : "info";
       title = remoteRequest.status === "stopping" ? "Stopping"
         : remoteRequest.card === "held" ? "Approval needed" : "Working";
+      reviewHeld = remoteRequest.card === "held";
       detail = remoteRequest.card === "held"
-        ? "Review the tool request above to continue, or Stop to cancel this turn."
+        ? "Review the request to continue, or Stop to cancel this turn."
         : "Waiting for this request's saved result.";
     } else if (turn.status === "waiting_approval") {
       tone = "warning";
@@ -8689,6 +8691,13 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       element("span", "", detail),
       element("code", "", turn.requestId)
     );
+    if (reviewHeld && onReviewApproval) {
+      const reviewInline = element("button", "button primary", "Review request");
+      reviewInline.type = "button";
+      reviewInline.dataset.focusKey = "conversation.approval.review-inline";
+      reviewInline.addEventListener("click", () => onReviewApproval());
+      truth.append(reviewInline);
+    }
     if (onDraftFromTurn && !turn.notification && typeof turn.user?.content === "string" && ["failed", "cancelled"].includes(turn.status)) {
       const draft = element("button", "button secondary", "Copy message to draft");
       draft.type = "button";
@@ -8857,7 +8866,7 @@ function conversationTeamLabel(snapshot) {
   return states.map(state => labels[state]).join(" · ");
 }
 
-function conversationActivity(isMounted) {
+function conversationActivity(isMounted, onApprovalNeeded = null) {
   const panel = element("section", "conversation-activity");
   panel.hidden = true;
   const summary = element("button", "activity-summary");
@@ -8866,6 +8875,8 @@ function conversationActivity(isMounted) {
   const inspector = conversationInspector("Turn activity", "activity-inspector");
   const savedActivity = createSavedActivityPanel(applicationClient);
   summary.addEventListener("click", () => {
+    // A held approval opens its review, not the activity log.
+    if (panel.dataset.status === "waiting_approval" && onApprovalNeeded?.() === true) return;
     inspector.open();
     savedActivity.setVisible(true, current?.saved === true);
   });
@@ -8973,6 +8984,7 @@ function conversationActivity(isMounted) {
           : current.status === "failed" ? "Request failed"
             : current.status === "cancelled" ? "Request stopped" : "Result unconfirmed";
     if (label.textContent !== currentLabel) label.textContent = currentLabel;
+    hint.textContent = panel.dataset.status === "waiting_approval" && onApprovalNeeded ? "Review request" : "Details";
     updateTime();
     if (live && !document.hidden && timer === null) timer = window.setInterval(updateTime, 1000);
     if ((!live || document.hidden) && timer !== null) { window.clearInterval(timer); timer = null; }
@@ -9152,7 +9164,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     "Approval allows only this request and expires after 15 minutes."
   );
   const approvalDetails = element("div", "conversation-approval-details");
-  const reviewApproval = element("button", "button secondary", "Review request");
+  const reviewApproval = element("button", "button primary", "Review request");
   reviewApproval.type = "button";
   reviewApproval.dataset.focusKey = "conversation.approval.review";
   const approvalConfirmLabel = element("label", "conversation-approval-confirm");
@@ -9179,10 +9191,12 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   approvalActions.append(approve, decline);
   approvalInspector.body.append(
     approvalCopy,
-    approvalDetails,
-    approvalConfirmLabel,
-    approvalActions
+    approvalDetails
   );
+  // The tick box and Approve/Decline stay below the scrolling body, always in view.
+  const approvalFooter = element("div", "conversation-approval-footer");
+  approvalFooter.append(approvalConfirmLabel, approvalActions);
+  approvalInspector.dialog.append(approvalFooter);
   approvalPanel.append(element("strong", "", "Approval needed"), reviewApproval, approvalInspector.dialog);
 
   const transcriptToolbar = element("div", "conversation-transcript-toolbar");
@@ -9198,6 +9212,19 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   transcript.setAttribute("role", "log");
   transcript.setAttribute("aria-label", `${capsule.name} retained conversation`);
   transcript.setAttribute("aria-live", "polite");
+  // A reader scrolled up keeps their place; this shows that newer messages are below.
+  const jumpLatest = element("button", "button secondary conversation-jump-latest", "Jump to latest");
+  jumpLatest.type = "button";
+  jumpLatest.hidden = true;
+  jumpLatest.dataset.focusKey = "conversation.jump-latest";
+  const syncJumpLatest = () => {
+    jumpLatest.hidden = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 56;
+  };
+  transcript.addEventListener("scroll", syncJumpLatest);
+  jumpLatest.addEventListener("click", () => {
+    transcript.scrollTop = transcript.scrollHeight;
+    syncJumpLatest();
+  });
   transcript.setAttribute("aria-relevant", "additions text");
   transcript.tabIndex = 0;
 
@@ -9451,8 +9478,12 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   executionOptions.append(requestOptions, composerFooter);
   const starterRow = createChatStarterRow(element, prompt => sendPrompt(prompt, true));
   composer.append(starterRow.element, composerLabel, input, setupNotice, tokenVault.element, vaultStatus, executionOptions, executionNotice, executionGrants.banner, error);
-  const activity = conversationActivity(isMounted);
-  shell.append(header, truth, routingNotice, approvalPanel, transcriptToolbar, transcript, activity.panel, composer);
+  const activity = conversationActivity(isMounted, () => {
+    if (!cardOpen(latest)) return false;
+    openApprovalReview();
+    return true;
+  });
+  shell.append(header, truth, routingNotice, approvalPanel, transcriptToolbar, transcript, jumpLatest, activity.panel, composer);
   target.replaceChildren(shell);
 
   let latest = initialState;
@@ -9482,6 +9513,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   let activeStartModel = null;
   let chatModelRead = null;
   let approvalReview = null;
+  let announcedCard = null;
   let upstreamApprovalPlanHash = null;
   let approvalLoading = false;
   let approvalSubmitting = false;
@@ -9932,6 +9964,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
           });
         }, () => {
           changeModel.click();
+        }, () => {
+          openApprovalReview();
         }));
       }
       activeDraft = null;
@@ -9993,6 +10027,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       const identity = conversationModelMetadata(snapshot, activeStartModel);
       activeMeta.textContent = ["Agent Rocko", ...replyModelParts(identity), snapshot.heldCard != null ? "Approval needed" : conversationPhaseLabel(snapshot.phase)].join(" · ");
       activeMeta.title = identity?.observedModel ?? "";
+      activeMeta.classList.toggle("conversation-meta-approval", snapshot.heldCard != null);
       if (shouldFollow) {
         transcriptFollowPending = true;
         transcriptExpectedScrollTop = transcript.scrollTop;
@@ -10100,6 +10135,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     viewWork.hidden = workflows.length === 0;
     // 5b: a card held in a running own-tools turn shows the same panel; its answer does not resume the turn.
     approvalPanel.hidden = !cardOpen(snapshot);
+    // A newly arrived card moves focus to its Review button, never away from someone typing.
+    const cardKey = snapshot.heldCard ?? (snapshot.phase === "waiting_approval" ? "paused" : null);
+    if (cardKey !== null && cardKey !== announcedCard && document.activeElement !== input) reviewApproval.focus?.();
+    announcedCard = cardKey;
     if (!cardOpen(snapshot) || (approvalReview !== null && ((approvalReview.held === true) !== (snapshot.heldCard != null) || (approvalReview.held === true && approvalReview.requestId !== snapshot.heldCard)))) {
       resetApproval();
     }
@@ -10109,6 +10148,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       clearError();
     }
     updateTranscript(snapshot);
+    requestAnimationFrame(() => { if (isMounted()) syncJumpLatest(); });
     activity.render(snapshot);
     updateComposer();
   };
@@ -10120,7 +10160,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     if (latest.error === null) clearError();
     updateComposer();
   });
-  reviewApproval.addEventListener("click", () => {
+  const openApprovalReview = () => {
     if (approvalLoading || approvalSubmitting || !cardOpen(latest)) return;
     approvalInspector.open();
     if (approvalReview !== null) return;
@@ -10135,6 +10175,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       if (!isMounted() || !cardOpen(latest)) return;
       approvalReview = review;
       showApprovalReview(review);
+      if (review.alreadyApproved !== true) approvalConfirm.focus?.();
     }).catch((cause) => {
       if (!isMounted() || cause?.name === "AbortError") return;
       error.dataset.local = "true";
@@ -10146,7 +10187,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }).finally(() => {
       approvalLoading = false;
     });
-  });
+  };
+  reviewApproval.addEventListener("click", openApprovalReview);
   approvalConfirm.addEventListener("change", () => {
     approve.disabled = approvalExpired() || (approvalReview?.alreadyApproved !== true && (approvalConfirm.disabled || !approvalConfirm.checked)) || approvalSubmitting;
   });
@@ -10388,6 +10430,15 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       showError(cause instanceof Error ? cause.message : "Earlier messages could not be loaded");
       reportBrowserError("conversation history", cause);
     });
+  });
+  // Stop puts the sent message back in an empty composer, so a typo can be fixed and sent again.
+  stop.addEventListener("click", () => {
+    const prompt = latest.activeTurn?.prompt;
+    if (typeof prompt !== "string" || input.value.length !== 0) return;
+    input.value = prompt;
+    conversationClient.setDraft(handle, prompt);
+    updateComposer();
+    input.focus?.();
   });
   stop.addEventListener("click", () => {
     delete error.dataset.local;

@@ -9,7 +9,7 @@ const { activityHistory } = await import(process.env.AR_BACKGROUND_ACTIVITY_MODU
 
 const source = readFileSync(process.env.AR_BACKGROUND_APP_SOURCE
   || new URL("../../src/agent_rocko/ui/app.js", import.meta.url), "utf8");
-const renderer = source.slice(source.indexOf("function conversationActivity(isMounted) {"),
+const renderer = source.slice(source.indexOf("function conversationActivity("),
   source.indexOf("function mountConversationHandle("));
 
 class Node {
