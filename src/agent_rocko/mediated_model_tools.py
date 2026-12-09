@@ -1055,6 +1055,7 @@ class MediatedModelToolTurnRunner:
 
     retry_governor = None
     chat_reply = False  # Enabled by the chat and notification dispatcher only.
+    tool_trace = ()  # Wave 15: filled by run(); read by the chat turn's backup lesson.
     _calls_sent = 0  # Source337a R1: calls this runner sent in this process; a turn rebuilt from its record sends none.
 
     def __init__(
@@ -4668,6 +4669,8 @@ class MediatedModelToolTurnRunner:
         )
         if completed is not None:
             return completed
+        # Wave 15: (tool_id, action, status, error_code) of every call this run, replays included.
+        self.tool_trace = []
         from .chat_activity import sequence_stream_events
         on_stream_event = sequence_stream_events(on_stream_event)
         prepare_model = getattr(self.provider, 'ensure_model_loaded', None)
@@ -6095,6 +6098,8 @@ class MediatedModelToolTurnRunner:
                 call_order = {call.call_id: index for index, call in enumerate(turn_calls)}
                 messages[batch_start:] = sorted(messages[batch_start:], key=lambda message: call_order[message.tool_call_id])
                 receipts[receipt_start:] = sorted(receipts[receipt_start:], key=lambda receipt: invocation_order[receipt.invocation_sha256])
+            self.tool_trace.extend((invocation_tools.get(receipt.invocation_sha256), invocation_actions.get(
+                receipt.invocation_sha256), receipt.status, receipt.error_code) for receipt in receipts[receipt_start:])
             reader_floor_pending = reader_reply_floor_commit and bool(fresh_result_reply_budget) and any(
                 receipt.status == "succeeded" and invocation_tools[receipt.invocation_sha256] == READ_TOOL_ID
                 for receipt in receipts[receipt_start:])

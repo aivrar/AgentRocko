@@ -1,0 +1,365 @@
+"""Wave 15: bounded automatic lessons in capsule memory (two tiers, one anti-bloat budget).
+
+Tier 1 is the agent's own voluntary ``memory_save`` tagged ``AUTO_LESSON_TAG`` (policy 84 permits one per
+message). Tier 2 is a host backup that saves one compact lesson only after a struggle that ended well: an accepted
+workflow that needed repair rounds, or a chat turn whose tools failed at least twice before one succeeded.
+
+Every auto-lesson is an ordinary episode record: recalled by relevance only, expiring after ``AUTO_LESSON_TTL_MS``
+and capped at ``MAX_AUTO_LESSONS_PER_CAPSULE`` active records per capsule. The cap archives (never deletes) and
+never touches a note without the tag, a read-only note or a pinned note. Backups are best-effort: they never raise
+into workflow acceptance or chat completion.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+
+from .capsule_memory import _ID, CATEGORIES, MemoryConflict
+
+AUTO_LESSON_TAG = "auto-lesson"
+MAX_AUTO_LESSONS_PER_CAPSULE = 30
+AUTO_LESSON_TTL_MS = 30 * 24 * 60 * 60 * 1000  # 30 days
+MIN_WORKFLOW_ROUNDS_FOR_AUTO_LESSON = 2
+MIN_TOOL_FAILURES_FOR_AUTO_LESSON = 2
+AUTO_LESSON_ACTOR = "system:auto-lesson"
+MEMORY_SAVE_TOOL_ID = "application.orchestrators.memory_save"
+_MANAGE_TOOL_ID = "application.orchestrators.manage"
+# Discovery and result paging are housekeeping, not the work a turn recovered with.
+_HOUSEKEEPING_TOOL_IDS = frozenset({"tool.catalog_page", "tool.schema", "tool.discovery",
+                                    "context.read_tool_result"})
+
+
+def _clip(value, maximum):
+    """`value` as text of at most `maximum` UTF-8 bytes, cut on a character boundary."""
+    text = str(value).replace("\x00", "")
+    encoded = text.encode("utf-8")
+    if len(encoded) <= maximum:
+        return text
+    return encoded[:maximum].decode("utf-8", errors="ignore")
+
+
+def _lesson_tags(tags):
+    result = [AUTO_LESSON_TAG]
+    for tag in tags or ():
+        if isinstance(tag, str):
+            tag = _clip(tag.strip(), 64).strip()
+            if tag and tag not in result:
+                result.append(tag)
+    return result[:16]
+
+
+def _digest(*parts):
+    return hashlib.sha256("\0".join(str(part) for part in parts).encode("utf-8")).hexdigest()
+
+
+def _rows(memory_store, sql, parameters, check):
+    """Read-only rows from the memory database; none when it was never created."""
+    check()
+    if not memory_store.database_path.exists():
+        return []
+    with memory_store._connect() as connection:
+        return connection.execute(sql, parameters).fetchall()
+
+
+def _active_auto_lessons(memory_store, capsule_id, check):
+    """Unarchived auto-lessons the cap may archive: tagged, not read-only and not pinned."""
+    rows = _rows(memory_store, "SELECT memory_id,revision,tags,attributes FROM records "
+                 "WHERE capsule_id=? AND archived=0 AND instr(' '||tags||' ',?)>0",
+                 (capsule_id, f" {AUTO_LESSON_TAG} "), check)
+    lessons = []
+    for row in rows:
+        if AUTO_LESSON_TAG not in str(row["tags"]).split(" "):
+            continue
+        try:
+            attributes = json.loads(row["attributes"] or "{}")
+        except (TypeError, ValueError):
+            continue  # Unreadable metadata is never archived automatically.
+        if not isinstance(attributes, dict) or attributes.get("read_only") is True:
+            continue
+        if attributes.get("recall_mode") == "pinned":
+            continue
+        expires = attributes.get("valid_to_ms")
+        lessons.append({"memory_id": row["memory_id"], "revision": row["revision"],
+                        "valid_to_ms": expires if type(expires) is int else None})
+    return lessons
+
+
+def _archive(memory_store, capsule_id, lesson, actor, check):
+    command_id = "auto-lesson-archive-" + _digest(capsule_id, lesson["memory_id"], lesson["revision"])[:40]
+    try:
+        memory_store.archive(capsule_id=capsule_id, memory_id=lesson["memory_id"],
+                             expected_revision=lesson["revision"], command_id=command_id, actor=actor, check=check)
+    except (MemoryConflict, KeyError):
+        return False  # Edited or removed meanwhile: the newer state wins.
+    return True
+
+
+def enforce_auto_lesson_cap(memory_store, *, capsule_id, now_ms, actor, check,
+                            max_active=MAX_AUTO_LESSONS_PER_CAPSULE, exclude_memory_id=None) -> int:
+    """Archive expired auto-lessons, then the oldest ones, so one more fits under `max_active`.
+
+    `exclude_memory_id` (the record about to be saved) is neither counted nor archived. Oldest means the earliest
+    valid_to_ms (no expiry last), then memory_id. Returns how many records were archived.
+    """
+    if type(max_active) is not int or max_active < 1:
+        raise ValueError("max_active must be a positive integer")
+    if type(now_ms) is not int or now_ms < 0:
+        raise ValueError("now_ms must be a nonnegative integer")
+    archived, remaining = 0, []
+    for lesson in _active_auto_lessons(memory_store, capsule_id, check):
+        if lesson["memory_id"] == exclude_memory_id:
+            continue
+        expires = lesson["valid_to_ms"]
+        if expires is not None and expires <= now_ms:
+            if _archive(memory_store, capsule_id, lesson, actor, check):
+                archived += 1
+                continue
+        remaining.append(lesson)
+    if len(remaining) >= max_active:
+        remaining.sort(key=lambda item: (item["valid_to_ms"] is None, item["valid_to_ms"] or 0, item["memory_id"]))
+        for lesson in remaining[:len(remaining) - (max_active - 1)]:
+            if _archive(memory_store, capsule_id, lesson, actor, check):
+                archived += 1
+    return archived
+
+
+def _session_lesson_ids(memory_store, capsule_id, session_id, check):
+    rows = _rows(memory_store,
+                 "SELECT r.memory_id FROM records r JOIN revisions v ON v.capsule_id=r.capsule_id "
+                 "AND v.memory_id=r.memory_id AND v.revision=r.revision "
+                 "WHERE r.capsule_id=? AND r.archived=0 AND ("
+                 "json_extract(CAST(v.document AS TEXT),'$.episode.session_id')=? "
+                 "OR json_extract(CAST(v.document AS TEXT),'$.source')=?)",
+                 (capsule_id, session_id, session_id), check)
+    return {row["memory_id"] for row in rows}
+
+
+def has_session_lesson(memory_store, *, capsule_id, session_id, check) -> bool:
+    """Whether `capsule_id` already has an unarchived record for this workflow or turn (episode session or source)."""
+    if not isinstance(session_id, str) or not session_id:
+        return False
+    return bool(_session_lesson_ids(memory_store, capsule_id, session_id, check))
+
+
+def save_bounded_auto_lesson(memory_store, *, capsule_id, memory_id, title, content, learnings, tags, session_id,
+                             category="pattern", score=0.8, now_ms, actor, check, source="auto-lesson-backup"):
+    """Save or refresh one bounded, expiring, relevance-recalled auto-lesson episode.
+
+    Returns the save result, or None when the lesson is already captured under another record for the same
+    session, or when `memory_id` belongs to a locked or untagged (person's) note.
+    """
+    if category not in CATEGORIES:
+        raise ValueError("Unsupported memory category")
+    if type(now_ms) is not int or now_ms < 0:
+        raise ValueError("now_ms must be a nonnegative integer")
+    tags = _lesson_tags(tags)
+    title = _clip(title, 256).strip() or "Lesson"
+    content = _clip(content, 4096)
+    learnings = _clip(learnings, 2048)
+    source = _clip(source, 512)
+    session_id = session_id if isinstance(session_id, str) and _ID.fullmatch(session_id) else ""
+    if session_id and _session_lesson_ids(memory_store, capsule_id, session_id, check) - {memory_id}:
+        return None
+    try:
+        existing = memory_store.get(capsule_id=capsule_id, memory_id=memory_id, check=check)
+    except KeyError:
+        existing = None
+    attributes = {"category": category, "confidence": None, "valid_from_ms": None,
+                  "valid_to_ms": now_ms + AUTO_LESSON_TTL_MS, "invalidated": False, "read_only": False,
+                  "recall_mode": "relevant"}
+    if existing is not None:
+        old = existing.get("attributes") or {}
+        if old.get("read_only") or AUTO_LESSON_TAG not in existing.get("tags", ()):
+            return None
+        if old.get("recall_mode") in ("off", "pinned"):
+            attributes["recall_mode"] = old["recall_mode"]  # A person's recall choice outlives the refresh.
+        expected_revision = existing["revision"]
+    else:
+        expected_revision = 0
+    # Room for this record: a new one, or a refreshed one that the cap or a person had archived.
+    enforce_auto_lesson_cap(memory_store, capsule_id=capsule_id, now_ms=now_ms, actor=actor, check=check,
+                            exclude_memory_id=None if existing is None else memory_id)
+    episode = {"score": score, "learnings": learnings, "session_id": session_id}
+    command_id = "auto-lesson-save-" + _digest(capsule_id, memory_id, expected_revision, title, content,
+                                               learnings, json.dumps(tags), session_id, now_ms)[:40]
+    return memory_store.save(capsule_id=capsule_id, memory_id=memory_id, expected_revision=expected_revision,
+                             kind="episode", title=title, content=content, tags=tags, source=source,
+                             outcome="succeeded", archived=False, command_id=command_id, actor=actor,
+                             check=check, attributes=attributes, episode=episode)
+
+
+def auto_lesson_attributes(memory_store, *, capsule_id, memory_id, attributes, check, now_ms=None):
+    """Attributes for a voluntary auto-lesson save: the given ones (else the record's, else relevance recall),
+    with a 30-day expiry when none is set."""
+    if attributes is None:
+        try:
+            existing = memory_store.get(capsule_id=capsule_id, memory_id=memory_id, check=check)
+        except KeyError:
+            existing = None
+        attributes = {"recall_mode": "relevant"} if existing is None else existing.get("attributes") or {}
+    attributes = dict(attributes)
+    if attributes.get("valid_to_ms") is None:
+        attributes["valid_to_ms"] = (_now_ms() if now_ms is None else now_ms) + AUTO_LESSON_TTL_MS
+    return attributes
+
+
+def _now_ms():
+    return time.time_ns() // 1_000_000
+
+
+def _noted(event_type, words, error, correlation):
+    try:
+        from .log_failure_note import note_failure
+        note_failure(event_type, words, component="auto_lesson_learning", error=error,
+                     code="auto_lesson_backup_failed", outcome="degraded", correlation=correlation)
+    except Exception:
+        pass
+
+
+def _slug(value, maximum=96):
+    slug = re.sub(r"[^a-z0-9]+", "-", str(value).lower()).strip("-")
+    if len(slug) > maximum:
+        slug = slug[:maximum].rstrip("-") + "-" + _digest(value)[:8]
+    return slug or _digest(value)[:16]
+
+
+def _workflow_struggles(rounds):
+    """Repair findings and failure-recovery decisions the earlier rounds of a workflow ran into."""
+    findings, recoveries = [], []
+    for entry in rounds:
+        if not isinstance(entry, dict):
+            continue
+        context = entry.get("context")
+        if isinstance(context, dict):
+            for finding in context.get("blocking_findings") or ():
+                if isinstance(finding, dict) and isinstance(finding.get("detail"), str):
+                    findings.append((str(finding.get("workload_id", "")), finding["detail"]))
+        recovery = entry.get("recovery")
+        if isinstance(recovery, dict):
+            for decision in recovery.get("decisions") or ():
+                if isinstance(decision, dict):
+                    recoveries.append((str(decision.get("workload_id", "")), str(decision.get("code", "")),
+                                       str(decision.get("action", ""))))
+    return findings, recoveries
+
+
+def record_workflow_backup_lesson(fabric, snapshot, public_projection=None):
+    """Backup lesson for an accepted workflow that needed repair or recovery first. Never raises."""
+    try:
+        if not isinstance(snapshot, dict) or snapshot.get("status") != "accepted":
+            return None
+        rounds = [entry for entry in snapshot.get("rounds") or () if isinstance(entry, dict)]
+        findings, recoveries = _workflow_struggles(rounds)
+        if len(rounds) < MIN_WORKFLOW_ROUNDS_FOR_AUTO_LESSON and not findings and not recoveries:
+            return None
+        memory = getattr(fabric, "memory", None)
+        config = snapshot.get("config") if isinstance(snapshot.get("config"), dict) else {}
+        owner = config.get("owner_capsule_id")
+        workflow_id = snapshot.get("workflow_id") or config.get("workflow_id")
+        if memory is None or not isinstance(owner, str) or not _ID.fullmatch(owner) or not isinstance(workflow_id, str):
+            return None
+        first = rounds[0].get("workloads") if rounds else None
+        prompts = [spec["prompt"] for spec in first or () if isinstance(spec, dict) and spec.get("role") == "worker"
+                   and isinstance(spec.get("prompt"), str) and spec["prompt"].strip()]
+        task = " ".join(" ".join(prompts).split()) or workflow_id
+        lines = [f"Workflow {workflow_id} was accepted after {len(rounds)} rounds "
+                 f"({max(0, len(rounds) - 1)} repair or recovery rounds).", "Task: " + _clip(task, 1024)]
+        if findings:
+            lines.append("Review findings that needed repair:")
+            lines.extend(f"- {workload}: {' '.join(detail.split())[:300]}" for workload, detail in findings[:8])
+        if recoveries:
+            lines.append("Failed steps that were recovered:")
+            lines.extend(f"- {workload}: {code} -> {action}" for workload, code, action in recoveries[:8])
+        status = public_projection.get("status") if isinstance(public_projection, dict) else None
+        lines.append(f"Final result: {status or 'accepted'} in round {len(rounds)}.")
+        problems = "; ".join(' '.join(detail.split())[:160] for _, detail in findings[:3]) or "; ".join(
+            f"{workload} {code}" for workload, code, _ in recoveries[:3])
+        learnings = (f"This kind of task needed {len(rounds)} rounds. Check up front what the reviewers flagged"
+                     + (f": {problems}" if problems else "") + ". Doing that in the first round saves repairs.")
+        return save_bounded_auto_lesson(
+            memory, capsule_id=owner, memory_id="auto-lesson-wf-" + _slug(workflow_id),
+            title="Workflow lesson: " + _clip(task, 200), content="\n".join(lines), learnings=learnings,
+            tags=(AUTO_LESSON_TAG, "workflow-lesson"), session_id=workflow_id, category="pattern",
+            now_ms=_now_ms(), actor=AUTO_LESSON_ACTOR, check=lambda: None, source="auto-lesson-backup:workflow")
+    except Exception as error:
+        _noted("auto_lesson.workflow_backup_failed",
+               "An accepted workflow's backup lesson could not be saved; the workflow is unaffected.",
+               error, {"workflow_id": str((snapshot or {}).get("workflow_id", "")) if isinstance(snapshot, dict) else ""})
+        return None
+
+
+def record_turn_recovery_backup_lesson(fabric, *, capsule_id, request_id, failed_tools, succeeded_tools,
+                                       saved_memory_in_turn=False):
+    """Backup lesson for a chat turn whose tools failed at least twice before one succeeded. Never raises."""
+    try:
+        if saved_memory_in_turn:
+            return None
+        failed = [(str(tool), str(code or "failed")) for tool, code in failed_tools]
+        succeeded = list(dict.fromkeys(str(tool) for tool in succeeded_tools))
+        if len(failed) < MIN_TOOL_FAILURES_FOR_AUTO_LESSON or not succeeded:
+            return None
+        memory = getattr(fabric, "memory", None)
+        if memory is None or not isinstance(capsule_id, str) or not _ID.fullmatch(capsule_id):
+            return None
+        pairs = sorted(set(failed))
+        digest = hashlib.sha256(json.dumps(pairs, separators=(",", ":")).encode("utf-8")).hexdigest()
+        counts = {pair: failed.count(pair) for pair in pairs}
+        tools = sorted({tool for tool, _ in pairs})
+        lines = ["In one chat turn these tool calls failed before the work succeeded:"]
+        lines.extend(f"- {tool} ({code}) x{counts[(tool, code)]}" for tool, code in pairs[:16])
+        lines.append("Then these calls succeeded: " + ", ".join(succeeded[:16]) + ".")
+        learnings = (f"{len(failed)} failed calls ({', '.join(sorted({code for _, code in pairs})[:8])}) came before "
+                     f"success with {', '.join(succeeded[:4])}. Check arguments, permissions and order first; "
+                     "do not repeat a failing call unchanged.")
+        return save_bounded_auto_lesson(
+            memory, capsule_id=capsule_id, memory_id=f"auto-lesson-turn-{digest[:16]}",
+            title="Tool recovery: " + ", ".join(tools), content="\n".join(lines), learnings=learnings,
+            tags=(AUTO_LESSON_TAG, "turn-recovery"), session_id=request_id, category="tool_insight",
+            now_ms=_now_ms(), actor=AUTO_LESSON_ACTOR, check=lambda: None, source="auto-lesson-backup:turn")
+    except Exception as error:
+        _noted("auto_lesson.turn_backup_failed",
+               "A chat turn's backup lesson could not be saved; the reply is unaffected.",
+               error, {"request_id": str(request_id)})
+        return None
+
+
+def record_turn_recovery_from_trace(fabric, *, capsule_id, request_id, trace):
+    """Classify one turn's (tool_id, action, status, error_code) trace and save its backup lesson. Never raises."""
+    try:
+        failed, succeeded, saved_memory = [], [], False
+        for tool_id, action, status, error_code in trace or ():
+            label = tool_id if not action else f"{tool_id}:{action}"
+            if status == "succeeded":
+                if tool_id == MEMORY_SAVE_TOOL_ID or (tool_id == _MANAGE_TOOL_ID and action == "memory_save"):
+                    saved_memory = True
+                if tool_id not in _HOUSEKEEPING_TOOL_IDS:
+                    succeeded.append(label)
+            else:
+                failed.append((label, error_code or status or "failed"))
+        if saved_memory or len(failed) < MIN_TOOL_FAILURES_FOR_AUTO_LESSON or not succeeded:
+            return None
+        return record_turn_recovery_backup_lesson(fabric, capsule_id=capsule_id, request_id=request_id,
+                                                  failed_tools=failed, succeeded_tools=succeeded)
+    except Exception as error:
+        _noted("auto_lesson.turn_backup_failed",
+               "A chat turn's backup lesson could not be saved; the reply is unaffected.",
+               error, {"request_id": str(request_id)})
+        return None
+
+
+__all__ = [
+    "AUTO_LESSON_TAG",
+    "AUTO_LESSON_TTL_MS",
+    "MAX_AUTO_LESSONS_PER_CAPSULE",
+    "MIN_TOOL_FAILURES_FOR_AUTO_LESSON",
+    "MIN_WORKFLOW_ROUNDS_FOR_AUTO_LESSON",
+    "auto_lesson_attributes",
+    "enforce_auto_lesson_cap",
+    "has_session_lesson",
+    "record_turn_recovery_backup_lesson",
+    "record_turn_recovery_from_trace",
+    "record_workflow_backup_lesson",
+    "save_bounded_auto_lesson",
+]
