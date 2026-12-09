@@ -16,6 +16,10 @@ import uuid
 MAX_LOG_BYTES = 1024 * 1024
 MAX_WORKSPACE_LOG_BYTES = 16 * 1024 * 1024
 MAX_WORKSPACE_SECONDS = 1800
+# Wave12: 147 candidate test files (~1,100 tests) outgrew the old 90 s. The candidate run's wall clock and each
+# process's RLIMIT_CPU share this bound; production's check-harness-behavior timeout stays above it.
+QUALIFICATION_SECONDS = 240
+BASELINE_SECONDS = 90  # A baseline runs at most 32 named tests, inside self_build_baseline's 120 s.
 WORKSPACE_PIDS = 512
 # Source254: the last folder holds a `python` link to the sandbox's interpreter, for images that ship only python3.
 WORKSPACE_ALIAS_DIR = "/run/agent-rocko/bin"
@@ -113,7 +117,7 @@ def _completion(output, *, baseline=False, alone=()):
 # 16 tasks stalled node's threads in the packaged JavaScript tests until their timeouts, so every candidate failed.
 # 24 was the least that passed (`p130_qualify_limits.py`); 64 left room for hosts with more CPUs (Source130).
 # Burst3: 70+ candidate test modules (~450 tests) run sharded across up to 4 workers inside this cgroup; 1 GiB / 128
-# PIDs / 4.0 CPU cores keep aggregate containment strict without tripping memory.events.max or the 90 s wall clock.
+# PIDs / 4.0 CPU cores keep aggregate containment strict without tripping memory.events.max or the wall clock.
 AGGREGATE_LIMITS = {"memory_bytes": 1024 * 1024 * 1024, "pids": 128, "cpu_quota_us": 400000, "cpu_period_us": 100000}
 
 
@@ -408,7 +412,7 @@ def _limits(workspace=None):
         os.nice(10)  # A project run already has this from its bounded launch.
         bounds = (
             (resource.RLIMIT_AS, 2 * 1024 * 1024 * 1024),
-            (resource.RLIMIT_CPU, 90),
+            (resource.RLIMIT_CPU, QUALIFICATION_SECONDS),
             (resource.RLIMIT_NOFILE, 256),
             (resource.RLIMIT_FSIZE, MAX_LOG_BYTES),
             (resource.RLIMIT_CORE, 0),
@@ -479,6 +483,13 @@ def _base_interpreter():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.base_interpreter()
+
+
+def _run_seconds(workspace_command, workspace_timeout_seconds, baseline_tests):
+    """The sandbox wall clock: a project run's own validated bound, else the baseline's or the candidate run's."""
+    if workspace_command is not None:
+        return workspace_timeout_seconds
+    return BASELINE_SECONDS if baseline_tests is not None else QUALIFICATION_SECONDS
 
 
 def qualify(candidate_root, *, baseline_tests=None, cancellation=None, workspace_command=None,
@@ -590,7 +601,7 @@ def qualify(candidate_root, *, baseline_tests=None, cancellation=None, workspace
                     pass_fds=(() if copy_pipe is None else (copy_pipe[1],))
                              + (() if keep_pipe is None else (keep_pipe[1],)),
                 )
-                deadline = time.monotonic() + (workspace_timeout_seconds if workspace_command is not None else 90)
+                deadline = time.monotonic() + _run_seconds(workspace_command, workspace_timeout_seconds, baseline_tests)
                 progress = _RunProgress(aggregate._members) if workspace_command is not None else None  # Source306
 
                 def note_copy():

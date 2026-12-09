@@ -211,7 +211,8 @@ def test_python_repair_carries_mandatory_host_behavior_gate(authority):
     with pytest.raises(ValueError):
         owner._preparer(proposer_capsule_id='rocko', gap_assessment_sha256=digest).validate_plan_arguments(tampered)
     spec = owner.qualification_templates['template-harness-behavior']
-    assert spec.timeout_seconds == 120 and spec.executable_id == 'python'
+    from agent_rocko.self_build_behavioral_qualification import QUALIFICATION_SECONDS
+    assert spec.timeout_seconds == 270 > QUALIFICATION_SECONDS and spec.executable_id == 'python'
     assert Path(spec.arguments[0]).resolve().parent != owner.source_root / 'src/agent_rocko'
 
 

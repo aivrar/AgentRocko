@@ -25,7 +25,10 @@ def _test_name(name):
             and Path(name).stem.isidentifier())
 
 
-ALONE_SECONDS = 40  # Shared by every child, inside qualification's own 90 s, with room left for the parent's run.
+ALONE_SECONDS = 40  # Shared by every child, inside qualification's own 240 s, with room left for the parent's run.
+# Wave12: the whole run's budget, 5 s under self_build_behavioral_qualification.QUALIFICATION_SECONDS (240 s), so
+# shards that overrun are named here before the sandbox deadline kills everything.
+RUN_SECONDS = 235.0
 
 
 def _alone_names(arguments):
@@ -542,7 +545,7 @@ def main():
     from agent_rocko.reviewer_contract import parse_strict_reviewer_verdict
     from agent_rocko.self_build_workspace import SelfBuildEffectPolicy, SelfBuildWorkspaceAssembler, SelfBuildWorkspaceError, SELF_BUILD_SCHEMA_VERSION
     host = _run(unittest.defaultTestLoader.loadTestsFromTestCase(HarnessRegressions))
-    together_budget = max(5.0, 85.0 - (time.monotonic() - started))
+    together_budget = max(5.0, RUN_SECONDS - (time.monotonic() - started))
     together = _run_together(exclude=set(alone_names), timeout_seconds=together_budget)
     candidate = {key: together[key] + alone[key] for key in _COUNT_KEYS}
     passed = _passed(host, EXPECTED_HOST_TESTS) and _passed(candidate, 1)
