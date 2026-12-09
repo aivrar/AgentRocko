@@ -154,7 +154,8 @@ _FILES_FOR_WORKERS_V76 = (
     'and credential folders are always refused.')
 # Source317a: 80 no longer says "allow a repair in deadline_seconds". The lead then sent a limit with every change,
 # and a sent limit was fixed: in TRIAL17B it cut a working repair round. 79 keeps its text.
-_POLICY_VERSION = 83  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow. Text is 80's.
+_POLICY_VERSION = 84  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow (text is 80's).
+# Wave 15: 84 adds one own-capsule memory_save per message and says so in its text.
 # The owner chat turn's bounds have one copy, in mediated_model_tools (which also checks saved turns against them).
 OWNER_CHAT_LIMITS = {'max_turns': MAX_OWNER_CHAT_MODEL_TURNS, 'max_total_tool_calls': MAX_OWNER_CHAT_TOOL_CALLS,
                      'task_budget_seconds': MAX_OWNER_CHAT_BUDGET_SECONDS}
@@ -203,6 +204,7 @@ _WORKSPACE_MANAGE = 'application.workspaces.manage'
 # Source349a (the user, 2026-11-15: "i need that to be full auto"): Full auto may restart AR in place through the
 # guardian, with or without the source check. The restart service still waits until AR is idle.
 _APPLICATION_RESTART = 'application.self_build.application_restart'
+_MEMORY_SAVE = 'application.orchestrators.memory_save'  # Wave 15: the typed memory_save tool.
 from .mediated_application_services import _read_projections as _observe_projections  # noqa: E402
 # fullread1 (the user, 2026-11-05: in Full auto a read can never be a stop): new grants cover each effect tool's
 # own read set, the actions its .observe projection serves without a card, in place of hand additions. Only a
@@ -297,6 +299,9 @@ _POLICY_ACTION_DELTAS = (
     (82, '_ACTIONS_V82', 'add_existing', _OWN_READS),  # fullread1
     # Wave 9: recover_workflow verifies cleanup and executes zero work; only new grants gain it.
     (83, '_ACTIONS_V83', 'add', {'application.orchestrators.manage': {'recover_workflow'}}),
+    # Wave 15: one own-capsule lesson or note per message (_permits_own_memory_save); inheritance and locks still ask.
+    (84, '_ACTIONS_V84', 'add', {'application.orchestrators.manage': {'memory_save'},
+                                 _MEMORY_SAVE: {'memory_save'}}),
 )
 
 
@@ -350,6 +355,7 @@ _ACTIONS_V71 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V71']
 _ACTIONS_V81 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V81']
 _ACTIONS_V82 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V82']
 _ACTIONS_V83 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V83']
+_ACTIONS_V84 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V84']
 
 
 def policy_actions_for_version(policy_version):
@@ -362,6 +368,17 @@ def policy_actions_for_version(policy_version):
             return table
     return _ACTIONS_V2
 _COPY_IN_ACTIONS = frozenset({'checkpoint_capture', 'experiment_materialize'})  # What the copy-in switch governs.
+
+
+def _permits_own_memory_save(payload, caller):
+    """Wave 15 (policy 84): a save to the caller's own capsule only. Inheriting another agent's block or locking a
+    note still asks; the one-per-message bound is the reservation's."""
+    attributes = payload.get('attributes')
+    return (payload.get('action') == 'memory_save' and payload.get('capsule_id') == caller
+            and (attributes is None or (isinstance(attributes, Mapping) and 'source_block' not in attributes
+                                        and attributes.get('read_only') is not True)))
+
+
 _NOT_FULL_AUTO = 'This message is not Full auto'
 
 
@@ -1167,6 +1184,12 @@ def _context_text(maximum, policy_version=1, *, public_research=False, browser_o
            'tool or visibility grant is authorized. This shares the original action cap and expiry; '
            'reuse the exact receipt after an uncertain response rather than create another proposal.'
            if policy_version >= 53 else '')
+        + (' When the person asks you to remember or learn something, or on your own after a task needed several '
+           'retries or failures before it succeeded, you may save at most one lesson to your own capsule per message '
+           'with application.orchestrators.memory_save (kind="episode", attributes.recall_mode="relevant"; tag a '
+           'lesson you save on your own "auto-lesson" so it expires after 30 days, and leave that tag out when the '
+           'person asked; skip routine one-try tasks and reuse an existing memory_id to update a topic).'
+           if policy_version >= 84 else '')
         + (' Existing pure VME/media reads through their mixed tools are also permitted within this finite grant. '
            'Prefer observe projections for reads; mixed-tool observations share the action cap, expiry and revocation.'
            if policy_version >= 54 else '')
@@ -1325,6 +1348,8 @@ class TaskExecutionAuthorization:
                     and row.payload['connection_check'] is True)
                 or (value['policy_version'] >= 53 and set(row.payload) == {'invocation_sha256', 'skill_capture'}
                     and row.payload['skill_capture'] is True)
+                or (value['policy_version'] >= 84 and set(row.payload) == {'invocation_sha256', 'memory_lesson_save'}
+                    and row.payload['memory_lesson_save'] is True)
                 or (value['policy_version'] >= 51 and set(row.payload) == {'invocation_sha256', 'comfy_model_bind'}
                     and row.payload['comfy_model_bind'] is True)
                 or (value['policy_version'] >= 43 and set(row.payload) == {'invocation_sha256', 'project_effect'}
@@ -1339,6 +1364,8 @@ class TaskExecutionAuthorization:
             seen.add(digest)
         _require(sum(row.payload.get('skill_capture') is True for row in rows[1:]) <= 1,
             'Automatic skill capture limit exceeded')
+        _require(sum(row.payload.get('memory_lesson_save') is True for row in rows[1:]) <= 1,
+            'Automatic memory lesson limit exceeded')
         _require(len(seen) <= options['max_effects'] and len(rows) <= options['max_effects'] + 2,
             'Execution action limit exceeded')
         return rows
@@ -1943,12 +1970,13 @@ class TaskExecutionAuthorization:
             return None
         public_search = invocation.tool_id in {'web.search', 'web.read_page'}
         typed_capture = invocation.tool_id == 'application.orchestrators.capture_skill_candidate'
+        typed_memory = invocation.tool_id == _MEMORY_SAVE  # Wave 15
         stop = None  # Source218: why the tables alone keep this call for a card; a switch may lift it.
         if public_search:
             # Schema validation still happens in the mediator before this path.
             # Only this exact bounded backend is eligible, never arbitrary fetch.
             payload = None
-        elif typed_capture:
+        elif typed_capture or typed_memory:
             payload = None  # Canonical typed projection follows owned-caller resolution below.
         elif invocation.tool_id == _APPLICATION_UPDATE:
             # Typed arguments, not payload_json; only a policy 67 grant's table permits it (Source135).
@@ -1970,7 +1998,8 @@ class TaskExecutionAuthorization:
             if invocation.tool_id == _WORKSPACE_MANAGE:
                 actions = _ACTIONS_V71[_WORKSPACE_MANAGE]  # Only the saved grant's own table permits it (Source175).
             if invocation.tool_id == 'application.orchestrators.manage':
-                actions = (actions or frozenset()) | {'model_select', 'capture_skill_candidate', 'message', 'recover_workflow'}
+                actions = (actions or frozenset()) | {'model_select', 'capture_skill_candidate', 'message', 'recover_workflow',
+                                                      'memory_save'}
             if invocation.tool_id == 'application.models.hub.read':
                 actions = _ACTIONS_V42[invocation.tool_id]
             if invocation.tool_id == 'application.browser.control.effects':
@@ -1981,7 +2010,8 @@ class TaskExecutionAuthorization:
                 # saved grant's version-specific table can actually authorize a call.
                 actions = (actions | _ACTIONS_V58.get(invocation.tool_id, frozenset())
                            | _ACTIONS_V82.get(invocation.tool_id, frozenset())  # fullread1: own reads.
-                           | _ACTIONS_V83.get(invocation.tool_id, frozenset()))  # Wave 9: recover_workflow.
+                           | _ACTIONS_V83.get(invocation.tool_id, frozenset())  # Wave 9: recover_workflow.
+                           | _ACTIONS_V84.get(invocation.tool_id, frozenset()))  # Wave 15: memory_save.
             if actions is None:
                 payload, stop = None, 'Execution grant cannot authorize this tool'
             else:
@@ -2018,7 +2048,7 @@ class TaskExecutionAuthorization:
         workload = next((w for w in snapshot.workloads if w.workload_id == invocation.workload_id), None) if snapshot else None
         _require(workload is not None and workload.attempt == invocation.workload_attempt, 'Execution workload differs')
         caller = workload.owner_capsule_id
-        if typed_capture:
+        if typed_capture or typed_memory:
             from .mediated_application_services import _typed_request, typed_application_payload
             try:
                 # Capture's defaults/action are version-stable across supported
@@ -2147,6 +2177,10 @@ class TaskExecutionAuthorization:
                                      component="task_execution_authorization", error=noted,
                                      code="skill_capture_permit_unchecked",
                                      correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
+            memory_lesson = (listed and value['policy_version'] >= 84 and payload['action'] == 'memory_save'
+                and invocation.tool_id in {'application.orchestrators.manage', _MEMORY_SAVE})
+            if memory_lesson:
+                permitted = permitted and _permits_own_memory_save(payload, caller)  # Wave 15
             if (listed and invocation.tool_id == 'application.comfy.manage'
                     and payload['action'] == 'model_bind' and value['policy_version'] >= 51):
                 preview = getattr(self.fabric, 'comfy_model_binding_preview', None)
@@ -2193,9 +2227,15 @@ class TaskExecutionAuthorization:
                     raise MediatedToolActionLimitReached(
                         'One automatic skill proposal is allowed per message; this one was not run and no approval '
                         'card was made. Reuse the saved proposal, or capture another skill in a later message.')
+                if memory_lesson and sum(row.payload.get('memory_lesson_save') is True for row in reserved) >= 1:
+                    raise MediatedToolActionLimitReached(
+                        'One automatic memory lesson is allowed per message; this save was not run and no approval '
+                        'card was made. Keep the lesson already saved, or update that memory_id in a later message.')
                 reservation = {'invocation_sha256': invocation.invocation_sha256}
                 if skill_capture:
                     reservation['skill_capture'] = True
+                if memory_lesson:
+                    reservation['memory_lesson_save'] = True
                 if comfy_bind:
                     reservation['comfy_model_bind'] = True
                 if connection_check:

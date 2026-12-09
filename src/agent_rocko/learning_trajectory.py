@@ -525,6 +525,38 @@ class LearningTrajectoryStore:
             connection.close()
         return int(row["count"])
 
+    def prune_split(self, split: str, *, keep_latest: int) -> int:
+        """Delete the oldest write-only production rows beyond the newest ``keep_latest``.
+
+        Benchmark splits stay immutable: only ``production`` may be pruned.
+        """
+
+        if split != "production":
+            raise ValueError("only the production split may be pruned")
+        if isinstance(keep_latest, bool) or not isinstance(keep_latest, int) or keep_latest < 0:
+            raise ValueError("keep_latest must be a nonnegative integer")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            count = connection.execute(
+                "SELECT COUNT(*) FROM learning_trajectories WHERE split=?", (split,)
+            ).fetchone()[0]
+            if count <= keep_latest:
+                connection.commit()
+                return 0
+            deleted = connection.execute(
+                "DELETE FROM learning_trajectories WHERE split=? AND rowid IN ("
+                "SELECT rowid FROM learning_trajectories WHERE split=? ORDER BY rowid LIMIT ?)",
+                (split, split, count - keep_latest),
+            ).rowcount
+            connection.commit()
+            return deleted
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     def integrity_check(self) -> dict[str, int]:
         connection = self._connect()
         try:

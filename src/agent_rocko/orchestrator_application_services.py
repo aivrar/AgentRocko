@@ -1722,13 +1722,24 @@ def build_orchestrator_application_service_bindings(
                     memory_access(context, source_id)
                     fabric.require_capsule_permission(principal_id=f"capsule/{capsule_id}",
                         capsule_id=source_id, permission="read_content")
+                from .auto_lesson_learning import AUTO_LESSON_TAG, auto_lesson_attributes, enforce_auto_lesson_cap
+                attributes = _json_value(payload["attributes"]) if "attributes" in payload else None
+                tags = payload.get("tags", ())
+                if isinstance(tags, (list, tuple)) and AUTO_LESSON_TAG in tags and not payload.get("archived", False):
+                    # Wave 15: a voluntary auto-lesson always expires and stays inside its per-agent budget.
+                    attributes = auto_lesson_attributes(fabric.memory, capsule_id=capsule_id,
+                        memory_id=payload.get("memory_id"), attributes=attributes,
+                        check=lambda: memory_access(context, capsule_id, write=True))
+                    enforce_auto_lesson_cap(fabric.memory, capsule_id=capsule_id, now_ms=time.time_ns() // 1_000_000,
+                        actor=context.principal.principal_id, check=lambda: memory_access(context, capsule_id, write=True),
+                        exclude_memory_id=payload.get("memory_id"))
                 return fabric.memory.save(capsule_id=capsule_id,
                     memory_id=payload.get("memory_id"), expected_revision=payload.get("expected_revision"),
                     kind=payload.get("kind", "note"), title=payload.get("title"), content=payload.get("content"),
-                    tags=payload.get("tags", ()), source=payload.get("source", ""),
+                    tags=tags, source=payload.get("source", ""),
                     outcome=payload.get("outcome", "unknown"), archived=payload.get("archived", False),
                     command_id=payload.get("command_id"), actor=context.principal.principal_id,
-                    attributes=_json_value(payload["attributes"]) if "attributes" in payload else None,
+                    attributes=attributes,
                     episode=_json_value(payload["episode"]) if "episode" in payload else None,
                     can_unlock=(context.principal.principal_id == "user"
                                 or context.principal.principal_id.startswith("first-party-ui:")),

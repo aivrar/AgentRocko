@@ -2585,7 +2585,18 @@ class OrchestrationWorkflowController:
             self._extend_root(snapshot["config"], "accepted")  # Source309c
         if "repeat" in snapshot["config"]:
             self.fabric._workflow_repetitions.sync_controls(journal.snapshot())
-        return self.read(snapshot["workflow_id"])
+        result = self.read(snapshot["workflow_id"])
+        if status == "accepted":
+            # Wave 15: a backup lesson after repair rounds; best-effort, it never fails the acceptance.
+            try:
+                from .auto_lesson_learning import record_workflow_backup_lesson
+                record_workflow_backup_lesson(self.fabric, journal.snapshot(), result)
+            except Exception as noted:
+                note_failure("workflow.auto_lesson_failed",
+                             "The accepted workflow's backup lesson could not be saved; the workflow is unaffected.",
+                             component="orchestration_workflow", error=noted, code="auto_lesson_failed",
+                             correlation={"workflow_id": snapshot.get("workflow_id")})
+        return result
 
     def _stop(self, journal, cancellation=None, *, pause=True):
         snapshot = journal.snapshot()

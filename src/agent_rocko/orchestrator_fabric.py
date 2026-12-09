@@ -4148,6 +4148,9 @@ class OrchestratorFabric:
             raise ModelHarnessRuntimeError(
                 "mediated chat terminalization failed"
             ) from exc
+        from .auto_lesson_learning import record_turn_recovery_from_trace
+        record_turn_recovery_from_trace(self, capsule_id=capsule.capsule_id, request_id=request_id,  # Wave 15
+                                        trace=getattr(composition.runner, "tool_trace", ()))
         result = replace(outcome.final_result, request_id=request.request_id)
         if result.chat_limit_tokens is not None:
             self.harness.runtime._reject_truncated_result(result, phase="chat", workload_id=f"chat/{request_id}",

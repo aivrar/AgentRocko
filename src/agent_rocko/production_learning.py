@@ -23,6 +23,8 @@ from .learning_trajectory import (
 
 
 PRODUCTION_MODEL_TURN_FIXTURE_ID = "production-model-turn-v1"
+# Production rows are write-only evidence; only the newest are kept (benchmark splits are never pruned).
+MAX_PRODUCTION_TRAJECTORIES = 500
 
 
 def _sha256(value: bytes) -> str:
@@ -76,8 +78,20 @@ class ProductionLearningTrajectoryRecorder:
     API by construction.
     """
 
-    def __init__(self, database_path: str | Path) -> None:
+    def __init__(
+        self,
+        database_path: str | Path,
+        *,
+        max_production_trajectories: int = MAX_PRODUCTION_TRAJECTORIES,
+    ) -> None:
+        if (
+            isinstance(max_production_trajectories, bool)
+            or not isinstance(max_production_trajectories, int)
+            or max_production_trajectories < 1
+        ):
+            raise ValueError("max_production_trajectories must be a positive integer")
         self.store = LearningTrajectoryStore(database_path)
+        self.max_production_trajectories = max_production_trajectories
 
     def record_completed_turn(
         self,
@@ -192,7 +206,9 @@ class ProductionLearningTrajectoryRecorder:
             completed_at_ns=completed_at_ns,
         )
         try:
-            return self.store.record(trajectory)
+            recorded = self.store.record(trajectory)
+            self.store.prune_split("production", keep_latest=self.max_production_trajectories)
+            return recorded
         except LearningTrajectoryConflict:
             # Replaying an old persisted turn must preserve its v1 bytes. Only
             # the former CPU/RSS attribution and schema version may differ.
@@ -214,6 +230,7 @@ class ProductionLearningTrajectoryRecorder:
 
 
 __all__ = [
+    "MAX_PRODUCTION_TRAJECTORIES",
     "PRODUCTION_MODEL_TURN_FIXTURE_ID",
     "ProductionLearningTrajectoryRecorder",
 ]
