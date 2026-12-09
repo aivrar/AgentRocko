@@ -62,6 +62,9 @@ function appendDraft(active, delta) {
 const CHAT_TIMEOUT_MS = 35 * 60 * 1000;
 // cardfix1: the activity read's normal pace, kept while a turn's stream is open.
 const STREAM_WATCH_MS = 5000;
+// Wave 14 (P2-2): after the person answers a held card, the server's hold loop can still report it for up to a second.
+// An activity read in that gap must not bring the answered card back; the first read without it, or this long, ends that.
+const ANSWERED_HELD_TTL_MS = 5000;
 const STANDING_MODE_KEY = "agent-rocko.standing-mode.";
 
 // Full auto stays set per agent. Each send still makes its own grant; research and preview choices stay per message.
@@ -1297,6 +1300,9 @@ class ConversationHandle {
     this.chatSetupMessage = null;
     this.remoteRequests = Object.freeze([]);
     this.heldCard = null;  // 5b: the running turn's request id while its CLI's call holds a card.
+    // Wave 14 (P2-2): held cards answered here: request id -> { invocationId, answeredAtMs }. The activity read names
+    // only the request, so a report of the same request inside the TTL is the answered card, not a new one.
+    this.recentlyAnsweredHeld = new Map();
     this.delegatedWork = Object.freeze({ state: "unconfirmed", workflows: Object.freeze([]) });
     this.activityError = null;
     this.activityWatcher = null;
@@ -1461,8 +1467,8 @@ export class ConversationClient {
           { method: "GET", timeoutMs: 10000, signal: controller.signal, poll: true }
         ), selected.capsule);
         if (!live()) return;
-        const held = activity.requests.some((row) => row.request_id === requestId && row.card === "held")
-          ? requestId : null;
+        const held = this._freshHeld(selected,
+          activity.requests.some((row) => row.request_id === requestId && row.card === "held") ? requestId : null);
         if (selected.heldCard !== held) {
           selected.heldCard = held;
           this._publish(selected, { immediate: true });
@@ -1914,8 +1920,14 @@ export class ConversationClient {
       const activity = validateChatActivity(result, handle.capsule);
       handle.firstChatAvailable = activity.firstChatAvailable;
       handle.chatSetupMessage = activity.chatSetupMessage;
-      const changed = activity.requests.length !== handle.remoteRequests.length ||
-        activity.requests.some((row, index) => (
+      // Wave 14 (P2-2): a card answered here a moment ago, still reported by the server, stays answered.
+      const reportedHeld = activity.requests.find((row) => row.card === "held" && row.status === "working")?.request_id ?? null;
+      const shownHeld = this._freshHeld(handle, reportedHeld);
+      const requests = shownHeld === reportedHeld ? activity.requests : Object.freeze(activity.requests.map((row) => (
+        row.request_id === reportedHeld && row.card === "held"
+          ? Object.freeze({ request_id: row.request_id, status: row.status }) : row)));
+      const changed = requests.length !== handle.remoteRequests.length ||
+        requests.some((row, index) => (
           row.request_id !== handle.remoteRequests[index]?.request_id ||
           row.status !== handle.remoteRequests[index]?.status ||
           row.card !== handle.remoteRequests[index]?.card
@@ -1935,8 +1947,8 @@ export class ConversationClient {
         watcher.reconciliation = null;
       }
       // An empty active list is used only after any required canonical refresh.
-      handle.remoteRequests = activity.requests;
-      handle.heldCard = activity.requests.find((row) => row.card === "held" && row.status === "working")?.request_id ?? null;
+      handle.remoteRequests = requests;
+      handle.heldCard = shownHeld;
       handle.delegatedWork = activity.delegatedWork;
       handle.activityError = null;
       watcher.checking = false;
@@ -2769,6 +2781,18 @@ export class ConversationClient {
     return row?.request_id ?? null;
   }
 
+  // Wave 14 (P2-2): the held request an activity read reports, or null while it is the card answered here within
+  // ANSWERED_HELD_TTL_MS. A read reporting no card, or another request's, ends the suppression at once.
+  _freshHeld(handle, requestId) {
+    const now = this._now();
+    for (const [answered, entry] of handle.recentlyAnsweredHeld) {
+      if (answered !== requestId || now - entry.answeredAtMs > ANSWERED_HELD_TTL_MS) {
+        handle.recentlyAnsweredHeld.delete(answered);
+      }
+    }
+    return requestId !== null && handle.recentlyAnsweredHeld.has(requestId) ? null : requestId;
+  }
+
   _heldRequest(selected) {
     const requestId = this._heldCard(selected);
     if (requestId === null) {
@@ -2825,6 +2849,8 @@ export class ConversationClient {
       });
       if (action === "approve") validateApprovalResult(result, reviewed, false, extra.expected_plan_hash ?? null);
       else validateDeclineResult(result, reviewed, false);
+      selected.recentlyAnsweredHeld.set(reviewed.requestId,
+        Object.freeze({ invocationId: reviewedInvocationId, answeredAtMs: this._now() }));
       if (selected.heldCard === reviewed.requestId) {
         selected.heldCard = null;  // The running turn goes on; the next activity read shows any new card.
       }

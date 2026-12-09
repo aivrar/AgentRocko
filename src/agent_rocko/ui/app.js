@@ -370,6 +370,7 @@ const runtime = {
   productUnsubscribe: null,
   navigationMedia: null,
   navigationMediaListener: null,
+  pendingApprovals: null,
   disposed: false
 };
 const MAX_FEEDBACK_ENTRIES = 30;
@@ -8641,7 +8642,7 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
   }
   if (turn.status !== "completed") {
     let tone = "info";
-    let reviewHeld = false;
+    let reviewCard = false;
     let title = humanizeToken(turn.status);
     let detail = "This canonical turn has no completed assistant message.";
     if (
@@ -8652,12 +8653,13 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       tone = remoteRequest.status === "stopping" || remoteRequest.card === "held" ? "warning" : "info";
       title = remoteRequest.status === "stopping" ? "Stopping"
         : remoteRequest.card === "held" ? "Approval needed" : "Working";
-      reviewHeld = remoteRequest.card === "held";
+      reviewCard = remoteRequest.card === "held";
       detail = remoteRequest.card === "held"
         ? "Review the request to continue, or Stop to cancel this turn."
         : "Waiting for this request's saved result.";
     } else if (turn.status === "waiting_approval") {
       tone = "warning";
+      reviewCard = true;  // Wave 14 (P2-3): a paused card is reviewed from its turn too.
       title = "Waiting for exact approval";
       detail = `Waiting for your approval of ${approvalSubject(turn.pause)}. ${humanizeToken(turn.pause.reason)} · pause ${turn.pause.pauseId}`;
     } else if (turn.status === "unresolved") {
@@ -8691,7 +8693,7 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       element("span", "", detail),
       element("code", "", turn.requestId)
     );
-    if (reviewHeld && onReviewApproval) {
+    if (reviewCard && onReviewApproval) {
       const reviewInline = element("button", "button primary", "Review request");
       reviewInline.type = "button";
       reviewInline.dataset.focusKey = "conversation.approval.review-inline";
@@ -9158,10 +9160,15 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   approvalPanel.hidden = true;
   approvalPanel.setAttribute("aria-label", "Exact tool approval review");
   const approvalInspector = conversationInspector("Review request", "approval-inspector");
+  // Wave 14 (P1-2): the card's answer window is chat_approval_answer_minutes (blank: 15), read when a review opens.
+  let approvalAnswerMinutes = null;
+  const answerMinutes = () => approvalAnswerMinutes ?? 15;
+  const approvalWindowCopy = () =>
+    `Approval allows only this request. Unanswered, it is declined after ${answerMinutes()} minute${answerMinutes() === 1 ? "" : "s"}.`;
   const approvalCopy = element(
     "p",
     "conversation-approval-copy",
-    "Approval allows only this request and expires after 15 minutes."
+    approvalWindowCopy()
   );
   const approvalDetails = element("div", "conversation-approval-details");
   const reviewApproval = element("button", "button primary", "Review request");
@@ -9508,6 +9515,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   let transcriptExpectedScrollTop = transcript.scrollTop;
   let transcriptScrollEpoch = 0;
   let activeDraft = null;
+  let activeReview = null;
   let activeMeta = null;
   let loadedChat = null;
   let activeStartModel = null;
@@ -9523,12 +9531,57 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     if (approvalDeadlineTimer !== null) globalThis.clearInterval(approvalDeadlineTimer);
     approvalDeadlineTimer = null;
   };
+  // Wave 14 (P1-2): a pending card ends at min(requested + answer window, the turn's deadline); a held card also caps
+  // its window at the longest hold and keeps the turn's 60 s margin (chat_tool_server._hold_ends). Without the
+  // request time (a saved approval), the turn's deadline stays the only one.
+  const approvalWindowFields = (review) => {
+    const turnDeadlineAtMs = Object.hasOwn(review, "turnDeadlineAtMs") ? review.turnDeadlineAtMs : (review.deadlineAtMs ?? null);
+    const requestedAtMs = Number(review.requestedAtNs ?? review.requested_at_ns) / 1_000_000;
+    if (!Number.isFinite(requestedAtMs) || requestedAtMs <= 0) {
+      return { deadlineAtMs: turnDeadlineAtMs, turnDeadlineAtMs, answerWindowLimited: false };
+    }
+    const held = review.held === true;
+    const answerMs = held ? Math.min(answerMinutes() * 60_000, 3_600_000) : answerMinutes() * 60_000;
+    const answerEndsAtMs = requestedAtMs + answerMs;
+    const answerWindowLimited = turnDeadlineAtMs == null || answerEndsAtMs < turnDeadlineAtMs;
+    const endsAtMs = (answerWindowLimited ? answerEndsAtMs : turnDeadlineAtMs) - (held ? 60_000 : 0);
+    return { deadlineAtMs: Math.trunc(endsAtMs), turnDeadlineAtMs, answerWindowLimited };
+  };
+  const readAnswerMinutes = () => {
+    let reading;
+    try {
+      reading = applicationClient.invoke("/models/fleet", { method: "POST", body: { action: "endpoints.status" },
+        readOnly: true, timeoutMs: 15000 });
+    } catch (_error) {
+      return;
+    }
+    Promise.resolve(reading).then((status) => {
+      const minutes = status?.harness?.saved?.settings?.chat_approval_answer_minutes;
+      const next = Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= 1440 ? minutes : null;
+      if (!isMounted() || next === approvalAnswerMinutes) return;
+      approvalAnswerMinutes = next;
+      if (approvalReview === null) {
+        if (approvalCopy.textContent.startsWith("Approval allows only this request")) approvalCopy.textContent = approvalWindowCopy();
+        return;
+      }
+      if (approvalReview.alreadyApproved === true || !Object.hasOwn(approvalReview, "turnDeadlineAtMs")) return;
+      // An expired countdown stays expired: only a running one takes the new window.
+      if (approvalDeadlineTimer === null) return;
+      Object.assign(approvalReview, approvalWindowFields(approvalReview));
+      updateApprovalDeadline();
+    }, () => {});
+  };
   const updateApprovalDeadline = () => {
     if (approvalReview?.deadlineAtMs == null) return;
     const seconds = Math.max(0, Math.ceil((approvalReview.deadlineAtMs - Date.now()) / 1000));
+    const ownWindow = approvalReview.answerWindowLimited === true;
     approvalCopy.textContent = seconds > 0
-      ? `This turn has ${seconds} seconds left. Approving allows only this exact request.`
-      : "This turn expired. No new approval can be saved. Stop this response, then send a new request to continue from saved work.";
+      ? ownWindow
+        ? `This request has ${seconds} seconds left for your answer. Approving allows only this exact request.`
+        : `This turn has ${seconds} seconds left. Approving allows only this exact request.`
+      : ownWindow
+        ? "Nobody answered in time, so this request is declined. Nothing ran; the turn goes on without it."
+        : "This turn expired. No new approval can be saved. Stop this response, then send a new request to continue from saved work.";
     if (seconds === 0) {
       approve.disabled = true;
       decline.disabled = true;
@@ -9571,9 +9624,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const outdated = applicationClient.isUiOutdated();
     input.disabled = !latest.retained || outdated;
     // The box takes text during a reply, so say why Send is waiting.
-    help.textContent = latest.chatSetupMessage || (latest.stopAllowed && !latest.sendAllowed && latest.phase !== "waiting_approval" && latest.heldCard == null
-      ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
-      : "Enter to send · Shift+Enter for a new line");
+    // Wave 14 (P1-1, P2-1): while a card waits, say what Send does to it.
+    help.textContent = latest.chatSetupMessage || (latest.heldCard != null
+      ? "Answer the waiting approval request before sending."
+      : latest.phase === "waiting_approval"
+        ? "Sending a message declines the waiting approval request."
+        : latest.stopAllowed && !latest.sendAllowed
+          ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
+          : "Enter to send · Shift+Enter for a new line");
     allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !latest.sendAllowed || outdated;
     const canSend = composerCanSend() && !tokenVault.isOpen();
     send.disabled = !canSend || bytes === 0 || overLimit;
@@ -9599,7 +9657,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     decline.hidden = true;
     decline.disabled = true;
     decline.textContent = "Decline";
-    approvalCopy.textContent = "Approval allows only this request and expires after 15 minutes.";
+    approvalCopy.textContent = approvalWindowCopy();
     reviewApproval.hidden = false;
     reviewApproval.disabled = false;
     reviewApproval.textContent = "Review request";
@@ -9970,6 +10028,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       }
       activeDraft = null;
       activeMeta = null;
+      activeReview = null;
       if (snapshot.activeTurn !== null) {
         const live = element("article", "conversation-turn conversation-turn-live");
         live.dataset.requestId = snapshot.activeTurn.requestId;
@@ -9986,7 +10045,13 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         );
         activeDraft = assistantMessage.querySelector(".conversation-message-content");
         activeMeta = assistantMessage.querySelector(".conversation-message-meta");
-        live.append(userMessage, assistantMessage);
+        // Wave 14 (P2-3): a card held in this tab's own running turn is reviewed from the reply too.
+        activeReview = element("button", "button primary conversation-live-review", "Review request");
+        activeReview.type = "button";
+        activeReview.dataset.focusKey = "conversation.approval.review-inline";
+        activeReview.hidden = snapshot.heldCard !== snapshot.activeTurn.requestId;
+        activeReview.addEventListener("click", () => openApprovalReview());
+        live.append(userMessage, assistantMessage, activeReview);
         transcript.append(live);
       }
       if (snapshot.turns.length === 0 && snapshot.activeTurn === null) {
@@ -10028,6 +10093,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       activeMeta.textContent = ["Agent Rocko", ...replyModelParts(identity), snapshot.heldCard != null ? "Approval needed" : conversationPhaseLabel(snapshot.phase)].join(" · ");
       activeMeta.title = identity?.observedModel ?? "";
       activeMeta.classList.toggle("conversation-meta-approval", snapshot.heldCard != null);
+      if (activeReview !== null) activeReview.hidden = snapshot.heldCard !== snapshot.activeTurn.requestId;
       if (shouldFollow) {
         transcriptFollowPending = true;
         transcriptExpectedScrollTop = transcript.scrollTop;
@@ -10136,8 +10202,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     // 5b: a card held in a running own-tools turn shows the same panel; its answer does not resume the turn.
     approvalPanel.hidden = !cardOpen(snapshot);
     // A newly arrived card moves focus to its Review button, never away from someone typing.
-    const cardKey = snapshot.heldCard ?? (snapshot.phase === "waiting_approval" ? "paused" : null);
-    if (cardKey !== null && cardKey !== announcedCard && document.activeElement !== input) reviewApproval.focus?.();
+    // Wave 14 (P2-6): each paused card has its own key, and no focused field (input, select, editable text) loses focus.
+    const lastTurn = snapshot.turns?.at(-1);
+    const cardKey = snapshot.heldCard ?? (snapshot.phase === "waiting_approval"
+      ? `paused:${lastTurn?.pause?.pauseId ?? lastTurn?.requestId ?? "paused"}` : null);
+    const focused = document.activeElement;
+    const activeTag = String(focused?.tagName ?? "").toUpperCase();
+    const typing = focused === input || ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag) || focused?.isContentEditable === true;
+    if (cardKey !== null && cardKey !== announcedCard && !typing) reviewApproval.focus?.();
     announcedCard = cardKey;
     if (!cardOpen(snapshot) || (approvalReview !== null && ((approvalReview.held === true) !== (snapshot.heldCard != null) || (approvalReview.held === true && approvalReview.requestId !== snapshot.heldCard)))) {
       resetApproval();
@@ -10171,8 +10243,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     clearError();
     const reading = latest.heldCard != null
       ? conversationClient.heldApproval(handle) : conversationClient.pendingApproval(handle);
-    reading.then((review) => {
+    readAnswerMinutes();
+    reading.then((loaded) => {
       if (!isMounted() || !cardOpen(latest)) return;
+      // Wave 14 (P1-2): the page's own copy, so a late settings read can move its deadline.
+      const review = loaded.alreadyApproved === true ? loaded : { ...loaded, ...approvalWindowFields(loaded) };
       approvalReview = review;
       showApprovalReview(review);
       if (review.alreadyApproved !== true) approvalConfirm.focus?.();
@@ -11010,6 +11085,97 @@ function rerenderCurrentWorkspace({ focusKey = currentWorkspaceFocusKey() } = {}
   const tab = workspace?.tabs.find((candidate) => candidate.id === uiState.route.tabId);
   if (workspace && tab) renderWorkspace(workspace, tab);
   restoreWorkspaceFocus(focusKey);
+  runtime.pendingApprovals?.update();
+}
+
+// Wave 14 (P1-3): a topbar button naming an approval card that waits in another chat (or in any chat while another
+// page is open); pressing it opens that chat. It reads pending_approvals on its own light timer while the page is
+// visible. A client without the read, or a failed read, leaves it hidden and changes nothing else.
+function createPendingApprovalIndicator({ client, makeElement, currentChat, capsuleName, onOpen, isHidden = () => false,
+  setTimeoutImpl = (fn, ms) => setTimeout(fn, ms), clearTimeoutImpl = (id) => clearTimeout(id), intervalMs = 15000 }) {
+  const button = makeElement("button", "pending-approval-pill", "");
+  button.type = "button";
+  button.hidden = true;
+  button.dataset.focusKey = "shell.pending-approval";
+  let approvals = [];
+  let target = null;
+  let timer = null;
+  let reading = null;
+  let stopped = true;
+  const update = () => {
+    const visibleChat = currentChat();
+    const waiting = approvals.filter((row) => row.capsule_id !== visibleChat);
+    target = waiting[0] ?? null;
+    button.hidden = target === null;
+    if (target === null) return;
+    const name = capsuleName(target.capsule_id);
+    const chats = new Set(waiting.map((row) => row.capsule_id)).size;
+    button.textContent = waiting.length === 1 ? `Approval waiting · ${name}` : `${waiting.length} approvals waiting`;
+    const label = waiting.length === 1
+      ? `An approval request is waiting in ${name}. Open that chat.`
+      : `${waiting.length} approval requests are waiting in ${chats} chat${chats === 1 ? "" : "s"}. Open ${name}.`;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  };
+  const refresh = async () => {
+    if (typeof client?.pendingApprovals !== "function") return;
+    reading?.abort();
+    const own = reading = new AbortController();
+    let next = [];
+    try {
+      const value = await client.pendingApprovals({ signal: own.signal });
+      next = Array.isArray(value?.approvals) ? value.approvals.filter((row) =>
+        typeof row?.capsule_id === "string" && typeof row?.request_id === "string") : [];
+    } catch (_error) {
+      next = [];  // Unknown is shown as nothing waiting; each chat still shows its own card.
+    }
+    if (own !== reading) return;
+    reading = null;
+    approvals = next;
+    update();
+  };
+  const schedule = () => {
+    if (stopped || timer !== null) return;
+    timer = setTimeoutImpl(async () => {
+      timer = null;
+      if (stopped) return;
+      if (!isHidden()) await refresh();
+      schedule();
+    }, intervalMs);
+  };
+  button.addEventListener("click", () => {
+    if (target === null) return;
+    onOpen(target.capsule_id, target.request_id);
+    update();
+  });
+  return {
+    element: button,
+    update,
+    refresh,
+    start() {
+      if (!stopped) return;
+      stopped = false;
+      if (!isHidden()) void refresh();
+      schedule();
+    },
+    stop() {
+      stopped = true;
+      if (timer !== null) clearTimeoutImpl(timer);
+      timer = null;
+      reading?.abort();
+      reading = null;
+    }
+  };
+}
+
+function openPendingApprovalChat(capsuleId) {
+  if (runtime.disposed) return;
+  const onConversation = uiState.route.workspaceId === "chat" && uiState.route.tabId === "conversation";
+  uiState.selectedCapsuleId = capsuleId;
+  uiState.selectedCapsuleIdentity = uiState.capsules?.find((row) => row.capsule_id === capsuleId)
+    || { capsule_id: capsuleId, name: capsuleId };
+  navigate("chat", "conversation");
+  if (onConversation) rerenderCurrentWorkspace();
 }
 
 function activateRoute(route) {
@@ -11032,6 +11198,7 @@ function activateRoute(route) {
   if (guide) workspaceHeader?.append(guide);
   elements.topbarArea.textContent = workspace.label;
   elements.topbarTab.textContent = tab.label;
+  runtime.pendingApprovals?.update();
   elements.routeAnnouncer.textContent = `${workspace.label}, ${tab.label}`;
   elements.workspacePanel.setAttribute("aria-labelledby", `tab-${workspace.id}-${tab.id}`);
   document.title = `${tab.label} \u00b7 ${workspace.label} \u00b7 Agent Rocko`;
@@ -11543,6 +11710,7 @@ function cacheElements() {
 function suspendBrowserFoundation() {
   runtimeUpdateMonitor.suspend();
   if (runtime.disposed) return;
+  runtime.pendingApprovals?.stop();
   productStateClient.suspend();
   invokeActiveMountHook("suspend");
   try {
@@ -11558,6 +11726,7 @@ function resumeBrowserFoundation() {
   invokeActiveMountHook("resume");
   if (runtime.serverClientsStarted) {
     productStateClient.resume();
+    runtime.pendingApprovals?.start();
     refreshSettings({ rerender: activeWorkspaceNeedsSettingsProjection() }).catch(() => {});
   }
   if (uiState.route.workspaceId === "chat" && uiState.route.tabId === "canvas") {
@@ -11569,6 +11738,7 @@ function disposeBrowserFoundation() {
   runtimeUpdateMonitor.stop();
   if (runtime.disposed) return false;
   runtime.disposed = true;
+  runtime.pendingApprovals?.stop();
   if (runtime.orchestratorDiscoveryTimer !== null) clearTimeout(runtime.orchestratorDiscoveryTimer);
   runtime.orchestratorDiscoveryTimer = null;
   newAgentDialog?.dispose();
@@ -11640,6 +11810,7 @@ async function initializeServerClients() {
   if (runtime.disposed) return;
   runtime.serverClientsStarted = true;
   productStateClient.start();
+  runtime.pendingApprovals?.start();
   maybeDiscoverStartupOrchestrator();
 }
 
@@ -11661,6 +11832,19 @@ function waitingForStartupSettingsRecovery() {
 function start() {
   cacheElements();
   applyRockoBrand();
+  runtime.pendingApprovals = createPendingApprovalIndicator({
+    client: governanceClient,
+    makeElement: element,
+    currentChat: () => uiState.route?.workspaceId === "chat" && uiState.route?.tabId === "conversation"
+      ? uiState.selectedCapsuleId : null,
+    capsuleName: (capsuleId) => {
+      const row = uiState.capsules?.find((item) => item.capsule_id === capsuleId);
+      return row ? capsuleLabel(row) : uiState.capsuleNames?.get(capsuleId) || capsuleId;
+    },
+    onOpen: openPendingApprovalChat,
+    isHidden: () => document.hidden
+  });
+  document.querySelector(".topbar-actions")?.prepend(runtime.pendingApprovals.element);
   runtime.navigationMedia = window.matchMedia("(max-width: 900px)");
   runtime.navigationMediaListener = () => {
     if (!runtime.navigationMedia.matches) {

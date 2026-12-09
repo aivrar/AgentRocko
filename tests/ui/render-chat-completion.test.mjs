@@ -118,7 +118,9 @@ test('the line by Send says why it is waiting while a reply runs, and only then'
   const usual = 'Enter to send · Shift+Enter for a new line';
   assert.equal(line({sendAllowed:false,stopAllowed:true,phase:'streaming'}), 'Rocko is replying. You can send when it finishes, or press Stop.');
   assert.equal(line({sendAllowed:true,stopAllowed:false,phase:'ready'}), usual);
-  assert.equal(line({sendAllowed:false,stopAllowed:true,phase:'waiting_approval'}), usual);
+  // Wave 14 (P1-1, P2-1): a waiting card says what Send does to it.
+  assert.equal(line({sendAllowed:true,stopAllowed:true,phase:'waiting_approval'}), 'Sending a message declines the waiting approval request.');
+  assert.equal(line({sendAllowed:false,stopAllowed:true,phase:'working',heldCard:'r-1'}), 'Answer the waiting approval request before sending.');
   assert.equal(line({sendAllowed:false,stopAllowed:false,phase:'reconciling'}), usual);
 });
 

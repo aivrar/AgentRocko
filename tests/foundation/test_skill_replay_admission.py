@@ -12,8 +12,8 @@ from .test_learned_artifact_authority import _evidence, _hash
 
 @pytest.fixture
 def skill_candidate(tmp_path):
-    gate, outcome = _evidence()
-    gate = replace(gate, artifact_type="skill")
+    # The outcome is evaluated against the skill gate itself: replacing the gate afterwards would break its binding.
+    gate, outcome = _evidence(artifact_type="skill")
     authority = LearnedArtifactAuthority(tmp_path)
     authority.propose(
         artifact_id=gate.baseline_artifact_id, artifact_type="skill", scope_id="bounded-skill",
