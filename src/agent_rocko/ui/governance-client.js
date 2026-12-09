@@ -518,6 +518,21 @@ export class GovernanceClient {
     }), { method: 'GET', signal }), 'conversation lineage');
   }
 
+  // Wave 14 (P1-3): the approval cards waiting now across this person's chats (held or paused), read from memory.
+  async pendingApprovals({ signal: selectedSignal = null } = {}) {
+    const value = object(await this._applicationClient.invoke(queryPath('/orchestrators', { action: 'pending_approvals' }),
+      { method: 'GET', signal: signal(selectedSignal) }), 'pending approvals');
+    if (!Array.isArray(value.approvals) || value.approvals.length > MAX_ARRAY) {
+      throw new GovernanceClientError('Invalid pending approvals');
+    }
+    return Object.freeze({ approvals: Object.freeze(value.approvals.map((row) => {
+      object(row, 'pending approval');
+      if (row.kind !== 'held' && row.kind !== 'paused') throw new GovernanceClientError('Invalid pending approval kind');
+      return Object.freeze({ capsule_id: identifier(row.capsule_id, 'capsule_id'), request_id: identifier(row.request_id, 'request_id'),
+        kind: row.kind, invocation_id: row.invocation_id == null ? null : identifier(row.invocation_id, 'invocation_id') });
+    })) });
+  }
+
   async manageOrchestrator(payload, { signal: selectedSignal = null } = {}) {
     const body = validateOrchestratorAction(payload);
     const options = { method: "POST", body, signal: signal(selectedSignal) };

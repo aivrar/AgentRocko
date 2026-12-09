@@ -34,7 +34,7 @@ const ACTIONS = [
       { name: 'artifact_id', label: 'Learned artifact ID', kind: 'id', pattern: ID },
       { name: 'model_route_ref', label: 'Model route reference', kind: 'route' },
       { name: 'run_id', label: 'New run ID', kind: 'id', pattern: RUN_ID },
-      { name: 'reviewer_capsule_id', label: 'Independent reviewer agent ID', kind: 'id', pattern: LOWER_ID, optional: true },
+      { name: 'reviewer_capsule_id', label: 'Independent reviewer agent ID (required when signed in through the local UI)', kind: 'id', pattern: LOWER_ID, optional: true },
     ],
     confirmed: (result, request) => result.artifact_id === request.artifact_id && result.run_id === request.run_id &&
       result.model_route_ref === request.model_route_ref && result.qualified === false &&
@@ -50,8 +50,8 @@ const ACTIONS = [
       { name: 'artifact_id', label: 'Learned artifact ID', kind: 'id', pattern: ID },
       { name: 'run_id', label: 'Saved run ID', kind: 'id', pattern: RUN_ID },
       { name: 'failure_case_ids', label: 'Failure case IDs (comma-separated, 1 to 32)', kind: 'list', pattern: ID, minimum: 1, maximum: 32 },
-      { name: 'review_operation_id', label: "Reviewer's saved review: operation ID", kind: 'id', pattern: ID, optional: true },
-      { name: 'review_workload_id', label: "Reviewer's saved review: task ID (with the operation ID)", kind: 'id', pattern: ID, optional: true },
+      { name: 'review_operation_id', label: "Reviewer's saved review: operation ID (required when signed in through the local UI)", kind: 'id', pattern: ID, optional: true },
+      { name: 'review_workload_id', label: "Reviewer's saved review: task ID (with the operation ID; required when signed in through the local UI)", kind: 'id', pattern: ID, optional: true },
     ],
     confirmed: (result, request) => result.artifact_id === request.artifact_id && result.run_id === request.run_id &&
       result.qualified === true && result.status === 'qualified' && result.canary_started === false && quiet(result) &&
@@ -106,8 +106,8 @@ const ACTIONS = [
       { name: 'allowed_roles', label: 'Allowed roles (comma-separated, 1 to 16)', kind: 'list', pattern: LOWER_ID, minimum: 1, maximum: 16 },
       { name: 'required_authorities', label: 'Required authorities (comma-separated, 1 to 16)', kind: 'list', pattern: LOWER_ID, minimum: 1, maximum: 16 },
       { name: 'approved_tools', label: 'Approved tools (comma-separated, up to 16, may be empty)', kind: 'list', pattern: TOOL, minimum: 0, maximum: 16 },
-      { name: 'review_operation_id', label: "Reviewer's saved review: operation ID", kind: 'id', pattern: ID, optional: true },
-      { name: 'review_workload_id', label: "Reviewer's saved review: task ID (with the operation ID)", kind: 'id', pattern: ID, optional: true },
+      { name: 'review_operation_id', label: "Reviewer's saved review: operation ID (required when signed in through the local UI)", kind: 'id', pattern: ID, optional: true },
+      { name: 'review_workload_id', label: "Reviewer's saved review: task ID (with the operation ID; required when signed in through the local UI)", kind: 'id', pattern: ID, optional: true },
     ],
     confirmed: (result, request) => result.artifact_id === request.artifact_id && result.package_id === request.package_id &&
       result.status === 'active' && result.publication_performed === true && result.activation_performed === false &&

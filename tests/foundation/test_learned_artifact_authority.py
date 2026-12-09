@@ -53,13 +53,14 @@ def _results(policy: str, elapsed_us: int) -> tuple[PolicyCaseResult, ...]:
     )
 
 
-def _evidence():
+def _evidence(artifact_type="planner_policy"):
+    """The gate and its outcome, evaluated against that same gate so the outcome's frozen gate binding holds."""
     baseline = _results("planner-baseline", 1000)
     candidate = _results("planner-candidate", 700)
     gate = HeldOutPolicyGate(
         1,
         "gate-planner-1",
-        "planner_policy",
+        artifact_type,
         "planner-baseline",
         "planner-candidate",
         "proposer",

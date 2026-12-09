@@ -460,37 +460,42 @@ class ApprovalAnswerSweep:
         from .application_services import ApplicationPrincipal, ApplicationServiceContext
         fabric = self.fabric
         outcome, error_code = "failed", None
+        # Wave 14: the key stays claimed until its tries and its row are recorded, so a sweep in between can neither
+        # start a second resume nor read a try count that hasn't counted this one yet.
         try:
-            registry = fabric._application_services
-            definition = registry.definition("orchestrators.chat")
-            if definition is None:
-                raise RuntimeError("orchestrators.chat is not registered")
-            left_ns = max(1, window["deadline_at_ms"] * 1_000_000 - time.time_ns())
-            # Fix round 1 (2): as the person, so the handler's own checks for the person decide (capsule permission
-            # publish_content; for a notification, its workflow read too). A refusal is no resume.
-            result = registry.invoke("orchestrators.chat", ApplicationServiceContext(
-                request_id="approval-resume/" + uuid.uuid4().hex,
-                principal=ApplicationPrincipal.internal(RESUME_PRINCIPAL, definition.required_scopes),
-                deadline_monotonic_ns=time.monotonic_ns() + left_ns), payload)
-            outcome = "resumed" if result.ok else ("refused" if result.status == 403 else "failed")
-            error_code = None if result.ok else result.error_code
-        except Exception as error:
-            error_code = type(error).__name__
+            try:
+                registry = fabric._application_services
+                definition = registry.definition("orchestrators.chat")
+                if definition is None:
+                    raise RuntimeError("orchestrators.chat is not registered")
+                left_ns = max(1, window["deadline_at_ms"] * 1_000_000 - time.time_ns())
+                # Fix round 1 (2): as the person, so the handler's own checks for the person decide (capsule
+                # permission publish_content; for a notification, its workflow read too). A refusal is no resume.
+                result = registry.invoke("orchestrators.chat", ApplicationServiceContext(
+                    request_id="approval-resume/" + uuid.uuid4().hex,
+                    principal=ApplicationPrincipal.internal(RESUME_PRINCIPAL, definition.required_scopes),
+                    deadline_monotonic_ns=time.monotonic_ns() + left_ns), payload)
+                outcome = "resumed" if result.ok else ("refused" if result.status == 403 else "failed")
+                error_code = None if result.ok else result.error_code
+            except Exception as error:
+                error_code = type(error).__name__
+            with self._lock:
+                state = self._tries.setdefault(key, {"tries": 0, "next_at": 0.0, "last": None})
+                state["tries"] += 1
+                if outcome == "refused":
+                    # Not the person's to go on with: left to its budget's settlement.
+                    state["tries"] = MAX_RESUME_TRIES
+                elif outcome == "failed" and state["tries"] >= MAX_RESUME_TRIES:
+                    outcome = "given_up"  # Bounded: left to its budget's settlement.
+                state["next_at"] = self._monotonic() + RESUME_RETRY_SECONDS * 2 ** (state["tries"] - 1)
+                changed, state["last"] = state["last"] != outcome, outcome
+                if outcome == "resumed":
+                    self._tries.pop(key, None)  # It went on; a later pause starts afresh.
+            if changed:
+                _row(fabric, "orchestrator.chat.approval_resumed",
+                     "The turn whose card nobody answered: what its resume did.",
+                     {"capsule_id": key[0], "request_id": key[1], "action": payload["action"], "error_code": error_code},
+                     outcome, "INFO" if outcome == "resumed" else "WARNING")
         finally:
             with self._lock:
                 self._resuming.pop(key, None)
-        with self._lock:
-            state = self._tries.setdefault(key, {"tries": 0, "next_at": 0.0, "last": None})
-            state["tries"] += 1
-            if outcome == "refused":
-                state["tries"] = MAX_RESUME_TRIES  # Not the person's to go on with: left to its budget's settlement.
-            elif outcome == "failed" and state["tries"] >= MAX_RESUME_TRIES:
-                outcome = "given_up"  # Bounded: left to its budget's settlement.
-            state["next_at"] = self._monotonic() + RESUME_RETRY_SECONDS * 2 ** (state["tries"] - 1)
-            changed, state["last"] = state["last"] != outcome, outcome
-            if outcome == "resumed":
-                self._tries.pop(key, None)  # It went on; a later pause starts afresh.
-        if changed:
-            _row(fabric, "orchestrator.chat.approval_resumed", "The turn whose card nobody answered: what its resume did.",
-                 {"capsule_id": key[0], "request_id": key[1], "action": payload["action"], "error_code": error_code},
-                 outcome, "INFO" if outcome == "resumed" else "WARNING")

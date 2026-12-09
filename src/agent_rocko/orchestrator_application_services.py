@@ -899,6 +899,13 @@ def build_orchestrator_application_service_bindings(
                 # Read only: passes a state root, never the curriculum object whose constructor creates storage.
                 return _list_failure_cases(_failure_state_root(fabric.skill_packages), split=payload.get("split"),
                                            cursor=payload.get("cursor"), limit=payload.get("limit", 32))
+            if action == "pending_approvals":
+                from .task_workspace_authorization import _local_user
+                if not _person_call(context):
+                    raise PermissionError("Listing pending approvals is the person's read")
+                _local_user(context.principal)  # Wave 14 (P1-3): people_only, like failure_cases.
+                _fields(payload, {"action"})
+                return fabric.pending_approvals_summary(principal_id=context.principal.principal_id)
             if action == "projects":
                 from .workspace_session_bindings import own_projects
                 _fields(payload, {"action", "capsule_id"})
@@ -2664,7 +2671,8 @@ def build_orchestrator_application_service_bindings(
             )
         if action == "approve":
             from .mediated_tool_contracts import MediatedToolPermissionDenied
-            from .task_execution_authorization import _CARD_ONLY_ACTION_TOOLS, _card_only_payload, requires_local_tool_approval
+            from .task_execution_authorization import (
+                _CARD_ONLY_ACTION_TOOLS, _card_only_payload, requires_local_card_approval, requires_local_tool_approval)
             from .task_workspace_authorization import _local_user
             from .upstream_bugfix_contribution import CONTRIBUTE_ACTION, REPORT_BUG_ACTION, SET_PREFERENCES_ACTION
 
@@ -2684,6 +2692,15 @@ def build_orchestrator_application_service_bindings(
                         raise ApplicationServiceError(
                             "connectors.local_ui_required",
                             "Approve this connector action in the local Agent Rocko app.", status=403,
+                        ) from error
+                elif requires_local_card_approval(invocation):
+                    # Wave 14 (P1-4): destructive and self-build cards are the local person's alone.
+                    try:
+                        _local_user(context.principal)
+                    except MediatedToolPermissionDenied as error:
+                        raise ApplicationServiceError(
+                            "approvals.local_ui_required",
+                            "Approve this action in the local Agent Rocko app.", status=403,
                         ) from error
                 if contribution and expected_plan_hash is None:
                     raise ApplicationServiceError("connectors.preview_required",
