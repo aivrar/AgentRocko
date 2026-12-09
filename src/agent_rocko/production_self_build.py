@@ -170,6 +170,8 @@ def _review_page_end(text: str, offset: int, limit: int) -> int:
 
 
 _CHECK_IDS = ("check-product-contract", "check-python-static", "check-harness-behavior")
+# Wave12: above the behavioral sandbox's own 240 s deadline, so that deadline reports cleanly first.
+HARNESS_BEHAVIOR_TIMEOUT_SECONDS = 270
 _LOCK_PATHS = (
     "packaging/linux/requirements/qualified-core-cp314.lock",
     "packaging/linux/requirements/qualified-foundation-cp314.lock",
@@ -382,7 +384,7 @@ class ProductionSelfBuildAuthority:
                 "python",
                 (str(behavioral_checker), "--candidate-root", "."),
                 None,
-                120,
+                HARNESS_BEHAVIOR_TIMEOUT_SECONDS,
             ),
             "template-product-contract": SelfBuildQualificationSpec(
                 SELF_BUILD_SCHEMA_VERSION,
