@@ -206,7 +206,11 @@ test("refreshed or second tab detects held card via _pollActivity, answers it, a
     await assert.rejects(f.client.heldApproval(handle), /no held approval/);
 
     // 4. Subsequent held card can be declined cleanly and clears heldCard.
+    // Wave 14 (P2-2): the server clears the answered card first; only a card reported after that is a new one.
     f.posts.length = 0;
+    f.state.activity.active_requests = [{ request_id: "remote-1", status: "working" }];
+    await f.clock.fire();
+    assert.equal(f.client.state(handle).heldCard, null);
     f.state.activity.active_requests = [{ request_id: "remote-1", status: "working", card: "held" }];
     await f.clock.fire();
     assert.equal(f.client.state(handle).heldCard, "remote-1");
@@ -219,6 +223,8 @@ test("refreshed or second tab detects held card via _pollActivity, answers it, a
     assert.deepEqual(f.posts.map((p) => p.body.action), ["pending", "decline"]);
 
     // 5. Card cleared remotely (e.g. answered in another tab) resets heldCard on next poll.
+    f.state.activity.active_requests = [{ request_id: "remote-1", status: "working" }];
+    await f.clock.fire();
     f.state.activity.active_requests = [{ request_id: "remote-1", status: "working", card: "held" }];
     await f.clock.fire();
     assert.equal(f.client.state(handle).heldCard, "remote-1");
@@ -441,7 +447,8 @@ test("mounted conversation UI shows Approval needed across chip, banner, turn st
   assert.equal(truth.hidden, false);
   assert.equal(truth.className, "conversation-current-truth waiting_approval");
   assert.match(truth.children[0].textContent, /Review the tool request to continue/);
-  assert.equal(help.textContent, "Enter to send · Shift+Enter for a new line");
+  // Wave 14 (P2-1): Send waits for the held card's answer, and the line by Send says so.
+  assert.equal(help.textContent, "Answer the waiting approval request before sending.");
   assert.equal(turnState.className, "conversation-turn-state warning");
   assert.equal(turnState.children[0].textContent, "Approval needed");
 

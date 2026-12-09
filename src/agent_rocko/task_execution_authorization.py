@@ -493,6 +493,17 @@ def requires_local_tool_approval(invocation):
     return _card_only_action(invocation.tool_id, payload.get('action') if payload is not None else None, payload)
 
 
+# Wave 14 (P1-4): self-build and application update/restart cards change AR itself, so like the destructive
+# _CARD_ONLY effects only the local person may approve them; a remote or model principal never answers these cards.
+_LOCAL_CARD_TOOL_PREFIX = 'application.self_build.'
+
+
+def requires_local_card_approval(invocation):
+    """A non-connector card only the local person may approve: a _CARD_ONLY destructive effect or any self-build card."""
+    tool_id = invocation.tool_id
+    return tool_id in _CARD_ONLY or tool_id.startswith(_LOCAL_CARD_TOOL_PREFIX)
+
+
 def _lifting_switch(tool_id, payload):
     action = payload.get('action') if isinstance(payload, Mapping) else None
     if _card_only_action(tool_id, action, payload) or tool_id in _CARD_ONLY:
@@ -2179,7 +2190,9 @@ class TaskExecutionAuthorization:
                 if comfy_bind and sum(row.payload.get('comfy_model_bind') is True for row in reserved) >= 2:
                     raise MediatedToolActionLimitReached('Automatic model binding limit reached; reuse saved bindings or request explicit approval.')
                 if skill_capture and sum(row.payload.get('skill_capture') is True for row in reserved) >= 1:
-                    raise MediatedToolActionLimitReached('One automatic skill proposal is allowed per message; reuse the saved proposal or request exact approval.')
+                    raise MediatedToolActionLimitReached(
+                        'One automatic skill proposal is allowed per message; this one was not run and no approval '
+                        'card was made. Reuse the saved proposal, or capture another skill in a later message.')
                 reservation = {'invocation_sha256': invocation.invocation_sha256}
                 if skill_capture:
                     reservation['skill_capture'] = True

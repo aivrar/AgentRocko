@@ -1519,6 +1519,39 @@ class OrchestratorFabric:
         )
         return {"capsule": capsule.as_dict(), "mailbox": mailbox.as_dict()}
 
+    def pending_approvals_summary(self, *, principal_id: str) -> dict[str, Any]:
+        """Wave 14 (P1-3): every approval card waiting in this process across chats, from memory only (no store read):
+        calls a live own-tools turn holds on a card ("held", with its invocation id) and turns that paused for a card
+        ("paused"). A held call whose turn is stopping is left out; so is any chat the principal may not read."""
+        from .chat_tool_server import HELD, _HELD_LOCK
+
+        with _HELD_LOCK:
+            held = dict(HELD)
+        with self._active_chat_lock:
+            stopping = {key for key, stop in self._active_chat_cancellations.items() if stop.is_set()}
+            paused = set(self._waiting_cards)
+        rows: dict[tuple[str, str], dict[str, Any]] = {}
+        for key in paused:
+            rows[key] = {"capsule_id": key[0], "request_id": key[1], "kind": "paused", "invocation_id": None}
+        for key, invocation_id in held.items():
+            if key not in stopping:
+                rows[key] = {"capsule_id": key[0], "request_id": key[1], "kind": "held",
+                             "invocation_id": invocation_id}
+        readable: dict[str, bool] = {}
+        approvals = []
+        for key in sorted(rows):
+            capsule_id = key[0]
+            if capsule_id not in readable:
+                try:
+                    self.require_capsule_permission(principal_id=principal_id, capsule_id=capsule_id,
+                                                    permission="read_content")
+                    readable[capsule_id] = True
+                except (PermissionError, KeyError, ValueError):
+                    readable[capsule_id] = False  # Not this principal's chat, or gone: left out, never an error.
+            if readable[capsule_id]:
+                approvals.append(rows[key])
+        return {"approvals": approvals}
+
     def conversation_control_overview(
         self,
         *,

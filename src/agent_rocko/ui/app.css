@@ -8870,6 +8870,13 @@ html[data-motion="reduced"] .chat-canvas-resizer::after { transition: none; }
 .conversation-meta-approval { color: var(--warning); font-weight: 600; }
 .conversation-jump-latest { display: block; flex-shrink: 0; margin: 6px auto; }
 .conversation-jump-latest[hidden] { display: none; }
+/* Wave 14 (P1-3): the topbar button for an approval waiting in another chat; (P2-3) the live reply's Review request. */
+.pending-approval-pill { display: inline-block; max-width: min(280px, 40vw); min-height: 28px; padding: 3px 11px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--warning) 42%, var(--border)); border-radius: 14px; background: color-mix(in srgb, var(--warning) 10%, var(--surface)); color: var(--warning); font-family: var(--font-sans); font-size: 0.8125rem; font-weight: 700; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.pending-approval-pill:hover { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 18%, var(--surface)); }
+.pending-approval-pill:focus-visible { outline: 2px solid var(--warning); outline-offset: 2px; }
+.pending-approval-pill[hidden] { display: none; }
+.conversation-live-review { justify-self: start; }
+.conversation-live-review[hidden] { display: none; }
 .conversation-approval-details { display: grid; grid-template-columns: minmax(0, 1fr); }
 .conversation-approval-arguments pre { max-height: none; overflow: visible; font-size: 0.8125rem; }
 .conversation-approval-technical > summary { cursor: pointer; padding: 8px 0; color: var(--text-secondary); }
