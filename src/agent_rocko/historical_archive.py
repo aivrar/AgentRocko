@@ -1298,6 +1298,37 @@ class HistoricalArchiveIndex:
         finally:
             connection.close()
 
+    MAX_PURGE_STREAMS = 4_096
+
+    def purge_streams(self, stream_ids: Collection[str]) -> int:
+        """Wave 18: drop the indexed rows of streams whose canonical history was purged (a retired branch), in one
+        transaction. Only these streams are touched; returns how many stream records were removed."""
+        if isinstance(stream_ids, (str, bytes)):
+            raise TypeError("stream_ids must be a collection of stream ids")
+        streams = sorted({_identifier(item, "stream_id") for item in stream_ids})
+        if len(streams) > self.MAX_PURGE_STREAMS:
+            raise ValueError("too many streams to purge at once")
+        if not streams:
+            return 0
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            removed = 0
+            for stream_id in streams:
+                self._delete_stream_documents(connection, stream_id)
+                removed += connection.execute(
+                    "DELETE FROM historical_streams WHERE stream_id=?", (stream_id,)).rowcount
+            if removed:
+                connection.execute("UPDATE historical_metadata SET generation=generation+1 WHERE singleton=1")
+            connection.commit()
+            return removed
+        except BaseException:
+            if connection.in_transaction:
+                connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     def earliest_event_time_ns(self) -> int | None:
         connection = self._connect()
         try:

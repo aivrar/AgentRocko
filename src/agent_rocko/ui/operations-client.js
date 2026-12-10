@@ -224,7 +224,8 @@ export class OperationsClient {
       for (const data of [graph, artifacts]) {
         if (!["normal", "warning", "exhausted"].includes(data.pressure) || data.automatic_deletion !== false) throw new TypeError("Invalid harness retention policy");
       }
-      if (graph.archived_capsules_count_toward_limit !== true || graph.full_history_verification !== true ||
+      // Wave 18: archived capsules no longer use active capsule slots, so the server may report false here.
+      if (typeof graph.archived_capsules_count_toward_limit !== "boolean" || graph.full_history_verification !== true ||
           artifacts.accounting !== "conservative_reservations") throw new TypeError("Invalid harness accounting policy");
       return Object.freeze({ graph: Object.freeze({ ...graph }), artifacts: Object.freeze({ ...artifacts }) });
     } catch (cause) {

@@ -91,6 +91,7 @@ from .harness_event_store import (
     HarnessExecutionLease,
     HarnessStreamReadCancelled,
     operation_stream_id,
+    safe_branch_id,
     session_stream_id,
 )
 from .harness_behavior_library import HarnessBehaviorLibrary
@@ -2197,11 +2198,17 @@ class OrchestratorFabric:
                 ('discover', 'read_content', 'receive_summary', 'send_messages', 'view_resource_metadata'),
                 now_ns, None, None, 0,
             ) for kind, grantee in grantees)
+        # Wave 18: a top-level sub-orchestrator and all its descendants keep their events in one branch file.
+        branch_id = self._branch_id_for_capsule(snapshot, capsule.capsule_id, pending=capsule)
+
         def before_publish(replayed):
             # The graph holds its mutation lease and has validated every event,
             # including collisions/capacity. Reserve before any context writes.
             if _creation_admission is not None:
                 _creation_admission(replayed)
+            if branch_id is not None:
+                # Before the session's first event; a stream already in the core file stays there.
+                self.event_store.bind_stream_branch(session_stream_id(capsule.session), branch_id)
             if not replayed and _context_initializer is not None:
                 _context_initializer(capsule)
 
@@ -2226,6 +2233,86 @@ class OrchestratorFabric:
             outcome="created",
         )
         return self.capsule(capsule.capsule_id)
+
+    @staticmethod
+    def _branch_owner(by_id: Mapping[str, Any], capsule_id: str) -> str | None:
+        """Wave 18: the top-level sub-orchestrator (directly under the master) that owns this capsule, or None."""
+        current = by_id.get(capsule_id)
+        seen: set[str] = set()
+        while current is not None and current.capsule_id not in seen:
+            seen.add(current.capsule_id)
+            if current.capsule_kind == "master_orchestrator" or current.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
+                return None
+            parent = by_id.get(current.parent_capsule_id) if current.parent_capsule_id else None
+            if parent is None:
+                return None
+            if parent.capsule_kind == "master_orchestrator" or parent.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
+                return current.capsule_id if current.capsule_kind == "sub_orchestrator" else None
+            current = parent
+        return None
+
+    def _branch_id_for_capsule(self, snapshot, capsule_id: str, *, pending=None) -> str | None:
+        """Wave 18: the event branch of a capsule: its top-level sub-orchestrator's, or None (core file) for the
+        master and the master's direct workers and reviewers. `pending` is a capsule not yet in the snapshot."""
+        by_id = {item.capsule_id: item for item in snapshot.capsules}
+        if pending is not None:
+            by_id[pending.capsule_id] = pending
+        owner = self._branch_owner(by_id, capsule_id)
+        return None if owner is None else safe_branch_id(owner)
+
+    def _remove_private_workspace(self, capsule_id: str) -> bool:
+        """Wave 18: delete a retired capsule's private workspace folder; never through a link or reparse point.
+        True when no workspace is left (removed now, or there was none); False when a link or file is in the way."""
+        import shutil
+        import stat
+        from .workspace_experiments import _is_link_or_reparse
+
+        path = Path(self.state_root)
+        for name in ("harness", "private-workspaces", hashlib.sha256(capsule_id.encode("utf-8")).hexdigest()):
+            path = path / name
+            try:
+                metadata = path.lstat()
+            except FileNotFoundError:
+                return True
+            if _is_link_or_reparse(metadata) or not stat.S_ISDIR(metadata.st_mode):
+                return False
+        shutil.rmtree(path)
+        return True
+
+    def _reclaim_retired_branches(self, snapshot, targets) -> tuple[list[str], int]:
+        """Wave 18: after a top-level sub-orchestrator subtree is archived, delete its branch event file, its rows in
+        the history and execution indexes, and its capsules' private workspaces. Best-effort: retirement stands.
+
+        Returns the branches reclaimed and how many of their capsules have no private workspace left. Both describe
+        the resulting state, so an exact replay (whose reclaim finds nothing left to delete) answers the same."""
+        by_id = {item.capsule_id: item for item in snapshot.capsules}
+        purged_branches: list[str] = []
+        purged_workspaces = 0
+        tops = [item for item in targets if self._branch_owner(by_id, item.capsule_id) == item.capsule_id]
+        for top in tops:
+            subtree = sorted(item.capsule_id for item in targets
+                             if self._branch_owner(by_id, item.capsule_id) == top.capsule_id)
+            branch_id = safe_branch_id(top.capsule_id)
+            try:
+                receipt = self.event_store.purge_branch(branch_id)
+                streams = list(receipt["purged_streams"])
+                if streams or receipt["db_removed"]:
+                    self.historical_archive.purge_streams(streams)
+                    self.execution_archive.purge_capsules(subtree, stream_ids=streams)
+                purged_branches.append(branch_id)
+            except Exception as error:
+                self._emit(level="WARNING", event_type="orchestrator.capsules.branch_purge_failed",
+                           message="A retired branch's stored history could not be fully removed; it stays archived.",
+                           details={"branch_id": branch_id, "error": type(error).__name__}, outcome="degraded")
+            for capsule_id in subtree:
+                try:
+                    purged_workspaces += self._remove_private_workspace(capsule_id)
+                except OSError as error:
+                    self._emit(level="WARNING", event_type="orchestrator.capsules.workspace_purge_failed",
+                               message="A retired capsule's private workspace could not be removed.",
+                               details={"capsule_id": capsule_id, "error": type(error).__name__},
+                               outcome="degraded")
+        return sorted(purged_branches), purged_workspaces
 
     def transition_capsule(
         self,
@@ -2363,6 +2450,16 @@ class OrchestratorFabric:
                 archived_here = bool(self.event_store.read_correlation(
                     self.agent_graph.stream_id, step_ids(item.capsule_id)[1]))
                 (retired if archived_here else already_archived).append(item.capsule_id)
+        rolled_up_lessons = 0
+        if include_descendants and (live or retired):
+            # Wave 18: keep what the retired agents learned before their branch is purged. A replay finds the same
+            # copies already in place and counts them again without rewriting them.
+            from .auto_lesson_learning import AUTO_LESSON_ACTOR, rollup_retired_lessons
+            rolled_up_lessons = rollup_retired_lessons(
+                getattr(self, "memory", None),
+                source_capsule_ids=[*retired, *(item.capsule_id for item in live)],
+                target_capsule_id=AGENT_ROCKO_MASTER_CAPSULE_ID, now_ms=time.time_ns() // 1_000_000,
+                actor=AUTO_LESSON_ACTOR, check=lambda: None)
         for item in sorted(live, key=lambda entry: (-depths[entry.capsule_id], entry.capsule_id)):
             cancel_command, archive_command = step_ids(item.capsule_id)
             if item.status in {"active", "waiting", "paused"}:
@@ -2372,6 +2469,8 @@ class OrchestratorFabric:
                                     command_id=archive_command)
             retired.append(item.capsule_id)
         retired.sort()
+        purged_branches, purged_workspaces = (
+            self._reclaim_retired_branches(snapshot, targets) if include_descendants else ([], 0))
         final_snapshot = self.agent_graph.snapshot()
         result = {
             "schema_version": 1,
@@ -2381,6 +2480,9 @@ class OrchestratorFabric:
             "already_archived_count": len(already_archived),
             "include_descendants": include_descendants,
             "graph_revision": final_snapshot.revision,
+            "rolled_up_lessons": rolled_up_lessons,
+            "purged_branches": purged_branches,
+            "purged_workspaces": purged_workspaces,
         }
         self._emit(
             level="INFO",

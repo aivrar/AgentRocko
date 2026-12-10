@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
@@ -45,6 +45,10 @@ DEFAULT_HARNESS_STALE_LOCK_SECONDS = 24 * 60 * 60
 MINIMUM_SQLITE_VERSION = (3, 37, 0)
 
 _OPAQUE_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}\Z")
+# Wave 18: one branch database file name component under <harness>/branches/ (no separators, NUL or "..").
+_BRANCH_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+BRANCH_DIRECTORY_NAME = "branches"
+_BRANCH_FILE_SUFFIXES = ("", "-wal", "-shm", "-journal")
 _EVENT_TYPE = re.compile(r"\A[a-z0-9][a-z0-9._-]{0,127}\Z")
 _HASH = re.compile(r"\A[0-9a-f]{64}\Z")
 _STREAM_KINDS = frozenset({"session", "operation"})
@@ -175,6 +179,23 @@ def _opaque_id(value: Any, name: str) -> str:
     if not isinstance(value, str) or not _OPAQUE_ID.fullmatch(value):
         raise ValueError(f"{name} must be a bounded opaque identifier")
     return value
+
+
+def _branch_id(value: Any) -> str:
+    """Wave 18: a branch id that is one safe file name component under ``branches/``."""
+    if not isinstance(value, str) or not _BRANCH_ID.fullmatch(value) or ".." in value:
+        raise ValueError("branch_id must be a bounded file-name-safe identifier")
+    return value
+
+
+def safe_branch_id(value: str) -> str:
+    """Wave 18: the branch id for an owner identifier: itself when it is already a safe file name component, else a
+    stable digest of it."""
+    if isinstance(value, str) and _BRANCH_ID.fullmatch(value) and ".." not in value:
+        return value
+    if not isinstance(value, str) or not value:
+        raise ValueError("branch owner must be a nonempty identifier")
+    return "b-" + _sha256(value.encode("utf-8"))[:40]
 
 
 def _event_type(value: Any) -> str:
@@ -474,7 +495,8 @@ def _history_schema_digest(connection) -> int:
     indexes keep history proofs while any table or trigger change invalidates them."""
     rows = connection.execute(
         "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table', 'trigger') "
-        "AND name NOT LIKE 'sqlite_%' ORDER BY type, name").fetchall()
+        "AND name NOT LIKE 'sqlite_%' AND tbl_name NOT IN ('harness_stream_branches') "
+        "ORDER BY type, name").fetchall()
     canonical = json.dumps([(row[0], row[1], row[2], row[3]) for row in rows],
                            separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     digest = hashlib.blake2b(canonical, digest_size=8).digest()
@@ -520,7 +542,7 @@ class HarnessEventStore:
     """SQLite-backed event authority with atomic idempotent command appends."""
 
     # A lock wait that runs out kills a chat turn, and every writer here is short. Eight chats starting at once ran out 5 s.
-    def __init__(self, database_path: str | Path, *, busy_timeout_ms: int = 30_000) -> None:
+    def __init__(self, database_path: str | Path, *, busy_timeout_ms: int = 30_000, _is_branch: bool = False) -> None:
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         if isinstance(busy_timeout_ms, bool) or not isinstance(busy_timeout_ms, int):
             raise TypeError("busy_timeout_ms must be an integer")
@@ -531,16 +553,232 @@ class HarnessEventStore:
         # How often a command already saved is appended again, by command kind. Read by an idle probe only.
         self.replayed_commands: dict[str, int] = {}
         self._replayed_lock = threading.Lock()
+        # Wave 18: a core store routes bound streams to per-branch child stores (branches/<branch_id>.sqlite3), each
+        # an ordinary store with its own file, write lock and WAL. A branch store itself never routes.
+        self._is_branch = bool(_is_branch)
+        self._branch_lock = threading.RLock()
+        self._branch_routes: dict[str, str] = {}
+        self._branch_stores: dict[str, HarnessEventStore] = {}
+        self._wal_holder = None
         self._prepare_path()
         self._initialize()
+        if not self._is_branch:
+            self._initialize_branch_routes()
         # Held and never used. The last connection to close would checkpoint and delete the WAL each time.
-        self._wal_holder = self._connect()
+        # Wave 18: any thread may close it (a branch store opens on whichever thread first touches the branch).
+        self._wal_holder = self._new_connection(check_same_thread=False)
         if (self.database_path.parent / "harness-execution-locks").exists():
             # OW34: cap synchronous startup lock cleanup so thousands of accumulated
             # lock files on slow storage never stall cold boot; idle passes drain the rest.
             self.cleanup_stale_execution_locks(max_seconds=0.5)
         if os.name != "nt":
             os.chmod(self.database_path, 0o600)
+
+    # Wave 18: per-branch partitions -------------------------------------------------------------------------------
+
+    def close(self) -> None:
+        """Release the held WAL connection of this store and of every open branch store. Reads reopen on demand."""
+        with self._branch_lock:
+            stores = tuple(self._branch_stores.values())
+            self._branch_stores.clear()
+        for store in stores:
+            store.close()
+        holder, self._wal_holder = self._wal_holder, None
+        if holder is not None:
+            holder.close()
+
+    def _initialize_branch_routes(self) -> None:
+        """Create the core routing table once (a read-only check otherwise) and load every route into memory."""
+        connection = self._connect()
+        try:
+            present = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='harness_stream_branches'").fetchone()
+            if present is None:
+                try:
+                    connection.executescript(
+                        """
+                        BEGIN IMMEDIATE;
+                        CREATE TABLE IF NOT EXISTS harness_stream_branches (
+                            stream_id TEXT PRIMARY KEY,
+                            branch_id TEXT NOT NULL
+                        );
+                        CREATE INDEX IF NOT EXISTS harness_stream_branches_branch_idx
+                            ON harness_stream_branches(branch_id);
+                        COMMIT;
+                        """
+                    )
+                except sqlite3.OperationalError:
+                    # A read-only store keeps every stream in this file; nothing can be routed.
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+                    return
+            routes = {
+                str(row[0]): str(row[1])
+                for row in connection.execute("SELECT stream_id, branch_id FROM harness_stream_branches")
+                if isinstance(row[0], str) and isinstance(row[1], str) and _BRANCH_ID.fullmatch(row[1])
+                and ".." not in row[1]
+            }
+        finally:
+            connection.close()
+        with self._branch_lock:
+            self._branch_routes.update(routes)
+
+    def _branch_root(self) -> Path:
+        return self.database_path.parent / BRANCH_DIRECTORY_NAME
+
+    def _branch_path(self, branch_id: str) -> Path:
+        return self._branch_root() / f"{branch_id}.sqlite3"
+
+    def _open_branch(self, branch_id: str) -> "HarnessEventStore":
+        store = self._branch_stores.get(branch_id)
+        if store is not None:
+            return store
+        with self._branch_lock:
+            store = self._branch_stores.get(branch_id)
+            if store is None:
+                store = HarnessEventStore(self._branch_path(branch_id), busy_timeout_ms=self.busy_timeout_ms,
+                                          _is_branch=True)
+                self._branch_stores[branch_id] = store
+            return store
+
+    def bind_stream_branch(self, stream_id: str, branch_id: str) -> None:
+        """Route a not-yet-written stream to its branch database. A stream already in this core file stays here."""
+        if self._is_branch:
+            raise HarnessEventStoreError("only the core event store routes streams to branches")
+        stream_id = _opaque_id(stream_id, "stream_id")
+        branch_id = _branch_id(branch_id)
+        with self._branch_lock:
+            current = self._branch_routes.get(stream_id)
+            if current is not None:
+                if current != branch_id:
+                    raise HarnessEventStoreError("stream is already bound to another branch")
+                return
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                row = connection.execute(
+                    "SELECT branch_id FROM harness_stream_branches WHERE stream_id=?", (stream_id,)).fetchone()
+                if row is not None:
+                    current = str(row[0])
+                elif connection.execute(
+                        "SELECT 1 FROM harness_streams WHERE stream_id=?", (stream_id,)).fetchone() is not None:
+                    connection.execute("COMMIT")
+                    return  # A legacy stream keeps its history in the core file.
+                else:
+                    connection.execute(
+                        "INSERT INTO harness_stream_branches (stream_id, branch_id) VALUES (?, ?)",
+                        (stream_id, branch_id))
+                    current = branch_id
+                connection.execute("COMMIT")
+            except BaseException:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+            finally:
+                connection.close()
+            self._branch_routes[stream_id] = current
+            if current != branch_id:
+                raise HarnessEventStoreError("stream is already bound to another branch")
+
+    def stream_branch(self, stream_id: str) -> str | None:
+        """The branch a stream is routed to, or None when it lives in the core file."""
+        if self._is_branch or not isinstance(stream_id, str):
+            return None
+        return self._branch_routes.get(stream_id)
+
+    def _store_for_stream(self, stream_id: Any) -> "HarnessEventStore":
+        routes = self._branch_routes
+        if not routes or self._is_branch or not isinstance(stream_id, str):
+            return self
+        branch_id = routes.get(stream_id)
+        if branch_id is None:
+            return self
+        return self._open_branch(branch_id)
+
+    def _store_for_append(self, stream_id: Any, stream_kind: Any, session: Any) -> "HarnessEventStore":
+        """A new operation stream of a branch-routed session joins that session's branch before its first event."""
+        store = self._store_for_stream(stream_id)
+        if store is not self or not self._branch_routes or stream_kind != "operation":
+            return store
+        try:
+            branch_id = self._branch_routes.get(session_stream_id(session))
+        except (TypeError, ValueError):
+            return self  # The append itself reports the invalid session.
+        if branch_id is None:
+            return self
+        try:
+            self.bind_stream_branch(stream_id, branch_id)
+        except ValueError:
+            return self  # The append itself reports the invalid stream id.
+        return self._store_for_stream(stream_id)
+
+    def _all_stores(self) -> tuple["HarnessEventStore", ...]:
+        if self._is_branch or (not self._branch_routes and not self._branch_stores):
+            return (self,)
+        with self._branch_lock:
+            branch_ids = sorted(set(self._branch_routes.values()) | set(self._branch_stores))
+        stores: list[HarnessEventStore] = [self]
+        for branch_id in branch_ids:
+            if branch_id not in self._branch_stores and not self._branch_path(branch_id).exists():
+                continue  # Bound but not written yet.
+            stores.append(self._open_branch(branch_id))
+        return tuple(stores)
+
+    def _routed_revision(self, store: "HarnessEventStore", revision):
+        """A revision key for data kept inside a branch file: the caller's core revision plus the branch's own, so a
+        rewrite of branch history invalidates it too. None when the branch has no valid revision guard."""
+        if store is self:
+            return revision
+        branch_revision = store.context_history_revision()
+        if branch_revision is None or revision is None:
+            return None
+        return (*tuple(revision), "branch", *tuple(branch_revision))
+
+    def purge_branch(self, branch_id: str) -> dict[str, Any]:
+        """Forget every route of one branch and delete its database file (and WAL/SHM/journal). Irreversible."""
+        if self._is_branch:
+            raise HarnessEventStoreError("only the core event store purges branches")
+        branch_id = _branch_id(branch_id)
+        with self._branch_lock:
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                purged_streams = [str(row[0]) for row in connection.execute(
+                    "SELECT stream_id FROM harness_stream_branches WHERE branch_id=? ORDER BY stream_id",
+                    (branch_id,))]
+                connection.execute("DELETE FROM harness_stream_branches WHERE branch_id=?", (branch_id,))
+                connection.execute("COMMIT")
+            except BaseException:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+            finally:
+                connection.close()
+            for stream_id in [key for key, value in self._branch_routes.items() if value == branch_id]:
+                self._branch_routes.pop(stream_id, None)
+            store = self._branch_stores.pop(branch_id, None)
+            if store is not None:
+                store.close()
+            removed = False
+            root = self._branch_root()
+            try:
+                root_mode = root.lstat().st_mode
+            except FileNotFoundError:
+                root_mode = None
+            if root_mode is not None:
+                if stat.S_ISLNK(root_mode) or not stat.S_ISDIR(root_mode):
+                    raise HarnessEventStoreError("branch database root must be a real directory")
+                for suffix in _BRANCH_FILE_SUFFIXES:
+                    path = root / f"{branch_id}.sqlite3{suffix}"
+                    try:
+                        mode = path.lstat().st_mode
+                    except FileNotFoundError:
+                        continue
+                    if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+                        raise HarnessEventStoreError("branch database files must be regular files")
+                    path.unlink(missing_ok=True)
+                    removed = removed or suffix == ""
+        return {"branch_id": branch_id, "purged_streams": purged_streams, "db_removed": removed}
 
     def _execution_lock_root(self) -> Path:
         lock_root = self.database_path.parent / "harness-execution-locks"
@@ -756,7 +994,20 @@ class HarnessEventStore:
         """Source295: run a group of reads on this thread inside one SQLite read transaction. WAL keeps the snapshot
         from its first read to its end, so an append by another connection can't land between the reads. The store's
         read methods borrow it (their own BEGIN, COMMIT and close leave it open); a write inside is refused. Nested
-        calls share the outer snapshot."""
+        calls share the outer snapshot. Wave 18: every open branch store pins its own snapshot alongside."""
+        branches = () if self._is_branch else tuple(self._branch_stores.values())
+        if branches:
+            with ExitStack() as stack:
+                stack.enter_context(self._read_snapshot_here())
+                for store in branches:
+                    stack.enter_context(store.read_snapshot())
+                yield
+            return
+        with self._read_snapshot_here():
+            yield
+
+    @contextmanager
+    def _read_snapshot_here(self) -> Iterator[None]:
         if getattr(self._pinned, "connection", None) is not None:
             yield
             return
@@ -773,6 +1024,9 @@ class HarnessEventStore:
 
     def has_paused_chat_on(self, route) -> bool:
         """A pause survives server restarts. Its terminal receipt releases the old primary."""
+        stores = self._all_stores()
+        if len(stores) > 1:
+            return any(store.has_paused_chat_on(route) for store in stores)
         with closing(self._connect()) as db:
             return db.execute("""
                 SELECT 1 FROM harness_streams AS s
@@ -794,6 +1048,9 @@ class HarnessEventStore:
         pinned = getattr(getattr(self, "_pinned", None), "connection", None)
         if pinned is not None:
             return pinned
+        return self._new_connection()
+
+    def _new_connection(self, *, check_same_thread: bool = True) -> sqlite3.Connection:
         if sqlite3.sqlite_version_info < MINIMUM_SQLITE_VERSION:
             raise HarnessEventStoreError(
                 "SQLite 3.37 or newer is required for the harness event store"
@@ -802,6 +1059,7 @@ class HarnessEventStore:
             self.database_path,
             timeout=self.busy_timeout_ms / 1000,
             isolation_level=None,
+            check_same_thread=check_same_thread,
         )
         try:
             connection.row_factory = sqlite3.Row
@@ -1092,6 +1350,38 @@ class HarnessEventStore:
         events: Sequence[HarnessEventSpec | Mapping[str, Any]] | Callable,
         companion: Mapping[str, Any] | None = None,
     ) -> tuple[HarnessEvent, ...]:
+        if self._branch_routes and not self._is_branch:
+            target = self._store_for_append(stream_id, stream_kind, session)
+            partner = None if not isinstance(companion, Mapping) else self._store_for_append(
+                companion.get("stream_id"), companion.get("stream_kind"), companion.get("session"))
+            if target is not self or (partner is not None and partner is not self):
+                arguments = dict(command_id=command_id, command=command, stream_id=stream_id,
+                                 stream_kind=stream_kind, session=session, operation_id=operation_id,
+                                 correlation_id=correlation_id, events=events)
+                if partner is None or partner is target:
+                    return target._append_here(**arguments, companion=companion)
+                # Wave 18: two files share no transaction. The main command commits first, then its companion; each
+                # is idempotent by command_id, so a retry after a crash between them completes the pair.
+                result = target._append_here(**arguments)
+                partner._append_here(**dict(companion))
+                return result
+        return self._append_here(
+            command_id=command_id, command=command, stream_id=stream_id, stream_kind=stream_kind, session=session,
+            operation_id=operation_id, correlation_id=correlation_id, events=events, companion=companion)
+
+    def _append_here(
+        self,
+        *,
+        command_id: str,
+        command: Mapping[str, Any],
+        stream_id: str,
+        stream_kind: str,
+        session: SessionIdentity | Mapping[str, Any],
+        operation_id: str | None,
+        correlation_id: str,
+        events: Sequence[HarnessEventSpec | Mapping[str, Any]] | Callable,
+        companion: Mapping[str, Any] | None = None,
+    ) -> tuple[HarnessEvent, ...]:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
@@ -1342,6 +1632,9 @@ class HarnessEventStore:
         and during decoding) with ``HarnessStreamReadCancelled``.
         """
 
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.read_stream(stream_id, limit=limit, cancellation=cancellation)
         stream_id = _opaque_id(stream_id, "stream_id")
         if limit is not None:
             if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
@@ -1465,7 +1758,36 @@ class HarnessEventStore:
         required_event_types: tuple[str, ...] | None = None,
         limit: int = MAX_HARNESS_STREAM_DIRECTORY_PAGE,
     ) -> tuple[HarnessStreamDescriptor, ...]:
-        """Return one deterministic keyset page of restartable stream records."""
+        """Return one deterministic keyset page of restartable stream records.
+
+        Wave 18: with branch files, each file gives its own page for the same cursor and the pages merge in
+        stream_id order; the first ``limit`` of the merge is the page over all files."""
+        arguments = dict(after_stream_id=after_stream_id, at_or_after_stream_id=at_or_after_stream_id,
+                         stream_kind=stream_kind, operation_id=operation_id, session=session,
+                         required_event_type=required_event_type, required_event_types=required_event_types,
+                         limit=limit)
+        stores = self._all_stores()
+        if len(stores) == 1:
+            return self._enumerate_streams_here(**arguments)
+        merged: dict[str, HarnessStreamDescriptor] = {}
+        for index, store in enumerate(stores):
+            page = self._enumerate_streams_here(**arguments) if index == 0 else store.enumerate_streams(**arguments)
+            for descriptor in page:
+                merged.setdefault(descriptor.stream_id, descriptor)
+        return tuple(merged[key] for key in sorted(merged))[:limit]
+
+    def _enumerate_streams_here(
+        self,
+        *,
+        after_stream_id: str | None = None,
+        at_or_after_stream_id: str | None = None,
+        stream_kind: str | None = None,
+        operation_id: str | None = None,
+        session: SessionIdentity | Mapping[str, Any] | None = None,
+        required_event_type: str | None = None,
+        required_event_types: tuple[str, ...] | None = None,
+        limit: int = MAX_HARNESS_STREAM_DIRECTORY_PAGE,
+    ) -> tuple[HarnessStreamDescriptor, ...]:
 
         cursor = (
             None
@@ -1625,6 +1947,23 @@ class HarnessEventStore:
         These are discovery records. Callers must verify each creation event and
         its artifact before exposing workflow identity or content.
         """
+        stores = self._all_stores()
+        if len(stores) > 1:
+            merged: dict[str, tuple[HarnessStreamDescriptor, int]] = {}
+            for index, store in enumerate(stores):
+                page = (self._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
+                        if index == 0 else store.enumerate_workflow_creations(session=session, before=before,
+                                                                               limit=limit))
+                for descriptor, created_at_ns in page:
+                    merged.setdefault(descriptor.stream_id, (descriptor, created_at_ns))
+            ordered = sorted(merged.values(), key=lambda item: (item[1], item[0].stream_id), reverse=True)
+            return tuple(ordered[:limit])
+        return self._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
+
+    def _enumerate_workflow_creations_here(
+        self, *, session: SessionIdentity, before: tuple[int, str] | None = None,
+        limit: int = 32,
+    ) -> tuple[tuple[HarnessStreamDescriptor, int], ...]:
         session_json = _session(session).to_json()
         if type(limit) is not int or not 1 <= limit <= MAX_HARNESS_STREAM_DIRECTORY_PAGE:
             raise ValueError("workflow creation page limit is invalid")
@@ -1667,6 +2006,9 @@ class HarnessEventStore:
     ) -> HarnessEventPage:
         """Read one verified page without imposing a lifetime 10k-event ceiling."""
 
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.read_stream_page(stream_id, after_sequence=after_sequence, limit=limit)
         stream_id = _opaque_id(stream_id, "stream_id")
         if (
             isinstance(after_sequence, bool)
@@ -1769,6 +2111,9 @@ class HarnessEventStore:
         *,
         limit: int = MAX_HARNESS_CORRELATION_EVENTS,
     ) -> tuple[HarnessEvent, ...]:
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.read_correlation(stream_id, correlation_id, limit=limit)
         stream_id = _opaque_id(stream_id, "stream_id")
         correlation_id = _opaque_id(correlation_id, "correlation_id")
         if (
@@ -1809,6 +2154,9 @@ class HarnessEventStore:
     def read_stream_head(self, stream_id: str) -> tuple[int, str | None] | None:
         """Wave 10 (boot): the stream's recorded (sequence, head_hash), or None for an unknown stream. One lookup in
         the stream directory's covering index: no event row is read. Borrows an active read_snapshot()."""
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.read_stream_head(stream_id)
         stream_id = _opaque_id(stream_id, "stream_id")
         connection = self._connect()
         try:
@@ -1845,6 +2193,10 @@ class HarnessEventStore:
         hash-chain, predecessor and stream-head verification as read_correlation(). A correlation holding more than
         limit_per_correlation events fails closed. cancel_check, when given, is asked before each chunk and before
         decoding; True raises HarnessStreamReadCancelled. Borrows an active read_snapshot()."""
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.read_correlations(stream_id, correlation_ids, limit_per_correlation=limit_per_correlation,
+                                           cancel_check=cancel_check)
         stream_id = _opaque_id(stream_id, "stream_id")
         if isinstance(correlation_ids, (str, bytes)):
             raise TypeError("correlation_ids must be a sequence of correlation ids, not one string")
@@ -1919,7 +2271,18 @@ class HarnessEventStore:
     def read_command_range(self, command_id: str) -> tuple[str, int, int] | None:
         """Source331a (baby step 5): the stream and the first and last sequence that one recorded command wrote, or
         None when no command has this id. An event does not carry the command that wrote it; this says which events one
-        command wrote. Only reads: a deferred read transaction, rolled back. It writes nothing and takes no write lock."""
+        command wrote. Only reads: a deferred read transaction, rolled back. It writes nothing and takes no write lock.
+        Wave 18: the core file is asked first, then each branch file."""
+        stores = self._all_stores()
+        if len(stores) > 1:
+            for store in stores:
+                found = store._read_command_range_here(command_id)
+                if found is not None:
+                    return found
+            return None
+        return self._read_command_range_here(command_id)
+
+    def _read_command_range_here(self, command_id: str) -> tuple[str, int, int] | None:
         command_id = _opaque_id(command_id, "command_id")
         connection = self._connect()
         try:
@@ -1936,6 +2299,9 @@ class HarnessEventStore:
 
     def read_events(self, stream_id: str, event_ids) -> tuple[HarnessEvent, ...]:
         """Resolve bounded checkpoint references in one verified SQLite snapshot."""
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.read_events(stream_id, event_ids)
         stream_id = _opaque_id(stream_id, "stream_id")
         if isinstance(event_ids, (str, bytes)):
             raise TypeError("event_ids must be a bounded sequence")
@@ -1979,6 +2345,9 @@ class HarnessEventStore:
         return self._read_exact_event(stream_id, event_hash, by_hash=True)
 
     def _read_exact_event(self, stream_id, identity, *, by_hash):
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store._read_exact_event(stream_id, identity, by_hash=by_hash)
         stream_id = _opaque_id(stream_id, "stream_id")
         query = ("SELECT * FROM harness_events WHERE event_hash=? AND stream_id=?" if by_hash else
                  "SELECT * FROM harness_events WHERE event_id=? AND stream_id=?")
@@ -2023,6 +2392,10 @@ class HarnessEventStore:
         each complete correlation through :meth:`read_correlation`.
         """
 
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.read_stream_events_by_type(stream_id, event_type, before_sequence=before_sequence,
+                                                    after_sequence=after_sequence, limit=limit, newest=newest)
         stream_id = _opaque_id(stream_id, "stream_id")
         event_type = _event_type(event_type)
         if before_sequence is not None and after_sequence is not None:
@@ -2090,6 +2463,10 @@ class HarnessEventStore:
         and pages newest-first). Source272: one equality range per type on the (stream_id, event_type, sequence)
         index, merged by sequence. One IN list over the types took the primary-key range instead (no ANALYZE
         statistics) and fetched every row in it, 45 s cold on a long chat."""
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.read_stream_events_of_types(stream_id, event_types, after_sequence=after_sequence,
+                                                     before_sequence=before_sequence, limit=limit)
         stream_id = _opaque_id(stream_id, "stream_id")
         types = sorted({_event_type(item) for item in event_types})
         if not 1 <= len(types) <= 64:
@@ -2158,6 +2535,9 @@ class HarnessEventStore:
         """Source272: how many events of these types lie at or before through_sequence, counted one type at a time on
         the (stream_id, event_type, sequence) index (a covering search; it reads no event rows). Like
         read_stream_events_of_types it refuses rows past the stream head."""
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            return store.count_stream_events_of_types(stream_id, event_types, through_sequence=through_sequence)
         stream_id = _opaque_id(stream_id, "stream_id")
         types = sorted({_event_type(item) for item in event_types})
         if not 1 <= len(types) <= 64:
@@ -2208,8 +2588,16 @@ class HarnessEventStore:
         """
         normalized_session = _session(session)
         stream_id = session_stream_id(normalized_session)
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            # Wave 18: heads and operations come from the branch file; the revision stays the core one every other
+            # caller compares against (branch-kept proofs fold the branch revision in themselves).
+            revision = self.context_history_revision()
+            _, sequence, head_hash, ops_digest = store.session_routing_fingerprint(
+                normalized_session, include_operations=include_operations)
+            return (revision, sequence, head_hash, ops_digest)
         session_json = normalized_session.to_json() if include_operations else None
-        with self.read_snapshot():
+        with self._read_snapshot_here():  # Only this file is read here; open branch files need no pin.
             revision = self.context_history_revision()
             connection = self._connect()
             stream = connection.execute(
@@ -2270,6 +2658,18 @@ class HarnessEventStore:
         so is every row when the table can't be read: the caller then reads those streams, as before 261.
         """
         streams = sorted({_opaque_id(item, "stream_id") for item in stream_ids})
+        if self._branch_routes and not self._is_branch:
+            groups: dict[int, tuple[HarnessEventStore, list[str]]] = {}
+            for item in streams:
+                store = self._store_for_stream(item)
+                groups.setdefault(id(store), (store, []))[1].append(item)
+            if len(groups) > 1 or (groups and next(iter(groups.values()))[0] is not self):
+                found: dict[str, tuple] = {}
+                for store, members in groups.values():
+                    routed = self._routed_revision(store, revision)
+                    if routed is not None:
+                        found.update(store.routing_scan_records(members, routed))
+                return found
         token = json.dumps(list(revision), separators=(",", ":"))
         found: dict[str, tuple] = {}
         connection = self._connect()
@@ -2299,6 +2699,18 @@ class HarnessEventStore:
     def save_routing_scan_records(self, rows, revision) -> bool:
         """Source261: save verified heads' blockers in one transaction; rows of older revisions go. False if the
         table can't be written (the next scan reads those streams again)."""
+        if self._branch_routes and not self._is_branch:
+            rows = list(rows)
+            groups: dict[int, tuple[HarnessEventStore, list]] = {}
+            for row in rows:
+                store = self._store_for_stream(row[0])
+                groups.setdefault(id(store), (store, []))[1].append(row)
+            if len(groups) > 1 or (groups and next(iter(groups.values()))[0] is not self):
+                saved = True
+                for store, members in groups.values():
+                    routed = self._routed_revision(store, revision)
+                    saved = (routed is not None and store.save_routing_scan_records(members, routed)) and saved
+                return saved
         token = json.dumps(list(revision), separators=(",", ":"))
         connection = self._connect()
         try:
@@ -2324,6 +2736,10 @@ class HarnessEventStore:
     def verified_prefix(self, stream_id, revision):
         """Source261: (last_sequence, head_hash) of this stream's whole-stream prefix verified at this exact history
         revision, or None (none saved, another revision, or the table can't be read: the caller verifies in full)."""
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            routed = self._routed_revision(store, revision)
+            return None if routed is None else store.verified_prefix(stream_id, routed)
         token = json.dumps(list(revision), separators=(",", ":"))
         connection = self._connect()
         try:
@@ -2340,6 +2756,10 @@ class HarnessEventStore:
 
     def save_verified_prefix(self, stream_id, last_sequence, head_hash, revision) -> bool:
         """Source261: keep one verified whole-stream prefix per stream; rows of older revisions go."""
+        store = self._store_for_stream(stream_id)
+        if store is not self:
+            routed = self._routed_revision(store, revision)
+            return False if routed is None else store.save_verified_prefix(stream_id, last_sequence, head_hash, routed)
         token = json.dumps(list(revision), separators=(",", ":"))
         connection = self._connect()
         try:
@@ -2367,6 +2787,16 @@ class HarnessEventStore:
         kinds = tuple(dict.fromkeys(_event_type(item) for item in event_types))
         if not kinds:
             raise ValueError("event_types must name at least one event type")
+        if self._branch_routes and not self._is_branch:
+            groups: dict[int, tuple[HarnessEventStore, list[str]]] = {}
+            for item in streams:
+                store = self._store_for_stream(item)
+                groups.setdefault(id(store), (store, []))[1].append(item)
+            if len(groups) > 1 or (groups and next(iter(groups.values()))[0] is not self):
+                merged: dict[str, int] = {}
+                for store, members in groups.values():
+                    merged.update(store.newest_event_times(members, kinds))
+                return merged
         picks = ", ".join("(SELECT occurred_at_ns FROM harness_events WHERE stream_id=wanted.stream_id "
                           "AND event_type=? ORDER BY sequence DESC LIMIT 1)" for _ in kinds)
         newest: dict[str, int] = {}
@@ -2531,5 +2961,6 @@ __all__ = [
     "HarnessExecutionLease",
     "HarnessExecutionLeaseUnavailable",
     "operation_stream_id",
+    "safe_branch_id",
     "session_stream_id",
 ]

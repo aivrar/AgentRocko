@@ -17,7 +17,9 @@ from .contract_spine.retained_agent import AgentMailboxSnapshot
 AGENT_GRAPH_SCHEMA_VERSION = 1
 MAX_AGENT_GRAPH_JSON_BYTES = 2 * 1024 * 1024
 AGENT_GRAPH_JSON_CHUNK_BYTES = 64 * 1024
-MAX_AGENT_GRAPH_CAPSULES = 2_048
+MAX_AGENT_GRAPH_CAPSULES = 2_048  # Active (non-archived) capsules; enforced when a capsule is created.
+# Wave 18: archived capsules stay in the graph but no longer use active slots; this bounds the retained total.
+MAX_AGENT_GRAPH_RETAINED_CAPSULES = 16_384
 MAX_AGENT_GRAPH_GRANTS = 8_192
 MAX_AGENT_GRAPH_TEAMS = 1_024
 MAX_AGENT_GRAPH_GOALS = 4_096
@@ -649,12 +651,12 @@ class AgentGraphSnapshot:
 
     def _validate_graph(self) -> None:
         limits = (
-            (self.capsules, MAX_AGENT_GRAPH_CAPSULES, "capsules", "capsule_id"),
+            (self.capsules, MAX_AGENT_GRAPH_RETAINED_CAPSULES, "capsules", "capsule_id"),
             (self.grants, MAX_AGENT_GRAPH_GRANTS, "grants", "grant_id"),
             (self.teams, MAX_AGENT_GRAPH_TEAMS, "teams", "team_id"),
             (self.goals, MAX_AGENT_GRAPH_GOALS, "goals", "goal_id"),
             (self.schedules, MAX_AGENT_GRAPH_SCHEDULES, "schedules", "schedule_id"),
-            (self.mailboxes, MAX_AGENT_GRAPH_CAPSULES, "mailboxes", "owner_agent_id"),
+            (self.mailboxes, MAX_AGENT_GRAPH_RETAINED_CAPSULES, "mailboxes", "owner_agent_id"),
         )
         for values, maximum, field, identity in limits:
             if len(values) > maximum:
@@ -814,6 +816,7 @@ __all__ = [
     "MAX_AGENT_GRAPH_CAPSULES",
     "MAX_AGENT_GRAPH_CHILD_DEPTH",
     "MAX_AGENT_GRAPH_JSON_BYTES",
+    "MAX_AGENT_GRAPH_RETAINED_CAPSULES",
     "SCHEDULE_KINDS",
     "VISIBILITY_PERMISSIONS",
     "VISIBILITY_SCOPE_KINDS",
