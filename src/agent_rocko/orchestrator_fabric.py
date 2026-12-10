@@ -1355,6 +1355,26 @@ class OrchestratorFabric:
                 command_id="bootstrap-user-rocko-grant-v1",
             )
 
+    _EXECUTION_ARCHIVE_DRAIN_SECONDS = 60
+
+    def _drain_deferred_execution_archive(self) -> int:
+        """Wave 16: retry up to four deferred execution-archive rows, at most once a minute, on the maintenance tick.
+
+        Optional and best-effort: the tick runs every second beside chat, which shares this index file, so a pass
+        with nothing deferred only reads, and any failure is logged and left for a later pass."""
+        archive = getattr(self, "execution_archive", None)
+        now = time.monotonic()
+        if archive is None or now < getattr(self, "_execution_archive_drain_after", 0.0):
+            return 0
+        self._execution_archive_drain_after = now + self._EXECUTION_ARCHIVE_DRAIN_SECONDS
+        try:
+            return archive.drain_deferred(max_records=4)
+        except Exception as error:
+            self._emit(level="WARNING", event_type="orchestrator.execution_archive.drain_skipped",
+                       message="Skipped an optional deferred execution archive retry.",
+                       details={"exception_type": type(error).__name__}, outcome="degraded")
+            return 0
+
     def _recover_missing_cleanup_processes(self, *, now_ns: int) -> int:
         """Confirm exact cleanup-held process bindings whose process is proven gone.
 
@@ -2896,6 +2916,7 @@ class OrchestratorFabric:
                 raise PermissionError("Memory owner is not active")
         maintenance = run_due(store=self.memory, now_ms=observed_at_ns // 1000000, check=check_memory_policy)
         self._recover_missing_cleanup_processes(now_ns=max(int(observed_at_ns), 1))
+        self._drain_deferred_execution_archive()
         return {
             "memory_cleanup": maintenance,
             "receipts": [

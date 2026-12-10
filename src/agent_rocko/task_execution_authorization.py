@@ -1189,6 +1189,9 @@ def _context_text(maximum, policy_version=1, *, public_research=False, browser_o
            'with application.orchestrators.memory_save (kind="episode", attributes.recall_mode="relevant"; tag a '
            'lesson you save on your own "auto-lesson" so it expires after 30 days, and leave that tag out when the '
            'person asked; skip routine one-try tasks and reuse an existing memory_id to update a topic).'
+           ' When the person refers to earlier decisions, compacted turns or past tool outputs not shown in this '
+           'window, search your saved archives with application.history.read (action search for conversation text, '
+           'search_execution for tool and worker outputs) before guessing or re-running expensive work.'
            if policy_version >= 84 else '')
         + (' Existing pure VME/media reads through their mixed tools are also permitted within this finite grant. '
            'Prefer observe projections for reads; mixed-tool observations share the action cap, expiry and revocation.'
