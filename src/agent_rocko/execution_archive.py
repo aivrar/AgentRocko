@@ -231,7 +231,32 @@ class ExecutionArchiveIndex:
             record["status"], encoded))
         return True
 
+    def drain_deferred(self, *, max_records: int = 8, operation_id: str | None = None) -> int:
+        """Wave 16: retry at most max_records deferred rows in one bounded pass; the count now published.
+
+        The same rotating page, shared read budget and fresh verification as refresh. A row that still fails
+        verification stays deferred for a later pass. Nothing is written when no row is deferred."""
+        if type(max_records) is not int or not 1 <= max_records <= 64:
+            raise ValueError("max_records must be between 1 and 64")
+        if operation_id is not None:
+            self._filters({"operation_id": operation_id})
+        query, params = "SELECT 1 FROM execution_archive_deferred", ()
+        if operation_id is not None:
+            query, params = query + " WHERE operation_id=?", (operation_id,)
+        with self._connect() as db:
+            if db.execute(query + " LIMIT 1", params).fetchone() is None:
+                return 0
+        reader = ExecutionSourceReader(self.events, self.artifacts)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed, published = self._retry_deferred_page(db, reader, operation_id, max_records)
+            db.execute("UPDATE execution_archive_meta SET generation=generation+? WHERE singleton=1", (int(changed),))
+        return published
+
     def _retry_deferred(self, db, reader, operation_id):
+        return self._retry_deferred_page(db, reader, operation_id, 4)[0]
+
+    def _retry_deferred_page(self, db, reader, operation_id, limit):
         # A small rotating retry page runs AFTER new records, using the same
         # reader/budget. A permanently unsupported record cannot starve discovery.
         scope = operation_id or ""
@@ -243,9 +268,10 @@ class ExecutionArchiveIndex:
         if operation_id is not None:
             query += " AND operation_id=?"
             params.append(operation_id)
-        rows = db.execute(query + " ORDER BY stream_id,sequence LIMIT 4", params).fetchall()
+        rows = db.execute(query + " ORDER BY stream_id,sequence LIMIT ?", (*params, limit)).fetchall()
         changed = False
         completed = 0
+        published = 0
         for row in rows:
             try:
                 event = reader.event(row["stream_id"], row["sequence"])
@@ -260,14 +286,15 @@ class ExecutionArchiveIndex:
             else:
                 db.execute("DELETE FROM execution_archive_deferred WHERE stream_id=? AND sequence=?",
                            (row["stream_id"], row["sequence"]))
+                published += 1
             after = (row["stream_id"], row["sequence"])
             completed += 1
-        if completed == len(rows) and len(rows) < 4:
+        if completed == len(rows) and len(rows) < limit:
             db.execute("DELETE FROM execution_archive_retry_cursors WHERE scope=?", (scope,))
         elif completed:
             db.execute("INSERT INTO execution_archive_retry_cursors VALUES(?,?,?) ON CONFLICT(scope) "
                        "DO UPDATE SET stream_id=excluded.stream_id,sequence=excluded.sequence", (scope, *after))
-        return changed
+        return changed, published
 
     @staticmethod
     def _filters(filters: dict[str, Any] | None) -> dict[str, str]:

@@ -73,6 +73,44 @@ def memory_rows(summary):
     return value['entries']
 
 
+# Wave 16: which carried quotes a tight checkpoint keeps longest. Open work and rules first, then results, then untyped.
+_KEEP_TIER = {'pending': 0, 'constraint': 0, 'decision': 0, 'goal': 0, 'completed': 1, 'fact': 1}
+
+
+def memory_variants(summary):
+    """Wave 16: the quote memory itself, then ever smaller copies of it, largest first.
+
+    The prior narrative goes first, then one verified entry at a time: untyped before completed/fact before
+    pending/constraint/decision/goal, the oldest of a tier first. At least one entry always stays. Kept rows,
+    their provenance and every quote string are unchanged, so verify_rows holds for each copy. Text that is not
+    quote memory, or memory without entries, yields only itself."""
+    yield summary
+    rows = memory_rows(summary)
+    if not rows:
+        return
+    value = memory_payload(summary)
+    prefix = PREFIX if summary.startswith(PREFIX) else LEGACY_PREFIX
+
+    def text(keep, narrative):
+        trimmed = {key: ([rows[index] for index in sorted(keep)] if key == 'entries' else item)
+                   for key, item in value.items() if narrative or key != 'prior_narrative'}
+        return prefix + encoded(trimmed)
+
+    keep = set(range(len(rows)))
+    narrative = 'prior_narrative' in value
+    if narrative:
+        narrative = False
+        yield text(keep, narrative)
+    for index in sorted(keep, key=lambda index: (-_KEEP_TIER.get(rows[index].get('kind'), 2), index))[:-1]:
+        keep.discard(index)
+        yield text(keep, narrative)
+
+
+def trim_carried_memory(summary, max_bytes):
+    """Wave 16: the largest of memory_variants(summary) within max_bytes of UTF-8, or None when none fits."""
+    return next((item for item in memory_variants(summary) if len(item.encode()) <= max_bytes), None)
+
+
 def quote_source(event):
     """The exact role and chat text a quote may cite, or None."""
     role = _QUOTE_ROLES.get(event.event_type)
