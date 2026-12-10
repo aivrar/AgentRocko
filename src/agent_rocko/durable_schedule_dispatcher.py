@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import time
+from contextlib import AbstractContextManager, ExitStack
 from threading import RLock
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -44,6 +45,9 @@ _DISPATCH_EVENT_TYPES = (
 )
 # read_stream_events_by_type enforces 1 <= limit <= 1_000.
 _MAX_TYPED_EVENT_PAGE = 1_000
+# Wave 19: completed occurrences kept in memory (newest by terminal sequence) beside every incomplete one. Each is
+# validated once when it is read; only incomplete ones are acted on, so memory and per-tick work stay bounded.
+_RECENT_COMPLETED_DISPATCHES = 256
 
 
 class DurableScheduleDispatcherError(RuntimeError):
@@ -173,6 +177,8 @@ class DurableScheduleDispatcher:
         *,
         debug_log: OperationDebugLog | None = None,
         clock_ns: Callable[[], int] | None = None,
+        admission: Callable[[AgentSchedule], AbstractContextManager | None] | None = None,
+        skip: Callable[[AgentSchedule], bool] | None = None,
     ) -> None:
         if not isinstance(agent_graph, DurableAgentGraphAuthority):
             raise TypeError("agent_graph must be a DurableAgentGraphAuthority")
@@ -192,10 +198,20 @@ class DurableScheduleDispatcher:
         self.handlers = normalized
         self.debug_log = debug_log
         self.clock_ns = time.time_ns if clock_ns is None else clock_ns
+        # Wave 19: called before a due occurrence is claimed. It returns a held reservation for the owner (kept until
+        # the occurrence's terminal event is written), or None to leave the occurrence due and skip it this pass.
+        self.admission = admission
+        # Wave 19: a cheap check against the pass's own snapshot (an owner being retired). True leaves the schedule due
+        # and passes over it before its lease, snapshot or admission is taken, and outside the bounded scan.
+        self.skip = skip
         self._replay_lock = RLock()
         self._replay_sequence = 0
         self._replay_head_hash: str | None = None
         self._replayed_dispatches: dict[str, tuple[HarnessEvent, ...]] = {}
+        self._incomplete_dispatches: dict[str, tuple[HarnessEvent, ...]] = {}
+        # Wave 19: every completed dispatch id (compact), so warm replay refuses a later event for one whose events
+        # were pruned from _replayed_dispatches exactly as cold replay does.
+        self._completed_dispatch_ids: set[str] = set()
 
     def _emit(
         self,
@@ -286,10 +302,42 @@ class DurableScheduleDispatcher:
                 continue
             grouped.setdefault(event.correlation_id, []).append(event)
         # Publish only after the entire snapshot verified.
-        self._replayed_dispatches = {key: tuple(value) for key, value in grouped.items()}
+        self._publish(grouped, set(grouped), cold=True)
         self._replay_sequence = stream_sequence
         self._replay_head_hash = stream_head_hash
         return dict(self._replayed_dispatches)
+
+    def _publish(self, grouped: Mapping[str, Any], touched: set[str], *, cold: bool = False) -> None:
+        """Wave 19: validate each occurrence read just now (`touched`) once, then keep every incomplete occurrence and
+        only the most recently completed ones (every completed id is remembered; a cold replay starts that set over).
+        Raises before publishing anything when one is invalid."""
+        incomplete: dict[str, tuple[HarnessEvent, ...]] = {}
+        completed: list[tuple[int, str, tuple[HarnessEvent, ...]]] = []
+        for dispatch_id, events in grouped.items():
+            events = tuple(events)
+            if dispatch_id in touched:
+                receipt = self._receipt(events, replayed=True)
+                if receipt is not None and receipt.dispatch_id != dispatch_id:
+                    raise DurableScheduleDispatchIntegrityError(
+                        "schedule dispatch grouping identity differs"
+                    )
+                done = receipt is not None
+            else:
+                done = dispatch_id not in self._incomplete_dispatches
+            if done:
+                completed.append((events[-1].sequence, dispatch_id, events))
+            else:
+                incomplete[dispatch_id] = events
+        completed.sort(key=lambda item: item[0])
+        kept = {dispatch_id: events for _, dispatch_id, events in completed[-_RECENT_COMPLETED_DISPATCHES:]}
+        self._replayed_dispatches = {
+            dispatch_id: (kept.get(dispatch_id) or incomplete[dispatch_id])
+            for dispatch_id in grouped
+            if dispatch_id in kept or dispatch_id in incomplete
+        }
+        self._incomplete_dispatches = incomplete
+        done_ids = {dispatch_id for _, dispatch_id, _ in completed}
+        self._completed_dispatch_ids = done_ids if cold else self._completed_dispatch_ids | done_ids
 
     def _dispatch_events(self) -> dict[str, tuple[HarnessEvent, ...]]:
         # Cold: indexed dispatch events anchored to one verified stream head.
@@ -301,6 +349,7 @@ class DurableScheduleDispatcher:
             cursor = self._replay_sequence
             previous_hash = self._replay_head_hash
             grouped: dict[str, list[HarnessEvent]] | None = None
+            touched: set[str] = set()
             while True:
                 page = self.agent_graph.event_store.read_stream_page(
                     self.agent_graph.stream_id,
@@ -322,7 +371,15 @@ class DurableScheduleDispatcher:
                         continue
                     if grouped is None:
                         grouped = {key: list(value) for key, value in self._replayed_dispatches.items()}
+                    if event.correlation_id in self._completed_dispatch_ids and event.correlation_id not in grouped:
+                        # Its pruned events held a prepared and a terminal event: refused like a cold replay.
+                        raise DurableScheduleDispatchIntegrityError(
+                            "schedule occurrence must have exactly one prepared event"
+                            if event.event_type == "schedule_dispatch.prepared"
+                            else "schedule occurrence has multiple terminal events"
+                        )
                     grouped.setdefault(event.correlation_id, []).append(event)
+                    touched.add(event.correlation_id)
                 if not page.has_more:
                     if previous_hash != page.stream_head_hash:
                         raise DurableScheduleDispatchIntegrityError(
@@ -330,7 +387,7 @@ class DurableScheduleDispatcher:
                         )
                     # Publish only after the entire observed tail verifies.
                     if grouped is not None:
-                        self._replayed_dispatches = {key: tuple(value) for key, value in grouped.items()}
+                        self._publish(grouped, touched)
                     self._replay_sequence = page.next_sequence
                     self._replay_head_hash = page.stream_head_hash
                     return dict(self._replayed_dispatches)
@@ -471,7 +528,8 @@ class DurableScheduleDispatcher:
             )
         except HarnessExecutionLeaseUnavailable:
             return None
-        with execution_lease:
+        with ExitStack() as scope:
+            scope.enter_context(execution_lease)
             current = self.agent_graph.snapshot()
             current_schedule = next(
                 (
@@ -488,6 +546,11 @@ class DurableScheduleDispatcher:
                 or current_schedule.revision != schedule.revision
             ):
                 return None
+            if self.admission is not None:
+                reservation = self.admission(current_schedule)
+                if reservation is None:
+                    return None  # Owner fenced or archived: nothing is claimed, so no occurrence is consumed.
+                scope.enter_context(reservation)
             claimed = self.agent_graph.claim_schedule_dispatch(
                 current_schedule.schedule_id,
                 dispatch_id,
@@ -586,16 +649,10 @@ class DurableScheduleDispatcher:
         receipts: list[ScheduleDispatchReceipt] = []
         recovered = 0
 
-        grouped = self._dispatch_events()
-        incomplete: list[HarnessEvent] = []
-        for dispatch_id, events in grouped.items():
-            receipt = self._receipt(events, replayed=True)
-            if receipt is None:
-                incomplete.append(self._prepared(events))
-            elif receipt.dispatch_id != dispatch_id:
-                raise DurableScheduleDispatchIntegrityError(
-                    "schedule dispatch grouping identity differs"
-                )
+        # Wave 19: every occurrence was validated once when it was read; only incomplete ones need recovery.
+        with self._replay_lock:
+            self._dispatch_events()
+            incomplete = [self._prepared(events) for events in self._incomplete_dispatches.values()]
         for prepared in sorted(incomplete, key=lambda event: event.sequence):
             if len(receipts) >= max_dispatches:
                 break
@@ -647,12 +704,20 @@ class DurableScheduleDispatcher:
         )
         dispatchable = [item for item in due if item.schedule_id in self.handlers]
         remaining_slots = max_dispatches - len(receipts)
-        selected = dispatchable[:remaining_slots]
-
-        for schedule in selected:
+        # Wave 19: only an occurrence actually dispatched uses a slot. One left due (its owner fenced, or another
+        # dispatcher holding it) is passed over, within a bounded scan, so it never holds up later runnable schedules.
+        # Owners being retired are passed over before the scan (skip), so they neither cost a lease and snapshots
+        # each tick nor use up the scan budget of the schedules behind them.
+        if self.skip is not None:
+            dispatchable = [item for item in dispatchable if not self.skip(item)]
+        dispatched = 0
+        for schedule in dispatchable[:max(max_dispatches * 8, 32)]:
+            if dispatched >= remaining_slots:
+                break
             receipt = self._dispatch_one(schedule, now_ns=now_ns)
             if receipt is not None:
                 receipts.append(receipt)
+                dispatched += 1
 
         final_snapshot = self.agent_graph.snapshot()
         remaining = tuple(
