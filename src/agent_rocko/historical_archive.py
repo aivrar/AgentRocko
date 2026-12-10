@@ -202,8 +202,9 @@ def _query_terms(query: str) -> tuple[str, ...]:
     return normalized[:32]
 
 
-def _fts_query(terms: Sequence[str]) -> str:
-    return " AND ".join('"' + term.replace('"', '""') + '"' for term in terms)
+def _fts_query(terms: Sequence[str], *, match_any: bool = False) -> str:
+    # Wave 16: match_any joins the same quoted literals with OR; bm25 still ranks rows matching more terms first.
+    return (" OR " if match_any else " AND ").join('"' + term.replace('"', '""') + '"' for term in terms)
 
 
 def _cursor_encode(generation: int, query_sha256: str, offset: int, epoch: str | None) -> str:
@@ -924,9 +925,12 @@ class HistoricalArchiveIndex:
         excluded_event_hashes: Sequence[str] = (),
         after_sequence: int | None = None,
         bindings=(),
+        match_any: bool = False,
     ) -> HistoricalRecallPage:
         if not isinstance(authority, HistoricalRecallAuthority):
             raise TypeError("authority must be a HistoricalRecallAuthority")
+        if type(match_any) is not bool:
+            raise TypeError("match_any must be a boolean")
         _positive(limit, "limit", maximum=MAX_HISTORICAL_QUERY_RESULTS)
         if isinstance(event_types, (str, bytes, bytearray)) or not isinstance(
             event_types, Sequence
@@ -957,6 +961,8 @@ class HistoricalArchiveIndex:
             material["excluded_event_hashes"] = list(excluded)
         if after_sequence is not None:
             material["after_sequence"] = after_sequence
+        if match_any:
+            material["match_any"] = True  # Wave 16: only an any-word search binds its cursor to this flag.
         query_sha256 = hashlib.sha256(_canonical_json(material)).hexdigest()
         cursor_generation, offset, cursor_epoch = (None, 0, None) if cursor is None else _cursor_decode(cursor, query_sha256)
         connection = self._connect()
@@ -978,7 +984,7 @@ class HistoricalArchiveIndex:
                 f"d.stream_id IN ({stream_placeholders})",
             ]
             arguments: list[Any] = [
-                _fts_query(terms),
+                _fts_query(terms, match_any=match_any),
                 *authority.readable_capsule_ids,
                 *authority.readable_stream_ids,
             ]

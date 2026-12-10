@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 import time
@@ -1499,12 +1500,24 @@ class CheckpointAwareContextProjector:
         budgets = tuple(dict.fromkeys(budget for budget in (max(1024, candidate_max_bytes // 2), ceiling)
                                       if 1024 <= budget <= ceiling))
         message_target = min(message_limit, original_count) * 3 // 4 if count_checkpoint else message_limit
-        from .context_semantic_memory import memory_rows
+        from .context_semantic_memory import memory_rows, memory_variants
         # Quote memory is preferred at every budget. If a new summary is
         # unavailable or cannot fit, keep the parent's verified quotes; only
         # then use the deterministic notice, as before quote memory existed.
         carried = (parent.summary if parent is not None
                    and memory_rows(parent.summary) is not None else None)
+        # Wave 16: a parent that fell back to the plain notice no longer ends quote memory. The nearest verified
+        # ancestor's quotes (same chat, after its New chat) are carried, and the summary reads from that ancestor.
+        # parent_id stays the immediate parent, so the checkpoint chain is unchanged.
+        quote_parent, summary_events = parent, ordered
+        if parent is not None and carried is None:
+            recovered = self._quote_ancestor(parent, previous, stream_id=stream_id, capsule_id=capsule_id)
+            if recovered is not None:
+                quote_parent, quote_events = recovered
+                carried = quote_parent.summary
+                known = {item.event_id for item in ordered}
+                summary_events = (*sorted((item for item in quote_events.values() if item.event_id not in known),
+                                          key=lambda item: item.sequence), *ordered)
         semantic_summary = None
         summary_attempted = False
         quotes_later = None  # Source208: (events, parent, budget) for the summary after the reply.
@@ -1514,6 +1527,9 @@ class CheckpointAwareContextProjector:
         def _candidates_for(budget_list, selection_ids):
             attempts = [(True, budget) for budget in budget_list
                         if extract_quotes or (count_checkpoint and carried)]
+            # Wave 16: before the notice drops every quote, the highest-priority quotes that fit, largest budget first.
+            attempts += [("trim", budget) for budget in budget_list[::-1]
+                         if extract_quotes or (count_checkpoint and carried)]
             # A low-occupancy fallback only records the new loss; keep the most context.
             attempts += [(False, budget) for budget in (budget_list[::-1] if low_occupancy else budget_list)]
             result = [(use_memory, budget, message_target, True, selection_ids)
@@ -1541,6 +1557,8 @@ class CheckpointAwareContextProjector:
                     candidates += _candidates_for(fallback_budgets, retained_only_ids)
         count_error = None
         for use_memory, budget, max_messages, retain_recent, candidate_retained_ids in candidates:
+            if use_memory == "trim" and not (semantic_summary or carried):
+                continue  # Nothing to trim; the plain notice candidates follow.
             identity = hashlib.sha256(json.dumps(
                 [session.session_id, request_id, ordered[-1].event_hash, budget],
                 ensure_ascii=False, separators=(",", ":"),
@@ -1603,25 +1621,34 @@ class CheckpointAwareContextProjector:
                     summary_attempted = True
                     # None means the summarizer reported a non-cancellation failure.
                     if self.deferred_summary is None:
-                        semantic_summary = self.summarize(ordered, parent, min(4096, max(512, ceiling // 3)))
+                        semantic_summary = self.summarize(summary_events, quote_parent,
+                                                          min(4096, max(512, ceiling // 3)))
                     else:  # Source208: never in front of the reply; the parent's verified quotes stand meanwhile.
-                        quotes_later = (ordered, parent, min(4096, max(512, ceiling // 3)))
+                        quotes_later = (summary_events, quote_parent, min(4096, max(512, ceiling // 3)))
                 fitted = None
                 for memory in dict.fromkeys(item for item in (semantic_summary, carried) if item):
-                    try:
-                        fitted = build_verified_context_checkpoint(
-                            ordered, checkpoint_id=checkpoint_id, capsule_id=capsule_id,
-                            operation_id=None, parent_checkpoint_id=parent_id,
-                            created_at_ns=max(item.occurred_at_ns for item in ordered) + 1,
-                            trigger='high_watermark', summary=scoped(memory),
-                            max_projected_bytes=budget, max_projected_messages=max_messages,
-                            required_event_ids=required_ids, selected_event_ids=candidate_retained_ids,
-                            retain_recent=retain_recent,
-                            omit_recent_event_ids=stale_notice_ids,
-                            source_receipts=() if window is None else window.sources)
+                    # The full memory was already tried at every budget; a trim pass tries only smaller copies.
+                    variants = (itertools.islice(memory_variants(memory), 1, None)
+                                if use_memory == "trim" else (memory,))
+                    for variant in variants:
+                        try:
+                            fitted = build_verified_context_checkpoint(
+                                ordered, checkpoint_id=checkpoint_id, capsule_id=capsule_id,
+                                operation_id=None, parent_checkpoint_id=parent_id,
+                                created_at_ns=max(item.occurred_at_ns for item in ordered) + 1,
+                                trigger='high_watermark', summary=scoped(variant),
+                                max_projected_bytes=budget, max_projected_messages=max_messages,
+                                required_event_ids=required_ids, selected_event_ids=candidate_retained_ids,
+                                retain_recent=retain_recent,
+                                omit_recent_event_ids=stale_notice_ids,
+                                source_receipts=() if window is None else window.sources)
+                            break
+                        except ContextMessageCapacityError:
+                            break  # A smaller summary is still one message.
+                        except ContextCapacityError:
+                            continue
+                    if fitted is not None:
                         break
-                    except ContextCapacityError:
-                        continue
                 if fitted is None:
                     continue
                 checkpoint = fitted
@@ -1683,42 +1710,99 @@ class CheckpointAwareContextProjector:
             raise capacity_error
         raise ContextCapacityError("automatic checkpoint cannot fit required chat context")
 
+    def _quote_ancestor(self, parent, parent_commit, *, stream_id, capsule_id):
+        """Wave 16: the nearest of up to four earlier checkpoints with verified quotes, and their quoted events.
+
+        The walk follows parent_checkpoint_id through this chat's own commits and stops at a New chat, at another
+        capsule, at an empty or unreadable link, and at quotes that no longer match canonical history. Best effort:
+        any failure means None, and compaction goes on as before."""
+        from .context_history_window import new_chat_floor_mark
+        from .context_semantic_memory import memory_rows, verify_rows
+
+        events = self.checkpoint_store.event_store
+        try:
+            mark = new_chat_floor_mark(events, stream_id)
+            floor = mark.payload["through_sequence"] if mark is not None else 0
+            commits = {}
+            for commit in events.read_stream_events_by_type(stream_id, "context.checkpoint.committed",
+                    before_sequence=parent_commit.sequence, newest=True, limit=32):
+                commits.setdefault(commit.payload["checkpoint_id"], commit)
+            node, seen = parent, {parent.checkpoint_id}
+            for _ in range(4):
+                last = max((item.last_sequence for item in node.sources if item.stream_id == stream_id), default=0)
+                if last <= floor or node.parent_checkpoint_id in (None, *seen):
+                    return None
+                commit = commits.get(node.parent_checkpoint_id)
+                if commit is None:
+                    return None
+                node = self.checkpoint_store.load(ContextCheckpointArtifact.from_dict({key: commit.payload[key]
+                    for key in ("checkpoint_id", "checkpoint_sha256", "artifact")}))
+                seen.add(node.checkpoint_id)
+                if node.capsule_id != capsule_id or not any(item.stream_id == stream_id for item in node.sources):
+                    return None
+                rows = memory_rows(node.summary)
+                if not rows:
+                    continue
+                if max((item.last_sequence for item in node.sources if item.stream_id == stream_id),
+                       default=0) <= floor:
+                    return None
+                quoted = {item.event_id: item for item in events.read_events(stream_id,
+                          tuple(row["event_id"] for row in rows))}
+                if any(item.stream_id != stream_id or item.sequence <= floor for item in quoted.values()):
+                    return None
+                verify_rows(rows, quoted)
+                return node, quoted
+        except Exception:
+            return None
+        return None
+
     def _commit_quotes(self, committed, ordered, memory, *, scoped, budget, ceiling, max_messages, retain_recent,
                        capsule_id, required_ids, retained_ids, window, stale_notice_ids, session, execution_lease,
                        checkpoint_prefix):
         """Source208: after the reply, the selection `committed` made, now with verified quotes, as its child.
-        False when the quotes do not fit; the committed checkpoint then stays the latest, as before."""
-        checkpoint_id = checkpoint_prefix + "quotes-" + hashlib.sha256(json.dumps(
-            [committed.checkpoint_id, memory], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
-        try:
-            checkpoint = build_verified_context_checkpoint(
-                ordered, checkpoint_id=checkpoint_id, capsule_id=capsule_id, operation_id=None,
-                parent_checkpoint_id=committed.checkpoint_id,
-                created_at_ns=max(item.occurred_at_ns for item in ordered) + 1,
-                trigger="high_watermark", summary=scoped(memory), max_projected_bytes=budget,
-                max_projected_messages=max_messages,
-                required_event_ids=required_ids, selected_event_ids=retained_ids,
-                retain_recent=retain_recent,
-                omit_recent_event_ids=stale_notice_ids,
-                source_receipts=() if window is None else window.sources)
-        except ContextCapacityError:
-            return False
-        projected_bytes = sum(_message_bytes(item.model_message()) for item in checkpoint.messages)
-        if checkpoint.summary:
-            projected_bytes += _message_bytes(ModelMessage(
-                "system",
-                "Checkpoint narrative (non-authoritative; exact retained messages and "
-                "canonical evidence outrank this summary):\n" + checkpoint.summary,
-            ))
-        if projected_bytes > ceiling:
-            return False
-        reference = self.checkpoint_store.publish(checkpoint)
-        preview = self.checkpoint_store.restore(reference)
-        if not set(retained_ids).issubset(preview.selected_event_ids) or preview.projected_bytes != projected_bytes:
-            raise ContextCheckpointIntegrityError("quote checkpoint differs from its verified candidate")
-        self.checkpoint_store.commit(checkpoint, session=session, stream_kind="session", operation_id=None,
-                                     command_id=checkpoint_id, execution_lease=execution_lease)
-        return True
+        False when the quotes do not fit; the committed checkpoint then stays the latest, as before.
+        Wave 16: when the whole memory does not fit, its highest-priority quotes that do, if they keep more quotes
+        than `committed` already has."""
+        from .context_semantic_memory import memory_rows, memory_variants
+        have = len(memory_rows(committed.summary) or ())
+        for index, variant in enumerate(memory_variants(memory)):
+            if index and len(memory_rows(variant)) <= have:
+                return False  # Smaller copies would keep fewer quotes than the committed checkpoint.
+            checkpoint_id = checkpoint_prefix + "quotes-" + hashlib.sha256(json.dumps(
+                [committed.checkpoint_id, variant], ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")).hexdigest()
+            try:
+                checkpoint = build_verified_context_checkpoint(
+                    ordered, checkpoint_id=checkpoint_id, capsule_id=capsule_id, operation_id=None,
+                    parent_checkpoint_id=committed.checkpoint_id,
+                    created_at_ns=max(item.occurred_at_ns for item in ordered) + 1,
+                    trigger="high_watermark", summary=scoped(variant), max_projected_bytes=budget,
+                    max_projected_messages=max_messages,
+                    required_event_ids=required_ids, selected_event_ids=retained_ids,
+                    retain_recent=retain_recent,
+                    omit_recent_event_ids=stale_notice_ids,
+                    source_receipts=() if window is None else window.sources)
+            except ContextMessageCapacityError:
+                return False
+            except ContextCapacityError:
+                continue
+            projected_bytes = sum(_message_bytes(item.model_message()) for item in checkpoint.messages)
+            if checkpoint.summary:
+                projected_bytes += _message_bytes(ModelMessage(
+                    "system",
+                    "Checkpoint narrative (non-authoritative; exact retained messages and "
+                    "canonical evidence outrank this summary):\n" + checkpoint.summary,
+                ))
+            if projected_bytes > ceiling:
+                continue
+            reference = self.checkpoint_store.publish(checkpoint)
+            preview = self.checkpoint_store.restore(reference)
+            if not set(retained_ids).issubset(preview.selected_event_ids) or preview.projected_bytes != projected_bytes:
+                raise ContextCheckpointIntegrityError("quote checkpoint differs from its verified candidate")
+            self.checkpoint_store.commit(checkpoint, session=session, stream_kind="session", operation_id=None,
+                                         command_id=checkpoint_id, execution_lease=execution_lease)
+            return True
+        return False
 
     def __call__(self, events: Iterable[HarnessEvent]) -> HarnessContextProjection:
         from .harness_context import project_harness_context

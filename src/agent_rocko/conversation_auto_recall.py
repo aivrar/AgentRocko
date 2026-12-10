@@ -11,7 +11,14 @@ from .historical_archive import HistoricalRecallAuthority, default_chat_history_
 _STOP = frozenset('a an and are as at be been but by can could did do does for from '
     'had has have how i if in into is it its me my of on or our please remember '
     'said tell than that the their them then there these they this those to us '
-    'was we were what when where which who why will with would you your'.split())
+    'was we were what when where which who why will with would you your '
+    # Wave 16: filler and time words match nearly every message and crowd out the real topic.
+    'about after again also already always any anything before being between check doing done earlier '
+    'everything going got happened here just know last let like look make more most much need next '
+    'nothing now only other over really right same should show some something still sure take thing '
+    'things think time today very want well work yesterday yes'.split())
+_QUERY_WORDS = 8  # Wave 16: one any-word bm25 search over the most specific words.
+_EXCERPTS = 3
 
 
 def mark_new_chat(fabric, capsule, checkpoint, command_id):
@@ -26,7 +33,7 @@ def mark_new_chat(fabric, capsule, checkpoint, command_id):
 
 
 def recall_conversation(fabric, capsule, prompt, snapshot, check):
-    """Two literal keyword queries, two exact excerpts, at most4KiB with notes.
+    """One any-word bm25 query over up to eight literal keywords, up to three exact excerpts, at most 4KiB with notes.
 
     Never search siblings implicitly. Recent messages are already working input;
     this supplements older records. Sterile/role decisions belong to the caller.
@@ -84,34 +91,39 @@ def recall_conversation(fabric, capsule, prompt, snapshot, check):
          'omitted': False, 'records': []})
     hits = []
     seen = set()
-    for word in sorted(words, key=len, reverse=True)[:2]:
+    query = ' '.join(sorted(words, key=len, reverse=True)[:_QUERY_WORDS])  # Longest first; ties keep prompt order.
+    def search(**kwargs):
+        try:
+            return fabric.historical_archive.search(query, match_any=True, **kwargs)
+        except TypeError as error:
+            if 'match_any' not in str(error):
+                raise
+            return fabric.historical_archive.search(query, **kwargs)  # An archive without any-word search.
+    check()
+    page = optional_read(search, authority=authority,
+        limit=6, event_types=('chat.user.message', 'chat.assistant.message'),
+        before_sequence=cutoff, excluded_event_hashes=retained, after_sequence=floor)
+    if page is None:
+        return snapshot
+    for hit in page.hits:  # bm25 order: rows matching more of the words come first.
+        if hit.sequence >= cutoff or hit.sequence in seen:
+            continue
         check()
-        page = optional_read(fabric.historical_archive.search, word, authority=authority,
-            limit=4, event_types=('chat.user.message', 'chat.assistant.message'),
-            before_sequence=cutoff, excluded_event_hashes=retained, after_sequence=floor)
-        if page is None:
+        exact = optional_read(fabric.historical_archive.recall, stream_id=stream,
+            sequence=hit.sequence, authority=authority, offset=None)  # Excerpts use the indexed event receipt.
+        if exact is None:
             return snapshot
-        for hit in page.hits:
-            if hit.sequence >= cutoff or hit.sequence in seen:
-                continue
-            check()
-            exact = optional_read(fabric.historical_archive.recall, stream_id=stream,
-                sequence=hit.sequence, authority=authority, offset=None)  # Excerpts use the indexed event receipt.
-            if exact is None:
-                return snapshot
-            content = exact.content.encode('utf-8')
-            item = {'stream_id': stream, 'sequence': hit.sequence,
-                    'event_hash': exact.event_hash, 'content_sha256': exact.content_sha256,
-                    'excerpt': content[:768].decode('utf-8', errors='ignore'),
-                    'truncated': len(content) > 768}
-            candidate = {**value, 'schema_version': 3, 'history': [*hits, item]}
-            if len(json.dumps(candidate, ensure_ascii=False, separators=(',', ':')).encode()) > 4096:
-                break
-            hits.append(item)
-            seen.add(hit.sequence)
-            if len(hits) == 2:
-                break
-        if len(hits) == 2:
+        content = exact.content.encode('utf-8')
+        item = {'stream_id': stream, 'sequence': hit.sequence,
+                'event_hash': exact.event_hash, 'content_sha256': exact.content_sha256,
+                'excerpt': content[:768].decode('utf-8', errors='ignore'),
+                'truncated': len(content) > 768}
+        candidate = {**value, 'schema_version': 3, 'history': [*hits, item]}
+        if len(json.dumps(candidate, ensure_ascii=False, separators=(',', ':')).encode()) > 4096:
+            break
+        hits.append(item)
+        seen.add(hit.sequence)
+        if len(hits) == _EXCERPTS:
             break
     check()
     if not hits:
