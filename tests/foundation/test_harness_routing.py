@@ -238,7 +238,7 @@ def test_policy_fingerprint_is_stable_and_contains_exact_instruction_hashes():
 def test_default_policy_advertises_executable_recursive_phases():
     policy = default_harness_routing_policy()
 
-    assert policy.version == "2.165.0"  # Dynamic latest-upstream engine review and install tools.
+    assert policy.version == "2.166.0"  # Dynamic latest-upstream engine review and install tools.
     assert set(policy.phase_map) == PRODUCTION_PHASE_IDS
     assert {
         skill.skill_id for skill in policy.skills if not skill.enabled
@@ -518,7 +518,7 @@ def test_chat_setup_guidance_offers_host_key_intake_without_manual_prerequisite(
     assert "host vaults keys before model dispatch" in text
     assert "optional manual alternative, not a prerequisite" in text
     assert "never chat" not in text and "never request, echo or put raw keys in tool arguments" in text
-    assert tool_discovery_version_for_binding(chat) == 140  # Dynamic latest-upstream engine review and install tools.
+    assert tool_discovery_version_for_binding(chat) == 141  # Dynamic latest-upstream engine review and install tools.
     assert tool_discovery_version_for_binding(replace(chat, policy_version="2.164.0")) == 139
     assert tool_discovery_version_for_binding(replace(chat, policy_version="2.162.0")) == 137
     assert tool_discovery_version_for_binding(replace(chat, policy_version="2.159.0")) == 134

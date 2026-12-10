@@ -62,6 +62,7 @@ const ORCHESTRATOR_ACTION_FIELDS = Object.freeze({
   capture_skill_candidate: ["capsule_id", "workflow_id", "expected_revision", "workload_id", "expected_output_sha256", "name", "description", "procedure"],
   profiles_save: ["profiles", "default_profile_id", "expected_revision", "command_id"],
   transition: ["capsule_id", "status", "checkpoint_id", "command_id"],
+  retire_capsules: ["capsule_ids", "command_id"],
   create: ["capsule_id", "parent_capsule_id", "capsule_kind", "origin", "name", "objective", "isolation_level", "project_ids", "capability_ids", "can_create_children", "max_descendant_depth", "command_id"],
   create_team: ["team_id", "name", "coordinator_capsule_id", "member_capsule_ids", "project_ids", "command_id"],
   update_team: ["team_id", "name", "coordinator_capsule_id", "member_capsule_ids", "project_ids", "command_id"],
@@ -232,10 +233,24 @@ function validateOrchestratorAction(payload) {
     ...(action === 'run_workflow' && Object.hasOwn(source, 'not_before_at_ms') ? ['not_before_at_ms'] : []),
     ...(action === 'run_workflow' && Object.hasOwn(source, 'wait_for_message') ? ['wait_for_message'] : []),
     ...(action === "create_workflow" && Object.prototype.hasOwnProperty.call(source, "notify_owner") ? ["notify_owner"] : []),
+    ...(action === "retire_capsules" && Object.hasOwn(source, "include_descendants") ? ["include_descendants"] : []),
     ...(action === "create_workflow" && Object.hasOwn(source, "repeat") ? ["repeat"] : []),
     ...(action === "create_workflow" && Object.hasOwn(source, "revision_source") ? ["revision_source"] : []),
     ...(action === 'create_workflow' && Object.hasOwn(source, 'campaign') ? ['campaign'] : []),
     ...(action === 'control_workflow' && source.control === 'finish_campaign' ? ['expected_version', 'decisions', 'rationale'] : [])], "orchestrator action");
+  if (action === "retire_capsules") {
+    // Wave 17: archive 1..128 exact agents (and, unless include_descendants is false, their idle children).
+    const ids = source.capsule_ids;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 128) throw new TypeError("capsule_ids must list 1 to 128 agents");
+    for (let index = 0; index < ids.length; index++) {
+      if (!Object.hasOwn(ids, index)) throw new TypeError("capsule_ids must not have missing entries");
+      identifier(ids[index], `capsule_ids[${index}]`);
+    }
+    if (new Set(ids).size !== ids.length) throw new TypeError("capsule_ids must not repeat an agent");
+    if (Object.hasOwn(source, "include_descendants")) bool(source.include_descendants, "include_descendants");
+    identifier(source.command_id, "command_id");
+    return source;
+  }
   if (['archive_skill_candidate', 'delete_skill_candidate', 'propose_skill_candidate'].includes(action)) {
     identifier(source.capsule_id, 'Candidate owner'); identifier(source.package_id, 'Package ID');
     if (!/^[0-9a-f]{64}$/.test(source.expected_package_sha256)) throw new TypeError('Use the exact candidate hash.');

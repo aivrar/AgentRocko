@@ -182,7 +182,8 @@ function compactControls(stack, { initialOpenHeading = null } = {}) {
     "Send a durable message": "Send a message",
     "Commit a verified context checkpoint": "Save context checkpoint",
     "Rebind this idle session to installed routing": "Update model routing",
-    "Grant explicit scoped authority": "Share access"
+    "Grant explicit scoped authority": "Share access",
+    "Retire this agent and its idle children": "Retire agent & children"
   };
   const sections = [...stack.children].map((panel) => {
     const heading = [...panel.children].find((node) => node.tagName === "H3");
@@ -1095,6 +1096,45 @@ export function buildManageGovernanceControls({ governanceClient, projection, ro
     }));
   } else {
     stack.append(panel("LIFECYCLE COMPLETE", "No legal transition remains", `The ${capsule.status} capsule is terminal under the durable state machine.`));
+  }
+  if (capsule.capsule_kind !== "master_orchestrator" && capsule.status !== "archived") {
+    // Wave 17: one confirmed click archives this agent and its idle children; history is kept.
+    const retireTitle = "Retire this agent and its idle children";
+    const retire = panel("LIFECYCLE CONTROL", retireTitle,
+      "Archives this agent and every idle agent under it in one step. Archiving is permanent; chat history and records are kept.");
+    const retireConfirmation = input("", `Type ${capsule.capsule_id} to confirm`);
+    const retireCommand = makeIdentity("capsule-retire");
+    const retireButton = button("Retire agent & children", { danger: true, disabled: true });
+    const retireNotice = el("p", "creator-field-help", `Type ${capsule.capsule_id} to enable retiring.`);
+    retireNotice.setAttribute("role", "status");
+    const grid = el("div", "creator-form-grid two");
+    grid.append(field("Retire confirmation", retireConfirmation));
+    const actions = el("div", "operation-detail-actions"); actions.append(retireButton);
+    let retiring = false;
+    let retired = false;
+    const confirmed = () => retireConfirmation.value.trim() === capsule.capsule_id;
+    retireConfirmation.addEventListener("input", () => { if (!retiring && !retired) retireButton.disabled = !confirmed(); });
+    retireButton.addEventListener("click", async () => {
+      if (retiring || retired) return;
+      if (!confirmed()) { retireButton.disabled = true; retireNotice.textContent = `Type ${capsule.capsule_id} to confirm retiring this agent.`; return; }
+      retiring = true; retireButton.disabled = true; retire.setAttribute("aria-busy", "true"); retireNotice.textContent = "Retiring…";
+      try {
+        const result = await governanceClient.manageOrchestrator({ action: "retire_capsules", capsule_ids: [capsule.capsule_id], include_descendants: true, command_id: retireCommand });
+        const count = Number.isSafeInteger(result?.retired_count) ? result.retired_count : (Array.isArray(result?.retired) ? result.retired.length : 0);
+        const already = Number.isSafeInteger(result?.already_archived_count) ? result.already_archived_count : (Array.isArray(result?.already_archived) ? result.already_archived.length : 0);
+        retired = true;
+        retireNotice.textContent = `Retired ${count} ${count === 1 ? "agent" : "agents"}${already ? ` (${already} already archived)` : ""}.`;
+        notify?.(retireNotice.textContent);
+        await onCommitted?.();
+      } catch (error) {
+        retireNotice.textContent = errorCopy(error); reportError?.(retireTitle, error);
+        retireButton.disabled = !confirmed();
+      } finally {
+        retiring = false; retire.removeAttribute("aria-busy");
+      }
+    });
+    retire.append(grid, actions, retireNotice);
+    stack.append(retire);
   }
 
   const checkpointId = input("", "checkpoint-manual-1");

@@ -515,10 +515,20 @@ def requires_local_tool_approval(invocation):
 _LOCAL_CARD_TOOL_PREFIX = 'application.self_build.'
 
 
+def _retires_agents(invocation):
+    """Wave 17: orchestrators.manage retire_capsules cancels and archives whole agent subtrees, so it always asks on
+    its own card (never a task grant, level rule or Full auto switch) and only the local person may answer it."""
+    if invocation.tool_id != 'application.orchestrators.manage':
+        return False
+    payload = _card_only_payload(invocation)
+    return payload is not None and payload.get('action') == 'retire_capsules'
+
+
 def requires_local_card_approval(invocation):
-    """A non-connector card only the local person may approve: a _CARD_ONLY destructive effect or any self-build card."""
+    """A non-connector card only the local person may approve: a _CARD_ONLY destructive effect, any self-build card,
+    or retiring agents (Wave 17)."""
     tool_id = invocation.tool_id
-    return tool_id in _CARD_ONLY or tool_id.startswith(_LOCAL_CARD_TOOL_PREFIX)
+    return tool_id in _CARD_ONLY or tool_id.startswith(_LOCAL_CARD_TOOL_PREFIX) or _retires_agents(invocation)
 
 
 def _lifting_switch(tool_id, payload):
@@ -1192,6 +1202,9 @@ def _context_text(maximum, policy_version=1, *, public_research=False, browser_o
            ' When the person refers to earlier decisions, compacted turns or past tool outputs not shown in this '
            'window, search your saved archives with application.history.read (action search for conversation text, '
            'search_execution for tool and worker outputs) before guessing or re-running expensive work.'
+           ' When the person asks to list or retire agents, use orchestrators.read capsule_directory for a paged '
+           'list, and orchestrators.manage retire_capsules to cancel and archive idle agents and their descendants '
+           'on one approval card.'
            if policy_version >= 84 else '')
         + (' Existing pure VME/media reads through their mixed tools are also permitted within this finite grant. '
            'Prefer observe projections for reads; mixed-tool observations share the action cap, expiry and revocation.'
@@ -1953,6 +1966,11 @@ class TaskExecutionAuthorization:
             _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),
                     'This connector action (account access, repository deletion or an upstream contribution in '
                     'ask mode) requires approval on its own card')
+            return None
+        if _retires_agents(invocation):
+            _levels.check(level, orchestrator, previous)
+            _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),
+                    'Retiring agents requires the person\'s approval on its own card')
             return None
         decided = _levels.save_decision(self.fabric, invocation, level, orchestrator, previous, current)
         if decided is not None:
