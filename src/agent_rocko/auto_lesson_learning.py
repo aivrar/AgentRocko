@@ -190,6 +190,76 @@ def save_bounded_auto_lesson(memory_store, *, capsule_id, memory_id, title, cont
                              check=check, attributes=attributes, episode=episode)
 
 
+MAX_ROLLUP_SOURCE_CAPSULES = 512
+
+
+def rollup_retired_lessons(memory_store, *, source_capsule_ids, target_capsule_id="rocko", now_ms, actor, check) -> int:
+    """Wave 18: copy the active, unexpired auto-lessons of retired capsules into `target_capsule_id` before their
+    branch is purged. Each copy is an ordinary bounded auto-lesson of the target (30-lesson cap, 30-day TTL from now),
+    and a target note that is untagged or read-only is never overwritten. Best-effort: returns how many lessons were
+    saved and never raises."""
+    try:
+        if memory_store is None or type(now_ms) is not int or now_ms < 0:
+            return 0
+        if not isinstance(target_capsule_id, str) or not _ID.fullmatch(target_capsule_id):
+            return 0
+        sources = sorted({item for item in source_capsule_ids or ()
+                          if isinstance(item, str) and _ID.fullmatch(item) and item != target_capsule_id})
+        sources = sources[:MAX_ROLLUP_SOURCE_CAPSULES]
+        candidates = []
+        for capsule_id in sources:
+            for lesson in _active_auto_lessons(memory_store, capsule_id, check):
+                if lesson["valid_to_ms"] is not None and lesson["valid_to_ms"] <= now_ms:
+                    continue
+                try:
+                    record = memory_store.get(capsule_id=capsule_id, memory_id=lesson["memory_id"], check=check)
+                except (KeyError, ValueError, RuntimeError):
+                    continue
+                if record.get("archived") or record.get("kind") != "episode":
+                    continue
+                candidates.append((capsule_id, record))
+        # Newest expiry first, so the 30-lesson cap keeps the freshest lessons when there are too many.
+        candidates.sort(key=lambda item: (-(((item[1].get("attributes") or {}).get("valid_to_ms")) or 0),
+                                          item[0], item[1]["memory_id"]))
+        saved = 0
+        for capsule_id, record in candidates[:MAX_AUTO_LESSONS_PER_CAPSULE]:
+            episode = record.get("episode") or {}
+            category = (record.get("attributes") or {}).get("category")
+            score = episode.get("score")
+            memory_id = "auto-lesson-rollup-" + _digest(capsule_id, record["memory_id"])[:32]
+            title = _clip(record.get("title") or "Lesson", 256).strip() or "Lesson"
+            content = _clip(record.get("content") or "", 4096)
+            learnings = _clip(episode.get("learnings") or "", 2048)
+            try:
+                existing = memory_store.get(capsule_id=target_capsule_id, memory_id=memory_id, check=check)
+            except (KeyError, ValueError, RuntimeError):
+                existing = None
+            if (existing is not None and not existing.get("archived")
+                    and (existing.get("title"), existing.get("content"),
+                         (existing.get("episode") or {}).get("learnings")) == (title, content, learnings)):
+                saved += 1  # Already rolled up (a replayed retirement): counted, not rewritten.
+                continue
+            try:
+                result = save_bounded_auto_lesson(
+                    memory_store, capsule_id=target_capsule_id, memory_id=memory_id,
+                    title=title, content=content, learnings=learnings,
+                    tags=(*[tag for tag in record.get("tags") or () if tag != AUTO_LESSON_TAG], "rolled-up"),
+                    session_id="", category=category if category in CATEGORIES else "pattern",
+                    score=score if type(score) in (int, float) and 0 <= score <= 1 else 0.8,
+                    now_ms=now_ms, actor=actor, check=check,
+                    source=f"auto-lesson-rollup:{capsule_id}")
+            except (MemoryConflict, KeyError, ValueError, RuntimeError):
+                continue
+            if result is not None:
+                saved += 1
+        return saved
+    except Exception as error:
+        _noted("auto_lesson.rollup_failed",
+               "Retired capsules' lessons could not be rolled up; retirement is unaffected.", error,
+               {"target_capsule_id": str(target_capsule_id)})
+        return 0
+
+
 def auto_lesson_attributes(memory_store, *, capsule_id, memory_id, attributes, check, now_ms=None):
     """Attributes for a voluntary auto-lesson save: the given ones (else the record's, else relevance recall),
     with a 30-day expiry when none is set."""
@@ -361,5 +431,6 @@ __all__ = [
     "record_turn_recovery_backup_lesson",
     "record_turn_recovery_from_trace",
     "record_workflow_backup_lesson",
+    "rollup_retired_lessons",
     "save_bounded_auto_lesson",
 ]
