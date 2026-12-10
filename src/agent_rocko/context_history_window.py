@@ -157,6 +157,13 @@ class ContextHistoryWindows:
         """A caller's read_snapshot() is open on this thread: verify() can neither leave it nor write inside it."""
         return getattr(getattr(self.events, "_pinned", None), "connection", None) is not None
 
+    def _revision(self, stream_id):
+        """Wave 19: the revision guarding this stream's proofs: for a branch stream its branch file's revision folded
+        with the core one (a branch rewrite invalidates it), else the core revision. A store without per-stream
+        revisions gives its one history revision."""
+        reader = getattr(self.events, "stream_history_revision", None)
+        return reader(stream_id) if callable(reader) else self.events.context_history_revision()
+
     def _checkpoint(self, scope, stream_id):
         if self._save_verified(stream_id):
             scope.uncounted_periodic_streams.add(stream_id)
@@ -166,7 +173,7 @@ class ContextHistoryWindows:
         # when it answers True the walk keeps what it proved and raises HistoryCheckUnfinished. With no history
         # revision nothing can be kept, so such a walk never stops early: it runs to its end, as before.
         expected = expected or {}
-        revision = self.events.context_history_revision()
+        revision = self._revision(source.stream_id)  # Wave 19: captured once, before verification.
         key = (source.stream_id, source.first_sequence)
         with self.lock:
             prior = self.prefixes.get(key) if revision is not None else None
@@ -237,7 +244,7 @@ class ContextHistoryWindows:
                 if (should_yield is not None and revision is not None and cursor < source.last_sequence
                         and should_yield()):
                     batch.close()
-                    if self.events.context_history_revision() == revision:
+                    if self._revision(source.stream_id) == revision:
                         self._keep(key, revision, cursor, last_hash)
                         if scope is not None:
                             self._checkpoint(scope, source.stream_id)
@@ -247,7 +254,7 @@ class ContextHistoryWindows:
                     # Wave 11: a background walk saves its progress outside the snapshot (no write runs inside
                     # one), then goes on in a fresh one. A changed revision would refuse the walk at its end anyway.
                     batch.close()
-                    if self.events.context_history_revision() != revision:
+                    if self._revision(source.stream_id) != revision:
                         with self.lock:
                             self.prefixes.clear()
                         raise ContextCheckpointIntegrityError("checkpoint source changed during verification")
@@ -263,7 +270,7 @@ class ContextHistoryWindows:
                 if source.first_sequence <= event.sequence <= source.last_sequence:
                     observed[event.event_id] = event
             batch.close()
-            after = self.events.context_history_revision()
+            after = self._revision(source.stream_id)
             if after != revision:
                 with self.lock:
                     self.prefixes.clear()
@@ -303,14 +310,16 @@ class ContextHistoryWindows:
         return True
 
     def _save_verified(self, stream_id):
-        revision = self.events.context_history_revision()
         with self.lock:
             prefix = self.prefixes.get((stream_id, 1))
             saved = self.saved.get(stream_id)
-        if (revision is None or prefix is None or prefix.revision != revision
-                or prefix.last_sequence - (saved or 0) < _SAVE_EVERY_EVENTS):
+        if (prefix is None or prefix.revision is None
+                or prefix.last_sequence - (saved or 0) < _SAVE_EVERY_EVENTS
+                or self._revision(stream_id) != prefix.revision):
             return False
-        if not self.events.save_verified_prefix(stream_id, prefix.last_sequence, prefix.head_hash, revision):
+        # Wave 19: the revision captured when this prefix was verified, never a fresh sample; the store writes only
+        # while its current revision still equals it (checked under its write lock).
+        if not self.events.save_verified_prefix(stream_id, prefix.last_sequence, prefix.head_hash, prefix.revision):
             return False
         with self.lock:
             self.saved[stream_id] = prefix.last_sequence
@@ -323,9 +332,9 @@ class ContextHistoryWindows:
         from .context_checkpoint import ContextCheckpointIntegrityError
         if window.owner is not self:
             raise ContextCheckpointIntegrityError("history window belongs to another store")
-        if self.events.context_history_revision() != window.revision:
-            raise ContextCheckpointIntegrityError("history changed after its context window was read")
         source = window.sources[0]
+        if self._revision(source.stream_id) != window.revision:
+            raise ContextCheckpointIntegrityError("history changed after its context window was read")
         if any(event.stream_id != source.stream_id or not source.first_sequence <= event.sequence <= source.last_sequence
                for event in window):
             raise ContextCheckpointIntegrityError("history window exceeds its verified source range")
@@ -352,7 +361,7 @@ class ContextHistoryWindows:
             if page.next_sequence >= target:
                 break
             cursor = page.next_sequence
-        if self.events.context_history_revision() != window.revision:
+        if self._revision(source.stream_id) != window.revision:
             raise ContextCheckpointIntegrityError("history changed during window validation")
 
     def read_policy_events(self, stream_id, *, should_yield=None):
@@ -537,7 +546,7 @@ class ContextHistoryWindows:
             last, digest = anchor.sequence, anchor.event_hash
         source = ContextSourceReceipt(stream_id, 1, last, last, digest)
         self.verify(source)
-        revision = self.events.context_history_revision()
+        revision = self._revision(stream_id)
         selected = {}
         commits = self.events.read_stream_events_by_type(stream_id,
             "context.checkpoint.committed", before_sequence=last + 1, newest=True, limit=1)

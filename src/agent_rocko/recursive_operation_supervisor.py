@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, ExitStack
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 
@@ -741,12 +742,17 @@ class RecursiveOperationSupervisor:
         return snapshot
 
     def _reconcile_terminal_leases(
-        self, snapshot: DurableOperationGraphSnapshot
+        self, snapshot: DurableOperationGraphSnapshot, settled: set[tuple[str, str, int]] | None = None,
     ) -> None:
-        """Finish only the safe H2 release side of a persisted terminal state."""
+        """Finish only the safe H2 release side of a persisted terminal state. Wave 19: `settled` (one run's) holds
+        the terminal leases already confirmed released, verified once, so later passes open no broker connection for
+        them again (a lease that ended never becomes active again). Keyed by (lease, workload, token): each workload
+        naming a lease has its own broker identity check."""
 
         for state in snapshot.workloads:
             if state.state not in _TERMINAL_WORKLOAD_STATES or state.lease_id is None:
+                continue
+            if settled is not None and (state.lease_id, state.workload_id, state.fencing_token) in settled:
                 continue
             if state.fencing_token is None:
                 raise RecursiveOperationSupervisorError(
@@ -777,6 +783,8 @@ class RecursiveOperationSupervisor:
                 raise RecursiveOperationSupervisorError(
                     "terminal workload lease still requires attributed cleanup"
                 )
+            elif settled is not None and view.status in ("released", "expired", "revoked"):
+                settled.add((state.lease_id, state.workload_id, state.fencing_token))
 
     def _transition(
         self,
@@ -1005,17 +1013,26 @@ class RecursiveOperationSupervisor:
         max_admissions_per_pass: int = MAX_RECURSIVE_SUPERVISOR_WORKERS,
         cancellation: CancellationSignal | None = None,
         end_cause: str | None = None,
+        owner_admission: Callable[[], AbstractContextManager] | None = None,
     ) -> RecursiveOperationSupervisorResult:
         """Own execution separately from the short H3 mutation stream lease. `end_cause` (STEP1-D, F8): who cancelled
         the operation when the caller knows it and this run's own signal does not (a workflow's cancel-run): a plain
-        logging value for the end row, one of model_cancellation.CANCEL_CAUSES; it changes nothing else."""
+        logging value for the end row, one of model_cancellation.CANCEL_CAUSES; it changes nothing else.
+
+        `owner_admission` (Wave 19): a reservation entered here, before the lease (a refusal raises at once), and
+        handed to the owner thread, which releases it only after its final durable writes and cleanup, also when this
+        call has already returned "draining"."""
         run_id = _identifier(run_id, "run_id")
         execution_id = "recursive-supervisor-" + hashlib.sha256(
             self.operation_graph.stream_id.encode("utf-8")
         ).hexdigest()
+        admission = ExitStack()
+        if owner_admission is not None:
+            admission.enter_context(owner_admission())
         try:
             lease = self.operation_graph.event_store.acquire_execution_lease(execution_id)
         except HarnessExecutionLeaseUnavailable:
+            admission.close()
             self._emit(
                 event_type="harness.supervisor.busy", level="INFO",
                 message="This operation already has an owned supervisor execution",
@@ -1024,6 +1041,9 @@ class RecursiveOperationSupervisor:
             return RecursiveOperationSupervisorResult(
                 "busy", self._snapshot(), 0, (), (), (), (), (),
             )
+        except BaseException:
+            admission.close()
+            raise
         # One coordinator retains H1 ownership until every executor has really
         # unwound. Returning to a cancelled caller never releases H1/H2 early.
         finished = threading.Event()
@@ -1032,7 +1052,7 @@ class RecursiveOperationSupervisor:
 
         def own_run():
             try:
-                with lease:
+                with admission, lease:
                     value = self._run_owned(
                         run_id=run_id, max_passes=max_passes, max_workers=max_workers,
                         max_admissions_per_pass=max_admissions_per_pass,
@@ -1056,6 +1076,7 @@ class RecursiveOperationSupervisor:
             owner.start()
         except BaseException:
             lease.close()
+            admission.close()
             finished.set()
             raise
         observation_failures = 0
@@ -1175,6 +1196,7 @@ class RecursiveOperationSupervisor:
         ready_since: dict[str, int] = {}  # First admission pass that named each workload, until it runs.
         admission_waits: dict[str, float] = {}
         cleanup_errors: set[str] = set()
+        settled_leases: set[tuple[str, str, int]] = set()  # Wave 19: (lease, workload, token) confirmed released.
         in_flight: dict[Future[SupervisedWorkloadOutcome], tuple[SupervisedWorkloadContext, int]] = {}
 
         def execute_owned(context: SupervisedWorkloadContext) -> SupervisedWorkloadOutcome:
@@ -1346,7 +1368,7 @@ class RecursiveOperationSupervisor:
                     if cleanup_errors:
                         return result("cleanup_failed", pass_number - 1)
                     try:
-                        self._reconcile_terminal_leases(snapshot)
+                        self._reconcile_terminal_leases(snapshot, settled_leases)
                     except Exception:
                         cleanup_errors.update(
                             item.workload_id

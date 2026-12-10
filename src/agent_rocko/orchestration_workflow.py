@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -500,11 +501,31 @@ class OrchestrationWorkflowController:
         self._stage_memo = OrderedDict()  # Source295: immutable saved model evidence -> who ran a stage.
         self._extension_tried = set()  # Source309c: (workflow, round) whose progress this process already offered.
         self._lock = threading.Lock()
+        self._create_locks_guard = threading.Lock()
+        self._create_locks = {}  # Wave 19: workflow_id -> [lock, holders]; a key leaves with its last holder.
         self.delivery_journal = None
         from .workflow_campaigns import WorkflowCampaigns
         self.campaigns = WorkflowCampaigns(self)
         from .workflow_failure_recovery import WorkflowFailureRecovery
         self.failure_recovery = WorkflowFailureRecovery(self)
+
+    @contextmanager
+    def _workflow_create_lock(self, workflow_id):
+        """Wave 19: serialize creates of one workflow_id in this process, so a second create re-reads the first's
+        saved workflow and is refused before reserve_workflow instead of spending a second continuation slot."""
+        guard = self.__dict__.setdefault('_create_locks_guard', threading.Lock())  # object.__new__ test doubles.
+        locks = self.__dict__.setdefault('_create_locks', {})
+        with guard:
+            entry = locks.setdefault(workflow_id, [threading.Lock(), 0])
+            entry[1] += 1
+        try:
+            with entry[0]:
+                yield
+        finally:
+            with guard:
+                entry[1] -= 1
+                if entry[1] == 0:
+                    del locks[workflow_id]
 
     def _journal(self, workflow_id):
         return WorkflowJournal(self.fabric.event_store, self.fabric.artifact_store,
@@ -1125,7 +1146,19 @@ class OrchestrationWorkflowController:
                     "No workflow was queued and no provider was called.")
         return rows
 
-    def create(self, *, workflow_id, owner_capsule_id, workloads, policy, command_id,
+    def create(self, *, owner_capsule_id, **options):
+        """Wave 19: create (or exactly replay) a workflow while its owner's admission is held. A retiring owner is
+        refused before anything is read or reserved, an archived one before a new workflow reserves continuation
+        capacity, and retire_capsules sees the owner busy until the journal is written. Creates of one workflow_id
+        run one at a time, from the saved-workflow read through journal.create."""
+        admit = getattr(self.fabric, "_admit_capsules", None)
+        # A campaign version's own child create takes the workflow lock (it re-enters create), so this level does not.
+        serial = (nullcontext() if options.get('campaign') is not None
+                  else self._workflow_create_lock(options.get('workflow_id')))
+        with nullcontext() if not callable(admit) else admit((owner_capsule_id,), refuse_archived=False), serial:
+            return self._create(owner_capsule_id=owner_capsule_id, **options)
+
+    def _create(self, *, workflow_id, owner_capsule_id, workloads, policy, command_id,
                _continuation=None, repeat=None, _repeat_parent=None, _inbox_input=None,
                revision_source=None, campaign=None, _campaign_binding=None,
                project_evidence=None, _project_evidence_context=None, _deadline_set=None,
@@ -1148,6 +1181,10 @@ class OrchestrationWorkflowController:
             raise ValueError("repetitions cannot themselves repeat")
         journal = self._journal(workflow_id)
         existing = journal._read()
+        if existing is None:
+            archived = getattr(self.fabric, "_capsule_archived", None)
+            if callable(archived) and archived(owner_capsule_id):
+                raise self.fabric._retiring_error()  # Wave 19: before reserve_workflow can spend a slot.
         revision_receipt = None
         if revision_source is not None:
             from .workflow_revisions import bind_revision_source
@@ -1265,14 +1302,35 @@ class OrchestrationWorkflowController:
                     self.delivery_journal.root_id(_continuation["origin"]) if _continuation.get("origin") is not None
                     else _continuation.get("root_id")), **({"parent": validate_parent_workload(_continuation["parent"])}
                                                          if _continuation.get("parent") is not None else {})})
+                self._check_journal_owner(journal, owner_capsule_id)
             config["completion_delivery"] = self.delivery_journal.reserve_workflow(
                 config, **_continuation,
             )
+            if existing is None:
+                # Wave 19: bound only once the reservation succeeded, so a refused one never strands the route.
+                self._settle_journal_owner(journal, owner_capsule_id)
         elif existing is None:
             self._validate_initial_context(config)
             self._fit_saved_routes(config)
+            self._settle_journal_owner(journal, owner_capsule_id)
         journal.create(config, command_id=command_id, created_at_ns=time.time_ns())
         return self.read(workflow_id)
+
+    def _check_journal_owner(self, journal, owner_capsule_id):
+        """Wave 19: before reserve_workflow can spend a slot, refuse (read-only, nothing bound) a journal stream
+        _settle_journal_owner would refuse: bound to another owner, claimed for core work, or tombstoned."""
+        check = getattr(self.fabric, "_check_owner_branch", None)
+        if callable(check):
+            check(journal.stream_id, owner_capsule_id)
+
+    def _settle_journal_owner(self, journal, owner_capsule_id):
+        """Wave 19: settle a new workflow journal stream's ownership after every validation (and after a continuation's
+        reserve_workflow succeeded) and before its first event: a branch owner's journal is routed to its branch file
+        (the workflow's delivery records follow it there), a core owner's is claimed for the core file, and a stream
+        bound to another owner or tombstoned is refused. An invalid or refused request never claims the id."""
+        bind = getattr(self.fabric, "_bind_owner_branch", None)
+        if callable(bind):
+            bind(journal.stream_id, owner_capsule_id)
 
     @staticmethod
     def _fit_saved_routes(config, delivery=None):

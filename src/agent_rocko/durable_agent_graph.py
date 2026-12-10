@@ -1049,6 +1049,7 @@ class DurableAgentGraphAuthority:
         event_type: str,
         payload: Mapping[str, Any],
         _before_publish: Callable[[bool], None] | None = None,
+        _check_state: Callable[[AgentGraphSnapshot], None] | None = None,
     ) -> DurableAgentGraphResult:
         full_payload = {
             "schema_version": AGENT_GRAPH_SCHEMA_VERSION,
@@ -1071,6 +1072,8 @@ class DurableAgentGraphAuthority:
                         payload=full_payload,
                         event_hash=state.last_event_hash,
                     )
+                    if _check_state is not None:
+                        _check_state(state)  # Wave 19: the state this commit already read under its lease.
                     if _before_publish is not None:
                         _before_publish(False)
                 events = self.event_store.append_command(
@@ -1575,7 +1578,16 @@ class DurableAgentGraphAuthority:
             raise ValueError("created_at_ns must be positive")
         if deadline_at_ns is not None and deadline_at_ns < 1:
             raise ValueError("deadline_at_ns must be positive or null")
+
+        def recipient_admits(state):
+            # Wave 19: under the mutation lease, so serialized with archival, on the state the commit already read
+            # (new commands only). Not part of event replay: messages recorded before this check stay valid history.
+            if any(capsule.capsule_id == recipient_agent_id and capsule.status == "archived"
+                   for capsule in state.capsules):
+                raise DurableAgentGraphConflict("recipient capsule is archived")
+
         return self._commit(
+            _check_state=recipient_admits,
             command_id=command_id,
             event_type="agent_graph.mailbox_message_enqueued",
             payload={

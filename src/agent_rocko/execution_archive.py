@@ -29,6 +29,11 @@ from .historical_archive import HistoricalRecallAuthority
 _POLICY = "execution-metadata-only-v1"
 _FILTERS = frozenset({"operation_id", "workload_id", "tool_id", "selector", "status"})
 _SELECTORS = ("arguments", "result", "receipt", "output")
+# Wave 19: capsules whose records were purged with their retired branch; refresh never publishes them again.
+_TOMBSTONE_SCHEMA = """
+                CREATE TABLE IF NOT EXISTS execution_archive_purged_capsules (
+                    capsule_id TEXT PRIMARY KEY
+                )"""
 
 
 class ExecutionArchiveIndex:
@@ -88,7 +93,7 @@ class ExecutionArchiveIndex:
                 CREATE TABLE IF NOT EXISTS execution_archive_retry_cursors (
                     scope TEXT PRIMARY KEY, stream_id TEXT NOT NULL, sequence INTEGER NOT NULL
                 );
-            """
+            """ + _TOMBSTONE_SCHEMA
         for statement in schema.split(";"):
             if statement.strip():
                 db.execute(statement)
@@ -116,6 +121,10 @@ class ExecutionArchiveIndex:
                 db.execute("BEGIN IMMEDIATE")
                 if not self._has_tables(db):
                     self._initialize(db)
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                          "AND name='execution_archive_purged_capsules'").fetchone() is None:
+                # Wave 19: an index made before the purge tombstones gains their table once.
+                db.execute(_TOMBSTONE_SCHEMA)
             if db.execute("SELECT version FROM execution_archive_meta WHERE singleton=1").fetchone()[0] != EXECUTION_SOURCE_VERSION:
                 raise ExecutionArchiveIntegrityError("Execution archive version is unsupported")
             db.commit()
@@ -218,24 +227,31 @@ class ExecutionArchiveIndex:
 
     MAX_PURGE_IDS = 4_096
 
-    def purge_capsules(self, capsule_ids, *, stream_ids=()) -> int:
+    def purge_capsules(self, capsule_ids, *, stream_ids=(), operation_ids=()) -> int:
         """Wave 18: drop the metadata records of retired capsules, plus the cursors and deferred rows of streams whose
-        canonical history was purged, in one transaction. Nothing else is touched; returns the records removed."""
-        if isinstance(capsule_ids, (str, bytes)) or isinstance(stream_ids, (str, bytes)):
-            raise TypeError("capsule_ids and stream_ids must be collections of identifiers")
+        canonical history was purged, in one transaction. Nothing else is touched; returns the records removed.
+
+        Wave 19: each capsule gets a tombstone so no later refresh publishes a record of it again. `operation_ids`
+        names the operations the purged branch owned outright (their canonical streams were in its file); only those
+        lose their deferred rows, refresh targets and retry cursors. Ownership is never inferred from what
+        happens to be indexed, so a surviving operation keeps its cursors."""
+        if any(isinstance(value, (str, bytes)) for value in (capsule_ids, stream_ids, operation_ids)):
+            raise TypeError("capsule_ids, stream_ids and operation_ids must be collections of identifiers")
         capsules = sorted(set(capsule_ids))
         streams = sorted(set(stream_ids))
-        if len(capsules) > self.MAX_PURGE_IDS or len(streams) > self.MAX_PURGE_IDS:
+        operations = sorted(set(operation_ids))
+        if max(len(capsules), len(streams), len(operations)) > self.MAX_PURGE_IDS:
             raise ValueError("too many identifiers to purge at once")
-        for value in (*capsules, *streams):
+        for value in (*capsules, *streams, *operations):
             if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 256:
                 raise ValueError("purge identifiers must be bounded strings")
-        if not capsules and not streams:
+        if not capsules and not streams and not operations:
             return 0
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             removed = 0
             for capsule_id in capsules:
+                db.execute("INSERT OR IGNORE INTO execution_archive_purged_capsules VALUES(?)", (capsule_id,))
                 removed += db.execute("DELETE FROM execution_archive_records WHERE capsule_id=?",
                                       (capsule_id,)).rowcount
             for stream_id in streams:
@@ -244,11 +260,19 @@ class ExecutionArchiveIndex:
                 db.execute("DELETE FROM execution_archive_streams WHERE stream_id=?", (stream_id,))
                 db.execute("DELETE FROM execution_archive_deferred WHERE stream_id=?", (stream_id,))
                 db.execute("DELETE FROM execution_archive_retry_cursors WHERE stream_id=?", (stream_id,))
+            for operation_id in operations:
+                # Its records went with its stream above (an owned operation's stream is in the purged file).
+                db.execute("DELETE FROM execution_archive_deferred WHERE operation_id=?", (operation_id,))
+                db.execute("DELETE FROM execution_archive_targets WHERE operation_id=?", (operation_id,))
+                db.execute("DELETE FROM execution_archive_retry_cursors WHERE scope=?", (operation_id,))
             db.execute("UPDATE execution_archive_meta SET generation=generation+1 WHERE singleton=1")
         return removed
 
     @staticmethod
     def _save_record(db, record):
+        if db.execute("SELECT 1 FROM execution_archive_purged_capsules WHERE capsule_id=?",
+                      (record["capsule_id"],)).fetchone() is not None:
+            return False  # Wave 19: a purged capsule's records never come back.
         encoded = canonical_bytes(record).decode("utf-8")
         existing = db.execute("SELECT metadata_json FROM execution_archive_records WHERE record_id=?",
                               (record["record_id"],)).fetchone()

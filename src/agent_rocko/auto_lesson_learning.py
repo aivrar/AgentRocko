@@ -16,7 +16,10 @@ import json
 import re
 import time
 
-from .capsule_memory import _ID, CATEGORIES, MemoryConflict
+from .capsule_memory import (
+    _ID, CATEGORIES, MAX_CONTENT_BYTES, MAX_REVISIONS, MemoryCapacityError, MemoryConflict, _encoded, _id, _text,
+    episode_metadata, memory_attributes,
+)
 
 AUTO_LESSON_TAG = "auto-lesson"
 MAX_AUTO_LESSONS_PER_CAPSULE = 30
@@ -125,6 +128,38 @@ def enforce_auto_lesson_cap(memory_store, *, capsule_id, now_ms, actor, check,
     return archived
 
 
+# Wave 19: what a saved revision adds beyond the fields estimated (kind, outcome, revision, archived, schema
+# version, timestamp and the keys), with room to spare; and the actor recorded on an archive revision.
+_LESSON_DOCUMENT_MARGIN_BYTES = 768
+
+
+def _retained_headroom(memory_store, check) -> tuple[int, int]:
+    """Wave 19: how many more revisions and bytes the memory store accepts (its caps less the cleanup policies' stop
+    reserve)."""
+    from .memory_maintenance import STOP_RESERVE_BYTES
+    rows = _rows(memory_store, "SELECT revisions, bytes, (SELECT COUNT(*) FROM cleanup_policies WHERE next_due_ms "
+                 "IS NOT NULL) AS reserved FROM capacity WHERE singleton=1", (), check)
+    if not rows:
+        return MAX_REVISIONS, memory_store.max_retained_bytes
+    reserved = int(rows[0]["reserved"])
+    return (MAX_REVISIONS - int(rows[0]["revisions"]) - reserved,
+            memory_store.max_retained_bytes - int(rows[0]["bytes"]) - reserved * STOP_RESERVE_BYTES)
+
+
+def _largest_lesson_bytes(memory_store, capsule_id, lessons, check) -> int:
+    """Wave 19: the byte size of the largest current revision among these lessons (an archive copies one)."""
+    largest = 0
+    for start in range(0, len(lessons), 256):
+        chunk = lessons[start:start + 256]
+        rows = _rows(memory_store, "SELECT MAX(length(document)) AS size FROM revisions WHERE capsule_id=? AND ("
+                     + " OR ".join("(memory_id=? AND revision=?)" for _ in chunk) + ")",
+                     (capsule_id, *[value for lesson in chunk for value in (lesson["memory_id"], lesson["revision"])]),
+                     check)
+        if rows and rows[0]["size"] is not None:
+            largest = max(largest, int(rows[0]["size"]))
+    return largest
+
+
 def _session_lesson_ids(memory_store, capsule_id, session_id, check):
     rows = _rows(memory_store,
                  "SELECT r.memory_id FROM records r JOIN revisions v ON v.capsule_id=r.capsule_id "
@@ -144,11 +179,14 @@ def has_session_lesson(memory_store, *, capsule_id, session_id, check) -> bool:
 
 
 def save_bounded_auto_lesson(memory_store, *, capsule_id, memory_id, title, content, learnings, tags, session_id,
-                             category="pattern", score=0.8, now_ms, actor, check, source="auto-lesson-backup"):
+                             category="pattern", score=0.8, now_ms, actor, check, source="auto-lesson-backup",
+                             keep_archived=False):
     """Save or refresh one bounded, expiring, relevance-recalled auto-lesson episode.
 
     Returns the save result, or None when the lesson is already captured under another record for the same
-    session, or when `memory_id` belongs to a locked or untagged (person's) note.
+    session, or when `memory_id` belongs to a locked or untagged (person's) note. `keep_archived` (Wave 19): an
+    archived record is left archived (None) instead of being refreshed; one archived after it was read makes the
+    save a revision conflict (MemoryConflict), so it is never brought back either.
     """
     if category not in CATEGORIES:
         raise ValueError("Unsupported memory category")
@@ -160,6 +198,10 @@ def save_bounded_auto_lesson(memory_store, *, capsule_id, memory_id, title, cont
     learnings = _clip(learnings, 2048)
     source = _clip(source, 512)
     session_id = session_id if isinstance(session_id, str) and _ID.fullmatch(session_id) else ""
+    # Wave 19: the final payload is validated first, and the cap runs only after the save succeeded, so a save that
+    # is refused (invalid, a revision conflict or a full store) never costs an existing lesson its place.
+    _validate_lesson_payload(capsule_id=capsule_id, memory_id=memory_id, title=title, content=content, tags=tags,
+                             source=source, actor=actor, score=score, learnings=learnings, session_id=session_id)
     if session_id and _session_lesson_ids(memory_store, capsule_id, session_id, check) - {memory_id}:
         return None
     try:
@@ -173,21 +215,78 @@ def save_bounded_auto_lesson(memory_store, *, capsule_id, memory_id, title, cont
         old = existing.get("attributes") or {}
         if old.get("read_only") or AUTO_LESSON_TAG not in existing.get("tags", ()):
             return None
+        if keep_archived and existing.get("archived"):
+            return None
         if old.get("recall_mode") in ("off", "pinned"):
             attributes["recall_mode"] = old["recall_mode"]  # A person's recall choice outlives the refresh.
         expected_revision = existing["revision"]
     else:
         expected_revision = 0
-    # Room for this record: a new one, or a refreshed one that the cap or a person had archived.
-    enforce_auto_lesson_cap(memory_store, capsule_id=capsule_id, now_ms=now_ms, actor=actor, check=check,
-                            exclude_memory_id=None if existing is None else memory_id)
+    if existing is None or existing.get("archived"):
+        # Wave 19: one more active lesson at the cap is saved only when the store also has room for the evictions
+        # that follow; otherwise it is refused here with nothing written, so a store one revision from full never
+        # leaves the capsule over its cap. Both quotas are checked: revisions, and bytes for this save plus the
+        # archive revisions (each about the size of the largest lesson it may archive).
+        others = [lesson for lesson in _active_auto_lessons(memory_store, capsule_id, check)
+                  if lesson["memory_id"] != memory_id]
+        over = len(others) - (MAX_AUTO_LESSONS_PER_CAPSULE - 1)
+        if over > 0:
+            revisions_left, bytes_left = _retained_headroom(memory_store, check)
+            payload_bytes = len(_encoded({"capsule_id": capsule_id, "memory_id": memory_id, "title": title,
+                                          "content": content, "tags": tags, "source": source, "actor": actor,
+                                          "attributes": attributes, "episode": {"score": score, "learnings": learnings,
+                                                                                "session_id": session_id}}))
+            needed = payload_bytes + _LESSON_DOCUMENT_MARGIN_BYTES + over * (
+                _largest_lesson_bytes(memory_store, capsule_id, others, check) + _LESSON_DOCUMENT_MARGIN_BYTES)
+            if revisions_left < 1 + over or bytes_left < needed:
+                raise MemoryCapacityError("Memory retention is full; no existing note was changed")
     episode = {"score": score, "learnings": learnings, "session_id": session_id}
     command_id = "auto-lesson-save-" + _digest(capsule_id, memory_id, expected_revision, title, content,
                                                learnings, json.dumps(tags), session_id, now_ms)[:40]
-    return memory_store.save(capsule_id=capsule_id, memory_id=memory_id, expected_revision=expected_revision,
-                             kind="episode", title=title, content=content, tags=tags, source=source,
-                             outcome="succeeded", archived=False, command_id=command_id, actor=actor,
-                             check=check, attributes=attributes, episode=episode)
+    result = memory_store.save(capsule_id=capsule_id, memory_id=memory_id, expected_revision=expected_revision,
+                               kind="episode", title=title, content=content, tags=tags, source=source,
+                               outcome="succeeded", archived=False, command_id=command_id, actor=actor,
+                               check=check, attributes=attributes, episode=episode)
+    # Then the cap: the saved record is neither counted nor archived, the rest keep it within the limit.
+    enforce_auto_lesson_cap(memory_store, capsule_id=capsule_id, now_ms=now_ms, actor=actor, check=check,
+                            exclude_memory_id=memory_id)
+    return result
+
+
+def _validate_lesson_payload(*, capsule_id, memory_id, title, content, tags, source, actor, score, learnings,
+                             session_id):
+    """Wave 19: the checks memory_store.save applies to this final (clipped) payload, run first; raises ValueError.
+    Like save(), whitespace-only title or content is refused (an episode inherits no source block)."""
+    _id(capsule_id, "capsule_id")
+    _id(memory_id, "memory_id")
+    _text(title, "title", 256)
+    _text(content, "content", MAX_CONTENT_BYTES)
+    _text(source, "source", 512, empty=True)
+    _text(actor, "actor", 256)
+    if not isinstance(tags, (list, tuple)) or len(tags) > 16:
+        raise ValueError("Memory tags must be an array of at most 16 strings")
+    for tag in tags:
+        _text(tag, "tag", 64)
+    memory_attributes({"category": "pattern", "valid_to_ms": 1, "recall_mode": "relevant"})
+    episode_metadata({"score": score, "learnings": learnings, "session_id": session_id})
+
+
+def _rollup_eligible(record, now_ms) -> bool:
+    """Wave 19: a lesson that may be copied into Rocko: one normal recall would use (recall mode relevant or pinned,
+    not invalidated, already valid and not expired). A suppressed lesson, or one with no recall mode, stays out:
+    retiring its agent never makes it recallable in Rocko."""
+    attributes = record.get("attributes") or {}
+    if not isinstance(attributes, dict) or attributes.get("invalidated") not in (False, None):
+        return False
+    if attributes.get("recall_mode") not in ("relevant", "pinned"):
+        return False
+    valid_from = attributes.get("valid_from_ms")
+    valid_to = attributes.get("valid_to_ms")
+    if valid_from is not None and (type(valid_from) is not int or valid_from > now_ms):
+        return False
+    if valid_to is not None and (type(valid_to) is not int or valid_to <= now_ms):
+        return False
+    return True
 
 
 MAX_ROLLUP_SOURCE_CAPSULES = 512
@@ -217,11 +316,13 @@ def rollup_retired_lessons(memory_store, *, source_capsule_ids, target_capsule_i
                     continue
                 if record.get("archived") or record.get("kind") != "episode":
                     continue
+                if not _rollup_eligible(record, now_ms):
+                    continue
                 candidates.append((capsule_id, record))
         # Newest expiry first, so the 30-lesson cap keeps the freshest lessons when there are too many.
         candidates.sort(key=lambda item: (-(((item[1].get("attributes") or {}).get("valid_to_ms")) or 0),
                                           item[0], item[1]["memory_id"]))
-        saved = 0
+        saved, needs_cap_check = 0, False
         for capsule_id, record in candidates[:MAX_AUTO_LESSONS_PER_CAPSULE]:
             episode = record.get("episode") or {}
             category = (record.get("attributes") or {}).get("category")
@@ -230,28 +331,48 @@ def rollup_retired_lessons(memory_store, *, source_capsule_ids, target_capsule_i
             title = _clip(record.get("title") or "Lesson", 256).strip() or "Lesson"
             content = _clip(record.get("content") or "", 4096)
             learnings = _clip(episode.get("learnings") or "", 2048)
+            tags = _lesson_tags((*[tag for tag in record.get("tags") or () if tag != AUTO_LESSON_TAG], "rolled-up"))
+            category = category if category in CATEGORIES else "pattern"
+            score = score if type(score) in (int, float) and 0 <= score <= 1 else 0.8
+            source = f"auto-lesson-rollup:{capsule_id}"  # Provenance: the retired capsule it came from.
+            try:
+                # Wave 19: a malformed candidate is skipped before anything can archive a Rocko lesson for it.
+                _validate_lesson_payload(capsule_id=target_capsule_id, memory_id=memory_id, title=title,
+                                         content=content, tags=tags, source=source, actor=actor, score=score,
+                                         learnings=learnings, session_id="")
+            except ValueError:
+                continue
             try:
                 existing = memory_store.get(capsule_id=target_capsule_id, memory_id=memory_id, check=check)
             except (KeyError, ValueError, RuntimeError):
                 existing = None
-            if (existing is not None and not existing.get("archived")
-                    and (existing.get("title"), existing.get("content"),
-                         (existing.get("episode") or {}).get("learnings")) == (title, content, learnings)):
-                saved += 1  # Already rolled up (a replayed retirement): counted, not rewritten.
+            if existing is not None and (existing.get("archived") or (
+                    existing.get("title"), existing.get("content"),
+                    (existing.get("episode") or {}).get("learnings")) == (title, content, learnings)):
+                # Already rolled up (a replayed retirement): counted, not rewritten. A copy archived since (by a
+                # person or the cap) stays archived: a replay never brings it back. Wave 19: an active copy still
+                # has the cap enforced (once, after the loop), so a copy whose first eviction failed never leaves
+                # the target over its limit.
+                needs_cap_check = needs_cap_check or not existing.get("archived")
+                saved += 1
                 continue
             try:
+                # Wave 19: a copy a person archives between the read above and the save stays archived (skipped).
                 result = save_bounded_auto_lesson(
                     memory_store, capsule_id=target_capsule_id, memory_id=memory_id,
-                    title=title, content=content, learnings=learnings,
-                    tags=(*[tag for tag in record.get("tags") or () if tag != AUTO_LESSON_TAG], "rolled-up"),
-                    session_id="", category=category if category in CATEGORIES else "pattern",
-                    score=score if type(score) in (int, float) and 0 <= score <= 1 else 0.8,
-                    now_ms=now_ms, actor=actor, check=check,
-                    source=f"auto-lesson-rollup:{capsule_id}")
+                    title=title, content=content, learnings=learnings, tags=tags,
+                    session_id="", category=category, score=score,
+                    now_ms=now_ms, actor=actor, check=check, source=source, keep_archived=True)
             except (MemoryConflict, KeyError, ValueError, RuntimeError):
                 continue
             if result is not None:
                 saved += 1
+        if needs_cap_check:
+            try:  # Room for none more (max_active one over the cap): at most the cap stays active, oldest go first.
+                enforce_auto_lesson_cap(memory_store, capsule_id=target_capsule_id, now_ms=now_ms, actor=actor,
+                                        check=check, max_active=MAX_AUTO_LESSONS_PER_CAPSULE + 1)
+            except (MemoryConflict, KeyError, ValueError, RuntimeError):
+                pass  # The copies stand; the next save or roll-up enforces the cap again.
         return saved
     except Exception as error:
         _noted("auto_lesson.rollup_failed",

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .runtime_distro import runtime_distro
 
-from functools import cached_property
+from functools import cached_property, wraps
 import hashlib
 import inspect
 import json
@@ -91,6 +91,7 @@ from .harness_event_store import (
     HarnessExecutionLease,
     HarnessStreamReadCancelled,
     operation_stream_id,
+    HarnessBranchPurgedError,
     safe_branch_id,
     session_stream_id,
 )
@@ -211,6 +212,21 @@ _DIRECTORY_CAPSULE_KINDS = frozenset({"master_orchestrator", "sub_orchestrator",
 _DIRECTORY_CAPSULE_STATES = frozenset({"active", "waiting", "paused", "passivated", "completed", "failed",
                                        "cancelled", "archived"})
 MAX_RETIRE_CAPSULE_IDS = 128
+
+
+def _subtree_ids(snapshot, roots) -> set[str]:
+    """Wave 17: the given capsules and all their descendants in one graph snapshot."""
+    children: dict[str, list[str]] = {}
+    for item in snapshot.capsules:
+        if item.parent_capsule_id is not None:
+            children.setdefault(item.parent_capsule_id, []).append(item.capsule_id)
+    result, pending = set(roots), list(roots)
+    while pending:
+        for child_id in children.get(pending.pop(), ()):
+            if child_id not in result:
+                result.add(child_id)
+                pending.append(child_id)
+    return result
 
 
 def _capsule_depths(by_id: Mapping[str, Any]) -> dict[str, int]:
@@ -690,6 +706,21 @@ def _manual_routing_updates() -> bool:
     return live_env("AR_HARNESS_MANUAL_ROUTING_UPDATES", "manual_routing_updates") == "1"
 
 
+def _admitted_turn(*, deferred: bool = False):
+    """Wave 19: run a chat or notification turn under its capsule's admission (_admit_capsules), from before its
+    approval settlement and routing work until the turn has exited, Stop included, so retire_capsules can never see it
+    idle meanwhile. A capsule being retired is refused (a notice is deferred); the turn reads the capsule inside the
+    reservation and refuses an archived one itself, while a committed reply can still be read back."""
+    def decorate(method):
+        @wraps(method)
+        def admitted(self, *args, capsule_id, **kwargs):
+            factory = (lambda: HarnessNotificationDeferred("session_busy")) if deferred else None
+            with self._admit_capsules((capsule_id,), refuse_archived=False, error_factory=factory):
+                return method(self, *args, capsule_id=capsule_id, **kwargs)
+        return admitted
+    return decorate
+
+
 class OrchestratorFabric:
     """One durable master/sub-orchestrator fabric for the unified product."""
 
@@ -836,6 +867,16 @@ class OrchestratorFabric:
         self._active_chat_lock = self._active_chat_registry.lock
         # approve1 (B): (capsule_id, request_id) of turns that paused for a card; under _active_chat_lock.
         self._waiting_cards = self._active_chat_registry.waiting_cards
+        # Wave 19: capsules being retired right now, and new work reserved per capsule (_admit_capsules); no chat,
+        # notification, workflow, operation, child, message or schedule dispatch starts for a retiring capsule, and
+        # retirement waits for none of them: it refuses while any is reserved. Same lock as the turns.
+        self._retiring_capsules = self._active_chat_registry.retiring
+        self._active_admissions = self._active_chat_registry.admissions
+        # Wave 19: branch disposals in progress in this process, and the background resume pass (one at a time).
+        self._branch_disposal_lock = threading.Lock()
+        self._disposing_branches: set[str] = set()
+        self._branch_purge_thread: threading.Thread | None = None
+        self._branch_purge_resume_after = 0.0
         # B1: notices whose accepted Stop could not be saved yet (the next turn held the chat); this process refuses them.
         self._stopped_notices: set[tuple[str, str]] = set()
         self._nested_workflows = None
@@ -2198,28 +2239,45 @@ class OrchestratorFabric:
                 ('discover', 'read_content', 'receive_summary', 'send_messages', 'view_resource_metadata'),
                 now_ns, None, None, 0,
             ) for kind, grantee in grantees)
-        # Wave 18: a top-level sub-orchestrator and all its descendants keep their events in one branch file.
-        branch_id = self._branch_id_for_capsule(snapshot, capsule.capsule_id, pending=capsule)
+        # Wave 18: a top-level sub-orchestrator and all its descendants keep their events in one branch file. Wave 19:
+        # its owner's branch id is recorded exactly (an ambiguous one is refused before anything is published).
+        branch_id = self._branch_id_for_capsule(snapshot, capsule.capsule_id, pending=capsule, register=not saved)
 
         def before_publish(replayed):
             # The graph holds its mutation lease and has validated every event,
             # including collisions/capacity. Reserve before any context writes.
+            if not replayed:
+                # Wave 19: the parent's admission is held (below), so no retirement fenced it; the graph has already
+                # refused an archived parent under this same lease. Checked once more right before publication.
+                with self._active_chat_lock:
+                    fenced = parent_capsule_id in self._retiring_capsules
+                if fenced:
+                    raise self._retiring_error()
             if _creation_admission is not None:
                 _creation_admission(replayed)
             if branch_id is not None:
                 # Before the session's first event; a stream already in the core file stays there.
-                self.event_store.bind_stream_branch(session_stream_id(capsule.session), branch_id)
+                try:
+                    self.event_store.bind_stream_branch(session_stream_id(capsule.session), branch_id)
+                except HarnessBranchPurgedError:
+                    if not replayed:
+                        raise
+                    # Wave 19: an exact create replay of a retired capsule answers from the graph; its purged branch
+                    # stays tombstoned and is never recreated.
             if not replayed and _context_initializer is not None:
                 _context_initializer(capsule)
 
-        if grants:
-            result = self.agent_graph.create_shared_capsule(capsule, grants,
-                expected_graph_revision=expected_revision, command_id=command_id,
-                _before_publish=before_publish)
-        else:
-            result = self.agent_graph.create_capsule(capsule,
-                expected_graph_revision=expected_revision, command_id=command_id,
-                _before_publish=before_publish)
+        # Wave 19: a child is new work of its parent. While the parent's admission is held, retire_capsules sees the
+        # parent busy, so no retirement can select the subtree and then miss this child.
+        with self._admit_capsules((parent_capsule_id,), refuse_archived=False):
+            if grants:
+                result = self.agent_graph.create_shared_capsule(capsule, grants,
+                    expected_graph_revision=expected_revision, command_id=command_id,
+                    _before_publish=before_publish)
+            else:
+                result = self.agent_graph.create_capsule(capsule,
+                    expected_graph_revision=expected_revision, command_id=command_id,
+                    _before_publish=before_publish)
         self._emit(
             level="INFO",
             event_type="orchestrator.capsule.created",
@@ -2251,14 +2309,86 @@ class OrchestratorFabric:
             current = parent
         return None
 
-    def _branch_id_for_capsule(self, snapshot, capsule_id: str, *, pending=None) -> str | None:
+    def _branch_id_for_capsule(self, snapshot, capsule_id: str, *, pending=None, register: bool = False) -> str | None:
         """Wave 18: the event branch of a capsule: its top-level sub-orchestrator's, or None (core file) for the
-        master and the master's direct workers and reviewers. `pending` is a capsule not yet in the snapshot."""
+        master and the master's direct workers and reviewers. `pending` is a capsule not yet in the snapshot.
+        Wave 19: the owner's branch id comes from the event store's exact owner record (`register` records it), so a
+        hashed owner id and a literal one equal to its digest never share a branch."""
         by_id = {item.capsule_id: item for item in snapshot.capsules}
         if pending is not None:
             by_id[pending.capsule_id] = pending
         owner = self._branch_owner(by_id, capsule_id)
-        return None if owner is None else safe_branch_id(owner)
+        return None if owner is None else self.event_store.owner_branch_id(
+            owner, register=register, may_adopt=self._owner_may_adopt(by_id, owner, pending))
+
+    @staticmethod
+    def _owner_may_adopt(by_id: Mapping[str, Any], owner: str, pending=None) -> bool:
+        """Wave 19 (upgrade): whether a live Wave 18 branch already under this owner's derived branch id can only be
+        its own. Never for a capsule being created now. For an existing literal owner id, yes (that id was its own
+        branch id). For an existing owner id that needed hashing, only when no capsule (the graph keeps every one)
+        has the derived id as its literal id; otherwise the owner gets a fresh id and the other branch is left alone."""
+        if pending is not None and pending.capsule_id == owner:
+            return False
+        candidate = safe_branch_id(owner)
+        return candidate == owner or candidate not in by_id
+
+    @staticmethod
+    def _retiring_error():
+        from .application_services import ApplicationServiceError
+        return ApplicationServiceError(
+            "orchestrators.capsule_retiring",
+            "This agent is being retired or was archived, so it can't start new work.", status=409)
+
+    @contextmanager
+    def _admit_capsules(self, capsule_ids, *, refuse_archived: bool = True, error_factory=None):
+        """Wave 19: reserve admission for new work of these capsules until the with block exits (its final writes
+        and cleanup included). A capsule being retired is refused under the turn lock; otherwise the reservation makes
+        retire_capsules see it busy. No graph or SQLite call runs under that lock: the archived check reads the graph
+        after the reservation is in place, so a retirement either saw the reservation or had already archived it."""
+        factory = error_factory or self._retiring_error
+        ids = tuple(dict.fromkeys(capsule_ids))
+        with self._active_chat_registry.admit(ids, retiring_error_factory=factory):
+            if refuse_archived and ids and self._any_archived(ids):
+                raise factory()
+            yield
+
+    def _any_archived(self, capsule_ids) -> bool:
+        """Wave 19: whether the graph holds any of these capsules as archived; only they are looked at, and the scan
+        stops once each was seen."""
+        wanted = set(capsule_ids)
+        for item in self.agent_graph.snapshot().capsules:
+            if item.capsule_id in wanted:
+                if item.status == "archived":
+                    return True
+                wanted.discard(item.capsule_id)
+                if not wanted:
+                    break
+        return False
+
+    def _capsule_archived(self, capsule_id: str) -> bool:
+        """Wave 19: whether the graph holds this capsule as archived (read after the caller's admission)."""
+        return self._any_archived((capsule_id,))
+
+    def _bind_owner_branch(self, stream_id: str, owner_capsule_id: str) -> str | None:
+        """Wave 19: route a new operation or workflow stream of a branch-owned capsule to that branch's file before
+        its first event (these streams use the master's session, so the session route alone never moved them). A
+        stream already written to the core file stays there. Core-owned work claims its new stream for the core file
+        in the same routing transaction: a stream another owner already bound, or a tombstoned one, is refused with
+        an ownership error (never written into that owner's purge scope), and no branch can bind it afterwards. The
+        caller holds the owner's admission (_admit_capsules or a registered turn). Returns the branch id, or None for
+        core-owned work."""
+        branch_id = self._branch_id_for_capsule(self.agent_graph.snapshot(), owner_capsule_id, register=True)
+        if branch_id is None:
+            self.event_store.claim_core_stream(stream_id)
+            return None
+        self.event_store.bind_stream_branch(stream_id, branch_id)
+        return branch_id
+
+    def _check_owner_branch(self, stream_id: str, owner_capsule_id: str) -> None:
+        """Wave 19: the read-only twin of _bind_owner_branch: raises what it would refuse (an ambiguous owner, a
+        purged branch or stream, another owner's route or a core claim) and registers and binds nothing."""
+        branch_id = self._branch_id_for_capsule(self.agent_graph.snapshot(), owner_capsule_id)
+        self.event_store.check_stream_route(stream_id, branch_id)
 
     def _remove_private_workspace(self, capsule_id: str) -> bool:
         """Wave 18: delete a retired capsule's private workspace folder; never through a link or reparse point.
@@ -2279,40 +2409,275 @@ class OrchestratorFabric:
         shutil.rmtree(path)
         return True
 
-    def _reclaim_retired_branches(self, snapshot, targets) -> tuple[list[str], int]:
+    def _purge_branch_indexes(self, streams: list[str], capsule_ids: list[str], operations: list[str]) -> None:
+        """Wave 19: drop the history and execution index rows of a purged branch, in bounded chunks. `operations` are
+        the operations the branch owned outright (from its manifest); only theirs lose operation-keyed cursors."""
+        step = 4_096
+        for start in range(0, len(streams), step):
+            self.historical_archive.purge_streams(streams[start:start + step])
+        for start in range(0, max(len(streams), len(capsule_ids), len(operations), 1), step):
+            chunks = (capsule_ids[start:start + step], streams[start:start + step], operations[start:start + step])
+            if any(chunks):
+                self.execution_archive.purge_capsules(chunks[0], stream_ids=chunks[1], operation_ids=chunks[2])
+
+    def _remove_private_workspaces(self, capsule_ids) -> tuple[int, bool]:
+        """Wave 18: remove retired capsules' private workspaces; (how many have none left, whether all are gone)."""
+        removed, complete = 0, True
+        for capsule_id in capsule_ids:
+            try:
+                gone = self._remove_private_workspace(capsule_id)
+            except OSError as error:
+                gone = False
+                self._emit(level="WARNING", event_type="orchestrator.capsules.workspace_purge_failed",
+                           message="A retired capsule's private workspace could not be removed.",
+                           details={"capsule_id": capsule_id, "error": type(error).__name__},
+                           outcome="degraded")
+            removed += gone
+            complete = complete and gone
+        return removed, complete
+
+    def _defer_branch_purge(self, branch_id: str) -> None:
+        try:
+            self.event_store.defer_branch_purge(branch_id)
+        except Exception:
+            pass  # The manifest stays incomplete either way; only its retry time is lost.
+
+    def _dispose_branch(self, branch_id: str, subtree: list[str]) -> tuple[bool, int]:
+        """Wave 19: one resumable branch disposal (one at a time per branch in this process). purge_branch commits
+        its manifest (tombstones) first and resumes from it on a retry; the index and workspace cleanup follow; only
+        when all of it succeeded is the manifest marked complete, else its retry is pushed back. Returns (purged,
+        capsules with no private workspace left)."""
+        with self._branch_disposal_lock:
+            if branch_id in self._disposing_branches:
+                return False, 0
+            self._disposing_branches.add(branch_id)
+        try:
+            purged = False
+            try:
+                receipt = self.event_store.purge_branch(branch_id)  # Records its own retry time on an unlink failure.
+            except Exception as error:
+                receipt = None
+                self._emit(level="WARNING", event_type="orchestrator.capsules.branch_purge_failed",
+                           message="A retired branch's stored history could not be fully removed; it stays archived.",
+                           details={"branch_id": branch_id, "error": type(error).__name__}, outcome="degraded")
+            if receipt is not None:
+                try:
+                    self._purge_branch_indexes(list(receipt["purged_streams"]), list(subtree),
+                                               list(receipt.get("purged_operations", ())))
+                    purged = True
+                except Exception as error:
+                    self._defer_branch_purge(branch_id)
+                    self._emit(level="WARNING", event_type="orchestrator.capsules.branch_purge_failed",
+                               message="A retired branch's index rows could not be removed; it will be retried.",
+                               details={"branch_id": branch_id, "error": type(error).__name__}, outcome="degraded")
+            workspaces, workspaces_gone = self._remove_private_workspaces(subtree)
+            if purged:
+                completed = False
+                if workspaces_gone:
+                    try:
+                        completed = self.event_store.complete_branch_purge(branch_id)
+                    except Exception as error:
+                        self._emit(level="WARNING", event_type="orchestrator.capsules.branch_purge_failed",
+                                   message="A retired branch's disposal could not be marked complete; it will be "
+                                           "retried.",
+                                   details={"branch_id": branch_id, "error": type(error).__name__},
+                                   outcome="degraded")
+                if not completed:
+                    self._defer_branch_purge(branch_id)
+            return purged, workspaces
+        finally:
+            with self._branch_disposal_lock:
+                self._disposing_branches.discard(branch_id)
+
+    def _branch_members(self, snapshot) -> tuple[dict[str, Any], dict[str, tuple[str, list[str]]]]:
+        """Wave 19: capsules by id, and per branch id its top-level owner and every capsule it holds. An owner whose
+        branch id is ambiguous (its literal id is held by another owner) is counted in the branch it collides with,
+        so no retirement that leaves it out ever covers, and disposes of, that shared branch. A capsule whose session
+        stream is still routed to another branch (two owners that already shared one Wave 18 branch) is a member of
+        that branch too, so retiring the other owner alone never disposes of the shared file."""
+        by_id = {item.capsule_id: item for item in snapshot.capsules}
+        members: dict[str, tuple[str, list[str]]] = {}
+        branches: dict[str, str] = {}
+        held: list[tuple[str, str]] = []
+        for item in snapshot.capsules:
+            top = self._branch_owner(by_id, item.capsule_id)
+            if top is None:
+                continue
+            if top not in branches:
+                try:
+                    branches[top] = self.event_store.owner_branch_id(top, may_adopt=self._owner_may_adopt(by_id, top))
+                except HarnessEventStoreIntegrityError:
+                    branches[top] = safe_branch_id(top)
+            members.setdefault(branches[top], (top, []))[1].append(item.capsule_id)
+            held.append((item.capsule_id, session_stream_id(item.session)))
+        routed = self.event_store.stream_branches([stream_id for _capsule_id, stream_id in held]) if held else {}
+        for capsule_id, stream_id in held:
+            branch_id = routed.get(stream_id)
+            if branch_id is not None and capsule_id not in members.get(branch_id, ("", ()))[1]:
+                members.setdefault(branch_id, ("", []))[1].append(capsule_id)
+        return by_id, members
+
+    def _reclaim_retired_branches(self, snapshot, targets, authorized) -> tuple[list[str], int]:
         """Wave 18: after a top-level sub-orchestrator subtree is archived, delete its branch event file, its rows in
         the history and execution indexes, and its capsules' private workspaces. Best-effort: retirement stands.
+        Wave 19: only the branches in `authorized` (this retirement's persisted disposal intents) are disposed of, and
+        only when every capsule each holds is archived (read after the archival); a retired nested sub-orchestrator
+        (inside a branch that stays) also loses its own and its retired descendants' private workspaces; the branch
+        file stays with its live owner.
 
         Returns the branches reclaimed and how many of their capsules have no private workspace left. Both describe
         the resulting state, so an exact replay (whose reclaim finds nothing left to delete) answers the same."""
         by_id = {item.capsule_id: item for item in snapshot.capsules}
+        target_ids = {item.capsule_id for item in targets}
         purged_branches: list[str] = []
         purged_workspaces = 0
-        tops = [item for item in targets if self._branch_owner(by_id, item.capsule_id) == item.capsule_id]
-        for top in tops:
-            subtree = sorted(item.capsule_id for item in targets
-                             if self._branch_owner(by_id, item.capsule_id) == top.capsule_id)
-            branch_id = safe_branch_id(top.capsule_id)
-            try:
-                receipt = self.event_store.purge_branch(branch_id)
-                streams = list(receipt["purged_streams"])
-                if streams or receipt["db_removed"]:
-                    self.historical_archive.purge_streams(streams)
-                    self.execution_archive.purge_capsules(subtree, stream_ids=streams)
+        covered: set[str] = set()
+        fresh_by_id, members = self._branch_members(self.agent_graph.snapshot()) if authorized else ({}, {})
+        for branch_id in authorized:
+            subtree = sorted(members.get(branch_id, (None, []))[1])
+            covered.update(subtree)
+            live = [capsule_id for capsule_id in subtree if fresh_by_id[capsule_id].status != "archived"]
+            if live:
+                self._emit(level="WARNING", event_type="orchestrator.capsules.branch_purge_deferred",
+                           message="A retired branch still holds an agent that is not archived; it is kept for now.",
+                           details={"branch_id": branch_id, "live_capsule_ids": live[:16]}, outcome="degraded")
+                continue
+            purged, workspaces = self._dispose_branch(branch_id, subtree)
+            if purged:
                 purged_branches.append(branch_id)
-            except Exception as error:
-                self._emit(level="WARNING", event_type="orchestrator.capsules.branch_purge_failed",
-                           message="A retired branch's stored history could not be fully removed; it stays archived.",
-                           details={"branch_id": branch_id, "error": type(error).__name__}, outcome="degraded")
-            for capsule_id in subtree:
-                try:
-                    purged_workspaces += self._remove_private_workspace(capsule_id)
-                except OSError as error:
-                    self._emit(level="WARNING", event_type="orchestrator.capsules.workspace_purge_failed",
-                               message="A retired capsule's private workspace could not be removed.",
-                               details={"capsule_id": capsule_id, "error": type(error).__name__},
-                               outcome="degraded")
+            purged_workspaces += workspaces
+
+        def under_nested_sub(capsule_id: str) -> bool:
+            current, seen = by_id.get(capsule_id), set()
+            while current is not None and current.capsule_id in target_ids and current.capsule_id not in seen:
+                seen.add(current.capsule_id)
+                if current.capsule_kind == "sub_orchestrator":
+                    return True
+                current = by_id.get(current.parent_capsule_id) if current.parent_capsule_id else None
+            return False
+
+        nested = sorted(capsule_id for capsule_id in target_ids - covered
+                        if self._branch_owner(by_id, capsule_id) is not None and under_nested_sub(capsule_id))
+        if nested:
+            removed, _complete = self._remove_private_workspaces(nested)
+            purged_workspaces += removed
         return sorted(purged_branches), purged_workspaces
+
+    def _resume_incomplete_branch_purges(self, *, limit: int = 2, force: bool = False,
+                                         now_ms: int | None = None) -> int:
+        """Wave 19: finish branch disposals that retire_capsules authorized or started and a crash or failure left
+        incomplete. Only harness_branch_purges rows are resumed (incomplete_branch_purges, soonest due first): a branch
+        is never disposed of because its capsules are archived, so ordinary lifecycle transitions authorize nothing.
+        An authorized intent first finishes its archival under the retirement fence; a branch holding a capsule
+        outside the intent's recorded targets, or one that is still not archived, is not disposed of. Every failed
+        stage backs the branch off (attempts and next retry), so it never starves the others. Bounded, and at most
+        once a minute unless forced; returns how many were completed."""
+        now = time.monotonic()
+        if not force and now < self._branch_purge_resume_after:
+            return 0
+        self._branch_purge_resume_after = now + 60.0
+        try:
+            pending = self.event_store.incomplete_branch_purges(now_ms=now_ms, limit=16)
+        except Exception:
+            return 0
+        done = attempted = 0
+        for branch_id in pending:
+            if attempted >= max(1, limit):
+                break
+            attempted += 1
+            fenced: set[str] = set()
+            try:
+                status = self.event_store.branch_purge_status(branch_id)
+                if status is None or status["complete"]:
+                    continue
+                # The same fence and busy check as retire_capsules, over every capsule of the branch (archived ones
+                # included), held through the archival and the disposal.
+                _by_id, members = self._branch_members(self.agent_graph.snapshot())
+                fenced = self._fence_retiring(set(members.get(branch_id, (None, []))[1]) | set(status["capsule_ids"]))
+                if status["status"] == "authorized":
+                    self._finish_authorized_archival(branch_id, status)
+                by_id, members = self._branch_members(self.agent_graph.snapshot())
+                subtree = sorted(set(members.get(branch_id, (None, []))[1]) | set(status["capsule_ids"]))
+                live = [capsule_id for capsule_id in subtree
+                        if capsule_id in by_id and by_id[capsule_id].status != "archived"]
+                if live:
+                    raise RuntimeError("the branch still holds an agent that is not archived")
+            except Exception as error:
+                self._active_chat_registry.unfence(fenced)
+                self._defer_branch_purge(branch_id)
+                self._emit(level="WARNING", event_type="orchestrator.capsules.branch_purge_deferred",
+                           message="A retired branch's disposal can't continue yet; it will be retried later.",
+                           details={"branch_id": branch_id, "error": type(error).__name__}, outcome="degraded")
+                continue
+            try:
+                purged, _workspaces = self._dispose_branch(branch_id, subtree)
+            finally:
+                self._active_chat_registry.unfence(fenced)
+            status = self.event_store.branch_purge_status(branch_id)
+            done += bool(purged and status is not None and status["complete"])
+        return done
+
+    def _fence_retiring(self, capsule_ids: set[str]) -> set[str]:
+        """Wave 19: retire_capsules' busy check and fence for a maintenance pass. Returns the fenced ids (the caller
+        unfences them); raises retire_busy, fencing nothing, while any of them has a turn, card wait, admission,
+        retirement under way or resource lease."""
+        from .application_services import ApplicationServiceError
+
+        if self._active_chat_registry.fence_idle(capsule_ids):
+            raise ApplicationServiceError("orchestrators.retire_busy", "A retiring agent has active work.", status=409)
+        try:
+            if self.resource_broker is not None and any(
+                    lease.receipt.request.owner_instance_id in capsule_ids
+                    for lease in self.resource_broker.active_leases()):
+                raise ApplicationServiceError("orchestrators.retire_busy", "A retiring agent holds a resource lease.",
+                                              status=409)
+        except BaseException:
+            self._active_chat_registry.unfence(capsule_ids)
+            raise
+        return set(capsule_ids)
+
+    def _finish_authorized_archival(self, branch_id: str, status: Mapping[str, Any]) -> None:
+        """Wave 19: archive what an authorized disposal intent's retirement had not archived yet (it stopped before
+        finishing), with the same step command ids, so the archival completes exactly as authorized; the caller holds
+        retire_capsules' fence over every target. The targets' schedules are switched off even when nothing was left
+        to archive (a crash after the last archive and before the schedules). Raises when it can't: a capsule the
+        intent did not cover is in the branch, or a step fails."""
+        command_id, targets = status["command_id"], set(status["capsule_ids"])
+        snapshot = self.agent_graph.snapshot()
+        by_id, members = self._branch_members(snapshot)
+        outside = sorted(set(members.get(branch_id, (None, []))[1]) - targets)
+        if command_id is None or outside:
+            raise ValueError("the branch holds an agent its authorized retirement did not cover")
+        live = [by_id[capsule_id] for capsule_id in sorted(targets)
+                if capsule_id in by_id and by_id[capsule_id].status != "archived"]
+        if not live:
+            self._disable_retired_schedules(targets, command_id)
+            return
+        self._rollup_retiring_lessons(sorted(targets))
+        self._archive_retiring(live, by_id, command_id, sorted(targets))
+
+    def _start_branch_purge_resume(self) -> None:
+        """Wave 19: run the resume pass on a background daemon thread, one at a time and at most once a minute, so
+        filesystem and SQLite waits never stall the schedule clock."""
+        now = time.monotonic()
+        with self._branch_disposal_lock:
+            if self._branch_purge_thread is not None and self._branch_purge_thread.is_alive():
+                return
+            if now < self._branch_purge_resume_after:
+                return
+            self._branch_purge_resume_after = now + 60.0
+            thread = threading.Thread(target=self._run_branch_purge_resume, name="agent-rocko-branch-purge",
+                                      daemon=True)
+            self._branch_purge_thread = thread
+        thread.start()
+
+    def _run_branch_purge_resume(self) -> None:
+        try:
+            self._resume_incomplete_branch_purges(force=True)
+        except Exception as error:
+            self._emit(level="WARNING", event_type="orchestrator.capsules.branch_purge_failed",
+                       message="The background pass that finishes retired branches' disposal failed; it will retry.",
+                       details={"error": type(error).__name__}, outcome="degraded")
 
     def transition_capsule(
         self,
@@ -2404,16 +2769,7 @@ class OrchestratorFabric:
                 raise KeyError(capsule_id)
         target_ids = set(requested)
         if include_descendants:
-            children: dict[str, list[str]] = {}
-            for item in snapshot.capsules:
-                if item.parent_capsule_id is not None:
-                    children.setdefault(item.parent_capsule_id, []).append(item.capsule_id)
-            pending = list(requested)
-            while pending:
-                for child_id in children.get(pending.pop(), ()):
-                    if child_id not in target_ids:
-                        target_ids.add(child_id)
-                        pending.append(child_id)
+            target_ids = _subtree_ids(snapshot, requested)
         targets = [by_id[capsule_id] for capsule_id in sorted(target_ids)]
         if any(item.capsule_kind == "master_orchestrator" or item.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID
                for item in targets):
@@ -2422,55 +2778,159 @@ class OrchestratorFabric:
             self.require_orchestrator_management_authority(
                 principal_id=principal_id, action="retire_capsules", payload={"capsule_id": item.capsule_id})
         live = [item for item in targets if item.status != "archived"]
-        live_ids = {item.capsule_id for item in live}
-        busy: set[str] = set()
-        with self._active_chat_lock:
-            busy.update(capsule_id for (capsule_id, _request), stop in self._active_chat_cancellations.items()
-                        if capsule_id in live_ids and not stop.is_set())
-            busy.update(capsule_id for capsule_id, _request in self._waiting_cards if capsule_id in live_ids)
-        if live_ids and self.resource_broker is not None:
-            busy.update(lease.receipt.request.owner_instance_id for lease in self.resource_broker.active_leases()
-                        if lease.receipt.request.owner_instance_id in live_ids)
-        if busy:
-            raise ApplicationServiceError(
-                "orchestrators.retire_busy",
-                f"Cannot retire agent(s) with active work: {', '.join(sorted(busy))}. Stop their running work first.",
-                status=409)
+        # Wave 19: the busy check and the admission fence are one step under the turn lock: a registered turn (even
+        # one told to Stop, until its handler exits), a card wait or any reserved admission makes a target busy; when
+        # none is, every target is fenced, and from then until this call returns no chat or notification turn,
+        # workflow, operation, child, message or schedule dispatch starts for it. Archived targets count too: one
+        # archived by an ordinary transition can still hold a turn or a supervisor's admission until it finishes.
+        busy = self._active_chat_registry.fence_idle(target_ids)
+        fenced = set() if busy else set(target_ids)
+        try:
+            if not busy and include_descendants:
+                # A child published before the fence (its parent's admission already released) joined the subtree
+                # after it was read: refuse, so a retry covers the whole subtree and no live member's branch is purged.
+                fresh = self.agent_graph.snapshot()
+                fresh_by_id = {item.capsule_id: item for item in fresh.capsules}
+                busy.update(capsule_id for capsule_id in _subtree_ids(fresh, requested) - target_ids
+                            if fresh_by_id[capsule_id].status != "archived")
+            if not busy and self.resource_broker is not None:
+                # Leases are re-checked after fencing: none can be admitted for a fenced capsule any more.
+                busy.update(lease.receipt.request.owner_instance_id for lease in self.resource_broker.active_leases()
+                            if lease.receipt.request.owner_instance_id in target_ids)
+            if busy:
+                raise ApplicationServiceError(
+                    "orchestrators.retire_busy",
+                    f"Cannot retire agent(s) with active work: {', '.join(sorted(busy))}. Stop their running work first.",
+                    status=409)
+            # Wave 19: before the first lifecycle write, the disposal intent of every branch this retirement covers is
+            # persisted (command, exact targets, file name). Only such an intent ever lets a branch be deleted.
+            authorized: list[str] = []
+            if include_descendants:
+                self._authorize_branch_disposals(targets, command_id, authorized)
+            try:
+                return self._retire_fenced(principal_id=principal_id, requested=requested, targets=targets,
+                                           live=live, by_id=by_id, snapshot=snapshot,
+                                           include_descendants=include_descendants, command_id=command_id,
+                                           authorized=authorized)
+            except BaseException:
+                self._revoke_unstarted_disposals(authorized, live, command_id)
+                raise
+        finally:
+            if fenced:
+                self._active_chat_registry.unfence(fenced)
 
-        def step_ids(capsule_id: str) -> tuple[str, str]:
-            digest = hashlib.sha256(f"{command_id}\0{capsule_id}".encode("utf-8")).hexdigest()
-            return f"retire-{digest[:24]}-c", f"retire-{digest[:24]}-a"
+    def _authorize_branch_disposals(self, targets, command_id: str, authorized: list[str]) -> list[str]:
+        """Wave 19: persist an authorized disposal intent for each branch whose top-level owner this retirement
+        targets and whose every capsule it covers (the busy check already refused a newer member). Fills and returns
+        `authorized` (sorted) with those branch ids, including ones whose intent an earlier attempt already recorded.
+        When one fails, the intents this call recorded are withdrawn before the error propagates: nothing was
+        archived yet, so none of them may be left for maintenance."""
+        target_ids = {item.capsule_id for item in targets}
+        by_id, members = self._branch_members(self.agent_graph.snapshot())
+        owners = {top: branch_id for branch_id, (top, _capsules) in members.items()}
+        recorded: list[str] = []
+        try:
+            for item in targets:
+                branch_id = owners.get(item.capsule_id)
+                if branch_id is None or self._branch_owner(by_id, item.capsule_id) != item.capsule_id:
+                    continue
+                subtree = sorted(members[branch_id][1])
+                if not set(subtree) <= target_ids:
+                    continue
+                if self.event_store.authorize_branch_disposal(branch_id, command_id=command_id, capsule_ids=subtree):
+                    recorded.append(branch_id)
+                authorized.append(branch_id)
+        except BaseException:
+            for branch_id in recorded:
+                try:
+                    self.event_store.revoke_branch_disposal(branch_id, command_id=command_id)
+                except Exception:
+                    pass  # The authorization failure is what the caller needs to see.
+            raise
+        authorized.sort()
+        return authorized
 
+    def _revoke_unstarted_disposals(self, authorized, live, command_id: str) -> None:
+        """Wave 19: a retirement that failed before archiving any capsule withdraws its disposal intents; once one
+        target was archived (or none was left to archive) they stay, and maintenance finishes the retirement."""
+        if not authorized or not live:
+            return
+        try:
+            archived = {item.capsule_id for item in self.agent_graph.snapshot().capsules if item.status == "archived"}
+            if any(item.capsule_id in archived for item in live):
+                return
+            for branch_id in authorized:
+                self.event_store.revoke_branch_disposal(branch_id, command_id=command_id)
+        except Exception:
+            pass  # The retirement's own failure is what the caller needs to see; an intent left is retried later.
+
+    @staticmethod
+    def _retire_step_ids(command_id: str, capsule_id: str) -> tuple[str, str]:
+        digest = hashlib.sha256(f"{command_id}\0{capsule_id}".encode("utf-8")).hexdigest()
+        return f"retire-{digest[:24]}-c", f"retire-{digest[:24]}-a"
+
+    def _rollup_retiring_lessons(self, capsule_ids) -> int:
+        """Wave 18: keep what retiring agents learned before their branch is purged. A replay finds the same copies
+        already in place and counts them again without rewriting them."""
+        from .auto_lesson_learning import AUTO_LESSON_ACTOR, rollup_retired_lessons
+        return rollup_retired_lessons(
+            getattr(self, "memory", None), source_capsule_ids=list(capsule_ids),
+            target_capsule_id=AGENT_ROCKO_MASTER_CAPSULE_ID, now_ms=time.time_ns() // 1_000_000,
+            actor=AUTO_LESSON_ACTOR, check=lambda: None)
+
+    def _archive_retiring(self, live, by_id, command_id: str, capsule_ids) -> list[str]:
+        """Wave 17: cancel (where still running) and archive each live target, deepest first, with step command ids
+        derived from command_id. Wave 19: then the enabled schedules of all `capsule_ids` are switched off at once,
+        not at their next due attempt."""
         depths = _capsule_depths(by_id)
+        archived = []
+        for item in sorted(live, key=lambda entry: (-depths[entry.capsule_id], entry.capsule_id)):
+            cancel_command, archive_command = self._retire_step_ids(command_id, item.capsule_id)
+            if item.status in {"active", "waiting", "paused"}:
+                self.transition_capsule(capsule_id=item.capsule_id, status="cancelled", checkpoint_id=None,
+                                        command_id=cancel_command)
+            self.transition_capsule(capsule_id=item.capsule_id, status="archived", checkpoint_id=None,
+                                    command_id=archive_command)
+            archived.append(item.capsule_id)
+        self._disable_retired_schedules(set(capsule_ids), command_id)
+        return archived
+
+    def _disable_retired_schedules(self, capsule_ids: set[str], command_id: str) -> None:
+        """Wave 19: switch off every enabled schedule these retired capsules own. A failure leaves it to the
+        dispatcher, which switches off an archived owner's schedule at its next due attempt."""
+        for schedule in self.agent_graph.snapshot().schedules:
+            if not schedule.enabled or schedule.owner_capsule_id not in capsule_ids:
+                continue
+            try:
+                self.update_schedule(
+                    schedule_id=schedule.schedule_id, interval_ns=schedule.interval_ns,
+                    next_due_at_ns=schedule.next_due_at_ns, enabled=False,
+                    command_id="retire-schedule-" + hashlib.sha256(
+                        f"{command_id}\0{schedule.schedule_id}\0{schedule.revision}".encode("utf-8")).hexdigest()[:40])
+            except Exception as error:
+                self._emit(level="WARNING", event_type="orchestrator.schedule.disable_failed",
+                           message="A retired agent's schedule could not be switched off yet; it is never dispatched.",
+                           details={"schedule_id": schedule.schedule_id, "error": type(error).__name__},
+                           outcome="degraded")
+
+    def _retire_fenced(self, *, principal_id, requested, targets, live, by_id, snapshot, include_descendants,
+                       command_id, authorized) -> dict[str, Any]:
+        """retire_capsules after its targets passed the busy check and were fenced from new work."""
         retired: list[str] = []
         already_archived: list[str] = []
         for item in targets:
             if item.status == "archived":
                 # Archived by this same command earlier (an exact replay) still counts as retired by it.
                 archived_here = bool(self.event_store.read_correlation(
-                    self.agent_graph.stream_id, step_ids(item.capsule_id)[1]))
+                    self.agent_graph.stream_id, self._retire_step_ids(command_id, item.capsule_id)[1]))
                 (retired if archived_here else already_archived).append(item.capsule_id)
         rolled_up_lessons = 0
         if include_descendants and (live or retired):
-            # Wave 18: keep what the retired agents learned before their branch is purged. A replay finds the same
-            # copies already in place and counts them again without rewriting them.
-            from .auto_lesson_learning import AUTO_LESSON_ACTOR, rollup_retired_lessons
-            rolled_up_lessons = rollup_retired_lessons(
-                getattr(self, "memory", None),
-                source_capsule_ids=[*retired, *(item.capsule_id for item in live)],
-                target_capsule_id=AGENT_ROCKO_MASTER_CAPSULE_ID, now_ms=time.time_ns() // 1_000_000,
-                actor=AUTO_LESSON_ACTOR, check=lambda: None)
-        for item in sorted(live, key=lambda entry: (-depths[entry.capsule_id], entry.capsule_id)):
-            cancel_command, archive_command = step_ids(item.capsule_id)
-            if item.status in {"active", "waiting", "paused"}:
-                self.transition_capsule(capsule_id=item.capsule_id, status="cancelled", checkpoint_id=None,
-                                        command_id=cancel_command)
-            self.transition_capsule(capsule_id=item.capsule_id, status="archived", checkpoint_id=None,
-                                    command_id=archive_command)
-            retired.append(item.capsule_id)
+            rolled_up_lessons = self._rollup_retiring_lessons([*retired, *(item.capsule_id for item in live)])
+        retired.extend(self._archive_retiring(live, by_id, command_id, [item.capsule_id for item in targets]))
         retired.sort()
         purged_branches, purged_workspaces = (
-            self._reclaim_retired_branches(snapshot, targets) if include_descendants else ([], 0))
+            self._reclaim_retired_branches(snapshot, targets, authorized) if include_descendants else ([], 0))
         final_snapshot = self.agent_graph.snapshot()
         result = {
             "schema_version": 1,
@@ -3251,7 +3711,8 @@ class OrchestratorFabric:
         with self._schedule_dispatch_lock:
             if self._schedule_dispatcher is None:
                 self._schedule_dispatcher = DurableScheduleDispatcher(
-                    self.agent_graph, handlers, debug_log=self.operation_log)
+                    self.agent_graph, handlers, debug_log=self.operation_log,
+                    admission=self._schedule_owner_admission, skip=self._schedule_owner_retiring)
             else:
                 # These IDs and callbacks come from the verified graph and the
                 # same handler factory above. Retain the verified replay cursor
@@ -3269,6 +3730,7 @@ class OrchestratorFabric:
         maintenance = run_due(store=self.memory, now_ms=observed_at_ns // 1000000, check=check_memory_policy)
         self._recover_missing_cleanup_processes(now_ns=max(int(observed_at_ns), 1))
         self._drain_deferred_execution_archive()
+        self._start_branch_purge_resume()
         return {
             "memory_cleanup": maintenance,
             "receipts": [
@@ -3291,6 +3753,39 @@ class OrchestratorFabric:
             "recovered_indeterminate_count": result.recovered_indeterminate_count,
         }
 
+    def _schedule_owner_retiring(self, schedule: AgentSchedule) -> bool:
+        """Wave 19: a lock-free hint that a due schedule's owner is fenced by a retirement right now, so the
+        dispatcher passes over it without a lease, snapshot or admission (the admission still decides under the lock)."""
+        return schedule.owner_capsule_id in self._retiring_capsules
+
+    def _schedule_owner_admission(self, schedule: AgentSchedule):
+        """Wave 19: reserve a due schedule's owner before its occurrence is claimed, held until the occurrence ends.
+        While the owner is being retired the occurrence stays due (None: skipped this pass, nothing consumed); once
+        the owner is archived the schedule is disabled."""
+        from .application_services import ApplicationServiceError
+
+        reservation = ExitStack()
+        try:
+            reservation.enter_context(self._admit_capsules((schedule.owner_capsule_id,)))
+        except ApplicationServiceError:
+            reservation.close()
+            owner = next((item for item in self.agent_graph.snapshot().capsules
+                          if item.capsule_id == schedule.owner_capsule_id), None)
+            if owner is not None and owner.status == "archived":
+                try:
+                    self.update_schedule(
+                        schedule_id=schedule.schedule_id, interval_ns=schedule.interval_ns,
+                        next_due_at_ns=schedule.next_due_at_ns, enabled=False,
+                        command_id="schedule-retired-" + hashlib.sha256(
+                            f"{schedule.schedule_id}\0{schedule.revision}".encode("utf-8")).hexdigest()[:40])
+                except Exception as error:
+                    self._emit(level="WARNING", event_type="orchestrator.schedule.disable_failed",
+                               message="A retired agent's schedule could not be switched off; it is skipped.",
+                               details={"schedule_id": schedule.schedule_id, "error": type(error).__name__},
+                               outcome="degraded")
+            return None
+        return reservation
+
     def enqueue_message(
         self,
         *,
@@ -3303,6 +3798,16 @@ class OrchestratorFabric:
         deadline_at_ns: int | None,
         command_id: str,
     ) -> dict[str, Any]:
+        # Wave 19: a message is new work for its recipient: refused while it is retired or once it is archived (the
+        # graph checks archival again under its mutation lease).
+        with self._admit_capsules((recipient_capsule_id,)):
+            return self._enqueue_message_admitted(
+                message_id=message_id, sender_capsule_id=sender_capsule_id,
+                recipient_capsule_id=recipient_capsule_id, message_type=message_type, visibility=visibility,
+                payload=payload, deadline_at_ns=deadline_at_ns, command_id=command_id)
+
+    def _enqueue_message_admitted(self, *, message_id, sender_capsule_id, recipient_capsule_id, message_type,
+                                  visibility, payload, deadline_at_ns, command_id) -> dict[str, Any]:
         snapshot = self.agent_graph.snapshot()
         mailbox = next(
             (
@@ -3487,6 +3992,8 @@ class OrchestratorFabric:
         if snapshot is None:
             if request is None:
                 raise KeyError(operation_id)
+            # Wave 19: a branch-owned chat's operation stream lives in the owner's branch file from its first event.
+            self._bind_owner_branch(authority.stream_id, capsule.capsule_id)
             resource_request = governor.resource_request(
                 provider,
                 request,
@@ -5420,6 +5927,7 @@ class OrchestratorFabric:
         return _chat_lifecycle.notification_busy(self, capsule_id)
 
     @using_primary
+    @_admitted_turn(deferred=True)
     def notify(
         self,
         *,
@@ -5513,7 +6021,8 @@ class OrchestratorFabric:
         try:
             turn_scope.enter_context(self._active_chat_registry.turn(
                 capsule_id, request_id, event=explicit_cancellation,
-                duplicate_error_factory=lambda: HarnessNotificationDeferred("session_busy"), on_register=on_register))
+                duplicate_error_factory=lambda: HarnessNotificationDeferred("session_busy"), on_register=on_register,
+                retiring_error_factory=lambda: HarnessNotificationDeferred("session_busy")))
             registered = True
             provider = self._capsule_model_executor(
                 capsule,
@@ -5773,6 +6282,7 @@ class OrchestratorFabric:
         return _chat_lifecycle.completed_chat_reply(self, capsule_id, request_id, prompt)
 
     @using_primary
+    @_admitted_turn()
     def chat(
         self,
         *,
@@ -5830,7 +6340,8 @@ class OrchestratorFabric:
         mediated = False if saved_reply_only else self._mediated_chat_available(capsule)
         with self._active_chat_registry.turn(
                 capsule_id, request_id, event=explicit_cancellation,
-                duplicate_error_factory=lambda: RuntimeError("chat request already has an active executor")):
+                duplicate_error_factory=lambda: RuntimeError("chat request already has an active executor"),
+                retiring_error_factory=self._retiring_error):
             _message_id, command_token = "", ""
             direct_fallback_notice = None
 
@@ -7150,61 +7661,69 @@ class OrchestratorFabric:
             lease_duration_ns=_lease_duration_ns,
         )
         authority = self._operation_authority(operation_id)
-        self._register_operation_projection(authority)
-        created = authority.create(
-            graph,
-            owner_capsule_id=owner_capsule_id,
-            created_at_ns=now_ns,
-            attached_client_ids=_ids(
-                attached_client_ids, "attached_client_id", maximum=64
-            ),
-            command_id=command_id,
-        )
-        plan_value = {
-            "schema_version": 3,
-            "routing_policy_version": self.harness.runtime.routing_policy.version,
-            "operation_id": operation_id,
-            "owner_capsule_id": owner_capsule_id,
-            "graph_sha256": graph.sha256(),
-            "workloads": list(specs),
-            "created_at_ns": now_ns,
-        }
-        if workflow_context is not None:
-            plan_value["workflow_context"] = workflow_context
-        plan_bytes = json.dumps(
-            plan_value,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        plan_artifact = self.artifact_store.put_bytes(
-            plan_bytes,
-            media_type="application/vnd.agent-rocko.orchestrator-operation-plan+json",
-        )
-        master = capsules[AGENT_ROCKO_MASTER_CAPSULE_ID]
-        self.event_store.append_command(
-            command_id=f"{command_id}-bind-plan",
-            command={
-                "operation_id": operation_id,
-                "plan_sha256": plan_artifact.sha256,
-            },
-            stream_id=operation_stream_id(master.session, operation_id),
-            stream_kind="operation",
-            session=master.session,
-            operation_id=operation_id,
-            correlation_id=operation_id,
-            events=(
-                HarnessEventSpec(
-                    "orchestrator.operation.plan_bound",
-                    {
-                        "operation_id": operation_id,
-                        "graph_sha256": graph.sha256(),
-                        "plan_artifact": plan_artifact.as_dict(),
-                    },
+        # Wave 19: the owner's and every workload capsule's admission is held from here until the plan is bound, so
+        # retire_capsules refuses any of them meanwhile; a new operation of a branch owner is routed to its branch
+        # file before its first event, and a new core-owned one claims its stream for the core file.
+        new_operation = authority.snapshot() is None
+        participants = (owner_capsule_id, *(spec["capsule_id"] for spec in specs))
+        with self._admit_capsules(participants, refuse_archived=new_operation):
+            if new_operation:
+                self._bind_owner_branch(authority.stream_id, owner_capsule_id)
+            self._register_operation_projection(authority)
+            created = authority.create(
+                graph,
+                owner_capsule_id=owner_capsule_id,
+                created_at_ns=now_ns,
+                attached_client_ids=_ids(
+                    attached_client_ids, "attached_client_id", maximum=64
                 ),
-            ),
-        )
+                command_id=command_id,
+            )
+            plan_value = {
+                "schema_version": 3,
+                "routing_policy_version": self.harness.runtime.routing_policy.version,
+                "operation_id": operation_id,
+                "owner_capsule_id": owner_capsule_id,
+                "graph_sha256": graph.sha256(),
+                "workloads": list(specs),
+                "created_at_ns": now_ns,
+            }
+            if workflow_context is not None:
+                plan_value["workflow_context"] = workflow_context
+            plan_bytes = json.dumps(
+                plan_value,
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            plan_artifact = self.artifact_store.put_bytes(
+                plan_bytes,
+                media_type="application/vnd.agent-rocko.orchestrator-operation-plan+json",
+            )
+            master = capsules[AGENT_ROCKO_MASTER_CAPSULE_ID]
+            self.event_store.append_command(
+                command_id=f"{command_id}-bind-plan",
+                command={
+                    "operation_id": operation_id,
+                    "plan_sha256": plan_artifact.sha256,
+                },
+                stream_id=operation_stream_id(master.session, operation_id),
+                stream_kind="operation",
+                session=master.session,
+                operation_id=operation_id,
+                correlation_id=operation_id,
+                events=(
+                    HarnessEventSpec(
+                        "orchestrator.operation.plan_bound",
+                        {
+                            "operation_id": operation_id,
+                            "graph_sha256": graph.sha256(),
+                            "plan_artifact": plan_artifact.as_dict(),
+                        },
+                    ),
+                ),
+            )
         self._emit(
             level="INFO",
             event_type="orchestrator.operation.created",
@@ -8552,6 +9071,12 @@ class OrchestratorFabric:
         executors = {
             spec["workload_id"]: executor_for(spec) for spec in plan["workloads"]
         }
+        # Wave 19: the owner and every capsule with a workload are reserved before the supervisor's broker admission
+        # and until its owner thread has finished (its final durable writes and cleanup included, even after run()
+        # returned "draining"), so none of them can be retired meanwhile. A terminal operation admits nothing and
+        # needs no reservation.
+        participants = (plan["owner_capsule_id"], *(spec["capsule_id"] for spec in plan["workloads"]))
+        terminal = snapshot is not None and snapshot.status in {"completed", "failed", "cancelled"}
         result = RecursiveOperationSupervisor(
             authority,
             self.resource_broker,
@@ -8572,6 +9097,7 @@ class OrchestratorFabric:
             max_admissions_per_pass=max_workers,
             cancellation=cancellation,
             end_cause=_end_cause,
+            owner_admission=None if terminal else (lambda: self._admit_capsules(participants)),
         )
         return {
             "supervisor_status": result.status,
@@ -8824,8 +9350,11 @@ class OrchestratorFabric:
             )
             if capsule_id is not None and not capsules:
                 raise KeyError("Selected orchestrator does not exist")
+            # Wave 19: archived capsules add no history, and a purged one must never be re-bound with an empty index.
             results = []
             for capsule in capsules:
+                if capsule.status == "archived":
+                    continue
                 results.append(
                     self.historical_archive.refresh(
                         default_chat_history_binding(

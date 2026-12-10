@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 from contextlib import closing
 import sqlite3
@@ -14,8 +15,9 @@ import stat
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
@@ -49,6 +51,80 @@ _OPAQUE_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}\Z")
 _BRANCH_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 BRANCH_DIRECTORY_NAME = "branches"
 _BRANCH_FILE_SUFFIXES = ("", "-wal", "-shm", "-journal")
+# Wave 19: new branch files live in their own subdirectory, branches/v2/<sha256(branch_id)[:32]>.sqlite3 (relative
+# name "v2/<hex>.sqlite3"). Every earlier file sits directly in branches/ and no raw branch id holds a separator, so no
+# new name can ever equal an old one. harness_branch_files maps each branch to its file and is the authority for which
+# file a branch owns.
+BRANCH_FILE_DIRECTORY_NAME = "v2"
+# Wave 19: core-only routing tables. The generation moves on every bind and purge, so every store instance on this file
+# reloads its routes. A harness_branch_purges row is either retire_capsules' authorized disposal intent (status
+# 'authorized': not a tombstone yet, the only thing maintenance resumes a disposal from) or a disposal manifest (status
+# 'purging'): a tombstone, so the branch is never bound or opened again, and every stream it held is tombstoned in
+# harness_purged_streams, so no late write recreates one in the core file. harness_branch_owners maps each top-level
+# owner capsule to its branch id exactly; harness_core_streams holds new streams claimed for core-owned work.
+_BRANCH_ROUTING_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS harness_stream_branches (
+        stream_id TEXT PRIMARY KEY,
+        branch_id TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS harness_stream_branches_branch_idx
+        ON harness_stream_branches(branch_id);
+    CREATE TABLE IF NOT EXISTS harness_branch_meta (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), generation INTEGER NOT NULL
+    );
+    INSERT OR IGNORE INTO harness_branch_meta VALUES(1, 0);
+    CREATE TABLE IF NOT EXISTS harness_branch_purges (
+        branch_id TEXT PRIMARY KEY,
+        streams_json TEXT NOT NULL,
+        db_removed INTEGER NOT NULL DEFAULT 0,
+        indexes_cleaned INTEGER NOT NULL DEFAULT 0,
+        complete INTEGER NOT NULL DEFAULT 0,
+        updated_at_ns INTEGER NOT NULL,
+        filename TEXT,
+        operations_json TEXT NOT NULL DEFAULT '[]',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_retry_at_ms INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'purging',
+        command_id TEXT,
+        capsules_json TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE TABLE IF NOT EXISTS harness_purged_streams (
+        stream_id TEXT PRIMARY KEY,
+        branch_id TEXT NOT NULL,
+        purged_at_ms INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS harness_branch_files (
+        branch_id TEXT PRIMARY KEY,
+        filename TEXT NOT NULL UNIQUE,
+        created_at_ms INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS harness_branch_owners (
+        owner_capsule_id TEXT PRIMARY KEY,
+        branch_id TEXT NOT NULL UNIQUE,
+        created_at_ms INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS harness_core_streams (
+        stream_id TEXT PRIMARY KEY,
+        claimed_at_ms INTEGER NOT NULL
+    );
+"""
+_BRANCH_ROUTING_TABLE_NAMES = ("harness_stream_branches", "harness_branch_meta", "harness_branch_purges",
+                               "harness_purged_streams", "harness_branch_files", "harness_branch_owners",
+                               "harness_core_streams")
+# Columns harness_branch_purges gained after its first (Wave 19 draft) shape; added in place when missing.
+_BRANCH_PURGE_COLUMNS = (("filename", "TEXT"), ("operations_json", "TEXT NOT NULL DEFAULT '[]'"),
+                         ("attempts", "INTEGER NOT NULL DEFAULT 0"), ("next_retry_at_ms", "INTEGER NOT NULL DEFAULT 0"),
+                         ("status", "TEXT NOT NULL DEFAULT 'purging'"), ("command_id", "TEXT"),
+                         ("capsules_json", "TEXT NOT NULL DEFAULT '[]'"))
+# A disposal manifest (a tombstone), as opposed to an authorized intent that has not started yet.
+_PURGE_TOMBSTONE = "status<>'authorized'"
+# A failed disposal is retried after 30 s, doubling per failure up to 30 min, so stuck branches never starve others.
+_PURGE_RETRY_BASE_MS = 30_000
+_PURGE_RETRY_MAX_MS = 30 * 60 * 1000
+# Routing and identity tables are not history: they never enter the history schema digest.
+_ROUTING_TABLES = (*_BRANCH_ROUTING_TABLE_NAMES, "harness_branch_identity")
+# Wave 19: branch files disposed of in this process; no store instance opens a connection to one again.
+_DISPOSED_BRANCH_FILES: set[str] = set()
 _EVENT_TYPE = re.compile(r"\A[a-z0-9][a-z0-9._-]{0,127}\Z")
 _HASH = re.compile(r"\A[0-9a-f]{64}\Z")
 _STREAM_KINDS = frozenset({"session", "operation"})
@@ -62,6 +138,22 @@ class HarnessEventStoreError(RuntimeError):
 
 class HarnessEventStoreIntegrityError(HarnessEventStoreError):
     """Raised when durable event state fails a hash or continuity check."""
+
+
+class HarnessBranchPurgedError(HarnessEventStoreError):
+    """Wave 19: the branch was purged; its tombstone refuses every bind and open."""
+
+
+class HarnessStreamPurgedError(HarnessBranchPurgedError, ValueError):
+    """Wave 19: the stream belonged to a purged branch; its tombstone refuses every bind and append, core included."""
+
+
+class HarnessStreamOwnershipError(HarnessEventStoreError):
+    """Wave 19: the stream already belongs to other work (another branch, or core-owned work)."""
+
+
+class _StreamRoutedElsewhere(HarnessEventStoreError):
+    """Wave 19: inside a core append, the stream turned out bound to a branch (by another store instance)."""
 
 
 class HarnessCommandConflictError(HarnessEventStoreError):
@@ -190,12 +282,158 @@ def _branch_id(value: Any) -> str:
 
 def safe_branch_id(value: str) -> str:
     """Wave 18: the branch id for an owner identifier: itself when it is already a safe file name component, else a
-    stable digest of it."""
+    stable digest of it. Wave 19: unchanged, so every persisted route keeps its logical branch id; file names live in
+    their own namespace (branch_file_name), and HarnessEventStore.owner_branch_id records each owner's id exactly."""
     if isinstance(value, str) and _BRANCH_ID.fullmatch(value) and ".." not in value:
         return value
     if not isinstance(value, str) or not value:
         raise ValueError("branch owner must be a nonempty identifier")
     return "b-" + _sha256(value.encode("utf-8"))[:40]
+
+
+def branch_file_name(branch_id: str) -> str:
+    """Wave 19: the name, relative to branches/, of a new branch file: v2/<first 32 lowercase hex of
+    sha256(branch_id)>.sqlite3. Derived from the whole exact id, so ids differing only in case get different files on
+    case-insensitive storage; in its own subdirectory, so it never equals a file of an earlier version (all of them
+    sit directly in branches/, and no raw branch id such as b-<hex> or h-<hex> holds a separator)."""
+    return BRANCH_FILE_DIRECTORY_NAME + "/" + _sha256(_branch_id(branch_id).encode("utf-8"))[:32] + ".sqlite3"
+
+
+def _legacy_branch_file_names(branch_id: str) -> tuple[str, str, str]:
+    """Wave 19: the names earlier versions gave a branch's file: the raw id (Wave 18), b-<sha256[:32]> and
+    h-<sha256[:32]> (Wave 19 drafts). None is ever created again; an existing one is used only once its ownership is
+    proven (it records this branch, or a Wave 18 raw-id file holds only streams routed to this branch)."""
+    digest = _sha256(branch_id.encode("utf-8"))[:32]
+    return f"{branch_id}.sqlite3", f"b-{digest}.sqlite3", f"h-{digest}.sqlite3"
+
+
+def _is_branch_revision(revision) -> bool:
+    """Wave 19: a stream revision of a branch stream: (core revision..., "branch", branch revision...)."""
+    return isinstance(revision, (tuple, list)) and len(revision) > 4 and revision[4] == "branch"
+
+
+def _existing_file_uri(path: Path) -> str:
+    """Wave 19: an SQLite URI that opens an existing file only (mode=rw never creates it again after an unlink)."""
+    return path.as_uri() + "?mode=rw"
+
+
+def _read_branch_file(path: Path, timeout_s: float) -> tuple[str | None, dict[str, str | None], bool]:
+    """Wave 19: the branch id an existing branch file records (None when it records none), its streams (stream id to
+    operation id, None for a session stream) and whether it has any schema at all. Any read failure is an integrity
+    error: the file is neither opened nor deleted on a guess."""
+    try:
+        with closing(sqlite3.connect(_existing_file_uri(path), uri=True, timeout=timeout_s,
+                                     isolation_level=None)) as connection:
+            tables = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            identity = None
+            if "harness_branch_identity" in tables:
+                row = connection.execute("SELECT branch_id FROM harness_branch_identity WHERE singleton=1").fetchone()
+                identity = None if row is None else str(row[0])
+            streams = {} if "harness_streams" not in tables else {
+                str(row[0]): (None if row[1] is None else str(row[1]))
+                for row in connection.execute("SELECT stream_id, operation_id FROM harness_streams")}
+    except sqlite3.Error as error:
+        raise HarnessEventStoreIntegrityError("branch database identity can't be read") from error
+    return identity, streams, bool(tables)
+
+
+def _branch_guard_file(database_path: Path) -> Path | None:
+    """Wave 19: the lock file guarding one branch database file's lifetime, keyed by its name under branches/
+    (case-folded where the platform folds case): <harness>/harness-execution-locks/branch-<digest>.lock. Every
+    connection to the file holds it shared until it closes; a disposal holds it exclusively. None outside branches/."""
+    for parent in database_path.parents:
+        if parent.name == BRANCH_DIRECTORY_NAME:
+            key = os.path.normcase(database_path.relative_to(parent).as_posix())
+            return parent.parent / "harness-execution-locks" / (
+                "branch-" + _sha256(key.encode("utf-8"))[:40] + ".lock")
+    return None
+
+
+_GUARD_SLOTS = 512  # Windows: byte slots a shared guard holder picks one of; the exclusive holder locks them all.
+
+
+class _BranchGuard:
+    """Wave 19: one held shared or exclusive branch guard (see _branch_guard_file). POSIX uses flock. msvcrt has no
+    shared locks, so on Windows a shared holder locks one of _GUARD_SLOTS bytes at random and the exclusive holder all
+    of them, which no shared holder can overlap."""
+
+    def __init__(self, descriptor: int, offset: int, length: int) -> None:
+        self._descriptor: int | None = descriptor
+        self._offset, self._length = offset, length
+
+    def release(self) -> None:
+        descriptor, self._descriptor = self._descriptor, None
+        if descriptor is None:
+            return
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                os.lseek(descriptor, self._offset, os.SEEK_SET)
+                msvcrt.locking(descriptor, msvcrt.LK_UNLCK, self._length)
+            else:
+                import fcntl
+
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+    def __del__(self) -> None:
+        try:
+            self.release()
+        except Exception:
+            pass
+
+
+def _acquire_branch_guard(path: Path, *, exclusive: bool, timeout_s: float) -> _BranchGuard:
+    """Wave 19: take one branch guard, waiting up to `timeout_s` while a conflicting holder has it."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.is_symlink():
+        raise HarnessEventStoreError("branch guard must be a regular file")
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise HarnessEventStoreError("branch guard must be a regular file")
+        deadline = time.monotonic() + timeout_s
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    offset, length = (1, _GUARD_SLOTS) if exclusive else (1 + random.randrange(_GUARD_SLOTS), 1)
+                    os.lseek(descriptor, offset, os.SEEK_SET)
+                    msvcrt.locking(descriptor, msvcrt.LK_NBLCK, length)
+                    return _BranchGuard(descriptor, offset, length)
+                import fcntl
+
+                fcntl.flock(descriptor, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+                return _BranchGuard(descriptor, 0, 0)
+            except OSError as error:
+                if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK,
+                                       getattr(errno, "EDEADLOCK", errno.EDEADLK)):
+                    raise
+            if time.monotonic() >= deadline:
+                raise HarnessEventStoreError("branch database is in use" if exclusive
+                                             else "branch database is being disposed of")
+            time.sleep(0.005)
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+class _GuardedConnection(sqlite3.Connection):
+    """Wave 19: a branch database connection that holds its file's shared guard until it is closed, so no disposal
+    can unlink the file beneath a live connection (or be refused by one)."""
+
+    _branch_guard: _BranchGuard | None = None
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            guard, self._branch_guard = self._branch_guard, None
+            if guard is not None:
+                guard.release()
 
 
 def _event_type(value: Any) -> str:
@@ -495,7 +733,8 @@ def _history_schema_digest(connection) -> int:
     indexes keep history proofs while any table or trigger change invalidates them."""
     rows = connection.execute(
         "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table', 'trigger') "
-        "AND name NOT LIKE 'sqlite_%' AND tbl_name NOT IN ('harness_stream_branches') "
+        "AND name NOT LIKE 'sqlite_%' AND tbl_name NOT IN ("
+        + ",".join(f"'{name}'" for name in _ROUTING_TABLES) + ") "
         "ORDER BY type, name").fetchall()
     canonical = json.dumps([(row[0], row[1], row[2], row[3]) for row in rows],
                            separators=(",", ":"), ensure_ascii=True).encode("utf-8")
@@ -542,7 +781,8 @@ class HarnessEventStore:
     """SQLite-backed event authority with atomic idempotent command appends."""
 
     # A lock wait that runs out kills a chat turn, and every writer here is short. Eight chats starting at once ran out 5 s.
-    def __init__(self, database_path: str | Path, *, busy_timeout_ms: int = 30_000, _is_branch: bool = False) -> None:
+    def __init__(self, database_path: str | Path, *, busy_timeout_ms: int = 30_000, _is_branch: bool = False,
+                 _create: bool = True, _branch_identity: str | None = None) -> None:
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         if isinstance(busy_timeout_ms, bool) or not isinstance(busy_timeout_ms, int):
             raise TypeError("busy_timeout_ms must be an integer")
@@ -559,14 +799,39 @@ class HarnessEventStore:
         self._branch_lock = threading.RLock()
         self._branch_routes: dict[str, str] = {}
         self._branch_stores: dict[str, HarnessEventStore] = {}
+        # Wave 19: routes follow the core generation row; purged branches are tombstones; resolved branch file paths.
+        self._routing_enabled = False
+        self._routes_generation: int | None = None
+        self._pending_generation: int | None = None
+        self._purged_branches: set[str] = set()
+        self._purged_streams: set[str] = set()
+        self._branch_paths: dict[str, Path] = {}
+        self._owner_branches: dict[str, str] = {}  # Wave 19: registered owner capsule -> branch id (never changes).
+        self._holder_lock = threading.Lock()
         self._wal_holder = None
+        # Wave 19: a branch store may create its file only while its core store opens it for the first time; every
+        # later connection opens the existing file only, and none at all once the branch was disposed of.
+        self._may_create = bool(_create) or not self._is_branch
+        self._disposed = False
+        # Wave 19: a branch file's lifetime guard (held shared by every connection to it), and the branch id a new
+        # branch file records in the same transaction that creates its schema.
+        self._guard_file = _branch_guard_file(self.database_path) if self._is_branch else None
+        self._new_identity = None if _branch_identity is None or not self._is_branch else _branch_id(_branch_identity)
+        # Wave 19: a branch store's core store (weak) and branch id, set once its core opened and verified it: every
+        # later connection checks the core's disposal tombstone under its guard, and joins the core's lazy snapshot.
+        self._core_ref: Callable[[], HarnessEventStore | None] | None = None
+        self._core_branch_id: str | None = None
+        self._schema_guard: tuple[int, int, bool, int | None] | None = None  # (st_ino, schema_version, ok, digest)
         self._prepare_path()
         self._initialize()
-        if not self._is_branch:
+        if self._is_branch:
+            self._may_create = False
+        else:
             self._initialize_branch_routes()
-        # Held and never used. The last connection to close would checkpoint and delete the WAL each time.
-        # Wave 18: any thread may close it (a branch store opens on whichever thread first touches the branch).
-        self._wal_holder = self._new_connection(check_same_thread=False)
+            # Held and never used. The last connection to close would checkpoint and delete the WAL each time.
+            # Wave 19: core stores only; a branch store holds no idle connection, so nothing keeps a disposed
+            # branch file open.
+            self._wal_holder = self._new_connection(check_same_thread=False)
         if (self.database_path.parent / "harness-execution-locks").exists():
             # OW34: cap synchronous startup lock cleanup so thousands of accumulated
             # lock files on slow storage never stall cold boot; idle passes drain the rest.
@@ -583,83 +848,447 @@ class HarnessEventStore:
             self._branch_stores.clear()
         for store in stores:
             store.close()
-        holder, self._wal_holder = self._wal_holder, None
+        with self._holder_lock:
+            holder, self._wal_holder = self._wal_holder, None
         if holder is not None:
             holder.close()
 
     def _initialize_branch_routes(self) -> None:
-        """Create the core routing table once (a read-only check otherwise) and load every route into memory."""
+        """Create the core routing tables once (a read-only check otherwise) and load every route into memory."""
         connection = self._connect()
         try:
-            present = connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='harness_stream_branches'").fetchone()
-            if present is None:
+            present = {str(row[0]) for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name IN ("
+                + ",".join(f"'{name}'" for name in _BRANCH_ROUTING_TABLE_NAMES) + ")")}
+            columns = set() if "harness_branch_purges" not in present else {
+                str(row[1]) for row in connection.execute("PRAGMA table_info(harness_branch_purges)")}
+            missing = [(name, kind) for name, kind in _BRANCH_PURGE_COLUMNS
+                       if "harness_branch_purges" in present and name not in columns]
+            if len(present) < len(_BRANCH_ROUTING_TABLE_NAMES) or missing:
                 try:
                     connection.executescript(
-                        """
-                        BEGIN IMMEDIATE;
-                        CREATE TABLE IF NOT EXISTS harness_stream_branches (
-                            stream_id TEXT PRIMARY KEY,
-                            branch_id TEXT NOT NULL
-                        );
-                        CREATE INDEX IF NOT EXISTS harness_stream_branches_branch_idx
-                            ON harness_stream_branches(branch_id);
-                        COMMIT;
-                        """
-                    )
+                        "BEGIN IMMEDIATE;" + _BRANCH_ROUTING_SCHEMA
+                        + "".join(f"ALTER TABLE harness_branch_purges ADD COLUMN {name} {kind};"
+                                  for name, kind in missing) + "COMMIT;")
                 except sqlite3.OperationalError:
-                    # A read-only store keeps every stream in this file; nothing can be routed.
+                    # A read-only store keeps every stream in this file; nothing new can be routed.
                     if connection.in_transaction:
                         connection.execute("ROLLBACK")
-                    return
+                    if "harness_stream_branches" not in present:
+                        return
+        finally:
+            connection.close()
+        self._routing_enabled = True
+        self._sync_branch_routes(force=True)
+
+    def _load_branch_routes(self) -> tuple[int | None, dict[str, str], set[str], set[str]]:
+        """Wave 19: the routing generation, every route, every purged branch and every purged stream, read in one
+        fresh snapshot (never a caller's pinned one, which could be older than a route another instance just bound)."""
+        connection = self._new_connection()
+        try:
+            connection.execute("BEGIN")
+            try:
+                row = connection.execute("SELECT generation FROM harness_branch_meta WHERE singleton=1").fetchone()
+                generation = None if row is None else int(row[0])
+            except sqlite3.OperationalError:
+                generation = None
             routes = {
                 str(row[0]): str(row[1])
                 for row in connection.execute("SELECT stream_id, branch_id FROM harness_stream_branches")
                 if isinstance(row[0], str) and isinstance(row[1], str) and _BRANCH_ID.fullmatch(row[1])
                 and ".." not in row[1]
             }
+            try:
+                purged = {str(row[0]) for row in connection.execute(
+                    f"SELECT branch_id FROM harness_branch_purges WHERE {_PURGE_TOMBSTONE}")}
+            except sqlite3.OperationalError:
+                try:  # A read-only store on a file without the status column: every row is a manifest.
+                    purged = {str(row[0]) for row in connection.execute("SELECT branch_id FROM harness_branch_purges")}
+                except sqlite3.OperationalError:
+                    purged = set()
+            try:
+                purged_streams = {str(row[0]) for row in connection.execute(
+                    "SELECT stream_id FROM harness_purged_streams")}
+            except sqlite3.OperationalError:
+                purged_streams = set()
+            return generation, routes, purged, purged_streams
         finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
             connection.close()
+
+    def _route_generation(self) -> int | None:
+        """Wave 19: the core routing generation (one row on the held connection), or None when it can't be read."""
+        try:
+            with self._holder_lock:
+                holder = self._wal_holder
+                if holder is not None:
+                    rows = holder.execute("SELECT generation FROM harness_branch_meta WHERE singleton=1").fetchall()
+                else:
+                    with closing(self._new_connection()) as connection:
+                        rows = connection.execute(
+                            "SELECT generation FROM harness_branch_meta WHERE singleton=1").fetchall()
+        except (sqlite3.Error, HarnessEventStoreError):
+            return None
+        return int(rows[0][0]) if rows else None
+
+    def _sync_branch_routes(self, *, force: bool = False) -> None:
+        """Wave 19: reload the routes when another store instance (or process) bound or purged a branch since the
+        last load, so no instance appends a routed stream to the core file or opens a purged branch. One indexed row
+        is read per call; the routes reload only when its generation moved."""
+        if self._is_branch or not self._routing_enabled:
+            return
+        if not force:
+            generation = self._route_generation()
+            if generation is None or generation == self._routes_generation:
+                return
+        evicted: list[HarnessEventStore] = []
         with self._branch_lock:
-            self._branch_routes.update(routes)
+            generation, routes, purged, purged_streams = self._load_branch_routes()
+            self._branch_routes = routes
+            self._purged_branches = purged
+            self._purged_streams = purged_streams
+            self._routes_generation = generation
+            live = set(routes.values())
+            for branch_id in [key for key in self._branch_stores if key in purged or key not in live]:
+                store = self._branch_stores.pop(branch_id)
+                store._disposed = store._disposed or branch_id in purged
+                evicted.append(store)
+                self._branch_paths.pop(branch_id, None)
+        for store in evicted:
+            store.close()
+
+    def _bump_route_generation(self, connection) -> None:
+        """Inside the caller's write transaction: move the routing generation, and keep this instance's cache current
+        when nothing else moved it since this instance last loaded."""
+        connection.execute("UPDATE harness_branch_meta SET generation=generation+1 WHERE singleton=1")
+        row = connection.execute("SELECT generation FROM harness_branch_meta WHERE singleton=1").fetchone()
+        new = None if row is None else int(row[0])
+        if new is not None and self._routes_generation is not None and new == self._routes_generation + 1:
+            self._pending_generation = new
+        else:
+            self._pending_generation = None
+
+    def _settle_route_generation(self) -> None:
+        """After the caller's commit: adopt the generation its own change produced (see _bump_route_generation)."""
+        pending, self._pending_generation = self._pending_generation, None
+        if pending is not None and self._routes_generation == pending - 1:
+            self._routes_generation = pending
 
     def _branch_root(self) -> Path:
         return self.database_path.parent / BRANCH_DIRECTORY_NAME
 
+    def branch_database_path(self, branch_id: str) -> Path:
+        """Wave 19: the database file of one branch. harness_branch_files is the authority; a branch with no row there
+        uses a file an earlier version created for it when its ownership is proven (_legacy_branch_file), else the new
+        branches/v2/<sha256(branch_id)[:32]>.sqlite3 (lowercase hex, so ids differing only in case never share one)."""
+        branch_id = _branch_id(branch_id)
+        cached = self._branch_paths.get(branch_id)
+        if cached is not None:
+            return cached
+        filename = self._mapped_branch_file(branch_id)
+        if filename is not None:
+            path = self._branch_root() / filename
+            self._branch_paths[branch_id] = path
+            return path
+        return self._branch_root() / (self._legacy_branch_file(branch_id) or branch_file_name(branch_id))
+
     def _branch_path(self, branch_id: str) -> Path:
-        return self._branch_root() / f"{branch_id}.sqlite3"
+        return self.branch_database_path(branch_id)
+
+    def _mapped_branch_files(self, branch_id: str | None = None) -> dict[str, str]:
+        """Wave 19: branch id to file name as harness_branch_files records them (one branch, or all), read fresh. A
+        recorded name outside the names a branch may own is an integrity error."""
+        try:
+            with closing(self._new_connection()) as connection:
+                rows = connection.execute(
+                    "SELECT branch_id, filename FROM harness_branch_files"
+                    + ("" if branch_id is None else " WHERE branch_id=?"),
+                    () if branch_id is None else (branch_id,)).fetchall()
+        except sqlite3.OperationalError:
+            return {}
+        mapped = {}
+        for row in rows:
+            owner, filename = str(row[0]), str(row[1])
+            if filename != branch_file_name(owner) and filename not in _legacy_branch_file_names(owner):
+                raise HarnessEventStoreIntegrityError("recorded branch database file name is invalid")
+            mapped[owner] = filename
+        return mapped
+
+    def _mapped_branch_file(self, branch_id: str) -> str | None:
+        return self._mapped_branch_files(branch_id).get(branch_id)
+
+    def _branch_file_missing(self, branch_id: str) -> bool:
+        """Wave 19: whether a branch has no database file on disk under its recorded name, or (none recorded) under
+        any name an earlier version or this one would give it."""
+        mapped = self._mapped_branch_file(branch_id)
+        names = (mapped,) if mapped is not None else (*_legacy_branch_file_names(branch_id), branch_file_name(branch_id))
+        root = self._branch_root()
+        return not any(os.path.lexists(root / name) for name in names)
+
+    def _routed_streams(self, branch_id: str) -> set[str]:
+        """Wave 19: the streams routed to one branch, read fresh."""
+        with closing(self._new_connection()) as connection:
+            return {str(row[0]) for row in connection.execute(
+                "SELECT stream_id FROM harness_stream_branches WHERE branch_id=?", (branch_id,))}
+
+    def _legacy_branch_file(self, branch_id: str) -> str | None:
+        """Wave 19: a file an earlier version created for this branch, used only when its ownership is proven: it
+        records this branch, or (a Wave 18 file named after the raw id, which records none) it holds at least one
+        stream and only streams routed to this branch here. An empty file recording no owner is never claimed. The
+        directory entry must match exactly, case included."""
+        root = self._branch_root()
+        try:
+            names = set(os.listdir(root))
+        except OSError:
+            return None
+        routed = None
+        for filename in _legacy_branch_file_names(branch_id):
+            path = root / filename
+            if filename not in names or not stat.S_ISREG(path.lstat().st_mode):
+                continue
+            identity, streams, _schema = _read_branch_file(path, self.busy_timeout_ms / 1000)
+            if identity is not None:
+                if identity == branch_id:
+                    return filename
+                continue
+            if filename != f"{branch_id}.sqlite3":
+                continue
+            routed = self._routed_streams(branch_id) if routed is None else routed
+            if streams and set(streams) <= routed:
+                return filename
+        return None
+
+    def _record_branch_file(self, branch_id: str, filename: str) -> None:
+        """Wave 19: record which file a branch owns, refusing a purged branch (checked in the same transaction) and a
+        file another branch already owns."""
+        connection = self._new_connection()
+        purged = False
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute(f"SELECT 1 FROM harness_branch_purges WHERE branch_id=? AND {_PURGE_TOMBSTONE}",
+                                  (branch_id,)).fetchone() is not None:
+                purged = True
+            else:
+                row = connection.execute("SELECT filename FROM harness_branch_files WHERE branch_id=?",
+                                         (branch_id,)).fetchone()
+                if row is None:
+                    connection.execute("INSERT INTO harness_branch_files VALUES (?, ?, ?)",
+                                       (branch_id, filename, time.time_ns() // 1_000_000))
+                elif row[0] != filename:
+                    raise HarnessEventStoreIntegrityError("branch already owns another database file")
+            connection.execute("COMMIT")
+        except sqlite3.IntegrityError as error:
+            raise HarnessEventStoreIntegrityError("branch database file belongs to another branch") from error
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+        if purged:
+            self._purged_branches.add(branch_id)
+            raise HarnessBranchPurgedError("branch was purged and can't be reopened")
+
+    def _purge_recorded(self, branch_id: str) -> bool:
+        """Wave 19: whether the core file holds a disposal manifest (tombstone) for this branch, read fresh. An
+        authorized intent that has not started is not one."""
+        try:
+            with closing(self._new_connection()) as connection:
+                return connection.execute(
+                    f"SELECT 1 FROM harness_branch_purges WHERE branch_id=? AND {_PURGE_TOMBSTONE}",
+                    (branch_id,)).fetchone() is not None
+        except sqlite3.OperationalError:
+            return False
+
+    @contextmanager
+    def _branch_io_lock(self, branch_id: str) -> Iterator[None]:
+        """Wave 19: exclusive across threads and processes (an execution lease file) for opening or creating one
+        branch file and for disposing of it, so no open can race the disposal. Never waited for while the in-memory
+        routing lock is held."""
+        deadline = time.monotonic() + self.busy_timeout_ms / 1000
+        while True:
+            try:
+                lease = self.acquire_execution_lease("harness-branch-io/" + branch_id)
+                break
+            except HarnessExecutionLeaseUnavailable:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.005)
+        with lease:
+            yield
+
+    @contextmanager
+    def _branch_file_guard(self, path: Path, *, exclusive: bool) -> Iterator[None]:
+        """Wave 19: hold one branch file's lifetime guard (see _branch_guard_file); exclusive waits until no
+        connection to the file is open, in any thread or process, and admits none until it is released."""
+        guard_file = _branch_guard_file(path)
+        if guard_file is None:
+            yield
+            return
+        guard = _acquire_branch_guard(guard_file, exclusive=exclusive, timeout_s=self.busy_timeout_ms / 1000)
+        try:
+            yield
+        finally:
+            guard.release()
 
     def _open_branch(self, branch_id: str) -> "HarnessEventStore":
         store = self._branch_stores.get(branch_id)
         if store is not None:
             return store
-        with self._branch_lock:
+        if branch_id in self._purged_branches:
+            raise HarnessBranchPurgedError("branch was purged and can't be reopened")
+        # Wave 19: the cross-process branch lock is waited for without the in-memory routing lock held; while it is
+        # held no other open (in this instance or any other) and no disposal of this branch can run.
+        with self._branch_io_lock(branch_id):
             store = self._branch_stores.get(branch_id)
-            if store is None:
-                store = HarnessEventStore(self._branch_path(branch_id), busy_timeout_ms=self.busy_timeout_ms,
-                                          _is_branch=True)
+            if store is not None:
+                return store
+            # Its tombstone is read again under the lock.
+            if self._purge_recorded(branch_id):
+                with self._branch_lock:
+                    self._purged_branches.add(branch_id)
+                raise HarnessBranchPurgedError("branch was purged and can't be reopened")
+            path, store = self._attach_branch_file(branch_id)
+            with self._branch_lock:
+                self._branch_paths[branch_id] = path
                 self._branch_stores[branch_id] = store
             return store
 
+    def _attach_branch_file(self, branch_id: str) -> tuple[Path, "HarnessEventStore"]:
+        """Wave 19 (under the branch lock): the branch's store, on its recorded file, a proven file of an earlier
+        version (adopted), or a new branches/v2/ file created exclusively. An unrecorded file already at the new name
+        is used only when it records this branch; every existing file must record this branch (a proven Wave 18 file
+        is given the record), so no file with no or another owner is ever claimed."""
+        root = self._branch_root()
+        filename = self._mapped_branch_file(branch_id)
+        adopt = False
+        if filename is None:
+            legacy = self._legacy_branch_file(branch_id)
+            if legacy is not None:
+                filename, adopt = legacy, True
+            else:
+                filename = branch_file_name(branch_id)
+                if any(os.path.lexists(str(root / filename) + suffix) for suffix in _BRANCH_FILE_SUFFIXES):
+                    identity = (_read_branch_file(root / filename, self.busy_timeout_ms / 1000)[0]
+                                if os.path.lexists(root / filename) else None)
+                    if identity != branch_id:
+                        raise HarnessEventStoreIntegrityError("an unrecorded branch database file is in the way")
+                    adopt = True  # Ours (it records this branch): recorded below, after it is verified again.
+                else:
+                    self._record_branch_file(branch_id, filename)  # Before the file exists.
+        path = root / filename
+        if os.fspath(path) in _DISPOSED_BRANCH_FILES:
+            raise HarnessBranchPurgedError("branch was purged and can't be reopened")
+        created = False
+        if not os.path.lexists(path):
+            if adopt:
+                raise HarnessEventStoreIntegrityError("the proven branch database file disappeared")
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if not stat.S_ISDIR(path.parent.lstat().st_mode):
+                raise HarnessEventStoreError("branch database directory must be a real directory")
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600))
+            created = True
+        try:
+            # An empty new file takes its schema and its branch id in one transaction (_initialize).
+            store = HarnessEventStore(path, busy_timeout_ms=self.busy_timeout_ms, _is_branch=True, _create=False,
+                                      _branch_identity=branch_id)
+        except BaseException:
+            if created:
+                self._discard_new_branch_file(path)
+            raise
+        try:
+            store._verify_branch_identity(branch_id, adopt=adopt)
+            if adopt:
+                self._record_branch_file(branch_id, filename)  # After its identity is recorded inside.
+        except BaseException:
+            store.close()
+            if created:
+                self._discard_new_branch_file(path)
+            raise
+        store._core_ref, store._core_branch_id = weakref.ref(self), branch_id
+        return path, store
+
+    @staticmethod
+    def _discard_new_branch_file(path: Path) -> None:
+        for suffix in _BRANCH_FILE_SUFFIXES:
+            try:
+                Path(str(path) + suffix).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _verify_branch_identity(self, branch_id: str, *, adopt: bool = False) -> None:
+        """Wave 19 (branch store): the file must record this branch. A new file records it from its schema transaction
+        on, so a file recording none is accepted only when its Wave 18 ownership was proven (`adopt`; the record is
+        written now). Any other, missing or unreadable identity is an integrity error, and the file is never claimed."""
+        connection = self._connect()
+        try:
+            try:
+                row = connection.execute("SELECT branch_id FROM harness_branch_identity WHERE singleton=1").fetchone()
+            except sqlite3.OperationalError as error:
+                if "no such table" not in str(error):
+                    raise HarnessEventStoreIntegrityError("branch database identity can't be read") from error
+                row = None
+            if row is None and adopt:
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute(
+                    "CREATE TABLE IF NOT EXISTS harness_branch_identity ("
+                    "singleton INTEGER PRIMARY KEY CHECK(singleton=1), branch_id TEXT NOT NULL)")
+                connection.execute("INSERT OR IGNORE INTO harness_branch_identity VALUES(1, ?)", (branch_id,))
+                row = connection.execute("SELECT branch_id FROM harness_branch_identity WHERE singleton=1").fetchone()
+                connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise HarnessEventStoreIntegrityError("branch database identity can't be read") from error
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+        if row is None:
+            raise HarnessEventStoreIntegrityError("branch database records no owner")
+        if row[0] != branch_id:
+            raise HarnessEventStoreIntegrityError("branch database belongs to another branch")
+
     def bind_stream_branch(self, stream_id: str, branch_id: str) -> None:
-        """Route a not-yet-written stream to its branch database. A stream already in this core file stays here."""
+        """Route a not-yet-written stream to its branch database. A stream already in this core file stays here.
+        Wave 19: a purged branch (its tombstone stays) is refused, by every instance, and so is a stream already bound
+        to another branch or claimed for core-owned work (HarnessStreamOwnershipError)."""
         if self._is_branch:
             raise HarnessEventStoreError("only the core event store routes streams to branches")
         stream_id = _opaque_id(stream_id, "stream_id")
         branch_id = _branch_id(branch_id)
+        if not self._routing_enabled:
+            raise HarnessEventStoreError("this event store can't route streams to branches")
         with self._branch_lock:
+            self._sync_branch_routes()
+            if branch_id in self._purged_branches:
+                raise HarnessBranchPurgedError("branch was purged and can't be reopened")
+            if stream_id in self._purged_streams:
+                raise HarnessStreamPurgedError("stream belonged to a purged branch")
             current = self._branch_routes.get(stream_id)
             if current is not None:
                 if current != branch_id:
-                    raise HarnessEventStoreError("stream is already bound to another branch")
+                    raise HarnessStreamOwnershipError("stream is already bound to another branch")
                 return
             connection = self._connect()
+            purged = purged_stream = core_owned = False
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 row = connection.execute(
                     "SELECT branch_id FROM harness_stream_branches WHERE stream_id=?", (stream_id,)).fetchone()
-                if row is not None:
+                if connection.execute(
+                        f"SELECT 1 FROM harness_branch_purges WHERE branch_id=? AND {_PURGE_TOMBSTONE}",
+                        (branch_id,)).fetchone() is not None:
+                    purged = True
+                elif connection.execute(
+                        "SELECT 1 FROM harness_purged_streams WHERE stream_id=?", (stream_id,)).fetchone() is not None:
+                    purged_stream = True
+                elif row is not None:
                     current = str(row[0])
+                elif connection.execute(
+                        "SELECT 1 FROM harness_core_streams WHERE stream_id=?", (stream_id,)).fetchone() is not None:
+                    core_owned = True
                 elif connection.execute(
                         "SELECT 1 FROM harness_streams WHERE stream_id=?", (stream_id,)).fetchone() is not None:
                     connection.execute("COMMIT")
@@ -668,42 +1297,214 @@ class HarnessEventStore:
                     connection.execute(
                         "INSERT INTO harness_stream_branches (stream_id, branch_id) VALUES (?, ?)",
                         (stream_id, branch_id))
+                    self._bump_route_generation(connection)
                     current = branch_id
                 connection.execute("COMMIT")
             except BaseException:
+                self._pending_generation = None
                 if connection.in_transaction:
                     connection.execute("ROLLBACK")
                 raise
             finally:
                 connection.close()
+            if purged:
+                self._purged_branches.add(branch_id)
+                raise HarnessBranchPurgedError("branch was purged and can't be reopened")
+            if purged_stream:
+                self._purged_streams.add(stream_id)
+                raise HarnessStreamPurgedError("stream belonged to a purged branch")
+            if core_owned:
+                raise HarnessStreamOwnershipError("stream belongs to core-owned work")
             self._branch_routes[stream_id] = current
+            self._settle_route_generation()
             if current != branch_id:
-                raise HarnessEventStoreError("stream is already bound to another branch")
+                raise HarnessStreamOwnershipError("stream is already bound to another branch")
+
+    def check_stream_route(self, stream_id: str, branch_id: str | None) -> None:
+        """Wave 19: the read-only twin of bind_stream_branch (a branch id) and claim_core_stream (None): raises what
+        that call would refuse (a purged branch or stream, another owner's route, a core claim) and records nothing."""
+        if self._is_branch or not self._routing_enabled:
+            return
+        stream_id = _opaque_id(stream_id, "stream_id")
+        branch_id = None if branch_id is None else _branch_id(branch_id)
+        connection = self._new_connection()
+        try:
+            if branch_id is not None and connection.execute(
+                    f"SELECT 1 FROM harness_branch_purges WHERE branch_id=? AND {_PURGE_TOMBSTONE}",
+                    (branch_id,)).fetchone() is not None:
+                raise HarnessBranchPurgedError("branch was purged and can't be reopened")
+            if connection.execute("SELECT 1 FROM harness_purged_streams WHERE stream_id=?",
+                                  (stream_id,)).fetchone() is not None:
+                raise HarnessStreamPurgedError("stream belonged to a purged branch")
+            row = connection.execute("SELECT branch_id FROM harness_stream_branches WHERE stream_id=?",
+                                     (stream_id,)).fetchone()
+            if row is not None and str(row[0]) != branch_id:
+                raise HarnessStreamOwnershipError("stream is already bound to another branch")
+            if row is None and branch_id is not None and connection.execute(
+                    "SELECT 1 FROM harness_core_streams WHERE stream_id=?", (stream_id,)).fetchone() is not None:
+                raise HarnessStreamOwnershipError("stream belongs to core-owned work")
+        finally:
+            connection.close()
+
+    def claim_core_stream(self, stream_id: str) -> None:
+        """Wave 19: claim a new stream of core-owned (Rocko's) work for the core file before its first event, in the
+        same routing write transaction every bind takes: a stream already bound to a branch is refused
+        (HarnessStreamOwnershipError) and a tombstoned one too (HarnessStreamPurgedError), and while it is claimed no
+        branch can bind it (from its first event on it lives in this file, where a bind leaves it). So Rocko's
+        canonical record never lands in another owner's purge scope."""
+        if self._is_branch:
+            raise HarnessEventStoreError("only the core event store claims streams")
+        stream_id = _opaque_id(stream_id, "stream_id")
+        if not self._routing_enabled:
+            return  # Nothing can be routed away from this file.
+        connection = self._new_connection()
+        error: HarnessEventStoreError | None = None
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute("SELECT 1 FROM harness_stream_branches WHERE stream_id=?",
+                                  (stream_id,)).fetchone() is not None:
+                error = HarnessStreamOwnershipError("stream is already bound to another branch")
+            elif connection.execute("SELECT 1 FROM harness_purged_streams WHERE stream_id=?",
+                                    (stream_id,)).fetchone() is not None:
+                error = HarnessStreamPurgedError("stream belonged to a purged branch")
+            else:
+                connection.execute("INSERT OR IGNORE INTO harness_core_streams VALUES (?, ?)",
+                                   (stream_id, time.time_ns() // 1_000_000))
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+        if error is not None:
+            raise error
+
+    def owner_branch_id(self, owner_capsule_id: str, *, register: bool = False, may_adopt: bool | None = None) -> str:
+        """Wave 19: the logical branch id of one top-level branch owner capsule, recorded exactly in
+        harness_branch_owners when it is first registered: safe_branch_id(owner), so two owners never share one branch.
+        A literal owner id another owner already holds is refused as ambiguous. Unregistered (register=False), the id
+        registration would record is answered without recording it.
+
+        Upgrade: the derived id may already be in use by a live Wave 18 branch (routes, a file record, a disposal row,
+        or a raw-id file on disk) that recorded no owner. `may_adopt` says whether that use can only be this owner's
+        own branch (default: only for a literal owner id, whose Wave 18 branch had that very id). When it can't, or
+        another owner holds the id, the owner gets b2-<sha256("owner-v2:" + owner)[:32]> (salted until unused in all
+        those places), so a new owner never takes over, and its retirement never deletes, another owner's branch."""
+        if not isinstance(owner_capsule_id, str) or not owner_capsule_id:
+            raise ValueError("branch owner must be a nonempty identifier")
+        cached = self._owner_branches.get(owner_capsule_id)
+        if cached is not None:
+            return cached
+        candidate = safe_branch_id(owner_capsule_id)
+        if self._is_branch or not self._routing_enabled:
+            return candidate
+        literal = candidate == owner_capsule_id
+        adopt = literal if may_adopt is None else bool(may_adopt)
+        connection = self._new_connection()
+        try:
+            if register:
+                connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT branch_id FROM harness_branch_owners WHERE owner_capsule_id=?",
+                                     (owner_capsule_id,)).fetchone()
+            if row is None:
+                holder = connection.execute("SELECT owner_capsule_id FROM harness_branch_owners WHERE branch_id=?",
+                                            (candidate,)).fetchone()
+                if holder is not None and literal:
+                    raise HarnessEventStoreIntegrityError("branch id is ambiguous: another owner already holds it")
+                branch_id = candidate
+                if holder is not None or (not adopt and self._branch_id_in_use(connection, candidate)):
+                    branch_id = self._unused_owner_branch_id(connection, owner_capsule_id)
+                if not register:
+                    return branch_id
+                connection.execute("INSERT INTO harness_branch_owners VALUES (?, ?, ?)",
+                                   (owner_capsule_id, branch_id, time.time_ns() // 1_000_000))
+            else:
+                branch_id = str(row[0])
+            if connection.in_transaction:
+                connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+        self._owner_branches[owner_capsule_id] = branch_id
+        return branch_id
+
+    def _branch_id_in_use(self, connection, branch_id: str) -> bool:
+        """Wave 19 (on the caller's core connection): whether a branch id is already used: held by an owner, routed,
+        given a file, authorized for or past disposal, or named by a Wave 18 raw-id file under branches/."""
+        if connection.execute(
+                "SELECT 1 FROM harness_branch_owners WHERE branch_id=?1 UNION ALL "
+                "SELECT 1 FROM harness_stream_branches WHERE branch_id=?1 UNION ALL "
+                "SELECT 1 FROM harness_branch_files WHERE branch_id=?1 UNION ALL "
+                "SELECT 1 FROM harness_branch_purges WHERE branch_id=?1 LIMIT 1", (branch_id,)).fetchone() is not None:
+            return True
+        return os.path.lexists(self._branch_root() / _legacy_branch_file_names(branch_id)[0])
+
+    def _unused_owner_branch_id(self, connection, owner_capsule_id: str) -> str:
+        """Wave 19: a b2- branch id for an owner whose derived id is taken, unused everywhere _branch_id_in_use looks."""
+        for salt in range(64):
+            material = "owner-v2:" + owner_capsule_id if not salt else f"owner-v2:{salt}:{owner_capsule_id}"
+            branch_id = "b2-" + _sha256(material.encode("utf-8"))[:32]
+            if not self._branch_id_in_use(connection, branch_id):
+                return branch_id
+        raise HarnessEventStoreIntegrityError("no unused branch id is left for this owner")
 
     def stream_branch(self, stream_id: str) -> str | None:
         """The branch a stream is routed to, or None when it lives in the core file."""
         if self._is_branch or not isinstance(stream_id, str):
             return None
+        self._sync_branch_routes()
         return self._branch_routes.get(stream_id)
 
-    def _store_for_stream(self, stream_id: Any) -> "HarnessEventStore":
+    def stream_branches(self, stream_ids) -> dict[str, str]:
+        """Wave 19: the branch each routed stream of `stream_ids` is bound to (routes synced once); others are left out."""
+        if self._is_branch:
+            return {}
+        self._sync_branch_routes()
         routes = self._branch_routes
-        if not routes or self._is_branch or not isinstance(stream_id, str):
+        return {stream_id: routes[stream_id] for stream_id in stream_ids if stream_id in routes}
+
+    def _routes_present(self) -> bool:
+        """Wave 19: whether any stream is routed (after catching up with other instances); False for a branch."""
+        if self._is_branch:
+            return False
+        self._sync_branch_routes()
+        return bool(self._branch_routes)
+
+    def _store_for_stream(self, stream_id: Any, *, sync: bool = True) -> "HarnessEventStore":
+        """The store holding this stream. `sync=False` only right after the caller synced (a batch of streams)."""
+        if self._is_branch or not isinstance(stream_id, str):
             return self
-        branch_id = routes.get(stream_id)
+        if sync:
+            self._sync_branch_routes()
+        branch_id = self._branch_routes.get(stream_id)
         if branch_id is None:
             return self
         return self._open_branch(branch_id)
 
+    def is_stream_purged(self, stream_id: str) -> bool:
+        """Wave 19: whether a stream belonged to a purged branch (its tombstone refuses every bind and append)."""
+        if self._is_branch or not isinstance(stream_id, str):
+            return False
+        self._sync_branch_routes()
+        return stream_id in self._purged_streams
+
     def _store_for_append(self, stream_id: Any, stream_kind: Any, session: Any) -> "HarnessEventStore":
-        """A new operation stream of a branch-routed session joins that session's branch before its first event."""
+        """A new operation stream of a branch-routed session joins that session's branch before its first event.
+        Wave 19: a purged stream, or a new operation stream of a purged session, is refused (never written to core)."""
         store = self._store_for_stream(stream_id)
-        if store is not self or not self._branch_routes or stream_kind != "operation":
+        if store is not self:
+            return store
+        if stream_id in self._purged_streams:
+            raise HarnessStreamPurgedError("stream belonged to a purged branch")
+        if stream_kind != "operation":
             return store
         try:
-            branch_id = self._branch_routes.get(session_stream_id(session))
+            session_stream = session_stream_id(session)
         except (TypeError, ValueError):
             return self  # The append itself reports the invalid session.
+        if session_stream in self._purged_streams:
+            raise HarnessStreamPurgedError("session belonged to a purged branch")
+        branch_id = self._branch_routes.get(session_stream)
         if branch_id is None:
             return self
         try:
@@ -713,72 +1514,415 @@ class HarnessEventStore:
         return self._store_for_stream(stream_id)
 
     def _all_stores(self) -> tuple["HarnessEventStore", ...]:
-        if self._is_branch or (not self._branch_routes and not self._branch_stores):
+        if self._is_branch:
+            return (self,)
+        self._sync_branch_routes()
+        if not self._branch_routes and not self._branch_stores:
             return (self,)
         with self._branch_lock:
-            branch_ids = sorted(set(self._branch_routes.values()) | set(self._branch_stores))
+            branch_ids = sorted((set(self._branch_routes.values()) | set(self._branch_stores))
+                                - self._purged_branches)
         stores: list[HarnessEventStore] = [self]
+        unopened = [branch_id for branch_id in branch_ids if branch_id not in self._branch_stores]
+        mapped = self._mapped_branch_files() if unopened else {}
+        root = self._branch_root()
+        try:
+            names = set(os.listdir(root)) if unopened else set()
+        except OSError:
+            names = set()
         for branch_id in branch_ids:
-            if branch_id not in self._branch_stores and not self._branch_path(branch_id).exists():
+            if branch_id not in self._branch_stores and not (
+                    os.path.lexists(root / mapped[branch_id]) if branch_id in mapped
+                    else any(name in names for name in _legacy_branch_file_names(branch_id))):
                 continue  # Bound but not written yet.
-            stores.append(self._open_branch(branch_id))
+            try:
+                stores.append(self._open_branch(branch_id))
+            except HarnessBranchPurgedError:
+                continue  # Purged meanwhile: nothing of it is listed.
         return tuple(stores)
 
     def _routed_revision(self, store: "HarnessEventStore", revision):
         """A revision key for data kept inside a branch file: the caller's core revision plus the branch's own, so a
-        rewrite of branch history invalidates it too. None when the branch has no valid revision guard."""
+        rewrite of branch history invalidates it too. None when the branch has no valid revision guard. Wave 19: a
+        key that already is a stream revision (stream_history_revision of a branch stream) is kept as it is."""
         if store is self:
             return revision
+        if _is_branch_revision(revision):
+            return tuple(revision)
         branch_revision = store.context_history_revision()
         if branch_revision is None or revision is None:
             return None
         return (*tuple(revision), "branch", *tuple(branch_revision))
 
+    def stream_history_revision(self, stream_id: str):
+        """Wave 19: the history revision guarding one stream's proofs. A core stream has the core revision; a branch
+        stream has the core revision folded with its branch file's own, so a change in either invalidates it. None
+        when a guard is missing or the stream was purged: nothing may then be reused, and no proof is saved. The
+        tombstone is checked before the stream's branch is resolved (a half-purged branch still has its routes)."""
+        stream_id = _opaque_id(stream_id, "stream_id")
+        if self.is_stream_purged(stream_id):
+            return None
+        store = self._store_for_stream(stream_id, sync=False)
+        core = self.context_history_revision()
+        if store is self:
+            return core
+        return self._routed_revision(store, core)
+
     def purge_branch(self, branch_id: str) -> dict[str, Any]:
-        """Forget every route of one branch and delete its database file (and WAL/SHM/journal). Irreversible."""
+        """Delete one branch's database file (and WAL/SHM/journal) and forget its routes. Irreversible.
+
+        Wave 19: resumable and tombstoned. Under the branch lock (no open, creation or other disposal of the branch)
+        and the file's exclusive guard (no live connection to it, in any thread or process): 1) the operations the
+        file owns are read, then one transaction commits the disposal manifest (the branch's streams, the exact file
+        name and those operations; an authorized intent becomes it) and tombstones every routed stream: from then on
+        neither the branch nor any of its streams can be bound, opened or appended to again, the core file included.
+        2) The cached branch store is disposed of. 3) The files are unlinked by the recorded name, after checking the
+        file belongs to this branch, and db_removed is set. 4) Only then are the route rows deleted. A failure at any
+        stage records a later retry time (backoff), and a retry resumes from the manifest. complete_branch_purge()
+        marks it complete once the caller's cleanup is done; the row stays as the tombstone."""
         if self._is_branch:
             raise HarnessEventStoreError("only the core event store purges branches")
         branch_id = _branch_id(branch_id)
-        with self._branch_lock:
+        if not self._routing_enabled:
+            raise HarnessEventStoreError("this event store can't purge branches")
+        try:
+            return self._purge_branch(branch_id)
+        except BaseException:
+            try:
+                self.defer_branch_purge(branch_id)
+            except Exception:
+                pass  # The original failure is what the caller needs to see.
+            raise
+
+    def _purge_branch(self, branch_id: str) -> dict[str, Any]:
+        self._sync_branch_routes()
+        with self._branch_io_lock(branch_id):
+            status = self.branch_purge_status(branch_id)
+            started = status is not None and status["status"] != "authorized"
+            filename = None if status is None else status["filename"]
+            if filename is None:
+                filename = self._mapped_branch_file(branch_id) or self._legacy_branch_file(branch_id)
+            path = None if filename is None else self._branch_root() / filename
+            with nullcontext() if path is None else self._branch_file_guard(path, exclusive=True):
+                operations: list[str] = []
+                if not started and path is not None and path.exists():
+                    # Read under both locks: no writer can add an operation to the file after this scan.
+                    routed = self._routed_streams(branch_id)
+                    _identity, streams, _schema = _read_branch_file(path, self.busy_timeout_ms / 1000)
+                    operations = sorted({operation for stream, operation in streams.items()
+                                         if operation is not None and stream in routed})
+                (purged_streams, operations, filename, bound, db_removed, indexes_cleaned,
+                 complete) = self._commit_branch_manifest(branch_id, filename, operations)
+                with self._branch_lock:
+                    self._purged_branches.add(branch_id)  # Routes stay until step 4; the tombstones refuse them.
+                    self._purged_streams.update(purged_streams)
+                    store = self._branch_stores.pop(branch_id, None)
+                    self._branch_paths.pop(branch_id, None)
+                if store is not None:
+                    store._disposed = True
+                    store.close()
+                if not db_removed:
+                    self._unlink_branch_files(branch_id, filename, set(purged_streams))
+                    self._mark_branch_purge(branch_id, "db_removed")
+                    db_removed = True
+        if bound:
             connection = self._connect()
             try:
                 connection.execute("BEGIN IMMEDIATE")
-                purged_streams = [str(row[0]) for row in connection.execute(
-                    "SELECT stream_id FROM harness_stream_branches WHERE branch_id=? ORDER BY stream_id",
-                    (branch_id,))]
                 connection.execute("DELETE FROM harness_stream_branches WHERE branch_id=?", (branch_id,))
+                self._bump_route_generation(connection)
                 connection.execute("COMMIT")
             except BaseException:
+                self._pending_generation = None
                 if connection.in_transaction:
                     connection.execute("ROLLBACK")
                 raise
             finally:
                 connection.close()
-            for stream_id in [key for key, value in self._branch_routes.items() if value == branch_id]:
-                self._branch_routes.pop(stream_id, None)
-            store = self._branch_stores.pop(branch_id, None)
-            if store is not None:
-                store.close()
-            removed = False
-            root = self._branch_root()
+            with self._branch_lock:
+                for stream_id in [key for key, value in self._branch_routes.items() if value == branch_id]:
+                    self._branch_routes.pop(stream_id, None)
+            self._settle_route_generation()
+        return {"branch_id": branch_id, "purged_streams": purged_streams, "purged_operations": list(operations),
+                "filename": filename, "db_removed": db_removed, "indexes_cleaned": indexes_cleaned,
+                "complete": complete}
+
+    def _commit_branch_manifest(self, branch_id: str, filename: str | None, operations: list[str]):
+        """Wave 19 (purge_branch step 1): commit the disposal manifest and tombstone the branch's routed streams in
+        one transaction. An authorized intent (or no row) becomes a fresh manifest; an existing manifest keeps its
+        recorded file name and operations and gains any stream bound since."""
+        now_ns = time.time_ns()
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            bound = [str(row[0]) for row in connection.execute(
+                "SELECT stream_id FROM harness_stream_branches WHERE branch_id=? ORDER BY stream_id", (branch_id,))]
+            manifest = connection.execute(
+                "SELECT streams_json, db_removed, indexes_cleaned, complete, filename, operations_json, status "
+                "FROM harness_branch_purges WHERE branch_id=?", (branch_id,)).fetchone()
+            mapped = connection.execute("SELECT filename FROM harness_branch_files WHERE branch_id=?",
+                                        (branch_id,)).fetchone()
+            if mapped is not None:
+                filename = str(mapped[0])
+            if manifest is None or manifest[6] == "authorized":
+                purged_streams = bound
+                db_removed = indexes_cleaned = complete = False
+                values = (json.dumps(purged_streams, separators=(",", ":")), now_ns, filename,
+                          json.dumps(operations, separators=(",", ":")), branch_id)
+                if manifest is None:
+                    connection.execute(
+                        "INSERT INTO harness_branch_purges (streams_json, db_removed, indexes_cleaned, complete, "
+                        "updated_at_ns, filename, operations_json, status, branch_id) "
+                        "VALUES (?, 0, 0, 0, ?, ?, ?, 'purging', ?)", values)
+                else:
+                    connection.execute(
+                        "UPDATE harness_branch_purges SET streams_json=?, updated_at_ns=?, filename=?, "
+                        "operations_json=?, status='purging' WHERE branch_id=?", values)
+                changed = True
+            else:
+                saved = json.loads(manifest[0])
+                saved_operations = json.loads(manifest[5] or "[]")
+                if (not isinstance(saved, list) or not all(isinstance(item, str) for item in saved)
+                        or not isinstance(saved_operations, list)
+                        or not all(isinstance(item, str) for item in saved_operations)):
+                    raise HarnessEventStoreIntegrityError("branch disposal manifest is unreadable")
+                operations = saved_operations
+                purged_streams = sorted(set(saved) | set(bound))
+                changed = purged_streams != sorted(saved)
+                if manifest[4] is not None:
+                    filename = str(manifest[4])
+                if changed or manifest[4] is None:
+                    connection.execute(
+                        "UPDATE harness_branch_purges SET streams_json=?, filename=?, updated_at_ns=? "
+                        "WHERE branch_id=?",
+                        (json.dumps(purged_streams, separators=(",", ":")), filename, now_ns, branch_id))
+                db_removed, indexes_cleaned, complete = bool(manifest[1]), bool(manifest[2]), bool(manifest[3])
+            connection.execute(
+                "INSERT OR IGNORE INTO harness_purged_streams (stream_id, branch_id, purged_at_ms) "
+                "SELECT stream_id, branch_id, ? FROM harness_stream_branches WHERE branch_id=?",
+                (now_ns // 1_000_000, branch_id))
+            if changed:
+                self._bump_route_generation(connection)
+            connection.execute("COMMIT")
+        except BaseException:
+            self._pending_generation = None
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+        self._settle_route_generation()
+        return purged_streams, operations, filename, bound, db_removed, indexes_cleaned, complete
+
+    def _unlink_branch_files(self, branch_id: str, filename: str | None, routed: set[str]) -> None:
+        """Wave 19 (the caller holds the branch lock and the file's exclusive guard): unlink a purged branch's file
+        and sidecars by their recorded name, after checking the file records this branch (or, a Wave 18 raw-id file
+        recording none, holds at least one stream and only its streams; or, its own new file, has no schema at all).
+        The path is marked disposed first, so no store in this process opens a connection to it again."""
+        if filename is None:
+            return  # No file was ever created for this branch.
+        if filename != branch_file_name(branch_id) and filename not in _legacy_branch_file_names(branch_id):
+            raise HarnessEventStoreIntegrityError("recorded branch database file name is invalid")
+        root = self._branch_root()
+        directories = [root] + ([root / BRANCH_FILE_DIRECTORY_NAME] if "/" in filename else [])
+        for directory in directories:
             try:
-                root_mode = root.lstat().st_mode
+                mode = directory.lstat().st_mode
             except FileNotFoundError:
-                root_mode = None
-            if root_mode is not None:
-                if stat.S_ISLNK(root_mode) or not stat.S_ISDIR(root_mode):
-                    raise HarnessEventStoreError("branch database root must be a real directory")
-                for suffix in _BRANCH_FILE_SUFFIXES:
-                    path = root / f"{branch_id}.sqlite3{suffix}"
-                    try:
-                        mode = path.lstat().st_mode
-                    except FileNotFoundError:
-                        continue
-                    if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
-                        raise HarnessEventStoreError("branch database files must be regular files")
-                    path.unlink(missing_ok=True)
-                    removed = removed or suffix == ""
-        return {"branch_id": branch_id, "purged_streams": purged_streams, "db_removed": removed}
+                return
+            if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+                raise HarnessEventStoreError("branch database root must be a real directory")
+        paths = [root / (filename + suffix) for suffix in _BRANCH_FILE_SUFFIXES]
+        for item in paths:
+            try:
+                mode = item.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+                raise HarnessEventStoreError("branch database files must be regular files")
+        if paths[0].exists():
+            identity, streams, schema = _read_branch_file(paths[0], self.busy_timeout_ms / 1000)
+            if identity is not None:
+                owned = identity == branch_id
+            elif filename == branch_file_name(branch_id):
+                owned = not schema  # Created and never initialized: it holds nothing.
+            else:
+                owned = filename == f"{branch_id}.sqlite3" and bool(streams) and set(streams) <= routed
+            if not owned:
+                raise HarnessEventStoreIntegrityError("branch database belongs to another branch")
+        _DISPOSED_BRANCH_FILES.add(os.fspath(paths[0]))
+        for item in paths:
+            item.unlink(missing_ok=True)
+
+    def _mark_branch_purge(self, branch_id: str, *columns: str) -> None:
+        assignments = ", ".join(f"{column}=1" for column in columns)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(f"UPDATE harness_branch_purges SET {assignments}, updated_at_ns=? WHERE branch_id=?",
+                               (time.time_ns(), branch_id))
+            connection.execute("COMMIT")
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+
+    def defer_branch_purge(self, branch_id: str, *, now_ms: int | None = None) -> None:
+        """Wave 19: record one failed disposal attempt: one more attempt, and no retry before an exponential backoff
+        (30 s doubling per failure, at most 30 min), so a stuck branch never starves later disposals."""
+        branch_id = _branch_id(branch_id)
+        now_ms = time.time_ns() // 1_000_000 if now_ms is None else int(now_ms)
+        connection = self._new_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT attempts FROM harness_branch_purges WHERE branch_id=?",
+                                     (branch_id,)).fetchone()
+            if row is not None:
+                attempts = int(row[0]) + 1
+                delay = min(_PURGE_RETRY_BASE_MS * 2 ** min(attempts - 1, 6), _PURGE_RETRY_MAX_MS)
+                connection.execute(
+                    "UPDATE harness_branch_purges SET attempts=?, next_retry_at_ms=?, updated_at_ns=? "
+                    "WHERE branch_id=?", (attempts, now_ms + delay, time.time_ns(), branch_id))
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+
+    def complete_branch_purge(self, branch_id: str) -> bool:
+        """Wave 19: mark a purged branch's disposal complete after the caller cleaned its index rows and workspaces.
+        Only when its file and every sidecar are gone and no route row is left (checked under the branch lock and in
+        the same transaction); the manifest row stays as the tombstone. False when not done yet (or never purged)."""
+        if self._is_branch:
+            raise HarnessEventStoreError("only the core event store purges branches")
+        branch_id = _branch_id(branch_id)
+        status = self.branch_purge_status(branch_id)
+        if status is None or not status["db_removed"]:
+            return False
+        filename = status["filename"]
+        if status["complete"]:
+            self._remove_branch_guard(filename)
+            return True
+        with self._branch_io_lock(branch_id):
+            if filename is not None and any(os.path.lexists(str(self._branch_root() / filename) + suffix)
+                                            for suffix in _BRANCH_FILE_SUFFIXES):
+                return False
+            connection = self._new_connection()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                if connection.execute("SELECT 1 FROM harness_stream_branches WHERE branch_id=? LIMIT 1",
+                                      (branch_id,)).fetchone() is not None:
+                    return False
+                connection.execute(
+                    "UPDATE harness_branch_purges SET indexes_cleaned=1, complete=1, updated_at_ns=? "
+                    "WHERE branch_id=? AND db_removed=1", (time.time_ns(), branch_id))
+                connection.execute("DELETE FROM harness_branch_files WHERE branch_id=?", (branch_id,))
+                connection.execute("COMMIT")
+            finally:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                connection.close()
+        self._remove_branch_guard(filename)
+        return True
+
+    def _remove_branch_guard(self, filename: str | None) -> None:
+        """Wave 19: unlink a completed disposal's branch-<digest>.lock (no guard held), so retired branches leave no
+        lock file behind. Its file and every sidecar are gone and its tombstone refuses every open, so nothing needs
+        the guard again; a file still held open elsewhere (Windows) simply stays."""
+        guard_file = None if filename is None else _branch_guard_file(self._branch_root() / filename)
+        if guard_file is None:
+            return
+        try:
+            guard_file.unlink()
+        except OSError:
+            pass
+
+    def branch_purge_status(self, branch_id: str) -> dict[str, Any] | None:
+        """Wave 19: one branch's disposal row (an authorized intent, status 'authorized', or a manifest, status
+        'purging'), or None when its disposal was never authorized or started."""
+        branch_id = _branch_id(branch_id)
+        try:
+            with closing(self._new_connection()) as connection:
+                row = connection.execute(
+                    "SELECT streams_json, db_removed, indexes_cleaned, complete, updated_at_ns, filename, "
+                    "operations_json, attempts, next_retry_at_ms, status, command_id, capsules_json "
+                    "FROM harness_branch_purges WHERE branch_id=?", (branch_id,)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        if row is None:
+            return None
+        return {"branch_id": branch_id, "purged_streams": list(json.loads(row[0])), "db_removed": bool(row[1]),
+                "indexes_cleaned": bool(row[2]), "complete": bool(row[3]), "updated_at_ns": int(row[4]),
+                "filename": None if row[5] is None else str(row[5]),
+                "purged_operations": list(json.loads(row[6] or "[]")), "attempts": int(row[7]),
+                "next_retry_at_ms": int(row[8]), "status": str(row[9]),
+                "command_id": None if row[10] is None else str(row[10]),
+                "capsule_ids": list(json.loads(row[11] or "[]"))}
+
+    def authorize_branch_disposal(self, branch_id: str, *, command_id: str, capsule_ids: Sequence[str]) -> bool:
+        """Wave 19: persist retire_capsules' authorized disposal intent for one branch before its first lifecycle
+        write: the retirement command, the exact capsules it retires and the branch's validated file name (when it
+        has one yet). It is not a tombstone; purge_branch turns it into the manifest, and maintenance resumes a
+        disposal only from such rows, never from archived lifecycle states alone. An existing row is kept (an exact
+        replay, or an earlier authorization). True when this call recorded it."""
+        if self._is_branch:
+            raise HarnessEventStoreError("only the core event store records branch disposals")
+        branch_id = _branch_id(branch_id)
+        command_id = _opaque_id(command_id, "command_id")
+        capsules = sorted({_opaque_id(item, "capsule_id") for item in capsule_ids})
+        if not self._routing_enabled:
+            return False  # Nothing is ever routed to a branch from a store that can't route.
+        filename = self._mapped_branch_file(branch_id) or self._legacy_branch_file(branch_id)
+        connection = self._new_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            inserted = connection.execute(
+                "INSERT OR IGNORE INTO harness_branch_purges (branch_id, streams_json, updated_at_ns, filename, "
+                "status, command_id, capsules_json) VALUES (?, '[]', ?, ?, 'authorized', ?, ?)",
+                (branch_id, time.time_ns(), filename, command_id,
+                 json.dumps(capsules, separators=(",", ":")))).rowcount == 1
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+        return inserted
+
+    def revoke_branch_disposal(self, branch_id: str, *, command_id: str) -> bool:
+        """Wave 19: withdraw this command's authorized disposal intent while its disposal has not started (the
+        retirement failed before archiving anything). A manifest, or another command's intent, is never removed."""
+        if self._is_branch or not self._routing_enabled:
+            return False
+        connection = self._new_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            removed = connection.execute(
+                "DELETE FROM harness_branch_purges WHERE branch_id=? AND status='authorized' AND command_id=?",
+                (_branch_id(branch_id), command_id)).rowcount == 1
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+        return removed
+
+    def incomplete_branch_purges(self, *, now_ms: int | None = None, limit: int = 16) -> list[str]:
+        """Wave 19: branches whose disposal was authorized or started, is not complete and is due for a retry
+        (next_retry_at_ms has passed), soonest due first, for a resume pass. A failing branch moves back, so it never
+        starves the others."""
+        if self._is_branch or not self._routing_enabled:
+            return []
+        now_ms = time.time_ns() // 1_000_000 if now_ms is None else int(now_ms)
+        try:
+            with closing(self._new_connection()) as connection:
+                return [str(row[0]) for row in connection.execute(
+                    "SELECT branch_id FROM harness_branch_purges WHERE complete=0 AND next_retry_at_ms<=? "
+                    "ORDER BY next_retry_at_ms, updated_at_ns, branch_id LIMIT ?",
+                    (now_ms, max(1, min(int(limit), 256))))]
+        except sqlite3.OperationalError:
+            return []
 
     def _execution_lock_root(self) -> Path:
         lock_root = self.database_path.parent / "harness-execution-locks"
@@ -994,17 +2138,30 @@ class HarnessEventStore:
         """Source295: run a group of reads on this thread inside one SQLite read transaction. WAL keeps the snapshot
         from its first read to its end, so an append by another connection can't land between the reads. The store's
         read methods borrow it (their own BEGIN, COMMIT and close leave it open); a write inside is refused. Nested
-        calls share the outer snapshot. Wave 18: every open branch store pins its own snapshot alongside."""
-        branches = () if self._is_branch else tuple(self._branch_stores.values())
-        if branches:
-            with ExitStack() as stack:
-                stack.enter_context(self._read_snapshot_here())
-                for store in branches:
-                    stack.enter_context(store.read_snapshot())
+        calls share the outer snapshot. Wave 18: every open branch store pins its own snapshot alongside. Wave 19: a
+        branch store pins lazily: one that a read inside the block actually touches opens and pins its own snapshot on
+        first use (on this thread), held until the outermost block exits; an untouched branch opens no connection and
+        takes no guard, so a damaged, busy or disposing branch file never affects reads of the core or of others."""
+        if self._is_branch or getattr(self._pinned, "frame", None) is not None:
+            with self._read_snapshot_here():
                 yield
             return
-        with self._read_snapshot_here():
-            yield
+        frame: list[tuple[HarnessEventStore, sqlite3.Connection]] = []
+        self._pinned.frame = frame
+        try:
+            with self._read_snapshot_here():
+                yield
+        finally:
+            self._pinned.frame = None
+            for store, connection in reversed(frame):
+                store._pinned.connection = None
+                try:
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                finally:
+                    connection.close()
 
     @contextmanager
     def _read_snapshot_here(self) -> Iterator[None]:
@@ -1012,6 +2169,9 @@ class HarnessEventStore:
             yield
             return
         connection = self._connect()
+        if isinstance(connection, _SnapshotConnection):
+            yield  # Wave 19: pinned just now by its core's snapshot, which owns and releases it.
+            return
         try:
             connection.execute("BEGIN")
             self._pinned.connection = _SnapshotConnection(connection)
@@ -1048,19 +2208,102 @@ class HarnessEventStore:
         pinned = getattr(getattr(self, "_pinned", None), "connection", None)
         if pinned is not None:
             return pinned
-        return self._new_connection()
+        core = None if getattr(self, "_core_ref", None) is None else self._core_ref()
+        frame = None if core is None else getattr(core._pinned, "frame", None)
+        if frame is None:
+            return self._new_connection()
+        # Wave 19: first use of this branch inside its core's read_snapshot() on this thread: pin it until that ends.
+        connection = self._new_connection()
+        try:
+            connection.execute("BEGIN")
+        except BaseException:
+            connection.close()
+            raise
+        frame.append((self, connection))
+        self._pinned.connection = _SnapshotConnection(connection)
+        return self._pinned.connection
+
+    def _core_tombstoned(self, stream_ids: Sequence[str] = ()) -> bool:
+        """Wave 19 (branch store, its guard held): whether its core file records this branch's disposal manifest, or a
+        tombstone for any of these streams, read fresh on the core's held connection. purge_branch commits both
+        while it holds the branch file's exclusive guard, so a writer that gets the guard after a purge (in any
+        process, even one whose unlink failed and left the file) sees them and stops before touching the file."""
+        core = None if self._core_ref is None else self._core_ref()
+        if core is None or self._core_branch_id is None or not core._routing_enabled:
+            return False
+        return core._tombstone_recorded(self._core_branch_id, stream_ids)
+
+    def _tombstone_recorded(self, branch_id: str, stream_ids: Sequence[str] = ()) -> bool:
+        """Wave 19 (core store): one indexed read of the disposal manifest and stream tombstones, on the held WAL
+        connection (each statement sees the latest commit), or a fresh connection when none is held."""
+        sql = f"SELECT 1 FROM harness_branch_purges WHERE branch_id=? AND {_PURGE_TOMBSTONE}"
+        if stream_ids:
+            sql += (" UNION ALL SELECT 1 FROM harness_purged_streams WHERE stream_id IN ("
+                    + ",".join("?" * len(stream_ids)) + ")")
+        parameters = (branch_id, *stream_ids)
+        try:
+            with self._holder_lock:
+                holder = self._wal_holder
+                if holder is not None:
+                    return bool(holder.execute(sql + " LIMIT 1", parameters).fetchall())
+            with closing(self._new_connection()) as connection:
+                return bool(connection.execute(sql + " LIMIT 1", parameters).fetchall())
+        except sqlite3.OperationalError as error:
+            if "no such" in str(error):
+                return False  # A store without the routing tables never routed anything to a branch.
+            raise
 
     def _new_connection(self, *, check_same_thread: bool = True) -> sqlite3.Connection:
         if sqlite3.sqlite_version_info < MINIMUM_SQLITE_VERSION:
             raise HarnessEventStoreError(
                 "SQLite 3.37 or newer is required for the harness event store"
             )
-        connection = sqlite3.connect(
-            self.database_path,
-            timeout=self.busy_timeout_ms / 1000,
-            isolation_level=None,
-            check_same_thread=check_same_thread,
-        )
+        target, uri, guard = self.database_path, False, None
+        if self._is_branch:
+            # Wave 19: every connection holds the file's shared lifetime guard until it closes, so no disposal unlinks
+            # the file beneath it; never a connection to a disposed branch file (checked under the guard), and never
+            # one that could create it again. A completed disposal is refused before the guard, so a stale open never
+            # recreates its cleaned-up lock file (checked again under the guard).
+            if self._disposed or os.fspath(self.database_path) in _DISPOSED_BRANCH_FILES or self._core_tombstoned():
+                self._disposed = True
+                raise HarnessBranchPurgedError("branch database was disposed of")
+            if self._guard_file is not None:
+                guard = _acquire_branch_guard(self._guard_file, exclusive=False, timeout_s=self.busy_timeout_ms / 1000)
+            try:
+                disposed = (self._disposed or os.fspath(self.database_path) in _DISPOSED_BRANCH_FILES
+                            or self._core_tombstoned())
+            except BaseException:
+                if guard is not None:
+                    guard.release()
+                raise
+            if disposed:
+                self._disposed = True
+                if guard is not None:
+                    guard.release()
+                # A purge that completed between the pre-check and the guard: drop the lock file this open recreated.
+                if self._guard_file is not None and not self.database_path.exists():
+                    try:
+                        self._guard_file.unlink()
+                    except OSError:
+                        pass
+                raise HarnessBranchPurgedError("branch database was disposed of")
+            if not self._may_create:
+                target, uri = _existing_file_uri(self.database_path), True
+        try:
+            connection = sqlite3.connect(
+                target,
+                timeout=self.busy_timeout_ms / 1000,
+                isolation_level=None,
+                check_same_thread=check_same_thread,
+                uri=uri,
+                factory=sqlite3.Connection if guard is None else _GuardedConnection,
+            )
+        except BaseException:
+            if guard is not None:
+                guard.release()
+            raise
+        if guard is not None:
+            connection._branch_guard = guard
         try:
             connection.row_factory = sqlite3.Row
             connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
@@ -1157,6 +2400,12 @@ class HarnessEventStore:
                     "SELECT COUNT(*) FROM (SELECT 1 FROM harness_events LIMIT 10000)"
                 ).fetchone()[0] < 10000
             )
+            # Wave 19: a new branch file records its branch id in the transaction that creates its schema, so no file
+            # with a schema and no owner is ever left behind by a crash. (_branch_id admits no quote character.)
+            identity_sql = "" if self._new_identity is None else (
+                "CREATE TABLE IF NOT EXISTS harness_branch_identity ("
+                "singleton INTEGER PRIMARY KEY CHECK(singleton=1), branch_id TEXT NOT NULL);"
+                f"INSERT OR IGNORE INTO harness_branch_identity VALUES(1, '{self._new_identity}');")
             dispatch_idx_sql = (
                 """
                 CREATE INDEX IF NOT EXISTS harness_events_workflow_dispatch
@@ -1263,6 +2512,9 @@ class HarnessEventStore:
                 CREATE TRIGGER IF NOT EXISTS harness_history_stream_delete
                     AFTER DELETE ON harness_streams BEGIN
                     UPDATE harness_history_revision SET revision=revision+1 WHERE singleton=1; END;
+                """
+                + identity_sql
+                + """
                 PRAGMA user_version=1;
                 COMMIT;
                 """
@@ -1350,7 +2602,21 @@ class HarnessEventStore:
         events: Sequence[HarnessEventSpec | Mapping[str, Any]] | Callable,
         companion: Mapping[str, Any] | None = None,
     ) -> tuple[HarnessEvent, ...]:
-        if self._branch_routes and not self._is_branch:
+        arguments = dict(command_id=command_id, command=command, stream_id=stream_id, stream_kind=stream_kind,
+                         session=session, operation_id=operation_id, correlation_id=correlation_id, events=events,
+                         companion=companion)
+        try:
+            return self._append_routed(**arguments)
+        except _StreamRoutedElsewhere:
+            # Wave 19: another store instance bound the stream to a branch after this one routed it here. The core
+            # append saw the binding inside its own write transaction and wrote nothing; route again from fresh state.
+            self._sync_branch_routes(force=True)
+            return self._append_routed(**arguments)
+
+    def _append_routed(
+        self, *, command_id, command, stream_id, stream_kind, session, operation_id, correlation_id, events, companion,
+    ) -> tuple[HarnessEvent, ...]:
+        if self._routes_present():
             target = self._store_for_append(stream_id, stream_kind, session)
             partner = None if not isinstance(companion, Mapping) else self._store_for_append(
                 companion.get("stream_id"), companion.get("stream_kind"), companion.get("session"))
@@ -1384,6 +2650,9 @@ class HarnessEventStore:
     ) -> tuple[HarnessEvent, ...]:
         connection = self._connect()
         try:
+            if self._is_branch and self._core_tombstoned(self._append_streams(stream_id, stream_kind, session,
+                                                                              companion)):
+                raise HarnessStreamPurgedError("stream belonged to a purged branch")
             connection.execute("BEGIN IMMEDIATE")
             result, replayed = self._append_in_transaction(
                 connection, command_id=command_id, command=command, stream_id=stream_id,
@@ -1403,6 +2672,24 @@ class HarnessEventStore:
         finally:
             connection.close()
 
+    @staticmethod
+    def _append_streams(stream_id, stream_kind, session, companion) -> tuple[str, ...]:
+        """Wave 19: the streams whose tombstones refuse a branch append: its stream (and companion's), and for an
+        operation stream its session's. Invalid values are left to the append's own validation."""
+        streams: list[str] = []
+        for target, kind, owner in ((stream_id, stream_kind, session),
+                                    *(() if not isinstance(companion, Mapping) else (
+                                        (companion.get("stream_id"), companion.get("stream_kind"),
+                                         companion.get("session")),))):
+            if isinstance(target, str):
+                streams.append(target)
+            if kind == "operation":
+                try:
+                    streams.append(session_stream_id(owner))
+                except (TypeError, ValueError):
+                    pass
+        return tuple(dict.fromkeys(streams))
+
     def _append_in_transaction(
         self, connection, *, command_id, command, stream_id, stream_kind, session,
         operation_id, correlation_id, events,
@@ -1420,6 +2707,18 @@ class HarnessEventStore:
         if len(command_bytes) > MAX_HARNESS_COMMAND_BYTES:
             raise ValueError("command exceeds the harness command limit")
         command_hash = _sha256(command_bytes)
+        if self._routing_enabled and not self._is_branch:
+            # Wave 19: binds and purges take this same write lock, so a stream bound to a branch by any instance is
+            # seen here, and so is the tombstone of a purged stream or (for an operation stream) its purged session.
+            if connection.execute("SELECT 1 FROM harness_stream_branches WHERE stream_id=?",
+                                  (stream_id,)).fetchone() is not None:
+                raise _StreamRoutedElsewhere("stream is bound to a branch database")
+            tombstoned = (stream_id,) if stream_kind != "operation" else (
+                stream_id, session_stream_id(normalized_session))
+            if connection.execute(
+                    f"SELECT 1 FROM harness_purged_streams WHERE stream_id IN ({','.join('?' * len(tombstoned))})",
+                    tombstoned).fetchone() is not None:
+                raise HarnessStreamPurgedError("stream belonged to a purged branch")
         existing = connection.execute(
             "SELECT * FROM harness_commands WHERE command_id=?", (command_id,)
         ).fetchone()
@@ -1457,6 +2756,9 @@ class HarnessEventStore:
         ).fetchone()
         now_ns = time.time_ns()
         if stream is None:
+            if self._routing_enabled and not self._is_branch:
+                # Wave 19: a core claim only guards a stream until its first event; from then on it lives here.
+                connection.execute("DELETE FROM harness_core_streams WHERE stream_id=?", (stream_id,))
             connection.execute(
                 "INSERT INTO harness_streams "
                 "(stream_id,stream_kind,session_json,operation_id,sequence,head_hash,created_at_ns) "
@@ -1571,47 +2873,69 @@ class HarnessEventStore:
         SQLite bumps on every DDL. An additive CREATE/DROP INDEX once wiped every verified prefix, routing scan,
         agent-graph checkpoint proof and terminal summary at once; a table or trigger change still invalidates them.
         """
-        identity = self.database_path.stat()
         connection = self._connect()
         try:
             connection.execute("BEGIN")
-            guards = dict(connection.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger' "
-                "AND name IN ('harness_history_event_update','harness_history_event_delete',"
-                "'harness_history_identity_update','harness_history_stream_delete')"))
-            expected = {
-                'harness_history_event_update': 'AFTER UPDATE ON harness_events',
-                'harness_history_event_delete': 'AFTER DELETE ON harness_events',
-                'harness_history_identity_update': 'AFTER UPDATE OF stream_kind,session_json,operation_id,created_at_ns ON harness_streams',
-                'harness_history_stream_delete': 'AFTER DELETE ON harness_streams',
-            }
-            for name, action in expected.items():
-                sql = ('CREATE TRIGGER ' + name + ' ' + action + ' BEGIN '
-                    'UPDATE harness_history_revision SET revision=revision+1 WHERE singleton=1; END')
-                actual = guards.get(name, '').replace('IF NOT EXISTS ', '')
-                if ' '.join(actual.split()) != sql:
-                    return None
-            revision = connection.execute(
-                "SELECT revision FROM harness_history_revision WHERE singleton=1").fetchone()
-            try:
-                store_identity = connection.execute(
-                    "SELECT store_id FROM harness_store_identity WHERE singleton=1").fetchone()
-            except sqlite3.OperationalError:
-                return None
-            schema = _history_schema_digest(connection)
-            if (
-                revision is None
-                or store_identity is None
-                or not isinstance(store_identity[0], str)
-                or not store_identity[0]
-            ):
-                return None
-            # Use durable store_id + st_ino instead of volatile st_dev so verified
-            # prefixes survive WSL2 VHD remounts while still invalidating on file replacement.
-            return (store_identity[0], identity.st_ino, schema, revision[0])
+            return self._history_revision_on(connection)
         finally:
             if connection.in_transaction:
                 connection.rollback()
             connection.close()
+
+    def _history_revision_on(self, connection):
+        """context_history_revision() read on the caller's connection, inside the caller's transaction (Wave 19: a
+        proof write checks it under its own write lock)."""
+        identity = self.database_path.stat()
+        # Wave 19: the trigger check and the schema digest change only with DDL, which moves PRAGMA schema_version;
+        # they are cached per file (inode) and schema version, so a warm revision read is two indexed selects.
+        version = int(connection.execute("PRAGMA schema_version").fetchone()[0])
+        cached = self._schema_guard
+        if cached is not None and cached[:2] == (identity.st_ino, version):
+            guarded, schema = cached[2], cached[3]
+        else:
+            guarded, schema = self._history_guards_intact(connection), None
+            if guarded:
+                schema = _history_schema_digest(connection)
+            self._schema_guard = (identity.st_ino, version, guarded, schema)
+        if not guarded:
+            return None
+        revision = connection.execute(
+            "SELECT revision FROM harness_history_revision WHERE singleton=1").fetchone()
+        try:
+            store_identity = connection.execute(
+                "SELECT store_id FROM harness_store_identity WHERE singleton=1").fetchone()
+        except sqlite3.OperationalError:
+            return None
+        if (
+            revision is None
+            or store_identity is None
+            or not isinstance(store_identity[0], str)
+            or not store_identity[0]
+        ):
+            return None
+        # Use durable store_id + st_ino instead of volatile st_dev so verified
+        # prefixes survive WSL2 VHD remounts while still invalidating on file replacement.
+        return (store_identity[0], identity.st_ino, schema, revision[0])
+
+    @staticmethod
+    def _history_guards_intact(connection) -> bool:
+        """Whether all four history revision triggers exist exactly as this store creates them."""
+        guards = dict(connection.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger' "
+            "AND name IN ('harness_history_event_update','harness_history_event_delete',"
+            "'harness_history_identity_update','harness_history_stream_delete')"))
+        expected = {
+            'harness_history_event_update': 'AFTER UPDATE ON harness_events',
+            'harness_history_event_delete': 'AFTER DELETE ON harness_events',
+            'harness_history_identity_update': 'AFTER UPDATE OF stream_kind,session_json,operation_id,created_at_ns ON harness_streams',
+            'harness_history_stream_delete': 'AFTER DELETE ON harness_streams',
+        }
+        for name, action in expected.items():
+            sql = ('CREATE TRIGGER ' + name + ' ' + action + ' BEGIN '
+                'UPDATE harness_history_revision SET revision=revision+1 WHERE singleton=1; END')
+            actual = guards.get(name, '').replace('IF NOT EXISTS ', '')
+            if ' '.join(actual.split()) != sql:
+                return False
+        return True
 
     def read_stream(
         self,
@@ -2153,8 +3477,15 @@ class HarnessEventStore:
 
     def read_stream_head(self, stream_id: str) -> tuple[int, str | None] | None:
         """Wave 10 (boot): the stream's recorded (sequence, head_hash), or None for an unknown stream. One lookup in
-        the stream directory's covering index: no event row is read. Borrows an active read_snapshot()."""
-        store = self._store_for_stream(stream_id)
+        the stream directory's covering index: no event row is read. Borrows an active read_snapshot().
+        Wave 19: a stream routed to an unopened branch with no database file yet is unknown; no file is created."""
+        if not self._is_branch and isinstance(stream_id, str):
+            self._sync_branch_routes()
+            branch_id = self._branch_routes.get(stream_id)
+            if (branch_id is not None and branch_id not in self._branch_stores
+                    and branch_id not in self._purged_branches and self._branch_file_missing(branch_id)):
+                return None
+        store = self._store_for_stream(stream_id, sync=False)
         if store is not self:
             return store.read_stream_head(stream_id)
         stream_id = _opaque_id(stream_id, "stream_id")
@@ -2658,10 +3989,10 @@ class HarnessEventStore:
         so is every row when the table can't be read: the caller then reads those streams, as before 261.
         """
         streams = sorted({_opaque_id(item, "stream_id") for item in stream_ids})
-        if self._branch_routes and not self._is_branch:
+        if self._routes_present():
             groups: dict[int, tuple[HarnessEventStore, list[str]]] = {}
             for item in streams:
-                store = self._store_for_stream(item)
+                store = self._store_for_stream(item, sync=False)
                 groups.setdefault(id(store), (store, []))[1].append(item)
             if len(groups) > 1 or (groups and next(iter(groups.values()))[0] is not self):
                 found: dict[str, tuple] = {}
@@ -2699,11 +4030,11 @@ class HarnessEventStore:
     def save_routing_scan_records(self, rows, revision) -> bool:
         """Source261: save verified heads' blockers in one transaction; rows of older revisions go. False if the
         table can't be written (the next scan reads those streams again)."""
-        if self._branch_routes and not self._is_branch:
+        if self._routes_present():
             rows = list(rows)
             groups: dict[int, tuple[HarnessEventStore, list]] = {}
             for row in rows:
-                store = self._store_for_stream(row[0])
+                store = self._store_for_stream(row[0], sync=False)
                 groups.setdefault(id(store), (store, []))[1].append(row)
             if len(groups) > 1 or (groups and next(iter(groups.values()))[0] is not self):
                 saved = True
@@ -2735,8 +4066,11 @@ class HarnessEventStore:
 
     def verified_prefix(self, stream_id, revision):
         """Source261: (last_sequence, head_hash) of this stream's whole-stream prefix verified at this exact history
-        revision, or None (none saved, another revision, or the table can't be read: the caller verifies in full)."""
-        store = self._store_for_stream(stream_id)
+        revision, or None (none saved, another revision, or the table can't be read: the caller verifies in full).
+        Wave 19: a purged stream has none (checked before its branch is resolved)."""
+        if self.is_stream_purged(stream_id):
+            return None
+        store = self._store_for_stream(stream_id, sync=False)
         if store is not self:
             routed = self._routed_revision(store, revision)
             return None if routed is None else store.verified_prefix(stream_id, routed)
@@ -2754,16 +4088,53 @@ class HarnessEventStore:
             return None
         return row[0], row[1]
 
-    def save_verified_prefix(self, stream_id, last_sequence, head_hash, revision) -> bool:
-        """Source261: keep one verified whole-stream prefix per stream; rows of older revisions go."""
-        store = self._store_for_stream(stream_id)
+    def save_verified_prefix(self, stream_id, last_sequence, head_hash, revision, *, _expected_here=None,
+                             _owner_check=None) -> bool:
+        """Source261: keep one verified whole-stream prefix per stream; rows of older revisions go.
+
+        Wave 19: `revision` is the one captured before the prefix was verified (a core revision, or a branch stream's
+        stream_history_revision). It is never re-sampled: the owning file's current revision must still equal it,
+        checked inside the write transaction, or nothing is written (False). A branch stream needs its own branch
+        revision (a core-only one is refused), and a purged stream takes no proof at all: its tombstone is checked
+        before its branch is resolved, and again (with its route) inside the branch's write transaction, whose
+        connection holds the file's guard, so no disposal can commit the tombstone between that check and the proof.
+        A disposal that wins any of those races (even while the branch connection is being acquired) is a clean False."""
+        if revision is None:
+            return False
+        if self.is_stream_purged(stream_id):
+            return False
+        try:
+            store = self._store_for_stream(stream_id, sync=False)
+        except HarnessBranchPurgedError:
+            return False
         if store is not self:
-            routed = self._routed_revision(store, revision)
-            return False if routed is None else store.save_verified_prefix(stream_id, last_sequence, head_hash, routed)
+            if not _is_branch_revision(revision):
+                return False  # A core-only revision says nothing about the branch file the prefix was read from.
+            core, branch = tuple(revision[:4]), tuple(revision[5:])
+            if self.context_history_revision() != core:
+                return False
+            branch_id = self._branch_routes.get(stream_id)
+            return store.save_verified_prefix(stream_id, last_sequence, head_hash, tuple(revision),
+                                              _expected_here=branch,
+                                              _owner_check=lambda: self._stream_routed_to(stream_id, branch_id))
+        if not self._is_branch and stream_id in self._purged_streams:
+            return False
         token = json.dumps(list(revision), separators=(",", ":"))
-        connection = self._connect()
+        expected = tuple(revision) if _expected_here is None else tuple(_expected_here)
+        try:
+            connection = self._connect()
+        except HarnessBranchPurgedError:
+            return False  # Disposed of while the connection was acquired (HarnessStreamPurgedError included).
+        except HarnessEventStoreError:
+            if self._is_branch:
+                return False  # The branch guard timed out behind a disposal (or open) holding it: no proof, cleanly.
+            raise
         try:
             connection.execute("BEGIN IMMEDIATE")
+            if _owner_check is not None and not _owner_check():
+                return False  # Purged, or routed elsewhere, since the branch was resolved.
+            if self._history_revision_on(connection) != expected:
+                return False  # History changed after the prefix was verified: no stale proof is stamped.
             connection.execute("DELETE FROM harness_verified_prefix WHERE revision<>?", (token,))
             connection.execute("INSERT OR REPLACE INTO harness_verified_prefix VALUES (?, ?, ?, ?)",
                                (_opaque_id(stream_id, "stream_id"), int(last_sequence), str(head_hash), token))
@@ -2776,6 +4147,19 @@ class HarnessEventStore:
                 connection.execute("ROLLBACK")
             connection.close()
 
+    def _stream_routed_to(self, stream_id: str, branch_id: str | None) -> bool:
+        """Wave 19: whether the core file (read fresh) still routes this stream to this branch and holds no tombstone
+        for it."""
+        if branch_id is None:
+            return False
+        with closing(self._new_connection()) as connection:
+            row = connection.execute("SELECT branch_id FROM harness_stream_branches WHERE stream_id=?",
+                                     (stream_id,)).fetchone()
+            if row is None or str(row[0]) != branch_id:
+                return False
+            return connection.execute("SELECT 1 FROM harness_purged_streams WHERE stream_id=?",
+                                      (stream_id,)).fetchone() is None
+
     def newest_event_times(self, stream_ids, event_types) -> dict[str, int]:
         """Source220 (auditor 024839 F2): when each stream last recorded one of these event types.
 
@@ -2787,10 +4171,10 @@ class HarnessEventStore:
         kinds = tuple(dict.fromkeys(_event_type(item) for item in event_types))
         if not kinds:
             raise ValueError("event_types must name at least one event type")
-        if self._branch_routes and not self._is_branch:
+        if self._routes_present():
             groups: dict[int, tuple[HarnessEventStore, list[str]]] = {}
             for item in streams:
-                store = self._store_for_stream(item)
+                store = self._store_for_stream(item, sync=False)
                 groups.setdefault(id(store), (store, []))[1].append(item)
             if len(groups) > 1 or (groups and next(iter(groups.values()))[0] is not self):
                 merged: dict[str, int] = {}
@@ -2962,5 +4346,9 @@ __all__ = [
     "HarnessExecutionLeaseUnavailable",
     "operation_stream_id",
     "safe_branch_id",
+    "branch_file_name",
+    "HarnessBranchPurgedError",
+    "HarnessStreamPurgedError",
+    "HarnessStreamOwnershipError",
     "session_stream_id",
 ]

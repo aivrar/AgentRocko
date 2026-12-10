@@ -49,12 +49,63 @@ class ActiveChatTurnRegistry:
     waiting_cards (the fabric's _waiting_cards, approve1 B) holds the turns that paused for a card. It is guarded by
     the same lock but owned by chat_approval_answer: a paused turn has already left the registry while its card
     waits, so turn() leaves it alone.
+
+    retiring (the fabric's _retiring_capsules, Wave 19) holds the capsules retire_capsules is retiring, and admissions
+    (the fabric's _active_admissions) counts the new work reserved per capsule by admit(). fence_idle() finds the
+    targets idle and fences them in one step under the same lock; turn() and admit() refuse a fenced capsule, so no
+    turn or other work can start between retirement's busy check and its archive.
     """
 
     def __init__(self) -> None:
         self.cancellations: dict[TurnKey, threading.Event] = {}
         self.lock = threading.Lock()
         self.waiting_cards: set[TurnKey] = set()
+        self.retiring: set[str] = set()
+        self.admissions: dict[str, int] = {}
+
+    @contextmanager
+    def admit(self, capsule_ids, *, retiring_error_factory: Callable[[], BaseException] | None = None
+              ) -> Iterator[None]:
+        """Wave 19: reserve admission for new work of these capsules for the body of the with block. Refused when any
+        of them is being retired; otherwise each one's count goes up under the lock, and down again on every exit."""
+        ids = tuple(dict.fromkeys(capsule_ids))
+        with self.lock:
+            fenced = next((capsule_id for capsule_id in ids if capsule_id in self.retiring), None)
+            if fenced is not None:
+                if retiring_error_factory is None:
+                    raise ValueError(f"capsule {fenced!r} is being retired")
+                raise retiring_error_factory()
+            for capsule_id in ids:
+                self.admissions[capsule_id] = self.admissions.get(capsule_id, 0) + 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                for capsule_id in ids:
+                    remaining = self.admissions.get(capsule_id, 0) - 1
+                    if remaining > 0:
+                        self.admissions[capsule_id] = remaining
+                    else:
+                        self.admissions.pop(capsule_id, None)
+
+    def fence_idle(self, capsule_ids) -> set[str]:
+        """Wave 19: retire_capsules' one locked step. Returns the capsules among these that are busy: a registered
+        turn (one already told to Stop counts until its handler leaves turn()), a turn paused on a card, a reserved
+        admission, or a retirement already under way. When none is, all of them are fenced before the lock is
+        released."""
+        ids = set(capsule_ids)
+        with self.lock:
+            busy = {capsule_id for capsule_id, _request in self.cancellations if capsule_id in ids}
+            busy.update(capsule_id for capsule_id, _request in self.waiting_cards if capsule_id in ids)
+            busy.update(capsule_id for capsule_id in ids
+                        if self.admissions.get(capsule_id, 0) > 0 or capsule_id in self.retiring)
+            if not busy:
+                self.retiring.update(ids)
+        return busy
+
+    def unfence(self, capsule_ids) -> None:
+        with self.lock:
+            self.retiring.difference_update(capsule_ids)
 
     @contextmanager
     def turn(
@@ -65,16 +116,22 @@ class ActiveChatTurnRegistry:
         event: threading.Event | None = None,
         duplicate_error_factory: Callable[[], BaseException] | None = None,
         on_register: Callable[[threading.Event], None] | None = None,
+        retiring_error_factory: Callable[[], BaseException] | None = None,
     ) -> Iterator[threading.Event]:
         """Register one turn for the body of the with block and yield its cancellation Event.
 
         event: the Event to register (a fresh one when None). duplicate_error_factory: builds the error raised when
         the key is already active (ValueError when None). on_register: runs under the lock right after registration,
         atomically with it; if it raises, the registration is undone and the error propagates.
+        retiring_error_factory: builds the error raised when the capsule is being retired (Wave 19).
         """
         key = (capsule_id, request_id)
         cancellation = threading.Event() if event is None else event
         with self.lock:
+            if capsule_id in self.retiring:
+                if retiring_error_factory is None:
+                    raise ValueError(f"capsule {capsule_id!r} is being retired")
+                raise retiring_error_factory()
             if key in self.cancellations:
                 if duplicate_error_factory is None:
                     raise ValueError(f"chat turn {key!r} is already active")

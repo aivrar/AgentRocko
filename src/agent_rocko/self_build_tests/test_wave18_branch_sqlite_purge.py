@@ -2,7 +2,7 @@
 leaving the active capsule limit.
 
 A top-level sub-orchestrator and its descendants write their session (and their sessions' operation) streams to
-harness/branches/<sub>.sqlite3, never to the core events.sqlite3, while every store read stays transparent. Retiring
+harness/branches/v2/<digest>.sqlite3, never to the core events.sqlite3, while every store read stays transparent. Retiring
 that sub-orchestrator with its subtree rolls its auto-lessons up into Rocko (inside Rocko's 30-lesson cap), archives
 the capsules, deletes the branch file, its history/execution index rows and private workspaces, and leaves Rocko's
 history and other branches untouched. Archived capsules no longer use active capsule slots.
@@ -85,7 +85,8 @@ class _Fabric:
             events=(HarnessEventSpec('chat.user.message', {'content': text}),))
 
     def branch_path(self, branch_id):
-        return self.store.database_path.parent / 'branches' / f'{branch_id}.sqlite3'
+        # Wave 19: branch files are named from a digest of the branch id; the store resolves the name.
+        return self.store.branch_database_path(branch_id)
 
     def rows_in(self, path, stream_id):
         with closing(sqlite3.connect(path)) as db:

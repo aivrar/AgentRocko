@@ -18,10 +18,14 @@ from .bounded_json import loads_bounded_json
 from .harness_artifacts import ImmutableHarnessArtifact, ImmutableHarnessArtifactStore
 from .history_index_recovery import open_history_index
 from .history_pages import HISTORY_PAGE_BYTES, RECALL_DEFAULT_BYTES, RECALL_MAX_BYTES, encoded_size, recall_slice
-from .harness_event_store import HarnessEvent, HarnessEventStore, session_stream_id
+from .harness_event_store import HarnessBranchPurgedError, HarnessEvent, HarnessEventStore, session_stream_id
 
 
 HISTORICAL_ARCHIVE_SCHEMA_VERSION = 1
+# Wave 19: streams whose canonical history was purged with a retired branch. Written in the transaction that drops
+# their rows; refresh never binds one of them again (an index made before Wave 19 gains the table on open).
+_PURGED_STREAMS_SCHEMA = ("CREATE TABLE IF NOT EXISTS historical_purged_streams ("
+                          "stream_id TEXT PRIMARY KEY, purged_at_ms INTEGER NOT NULL)")
 MAX_HISTORICAL_BINDING_PATHS = 128
 MAX_HISTORICAL_PATH_DEPTH = 8
 MAX_HISTORICAL_CONTENT_BYTES = 1_048_576
@@ -588,6 +592,9 @@ class HistoricalArchiveIndex:
             if not self._has_tables(connection):
                 self._initialize(connection)
             self._check_version(connection)
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                  "AND name='historical_purged_streams'").fetchone() is None:
+                connection.execute(_PURGED_STREAMS_SCHEMA)
         except BaseException:
             connection.close()
             raise
@@ -686,16 +693,12 @@ class HistoricalArchiveIndex:
     def _delete_stream_documents(
         connection: sqlite3.Connection, stream_id: str
     ) -> None:
-        keys = tuple(
-            row[0]
-            for row in connection.execute(
-                "SELECT document_key FROM historical_documents WHERE stream_id=?",
-                (stream_id,),
-            )
-        )
-        connection.executemany(
-            "DELETE FROM historical_fts WHERE document_key=?",
-            ((key,) for key in keys),
+        # Wave 19: document_key is UNINDEXED in the FTS table, so each per-key delete was a full scan; one statement
+        # scans it once per stream.
+        connection.execute(
+            "DELETE FROM historical_fts WHERE document_key IN "
+            "(SELECT document_key FROM historical_documents WHERE stream_id=?)",
+            (stream_id,),
         )
         connection.execute(
             "DELETE FROM historical_documents WHERE stream_id=?", (stream_id,)
@@ -715,6 +718,15 @@ class HistoricalArchiveIndex:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
+            purged = getattr(self.event_store, "is_stream_purged", None)
+            if connection.execute("SELECT 1 FROM historical_purged_streams WHERE stream_id=?",
+                                  (binding.stream_id,)).fetchone() is not None or (
+                    callable(purged) and purged(binding.stream_id)):
+                # Wave 19: a purged stream is never bound again, not even as an empty row.
+                generation = self._generation(connection)
+                connection.commit()
+                return HistoricalArchiveRefreshResult(
+                    generation, binding.stream_id, binding.capsule_id, 0, 0, 0, 0, False, binding_sha256)
             stored = connection.execute(
                 "SELECT * FROM historical_streams WHERE stream_id=?",
                 (binding.stream_id,),
@@ -896,14 +908,18 @@ class HistoricalArchiveIndex:
         for binding in bindings:
             if not authority.permits(capsule_id=binding.capsule_id, stream_id=binding.stream_id):
                 raise PermissionError("Conversation history is not readable")
-            heads = self.event_store.enumerate_streams(at_or_after_stream_id=binding.stream_id, limit=1)
-            if not heads or heads[0].stream_id != binding.stream_id:
+            # Wave 19: one routed head lookup (its own file only), not a directory walk that opens every branch file.
+            try:
+                head = self.event_store.read_stream_head(binding.stream_id)
+            except HarnessBranchPurgedError:  # HarnessStreamPurgedError included: a purged stream has no history.
+                continue
+            if head is None:
                 continue
             row = connection.execute(
                 "SELECT binding_sha256, indexed_sequence, indexed_head_hash FROM historical_streams WHERE stream_id=?",
                 (binding.stream_id,),
             ).fetchone()
-            if row is not None and tuple(row) == (binding.sha256(), heads[0].sequence, heads[0].head_hash):
+            if row is not None and tuple(row) == (binding.sha256(), head[0], head[1]):
                 continue
             if remaining == 0:
                 return binding.capsule_id
@@ -1302,7 +1318,8 @@ class HistoricalArchiveIndex:
 
     def purge_streams(self, stream_ids: Collection[str]) -> int:
         """Wave 18: drop the indexed rows of streams whose canonical history was purged (a retired branch), in one
-        transaction. Only these streams are touched; returns how many stream records were removed."""
+        transaction. Only these streams are touched; returns how many stream records were removed. Wave 19: each
+        stream is tombstoned in the same transaction, so no later refresh binds it again."""
         if isinstance(stream_ids, (str, bytes)):
             raise TypeError("stream_ids must be a collection of stream ids")
         streams = sorted({_identifier(item, "stream_id") for item in stream_ids})
@@ -1314,10 +1331,13 @@ class HistoricalArchiveIndex:
         try:
             connection.execute("BEGIN IMMEDIATE")
             removed = 0
+            purged_at_ms = time.time_ns() // 1_000_000
             for stream_id in streams:
                 self._delete_stream_documents(connection, stream_id)
                 removed += connection.execute(
                     "DELETE FROM historical_streams WHERE stream_id=?", (stream_id,)).rowcount
+                connection.execute("INSERT OR IGNORE INTO historical_purged_streams VALUES (?, ?)",
+                                   (stream_id, purged_at_ms))
             if removed:
                 connection.execute("UPDATE historical_metadata SET generation=generation+1 WHERE singleton=1")
             connection.commit()
