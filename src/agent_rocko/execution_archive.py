@@ -216,6 +216,37 @@ class ExecutionArchiveIndex:
             db.execute("UPDATE execution_archive_meta SET generation=generation+? WHERE singleton=1", (int(changed),))
         return {**self.status(), "refresh": "bounded_pass_finished"}
 
+    MAX_PURGE_IDS = 4_096
+
+    def purge_capsules(self, capsule_ids, *, stream_ids=()) -> int:
+        """Wave 18: drop the metadata records of retired capsules, plus the cursors and deferred rows of streams whose
+        canonical history was purged, in one transaction. Nothing else is touched; returns the records removed."""
+        if isinstance(capsule_ids, (str, bytes)) or isinstance(stream_ids, (str, bytes)):
+            raise TypeError("capsule_ids and stream_ids must be collections of identifiers")
+        capsules = sorted(set(capsule_ids))
+        streams = sorted(set(stream_ids))
+        if len(capsules) > self.MAX_PURGE_IDS or len(streams) > self.MAX_PURGE_IDS:
+            raise ValueError("too many identifiers to purge at once")
+        for value in (*capsules, *streams):
+            if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 256:
+                raise ValueError("purge identifiers must be bounded strings")
+        if not capsules and not streams:
+            return 0
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            removed = 0
+            for capsule_id in capsules:
+                removed += db.execute("DELETE FROM execution_archive_records WHERE capsule_id=?",
+                                      (capsule_id,)).rowcount
+            for stream_id in streams:
+                removed += db.execute("DELETE FROM execution_archive_records WHERE stream_id=?",
+                                      (stream_id,)).rowcount
+                db.execute("DELETE FROM execution_archive_streams WHERE stream_id=?", (stream_id,))
+                db.execute("DELETE FROM execution_archive_deferred WHERE stream_id=?", (stream_id,))
+                db.execute("DELETE FROM execution_archive_retry_cursors WHERE stream_id=?", (stream_id,))
+            db.execute("UPDATE execution_archive_meta SET generation=generation+1 WHERE singleton=1")
+        return removed
+
     @staticmethod
     def _save_record(db, record):
         encoded = canonical_bytes(record).decode("utf-8")

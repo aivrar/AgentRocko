@@ -20,6 +20,7 @@ from .agent_graph_contracts import (
     AgentTeam,
     AgentVisibilityGrant,
     MAX_AGENT_GRAPH_CAPSULES,
+    MAX_AGENT_GRAPH_RETAINED_CAPSULES,
 )
 from .contract_spine import SessionIdentity
 from .global_resource_broker import GlobalResourceBroker, GlobalResourceLeaseView
@@ -86,6 +87,18 @@ class DurableAgentGraphError(RuntimeError):
 
 class DurableAgentGraphConflict(DurableAgentGraphError):
     """Raised for revision, identity, or authorization conflicts."""
+
+
+def _check_capsule_capacity(state) -> None:
+    """Wave 18: refuse one more capsule when the active (non-archived) capsules fill the capsule limit, or when the
+    retained total (archived included) would pass the graph's structural bound."""
+    active = sum(capsule.status != 'archived' for capsule in state.capsules)
+    if active >= MAX_AGENT_GRAPH_CAPSULES:
+        raise DurableAgentGraphConflict('Active capsule capacity is exhausted; retire (archive) idle capsules to free '
+                                        'capsule capacity. Archived capsules remain searchable.')
+    if len(state.capsules) >= MAX_AGENT_GRAPH_RETAINED_CAPSULES:
+        raise DurableAgentGraphConflict('Retained capsule capacity is exhausted, archived capsules included. '
+                                        'Back up and review storage.')
 
 
 class DurableAgentGraphIntegrityError(DurableAgentGraphError):
@@ -727,13 +740,17 @@ class DurableAgentGraphAuthority:
         with self._snapshot_lock:
             state = self.snapshot()
             events = self._cached_stream_sequence
-            fraction = max(events / MAX_AGENT_GRAPH_STREAM_EVENTS,
-                           len(state.capsules) / MAX_AGENT_GRAPH_CAPSULES)
+            archived = sum(c.status == 'archived' for c in state.capsules)
+            active = len(state.capsules) - archived
+            # Wave 18: only active capsules use the capsule limit; archived ones are bounded by the retained total.
+            fraction = max(events / MAX_AGENT_GRAPH_STREAM_EVENTS, active / MAX_AGENT_GRAPH_CAPSULES,
+                           len(state.capsules) / MAX_AGENT_GRAPH_RETAINED_CAPSULES)
             return dict(events=events, max_events=MAX_AGENT_GRAPH_STREAM_EVENTS,
                         capsules=len(state.capsules), max_capsules=MAX_AGENT_GRAPH_CAPSULES,
-                        archived_capsules=sum(c.status == 'archived' for c in state.capsules),
+                        active_capsules=active, archived_capsules=archived,
+                        max_retained_capsules=MAX_AGENT_GRAPH_RETAINED_CAPSULES,
                         pressure='exhausted' if fraction >= 1 else 'warning' if fraction >= .8 else 'normal',
-                        automatic_deletion=False, archived_capsules_count_toward_limit=True,
+                        automatic_deletion=False, archived_capsules_count_toward_limit=False,
                         full_history_verification=True)
 
     def checkpoint_if_due(self) -> dict[str, Any]:
@@ -1046,8 +1063,8 @@ class DurableAgentGraphAuthority:
                     state = self.snapshot()
                     if self._cached_stream_sequence >= MAX_AGENT_GRAPH_STREAM_EVENTS:
                         raise DurableAgentGraphConflict('Retained graph event capacity is exhausted; history remains readable. Back up and review storage.')
-                    if event_type == 'agent_graph.capsule_created' and len(state.capsules) >= MAX_AGENT_GRAPH_CAPSULES:
-                        raise DurableAgentGraphConflict('Retained capsule capacity is exhausted; archived capsules remain searchable and count toward the limit.')
+                    if event_type == 'agent_graph.capsule_created':
+                        _check_capsule_capacity(state)
                     _apply_event(
                         state,
                         event_type=event_type,
@@ -1147,8 +1164,7 @@ class DurableAgentGraphAuthority:
                     specs = tuple(HarnessEventSpec(event.event_type, event.payload) for event in existing)
                 else:
                     state = self.snapshot()
-                    if len(state.capsules) >= MAX_AGENT_GRAPH_CAPSULES:
-                        raise DurableAgentGraphConflict('Retained capsule capacity is exhausted; archived capsules count toward the limit.')
+                    _check_capsule_capacity(state)
                     if self._cached_stream_sequence + 1 + len(grants) > MAX_AGENT_GRAPH_STREAM_EVENTS:
                         raise DurableAgentGraphConflict('Retained graph event capacity is exhausted; history remains readable.')
                     changes = [('agent_graph.capsule_created', {'capsule': capsule.as_dict()})]
