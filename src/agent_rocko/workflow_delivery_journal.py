@@ -10,7 +10,7 @@ import hashlib
 import json
 import time
 
-from .harness_event_store import HarnessEventSpec, operation_stream_id
+from .harness_event_store import HarnessEventSpec, HarnessStreamPurgedError, operation_stream_id
 from .orchestration_workflow_journal import MAX_ROUND_INDEX  # Source305
 
 
@@ -118,8 +118,34 @@ class WorkflowDeliveryJournal:
     def _events(self, kind, identity):
         return self.store.read_stream(self._stream(kind, identity)[1], limit=256)
 
+    # Wave 19: streams that belong to one workflow. Each follows that workflow's journal into its owner's branch file;
+    # the root stream (one task's shared budget) stays with the core file.
+    _WORKFLOW_STREAM_KINDS = frozenset({"delivery", "suggestions", "handover", "jobreport", "review_rows"})
+
+    def _follow_workflow_branch(self, kind, identity, stream_id):
+        """Wave 19: before a workflow-owned stream's first event, route it to the branch file that holds the
+        workflow's journal (WorkflowJournal's stream), so a branch owner's workflow records never land in core. A
+        workflow whose journal was purged with its branch takes no new record at all (ValueError): its route is gone,
+        but its tombstone is not, so it is never mistaken for a core workflow. (A purge commits the tombstone before it
+        deletes the route, and a core workflow's journal is never tombstoned, so this check can't be overtaken.)"""
+        branch_of = getattr(self.store, "stream_branch", None)
+        if not callable(branch_of) or branch_of(stream_id) is not None:
+            return
+        workflow_id = identity.rsplit("/", 1)[0] if kind == "review_rows" else identity
+        journal_stream = operation_stream_id(
+            self.session, "workflow-" + hashlib.sha256(workflow_id.encode("utf-8")).hexdigest()[:32])
+        branch_id = branch_of(journal_stream)
+        if branch_id is not None:
+            self.store.bind_stream_branch(stream_id, branch_id)
+            return
+        purged = getattr(self.store, "is_stream_purged", None)
+        if callable(purged) and purged(journal_stream):
+            raise HarnessStreamPurgedError("the workflow was purged with its branch; nothing more is recorded for it")
+
     def _append(self, kind, identity, event_type, payload, command):
         operation_id, stream_id = self._stream(kind, identity)
+        if kind in self._WORKFLOW_STREAM_KINDS:
+            self._follow_workflow_branch(kind, identity, stream_id)
         self.store.append_command(
             command_id=operation_id + "-" + _hash(command),
             command={"event_type": event_type, "payload": payload},

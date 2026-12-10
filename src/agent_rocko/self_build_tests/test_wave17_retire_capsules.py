@@ -255,7 +255,13 @@ class RetireCapsules(_Fabric, unittest.TestCase):
             self.assertEqual((caught.exception.code, caught.exception.status), ('orchestrators.retire_busy', 409))
             self.assertIn('rf-sub', str(caught.exception))
             self.assertEqual(self.statuses(*ids), ['active'] * 5)
-            self.fabric._active_chat_cancellations[key].set()  # A stopping turn is no longer running work.
+            # Wave 19: a turn told to Stop is still running work until its handler leaves the turn.
+            self.fabric._active_chat_cancellations[key].set()
+            with self.assertRaises(ApplicationServiceError) as caught:
+                self.retire(['rf'], 'retire-rf-2')
+            self.assertEqual(caught.exception.code, 'orchestrators.retire_busy')
+            with self.fabric._active_chat_lock:
+                self.fabric._active_chat_cancellations.pop(key, None)
             self.assertEqual(self.retire(['rf'], 'retire-rf-1')['retired_count'], 5)
         finally:
             with self.fabric._active_chat_lock:
