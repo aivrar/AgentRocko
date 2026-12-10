@@ -9741,12 +9741,29 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         decodedPayload = null;
       }
     }
+    // Wave 17: an agent retirement says, in plain words, how many agents and which, above the exact request.
+    const retireIds = invocation.toolId === "application.orchestrators.manage" && decodedPayload !== null
+      && decodedPayload.action === "retire_capsules" && Array.isArray(decodedPayload.capsule_ids)
+      ? decodedPayload.capsule_ids.map((capsuleId) => String(capsuleId)) : null;
+    const retireWords = element("div", "conversation-approval-changes");
+    let retireTitle = null;
+    if (retireIds) {
+      const one = retireIds.length === 1;
+      retireTitle = `Retire ${retireIds.length} ${one ? "agent" : "agents"}`
+        + (decodedPayload.include_descendants !== false ? ` and ${one ? "its" : "their"} idle children` : "");
+      const list = element("ul", "");
+      for (const capsuleId of retireIds.slice(0, 8)) list.append(element("li", "", capsuleId));
+      if (retireIds.length > 8) list.append(element("li", "", `+${retireIds.length - 8} more`));
+      retireWords.append(element("strong", "", retireTitle),
+        element("p", "", "Archiving is permanent. Their chat history and records are kept."), list);
+    }
     if (previewRequest) {
       argumentsPanel.append(element("p", "", "File contents are omitted from this card."));
     } else if (decodedPayload !== null || githubFileWrite) {
       if (decodedPayload !== null) {
         argumentsPanel.append(
           element("strong", "", "Request details"),
+          ...(retireIds ? [retireWords] : []),
           element("p", "", "Request preview. Open Exact arguments to inspect the original."),
           element("pre", "", JSON.stringify(decodedPayload, null, 2))
         );
@@ -9780,6 +9797,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     ) {
       approvalTitle = selfBuildTitles[decodedPayload.action];
     }
+    if (retireTitle) approvalTitle = retireTitle;
     // setparity1: a settings save names each setting it changes that only the person's own approval covers.
     const settingsSave = invocation.toolId === "application.models.fleet.effects" && decodedPayload !== null
       && decodedPayload.action === "endpoints.harness_save" && decodedPayload.settings !== null

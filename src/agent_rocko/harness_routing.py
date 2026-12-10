@@ -935,7 +935,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.165.0",  # Discovery 140: dynamic latest-upstream engine review and install tools.
+        version="2.166.0",  # Discovery 141: orchestrators.manage retire_capsules (Wave 17).
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",

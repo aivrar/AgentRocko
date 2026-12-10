@@ -154,7 +154,7 @@ def test_other_phases_keep_their_limit():
 
 
 def test_the_policy_is_the_one_the_gate_reads():
-    assert default_harness_routing_policy().version == '2.165.0'  # Dynamic latest-upstream engine review and install tools.
+    assert default_harness_routing_policy().version == '2.166.0'  # Dynamic latest-upstream engine review and install tools.
 
 
 def test_the_new_text_is_flat_and_old_grants_keep_their_bytes():

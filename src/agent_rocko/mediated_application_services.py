@@ -1290,7 +1290,7 @@ def _orchestrator_argument_validator(
     supported_actions: bool = False, conversation_kinds: bool = False,
     typed_run_available=None, typed_create_available=None,
     new_candidate_action=False, model_selection_action=False, rebind_inputs=False,
-    candidate_names=False, profile_saves=False, parity_actions=False,
+    candidate_names=False, profile_saves=False, parity_actions=False, retire_action=False,
 ):
     actions = ((*_ORCHESTRATOR_MANAGEMENT_ACTIONS_V43, "capture_skill_candidate")
               if new_candidate_action else _ORCHESTRATOR_MANAGEMENT_ACTIONS_V43) if supported_actions else None
@@ -1298,6 +1298,8 @@ def _orchestrator_argument_validator(
         actions = (*actions, "model_select")
     if parity_actions and actions is not None:
         actions = (*actions, *_PARITY_ORCHESTRATOR_ACTIONS)
+    if retire_action and actions is not None:
+        actions = (*actions, "retire_capsules")  # Wave 17
 
     def validate(arguments: Mapping[str, Any]) -> None:
         hint = _ORCHESTRATOR_SCHEMA_HINT
@@ -1732,8 +1734,15 @@ HUB_REMOVE_DISCOVERY = 132
 FLEET_PERMISSION_GUIDANCE_DISCOVERY = 138
 UPSTREAM_CONTRIBUTION_DISCOVERY = 139
 ENGINE_RELEASE_TOOLS_DISCOVERY = 140
+# Wave 17: the generic orchestrators.manage tool accepts retire_capsules (one approval card retires idle agents).
+RETIRE_CAPSULES_DISCOVERY = 141
 # parity-1 (the owner, 2026-11-24: what the person can do on a page, a model can ask for): from this discovery version
 # these page actions are open to a model, behind the approval the tool's other effects have.
+_RETIRE_CAPSULES_WORDS = (
+    ' To list agents use orchestrators.read action=capsule_directory (capsule_kind, status, parent_capsule_id,'
+    ' query, cursor, limit). To retire idle agents send retire_capsules with capsule_ids, include_descendants'
+    ' (default true: their whole subtrees) and a new command_id; it cancels and archives them on one approval card'
+    ' and refuses the master or any agent with running work.')
 PARITY_DISCOVERY = 130
 APPLICATION_UPDATE_STATUS_TOOL_ID = 'application.self_build.application_update_status'
 _PARITY_ORCHESTRATOR_ACTIONS = ('archive_skill_candidate', 'delete_skill_candidate')
@@ -2389,6 +2398,15 @@ def _all_tool_projections(
                     "supported_actions": (*_ORCHESTRATOR_MANAGEMENT_ACTIONS_V43, "capture_skill_candidate",
                                           "model_select", *_PARITY_ORCHESTRATOR_ACTIONS),
                     "profile_removal": "profiles_save-preserve_existing-false/1",
+                })).hexdigest())
+        if discovery_version >= RETIRE_CAPSULES_DISCOVERY:
+            tool = replace(tool, version="1.11.0", argument_schema=tool.as_dict()["argument_schema"],
+                description=tool.description + _RETIRE_CAPSULES_WORDS,
+                implementation_sha256=hashlib.sha256(_canonical_json({
+                    "base_sha256": tool.implementation_sha256,
+                    "supported_actions": (*_ORCHESTRATOR_MANAGEMENT_ACTIONS_V43, "capture_skill_candidate",
+                                          "model_select", *_PARITY_ORCHESTRATOR_ACTIONS, "retire_capsules"),
+                    "retire_capsules": "cancel-archive-subtree-one-card/1",
                 })).hexdigest())
         generic = ((tool, actions, default_action),)
     if discovery_version >= 36 and definition.capability_id in {"contracts.read", "orchestrators.read"}:
@@ -3382,6 +3400,7 @@ class MediatedApplicationServiceCatalog:
                             candidate_names=self.discovery_version >= 84,
                             profile_saves=self.discovery_version >= 88,
                             parity_actions=self.discovery_version >= PARITY_DISCOVERY,
+                            retire_action=self.discovery_version >= RETIRE_CAPSULES_DISCOVERY,
                             conversation_kinds=self.discovery_version >= 45,
                             typed_run_available=(
                                 lambda source=tool, target=run_target: _typed_run_available(

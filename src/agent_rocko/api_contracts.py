@@ -308,7 +308,12 @@ _OPENAPI_QUERY_PARAMETER_SCHEMAS: Mapping[tuple[str, str], Mapping[str, Any]] = 
             ),
             ("orchestrators.read", "query"): MappingProxyType({"type": "string", "maxLength": 512}),
             ("orchestrators.read", "source"): MappingProxyType({"type": "string", "enum": ["builtin", "published", "reference", "candidate"]}),
-            ("orchestrators.read", "status"): MappingProxyType({"type": "string", "enum": ["available", "disabled", "published", "reference_only", "candidate", "archived"]}),
+            ("orchestrators.read", "status"): MappingProxyType({"type": "string", "enum": ["available", "disabled", "published", "reference_only", "candidate", "archived",
+                "active", "waiting", "paused", "passivated", "completed", "failed", "cancelled"],
+                "description": "For skill_catalog: a skill status. For capsule_directory: an agent capsule status."}),
+            # Wave 17: capsule_directory filters.
+            ("orchestrators.read", "capsule_kind"): MappingProxyType({"type": "string", "enum": ["master_orchestrator", "sub_orchestrator", "worker", "reviewer"]}),
+            ("orchestrators.read", "parent_capsule_id"): MappingProxyType({"type": "string", "minLength": 1, "maxLength": 192}),
             ("orchestrators.read", "role_id"): MappingProxyType({"type": "string", "maxLength": 128}),
             ("orchestrators.read", "package_id"): MappingProxyType({"type": "string", "maxLength": 128}),
             ("orchestrators.read", "after_package_id"): MappingProxyType({"type": "string", "maxLength": 128}),

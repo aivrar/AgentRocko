@@ -413,6 +413,7 @@ ORCHESTRATOR_MANAGEMENT_ACTIONS = (
     "memory_cleanup_configure",
     "run_operation",
     "transition",
+    "retire_capsules",
     "update_goal",
     "update_schedule",
     "update_team",
@@ -1190,6 +1191,19 @@ def build_orchestrator_application_service_bindings(
                     permission="read_content",
                 )
                 return fabric.capsule(capsule_id, include_mailbox=view == "full")
+            if action == "capsule_directory":
+                # Wave 17: a compact, paged list of the agents this caller may read.
+                _fields(payload, {"action", "capsule_kind", "status", "parent_capsule_id", "include_archived",
+                                  "query", "cursor", "limit"})
+                optional = {name: (None if payload.get(name) is None else _text(payload[name], name))
+                            for name in ("capsule_kind", "status", "parent_capsule_id", "cursor")}
+                return fabric.capsule_directory(
+                    principal_id=context.principal.principal_id, **optional,
+                    include_archived=_boolean(payload.get("include_archived"), "include_archived"),
+                    query=None if payload.get("query") in (None, "") else _text(payload["query"], "query",
+                                                                                maximum=512),
+                    limit=_integer(payload.get("limit", 32), "limit", minimum=1, maximum=64),
+                )
             if action == "operation":
                 _fields(payload, {"action", "operation_id"})
                 operation_id = _text(payload.get("operation_id"), "operation_id")
@@ -2553,6 +2567,17 @@ def build_orchestrator_application_service_bindings(
                         else _text(checkpoint_id, "checkpoint_id")
                     ),
                     command_id=_text(payload.get("command_id"), "command_id"),
+                )
+            if action == "retire_capsules":
+                # Wave 17: cancel and archive idle agents, and by default their subtrees, in one approved call.
+                _fields(payload, {"action", "capsule_ids", "include_descendants", "command_id"})
+                return fabric.retire_capsules(
+                    principal_id=context.principal.principal_id,
+                    capsule_ids=[_text(item, "capsule_id") for item in
+                                 _array(payload.get("capsule_ids"), "capsule_ids", maximum=128)],
+                    include_descendants=_boolean(payload.get("include_descendants"), "include_descendants",
+                                                 default=True),
+                    command_id=_text(payload.get("command_id"), "command_id", maximum=128),
                 )
             if action == "grant":
                 _fields(

@@ -215,10 +215,10 @@ def _service_context(principal_id: str = "capsule/rocko", *, operation_id: str =
 
 def test_discovery_140_exposes_engine_release_tools_and_139_stays_replay_preserved(tmp_path):
     policy = default_harness_routing_policy()
-    assert policy.version == "2.165.0"
+    assert policy.version == "2.166.0"
     assert 140 in TOOL_DISCOVERY_SCHEMA_VERSIONS
     binding = policy.bind("chat", ModelRoute("fixture", "http://127.0.0.1:1234", "fixture"), core_system_prompt="C")
-    assert tool_discovery_version_for_binding(binding) == 140
+    assert tool_discovery_version_for_binding(binding) == 141
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.164.0")) == 139
 
     services, _bindings, _calls, _native = _build_registry(tmp_path, latest_releases=None)
