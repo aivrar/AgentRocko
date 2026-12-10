@@ -205,6 +205,28 @@ AGENT_ROCKO_DURABLE_INSTANCE_ID = "orchestrator-fabric"
 _TERMINAL_CAPSULE_STATES = frozenset({"completed", "failed", "cancelled", "archived"})
 _CHAT_CAPSULE_STATES = frozenset({"active", "waiting"})
 _CHAT_CAPSULE_KINDS = frozenset({"master_orchestrator", "sub_orchestrator"})
+# Wave 17: capsule_directory filters, and retire_capsules' bounds.
+_DIRECTORY_CAPSULE_KINDS = frozenset({"master_orchestrator", "sub_orchestrator", "worker", "reviewer"})
+_DIRECTORY_CAPSULE_STATES = frozenset({"active", "waiting", "paused", "passivated", "completed", "failed",
+                                       "cancelled", "archived"})
+MAX_RETIRE_CAPSULE_IDS = 128
+
+
+def _capsule_depths(by_id: Mapping[str, Any]) -> dict[str, int]:
+    """Wave 17: each capsule's depth below its root (a root is 0), memoized so the whole graph costs O(N). A missing
+    parent ends a chain; a cycle or a chain past the graph's depth bound is cut there rather than looping."""
+    depths: dict[str, int] = {}
+    for capsule_id in by_id:
+        chain, cursor = [], capsule_id
+        while cursor in by_id and cursor not in depths and len(chain) <= MAX_AGENT_GRAPH_CHILD_DEPTH + 1:
+            chain.append(cursor)
+            cursor = by_id[cursor].parent_capsule_id
+            if cursor in chain:
+                break
+        base = depths[cursor] + 1 if cursor in depths else 0
+        for offset, item in enumerate(reversed(chain)):
+            depths[item] = base + offset
+    return depths
 
 
 MAX_WIDE_ANCESTRY = 64
@@ -1539,6 +1561,123 @@ class OrchestratorFabric:
         )
         return {"capsule": capsule.as_dict(), "mailbox": mailbox.as_dict()}
 
+    def _readable_capsule_ids(self, snapshot: Any, principal_id: str) -> set[str]:
+        """Wave 17: the capsules principal_id may list in capsule_directory (metadata only, no private content):
+        exact read_content grants, plus for a master/sub-orchestrator caller the descendants it already has branch
+        management authority over so it can always count and retire its own tree."""
+        principal_id = _identifier(principal_id, "principal_id", maximum=256)
+        by_id = {item.capsule_id: item for item in snapshot.capsules}
+        if principal_id == "system":
+            return set(by_id)
+        readable: set[str] = set()
+        if principal_id.startswith("first-party-ui:"):
+            kind, grantee = "user", "user"
+        elif principal_id.startswith("capsule/"):
+            kind, grantee = "capsule", principal_id.removeprefix("capsule/")
+            readable.add(grantee)
+            caller = by_id.get(grantee)
+            if caller is not None:
+                if caller.capsule_kind == "master_orchestrator":
+                    readable.update(by_id)
+                elif caller.capsule_kind == "sub_orchestrator":
+                    # Include every descendant in this sub-orchestrator's own managed branch.
+                    children_of: dict[str, list[str]] = {}
+                    for item in snapshot.capsules:
+                        if item.parent_capsule_id is not None:
+                            children_of.setdefault(item.parent_capsule_id, []).append(item.capsule_id)
+                    stack = [grantee]
+                    while stack:
+                        current = stack.pop()
+                        for child in children_of.get(current, ()):
+                            if child not in readable:
+                                readable.add(child)
+                                stack.append(child)
+        else:
+            kind, grantee = "user", principal_id
+        observed_at_ns = max(time.time_ns(), 1)
+        readable.update(
+            grant.subject_capsule_id for grant in snapshot.grants
+            if grant.grantee_kind == kind and grant.grantee_id == grantee
+            and grant.scope_kind == "capsule" and grant.scope_id == grant.subject_capsule_id
+            and grant.allows("read_content", observed_at_ns=observed_at_ns)
+        )
+        return readable & set(by_id)
+
+    def capsule_directory(
+        self,
+        *,
+        principal_id: str,
+        capsule_kind: str | None = None,
+        status: str | None = None,
+        parent_capsule_id: str | None = None,
+        include_archived: bool = False,
+        query: str | None = None,
+        cursor: str | None = None,
+        limit: int = 32,
+    ) -> dict[str, Any]:
+        """Wave 17: a compact page of the agent capsules principal_id may read, filtered by kind, status, parent or
+        a name/ID substring, ordered by capsule_id. Child and descendant counts leave archived capsules out."""
+        if capsule_kind is not None and capsule_kind not in _DIRECTORY_CAPSULE_KINDS:
+            raise ValueError("capsule_kind must be one of " + ", ".join(sorted(_DIRECTORY_CAPSULE_KINDS)))
+        if status is not None and status not in _DIRECTORY_CAPSULE_STATES:
+            raise ValueError("status must be one of " + ", ".join(sorted(_DIRECTORY_CAPSULE_STATES)))
+        if parent_capsule_id is not None:
+            parent_capsule_id = _identifier(parent_capsule_id, "parent_capsule_id")
+        if type(include_archived) is not bool:
+            raise TypeError("include_archived must be a boolean")
+        if query is not None and (not isinstance(query, str) or len(query) > 128):
+            raise ValueError("query must be text of at most 128 characters")
+        if cursor is not None:
+            cursor = _identifier(cursor, "cursor")
+        if type(limit) is not int or not 1 <= limit <= 64:
+            raise ValueError("limit must be an integer from 1 to 64")
+        include_archived = include_archived or status == "archived"
+        needle = (query or "").casefold()
+        snapshot = self.agent_graph.snapshot()
+        readable = self._readable_capsule_ids(snapshot, principal_id)
+        # O(N): direct live children per parent; then, deepest first, each capsule hands its live total to its parent.
+        by_id = {item.capsule_id: item for item in snapshot.capsules}
+        active_child_count: Counter[str] = Counter(
+            item.parent_capsule_id for item in snapshot.capsules
+            if item.status != "archived" and item.parent_capsule_id is not None)
+        descendant_count: Counter[str] = Counter()
+        depths = _capsule_depths(by_id)
+        for item in sorted(snapshot.capsules, key=lambda entry: depths[entry.capsule_id], reverse=True):
+            if item.parent_capsule_id in by_id:
+                descendant_count[item.parent_capsule_id] += (
+                    descendant_count[item.capsule_id] + (item.status != "archived"))
+        matching = sorted(
+            (item for item in snapshot.capsules
+             if item.capsule_id in readable
+             and (include_archived or item.status != "archived")
+             and (capsule_kind is None or item.capsule_kind == capsule_kind)
+             and (status is None or item.status == status)
+             and (parent_capsule_id is None or item.parent_capsule_id == parent_capsule_id)
+             and (not needle or needle in item.capsule_id.casefold() or needle in item.name.casefold())),
+            key=lambda item: item.capsule_id,
+        )
+        after_cursor = matching if cursor is None else [item for item in matching if item.capsule_id > cursor]
+        page = after_cursor[:limit]
+        return {
+            "schema_version": 1,
+            "graph_revision": snapshot.revision,
+            "total_matching": len(matching),
+            "capsules": [
+                {
+                    "capsule_id": item.capsule_id,
+                    "display_name": item.name,
+                    "capsule_kind": item.capsule_kind,
+                    "status": item.status,
+                    "parent_capsule_id": item.parent_capsule_id,
+                    "active_child_count": active_child_count.get(item.capsule_id, 0),
+                    "descendant_count": descendant_count.get(item.capsule_id, 0),
+                    "updated_at_ns": item.updated_at_ns,
+                }
+                for item in page
+            ],
+            "next_cursor": page[-1].capsule_id if len(after_cursor) > limit else None,
+        }
+
     def pending_approvals_summary(self, *, principal_id: str) -> dict[str, Any]:
         """Wave 14 (P1-3): every approval card waiting in this process across chats, from memory only (no store read):
         calls a live own-tools turn holds on a card ("held", with its invocation id) and turns that paused for a card
@@ -1899,6 +2038,12 @@ class OrchestratorFabric:
         if action == "transition":
             require_branch(payload_id("capsule_id"))
             return
+        if action == "retire_capsules":
+            # Wave 17: every named capsule (and so its subtree) must sit in the caller's own branch.
+            for capsule_id in (_ids(payload.get("capsule_ids"), "capsule_ids", maximum=MAX_RETIRE_CAPSULE_IDS)
+                               if "capsule_ids" in payload else (payload_id("capsule_id"),)):
+                require_branch(capsule_id)
+            return
         if action == "grant":
             require_branch(payload_id("subject_capsule_id"))
             grantee_kind = payload.get("grantee_kind")
@@ -2141,6 +2286,111 @@ class OrchestratorFabric:
             outcome=status,
         )
         return self.capsule(capsule_id)
+
+    def retire_capsules(
+        self,
+        *,
+        principal_id: str,
+        capsule_ids: Sequence[str],
+        include_descendants: bool = True,
+        command_id: str,
+    ) -> dict[str, Any]:
+        """Wave 17: cancel and archive idle agent capsules (and, by default, their whole subtrees) in one call.
+
+        Every target is checked first: the master is refused, the caller needs management authority on each one,
+        and any target with a live chat turn, a turn paused on a card or an active resource lease is refused (409)
+        before anything changes. Deepest capsules go first. Each step has its own command_id derived from
+        command_id, so an exact replay reuses the recorded steps and reports the same capsules as retired."""
+        from .application_services import ApplicationServiceError
+
+        principal_id = _identifier(principal_id, "principal_id", maximum=256)
+        command_id = _identifier(command_id, "command_id", maximum=128)
+        if type(include_descendants) is not bool:
+            raise TypeError("include_descendants must be a boolean")
+        requested = _ids(capsule_ids, "capsule_ids", maximum=MAX_RETIRE_CAPSULE_IDS)
+        if not requested:
+            raise ValueError("capsule_ids must name at least one capsule")
+        snapshot = self.agent_graph.snapshot()
+        by_id = {item.capsule_id: item for item in snapshot.capsules}
+        for capsule_id in requested:
+            if capsule_id not in by_id:
+                raise KeyError(capsule_id)
+        target_ids = set(requested)
+        if include_descendants:
+            children: dict[str, list[str]] = {}
+            for item in snapshot.capsules:
+                if item.parent_capsule_id is not None:
+                    children.setdefault(item.parent_capsule_id, []).append(item.capsule_id)
+            pending = list(requested)
+            while pending:
+                for child_id in children.get(pending.pop(), ()):
+                    if child_id not in target_ids:
+                        target_ids.add(child_id)
+                        pending.append(child_id)
+        targets = [by_id[capsule_id] for capsule_id in sorted(target_ids)]
+        if any(item.capsule_kind == "master_orchestrator" or item.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID
+               for item in targets):
+            raise ValueError("Cannot retire the master orchestrator")
+        for item in targets:
+            self.require_orchestrator_management_authority(
+                principal_id=principal_id, action="retire_capsules", payload={"capsule_id": item.capsule_id})
+        live = [item for item in targets if item.status != "archived"]
+        live_ids = {item.capsule_id for item in live}
+        busy: set[str] = set()
+        with self._active_chat_lock:
+            busy.update(capsule_id for (capsule_id, _request), stop in self._active_chat_cancellations.items()
+                        if capsule_id in live_ids and not stop.is_set())
+            busy.update(capsule_id for capsule_id, _request in self._waiting_cards if capsule_id in live_ids)
+        if live_ids and self.resource_broker is not None:
+            busy.update(lease.receipt.request.owner_instance_id for lease in self.resource_broker.active_leases()
+                        if lease.receipt.request.owner_instance_id in live_ids)
+        if busy:
+            raise ApplicationServiceError(
+                "orchestrators.retire_busy",
+                f"Cannot retire agent(s) with active work: {', '.join(sorted(busy))}. Stop their running work first.",
+                status=409)
+
+        def step_ids(capsule_id: str) -> tuple[str, str]:
+            digest = hashlib.sha256(f"{command_id}\0{capsule_id}".encode("utf-8")).hexdigest()
+            return f"retire-{digest[:24]}-c", f"retire-{digest[:24]}-a"
+
+        depths = _capsule_depths(by_id)
+        retired: list[str] = []
+        already_archived: list[str] = []
+        for item in targets:
+            if item.status == "archived":
+                # Archived by this same command earlier (an exact replay) still counts as retired by it.
+                archived_here = bool(self.event_store.read_correlation(
+                    self.agent_graph.stream_id, step_ids(item.capsule_id)[1]))
+                (retired if archived_here else already_archived).append(item.capsule_id)
+        for item in sorted(live, key=lambda entry: (-depths[entry.capsule_id], entry.capsule_id)):
+            cancel_command, archive_command = step_ids(item.capsule_id)
+            if item.status in {"active", "waiting", "paused"}:
+                self.transition_capsule(capsule_id=item.capsule_id, status="cancelled", checkpoint_id=None,
+                                        command_id=cancel_command)
+            self.transition_capsule(capsule_id=item.capsule_id, status="archived", checkpoint_id=None,
+                                    command_id=archive_command)
+            retired.append(item.capsule_id)
+        retired.sort()
+        final_snapshot = self.agent_graph.snapshot()
+        result = {
+            "schema_version": 1,
+            "retired": retired,
+            "already_archived": already_archived,
+            "retired_count": len(retired),
+            "already_archived_count": len(already_archived),
+            "include_descendants": include_descendants,
+            "graph_revision": final_snapshot.revision,
+        }
+        self._emit(
+            level="INFO",
+            event_type="orchestrator.capsules.retired",
+            message="Retired agent capsules: cancelled where still running, then archived.",
+            details={**result, "requested_capsule_ids": list(requested), "principal_id": principal_id,
+                     "command_id": command_id},
+            outcome="retired",
+        )
+        return result
 
     def create_context_checkpoint(
         self,
