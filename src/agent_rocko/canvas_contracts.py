@@ -30,6 +30,24 @@ MAX_CANVAS_EXTERNAL_ID_CHARACTERS = 256
 CANVAS_LIFECYCLES = ("active", "archived", "deleted")
 CANVAS_NODE_KINDS = ("artifact", "document", "note", "url")
 CANVAS_EVENT_TYPES = ("canvas.created", "canvas.changed", "canvas.lifecycle")
+CANVAS_READ_ACTIONS = (
+    "capabilities",
+    "directory",
+    "events",
+    "inspect_workspace_file",
+    "live_browser.status",
+    "manifest.compile",
+    "manifest.preview",
+    "preview.frame",
+    "preview.lookup",
+    "preview.view",
+    "snapshot",
+)
+CANVAS_GET_READ_ACTIONS = tuple(
+    action
+    for action in CANVAS_READ_ACTIONS
+    if action not in {"manifest.compile", "manifest.preview"}
+)
 
 _ID = re.compile(
     rf"\A[A-Za-z0-9][A-Za-z0-9._:/-]{{0,{MAX_CANVAS_LOCAL_ID_CHARACTERS - 1}}}\Z"

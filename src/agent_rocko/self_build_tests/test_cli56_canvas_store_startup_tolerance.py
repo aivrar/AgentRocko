@@ -228,7 +228,8 @@ class TestCli56CanvasStoreStartupTolerance(unittest.TestCase):
     def test_direct_handlers_fail_closed_without_a_store(self) -> None:
         bindings = {binding.capability_id: binding for binding in _bindings(None)}
         self.assertEqual(sorted(bindings), list(CANVAS_IDS))
-        for capability_id, payload in (("canvases.read", {"action": "directory"}),
+        for capability_id, payload in (("canvases.read", {"action": "capabilities"}),
+                                       ("canvases.read", {"action": "directory"}),
                                        ("canvases.manage", {"action": "create_current", "name": "x",
                                                             "command_id": "cli56-command"})):
             status = bindings[capability_id].status_provider()
@@ -244,8 +245,10 @@ class TestCli56CanvasStoreStartupTolerance(unittest.TestCase):
     @_as_failure
     def test_registry_answers_capability_unavailable(self) -> None:
         registry = build_application_service_registry(_bindings(None))
-        for capability_id in CANVAS_IDS:
-            result = registry.invoke(capability_id, _context(), {"action": "directory"})
+        for capability_id, payload in (("canvases.read", {"action": "capabilities"}),
+                                       ("canvases.read", {"action": "directory"}),
+                                       ("canvases.manage", {"action": "directory"})):
+            result = registry.invoke(capability_id, _context(), payload)
             self.assertEqual(result.error_code, "capability.unavailable")
             self.assertEqual(result.status, 503)
             self.assertIsNone(result.result)
