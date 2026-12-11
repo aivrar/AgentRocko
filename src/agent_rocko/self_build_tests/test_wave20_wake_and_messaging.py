@@ -430,8 +430,6 @@ class Wave20ScheduleProvenanceTests(unittest.TestCase):
             command_id="cmd-sched-prov-enable",
         )
         # First intercept _append_terminal to simulate a crash right after enqueue succeeded.
-        real_append = None
-
         def crash_on_terminal(self_disp, prepared_ev, *, status, evidence, failure_code):
             raise RuntimeError("simulated crash before schedule receipt")
 
