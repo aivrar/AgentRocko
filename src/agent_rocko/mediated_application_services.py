@@ -2926,6 +2926,26 @@ def _bounded_tool_result(value: Mapping[str, Any], *, capability_id=None, action
         facts = resource_facts(value)
         if facts:
             return {**value, "result": {"host": facts, "summary": "Host capacity at sampling time. Additional resource detail exceeded the result limit."}}
+    if capability_id == "orchestrators.read" and action == "capsule" and value.get("ok") is True:
+        result = value.get("result")
+        if (isinstance(result, Mapping) and isinstance(result.get("capsule"), Mapping)
+                and isinstance(result.get("mailbox"), Mapping)):
+            mailbox = result["mailbox"]
+            messages = mailbox.get("messages") if isinstance(mailbox.get("messages"), (list, tuple)) else ()
+            capsule_id = result["capsule"].get("capsule_id") or mailbox.get("owner_agent_id")
+            compact_mailbox = {
+                **{k: v for k, v in mailbox.items() if k != "messages"},
+                "messages": [],
+                "message_count": len(messages),
+                "messages_omitted": True,
+                **({"inbox_request": {"action": "inbox", "capsule_id": capsule_id, "limit": 20}}
+                   if isinstance(capsule_id, str) and capsule_id else {}),
+                "summary": "Mailbox messages omitted because the full capsule payload exceeded the model tool result limit. Use action 'inbox' for paged mailbox reads or view 'identity' for capsule metadata only.",
+            }
+            compact = {**value, "result": {**result, "mailbox": compact_mailbox}}
+            if len(_canonical_json(compact)) <= MAX_MEDIATED_TOOL_RESULT_BYTES:
+                _say_replaced("shortened", capability_id, action, len(encoded), correlation)
+                return compact
     if effect not in (None, "read_only") and value.get("ok") is True:
         # Source195: the action already happened; refusing its reply lost what it made and invited a repeat.
         _say_replaced("shortened", capability_id, action, len(encoded), correlation)
