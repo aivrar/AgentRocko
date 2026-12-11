@@ -153,7 +153,11 @@ function exactFields(value, expected, field) {
   return object;
 }
 
-function requireInteger(value, field, { minimum = 0, maximum = Number.MAX_SAFE_INTEGER, safe = true } = {}) {
+function requireInteger(
+  value,
+  field,
+  { minimum = 0, safe = true, maximum = safe ? Number.MAX_SAFE_INTEGER : Number.MAX_VALUE } = {}
+) {
   if (
     !(safe ? Number.isSafeInteger(value) : Number.isInteger(value)) ||
     value < minimum ||

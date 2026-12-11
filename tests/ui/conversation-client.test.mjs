@@ -2305,3 +2305,18 @@ test('only an explicit Send anyway adds reviewed digests, and only for that requ
   assert.equal(Object.hasOwn(bodies[2], 'reviewed_secret_sha256'), false);
   client.dispose(handle);
 });
+
+
+test("retained transcript accepts 64-bit nanosecond timestamps above MAX_SAFE_INTEGER", async () => {
+  const realNs = 1796972417685434204;
+  const realTurn = turn({ requestId: "ns-real-1", prompt: "Real timestamp turn", answer: "OK" });
+  realTurn.submitted_at_ns = realNs;
+  realTurn.user.occurred_at_ns = realNs;
+  realTurn.assistant.occurred_at_ns = realNs + 1000;
+  const app = applicationClient({ invoke: async () => transcript({ turns: [realTurn] }) });
+  const client = new ConversationClient({ applicationClient: app, orchestratorClient: new FakeOrchestratorClient() });
+  const handle = await client.open("rocko");
+  assert.equal(client.state(handle).turns.length, 1);
+  assert.equal(client.state(handle).turns[0].submittedAtNs, realNs);
+  client.dispose(handle);
+});
