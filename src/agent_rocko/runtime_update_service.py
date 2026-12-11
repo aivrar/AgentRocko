@@ -66,7 +66,7 @@ def handle_runtime_update(context, payload, jobs):
     )
 
     def public(row):
-        out = {key: value for key, value in row.items() if key not in {'chat_delivery_origin', 'chat_delivery_receipt'}}
+        out = {key: value for key, value in row.items() if key not in {'chat_delivery_origin', 'chat_delivery_receipt', 'chat_delivery_refusal'}}
         if model_read and isinstance(out.get('result'), dict) and 'prepared_pack_review' in out['result']:
             out['result'] = {
                 **out['result'],
