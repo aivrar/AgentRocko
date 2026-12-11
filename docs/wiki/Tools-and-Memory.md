@@ -70,6 +70,21 @@ when the human is at the window, and keep doing read-only work in the meantime.
 When a result is too large for the chat, Rocko's Claude CLI saves it to a local file and shows a preview.
 Search that file with the CLI's own search tool instead of fetching it again. Observed with a 55.7 KB GitHub file read.
 
+## 8. Local Source Index & Read-Only Inspection
+
+Use `application.implementation.read` to inspect the local source tree:
+
+- `{"action": "self_model"}` reported a ready source index with 2,772 files.
+- `{"action": "map", "prefix": "src/agent_rocko"}` mapped the source tree under that prefix.
+- `{"action": "search", "query": "require_independent_reviewer"}` located the symbol locally. Observed search times were about 100–250 ms.
+- `{"action": "source", "path": "src/agent_rocko/endpoint_configuration_service.py", "symbol": "require_independent_reviewer"}` read the definition and verified the file hash.
+
+For `implementation.read`, `application.contracts.read` examples listed `capabilities` and `status`. `tool.schema` documents `map`, `search`, and `source`.
+
+- `application.history.read` with `{"action": "search", "query": "logs.integrity_failed", "limit": 3}` returned three matches in capsule `rocko`.
+- `application.workspaces.read` with `{"action": "experiments"}` listed saved and pending workspace copies. Both lists were empty.
+- `application.components.read` with `{"action": "availability", "query": "tts.", "limit": 10}` reported installation state and dependency blockers. All 10 returned components were absent and blocked from installation.
+
 ## Not yet proven
 
 - Editing a note (revision 2 or later) and archiving one.
