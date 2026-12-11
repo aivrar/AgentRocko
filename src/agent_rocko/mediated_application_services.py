@@ -1743,6 +1743,31 @@ _RETIRE_CAPSULES_WORDS = (
     ' query, cursor, limit). To retire idle agents send retire_capsules with capsule_ids, include_descendants'
     ' (default true: their whole subtrees) and a new command_id; it cancels and archives them on one approval card'
     ' and refuses the master or any agent with running work.')
+_ORCHESTRATOR_MANAGE_V141_DESCRIPTION = (
+    'Manage durable orchestrator capsules, workflows, skills, profiles, and model selection in process. '
+    'Exact approval is required before execution; caller permissions, fencing, and budgets apply. '
+    'Use application.orchestrators.management_capabilities with {} for management action names and the master ID, '
+    'or application.contracts.read {"action":"examples","capability_id":"orchestrators.manage"} for exact fields; '
+    'do not guess action names. Keep simple tasks direct; show a task list only on explicit user request. '
+    'Prefer typed tools when offered: application.orchestrators.create (own child agents within finite task budget; '
+    'omit conversation for worker or reviewer, only capsule_kind=sub_orchestrator accepts conversation), '
+    'application.orchestrators.create_workflow, application.orchestrators.run_workflow (if it rejects an earlier '
+    'task saved workflow, use this tool with action run_workflow, workflow_id, and run_id for exact approval; reuse '
+    'run_id on uncertain retries), and application.orchestrators.control_workflow (pause, resume, or cancel). '
+    'Inspect terminal workflow state, clear resources, saved outputs, and independent reviews before claiming '
+    'completion; recursive approval-required worker effects fail closed. Legacy create_operation and run_operation '
+    'remain available. model_select: read orchestrators.read action=model_selection first, then send capsule_id, '
+    'model_route_ref (exact route_ref or null to inherit default), expected_graph_revision, '
+    'expected_capsule_revision, observed_at_ns (decimal text), and unique command_id; requires publish_content and '
+    'a role-permitted route; applies to future requests only without loading. capture_skill_candidate (explicit '
+    'request only): use a lowercase portable skill slug to store inert evidence without activating. '
+    'archive_skill_candidate and delete_skill_candidate take capsule_id, package_id, and expected_package_sha256 '
+    'from orchestrators.read skill_catalog source candidate (requires publish_content). profiles_save: to remove '
+    'profiles, read orchestrators.read action=profiles, then send the remaining catalog with expected_revision, '
+    'command_id, and preserve_existing false. authorize_workflow_builds takes workflow_id and isolated_builds for a '
+    'manual workflow saved with Return results to agent.'
+    + _RETIRE_CAPSULES_WORDS
+)
 PARITY_DISCOVERY = 130
 APPLICATION_UPDATE_STATUS_TOOL_ID = 'application.self_build.application_update_status'
 _PARITY_ORCHESTRATOR_ACTIONS = ('archive_skill_candidate', 'delete_skill_candidate')
@@ -2401,7 +2426,7 @@ def _all_tool_projections(
                 })).hexdigest())
         if discovery_version >= RETIRE_CAPSULES_DISCOVERY:
             tool = replace(tool, version="1.11.0", argument_schema=tool.as_dict()["argument_schema"],
-                description=tool.description + _RETIRE_CAPSULES_WORDS,
+                description=_ORCHESTRATOR_MANAGE_V141_DESCRIPTION,
                 implementation_sha256=hashlib.sha256(_canonical_json({
                     "base_sha256": tool.implementation_sha256,
                     "supported_actions": (*_ORCHESTRATOR_MANAGEMENT_ACTIONS_V43, "capture_skill_candidate",
