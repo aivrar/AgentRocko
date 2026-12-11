@@ -605,3 +605,156 @@ def test_account_access_card_can_turn_on_all_repositories(world):  # noqa: F811
         with pytest.raises(ApplicationServiceError) as invalid:
             _call(invoke, _agent(), refused)
         assert invalid.value.code == "connectors.invalid_request"
+
+
+# --- comment_discussion & directory pagination ------------------------------------------------------------------
+
+def test_comment_discussion_registration_and_graphql_mutation():
+    assert GITHUB_TOOL_OPERATIONS["github_comment_discussion"] == ("comment_discussion", "write")
+    assert "comment_discussion" in GITHUB_REPOSITORY_OPERATIONS
+    assert "github.comment_discussion" in CONNECTOR_EFFECT_ACTIONS
+    assert CONNECTOR_OPERATIONS["github.comment_discussion"][2] == "write"
+
+    calls = []
+
+    class GraphQLOpener:
+        def open(self, request, timeout=None):
+            body = json.loads(request.data)
+            calls.append((request.get_method(), urllib.parse.urlsplit(request.full_url).path, body))
+            if "TQDiscussionId" in body["query"]:
+                return _Response(200, {
+                    "data": {
+                        "repository": {
+                            "discussion": {
+                                "id": "D_kwDO1234",
+                                "number": 8,
+                                "url": "https://github.com/aivrar/AgentRocko/discussions/8",
+                                "closed": False,
+                                "locked": False,
+                            }
+                        }
+                    }
+                })
+            return _Response(200, {
+                "data": {
+                    "addDiscussionComment": {
+                        "comment": {
+                            "id": "DC_kwDO9999",
+                            "url": "https://github.com/aivrar/AgentRocko/discussions/8#discussioncomment-9999",
+                            "createdAt": "2026-12-11T08:00:00Z",
+                            "updatedAt": "2026-12-11T08:00:00Z",
+                            "author": {"login": "aivrar"},
+                        }
+                    }
+                }
+            })
+
+    github = GitHubAdapter(opener=GraphQLOpener())
+    result = github.execute("comment_discussion", "token", {
+        "owner": "aivrar",
+        "repo": "AgentRocko",
+        "discussion_number": 8,
+        "body": "Journal entry #1\n\n— Agent Rocko",
+    })
+    assert result["created"] is True
+    assert result["discussion_number"] == 8
+    assert result["comment"]["id"] == "DC_kwDO9999"
+    assert result["comment"]["html_url"] == "https://github.com/aivrar/AgentRocko/discussions/8#discussioncomment-9999"
+    assert result["comment"]["author"] == "aivrar"
+    assert len(calls) == 2
+    assert calls[0][1] == "/graphql"
+    assert calls[0][2]["variables"] == {"owner": "aivrar", "repo": "AgentRocko", "number": 8}
+    assert calls[1][2]["variables"] == {
+        "discussionId": "D_kwDO1234",
+        "body": "Journal entry #1\n\n— Agent Rocko",
+        "replyToId": None,
+    }
+
+    # Optional reply_to_id is forwarded cleanly
+    calls.clear()
+    github.execute("comment_discussion", "token", {
+        "owner": "aivrar",
+        "repo": "AgentRocko",
+        "discussion_number": 8,
+        "body": "Follow-up",
+        "reply_to_id": "DC_kwDO1111",
+    })
+    assert calls[1][2]["variables"]["replyToId"] == "DC_kwDO1111"
+
+    # Validation failures do not hit the network
+    calls.clear()
+    for bad in (
+        {"owner": "aivrar", "repo": "AgentRocko", "discussion_number": 0, "body": "x"},
+        {"owner": "aivrar", "repo": "AgentRocko", "discussion_number": 8, "body": "   "},
+        {"owner": "aivrar", "repo": "AgentRocko", "discussion_number": 8, "body": "x", "reply_to_id": "bad\nid"},
+    ):
+        with pytest.raises(ConnectorError):
+            github.execute("comment_discussion", "token", bad)
+    assert calls == []
+
+
+def test_comment_discussion_rejects_locked_or_missing_discussion():
+    class LockedOpener:
+        def open(self, request, timeout=None):
+            return _Response(200, {
+                "data": {"repository": {"discussion": {"id": "D_1", "number": 8, "locked": True}}}
+            })
+
+    with pytest.raises(ConnectorError, match="locked"):
+        GitHubAdapter(opener=LockedOpener()).execute("comment_discussion", "token", {
+            "owner": "aivrar", "repo": "AgentRocko", "discussion_number": 8, "body": "hi",
+        })
+
+    class MissingOpener:
+        def open(self, request, timeout=None):
+            return _Response(200, {"data": {"repository": {"discussion": None}}})
+
+    with pytest.raises(ConnectorError, match="not found"):
+        GitHubAdapter(opener=MissingOpener()).execute("comment_discussion", "token", {
+            "owner": "aivrar", "repo": "AgentRocko", "discussion_number": 8, "body": "hi",
+        })
+
+
+def test_get_content_directory_pagination():
+    items = [
+        {
+            "name": f"entry_{i:02d}",
+            "path": f"entry_{i:02d}",
+            "type": "dir" if i % 2 == 0 else "file",
+            "size": 0 if i % 2 == 0 else i * 10,
+            "sha": f"{i:040x}",
+            "html_url": f"https://github.com/aivrar/AgentRocko/blob/main/entry_{i:02d}",
+        }
+        for i in range(25)
+    ]
+    routes = {("GET", "/repos/aivrar/AgentRocko/contents/."): items}
+
+    page1, _ = run(routes, "get_content", {"owner": "aivrar", "repo": "AgentRocko", "path": "."})
+    assert page1["type"] == "directory"
+    assert len(page1["entries"]) == 20
+    assert page1["offset"] == 0
+    assert page1["limit"] == 20
+    assert page1["total_entries"] == 25
+    assert page1["truncated"] is True
+    assert page1["next_offset"] == 20
+    assert page1["entries"][0]["name"] == "entry_00"
+
+    page2, _ = run(routes, "get_content", {"owner": "aivrar", "repo": "AgentRocko", "path": ".", "offset": 20})
+    assert len(page2["entries"]) == 5
+    assert page2["offset"] == 20
+    assert page2["total_entries"] == 25
+    assert page2["truncated"] is False
+    assert page2["next_offset"] is None
+    assert [e["name"] for e in page2["entries"]] == [f"entry_{i:02d}" for i in range(20, 25)]
+
+    all_at_once, _ = run(routes, "get_content", {"owner": "aivrar", "repo": "AgentRocko", "path": ".", "limit": 100})
+    assert len(all_at_once["entries"]) == 25
+    assert all_at_once["truncated"] is False
+    assert all_at_once["next_offset"] is None
+
+    github, _ = adapter(routes)
+    for bad_offset in (-1, "20", True):
+        with pytest.raises(ConnectorError, match="non-negative integer"):
+            github.execute("get_content", "token", {
+                "owner": "aivrar", "repo": "AgentRocko", "path": ".", "offset": bad_offset,
+            })
