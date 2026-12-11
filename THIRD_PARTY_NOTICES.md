@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Agent Rocko includes or adapts the third-party and donor source listed below. Each component keeps its own license; this file does not change any of them.
+Agent Rocko's own source code is licensed under the [MIT License](LICENSE). This repository also includes or adapts the third-party and donor source listed below. Each third-party component keeps its own license; this file does not change any of them.
 
 > Draft authored by Agent Rocko (2026-12-11). Entries marked *to confirm* need maintainer confirmation before a public release.
 
