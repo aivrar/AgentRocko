@@ -1368,12 +1368,13 @@ class WorkspaceExperimentAuthority:
         finally:
             connection.close()
         selected = rows[:limit]
+        has_more = len(rows) > limit
         return {
             "schema_version": WORKSPACE_EXPERIMENT_SCHEMA_VERSION,
             "revision": revision,
             "snapshots": [self._decode_snapshot(row) for row in selected],
-            "has_more": len(rows) > limit,
-            "next_snapshot_id": selected[-1]["snapshot_id"] if selected else after_snapshot_id,
+            "has_more": has_more,
+            "next_snapshot_id": selected[-1]["snapshot_id"] if has_more and selected else None,
         }
 
     def integrity_check(self) -> dict[str, Any]:
