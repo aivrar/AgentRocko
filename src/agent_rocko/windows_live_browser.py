@@ -573,7 +573,17 @@ def _windows_script_path() -> str:
     return f"\\\\wsl.localhost\\{distro}" + str(here).replace("/", "\\")
 
 
-def _default_profile_dir() -> str:
+def _wsl_mnt_to_windows(path_text: str) -> str:
+    """Convert a POSIX /mnt/<drive>/... path to <DRIVE>:\\... for Windows hosts."""
+    text = path_text.strip()
+    if text.startswith("/mnt/") and len(text) >= 6 and text[5].isalpha() and (len(text) == 6 or text[6] == "/"):
+        drive = text[5].upper()
+        rest = text[7:].replace("/", "\\") if len(text) > 6 else ""
+        return f"{drive}:\\{rest}" if rest else f"{drive}:\\"
+    return text
+
+
+def _default_profile_dir(*, mnt_root: Path = Path("/mnt")) -> str:
     configured = os.environ.get("AR_LIVE_BROWSER_PROFILE_DIR")
     if configured:
         return configured
@@ -581,9 +591,29 @@ def _default_profile_dir() -> str:
     if os.name == "nt":
         base = Path(__file__).resolve().parents[2]
         return str(base / "storage" / "live-browser-profile")
-    # Inside WSL, derive from /mnt/e/AgentRocko if mounted, else /var/lib/agent-rocko
-    if Path("/mnt/e/AgentRocko/storage").is_dir():
-        return r"E:\AgentRocko\storage\live-browser-profile"
+    # Inside WSL, derive from explicit portable root if configured, else any
+    # mounted non-C portable drive hosting AgentRocko/storage, else WSL state.
+    portable_root = (
+        os.environ.get("AR_PORTABLE_ROOT")
+        or os.environ.get("AGENT_ROCKO_PORTABLE_ROOT")
+        or ""
+    ).strip()
+    if portable_root:
+        win_root = _wsl_mnt_to_windows(portable_root).rstrip("\\/")
+        return f"{win_root}\\storage\\live-browser-profile"
+    try:
+        mounts = sorted(mnt_root.iterdir(), key=lambda p: p.name.casefold())
+    except OSError:
+        mounts = []
+    for entry in mounts:
+        drive = entry.name.casefold()
+        if len(drive) != 1 or not drive.isalpha() or drive == "c":
+            continue
+        try:
+            if (entry / "AgentRocko" / "storage").is_dir():
+                return f"{drive.upper()}:\\AgentRocko\\storage\\live-browser-profile"
+        except OSError:
+            continue
     distro = os.environ.get("WSL_DISTRO_NAME", "linbox-Agent_Rocko")
     return f"\\\\wsl.localhost\\{distro}\\var\\lib\\agent-rocko\\live-browser-profile"
 

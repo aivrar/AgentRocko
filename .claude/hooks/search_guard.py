@@ -12,7 +12,7 @@ import re
 import shlex
 import sys
 
-REPO = "e:/agentrocko"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")).replace("\\", "/").lower()
 ALLOWED = ("src/agent_rocko", "tests", "docs/my_notes", "native/")
 RULE = ("Search guard: recursive searches may not start at the repo root, '.', a parent folder or artifacts/. "
         "Name src/agent_rocko, tests, docs/my_notes, native/<crate>, or one file (the Grep tool with path works too). "
