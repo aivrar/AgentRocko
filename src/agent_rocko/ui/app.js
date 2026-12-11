@@ -9490,6 +9490,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const requestOptions = element("details", "conversation-request-options");
   requestOptions.open = allowBuild.checked || initialState.workspaceTaskDraft?.enabled === true || allowResearch.checked || Boolean(previewOrigins.value);
   requestOptions.append(element("summary", "", "Message options"), researchLabel, previewLabel, modeHelp, executionGrants.element, codeOptions, workspacePermissions.element);
+  if (executionGrants.standingButton) {
+    executionGrants.onOpenStanding?.(() => { requestOptions.open = true; });
+    executionGrants.refreshStanding?.();
+    executionOptions.append(executionGrants.standingButton);
+  }
   executionOptions.append(requestOptions, composerFooter);
   const starterRow = createChatStarterRow(element, prompt => sendPrompt(prompt, true));
   composer.append(starterRow.element, composerLabel, input, setupNotice, tokenVault.element, vaultStatus, executionOptions, executionNotice, executionGrants.banner, error);
