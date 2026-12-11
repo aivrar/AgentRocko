@@ -500,6 +500,8 @@ class ApplicationServiceHttpAdapter:
         started_ns = time.monotonic_ns()
         status = 500
         outcome = "failed"
+        error_code: str | None = None
+        service_handled = False
         response: ApplicationServiceHttpResponse | None = None
         completion_deferred = False
         try:
@@ -582,12 +584,16 @@ class ApplicationServiceHttpAdapter:
                     if status < 500
                     else "failed"
                 )
+                if not result.ok:
+                    error_code = result.error_code
+                    service_handled = True
                 response = application_service_http_json_response(
                     status, result.as_dict(), request_id=request_id
                 )
             except RemoteIngressError as exc:
                 status = exc.status
                 outcome = "rejected" if status < 500 else "failed"
+                error_code = exc.code
                 response = _error_response(exc, request_id=request_id)
             except (
                 BoundedJsonError,
@@ -598,6 +604,7 @@ class ApplicationServiceHttpAdapter:
             ):
                 status = 400
                 outcome = "rejected"
+                error_code = "ingress.invalid_request"
                 response = _error_response(
                     RemoteIngressError(
                         "ingress.invalid_request",
@@ -610,6 +617,7 @@ class ApplicationServiceHttpAdapter:
                 self.registry.record_boundary_failure(request_id, exc)
                 status = 500
                 outcome = "failed"
+                error_code = "ingress.internal_error"
                 response = _error_response(
                     RemoteIngressError(
                         "ingress.internal_error",
@@ -627,6 +635,8 @@ class ApplicationServiceHttpAdapter:
                         outcome=completed_outcome,
                         status=completed_status,
                         duration_ms=(time.monotonic_ns() - started_ns) / 1_000_000,
+                        error_code=error_code,
+                        failure_passed_on=service_handled,
                     ),
                     default_status=status,
                     default_outcome=outcome,
@@ -646,6 +656,8 @@ class ApplicationServiceHttpAdapter:
                     outcome=outcome,
                     status=status,
                     duration_ms=(time.monotonic_ns() - started_ns) / 1_000_000,
+                    error_code=error_code,
+                    failure_passed_on=service_handled,
                 )
 
     def handle_stream(
@@ -664,6 +676,8 @@ class ApplicationServiceHttpAdapter:
         started_ns = time.monotonic_ns()
         status = 500
         outcome = "failed"
+        error_code: str | None = None
+        service_handled = False
         try:
             accepted = {
                 value.strip().lower()
@@ -759,12 +773,16 @@ class ApplicationServiceHttpAdapter:
             outcome = (
                 "completed" if result.ok else "rejected" if status < 500 else "failed"
             )
+            if not result.ok:
+                error_code = result.error_code
+                service_handled = True
             return application_service_http_json_response(
                 status, result.as_dict(), request_id=request_id
             )
         except RemoteIngressError as exc:
             status = exc.status
             outcome = "rejected" if status < 500 else "failed"
+            error_code = exc.code
             return _error_response(exc, request_id=request_id)
         except (
             BoundedJsonError,
@@ -775,6 +793,7 @@ class ApplicationServiceHttpAdapter:
         ):
             status = 400
             outcome = "rejected"
+            error_code = "ingress.invalid_request"
             return _error_response(
                 RemoteIngressError(
                     "ingress.invalid_request",
@@ -787,6 +806,7 @@ class ApplicationServiceHttpAdapter:
             self.registry.record_boundary_failure(request_id, exc)
             status = 500
             outcome = "failed"
+            error_code = "ingress.internal_error"
             return _error_response(
                 RemoteIngressError(
                     "ingress.internal_error",
@@ -802,6 +822,8 @@ class ApplicationServiceHttpAdapter:
                     outcome=outcome,
                     status=status,
                     duration_ms=(time.monotonic_ns() - started_ns) / 1_000_000,
+                    error_code=error_code,
+                    failure_passed_on=service_handled,
                 )
 
 

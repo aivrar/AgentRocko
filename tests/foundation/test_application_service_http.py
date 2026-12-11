@@ -1017,3 +1017,69 @@ def test_native_unreported_failure_is_accounted_as_failed_500(tmp_path):
     assert len(completed) == 1
     assert completed[0]["outcome"] == "failed"
     assert completed[0]["details"]["status"] == 500
+
+
+def test_http_service_rejections_pass_on_code_and_malformed_body_records_ingress_code(tmp_path):
+    from agent_rocko.cli import _remote_ingress_audit_sink
+    from agent_rocko.log_failure import failure_of as read_failure
+    from agent_rocko.operation_debug_log import OperationDebugLog
+
+    log = OperationDebugLog(tmp_path / "logs")
+    events = []
+    sink = _remote_ingress_audit_sink(log)
+
+    def audit(event):
+        events.append(dict(event))
+        sink(event)
+
+    authority = RemoteIngressAuthority(tmp_path / "ingress.sqlite3", audit_sink=audit)
+    issued = authority.issue_credential("client.one", "operator-one", ("capabilities:read",))
+    registry = ApplicationServiceRegistry()
+    registry.register(
+        ApplicationServiceDefinition(
+            "tts.synthesize",
+            "Synthesize speech.",
+            routes=(ApplicationServiceRoute("POST", "/api/v1/tts/synthesis"),),
+            required_scopes=("tts:invoke",),
+        ),
+        lambda _c, _p: {},
+        lambda: ApplicationCapabilityStatus("tts.synthesize", "available", "ready", "verified", True),
+    )
+    registry.freeze()
+    adapter = ApplicationServiceHttpAdapter(registry, authority, RemoteIngressBindPolicy())
+
+    # Service-level rejection (403 capability.forbidden) is passed on, not double-counted as unstated.
+    denied = adapter.handle(
+        _request(
+            issued.bearer_token,
+            method="POST",
+            path="/api/v1/tts/synthesis",
+            headers=_headers(issued.bearer_token, "req-svc-403", **{"Content-Type": "application/json"}),
+            body=b"{}",
+        )
+    )
+    assert denied.status == 403
+    # Pure ingress malformed JSON (400) carries ingress.invalid_request instead of unstated.
+    bad = adapter.handle(
+        _request(
+            issued.bearer_token,
+            method="POST",
+            path="/api/v1/tts/synthesis",
+            headers=_headers(issued.bearer_token, "req-bad-400", **{"Content-Type": "application/json"}),
+            body=b"{",
+        )
+    )
+    assert bad.status == 400
+
+    records = [
+        json.loads(line)
+        for line in (tmp_path / "logs" / "operations.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    records = [r for r in records if r["event_type"] == "ingress.request.completed"]
+    by_req = {r["correlation"]["request_id"]: r for r in records}
+    assert by_req["req-svc-403"]["details"]["error_code"] == "capability.forbidden"
+    assert read_failure(by_req["req-svc-403"]) is None
+    assert by_req["req-bad-400"]["details"]["error_code"] == "ingress.invalid_request"
+    failure = read_failure(by_req["req-bad-400"])
+    assert failure is not None and failure["code"] == "ingress.invalid_request" and failure["kind"] == "input"

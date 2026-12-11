@@ -803,6 +803,8 @@ class RemoteIngressAuthority:
         outcome: str,
         status: int,
         duration_ms: float | None = None,
+        error_code: str | None = None,
+        failure_passed_on: bool = False,
     ) -> None:
         if not isinstance(admission, RemoteIngressAdmission):
             raise TypeError("admission must be RemoteIngressAdmission")
@@ -836,13 +838,17 @@ class RemoteIngressAuthority:
             )
             if not cancellations:
                 self._active_cancellations.pop(admission.credential_id, None)
+        details: dict[str, Any] = {"status": status, "request_bytes": admission.request_bytes}
+        if failure_passed_on:
+            details["failure_passed_on"] = True
         self._audit(
             "ingress.request.completed",
             credential_id=admission.credential_id,
             principal_id=admission.principal.principal_id,
             request_id=admission.request_id,
             outcome=outcome,
-            details={"status": status, "request_bytes": admission.request_bytes},
+            error_code=error_code,
+            details=details,
             duration_ms=duration_ms,
         )
 
