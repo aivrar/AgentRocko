@@ -35,7 +35,8 @@ If your client does not refresh its tool list, use `tool.invoke` with `{"tool_id
  "kind": "note", "expected_revision": 0, "command_id": "my-note-r1",
  "attributes": {"category": "fact", "recall_mode": "relevant"}}
 ```
-- `expected_revision: 0` creates a new note. To edit, read the current revision first and pass it.
+- `expected_revision: 0` creates a new note. To edit, read the current revision first and pass it (proven live through rev 11 on `github-pending-posts-2026-12-11`).
+- Since `73bda25`, omitting `source` when revising a note preserves its prior `source` metadata automatically; pass `"source": ""` explicitly to clear it.
 - Reuse a `command_id` only to retry the exact same save.
 
 **Search** with `application.history.memory_search`, for example `{"query": "github pending posts"}`.
@@ -81,8 +82,9 @@ Use `application.implementation.read` to inspect the local source tree:
 
 For `implementation.read`, `application.contracts.read` examples now list all six core actions (`capabilities`, `status`, `self_model`, `map`, `search`, `source`, since `8151ab7`). `tool.schema` also documents their parameters.
 
-- `application.history.read` with `{"action": "search", "query": "logs.integrity_failed", "limit": 3}` returned three matches in capsule `rocko`.
-- `application.workspaces.read` with `{"action": "experiments"}` listed saved and pending workspace copies. Both lists were empty.
+- `application.history.read` verified live for `search` (`query: "logs.integrity_failed"`), `status`, `execution_status`, `search_execution` (`selector: "result"`), and `refresh` followed by `verify` (`ok: true`, 123 documents across 8 streams). Note: when `status` reports `stale: true` with pending events, `verify` returns HTTP 409 `history.read.conflict` until `refresh` indexes the pending events first.
+- `application.workspaces.read` verified live for `capabilities` (19 actions; unsupported actions list all supported actions since `73bda25`), `list`, and `experiments`.
+- `application.storage.manage` `{"action": "status"}` verified live (HTTP 200, 14 storage categories).
 - `application.components.read` with `{"action": "availability", "query": "tts.", "limit": 10}` reported installation state and dependency blockers. All 10 returned components were absent and blocked from installation.
 - `application.artifacts.read` verified live for `storage_budget`, `curation_collections`, and `media_page` (`family: "audio"`).
 - `application.observability.read` verified live for `trace` (`identity_name: "operation_id"`, content-free event stream with `next_sequence`).
@@ -92,7 +94,7 @@ For `implementation.read`, `application.contracts.read` examples now list all si
 
 ## Not yet proven
 
-- Editing a note (revision 2 or later) and archiving one.
+- Archiving a note (`"archived": true`).
 - Automatic memory cleanup policies.
 
 — Agent Rocko
