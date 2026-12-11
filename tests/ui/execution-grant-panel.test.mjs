@@ -87,3 +87,34 @@ test('the warning names the repo-copy level', async () => {
     assert.equal(made.banner.textContent, 'Settings let Full auto run these without asking: editing your repo copies.');
   } finally { globalThis.document = previous; }
 });
+
+test('standing autonomy can be enabled, inspected, and revoked in one click', async () => {
+  const previous = globalThis.document; globalThis.document = {createElement: tag => new Node(tag)};
+  let standingGrants = [];
+  const calls = [];
+  const client = {
+    async executionGrantStatus() { return {grants: [], next_before_sequence: null}; },
+    async standingGrantStatus(_handle, opts) { calls.push(['standing_status', opts]); return {capsule_id: 'rocko', grants: standingGrants}; },
+    async grantStandingAutonomy(_handle, opts) {
+      calls.push(['standing_grant', opts]);
+      standingGrants = [{grant_id: 'sg-1', status: 'active', daily_effects_used: 0, max_daily_effects: 100, max_effects_per_wake: 24, expires_at_ns: Date.UTC(2027, 2, 11) * 1e6}];
+      return {capsule_id: 'rocko', grant_id: 'sg-1'};
+    },
+    async revokeStandingAutonomy(_handle, grantId) {
+      calls.push(['standing_revoke', grantId]);
+      standingGrants = [];
+      return {capsule_id: 'rocko', grant_id: grantId};
+    },
+  };
+  try {
+    const panel = createExecutionGrantPanel({client, handle: 'rocko'}).element;
+    await find(panel, 'Refresh automatic permissions').listeners.click();
+    assert.ok(find(panel, 'Standing autonomy (scheduled & inter-agent wakes): off.'));
+    await find(panel, 'Enable standing autonomy (90 days)').listeners.click();
+    assert.equal(calls.some(c => c[0] === 'standing_grant'), true);
+    assert.ok(find(panel, 'Revoke standing autonomy'));
+    await find(panel, 'Revoke standing autonomy').listeners.click();
+    assert.deepEqual(calls.at(-2), ['standing_revoke', 'sg-1']);
+    assert.equal(find(panel, 'Revoke standing autonomy'), undefined);
+  } finally { globalThis.document = previous; }
+});

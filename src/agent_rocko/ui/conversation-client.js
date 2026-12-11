@@ -1749,6 +1749,43 @@ export class ConversationClient {
     return result;
   }
 
+  async standingGrantStatus(handle, {includeInactive = false} = {}) {
+    const selected = this._resolveHandle(handle);
+    const result = await this._applicationClient.invoke(CHAT_PATH, {method:'POST', timeoutMs:10000,
+      body:{action:'standing_grants', capsule_id:selected.capsule.capsuleId, include_inactive:Boolean(includeInactive)}});
+    if (!result || result.capsule_id !== selected.capsule.capsuleId || !Array.isArray(result.grants)) {
+      throw new ConversationClientError('Invalid standing autonomy status', 'conversation.invalid_response');
+    }
+    return result;
+  }
+
+  async grantStandingAutonomy(handle, options = {}) {
+    const selected = this._resolveHandle(handle);
+    const body = {action:'grant_standing', capsule_id:selected.capsule.capsuleId};
+    if (options.maxDailyEffects !== undefined) body.max_daily_effects = options.maxDailyEffects;
+    if (options.maxEffectsPerWake !== undefined) body.max_effects_per_wake = options.maxEffectsPerWake;
+    if (options.lifetimeSeconds !== undefined) body.lifetime_seconds = options.lifetimeSeconds;
+    if (options.allowedTriggerKinds !== undefined) body.allowed_trigger_kinds = options.allowedTriggerKinds;
+    if (options.note !== undefined) body.note = options.note;
+    if (options.commandId !== undefined) body.command_id = options.commandId;
+    const result = await this._applicationClient.invoke(CHAT_PATH, {method:'POST', timeoutMs:10000, body});
+    if (!result || result.capsule_id !== selected.capsule.capsuleId || typeof result.grant_id !== 'string') {
+      throw new ConversationClientError('Standing autonomy grant is unconfirmed', 'conversation.invalid_response');
+    }
+    return result;
+  }
+
+  async revokeStandingAutonomy(handle, grantId, reason = 'operator_revoked') {
+    const selected = this._resolveHandle(handle);
+    if (typeof grantId !== 'string' || !grantId) throw new TypeError('Invalid standing grant id.');
+    const result = await this._applicationClient.invoke(CHAT_PATH, {method:'POST', timeoutMs:10000,
+      body:{action:'revoke_standing', capsule_id:selected.capsule.capsuleId, grant_id:grantId, reason}});
+    if (!result || result.capsule_id !== selected.capsule.capsuleId || result.grant_id !== grantId) {
+      throw new ConversationClientError('Standing autonomy revocation is unconfirmed', 'conversation.invalid_response');
+    }
+    return result;
+  }
+
   async workspaceTaskStatus(handle, beforeSequence = null) {
     const selected = this._resolveHandle(handle);
     if (beforeSequence !== null && (!Number.isSafeInteger(beforeSequence) || beforeSequence < 1)) throw new TypeError('Invalid permission cursor.');

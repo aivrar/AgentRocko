@@ -7,13 +7,65 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
   const status = node('p', 'Open to inspect or revoke automatic permissions.');
   status.setAttribute('role', 'status');
   const receipts = node('div');
+  const standingSection = node('div');
+  const standingStatus = node('p', '');
+  standingStatus.setAttribute('role', 'status');
+  const standingList = node('div');
   const button = (label, fn) => { const b = node('button', label); b.type = 'button'; b.className = 'button secondary'; b.addEventListener('click', fn); return b; };
   let busy = false, loaded = false, next = null;
   const controls = [];
   const refresh = button('Refresh automatic permissions', () => load());
   const earlier = button('Earlier automatic permissions', () => load(next));
   earlier.hidden = true;
-  const update = () => { for (const b of [refresh, earlier, ...controls]) b.disabled = busy; };
+  const hasStanding = typeof client.standingGrantStatus === 'function';
+  const enableStanding = hasStanding ? button('Enable standing autonomy (90 days)', async () => {
+    if (busy || !isMounted()) return;
+    busy = true; update(); standingStatus.textContent = 'Enabling standing autonomy...';
+    try {
+      await client.grantStandingAutonomy(handle, {
+        maxDailyEffects: 100,
+        maxEffectsPerWake: 24,
+        lifetimeSeconds: 90 * 86400,
+        allowedTriggerKinds: ['schedule', 'agent'],
+        note: 'Operator-enabled standing autonomy for scheduled and inter-agent wakes',
+      });
+      busy = false; await load(null);
+    } catch (error) { if (isMounted()) standingStatus.textContent = `Standing autonomy failed: ${error.message}`; }
+    finally { busy = false; if (isMounted()) update(); }
+  }) : null;
+  const update = () => { for (const b of [refresh, earlier, ...(enableStanding ? [enableStanding] : []), ...controls]) b.disabled = busy; };
+  async function loadStanding() {
+    if (!hasStanding || !isMounted()) return;
+    try {
+      const result = await client.standingGrantStatus(handle, {includeInactive: false});
+      if (!isMounted()) return;
+      standingList.replaceChildren();
+      const active = (result.grants || []).filter(g => g.status === 'active');
+      if (active.length === 0) {
+        standingStatus.textContent = 'Standing autonomy (scheduled & inter-agent wakes): off.';
+      } else {
+        standingStatus.textContent = `Standing autonomy active (${active.length} grant${active.length === 1 ? '' : 's'}) — scheduled wakes run workflows, memory saves, and configured upstream GitHub updates without approval cards.`;
+        for (const grant of active) {
+          const row = node('div');
+          const expires = grant.expires_at_ns ? new Date(Math.floor(grant.expires_at_ns / 1e6)).toISOString().slice(0, 10) : 'unknown';
+          row.append(node('p', `Standing grant ${grant.grant_id}: ${grant.daily_effects_used}/${grant.max_daily_effects} today (max ${grant.max_effects_per_wake}/wake), expires ${expires}.`));
+          if (typeof client.revokeStandingAutonomy === 'function') {
+            const revokeStanding = button('Revoke standing autonomy', async () => {
+              if (busy || !isMounted()) return;
+              busy = true; update(); standingStatus.textContent = 'Revoking standing autonomy...';
+              try {
+                await client.revokeStandingAutonomy(handle, grant.grant_id);
+                busy = false; await load(null);
+              } catch (error) { if (isMounted()) standingStatus.textContent = `Standing revocation unconfirmed: ${error.message}`; }
+              finally { busy = false; if (isMounted()) update(); }
+            });
+            row.append(revokeStanding); controls.push(revokeStanding);
+          }
+          standingList.append(row);
+        }
+      }
+    } catch (error) { if (isMounted()) standingStatus.textContent = `Standing autonomy unavailable: ${error.message}`; }
+  }
   async function load(before = null) {
     if (busy || !isMounted()) return;
     busy = true; update(); status.textContent = 'Reading automatic permissions...';
@@ -40,13 +92,19 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
         }
         receipts.append(row);
       }
+      await loadStanding();
       loaded = true; next = result.next_before_sequence; earlier.hidden = next === null;
       status.textContent = 'Revocation stops future automatic actions. It does not undo completed work or cancel a job already running.';
     } catch (error) { if (isMounted()) status.textContent = `Automatic permissions unavailable: ${error.message}`; }
     finally { busy = false; if (isMounted()) update(); }
   }
   panel.addEventListener('toggle', () => { if (panel.open && !loaded) load(); });
-  panel.append(refresh, earlier, status, receipts);
+  if (hasStanding) {
+    standingSection.append(enableStanding, standingStatus, standingList);
+    panel.append(refresh, earlier, status, receipts, standingSection);
+  } else {
+    panel.append(refresh, earlier, status, receipts);
+  }
   // Source218: a warning while Settings lets Full auto run stops without asking. Read once, only when Full auto is
   // chosen, so the panel stays lazy otherwise.
   const banner = node('p');

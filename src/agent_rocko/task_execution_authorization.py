@@ -2115,15 +2115,21 @@ class TaskExecutionAuthorization:
         root = None if 'origin' in lineage else self.runtime.delivery.journal.root(lineage['root_id'])
         origin = lineage['origin'] if root is None else root['origin']
         if origin.get('kind') == 'mailbox_wake':
-            if stop is not None and not standing_candidate:
+            upstream_standing = upstream_auto and level != _levels.ASK_RISKY
+            if stop is not None and not standing_candidate and not upstream_standing:
                 _refuse(previous is None, stop)
                 return None
+            wake_payload = (
+                _card_only_payload(invocation)
+                if payload is None and upstream_standing
+                else payload
+            )
             return self.standing.authorize_mailbox_wake(
                 invocation=invocation,
                 origin=origin,
                 caller=caller,
                 context=context,
-                payload=payload,
+                payload=wake_payload,
                 public_search=public_search,
                 previous=previous,
             )

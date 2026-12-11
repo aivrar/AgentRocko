@@ -1366,6 +1366,148 @@ class Wave21StandingWakeAuthorizationTests(unittest.TestCase):
         newer_after = next(g for g in archived_status["grants"] if g["grant_id"] == "newer-grant")
         self.assertEqual(newer_after["status"], "inactive_capsule")
 
+    def test_standing_grant_honors_upstream_auto_for_configured_repo_only(self) -> None:
+        from agent_rocko.mediated_tool_contracts import MediatedToolGrantRefused
+        from agent_rocko.orchestrator_levels import ASK_RISKY, FULL_AUTO
+
+        holder: dict[str, _Wave21Stack] = {}
+        seen: dict = {}
+
+        def on_execute(request) -> str:
+            stack: _Wave21Stack = holder["stack"]
+            auth = stack.authority
+            capsule_id = "sub-upstream"
+            discussion_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-upstream-disc-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.comment_discussion",
+                        "connection_id": "conn-1",
+                        "arguments": {
+                            "owner": "aivrar",
+                            "repo": "AgentRocko",
+                            "discussion_number": 8,
+                            "body": "Diary entry",
+                        },
+                    })
+                },
+            )
+            bug_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-upstream-bug-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.report_upstream_bug",
+                        "connection_id": "conn-1",
+                        "arguments": {
+                            "owner": "aivrar",
+                            "repo": "AgentRocko",
+                            "title": "Bug",
+                            "body": "Details",
+                        },
+                    })
+                },
+            )
+            other_repo_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-upstream-other-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.comment_discussion",
+                        "connection_id": "conn-1",
+                        "arguments": {
+                            "owner": "other",
+                            "repo": "NotRocko",
+                            "discussion_number": 1,
+                            "body": "Nope",
+                        },
+                    })
+                },
+            )
+
+            def _needs_card(action: str, payload) -> bool:
+                args = (payload or {}).get("arguments") or {}
+                return not (
+                    args.get("owner") == "aivrar"
+                    and args.get("repo") == "AgentRocko"
+                    and action in {"github.comment_discussion", "github.report_upstream_bug"}
+                )
+
+            with mock.patch(
+                "agent_rocko.upstream_bugfix_contribution.upstream_action_needs_card",
+                side_effect=_needs_card,
+            ):
+                with mock.patch(
+                    "agent_rocko.orchestrator_levels.read_store",
+                    return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: FULL_AUTO}}},
+                ):
+                    seen["disc_ok"] = auth.authorize(discussion_inv)
+                    seen["bug_ok"] = auth.authorize(bug_inv)
+                    seen["other_repo"] = auth.authorize(other_repo_inv)
+
+                # ASK_RISKY must still require a card even in auto_draft.
+                with mock.patch(
+                    "agent_rocko.orchestrator_levels.read_store",
+                    return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: ASK_RISKY}}},
+                ):
+                    seen["ask_risky"] = auth.authorize(discussion_inv)
+
+            # Switching back to ask mode must deny on live authorization and revalidation.
+            with mock.patch(
+                "agent_rocko.upstream_bugfix_contribution.upstream_action_needs_card",
+                return_value=True,
+            ), mock.patch(
+                "agent_rocko.orchestrator_levels.read_store",
+                return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: FULL_AUTO}}},
+            ):
+                seen["ask_mode"] = auth.authorize(discussion_inv)
+                try:
+                    auth.authorize(discussion_inv, previous=seen["disc_ok"])
+                    seen["reval_ask_mode"] = "unexpected"
+                except MediatedToolGrantRefused:
+                    seen["reval_ask_mode"] = "refused"
+            return "done"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        holder["stack"] = stack
+        stack.create_sub("sub-upstream")
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-upstream",
+            grant_id="upstream-grant",
+            max_daily_effects=5,
+            max_effects_per_wake=5,
+            allowed_trigger_kinds=("agent",),
+        )
+        stack.fabric.enqueue_message(
+            message_id="wake-upstream-1",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-upstream",
+            message_type="assignment",
+            visibility="summary",
+            payload={"step": "post_diary"},
+            deadline_at_ns=None,
+            command_id="cmd-wake-upstream-1",
+        )
+        res = stack.wake.run_once(capsule_id="sub-upstream")["sub-upstream"]
+        self.assertEqual(res["status"], "completed")
+        self.assertIsNotNone(seen["disc_ok"])
+        self.assertIsNotNone(seen["bug_ok"])
+        self.assertIsNone(seen["other_repo"])
+        self.assertIsNone(seen["ask_risky"])
+        self.assertIsNone(seen["ask_mode"])
+        self.assertEqual(seen["reval_ask_mode"], "refused")
+        st = stack.authority.standing.status(LOCAL_USER, capsule_id="sub-upstream")
+        g = next(item for item in st["grants"] if item["grant_id"] == "upstream-grant")
+        self.assertEqual(g["daily_effects_used"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
