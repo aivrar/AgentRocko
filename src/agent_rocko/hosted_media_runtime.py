@@ -365,12 +365,16 @@ class HostedMediaRuntime:
 
     def _run(self, operation_id, cancel, remote, import_only):
         folder = None
+        attempt_created = False
+        can_drop_inputs = True
         generated = False
+        saved = False
         try:
             doc = self._document(operation_id)
             self._pin_inputs(operation_id, doc["request"], doc["created_at_ns"])
             if import_only:
                 folder = self._folder(operation_id) / f"attempt-{doc['attempt']}"
+                attempt_created = True
                 generated = True
             else:
                 doc = self._update(operation_id, state="running", phase="preparing", attempt=doc["attempt"]+1,
@@ -379,6 +383,7 @@ class HostedMediaRuntime:
                 job_root.mkdir(exist_ok=True, mode=0o700)
                 folder = job_root / f"attempt-{doc['attempt']}"
                 folder.mkdir(mode=0o700)
+                attempt_created = True
                 (folder / "inputs").mkdir(mode=0o700)
                 output_bound = MAX_VIDEO_BYTES if doc["request"]["kind"] == "video" else MAX_IMAGE_BYTES*doc["request"]["settings"]["count"]
                 if shutil.disk_usage(folder).free < MAX_INPUT_BYTES + output_bound * 2 + 256*1024**2:
@@ -395,9 +400,18 @@ class HostedMediaRuntime:
                                 output.write(chunk)
                         sources.append({"file": path.name, "media_type": checked.media_type})
                         if checked.media_type == "video/mp4":
-                            probe = self.runner.run(self._resource_request(doc, stage=f"input-probe-{index}"),
-                                (self.ffprobe_executable, "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)),
-                                cwd=folder, timeout_seconds=30, cancellation=cancel)
+                            # W19.5 review P1-4: keep inputs unless the probe returns a result or proves exit.
+                            probe_request = self._resource_request(doc, stage=f"input-probe-{index}")
+                            can_drop_inputs = False
+                            try:
+                                probe = self.runner.run(probe_request,
+                                    (self.ffprobe_executable, "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)),
+                                    cwd=folder, timeout_seconds=30, cancellation=cancel)
+                                can_drop_inputs = True
+                            except BaseException as run_error:
+                                if getattr(run_error, "native_process_stopped", None) is True:
+                                    can_drop_inputs = True
+                                raise
                             if probe.status != "completed":
                                 raise ValueError("Source video could not be inspected")
                             info = read_bounded_json(probe.log_path, max_bytes=256*1024)
@@ -409,10 +423,20 @@ class HostedMediaRuntime:
                 write_record(folder, "request.json", {"operation_id": operation_id, "request": doc["request"],
                     "sources": sources, "vault_root": str(self.credentials.root), "resume_request_id": remote})
                 from .python_environment_use import background_repair, launch_argv
-                result = self.runner.run(self._resource_request(doc),  # Baby step 8 (W5): through the wrapper only when an environment is selected; otherwise argv as it was.
-                    tuple(launch_argv((str(Path(base_interpreter()).resolve(strict=True)), "-m", "agent_rocko.hosted_media_worker", "--job-root", str(folder)), repair=background_repair)),
-                    cwd=folder, timeout_seconds=doc["request"]["timeout_seconds"], cancellation=cancel,
-                    environment_overrides={"PYTHONPATH": str(Path(__file__).resolve().parent.parent)})
+                # W19.5 review P1-4: keep inputs unless the provider worker returns a result or proves exit.
+                worker_request = self._resource_request(doc)
+                worker_argv = tuple(launch_argv((str(Path(base_interpreter()).resolve(strict=True)), "-m", "agent_rocko.hosted_media_worker", "--job-root", str(folder)), repair=background_repair))
+                can_drop_inputs = False
+                try:
+                    result = self.runner.run(worker_request,  # Baby step 8 (W5): through the wrapper only when an environment is selected; otherwise argv as it was.
+                        worker_argv,
+                        cwd=folder, timeout_seconds=doc["request"]["timeout_seconds"], cancellation=cancel,
+                        environment_overrides={"PYTHONPATH": str(Path(__file__).resolve().parent.parent)})
+                    can_drop_inputs = True
+                except BaseException as run_error:
+                    if getattr(run_error, "native_process_stopped", None) is True:
+                        can_drop_inputs = True
+                    raise
                 if result.status != "completed" and not (folder / "result.json").is_file():
                     observed = self.status(operation_id)
                     phase = observed.get("phase")
@@ -439,6 +463,7 @@ class HostedMediaRuntime:
                 generated = True
             self._update(operation_id, state="importing", phase="importing", message="Verifying and saving generated media")
             self._import(operation_id, folder, doc, cancel)
+            saved = True
         except Exception as error:
             state = "import_failed" if generated else "cancelled" if cancel.is_set() else "failed"
             if not cancel.is_set():  # A person's Stop or AR's shutdown ending the job is not a failure.
@@ -451,8 +476,26 @@ class HostedMediaRuntime:
                 str(error) if isinstance(error, SourceRemoved) else
                 f"Media job could not finish ({type(error).__name__}). Inspect its state before submitting again."))
         finally:
+            if folder is not None and attempt_created and not saved and can_drop_inputs:
+                self._drop_attempt_inputs(operation_id, folder)
             with self._lock:
                 self._active.pop(operation_id, None)
+
+    def _drop_attempt_inputs(self, operation_id, folder):
+        """W19.5: an attempt that ended without saving its media (failed, cancelled, indeterminate or import failed)
+        drops its input copies (up to 256 MiB) now, not when a person removes the job. Nothing reads them again: a
+        resume makes a new attempt and sends no sources, and an import retry reads only the kept outputs and receipt.
+        Runs before the job leaves _active, so no remove or resume overlaps it; a failure keeps them until removal."""
+        try:
+            self._clear_attempt_data(folder, outputs=False)
+        except FileNotFoundError:
+            pass  # The attempt folder was never made (the job ended before preparing it).
+        except (OSError, ValueError) as error:
+            note_failure("hosted_media.attempt_inputs_kept",
+                         "The input copies of a hosted media attempt that did not finish could not be removed; "
+                         "they stay until the job is removed.",
+                         component="hosted_media_runtime", error=error, code="hosted_media.attempt_inputs_kept",
+                         correlation={"job_id": operation_id}, log=self.operation_log)
 
     def _import(self, operation_id, folder, doc, cancel):
         result = read_bounded_json(folder / "result.json", max_bytes=16384)
@@ -519,7 +562,7 @@ class HostedMediaRuntime:
         except (OSError, ValueError):
             self._update(operation_id, message="Generated media saved. Some temporary files remain until this job is removed.")
 
-    def _clear_attempt_data(self, folder):
+    def _clear_attempt_data(self, folder, *, outputs=True):
         resolved = folder.resolve(strict=True)
         if resolved.parent.parent != self.root.resolve(strict=True) or not re.fullmatch(r"attempt-[1-9][0-9]*", folder.name):
             raise ValueError("Refusing cleanup outside owned media attempt")
@@ -528,7 +571,7 @@ class HostedMediaRuntime:
                 if path.is_symlink() or path.resolve(strict=True).parent != resolved:
                     raise ValueError("Media input cleanup escaped its owner")
                 shutil.rmtree(path)
-            elif re.fullmatch(r"output-[0-9]+", path.name):
+            elif outputs and re.fullmatch(r"output-[0-9]+", path.name):
                 path.unlink()
 
     def cancel(self, operation_id):
@@ -542,7 +585,17 @@ class HostedMediaRuntime:
     def _worker_active(self, operation_id):
         if self.runner is None:
             raise ValueError("Process ownership cannot currently be inspected")
-        return any(binding.operation_id == operation_id for binding in self.runner.broker.process_bindings(active_only=True))
+        if any(binding.operation_id == operation_id for binding in self.runner.broker.process_bindings(active_only=True)):
+            return True
+        # W19.5 review2 P1-4: also guard on active native_process_launch activities retained when launch succeeded
+        # but process binding failed and termination remains unconfirmed.
+        activity_bindings = getattr(self.runner.broker, "activity_bindings", None)
+        if callable(activity_bindings):
+            return any(
+                binding.operation_id == operation_id and binding.activity_kind == "native_process_launch"
+                for binding in activity_bindings(active_only=True)
+            )
+        return False
 
     def remove(self, operation_id, *, removal_token):
         with self._lock:

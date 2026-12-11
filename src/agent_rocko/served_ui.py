@@ -12,6 +12,7 @@ import html
 import http.client
 import ipaddress
 import json
+import logging
 import os
 import re
 import socket
@@ -103,16 +104,29 @@ class _StreamHeartbeat:
         self._lock = threading.Lock()
         self._last = time.monotonic()
         self._stop = threading.Event()
+        self.disconnected = threading.Event()
         self._thread: threading.Thread | None = None
 
     def write(self, data: bytes) -> None:
         with self._lock:
-            self._wfile.write(data)
+            if self.disconnected.is_set():
+                raise BrokenPipeError("stream disconnected")
+            try:
+                self._wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError, OSError, ValueError):
+                self.disconnected.set()
+                raise
             self._last = time.monotonic()
 
     def flush(self) -> None:
         with self._lock:
-            self._wfile.flush()
+            if self.disconnected.is_set():
+                raise BrokenPipeError("stream disconnected")
+            try:
+                self._wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError, ValueError):
+                self.disconnected.set()
+                raise
 
     def start(self) -> None:
         if self._thread is None and not self._stop.is_set():
@@ -127,7 +141,7 @@ class _StreamHeartbeat:
     def _run(self) -> None:
         while not self._stop.wait(max(0.0, self._last + self._interval - time.monotonic())):
             with self._lock:
-                if self._stop.is_set():
+                if self._stop.is_set() or self.disconnected.is_set():
                     return
                 if time.monotonic() - self._last < self._interval:
                     continue
@@ -135,6 +149,7 @@ class _StreamHeartbeat:
                     self._wfile.write(b": keepalive\n\n")
                     self._wfile.flush()
                 except (BrokenPipeError, ConnectionResetError, OSError, ValueError):
+                    self.disconnected.set()
                     return
                 self._last = time.monotonic()
 
@@ -153,9 +168,15 @@ MAX_VME_PROJECT_RESPONSE_BYTES = MAX_VME_PROJECT_BYTES + 256 * 1024
 MAX_INGRESS_HANDLER_THREADS = 64
 STREAM_HEARTBEAT_SECONDS = 15.0  # Source308b: well inside the ~100 s idle limit seen between the app and the page.
 INGRESS_CONNECTION_TIMEOUT_SECONDS = 30.0
+# W19.5 (Shard 5 H3/L1/L3): a direct-TLS handshake runs on its handler thread within this bound; a page's event
+# stream gives up on a reader that takes no data for this long; a full handler pool writes at most one row a minute.
+TLS_HANDSHAKE_TIMEOUT_SECONDS = 5.0
+STREAM_WRITE_TIMEOUT_SECONDS = 5.0
+HANDLER_SLOTS_FULL_LOG_SECONDS = 60.0
 INGRESS_REQUEST_QUEUE_SIZE = 128
 LEGACY_REJECTION_DRAIN_TIMEOUT_SECONDS = 0.1
 LEGACY_LOOPBACK_REQUEST_HEADER = "X-Agent-Rocko-Legacy-Request"
+_LOGGER = logging.getLogger(__name__)
 
 
 def _request_target_within_limits(target: str) -> bool:
@@ -624,6 +645,10 @@ class _BoundedThreadingHTTPServer(ThreadingHTTPServer):
         ):
             raise TypeError("close_callbacks must be a tuple of callables")
         self._handler_slots = threading.BoundedSemaphore(max_handler_threads)
+        self._max_handler_threads = max_handler_threads
+        # Only the accept thread calls process_request, so these two need no lock.
+        self._slots_full_dropped = 0
+        self._slots_full_logged_at: float | None = None
         # Reserve two of the existing bounded handlers for short control/header work.
         # Ordinary admission happens after parsing, before any route or body effects.
         self._ordinary_slots = threading.BoundedSemaphore(max(1, max_handler_threads - 2))
@@ -640,15 +665,46 @@ class _BoundedThreadingHTTPServer(ThreadingHTTPServer):
         request.settimeout(self._connection_timeout_seconds)
         if self._tls_context is None:
             return request, client_address
+        # W19.5 (Shard 5 H3): no handshake here. It runs on the request's own handler thread (_finish_tls_handshake),
+        # so a peer that connects and sends nothing holds only its own slot, never this single accept thread.
         try:
-            secured = self._tls_context.wrap_socket(request, server_side=True)
+            secured = self._tls_context.wrap_socket(
+                request, server_side=True, do_handshake_on_connect=False
+            )
         except Exception:
             request.close()
             raise
         return secured, client_address
 
+    def _finish_tls_handshake(self, request: Any) -> bool:
+        """Completes a direct-TLS handshake within TLS_HANDSHAKE_TIMEOUT_SECONDS, then restores the connection timeout.
+        A failed or late handshake closes the socket quietly (as a failed handshake on the accept thread did)."""
+        try:
+            request.settimeout(min(self._connection_timeout_seconds, TLS_HANDSHAKE_TIMEOUT_SECONDS))
+            request.do_handshake()
+            request.settimeout(self._connection_timeout_seconds)
+        except (OSError, ValueError):
+            self.shutdown_request(request)
+            return False
+        return True
+
+    def _note_handler_slots_full(self) -> None:
+        """W19.5 (Shard 5 L3): a connection closed because every handler slot is busy is counted, and at most one row
+        a minute says how many were closed since the last row."""
+        self._slots_full_dropped += 1
+        now = time.monotonic()
+        if (self._slots_full_logged_at is not None
+                and now - self._slots_full_logged_at < HANDLER_SLOTS_FULL_LOG_SECONDS):
+            return
+        dropped, self._slots_full_dropped, self._slots_full_logged_at = self._slots_full_dropped, 0, now
+        _LOGGER.warning(
+            "All %d request handler slots are busy: closed %d new connection(s) without a response",
+            self._max_handler_threads, dropped,
+        )
+
     def process_request(self, request: Any, client_address: Any) -> None:
         if not self._handler_slots.acquire(blocking=False):
+            self._note_handler_slots_full()
             self.shutdown_request(request)
             return
         with self._active_requests_lock:
@@ -663,6 +719,8 @@ class _BoundedThreadingHTTPServer(ThreadingHTTPServer):
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         try:
+            if self._tls_context is not None and not self._finish_tls_handshake(request):
+                return
             super().process_request_thread(request, client_address)
         finally:
             with self._active_requests_lock:
@@ -1639,6 +1697,9 @@ def make_server(
                     adapter=ui_adapter,
                     first_party=True,
                 )
+            stream_started = False
+            stream_disconnected = False
+            heartbeat = None
             try:
                 limit = ui_adapter.request_body_limit(method, parsed_path.path)
                 request = self._first_party_request(
@@ -1648,15 +1709,19 @@ def make_server(
                     value.split(";", 1)[0].strip().lower()
                     for value in self.headers.get("Accept", "").split(",")
                 }
-                stream_started = False
-                stream_disconnected = False
 
                 heartbeat = _StreamHeartbeat(self.wfile)  # Source308b
 
                 def emit_stream(event: Any) -> bool:
                     nonlocal stream_started, stream_disconnected
+                    if stream_disconnected or heartbeat.disconnected.is_set():
+                        stream_disconnected = True
+                        return False
                     try:
                         if not stream_started:
+                            # W19.5 (Shard 5 L1) & review P2-2: install the 5 s write timeout before the first
+                            # header write so a frozen client never stalls headers or events for 30 s.
+                            self.connection.settimeout(STREAM_WRITE_TIMEOUT_SECONDS)
                             self.send_response(HTTPStatus.OK)
                             self.send_header(
                                 "Content-Type", "text/event-stream; charset=utf-8"
@@ -1673,7 +1738,6 @@ def make_server(
                                 )
                             self.send_header("Connection", "close")
                             self.end_headers()
-                            self.connection.settimeout(30)
                             stream_started = True
                             heartbeat.start()
                         encoded = json.dumps(
@@ -1728,8 +1792,6 @@ def make_server(
                         ensure_ascii=True,
                     ).encode("utf-8"),
                 )
-                stream_started = False
-                stream_disconnected = False
             except (TypeError, ValueError):
                 exc = FirstPartyUiError(
                     "ui.invalid_request",
@@ -1750,24 +1812,26 @@ def make_server(
                     },
                     b'{"error":{"code":"ui.invalid_request","message":"Application-service request is malformed"},"ok":false,"schema_version":1,"status":400}',
                 )
-                stream_started = False
-                stream_disconnected = False
+            if stream_disconnected or (
+                heartbeat is not None and heartbeat.disconnected.is_set()
+            ):
+                self.close_connection = True
+                return None
             if stream_started:
-                if not stream_disconnected:
-                    terminal = (
-                        "response.completed"
-                        if 200 <= response.status < 300
-                        else "response.failed"
+                terminal = (
+                    "response.completed"
+                    if 200 <= response.status < 300
+                    else "response.failed"
+                )
+                try:
+                    self.wfile.write(
+                        f"event: {terminal}\ndata: ".encode("ascii")
+                        + response.body
+                        + b"\n\n"
                     )
-                    try:
-                        self.wfile.write(
-                            f"event: {terminal}\ndata: ".encode("ascii")
-                            + response.body
-                            + b"\n\n"
-                        )
-                        self.wfile.flush()
-                    except (BrokenPipeError, ConnectionResetError, OSError):
-                        pass
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
                 self.close_connection = True
                 return None
             should_shutdown = (
@@ -1858,8 +1922,12 @@ def make_server(
 
                 def emit_chunk(chunk: bytes) -> bool:
                     nonlocal stream_started, stream_disconnected
+                    if stream_disconnected:
+                        return False
                     try:
                         if not stream_started:
+                            # W19.5 review P2-2: install the 5 s SSE write timeout before headers on all SSE paths.
+                            self.connection.settimeout(STREAM_WRITE_TIMEOUT_SECONDS)
                             self.send_response(HTTPStatus.OK)
                             self.send_header(
                                 "Content-Type", "text/event-stream; charset=utf-8"
@@ -1869,7 +1937,6 @@ def make_server(
                             self.send_header("X-Request-Id", transport_request_id)
                             self.send_header("Connection", "close")
                             self.end_headers()
-                            self.connection.settimeout(30)
                             stream_started = True
                         self.wfile.write(chunk)
                         self.wfile.flush()
@@ -2005,8 +2072,13 @@ def make_server(
 
                 def emit_stream(event: Any) -> bool:
                     nonlocal stream_started, stream_disconnected
+                    if stream_disconnected or heartbeat.disconnected.is_set():
+                        stream_disconnected = True
+                        return False
                     try:
                         if not stream_started:
+                            # W19.5 review P2-2: match the first-party SSE write timeout before writing headers.
+                            self.connection.settimeout(STREAM_WRITE_TIMEOUT_SECONDS)
                             self.send_response(HTTPStatus.OK)
                             self.send_header(
                                 "Content-Type", "text/event-stream; charset=utf-8"
@@ -2025,7 +2097,6 @@ def make_server(
                                 )
                             self.send_header("Connection", "close")
                             self.end_headers()
-                            self.connection.settimeout(30)
                             stream_started = True
                             heartbeat.start()
                         encoded = json.dumps(
@@ -2083,22 +2154,26 @@ def make_server(
                     {"Content-Type": "application/json; charset=utf-8"},
                     b'{"error":{"code":"ingress.invalid_request","message":"Request is malformed"},"ok":false,"schema_version":1,"status":400}',
                 )
+            if stream_disconnected or (
+                locals().get("heartbeat") is not None and heartbeat.disconnected.is_set()
+            ):
+                self.close_connection = True
+                return None
             if stream_started:
-                if not stream_disconnected:
-                    terminal = (
-                        "response.completed"
-                        if 200 <= response.status < 300
-                        else "response.failed"
+                terminal = (
+                    "response.completed"
+                    if 200 <= response.status < 300
+                    else "response.failed"
+                )
+                try:
+                    self.wfile.write(
+                        f"event: {terminal}\ndata: ".encode("ascii")
+                        + response.body
+                        + b"\n\n"
                     )
-                    try:
-                        self.wfile.write(
-                            f"event: {terminal}\ndata: ".encode("ascii")
-                            + response.body
-                            + b"\n\n"
-                        )
-                        self.wfile.flush()
-                    except (BrokenPipeError, ConnectionResetError, OSError):
-                        pass
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
                 self.close_connection = True
                 return None
             should_shutdown = (

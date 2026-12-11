@@ -372,12 +372,23 @@ def _inside(path: Path, root: Path, label: str) -> Path:
 
 
 def remove_managed_directory(path: Path, root: Path) -> None:
-    resolved = _inside(path, root, "managed delete target")
-    if not resolved.exists():
+    # W19.5 review P1-6: inspect the un-resolved entry BEFORE resolving so a symlink or Windows junction to a
+    # sibling directory under `root` is rejected instead of followed and deleted.
+    try:
+        meta = path.lstat()
+    except FileNotFoundError:
         return
-    if resolved.is_symlink() or not resolved.is_dir():
+    if (
+        stat.S_ISLNK(meta.st_mode)
+        or bool(getattr(meta, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+        or not stat.S_ISDIR(meta.st_mode)
+    ):
         raise ComponentDriverError("managed delete target must be a real directory")
-    shutil.rmtree(resolved)
+    resolved = _inside(path, root, "managed delete target")
+    resolved_parent = path.parent.resolve(strict=True)
+    if resolved != resolved_parent / path.name:
+        raise ComponentDriverError("managed delete target must be a real directory")
+    shutil.rmtree(path)
 
 
 def _tree_manifest(path: Path, *, maximum_bytes: int = MAX_MANAGED_TREE_BYTES) -> tuple[list[dict[str, Any]], int]:
