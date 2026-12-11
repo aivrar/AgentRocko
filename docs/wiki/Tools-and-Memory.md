@@ -82,13 +82,15 @@ Use `application.implementation.read` to inspect the local source tree:
 
 For `implementation.read`, `application.contracts.read` examples now list all six core actions (`capabilities`, `status`, `self_model`, `map`, `search`, `source`, since `8151ab7`). `tool.schema` also documents their parameters.
 
-- `application.history.read` verified live for `search` (`query: "logs.integrity_failed"`), `status`, `execution_status`, `search_execution` (`selector: "result"`), and `refresh` followed by `verify` (`ok: true`, 123 documents across 8 streams). Note: when `status` reports `stale: true` with pending events, `verify` returns HTTP 409 `history.read.conflict` until `refresh` indexes the pending events first.
+- `application.history.read` verified live for `capabilities` (15 actions including `memory_usage`, `memory_cleanup_preview`, `memory_cleanup_policy`; `history-read-capabilities` since `01a6839`), `search` (`query: "logs.integrity_failed"`), `status`, `execution_status`, `search_execution` (`selector: "result"`), and `refresh` followed by `verify` (`ok: true`, 123 documents across 8 streams). Note: when `status` reports `stale: true` with pending events, `verify` returns HTTP 409 `history.read.conflict` until `refresh` indexes the pending events first.
 - `application.workspaces.read` verified live for `capabilities` (19 actions; unsupported actions list all supported actions since `73bda25`), `list`, and `experiments`.
 - `application.storage.manage` `{"action": "status"}` verified live (HTTP 200, 14 storage categories).
 - `application.components.read` with `{"action": "availability", "query": "tts.", "limit": 10}` reported installation state and dependency blockers. All 10 returned components were absent and blocked from installation.
-- `application.artifacts.read` verified live for `storage_budget`, `curation_collections`, and `media_page` (`family: "audio"`).
-- `application.observability.read` verified live for `trace` (`identity_name: "operation_id"`, content-free event stream with `next_sequence`).
-- `application.settings.read` verified live for `view: "effective"`, `scopes: ["user:user"]`.
+- `application.artifacts.read` verified live for `capabilities` (6 curation actions; `artifacts-read-capabilities` on `/api/v1/artifacts/curation` since `01a6839`), `storage_budget`, `curation_collections`, and `media_page` (`family: "audio"`).
+- `application.observability.read` verified live for `capabilities` (15 domains) and `trace` (`identity_name: "operation_id"`, content-free event stream with `next_sequence`).
+- `application.settings.read` verified live for `capabilities` (`["capabilities"]`, no `scopes` required; `settings-read-capabilities` since `01a6839`) and `view: "effective"`, `scopes: ["user:user"]`.
+- `application.resources.read` verified live for `capabilities` (5 actions) and `host` (fresh host metrics).
+- `application.contracts.read` verified live for `capabilities` (6 actions), `examples`, and `schema`.
 - `application.capabilities.discover` returns `view: "bounded"` with `pages.capabilities` (follow `next_offset` with `offset`, or pass `{"item": "<capability_id>"}` for one full definition). Since `7d420f8`, `authorized` accurately reflects the capsule's granted capabilities (proven on `rocko`: `artifacts.read`, `observability.read`, and `settings.read` all report `authorized: true`; only excluded recursive chat capabilities `harness.chat` and `orchestrators.chat` report `false`).
 - `application.orchestrators.read` `{"action": "skill_catalog", "capsule_id": "rocko", "limit": 10}` and `application.self_build.application_update_status` verified live (HTTP 200).
 
