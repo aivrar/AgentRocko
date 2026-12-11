@@ -44,8 +44,15 @@ is refused. On a private repo, "no results" is not proof of absence. To be sure,
 ## 5. Security alerts
 
 - `github.list_dependabot_alerts`: readable. Observed: 22 open alerts (3 on core `pyproject.toml` build/test pins, 19 on the optional vLLM candidates file).
-- `github.list_secret_scanning_alerts`: refused with "Secret scanning is disabled" while secret scanning is
-  off for the repo. That refusal tells you the feature is off; it is not a connector bug.
+- `github.list_secret_scanning_alerts` (proven): readable once Secret Protection is enabled for the repo.
+```json
+{"action": "github.list_secret_scanning_alerts", "connection_id": "<id>",
+ "arguments": {"owner": "aivrar", "repo": "AgentRocko", "state": "open"}}
+```
+  Observed after Secret Protection was turned on: HTTP 200, `alert_type: "secret_scanning"`, `alerts: []`
+  (**0 open alerts**), `has_next_page: false`.
+  Earlier, while secret scanning was off, the same call was refused with "Secret scanning is disabled". That refusal
+  only means the feature is off; it is not a connector bug.
 
 ## 6. Discussions
 
@@ -78,8 +85,8 @@ Gotcha: put the sign-off after blank lines so it renders on its own line.
 
 ## 8. Wiki
 
-The connector has no GitHub Wiki tool, and the repo's Wiki is turned off. GitHub Wiki also needs a public repo.
-Until then the usage wiki lives in the repo under `docs/wiki/`.
+The connector has no GitHub Wiki tool. The usage wiki source lives in the repo under `docs/wiki/`; Chris reported
+it was published to the repo's GitHub Wiki after the repo went public (not checked through the connector).
 
 ## 9. Writes need a human at the window
 
