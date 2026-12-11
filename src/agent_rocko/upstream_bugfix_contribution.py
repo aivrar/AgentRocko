@@ -36,13 +36,13 @@ from .connectors.access_rules import valid_github_repository
 from .connectors.core import ConnectorError, ConnectorPolicyError
 
 __all__ = [
-    "AUTO_MODES", "BUG_FINGERPRINT_MARKER", "BUG_TITLE_PREFIX", "CONTRIBUTE_ACTION", "MODES", "PREFERENCES_FILE",
+    "AUTO_MODES", "BUG_FINGERPRINT_MARKER", "BUG_TITLE_PREFIX", "COMMENT_DISCUSSION_ACTION", "CONTRIBUTE_ACTION", "MODES", "PREFERENCES_FILE",
     "READ_PREFERENCES_ACTION", "REPORT_BUG_ACTION", "SET_PREFERENCES_ACTION", "UpstreamContributionError",
     "UpstreamContributionPreferencesStore", "active_preferences", "apply_contribution_edits",
     "bug_report_approval_preview",
     "build_upstream_bug_body", "build_upstream_bug_comment", "build_upstream_pr_body",
     "compute_bug_fingerprint", "compute_fix_fingerprint", "contribution_approval_preview",
-    "contribution_needs_card", "extract_workspace_allowlisted_changes", "find_duplicate_open_bug_issue",
+    "contribution_needs_card", "discussion_needs_card", "extract_workspace_allowlisted_changes", "find_duplicate_open_bug_issue",
     "find_duplicate_open_pr", "normalize_preference_changes", "preference_change_needs_card",
     "prepare_bug_report", "register_active_preferences_store", "scan_and_scrub_contribution",
     "scrub_local_paths", "upstream_action_needs_card", "validate_contribution_files",
@@ -60,6 +60,7 @@ PREFERENCE_FIELDS = ("mode", "upstream_repository", "upstream_base_branch", "ded
 # Connector service action names (connectors.invoke / connectors.manage).
 CONTRIBUTE_ACTION = "github.contribute_upstream_fix"
 REPORT_BUG_ACTION = "github.report_upstream_bug"
+COMMENT_DISCUSSION_ACTION = "github.comment_discussion"
 READ_PREFERENCES_ACTION = "upstream_contribution_preferences"
 SET_PREFERENCES_ACTION = "set_upstream_contribution_preferences"
 
@@ -328,6 +329,23 @@ def contribution_needs_card(preferences: Mapping[str, Any], arguments: Any) -> b
     return False
 
 
+def discussion_needs_card(preferences: Mapping[str, Any], arguments: Any) -> bool:
+    """Discussion comments skip the card only in auto_draft/auto_ready targeting the configured upstream repo."""
+    if preferences.get("mode") not in AUTO_MODES:
+        return True
+    if not isinstance(arguments, Mapping):
+        return True
+    owner = arguments.get("owner")
+    repo = arguments.get("repo")
+    if not isinstance(owner, str) or not isinstance(repo, str) or not owner.strip() or not repo.strip():
+        return True
+    try:
+        target = _repository(f"{owner.strip()}/{repo.strip()}")
+    except UpstreamContributionError:
+        return True
+    return target.casefold() != str(preferences.get("upstream_repository", "")).casefold()
+
+
 def upstream_action_needs_card(action: Any, payload: Any) -> bool:
     """Decide the dynamic card rule for a connectors.invoke payload; unknown state fails closed."""
     try:
@@ -336,11 +354,12 @@ def upstream_action_needs_card(action: Any, payload: Any) -> bool:
         return True
     if preferences is None:
         preferences = {"mode": "ask"}
-    if action == CONTRIBUTE_ACTION:
+    if action in {CONTRIBUTE_ACTION, REPORT_BUG_ACTION}:
         arguments = payload.get("arguments") if isinstance(payload, Mapping) else None
         return contribution_needs_card(preferences, arguments)
-    if action == REPORT_BUG_ACTION:
-        return True
+    if action == COMMENT_DISCUSSION_ACTION:
+        arguments = payload.get("arguments") if isinstance(payload, Mapping) else None
+        return discussion_needs_card(preferences, arguments)
     if action == SET_PREFERENCES_ACTION:
         if not isinstance(payload, Mapping):
             return True
