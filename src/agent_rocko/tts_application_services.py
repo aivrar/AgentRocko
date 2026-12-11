@@ -1872,11 +1872,28 @@ def build_tts_application_service_bindings(
                                       model=worker_id.rsplit("-", 1)[0],
                                       effect=lambda: _safe_result(call_json(context, method, f"/api/workers/{worker_id}{suffix}",
                                           worker_load=action == "worker_restart")))
+            if action == "diagnostics":
+                _fields(payload, {"action"})
+                try:
+                    api = client(context)
+                except ApplicationServiceError as error:
+                    if error.code != "tts.runtime_unavailable":
+                        raise
+                    runtime_state = "disabled" if runtime is None else managed_runtime_state()
+                    reason = "runtime_disabled" if runtime is None else "runtime_not_ready"
+                    return _safe_result({
+                        "available": False,
+                        "runtime_state": runtime_state,
+                        "reason": reason,
+                        "message": error.message,
+                        "managed_start_on_load": runtime_starter is not None,
+                        **({"next_step": dict(error.next_step)} if error.next_step is not None else {}),
+                    })
+                return _safe_result(api.request_json("GET", "/api/diagnostics", payload=None))
             read_actions = {
                 "about": "/api/about",
                 "capabilities": "/api/capabilities",
                 "devices": "/api/devices",
-                "diagnostics": "/api/diagnostics",
                 "disk": "/api/disk",
                 "environment": "/api/env",
                 "projects": "/api/projects",
