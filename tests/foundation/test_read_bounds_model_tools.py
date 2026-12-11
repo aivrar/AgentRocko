@@ -445,3 +445,57 @@ def test_capsule_read_compacts_oversized_mailbox_and_preserves_small_inline_mail
     assert mb["owner_agent_id"] == "rocko" and mb["next_sequence"] == 50
     assert mb["messages"] == [] and mb["message_count"] == 49 and mb["messages_omitted"] is True
     assert mb["inbox_request"] == {"action": "inbox", "capsule_id": "rocko", "limit": 20}
+
+
+def test_mediated_capabilities_discover_reflects_capsule_grants_without_widening_scopes(tmp_path):
+    from agent_rocko.application_services import (
+        ApplicationCapabilityStatus,
+        ApplicationServiceBinding,
+        build_application_service_registry,
+    )
+    from agent_rocko.mediated_application_services import MediatedApplicationServiceCatalog
+    from agent_rocko.mediated_tool_contracts import MediatedToolContext
+    from agent_rocko.mediated_tool_registry import MediatedToolRegistry
+
+    def _ready(cap_id: str):
+        return lambda: ApplicationCapabilityStatus(cap_id, "available", "ready", "verified", True)
+
+    registry = build_application_service_registry((
+        ApplicationServiceBinding("artifacts.read", lambda _c, _p: {}, _ready("artifacts.read")),
+        ApplicationServiceBinding("settings.read", lambda _c, _p: {}, _ready("settings.read")),
+        ApplicationServiceBinding("logs.read", lambda _c, _p: {}, _ready("logs.read")),
+    ))
+    catalog = MediatedApplicationServiceCatalog(
+        registry=registry,
+        principal_id="capsule/rocko",
+        allowed_capability_ids=("artifacts.read", "capabilities.discover", "settings.read"),
+    )
+    mediated = MediatedToolRegistry()
+    catalog.register_into(mediated)
+    mediated.seal()
+    discover_handler = mediated._entries["application.capabilities.discover"].handler
+    ctx = MediatedToolContext(
+        invocation_id="inv-discover-1",
+        operation_id="op-discover-1",
+        workload_id="wl-discover-1",
+        lease_id="lease-1",
+        fencing_token=1,
+        workspace_root=tmp_path,
+        started_at_ns=1,
+    )
+    listed = discover_handler(ctx, {"payload_json": '{"include_unavailable": false}'})
+    assert listed["ok"] is True
+    by_id = {row["capability_id"]: row for row in listed["result"]["pages"]["capabilities"]["items"]}
+    assert by_id["capabilities.discover"]["authorized"] is True
+    assert by_id["artifacts.read"]["authorized"] is True
+    assert by_id["settings.read"]["authorized"] is True
+    assert by_id["logs.read"]["authorized"] is False
+
+    single = discover_handler(ctx, {"payload_json": '{"include_unavailable": false, "item": "artifacts.read"}'})
+    assert single["ok"] is True and single["result"]["view"] == "item"
+    assert single["result"]["items"][0]["capability_id"] == "artifacts.read"
+    assert single["result"]["items"][0]["authorized"] is True
+
+    denied_single = discover_handler(ctx, {"payload_json": '{"include_unavailable": false, "item": "logs.read"}'})
+    assert denied_single["ok"] is True
+    assert denied_single["result"]["items"][0]["authorized"] is False

@@ -278,7 +278,7 @@
       "payload": {},
       "stream": false,
       "mapping_status": "native",
-      "notes": "Send Bearer authorization plus fresh request-id and timestamp headers; never place the token in this document."
+      "notes": "Send Bearer authorization plus fresh request-id and timestamp headers; never place the token in this document. Mediated model calls return view=bounded with pages.capabilities (follow next_offset with offset) and support {\"item\":\"<capability_id>\"} for one full definition."
     },
     {
       "id": "browser-session-list",
