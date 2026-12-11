@@ -227,3 +227,66 @@ def test_a_notice_marker_cannot_hide_a_changed_native_prompt_identity(tmp_path, 
             assert len(notes(s)) == state.prompt_count == 1
         finally:
             _clear(s.broker)
+
+
+def test_refused_origin_persists_marker_survives_restart_and_retries_only_when_document_changes(tmp_path, monkeypatch):
+    import agent_rocko.comfy_completion_delivery as mod
+
+    warnings = []
+    monkeypatch.setattr(mod, 'note_failure', lambda event, *a, **kw: warnings.append((event, kw.get('code'))))
+    with _server() as (state, port):
+        s = setup(tmp_path, port, monkeypatch)
+        try:
+            complete(state)
+            row = s.comfy.operation_store.load('native-one')
+            bad = thaw_json_value(row.document)
+            bad['donor_provenance']['chat_delivery_origin']['stream_id'] = 'stale-pre-birth-stream'
+            s.comfy.operation_store.save(row.document_id, bad, expected_revision=row.revision,
+                command_id='stale-origin')
+
+            s.delivery.scan_page()
+            s.delivery.scan_page()
+            assert warnings == [('comfy.ready_notice_given_up', 'comfy.ready_notice_refused')]
+            assert not s.delivery._pending and not notes(s)
+            refused_row = s.comfy.operation_store.load('native-one')
+            marker = refused_row.document['donor_provenance'].get('chat_delivery_refusal')
+            assert isinstance(marker, dict) and marker.get('reason') == 'PermissionError'
+            assert len(marker.get('document_sha256', '')) == 64
+
+            restarted = ComfyCompletionDelivery(s.workflow, s.comfy)
+            restarted.scan_page()
+            restarted.scan_page()
+            assert len(warnings) == 1
+            assert not restarted.failures and not restarted._pending and not notes(s)
+
+            repaired = thaw_json_value(refused_row.document)
+            repaired['donor_provenance']['chat_delivery_origin'] = dict(s.origin)
+            s.comfy.operation_store.save(refused_row.document_id, repaired, expected_revision=refused_row.revision,
+                command_id='repair-origin')
+            restarted.scan_page()
+            assert len(notes(s)) == 1
+            final_row = s.comfy.operation_store.load('native-one')
+            assert 'chat_delivery_refusal' not in final_row.document['donor_provenance']
+            assert 'chat_delivery_receipt' in final_row.document['donor_provenance']
+        finally:
+            _clear(s.broker)
+
+
+def test_busy_lease_retries_without_recording_refusal_marker(tmp_path, monkeypatch):
+    import agent_rocko.comfy_completion_delivery as mod
+
+    warnings = []
+    monkeypatch.setattr(mod, 'note_failure', lambda event, *a, **kw: warnings.append((event, kw.get('code'))))
+    with _server() as (state, port):
+        s = setup(tmp_path, port, monkeypatch)
+        try:
+            complete(state)
+            with s.fabric.event_store.acquire_execution_lease(s.stream):
+                s.delivery.scan_page()
+            row = s.comfy.operation_store.load('native-one')
+            assert 'chat_delivery_refusal' not in row.document['donor_provenance']
+            assert not warnings and not notes(s)
+            s.delivery.scan_page()
+            assert len(notes(s)) == 1 and not warnings
+        finally:
+            _clear(s.broker)
