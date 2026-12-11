@@ -22,6 +22,7 @@ from .application_services import (
     build_application_service_registry,
 )
 from .product_artifacts import (
+    ARTIFACTS_READ_ACTIONS,
     MAX_ARTIFACT_CURATION_PAGE,
     ProductArtifactCancellationError,
     ProductArtifactConflict,
@@ -743,6 +744,13 @@ def build_core_product_application_services(
                     action = "curation_page"
                 def cancellation_requested() -> bool:
                     return context.cancelled() or context.deadline_expired()
+                if action == "capabilities":
+                    if set(payload) != {"action"}:
+                        raise ApplicationServiceError(
+                            "artifacts.invalid_request",
+                            "Capabilities read requires only action",
+                        )
+                    return {"actions": list(ARTIFACTS_READ_ACTIONS)}
                 if action == "storage_budget":
                     if set(payload) != {"action"}:
                         raise ApplicationServiceError("artifacts.storage_budget", "Storage budget read requires only action")
@@ -949,7 +957,8 @@ def build_core_product_application_services(
                 raise ApplicationServiceError(
                     "artifacts.action_unsupported",
                     "Artifact read action is unsupported. For metadata, pass only "
-                    "artifact_id, with no action. For media search use action=media_page.",
+                    "artifact_id, with no action. For media search use action=media_page. "
+                    f"Supported actions: {', '.join(ARTIFACTS_READ_ACTIONS)}",
                 )
             except ApplicationServiceError:
                 raise

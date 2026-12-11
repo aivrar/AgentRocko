@@ -32,8 +32,8 @@ from .canvas_contracts import (
     MAX_CANVAS_INTEGER,
     MAX_CANVAS_LOCAL_ID_CHARACTERS,
 )
-from .orchestrator_read_actions import ORCHESTRATOR_READ_ACTIONS
-from .product_artifacts import MAX_ARTIFACT_CURATION_PAGE
+from .orchestrator_read_actions import HISTORY_READ_ACTIONS, ORCHESTRATOR_READ_ACTIONS
+from .product_artifacts import ARTIFACTS_READ_ACTIONS, MAX_ARTIFACT_CURATION_PAGE
 from .product_state import MAX_PRODUCT_STATE_PAGE_SIZE
 from .settings_contracts import (
     MAX_SETTINGS_EVENT_SEQUENCE,
@@ -41,6 +41,7 @@ from .settings_contracts import (
     MAX_SETTINGS_SCOPE_CHAIN,
     MAX_SETTINGS_SEARCH_CHARS,
     SETTING_AREAS,
+    SETTINGS_READ_ACTIONS,
 )
 
 
@@ -110,8 +111,7 @@ _OPENAPI_QUERY_PARAMETER_SCHEMAS: Mapping[tuple[str, str], Mapping[str, Any]] = 
             }),
             ("history.read", "action"): MappingProxyType({
                 "type": "string",
-                "enum": ["capabilities", "recall", "refresh", "search", "status", "verify",
-                         "search_execution", "recall_execution", "refresh_execution", "execution_status", "memory_get", "memory_search"],
+                "enum": list(HISTORY_READ_ACTIONS),
                 "description": "Conversation actions preserve v1. Execution search indexes metadata only; optional query searches verified canonical content in bounded pages without persisting bodies. Every selected record verifies ownership. Refresh advances one bounded batch and does not establish complete coverage.",
             }),
             ("history.read", "record_id"): MappingProxyType({"type": "string", "pattern": "^[0-9a-f]{64}$"}),
@@ -452,6 +452,13 @@ _OPENAPI_QUERY_PARAMETER_SCHEMAS: Mapping[tuple[str, str], Mapping[str, Any]] = 
                     "maximum": MAX_PRODUCT_STATE_PAGE_SIZE,
                 }
             ),
+            ("settings.read", "action"): MappingProxyType(
+                {
+                    "type": "string",
+                    "enum": list(SETTINGS_READ_ACTIONS),
+                    "description": "Optional action selector. Use action=capabilities without scopes to list supported settings.read actions; omit action and supply scopes for effective or events views.",
+                }
+            ),
             ("settings.read", "view"): MappingProxyType(
                 {"type": "string", "enum": ["effective", "events"]}
             ),
@@ -529,7 +536,7 @@ _OPENAPI_ROUTE_QUERY_PARAMETER_SCHEMAS: Mapping[
         ): MappingProxyType(
             {
                 "type": "string",
-                "enum": ["curation_page", "curation_collections", "media_page", "image_validate", "storage_budget"],
+                "enum": list(ARTIFACTS_READ_ACTIONS),
                 "default": "curation_page",
             }
         ),
@@ -588,7 +595,6 @@ _REQUIRED_QUERY_PARAMETERS = frozenset(
     {
         ("canvases.read", "action"),
         ("product.state.supplemental", "provider_id"),
-        ("settings.read", "scopes"),
     }
 )
 

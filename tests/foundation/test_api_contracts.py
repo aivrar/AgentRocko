@@ -212,6 +212,7 @@ def test_openapi_is_deterministic_and_exactly_matches_generated_file():
         if item.get("in") == "query"
     }
     assert curation_parameters["action"]["schema"]["enum"] == [
+        "capabilities",
         "curation_page",
         "curation_collections",
         "media_page",
@@ -356,7 +357,8 @@ def test_openapi_is_deterministic_and_exactly_matches_generated_file():
             "maxLength": 256,
             "pattern": r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$",
         }
-    assert settings_parameters["scopes"]["required"] is True
+    assert settings_parameters["action"]["schema"]["enum"] == ["capabilities"]
+    assert settings_parameters["scopes"]["required"] is False
     assert settings_parameters["scopes"]["schema"]["maxItems"] == 6
     assert settings_parameters["after_sequence"]["schema"] == {
         "type": "integer",
