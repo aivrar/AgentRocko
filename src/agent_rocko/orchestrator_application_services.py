@@ -493,20 +493,115 @@ def decode_orchestrator_creation_envelope(payload: Mapping[str, Any]) -> dict[st
     return result
 
 
-def _chat_stream_sender(emit):
+CHAT_DELTA_COALESCE_CHARS = 2048
+CHAT_DELTA_COALESCE_NS = 40_000_000
+
+
+def _chat_stream_sender(emit, *, clock=time.monotonic_ns, timer_factory=threading.Timer):
     """The chat's one way onto its page stream: each event numbered and delivered in one step.
 
     More than one thread sends here (an own-tools turn's tool rows come from the tool server's sender while the turn's
     own thread sends the rest), and the stream refuses an event out of order. The lock is held only around the
     numbering and the write; a page that stops reading holds it for that write, as the socket's own write lock would.
+
+    W19.5 (Shard 5 H2) & review P2-1: consecutive plain text deltas are joined into one content.delta. The first delta
+    after a quiet 40 ms goes out at once; later ones flush BEFORE adding text that would cross 2 KiB, or when 40 ms
+    pass (driven by a cancellable timer through the sender's lock so an upstream pause never stalls buffered text),
+    or before any other event / model change / finish reason / flush(). Large-frame splits place finish_reason on the
+    final chunk only.
     """
     lock = threading.Lock()
     stream_sequence = 0
     stream_stopped = False
+    held: list[str] = []
+    held_chars = 0
+    held_model = None
+    text_sent_at = None
+    flush_timer = None
+
+    def cancel_timer_locked():
+        nonlocal flush_timer
+        timer = flush_timer
+        flush_timer = None
+        if timer is not None:
+            timer.cancel()
+
+    def send_locked(event_type, data):
+        nonlocal stream_sequence, stream_stopped
+        # A CLI can deliver a whole answer as one delta. Keep each JSON stream record
+        # below the browser's 2 MiB frame bound, including six-byte character escapes.
+        delta = data["delta"]
+        if event_type == "content.delta" and isinstance(delta, str) and len(delta) > 65536:
+            chunks = [delta[i:i + 65536] for i in range(0, len(delta), 65536)]
+            last_index = len(chunks) - 1
+            for index, chunk in enumerate(chunks):
+                stream_sequence += 1
+                piece = {
+                    **data,
+                    "delta": chunk,
+                    "finish_reason": data.get("finish_reason") if index == last_index else None,
+                }
+                if not emit(ApplicationServiceStreamEvent(stream_sequence, event_type, piece)):
+                    stream_stopped = True
+                    break
+            return
+        stream_sequence += 1
+        if not emit(ApplicationServiceStreamEvent(stream_sequence, event_type, {**data, "delta": delta})):
+            stream_stopped = True
+
+    def flush_locked(finish_reason=None):
+        nonlocal held, held_chars, held_model, text_sent_at
+        cancel_timer_locked()
+        if not held or stream_stopped:
+            return
+        data = {"delta": "".join(held), "observed_model": held_model, "finish_reason": finish_reason}
+        held, held_chars, held_model = [], 0, None
+        text_sent_at = clock()
+        send_locked("content.delta", data)
+
+    def arm_timer_locked():
+        nonlocal flush_timer
+        if flush_timer is not None or not held or stream_stopped:
+            return
+        remaining_ns = CHAT_DELTA_COALESCE_NS
+        if text_sent_at is not None:
+            remaining_ns = max(0, CHAT_DELTA_COALESCE_NS - max(0, clock() - text_sent_at))
+        delay = min(CHAT_DELTA_COALESCE_NS / 1_000_000_000, max(0.001, remaining_ns / 1_000_000_000))
+
+        def on_timer():
+            with lock:
+                if flush_timer is timer:
+                    flush_locked()
+
+        timer = timer_factory(delay, on_timer)
+        if hasattr(timer, "daemon"):
+            timer.daemon = True
+        flush_timer = timer
+        timer.start()
 
     def stream_event(event: Any) -> None:
-        nonlocal stream_sequence, stream_stopped
+        nonlocal held_chars, held_model
         if emit is None:
+            return
+        if event.event_type == "content.delta" and event.activity is None and isinstance(event.delta, str):
+            with lock:
+                if stream_stopped:
+                    return
+                if held and (
+                    held_model != event.observed_model
+                    or held_chars + len(event.delta) > CHAT_DELTA_COALESCE_CHARS
+                ):
+                    flush_locked()
+                if stream_stopped:
+                    return
+                held.append(event.delta)
+                held_chars += len(event.delta)
+                held_model = event.observed_model
+                if (event.finish_reason is not None or held_chars >= CHAT_DELTA_COALESCE_CHARS
+                        or text_sent_at is None or clock() - text_sent_at >= CHAT_DELTA_COALESCE_NS):
+                    flush_locked(event.finish_reason)
+                else:
+                    arm_timer_locked()
             return
         data = {
             "delta": event.delta,
@@ -516,19 +611,17 @@ def _chat_stream_sender(emit):
         if event.activity is not None:
             data["activity"] = dict(event.activity)
         with lock:
-            if stream_stopped:
-                return
-            # A CLI can deliver a whole answer as one delta. Keep each JSON stream record
-            # below the browser's 2 MiB frame bound, including six-byte character escapes.
-            delta = data["delta"]
-            chunks = (delta[i:i + 65536] for i in range(0, len(delta), 65536)) if (
-                event.event_type == "content.delta" and isinstance(delta, str) and len(delta) > 65536) else (delta,)
-            for chunk in chunks:
-                stream_sequence += 1
-                if not emit(ApplicationServiceStreamEvent(stream_sequence, event.event_type, {**data, "delta": chunk})):
-                    stream_stopped = True
-                    break
+            flush_locked()
+            if not stream_stopped:
+                send_locked(event.event_type, data)
 
+    def flush() -> None:
+        if emit is None:
+            return
+        with lock:
+            flush_locked()
+
+    stream_event.flush = flush
     return stream_event
 
 
@@ -3067,6 +3160,8 @@ def build_orchestrator_application_service_bindings(
                 )
             )
             raise
+        finally:
+            stream_event.flush()  # W19.5: no held text is left behind, however the turn ended.
         waiting = outcome.get("status") == "waiting_approval"
         stream_event(
             activity_event(

@@ -1808,7 +1808,8 @@ def build_component_application_service_bindings(
                     "routes": (
                         []
                         if model_fleet_manager is None
-                        else [dict(item) for item in model_fleet_manager.list_status()]
+                        # A listing must not make one blocking health GET per worker.
+                        else [dict(item) for item in model_fleet_manager.list_status(probe_health=False)]
                     ),
                     "configured_routes": configured_model_routes(),
                     "lmstudio_routes": (

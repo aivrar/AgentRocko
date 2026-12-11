@@ -242,7 +242,10 @@ class WorkflowJournal:
         _require(isinstance(command_id, str) and bool(command_id), 'invalid command ID')
         cancelling = kind == 'workflow.control' and payload == {'desired_control': 'cancelled'}
         limit = MAX_WORKFLOW_EVENTS if cancelling else MAX_WORKFLOW_EVENTS - 1
-        _require(len(self.store.read_stream(self.stream_id)) < limit,
+        # Wave 19.5: the head's sequence is the event count (read_stream() fails closed unless they match), so
+        # one descriptor lookup replaces re-reading and re-verifying the whole stream from sequence 0.
+        head = self.store.read_stream_head(self.stream_id)
+        _require((0 if head is None else head[0]) < limit,
                  'workflow event limit exceeded' if cancelling else
                  'workflow normal event limit exceeded; final slot reserved for cancellation')
         bounded_id = self.operation_id + '-' + _hash(command_id.encode('utf-8'))

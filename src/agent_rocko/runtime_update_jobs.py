@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from .python_release_preparation import PACK_PREPARATION_RECIPES
 import re
+import stat
 import threading
 import time
 import uuid
@@ -24,6 +25,8 @@ SCHEMA = 'components.runtime-update'
 MAX_JOBS = 32
 TERMINAL = {'completed', 'failed', 'cancelled', 'interrupted', 'deferred'}
 ROOM_ACTIONS = {'check', 'cli_update', 'cli_switch_back'}
+# W19.5: a removed job's preparation folder, renamed aside under the jobs lock and deleted outside it.
+_SET_ASIDE = re.compile(r'runtime-update-[0-9a-f]{40}\.preparing\.removed-[0-9a-f]{32}')
 
 
 class RuntimeUpdateBusy(RuntimeError):
@@ -88,6 +91,8 @@ class RuntimeUpdateJobs:
             self._sweep_pending = False
             self._serving = threading.Event()  # Source350a F2: set by serving(), when AR's listener serves.
             self._lock = threading.RLock()
+            self._leftovers_lock = threading.Lock()  # W19.5: one deleter of set-aside folders at a time.
+            self._leftovers_thread = None
             self._active = None
             self._unsaved_receipts = {}
             self._closed = False
@@ -125,6 +130,8 @@ class RuntimeUpdateJobs:
 
     def start(self, after=None):
         self.inventory.start()
+        if self._set_aside_names():
+            self._remove_leftovers_soon()  # W19.5: folders a stop or crash left mid-delete.
         if self.latest_releases is not None:
             # Wait for the listener and any explicitly supplied predecessor before sweeping.
             threading.Thread(target=self._startup_sweep, args=(after,), name='ar-superseded-releases',
@@ -489,6 +496,12 @@ class RuntimeUpdateJobs:
             return self.status(job_id)
 
     def remove(self, job_id, *, owner_id, revision, collect_cache=True):
+        """W19.5: the record goes under the jobs lock; the slow deletes run outside it, so status, list and cancel
+        never wait for them. The job's preparation folder is renamed aside under the lock (a resubmitted job with the
+        same id never meets it half-deleted) and deleted on its own thread; the uninstalled-cache collection runs in
+        the update slot (no install, check or CLI update starts meanwhile) and this call still returns after it."""
+        set_aside = False
+        collector = None
         with self._lock:
             doc = self.status(job_id)
             if owner_id not in {doc['owner_id'], 'user'}:
@@ -512,11 +525,10 @@ class RuntimeUpdateJobs:
                         raise RuntimeError('Native update cleanup file is unsafe')
                     path.unlink(missing_ok=True)
                 if doc['request']['reviewed_bundle'].get('schema_version') == 3:
-                    from .component_transaction import remove_managed_directory
                     working = self.root / (job_id + '.preparing')
                     if working.is_symlink():
                         raise RuntimeError('Optional preparation cleanup target is unsafe')
-                    remove_managed_directory(working, self.root)
+                    set_aside = self._set_aside(working)
                     if latest_reference is not None:
                         # CLI25: fail closed. A sibling that can't be read (damaged, or without the exact fields
                         # that name its review) may still use this review, so the review stays.
@@ -559,21 +571,135 @@ class RuntimeUpdateJobs:
             self.store.delete(job_id, expected_revision=revision, command_id='runtime-update-remove-' + uuid.uuid4().hex,
                               confirmation=f'delete:{job_id}:{revision}')
             self._unsaved_receipts.pop(job_id, None)
-            if collect_cache and self._active is None and self.latest_releases is not None:
-                from .optional_preparation_retention import collect_uninstalled
+            if collect_cache and self._active is None and not self._closed and self.latest_releases is not None:
+                failures = []
+                collector = threading.Thread(target=self._collect_uninstalled, args=(job_id, failures),
+                                             name='ar-runtime-update-cleanup', daemon=True)
+                # W19.5 review P1-5: publish and start under _lock (rolling back on startup failure) so stop() can
+                # never observe an unstarted thread in _active and raise RuntimeError on join().
+                self._active = ('runtime-update-cleanup', threading.Event(), collector)
                 try:
-                    collect_uninstalled(self.latest_releases)
-                except (OSError, ValueError) as error:
-                    note_failure('components.preparation_cache_retained',
-                                 'Cleanup of the uninstalled optional-preparation cache could not prove a complete '
-                                 'inventory, so downloaded packages stay on disk.',
-                                 component='runtime_update_jobs', error=error,
-                                 code='components.cache_inventory_unproven',
-                                 correlation={'job_id': job_id}, log=self.operation_log)
-                    import logging
-                    logging.getLogger(__name__).warning('Retained optional preparation cache: cleanup could not prove a complete inventory')
-                self.request_sweep()  # Source350a F8: the button asks; the sweep runs after this returns.
-            return {'removed': True, 'job_id': job_id, 'installed_packages_preserved': True}
+                    collector.start()
+                except BaseException:
+                    self._active = None
+                    raise
+        if set_aside:
+            self._remove_leftovers_soon()
+        if collector is not None:
+            collector.join()
+            if failures:
+                if self._sweep_pending:
+                    self.request_sweep()  # A start-up sweep that found the slot taken still runs.
+                raise failures[0]
+            self.request_sweep()  # Source350a F8: the button asks; the sweep runs after this returns.
+        return {'removed': True, 'job_id': job_id, 'installed_packages_preserved': True}
+
+    def _collect_uninstalled(self, job_id, failures):
+        """W19.5: remove()'s cache collection, in the update slot remove() claimed, outside the jobs lock."""
+        from .optional_preparation_retention import collect_uninstalled
+        # Wait until remove() has exited self._lock after starting/publishing this thread.
+        with self._lock:
+            pass
+        try:
+            collect_uninstalled(self.latest_releases)
+        except (OSError, ValueError) as error:
+            note_failure('components.preparation_cache_retained',
+                         'Cleanup of the uninstalled optional-preparation cache could not prove a complete '
+                         'inventory, so downloaded packages stay on disk.',
+                         component='runtime_update_jobs', error=error,
+                         code='components.cache_inventory_unproven',
+                         correlation={'job_id': job_id}, log=self.operation_log)
+            import logging
+            logging.getLogger(__name__).warning('Retained optional preparation cache: cleanup could not prove a complete inventory')
+        except BaseException as error:
+            failures.append(error)  # remove() raises it, as it did when the collection ran on its own thread.
+        finally:
+            with self._lock:
+                self._active = None
+
+    def _set_aside(self, working):
+        """W19.5: rename a removed job's preparation folder aside (fast, same folder) for _remove_leftovers.
+        True when it was set aside; a missing folder is False; a folder the rename refuses (Windows, an open file) is
+        deleted here as before, and a target that is not a real directory raises remove_managed_directory's error."""
+        from .component_transaction import remove_managed_directory
+        try:
+            meta = working.lstat()
+        except FileNotFoundError:
+            return False
+        is_reparse = bool(
+            getattr(meta, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400)
+        )
+        if stat.S_ISDIR(meta.st_mode) and not stat.S_ISLNK(meta.st_mode) and not is_reparse:
+            try:
+                os.rename(working, working.with_name(f'{working.name}.removed-{uuid.uuid4().hex}'))
+                return True
+            except OSError:
+                pass
+        remove_managed_directory(working, self.root)
+        return False
+
+    def _set_aside_names(self):
+        try:
+            with os.scandir(self.root) as entries:
+                return sorted(entry.name for entry in entries if _SET_ASIDE.fullmatch(entry.name))
+        except OSError:
+            return []
+
+    def _remove_leftovers_soon(self):
+        # W19.5 review3: schedule solely under _leftovers_state_lock (never waiting on self._lock) with one worker
+        # and a rescan flag so removals never block behind jobs operations or accumulate threads.
+        state_lock = self.__dict__.setdefault('_leftovers_state_lock', threading.Lock())
+        with state_lock:
+            if self._closed:
+                return
+            self._leftovers_rescan = True
+            existing = self._leftovers_thread
+            if existing is not None and existing.is_alive():
+                return
+            thread = threading.Thread(target=self._remove_leftovers, name='ar-runtime-update-leftovers', daemon=True)
+            thread.start()
+            self._leftovers_thread = thread
+
+    def _remove_leftovers(self):
+        """W19.5: delete the preparation folders removals set aside (also ones a stop or crash left behind). Nothing
+        else uses them, so no lock or update slot is held; one that can't go is tried again on the next removal or
+        start."""
+        from .component_transaction import remove_managed_directory
+        state_lock = self.__dict__.setdefault('_leftovers_state_lock', threading.Lock())
+        while True:
+            with state_lock:
+                self._leftovers_rescan = False
+            with self._leftovers_lock:
+                resolved_root = self.root.resolve(strict=True)
+                for name in self._set_aside_names():
+                    candidate = self.root / name
+                    try:
+                        # W19.5 review P1-6: reject links/reparse points on the un-resolved entry before resolving, and
+                        # require the resolved path to be the exact direct named child of self.root.
+                        try:
+                            meta = candidate.lstat()
+                        except FileNotFoundError:
+                            continue
+                        is_reparse = bool(
+                            getattr(meta, 'st_file_attributes', 0)
+                            & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400)
+                        )
+                        if stat.S_ISLNK(meta.st_mode) or is_reparse or not stat.S_ISDIR(meta.st_mode):
+                            raise ValueError('Refusing set-aside entry that is a link or non-directory')
+                        if candidate.resolve(strict=True) != resolved_root / name:
+                            raise ValueError('Refusing set-aside entry whose resolved path differs from its named child')
+                        remove_managed_directory(candidate, self.root)
+                    except Exception as error:
+                        note_failure('components.runtime_update.leftover_kept',
+                                     'A removed runtime update\'s preparation folder could not be deleted; it is tried '
+                                     'again on the next removal or start.',
+                                     component='runtime_update_jobs', error=error,
+                                     code='components.runtime_update.leftover_kept', log=self.operation_log)
+            with state_lock:
+                if self._closed or not getattr(self, '_leftovers_rescan', False):
+                    if self._leftovers_thread is threading.current_thread():
+                        self._leftovers_thread = None
+                    return
 
     def _make_room(self):
         """A full history never stops an update: the oldest finished check or CLI record goes.
@@ -616,12 +742,19 @@ class RuntimeUpdateJobs:
             active = self._active
             if active is not None:
                 active[1].set()
+        with self.__dict__.setdefault('_leftovers_state_lock', threading.Lock()):
+            self._closed = True
+            leftovers = self._leftovers_thread
         if callable(getattr(self.inventory, 'stop', None)):
             self.inventory.stop()
+        # W19.5 review3: share one monotonic 15 s deadline across both joins so shutdown never doubles its budget.
+        join_deadline = time.monotonic() + 15.0
         if active is not None:
-            active[2].join(15)
+            active[2].join(max(0.0, join_deadline - time.monotonic()))
             if active[2].is_alive():
                 raise RuntimeError('Runtime update cleanup is still active')
+        if leftovers is not None:
+            leftovers.join(max(0.0, join_deadline - time.monotonic()))  # Stuck delete finishes at next start.
         for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
             row = checked.snapshot
             if row is None:

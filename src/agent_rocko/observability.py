@@ -49,7 +49,7 @@ from .log_failure_note import note_failure
 from .operation_debug_log import OperationDebugLog, OperationDebugLogReadError
 from .observability_segments import (
     MAX_SEGMENTS, SEGMENTED_STORE_VERSION, ObservabilityError, TelemetrySegments,
-    create_event_tables, initialize_segment_index,
+    capacity_exhausted, create_event_tables, initialize_segment_index,
 )
 from .system_resource_observer import SystemResourceCounterSource
 from .telemetry_writer import batch_context
@@ -763,6 +763,11 @@ def _store_file_signature(database_path: Path) -> tuple[Any, ...]:
 _JOURNAL_HEADER_BYTES = 28
 # Recently written identities: a bounded cache whose hits are always re-read by sequence.
 _RECENT_IDENTITY_LIMIT = 4096
+# W19.5 stopgap for a full store (segment retirement is later work): once an append meets the storage budget or the
+# segment limit, new rows are refused without a write transaction until one append re-checks the store, at most every
+# _CAPACITY_RECHECK_SECONDS, or storage()/snapshot() sees room again.  The note is written at most once a minute.
+_CAPACITY_RECHECK_SECONDS = 30.0
+_CAPACITY_NOTE_SECONDS = 60.0
 # Frozen-segment identity filters are built off the write path, in short read chunks.
 # W7: each chunk runs under the store lock (never beside one of its write transactions),
 # so a chunk is kept short and the builder pauses between chunks to let waiting writers in.
@@ -1125,6 +1130,14 @@ class ObservabilityAuthority:
         )
         self._lock = threading.RLock()
         self._batch: dict[str, Any] | None = None
+        # W19.5: (refusal message, monotonic time latched) while the store is full; see _capacity_refusal.
+        # W19.5 review P2-7: _capacity_lock (always a leaf lock) serializes latch, recheck, warning, and aggregated
+        # per-collector capacity-refusal counts so concurrent refusals do not stampede SQLite or warning logs.
+        self._capacity_lock = threading.Lock()
+        self._capacity_latch: tuple[str, float] | None = None
+        self._capacity_noted_at: float | None = None
+        self._capacity_refused_collectors: dict[str, dict[str, int]] = {}
+        self._capacity_refusals_flushed_at: float | None = None
         # (st_dev, st_ino) of the store file and its generation, read once per file.
         self._generation_cache: tuple[tuple[int, int], str] | None = None
         # W11: collectors() snapshot (file token, parsed rows).  It has its own lock, so
@@ -1430,6 +1443,11 @@ class ObservabilityAuthority:
 
     def close(self) -> None:
         """Close the writer connection (reads never hold one).  A later write reopens it."""
+        if not self._read_only:
+            try:
+                self.flush_capacity_refusals(force=True)
+            except Exception:
+                pass
         with self._lock:
             self._discard_writer()
 
@@ -1740,6 +1758,47 @@ class ObservabilityAuthority:
         )
 
     @staticmethod
+    def _apply_capacity_refusal_batch(
+        connection: sqlite3.Connection,
+        collector_id: str,
+        *,
+        rejected_events: int,
+        observed_at_ns: int,
+    ) -> None:
+        """W19.5 review2 P2-7: always add rejected_events, and update status/error/last_attempt_ns only when the
+        refusal is at least as recent as the collector's stored observation, preserving newer healthy status and
+        watermarks."""
+        row = connection.execute(
+            "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+            (collector_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError("collector is not registered")
+        connection.execute(
+            "UPDATE observability_collectors SET "
+            "state=CASE WHEN last_attempt_ns IS NULL OR ? >= last_attempt_ns THEN 'failed' ELSE state END,"
+            "freshness=CASE WHEN last_attempt_ns IS NULL OR ? >= last_attempt_ns THEN 'unknown' ELSE freshness END,"
+            "completeness=CASE WHEN last_attempt_ns IS NULL OR ? >= last_attempt_ns THEN 'partial' ELSE completeness END,"
+            "last_attempt_ns=CASE WHEN last_attempt_ns IS NULL OR ? >= last_attempt_ns THEN ? ELSE last_attempt_ns END,"
+            "error_code=CASE WHEN last_attempt_ns IS NULL OR ? >= last_attempt_ns THEN 'observation.append_failed' ELSE error_code END,"
+            "rejected_events=rejected_events+?,"
+            "updated_at_ns=CASE WHEN updated_at_ns IS NULL OR ? >= updated_at_ns THEN ? ELSE updated_at_ns END "
+            "WHERE collector_id=?",
+            (
+                observed_at_ns,
+                observed_at_ns,
+                observed_at_ns,
+                observed_at_ns,
+                observed_at_ns,
+                observed_at_ns,
+                rejected_events,
+                observed_at_ns,
+                observed_at_ns,
+                collector_id,
+            ),
+        )
+
+    @staticmethod
     def _apply_collected_events(
         connection: sqlite3.Connection, collector_id: str, update: Mapping[str, Any]
     ) -> None:
@@ -2020,22 +2079,214 @@ class ObservabilityAuthority:
             raise TypeError("event must be an ObservabilityEvent")
         raw = _canonical_bytes(event.as_dict())
         digest = hashlib.sha256(raw).hexdigest()
-        with self._append_timings(event) as entering, self._lock:
-            batch = self._batch
-            if batch is not None and batch["thread_id"] == threading.get_ident():
-                return self._append_in_batch(
-                    batch, event, raw, digest, record_collection, entering
-                )
-            entering("connection")
-            connection = self._writer()
-            try:
-                return self._append_transaction(connection, event, raw, digest,
-                                                record_collection, entering)
-            except BaseException:
-                self._discard_writer()
-                raise
-            finally:
-                self._release_writer()
+        refusal = self._capacity_refusal(event)
+        if refusal is not None:
+            # W19.5 review P1-7: on a latched cache miss, check the indexed store in a read-only transaction before
+            # refusing a new row so historical replays and conflicting identities still return exact responses.
+            replayed = self._find_existing_readonly(
+                event, digest, record_collection=record_collection
+            )
+            if replayed is not None:
+                return replayed
+            self._note_capacity()
+            raise capacity_exhausted(refusal)
+        try:
+            with self._append_timings(event) as entering, self._lock:
+                batch = self._batch
+                if batch is not None and batch["thread_id"] == threading.get_ident():
+                    return self._append_in_batch(
+                        batch, event, raw, digest, record_collection, entering
+                    )
+                entering("connection")
+                connection = self._writer()
+                try:
+                    return self._append_transaction(connection, event, raw, digest,
+                                                    record_collection, entering)
+                except BaseException:
+                    self._discard_writer()
+                    raise
+                finally:
+                    self._release_writer()
+        except ObservabilityError as error:
+            if getattr(error, "capacity_exhausted", False):
+                self._set_capacity_latch(str(error))
+                self._note_capacity()
+            raise
+
+    def _set_capacity_latch(self, message: str) -> None:
+        with self._capacity_lock:
+            self._capacity_latch = (message, time.monotonic())
+
+    def _clear_capacity_latch(self) -> None:
+        with self._capacity_lock:
+            self._capacity_latch = None
+
+    def _capacity_refusal(self, event: ObservabilityEvent) -> str | None:
+        """W19.5: the refusal for a new row while the store is latched full, else None (append normally).
+
+        No SQLite write lock.  Once _CAPACITY_RECHECK_SECONDS pass, exactly one caller claims the recheck interval
+        under _capacity_lock so concurrent writers do not stampede SQLite; an identity in _recent_identities also
+        proceeds normally, while older replays are recognized by _find_existing_readonly before refusing.
+        """
+        now = time.monotonic()
+        with self._capacity_lock:
+            latch = self._capacity_latch
+            if latch is None:
+                return None
+            message, latched_at = latch
+            if now - latched_at >= _CAPACITY_RECHECK_SECONDS:
+                self._capacity_latch = (message, now)
+                return None
+        with self._lock:
+            recent = self._recent_identities
+            if any(key in recent for key in _identity_keys(event.event_id, event.source_id, event.source_cursor)):
+                return None
+        return message
+
+    def _find_existing_readonly(
+        self, event: ObservabilityEvent, digest: str, *, record_collection: bool
+    ) -> dict[str, Any] | None:
+        """Read-only indexed replay/conflict lookup across all segments without opening a writer."""
+        keys = _identity_keys(event.event_id, event.source_id, event.source_cursor)
+
+        def read() -> dict[str, Any] | None:
+            with self._connection() as connection:
+                connection.execute("PRAGMA query_only=ON")
+                connection.execute("BEGIN DEFERRED")
+                try:
+                    if record_collection and connection.execute(
+                        "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+                        (event.source_id,),
+                    ).fetchone() is None:
+                        raise KeyError("collector is not registered")
+                    tables = self._segments.attach_existing(connection)
+                    existing = None
+                    for index, table in enumerate(reversed(tables)):
+                        if index > 0 and not self._frozen_may_contain(connection, table, keys):
+                            continue
+                        existing = self._find_existing_in_table(connection, table, event)
+                        if existing is not None:
+                            break
+                    if existing is None:
+                        return None
+                    self._check_replay(existing, digest)
+                    return self._event_from_row(existing)
+                finally:
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+
+        return self._read_retrying(read)
+
+    def _note_capacity(self) -> None:
+        """One operation-log note a minute while appends are refused for capacity (serialized across threads)."""
+        now = time.monotonic()
+        with self._capacity_lock:
+            noted = self._capacity_noted_at
+            if noted is not None and now - noted < _CAPACITY_NOTE_SECONDS:
+                return
+            self._capacity_noted_at = now
+        note_failure(
+            "observability.capacity_exhausted",
+            "The telemetry store reached its storage budget or segment limit; new telemetry rows are refused "
+            "until storage is reviewed.",
+            component="observability",
+            code="observability.capacity_exhausted",
+            outcome="degraded",
+            log=self._operation_log,
+        )
+
+    def _record_capacity_refusal(self, collector_id: str, *, observed_at_ns: int) -> None:
+        """W19.5 review P2-7: aggregate capacity-refused collector rows in memory and flush in a bounded batch."""
+        now = time.monotonic()
+        should_flush = False
+        with self._capacity_lock:
+            entry = self._capacity_refused_collectors.get(collector_id)
+            if entry is None:
+                if len(self._capacity_refused_collectors) < 256:
+                    self._capacity_refused_collectors[collector_id] = {
+                        "rejected_events": 1,
+                        "observed_at_ns": observed_at_ns,
+                    }
+            else:
+                entry["rejected_events"] += 1
+                if observed_at_ns > entry["observed_at_ns"]:
+                    entry["observed_at_ns"] = observed_at_ns
+            if self._capacity_refusals_flushed_at is None:
+                self._capacity_refusals_flushed_at = now
+            elif now - self._capacity_refusals_flushed_at >= _CAPACITY_RECHECK_SECONDS:
+                self._capacity_refusals_flushed_at = now
+                should_flush = True
+        if should_flush:
+            self.flush_capacity_refusals(force=True)
+
+    def flush_capacity_refusals(self, *, force: bool = False) -> int:
+        """Persist aggregated in-memory collector capacity refusals in one bounded batch."""
+        now = time.monotonic()
+        with self._capacity_lock:
+            if not self._capacity_refused_collectors:
+                return 0
+            if (
+                not force
+                and self._capacity_refusals_flushed_at is not None
+                and now - self._capacity_refusals_flushed_at < _CAPACITY_RECHECK_SECONDS
+            ):
+                return 0
+            pending = dict(self._capacity_refused_collectors)
+            self._capacity_refused_collectors.clear()
+            self._capacity_refusals_flushed_at = now
+        try:
+            with self._lock:
+                batch = self._batch
+                if batch is not None and batch["thread_id"] == threading.get_ident():
+                    connection, _tables = self._batch_ensure_tx(batch)
+                    for collector_id, counts in pending.items():
+                        pending_accepted = batch["collector_updates"].pop(collector_id, None)
+                        if pending_accepted is not None:
+                            self._apply_collected_events(connection, collector_id, pending_accepted)
+                        self._apply_capacity_refusal_batch(
+                            connection,
+                            collector_id,
+                            rejected_events=counts["rejected_events"],
+                            observed_at_ns=counts["observed_at_ns"],
+                        )
+                    batch["dirty"] = True
+                else:
+                    connection = self._writer()
+                    try:
+                        connection.execute("BEGIN IMMEDIATE")
+                        self._begin_collectors_write()
+                        for collector_id, counts in pending.items():
+                            self._apply_capacity_refusal_batch(
+                                connection,
+                                collector_id,
+                                rejected_events=counts["rejected_events"],
+                                observed_at_ns=counts["observed_at_ns"],
+                            )
+                        self._commit_write(connection)
+                    except BaseException:
+                        self._discard_writer()
+                        raise
+                    finally:
+                        self._release_writer()
+        except Exception:
+            with self._capacity_lock:
+                for collector_id, counts in pending.items():
+                    existing = self._capacity_refused_collectors.get(collector_id)
+                    if existing is None:
+                        if len(self._capacity_refused_collectors) < 256:
+                            self._capacity_refused_collectors[collector_id] = dict(counts)
+                    else:
+                        existing["rejected_events"] += counts["rejected_events"]
+                        existing["observed_at_ns"] = max(
+                            existing["observed_at_ns"], counts["observed_at_ns"]
+                        )
+            raise
+        return sum(counts["rejected_events"] for counts in pending.values())
+
+    def _observe_capacity(self, storage: Mapping[str, Any]) -> None:
+        """A capacity reading with room left clears the full-store latch at once."""
+        if storage.get("capacity_pressure") != "exhausted":
+            self._clear_capacity_latch()
 
     # -- duplicate lookup ---------------------------------------------------
 
@@ -2534,6 +2785,7 @@ class ObservabilityAuthority:
                 update["accepted"] += 1
                 update["last"] = (event.observed_at_ns, event.occurred_at_ns, event.source_cursor)
             batch["dirty"] = True
+            self._clear_capacity_latch()
             self._remember_identity(event, table, sequence)
             entering("decode_and_close")
             return self._event_from_row(row)
@@ -2662,6 +2914,7 @@ class ObservabilityAuthority:
         if table != 'main':
             self._remember_segments(connection, tables)
         self._commit_write(connection)
+        self._clear_capacity_latch()
         self._remember_identity(event, table, sequence)
         entering("decode_and_close")
         return self._event_from_row(row)
@@ -2944,6 +3197,7 @@ class ObservabilityAuthority:
                         (since, MAX_OBSERVABILITY_SUMMARY_SCAN + 1 - len(rows)),
                     ).fetchall())
             storage = self._segments.storage(connection, tables, self.max_events)
+            self._observe_capacity(storage)
             generation = self._segments.generation(connection)
         summary_truncated = len(rows) > MAX_OBSERVABILITY_SUMMARY_SCAN
         rows = rows[:MAX_OBSERVABILITY_SUMMARY_SCAN]
@@ -3009,7 +3263,9 @@ class ObservabilityAuthority:
         with self._connection() as connection:
             connection.execute('BEGIN')
             tables = self._segments.attach_existing(connection)
-            return self._segments.storage(connection, tables, self.max_events)
+            storage = self._segments.storage(connection, tables, self.max_events)
+        self._observe_capacity(storage)
+        return storage
 
     def application_service_audit_sink(
         self, collector_id: str
@@ -3082,16 +3338,19 @@ class ObservabilityAuthority:
                 )
             except Exception as error:
                 try:
-                    self.record_collector_run(
-                        collector_id,
-                        state="failed",
-                        freshness="unknown",
-                        completeness="partial",
-                        accepted_events=0,
-                        rejected_events=1,
-                        error_code="observation.append_failed",
-                        observed_at_ns=observed,
-                    )
+                    if getattr(error, "capacity_exhausted", False):
+                        self._record_capacity_refusal(collector_id, observed_at_ns=observed)
+                    else:
+                        self.record_collector_run(
+                            collector_id,
+                            state="failed",
+                            freshness="unknown",
+                            completeness="partial",
+                            accepted_events=0,
+                            rejected_events=1,
+                            error_code="observation.append_failed",
+                            observed_at_ns=observed,
+                        )
                 except Exception:
                     error.add_note("Collector failure status could not be recorded")
                 raise
@@ -3319,18 +3578,23 @@ class ObservabilityAuthority:
                         watermark=cursor,
                         observed_at_ns=event.observed_at_ns,
                     )
-            except Exception:
+            except Exception as error:
                 try:
-                    self.record_collector_run(
-                        collector_id,
-                        state="failed",
-                        freshness="unknown",
-                        completeness="partial",
-                        accepted_events=0,
-                        rejected_events=1,
-                        error_code="observation.append_failed",
-                        observed_at_ns=event.observed_at_ns,
-                    )
+                    if getattr(error, "capacity_exhausted", False):
+                        self._record_capacity_refusal(
+                            collector_id, observed_at_ns=event.observed_at_ns
+                        )
+                    else:
+                        self.record_collector_run(
+                            collector_id,
+                            state="failed",
+                            freshness="unknown",
+                            completeness="partial",
+                            accepted_events=0,
+                            rejected_events=1,
+                            error_code="observation.append_failed",
+                            observed_at_ns=event.observed_at_ns,
+                        )
                 finally:
                     raise
 
@@ -3483,17 +3747,22 @@ class ObservabilityAuthority:
                         watermark="context:" + cursor_digest,
                         observed_at_ns=max(time.time_ns(), observed),
                     )
-            except Exception:
-                self.record_collector_run(
-                    collector_id,
-                    state="failed",
-                    freshness="unknown",
-                    completeness="partial",
-                    accepted_events=0,
-                    rejected_events=1,
-                    error_code="observation.append_failed",
-                    observed_at_ns=max(time.time_ns(), observed),
-                )
+            except Exception as error:
+                if getattr(error, "capacity_exhausted", False):
+                    self._record_capacity_refusal(
+                        collector_id, observed_at_ns=max(time.time_ns(), observed)
+                    )
+                else:
+                    self.record_collector_run(
+                        collector_id,
+                        state="failed",
+                        freshness="unknown",
+                        completeness="partial",
+                        accepted_events=0,
+                        rejected_events=1,
+                        error_code="observation.append_failed",
+                        observed_at_ns=max(time.time_ns(), observed),
+                    )
                 raise
 
         emit._observability_authority = self
@@ -3631,16 +3900,19 @@ class ObservabilityAuthority:
                         # Accepted events were counted in their own transaction.
                         # Mark partial delivery once per collector without double
                         # counting an earlier domain or masking the original error.
-                        self.record_collector_run(
-                            collector_id,
-                            state="failed",
-                            freshness="unknown",
-                            completeness="partial",
-                            accepted_events=0,
-                            rejected_events=1,
-                            error_code="observation.append_failed",
-                            observed_at_ns=observed,
-                        )
+                        if getattr(error, "capacity_exhausted", False):
+                            self._record_capacity_refusal(collector_id, observed_at_ns=observed)
+                        else:
+                            self.record_collector_run(
+                                collector_id,
+                                state="failed",
+                                freshness="unknown",
+                                completeness="partial",
+                                accepted_events=0,
+                                rejected_events=1,
+                                error_code="observation.append_failed",
+                                observed_at_ns=observed,
+                            )
                     except Exception:
                         error.add_note("Collector failure status could not be recorded")
                 raise

@@ -20,9 +20,16 @@ Source332a review:
   marks (401, 402, 403, a balance, Claude's account limits) stay on the login. A Claude limit on one model family
   holds the refused route's model until its reset. Every look (`left`, `held_note`, `out_note`, `overlay`) reads the
   login's mark and the asked model's mark together.
-- F7, F8: every change is made whole under this process's lock and a file lock: the saved file is read first and
-  written after, so two processes never lose or bring back each other's marks, and a call that worked clears only a
-  mark it compared under the same lock. A look reads the file again when another process changed it.
+- F7, F8: every change starts from the saved file (read again when another process changed it) and is written by
+  reading the file under a file lock and making this process's unsaved changes again over what was read (_replay),
+  so two processes never lose or bring back each other's marks, and a call that worked never clears a mark newer than
+  the one it compared. A look reads the file again when another process changed it.
+  W19.5 (Shard 4 M1): the change is made under this process's lock alone; the file lock (up to LOCK_SECONDS), the read
+  and the write follow under _io_lock with that lock let go, so a route pick or status read never waits on the disk.
+  W19.5 review P1-1: what is kept unsaved is the change itself (its inputs), not the row it made, and each change's
+  rule (a stronger live hold stays, a strike counts once, a clear takes only marks made before it) is decided again
+  against the rows read under the file lock, so a short wait decided on a stale copy never erases a longer `out`
+  hold another process saved meanwhile.
 - F10: each mark set and each mark cleared is a durable row in AR's operation log (model_call_watch).
 
 This steers route choice. A chat or worker already pinned to a route still makes its call. The endpoint pool keeps its
@@ -83,6 +90,7 @@ _HELD_WORDS = {"rate_limited": "rate limited until", "repeated_failures": "resti
                "unreliable": "left after failing more than working until"}
 _OUT_REASONS = frozenset({"account", "limit", "balance", "not_available"})
 _lock = threading.RLock()
+_io_lock = threading.Lock()  # W19.5: one writer at a time; taken before the file lock, never while _lock is held.
 _rows = {}  # key -> mark. A login's key is its provider_id; a model's key is _model_key(...) (F2).
 _ceilings = {}  # (provider_id, endpoint origin, model, login scope) -> tokens per minute (F5).
 _last_failure = {}
@@ -94,10 +102,10 @@ _COUNTED = contextvars.ContextVar("route_mark_counted_failures", default=None)
 _path = None
 _seen = None  # The saved file's (inode, time, size) when it was last read or written here.
 # Second review S1, S2: the file lock waits this long at most; a change it couldn't save (the lock timed out, or the
-# write failed) is kept here, key -> (row or None for a clear, its seen_at), and put back over every later read of the
-# file until a write works.
+# write failed) is kept here and made again over every later read of the file until a write works. W19.5 review P1-1:
+# each entry is the change itself, a function making it on a rows dict from the inputs it was asked with, in order.
 LOCK_SECONDS = 2.0
-_unsaved = {}
+_unsaved = []
 _held_notes = []  # (kind, error) met under _lock by _read and _file_lock: written by _write_held_notes after it.
 
 
@@ -214,33 +222,34 @@ def use_path(path):
 
 def _refresh():
     """A look sees what another process saved: the file is read again when it changed (F7)."""
-    global _seen
     if _path is None:
         return
     try:
         with _lock:
-            stamp = _stamp()
-            if stamp == _seen:
-                return
-            _seen = stamp
-            rows = _merge_unsaved(_read())
-            _rows.clear()
-            _rows.update(rows)
+            _reload_if_changed()
     finally:
         _write_held_notes()  # With the lock let go.
 
 
-def _merge_unsaved(rows):
-    """S2: this process's changes not saved yet, put back over what was read. A row another process saved later
-    (a newer seen_at) stays."""
-    for key, (row, seen_at) in _unsaved.items():
-        saved = rows.get(key)
-        if saved is not None and saved.get("seen_at", 0.0) > seen_at:
-            continue
-        if row is None:
-            rows.pop(key, None)
-        else:
-            rows[key] = dict(row)
+def _reload_if_changed():
+    """With _lock held: read the saved file again when another process changed it, this process's unsaved changes
+    put back over it."""
+    global _seen
+    stamp = _stamp()
+    if stamp == _seen:
+        return
+    _seen = stamp
+    rows = _replay(_read())
+    _rows.clear()
+    _rows.update(rows)
+
+
+def _replay(rows):
+    """S2, W19.5 review P1-1: this process's changes not saved yet, made again in order over rows just read. Each
+    change decides by its own rule against these rows, so a stronger or newer mark another process saved is kept by
+    the rule that would have kept it had the change been made after it."""
+    for change in list(_unsaved):
+        change(rows)
     return rows
 
 
@@ -279,15 +288,13 @@ def _file_lock():
         os.close(descriptor)
 
 
-def _write():
-    """Saving can't fail a call. True when the file was written."""
-    global _seen
+def _write(text):
+    """Saving can't fail a call. True when the file was written. Called under the file lock."""
     try:
         _path.parent.mkdir(parents=True, exist_ok=True)
         temporary = _path.with_name(f"{_path.name}.{os.getpid()}.tmp")
-        temporary.write_text(json.dumps(_rows, sort_keys=True), encoding="utf-8")
+        temporary.write_text(text, encoding="utf-8")
         os.replace(temporary, _path)
-        _seen = _stamp()
         return True
     except OSError:
         return False
@@ -295,12 +302,46 @@ def _write():
 
 def _save():
     """Write this process's marks as they are (tests and tools)."""
+    global _seen
     if _path is None:
         return
-    with _lock, _file_lock() as locked:
-        if locked and _write():
-            _unsaved.clear()
+    with _io_lock, _file_lock() as locked:
+        with _lock:
+            if locked and _write(json.dumps(_rows, sort_keys=True)):
+                _seen = _stamp()
+                _unsaved.clear()
     _write_held_notes()  # With the lock let go.
+
+
+def _flush():
+    """W19.5 (Shard 4 M1): write the changes not saved yet. Under _io_lock and the file lock (never under _lock), the
+    file is read, this process's unsaved changes are put over it (a newer row another process saved stays: S2) and it
+    is written; _lock is taken only to merge in memory and to settle what was written. None when saved (or nothing
+    was left to save), else the problem: "lock_timeout" or "write_failed"."""
+    global _seen
+    with _io_lock:
+        with _lock:
+            if not _unsaved:
+                return None  # An earlier writer saved these changes with its own.
+        with _file_lock() as locked:
+            if not locked:
+                return "lock_timeout"
+            stamp, rows = _stamp(), _read()
+            with _lock:
+                # W19.5 review P1-1: every unsaved change decided again against the rows read under the file lock.
+                written = list(_unsaved)
+                rows = _replay(rows)
+                _seen = stamp
+                _rows.clear()
+                _rows.update(rows)
+                text = json.dumps(_rows, sort_keys=True)
+            saved = _write(text)
+            with _lock:
+                if saved:
+                    _seen = _stamp()
+                    done = {id(change) for change in written}  # A change made while writing stays for its flush.
+                    _unsaved[:] = [change for change in _unsaved if id(change) not in done]
+    return None if saved else "write_failed"
 
 
 def _not_saved(reason):
@@ -312,44 +353,34 @@ def _not_saved(reason):
         pass
 
 
-@contextmanager
-def _changing():
-    """One change to the record, whole (F7, F8): the saved file is read under both locks before the change and
-    written after it, so the change starts from what every process saved. S1, S2: when the file lock times out, or
-    the write fails, the change is made in memory, kept as not saved, and written with the next change that can."""
-    global _seen
+def _change(change):
+    """One change to the record (F7, F8). `change(rows)` makes it on a rows dict from the inputs it was asked with and
+    returns what its caller reports. Under _lock it is made in memory on what every process saved (the file is read
+    again when another process changed it) and, when it changed anything, kept as not saved; _flush then writes it
+    with _lock let go. W19.5 review P1-1: _flush reads the file under the file lock and makes every unsaved change
+    again over those rows, so the hold, strike and clear rules decide against the latest saved marks. S1, S2: when the
+    file lock times out, or the write fails, the change stays in memory, kept as not saved, and is written with the
+    next change that can."""
     problem = None
     try:
         with _lock:
             if _path is None:
-                yield
-                return
-            with _file_lock() as locked:
-                if locked:
-                    _seen = _stamp()
-                    rows = _merge_unsaved(_read())
-                    _rows.clear()
-                    _rows.update(rows)
-                before = {key: dict(row) for key, row in _rows.items()}
-                yield
-                for key in set(before) | set(_rows):
-                    if before.get(key) != _rows.get(key):
-                        row = _rows.get(key)
-                        _unsaved[key] = (None if row is None else dict(row), (row or before[key]).get("seen_at", 0.0))
-                        problem = "lock_timeout"
-                if not locked:
-                    pass
-                elif _unsaved and _write():
-                    _unsaved.clear()
-                    problem = None
-                elif _unsaved:
-                    problem = "write_failed"
-                else:
-                    problem = None
+                return change(_rows)
+            _reload_if_changed()
+            before = {key: dict(row) for key, row in _rows.items()}
+            result = change(_rows)
+            changed = before != _rows
+            if changed:
+                _unsaved.append(change)
+            pending = bool(_unsaved)  # This change, or one an earlier timeout or failed write left.
+        problem = _flush() if pending else None
+        if problem == "lock_timeout" and not changed:
+            problem = None  # As before: a change that changed nothing reports no timeout for older changes.
     finally:
         _write_held_notes()  # With the lock let go: nothing here writes a log row under it.
     if problem is not None:
         _not_saved(problem)
+    return result
 
 
 def _record(provider_id, row):
@@ -367,24 +398,44 @@ def _mark(provider_id, state, reason, seconds=None, *, grow=None, until=None, mo
     key = provider_id if model is None else _model_key(provider_id, origin, model)
     source = "provider_reset" if until is not None else "set_wait" if seconds is not None else "growing_wait"
     now = time.time()
-    with _changing():
-        held = _rows.get(key)
+    restart_after = setting("rate_wait_cap_seconds") if reason == "unreliable" else None
+
+    def change(rows):
+        # W19.5 review P1-1: a pure rule on `rows`, made again over the latest saved rows when it is written.
+        held = rows.get(key)
         live = held is not None and held["until"] > now
         prior = held.get("strikes") if held is not None and held["reason"] == reason else None
-        if prior is not None and reason == "unreliable" and now - held["until"] > setting("rate_wait_cap_seconds"):
+        if prior is not None and reason == "unreliable" and now - held["until"] > restart_after:
             prior = None  # Source337a R5: its last wait ended longer ago than the cap, so the count starts again.
         strikes = 1 if prior is None else min(_MAX_STRIKES, prior + (0 if live else 1))
-        if until is None:
-            if seconds is None:
+        ends = until
+        if ends is None:
+            wait = seconds
+            if wait is None:
                 first, cap = grow
-                seconds = min(cap, first * 2 ** (strikes - 1))  # Second review S5: never past the cap.
-            until = now + seconds
+                wait = min(cap, first * 2 ** (strikes - 1))  # Second review S5: never past the cap.
+            ends = now + wait
         # Source337a: a live "unreliable" mark is kept like an out mark against a cooling one, which can only lengthen it.
         keep_out = live and (held["state"] == "out" or (held["reason"] == "unreliable" and state != "out"))
-        if keep_out and (state != held["state"] or reason != held["reason"]) and until <= held["until"]:
-            return  # A live out mark already holds longer: nothing changes, nothing is recorded.
-        row = dict(state=held["state"] if keep_out else state, reason=held["reason"] if keep_out else reason,
-                   until=max(until, held["until"] if live else 0.0), seen_at=now)
+        if keep_out and (state != held["state"] or reason != held["reason"]) and ends <= held["until"]:
+            return None  # A live out mark already holds longer: nothing changes, nothing is recorded.
+        # W19.5 review3 P1-1: a delayed mutation older than an already-live hold must never backdate seen_at or
+        # replace the newer row's reason/strikes/facts; preserve the newer row and merge only an allowed deadline
+        # extension (unless a stronger "out" hold is upgrading a non-"out" cooling mark).
+        held_seen_at = held["seen_at"] if live else 0.0
+        if live and held_seen_at > now and not (state == "out" and held["state"] != "out"):
+            if ends <= held["until"]:
+                return None
+            row = dict(held)
+            row["until"] = ends
+            rows[key] = row
+            return dict(row)
+        row = dict(
+            state=held["state"] if keep_out else state,
+            reason=held["reason"] if keep_out else reason,
+            until=max(ends, held["until"] if live else 0.0),
+            seen_at=max(now, held_seen_at),
+        )
         if keep_out:
             if "strikes" in held:
                 row["strikes"] = held["strikes"]
@@ -395,9 +446,13 @@ def _mark(provider_id, state, reason, seconds=None, *, grow=None, until=None, mo
         if live and type(held.get("wait_until")) in (int, float):  # Source333a: a renewed mark keeps its wait.
             row["wait_until"] = held["wait_until"]
             if type(held.get("wait_for")) is list:  # Second review B4: and the one call it is for.
-                row["wait_for"] = held["wait_for"]
-        _rows[key] = row
-        row = dict(row)
+                row["wait_for"] = list(held["wait_for"])
+        rows[key] = row
+        return dict(row)
+
+    row = _change(change)
+    if row is None:
+        return
     _record(provider_id, {"state": row["state"], "reason": row["reason"], "until": round(row["until"], 3),
                           "until_from": source, "wait_number": row.get("strikes"),
                           "scope": "login" if model is None else "model",
@@ -512,41 +567,55 @@ def _clear(provider_id, by, gone):
 
 def clear(provider_id, *, by="person", model=None, origin=None):
     """A person fixed this login (every mark of it goes, its models' too), or a call made since the mark worked, so it
-    needn't wait out the mark. With `model`, the login's own mark and that model's."""
-    with _changing():
+    needn't wait out the mark. With `model`, the login's own mark and that model's. W19.5 review P1-1: only marks made
+    by the time of the clear go, so a mark another process saved after it stays when the clear is written."""
+    now = time.time()
+    with _lock:
         _last_failure.pop(provider_id, None)
         _last_failure_facts.pop(provider_id, None)
-        gone = [(key, _rows[key]["reason"]) for key in list(_rows)
-                if (_of(key, provider_id) if model is None else _matches(key, provider_id, model, origin))]
+
+    def change(rows):
+        gone = [(key, rows[key]["reason"]) for key in list(rows)
+                if (_of(key, provider_id) if model is None else _matches(key, provider_id, model, origin))
+                and rows[key]["seen_at"] <= now]
         for key, _ in gone:
-            del _rows[key]
-    _clear(provider_id, by, gone)
+            del rows[key]
+        return gone
+
+    _clear(provider_id, by, _change(change))
 
 
 def forgive_since(provider_id, since):
     """Source253: failures while the host's network was down say nothing about this login. Drop the repeat count and
     a repeated-failures mark made since then; a rate-limit or account mark stays."""
-    with _changing():
+    now = time.time()
+    with _lock:
         _last_failure.pop(provider_id, None)
         _last_failure_facts.pop(provider_id, None)
-        row = _rows.get(provider_id)
-        drop = row is not None and row["reason"] == "repeated_failures" and row["seen_at"] >= since
+
+    def change(rows):
+        row = rows.get(provider_id)
+        drop = row is not None and row["reason"] == "repeated_failures" and since <= row["seen_at"] <= now
         if drop:
-            del _rows[provider_id]
-    if drop:
+            del rows[provider_id]
+        return drop
+
+    if _change(change):
         _clear(provider_id, "network_down", [(provider_id, "repeated_failures")])
 
 
 def _clear_since(provider_id, started_at, model, origin):
     """F8: compare and clear under one lock. Only a mark made before the call began goes. Source337a: never an
     "unreliable" one; a route that fails every few calls would wipe it each time it worked. Its wait or a person ends it."""
-    with _changing():
-        gone = [(key, row["reason"]) for key, row in list(_rows.items())
+    def change(rows):
+        gone = [(key, row["reason"]) for key, row in list(rows.items())
                 if _matches(key, provider_id, model, origin) and started_at > row["seen_at"]
                 and row["reason"] != "unreliable"]
         for key, _ in gone:
-            del _rows[key]
-    _clear(provider_id, "call_worked", gone)
+            del rows[key]
+        return gone
+
+    _clear(provider_id, "call_worked", _change(change))
 
 
 def note_call(provider_id, error, *, started_at=None, model=None, origin=None):
@@ -720,21 +789,26 @@ def note_wait(provider_id, model, until, origin=None, *, owner):
     """Source333a: the backup order's wait entry waits for this login (or its model) until `until` at most. Kept on
     each live mark that holds it, in the saved record, so a call on it waits and a restart keeps the wait. Second
     review B4: with the one call it is for (`owner`). How many marks keep it (0: the login was back first)."""
-    with _changing():
-        now = time.time()
-        keys = [key for key in _rows if _matches(key, provider_id, model, origin) and _rows[key]["until"] > now]
+    now = time.time()
+
+    def change(rows):
+        keys = [key for key in rows if _matches(key, provider_id, model, origin) and rows[key]["until"] > now]
         for key in keys:
-            _rows[key]["wait_until"], _rows[key]["wait_for"] = float(until), list(owner)
-    return len(keys)
+            rows[key]["wait_until"], rows[key]["wait_for"] = float(until), list(owner)
+        return len(keys)
+
+    return _change(change)
 
 
 def end_wait(provider_id, model, owner, origin=None):
     """Second review B6: the wait for this call ended; no call waits on these marks again (their wait end stays, so the
     login is not waited for again while they last)."""
-    with _changing():
-        for key in [key for key in _rows if _matches(key, provider_id, model, origin)
-                    and _rows[key].get("wait_for") == list(owner)]:
-            del _rows[key]["wait_for"]
+    def change(rows):
+        for key in [key for key in rows if _matches(key, provider_id, model, origin)
+                    and rows[key].get("wait_for") == list(owner)]:
+            del rows[key]["wait_for"]
+
+    _change(change)
 
 
 def wait_limit(provider_id, model=None, origin=None, owner=None):

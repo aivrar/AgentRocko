@@ -48,6 +48,10 @@ TTS_ENGINE_DEFAULT_PORT = 18190
 TTS_ENGINE_HEALTH_PATH = "/health"
 TTS_ENGINE_SHUTDOWN_PATH = "/api/shutdown"
 _OMNI_JOB_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
+# W19.5 review P1-3: how long a second cancel waits for an in-flight retirement of the same MiniMax worker to settle
+# before answering "still stopping" (retryable, never saved as cancelled). Shutdown waits longer for the same claim.
+MINIMAX_CANCEL_SETTLE_SECONDS = 15.0
+MINIMAX_SHUTDOWN_SETTLE_SECONDS = 240.0
 
 
 def _bounded_port(
@@ -177,6 +181,11 @@ class AgentRockoRuntimeSupervisor:
         self._omni_lock = threading.RLock()
         self._minimax: MiniMaxMusic3Supervisor | None = None
         self._minimax_active_job_id: str | None = None
+        # W19.5 review P1-2/P1-3: the one retirement claim (load failure, unload, cancel or shutdown) of the registered
+        # child, plus the job_id owned by that retirement across generation unwinds until stop is confirmed.
+        self._minimax_retiring: MiniMaxMusic3Supervisor | None = None
+        self._minimax_retiring_job_id: str | None = None
+        self._minimax_settled = threading.Condition(self._omni_lock)
 
     @classmethod
     def from_environment(
@@ -345,7 +354,8 @@ class AgentRockoRuntimeSupervisor:
         if worker.worker_id == "omni-minimax-music3":
             with self._omni_lock:
                 child = self._minimax
-            if child is None:
+                retiring = child is not None and self._minimax_retiring is child
+            if child is None or retiring:
                 return False
             try:
                 child.health()
@@ -696,6 +706,7 @@ class AgentRockoRuntimeSupervisor:
     def minimax_status(self) -> dict[str, object]:
         with self._omni_lock:
             child = self._minimax
+            retiring = child is not None and self._minimax_retiring is child
         base: dict[str, object] = {
             "engine": "minimax_music3",
             "content_installed": minimax_content_ready(self._minimax_model_path),
@@ -706,6 +717,9 @@ class AgentRockoRuntimeSupervisor:
         }
         if child is None:
             return base
+        if retiring:
+            # Unload/cancel runs outside _omni_lock; report it rather than probe a worker that is going away.
+            return {**base, "status": "unloading"}
         try:
             health = child.health()
         except (OSError, RuntimeError, urllib.error.URLError):
@@ -826,6 +840,8 @@ class AgentRockoRuntimeSupervisor:
         with self._omni_lock:
             if self._shutdown_requested.is_set():
                 raise RuntimeError("The private runtime is shutting down")
+            if self._minimax is not None and self._minimax_retiring is self._minimax:
+                raise RuntimeError("MiniMax worker is still unloading; retry when it has stopped")
             if self._minimax is not None:
                 raise RuntimeError("MiniMax worker is already running; unload it first")
             self._minimax = child
@@ -833,18 +849,23 @@ class AgentRockoRuntimeSupervisor:
             child.start()
             state = child.load(bf16=bf16, cpu_offload=cpu_offload)
         except BaseException as load_error:
+            # W19.5 review P1-2: the failed load takes the child's one retirement claim. When an unload or cancel
+            # already holds it, that retirement owns the stop and the child stays registered until it settles.
             with self._omni_lock:
-                if self._minimax is child:
-                    try:
-                        child.stop(raise_on_survivors=True)
-                    except Exception as cleanup_error:
-                        raise RuntimeError(
-                            f"MiniMax load failed ({type(load_error).__name__}: {str(load_error)[:512]}); "
-                            f"worker cleanup is incomplete ({type(cleanup_error).__name__}: "
-                            f"{str(cleanup_error)[:512]}). Unload this worker before retrying."
-                        ) from load_error
-                    self._minimax = None
-                    self._minimax_active_job_id = None
+                claimed = self._claim_minimax_retirement(child)
+            if claimed:
+                retired = False
+                try:
+                    child.stop(raise_on_survivors=True)
+                    retired = True
+                except Exception as cleanup_error:
+                    raise RuntimeError(
+                        f"MiniMax load failed ({type(load_error).__name__}: {str(load_error)[:512]}); "
+                        f"worker cleanup is incomplete ({type(cleanup_error).__name__}: "
+                        f"{str(cleanup_error)[:512]}). Unload this worker before retrying."
+                    ) from load_error
+                finally:
+                    self._settle_minimax_retirement(child, retired=retired)
             raise
         return {
             "running": True,
@@ -884,6 +905,8 @@ class AgentRockoRuntimeSupervisor:
             child = self._minimax
             if child is None:
                 raise RuntimeError("MiniMax worker is not running")
+            if self._minimax_retiring is child or self._minimax_retiring_job_id is not None:
+                raise RuntimeError("MiniMax worker is unloading")
             if self._minimax_active_job_id is not None:
                 raise RuntimeError("MiniMax worker already owns an active generation")
             self._minimax_active_job_id = job_id
@@ -892,6 +915,11 @@ class AgentRockoRuntimeSupervisor:
         finally:
             with self._omni_lock:
                 if self._minimax_active_job_id == job_id:
+                    # W19.5 review2 P1-3: if this exact child is retiring (or awaiting retry of a failed stop),
+                    # retain its job_id on _minimax_retiring_job_id until confirmed stop so cancel retries still
+                    # target this child instead of seeing exact_operation_active=False.
+                    if self._minimax is child and self._minimax_retiring is child:
+                        self._minimax_retiring_job_id = job_id
                     self._minimax_active_job_id = None
         public = dict(result)
         public.pop("output_path", None)
@@ -947,11 +975,79 @@ class AgentRockoRuntimeSupervisor:
             details["result"] = result
         return result
 
+    def _claim_minimax_retirement(
+        self, child: MiniMaxMusic3Supervisor, *, job_id: str | None = None
+    ) -> bool:
+        """With _omni_lock held: take the one retirement claim of this exact registered child. False when the child
+        is no longer registered or another retirement already holds the claim."""
+        if self._minimax is not child or self._minimax_retiring is not None:
+            return False
+        self._minimax_retiring = child
+        if job_id is not None:
+            self._minimax_retiring_job_id = job_id
+        elif self._minimax_active_job_id is not None:
+            self._minimax_retiring_job_id = self._minimax_active_job_id
+        return True
+
+    def _settle_minimax_retirement(
+        self, child: MiniMaxMusic3Supervisor, *, retired: bool
+    ) -> None:
+        """End this child's retirement claim. A confirmed stop drops the exact child (never a newer one); a failed
+        one keeps it (and its job) registered so a later unload or cancel claims and retries it. Waiters wake."""
+        with self._omni_lock:
+            if retired and self._minimax is child:
+                self._minimax = None
+                self._minimax_active_job_id = None
+                self._minimax_retiring_job_id = None
+            if self._minimax_retiring is child:
+                self._minimax_retiring = None
+            self._minimax_settled.notify_all()
+
+    def _await_minimax_retirement(
+        self, child: MiniMaxMusic3Supervisor, timeout: float
+    ) -> bool:
+        """With _omni_lock held: wait until no retirement claims this child. True when it settled in time."""
+        deadline = time.monotonic() + timeout
+        while self._minimax_retiring is child:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            self._minimax_settled.wait(remaining)
+        return True
+
     def _minimax_cancel(self, job_id: str) -> dict[str, object]:
         with self._omni_lock:
             child = self._minimax
-            active_job_id = self._minimax_active_job_id
-            if child is not None and active_job_id != job_id:
+            effective_job_id = self._minimax_active_job_id or self._minimax_retiring_job_id
+            if child is not None and effective_job_id is not None and effective_job_id != job_id:
+                return {
+                    "running": True,
+                    "cancelled": False,
+                    "exact_operation_active": False,
+                    "worker_retired": False,
+                }
+            if child is not None and self._minimax_retiring is child:
+                # W19.5 review P1-3: another retirement is stopping this exact worker. Wait for it to settle: a
+                # confirmed stop is this cancel's answer, a failed one is claimed again below, and a stop still
+                # running answers "pending" so the operation is never saved as cancelled before the worker stops.
+                if not self._await_minimax_retirement(child, MINIMAX_CANCEL_SETTLE_SECONDS):
+                    return {
+                        "running": True,
+                        "cancelled": False,
+                        "unloading": True,
+                        "pending": True,
+                        "worker_retired": False,
+                    }
+                if self._minimax is not child:
+                    return {
+                        "running": False,
+                        "cancelled": True,
+                        "worker_retired": True,
+                        "model_loaded": False,
+                    }
+            child = self._minimax
+            effective_job_id = self._minimax_active_job_id or self._minimax_retiring_job_id
+            if child is not None and effective_job_id != job_id:
                 return {
                     "running": True,
                     "cancelled": False,
@@ -964,15 +1060,20 @@ class AgentRockoRuntimeSupervisor:
                     "cancelled": False,
                     "already_stopped": True,
                 }
+            self._claim_minimax_retirement(child, job_id=job_id)
+        # Stop the worker outside _omni_lock so status reads, probes and discards never wait on it.
+        retired = False
+        try:
             child.stop(graceful=False)
-            self._minimax = None
-            self._minimax_active_job_id = None
-            return {
-                "running": False,
-                "cancelled": True,
-                "worker_retired": True,
-                "model_loaded": False,
-            }
+            retired = True
+        finally:
+            self._settle_minimax_retirement(child, retired=retired)
+        return {
+            "running": False,
+            "cancelled": True,
+            "worker_retired": True,
+            "model_loaded": False,
+        }
 
     def _minimax_unload(self) -> dict[str, object]:
         with self._omni_lock:
@@ -980,36 +1081,45 @@ class AgentRockoRuntimeSupervisor:
             active_job_id = self._minimax_active_job_id
             if child is None:
                 return {"running": False, "unloaded": True}
-            if active_job_id is not None:
-                child.stop(graceful=False)
-                self._minimax = None
-                self._minimax_active_job_id = None
-                return {
-                    "running": False,
-                    "unloaded": True,
-                    "active_generation_retired": True,
-                }
+            if not self._claim_minimax_retirement(child):
+                return {"running": True, "unloaded": False, "unloading": True}
+        # The native unload (HTTP, up to 180 s) and the stop run outside _omni_lock; the claim refuses a second load,
+        # a generation or another retirement until it settles.
+        retired = False
+        try:
+            result = self._retire_minimax(child, active_job_id)
+            retired = True
+            return result
+        finally:
+            self._settle_minimax_retirement(child, retired=retired)
+
+    def _retire_minimax(
+        self, child: MiniMaxMusic3Supervisor, active_job_id: str | None
+    ) -> dict[str, object]:
+        if active_job_id is not None:
+            child.stop(graceful=False)
+            return {
+                "running": False,
+                "unloaded": True,
+                "active_generation_retired": True,
+            }
+        try:
+            state = child.unload()
+        except Exception as unload_error:
+            note_failure("minimax.unload_failed",
+                         "The MiniMax music worker could not unload gracefully, so it was stopped and retired.",
+                         component="runtime_supervisor", error=unload_error,
+                         code="minimax.unload_failed", log=self.debug_log)
             try:
-                state = child.unload()
-            except Exception as unload_error:
-                note_failure("minimax.unload_failed",
-                             "The MiniMax music worker could not unload gracefully, so it was stopped and retired.",
-                             component="runtime_supervisor", error=unload_error,
-                             code="minimax.unload_failed", log=self.debug_log)
-                try:
-                    child.stop(graceful=False)
-                except Exception as cleanup_error:
-                    raise RuntimeError(
-                        f"MiniMax unload failed ({type(unload_error).__name__}); "
-                        f"worker cleanup is incomplete ({type(cleanup_error).__name__})."
-                    ) from unload_error
-                self._minimax = None
-                self._minimax_active_job_id = None
-                return {"running": False, "unloaded": True, "worker_retired": True}
-            child.stop()
-            self._minimax = None
-            self._minimax_active_job_id = None
-            return {"running": False, "unloaded": True, "state": state}
+                child.stop(graceful=False)
+            except Exception as cleanup_error:
+                raise RuntimeError(
+                    f"MiniMax unload failed ({type(unload_error).__name__}); "
+                    f"worker cleanup is incomplete ({type(cleanup_error).__name__})."
+                ) from unload_error
+            return {"running": False, "unloaded": True, "worker_retired": True}
+        child.stop()
+        return {"running": False, "unloaded": True, "state": state}
 
     def minimax_output_path(self, job_id: str, filename: str) -> Path:
         if not _OMNI_JOB_ID.fullmatch(job_id) or filename != "01.wav":
@@ -1158,16 +1268,42 @@ class AgentRockoRuntimeSupervisor:
         self._heartbeat = None
         if heartbeat is not None:
             heartbeat.stop()
+        minimax_incomplete = False
         if include_omni:
+            # W19.5 review3 P1-2: shutdown takes the same one retirement claim; an unload, cancel or failed load
+            # already stopping the child settles first (bounded). Keep the child registered until positive cleanup
+            # confirmation (including when raise_on_survivors=False), never call stop() unowned, and never run a
+            # component-wide sweep or mark shutdown stopped while MiniMax retirement is incomplete.
             with self._omni_lock:
                 minimax = self._minimax
-                minimax_active = self._minimax_active_job_id is not None
-                self._minimax = None
-                self._minimax_active_job_id = None
-            if minimax is not None:
-                minimax.stop(
-                    raise_on_survivors=raise_on_survivors, graceful=not minimax_active
+                settled = minimax is None or self._await_minimax_retirement(
+                    minimax, MINIMAX_SHUTDOWN_SETTLE_SECONDS
                 )
+                minimax = self._minimax if settled else minimax
+                claimed = settled and minimax is not None and self._claim_minimax_retirement(minimax)
+                minimax_active = (
+                    self._minimax_active_job_id is not None
+                    or self._minimax_retiring_job_id is not None
+                )
+            if minimax is not None:
+                if not claimed:
+                    minimax_incomplete = True
+                    if raise_on_survivors:
+                        raise RuntimeError(
+                            "MiniMax worker retirement is still in progress during shutdown"
+                        )
+                else:
+                    retired = False
+                    try:
+                        minimax.stop(
+                            raise_on_survivors=raise_on_survivors,
+                            graceful=not minimax_active,
+                        )
+                        retired = bool(getattr(minimax, "_last_stop_clean", True))
+                    finally:
+                        self._settle_minimax_retirement(minimax, retired=retired)
+                        if not retired:
+                            minimax_incomplete = True
         process = self._process
         lifecycle_snapshot = (
             None
@@ -1228,9 +1364,11 @@ class AgentRockoRuntimeSupervisor:
             if survivor is not None:
                 exact_survivors = (survivor.pid,)
             self._contained_record = None
+        with self._omni_lock:
+            sweep_omni = include_omni and not minimax_incomplete and self._minimax is None
         fallback_survivors = (
             self.cleanup_owned_processes()
-            if include_omni
+            if sweep_omni
             else self.cleanup_owned_processes(include_omni=False)
         )
         survivors = tuple(sorted(set((*exact_survivors, *fallback_survivors))))
@@ -1244,7 +1382,7 @@ class AgentRockoRuntimeSupervisor:
             except FileNotFoundError:
                 pass
         self._process = None
-        self._stopped = not survivors and include_omni
+        self._stopped = not survivors and include_omni and not minimax_incomplete
         if survivors and raise_on_survivors:
             raise SpeechProcessesSurvived(survivors)
 

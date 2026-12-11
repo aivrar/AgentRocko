@@ -307,11 +307,14 @@ def test_runtime_stop_uses_active_minimax_policy(tmp_path, monkeypatch, active, 
 
     def stop_child(*, graceful=True, raise_on_survivors=True):
         calls.append((child, graceful, raise_on_survivors))
-        assert runtime._minimax is None
-        assert runtime._minimax_active_job_id is None
+        # W19.5 P1-2: child remains registered under the retirement claim until stop confirms exit.
+        assert runtime._minimax is child
+        assert runtime._minimax_retiring is child
 
     monkeypatch.setattr(child, "stop", stop_child)
     monkeypatch.setattr(runtime, "cleanup_owned_processes", lambda **_: ())
     runtime.stop(raise_on_survivors=raise_on_survivors)
     assert calls == [(child, not active, raise_on_survivors)]
+    assert runtime._minimax is None
+    assert runtime._minimax_active_job_id is None
     assert runtime._stopped

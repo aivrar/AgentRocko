@@ -3597,6 +3597,24 @@ def build_omni_generation_application_service_binding(
                 current = authority.require_owned(
                     operation_id, context.principal.principal_id
                 )
+                # W19.5 review P1-3: keep cancellation pending until the exact worker is confirmed stopped so a
+                # failed in-flight retirement never leaves a terminal "cancelled" record over a live worker.
+                if (
+                    runtime_result.get("pending")
+                    or (
+                        runtime_result.get("unloading")
+                        and not runtime_result.get("cancelled")
+                    )
+                    or (
+                        runtime_result.get("running")
+                        and not runtime_result.get("cancelled")
+                        and runtime_result.get("exact_operation_active") is not False
+                    )
+                ):
+                    return {
+                        "operation": authority.project(current),
+                        "runtime": dict(runtime_result),
+                    }
                 if current.document.get("state") not in {
                     "completed",
                     "rejected",

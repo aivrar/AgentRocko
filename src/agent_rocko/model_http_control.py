@@ -12,6 +12,7 @@ import http.client
 import select
 import socket
 import ssl
+import threading
 import time
 
 
@@ -122,8 +123,10 @@ class HTTPExecutionControl:
         raise OSError("provider hostname resolved without stream addresses")
 
     def connection(self, host, port, *, secure, validate=None):
-        connection_type = _ControlledHTTPSConnection if secure else http.client.HTTPConnection
-        connection = connection_type(host, port, timeout=self.remaining())
+        if secure:
+            connection = _ControlledHTTPSConnection(host, port, timeout=self.remaining(), context=shared_tls_context())
+        else:
+            connection = http.client.HTTPConnection(host, port, timeout=self.remaining())
         connection._create_connection = lambda address, timeout, source_address: self.connect(
             address, timeout, source_address, validate=validate,
         )
@@ -132,12 +135,37 @@ class HTTPExecutionControl:
         return connection
 
 
+_shared_tls = (None, None)  # (the default HTTPS context factory it was built with, the context)
+_shared_tls_lock = threading.Lock()
+
+
+def shared_tls_context():
+    """W19.5 (Shard 4 M3): one client TLS context per process for these connections, instead of a new one (and a new
+    load of the system CA store) per hosted call. Built as http.client builds its own default (verified, hostname
+    checked, ALPN http/1.1) from ssl._create_default_https_context, and built again when that factory is replaced (a
+    test trusting its own certificate), so verification is exactly what a per-call default context would do. Only
+    _ControlledHTTPSConnection uses it."""
+    global _shared_tls
+    factory = ssl._create_default_https_context
+    with _shared_tls_lock:
+        built_with, context = _shared_tls
+        if context is None or built_with is not factory:
+            context = factory()
+            context.set_alpn_protocols(["http/1.1"])
+            if context.post_handshake_auth is not None:
+                context.post_handshake_auth = True
+            context.sslsocket_class = _ControlledSSLSocket
+            _shared_tls = (factory, context)
+        return context
+
+
 class _ControlledHTTPSConnection(http.client.HTTPSConnection):
     def connect(self):
         http.client.HTTPConnection.connect(self)
         server_hostname = self._tunnel_host or self.host
         self.execution_control.check()
-        # This context belongs to this connection; no global SSL/socket patch.
+        # The shared context is this module's own (shared_tls_context); an injected one is the caller's. Neither is a
+        # global SSL/socket patch.
         self._context.sslsocket_class = _ControlledSSLSocket
         self.sock = self._context.wrap_socket(
             self.sock, server_hostname=server_hostname, do_handshake_on_connect=False,

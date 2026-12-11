@@ -306,11 +306,43 @@ def _op_reverb(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
     return (1.0 - wet) * dry + wet * wet_signal
 
 
-def _op_echo(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
-    """Feedback delay implemented as a comb filter via scipy.lfilter.
+def _echo_comb(signal: np.ndarray, delay: int, feedback: float) -> np.ndarray:
+    """Feedback comb ``y[n] = x[n] + feedback * y[n-delay]`` in linear time.
 
-    Equivalent to ``y[n] = x[n] + feedback * y[n-delay]`` but vectorized,
-    which keeps long files fast.
+    Each delay-sized block depends only on the finished block before it, so one
+    vectorized multiply-add per block gives the same float64 result as
+    ``lfilter([1], [1, 0, ..., -feedback], x)`` without its O(N x delay) cost.
+    W19.5 review P2-11: validate positive delay at the helper boundary, and for
+    non-finite samples preserve exact SciPy ``lfilter`` NaN/Inf propagation.
+    """
+    if isinstance(delay, bool) or not isinstance(delay, (int, np.integer)) or int(delay) <= 0:
+        raise ValueError("delay must be a positive integer")
+    delay = int(delay)
+    out = np.array(signal, dtype=np.float64, copy=True)
+    if not np.all(np.isfinite(out)):
+        try:
+            from scipy.signal import lfilter
+
+            a = np.zeros(delay + 1, dtype=np.float64)
+            a[0] = 1.0
+            a[delay] = -feedback
+            return lfilter([1.0], a, out).astype(np.float32)
+        except Exception as e:
+            logger.warning("echo: scipy unavailable (%s), using Python loop fallback", e)
+            for i in range(delay, len(out)):
+                out[i] += feedback * out[i - delay]
+            return out.astype(np.float32)
+    for start in range(delay, len(out), delay):
+        stop = min(start + delay, len(out))
+        out[start:stop] += feedback * out[start - delay:stop - delay]
+    return out.astype(np.float32)
+
+
+def _op_echo(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
+    """Feedback delay implemented as an O(N) comb filter (``_echo_comb``).
+
+    Equivalent to ``y[n] = x[n] + feedback * y[n-delay]``, vectorized per
+    delay-sized block, which keeps long files and long delays fast.
     """
     delay_sec = _clip(float(p.get("delay_sec", 0.25)), 0.01, 2.0)
     feedback = _clip(float(p.get("feedback", 0.4)), 0.0, 0.95)
@@ -328,20 +360,7 @@ def _op_echo(data: np.ndarray, rate: int, p: dict) -> np.ndarray:
         ]
     )
 
-    try:
-        from scipy.signal import lfilter
-
-        # Transfer function: Y(z)/X(z) = 1 / (1 - feedback * z^-delay)
-        a = np.zeros(delay + 1, dtype=np.float64)
-        a[0] = 1.0
-        a[delay] = -feedback
-        wet_signal = lfilter([1.0], a, padded).astype(np.float32)
-    except Exception as e:
-        # Slow Python fallback if scipy is unavailable
-        logger.warning("echo: scipy unavailable (%s), using Python loop fallback", e)
-        wet_signal = padded.copy()
-        for i in range(delay, len(wet_signal)):
-            wet_signal[i] += feedback * wet_signal[i - delay]
+    wet_signal = _echo_comb(padded, delay, feedback)
 
     # Pad dry to match
     if len(wet_signal) > len(data):

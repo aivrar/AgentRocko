@@ -13,11 +13,15 @@
 Both are shown to the person and to Rocko (note()). Nothing saved here is a credential: no key, header, account id or
 response text. Saving can't fail a call. Unset in tests and short-lived tools (use_path), which keep memory only.
 Review F7: a save merges with the file by newest time under a file lock, so two processes keep each other's facts;
-a look reads the file again when another process changed it.
+a look reads the file again when another process changed it. W19.5 (Shard 4 M1): a change is made in memory under
+_lock; the file lock (up to LOCK_SECONDS), the read and the write follow under _io_lock with _lock let go, so a look
+never waits on the disk. W19.5 (Shard 4 M2): a reading that did not refuse is re-read in the background when it is
+due; the call waits at most REVALIDATE_WAIT_SECONDS for it instead of the whole check.
 Review F10: a balance read (its value, or that it failed), a refusal before sending, and a change in Claude's limit
 status or kind are durable rows in AR's operation log (model_call_watch.record_step).
 B1 (2026-11-16): pace() reads a login's own pace for the "let AR decide" choice of cli_route_spread.
 """
+import contextvars
 import json
 import os
 import re
@@ -28,6 +32,7 @@ from pathlib import Path
 
 RECHECK_SECONDS = 600  # The default; model_route_cooling.setting("balance_recheck_seconds") is what is used.
 CHECK_SECONDS = 3.0
+REVALIDATE_WAIT_SECONDS = 0.25  # W19.5: how long a call on an older, non-refusing reading waits for its re-read.
 _LIMIT_STATUS = frozenset({"allowed", "allowed_warning", "rejected"})
 # Each limit kind: its words, and its window in minutes when the kind itself names one. One table, so a kind can't
 # be named and lack its window (B1 fix 6). Source334a: primary/secondary are Codex's and Grok's, which send minutes.
@@ -37,6 +42,7 @@ _LIMIT_KINDS = {"five_hour": ("5-hour limit", 300), "seven_day": ("weekly limit"
                 "secondary": ("second usage limit", None)}
 _LIMIT_WORDS = {kind: words for kind, (words, _) in _LIMIT_KINDS.items()}
 _lock = threading.RLock()
+_io_lock = threading.Lock()  # W19.5: one writer at a time; taken before the file lock, never while _lock is held.
 _balances = {}  # provider_id -> {"observed_at": s, "is_available": bool, "balances": [...], "failed_at"?: s}
 _limits = {}  # provider_id -> {limit kind: {"status", "resets_at", "utilization", "overage_status", "seen_at"}}
 _tried = {}  # provider_id -> monotonic time of the last balance check (memory)
@@ -219,36 +225,53 @@ def _newest(row):
     return max(row.get("observed_at", 0.0), row.get("failed_at", 0.0))
 
 
-def _save(balance_rows=(), limit_rows=()):
-    """F7: merge this change with the file by newest time, under a file lock, then keep the merged facts here."""
+def _stage(balance_rows=(), limit_rows=()):
+    """With _lock held, beside the change in memory: the change, kept as not saved until a write saves it (S2)."""
+    for provider_id, row in balance_rows:
+        _unsaved[0][provider_id] = row
+    for provider_id, kind, row in limit_rows:
+        _unsaved[1][(provider_id, kind)] = row
+
+
+def _save():
+    """F7: merge the staged changes with the file by newest time, under a file lock, then keep the merged facts here.
+    W19.5 (Shard 4 M1): call it with _lock let go. The file lock, read and write run under _io_lock; _lock is taken
+    only to merge in memory and to settle what was written, so a look never waits on the disk."""
     global _seen
     if _path is None:
         return
-    with _lock:
-        for provider_id, row in balance_rows:
-            _unsaved[0][provider_id] = row
-        for provider_id, kind, row in limit_rows:
-            _unsaved[1][(provider_id, kind)] = row
+    with _io_lock:
+        with _lock:
+            if not (_unsaved[0] or _unsaved[1]):
+                return  # An earlier writer saved these changes with its own.
         problem = "lock_timeout"
         with _file_lock() as locked:
             if locked:
-                balances, limits = _merge_unsaved(*_read())
+                read = _read()
+                with _lock:
+                    balances, limits = _merge_unsaved(*read)
+                    written = (dict(_unsaved[0]), dict(_unsaved[1]))
+                    text = json.dumps({"balances": balances, "limits": limits}, sort_keys=True)
                 try:
                     _path.parent.mkdir(parents=True, exist_ok=True)
                     temporary = _path.with_name(f"{_path.name}.{os.getpid()}.tmp")
-                    temporary.write_text(json.dumps({"balances": balances, "limits": limits}, sort_keys=True),
-                                         encoding="utf-8")
+                    temporary.write_text(text, encoding="utf-8")
                     os.replace(temporary, _path)
-                    _seen = _stamp()
-                    _take(balances, limits)
-                    _unsaved[0].clear()
-                    _unsaved[1].clear()
+                    with _lock:
+                        _seen = _stamp()
+                        for table, staged in zip(_unsaved, written):
+                            for key, row in staged.items():
+                                if table.get(key) is row:  # A change staged while writing waits for its own save.
+                                    del table[key]
+                        _take(*_merge_unsaved(balances, limits))
                     problem = None
                 except OSError:
                     problem = "write_failed"
-        if problem is not None:  # S1, S2: kept here (the caller's memory has it) and saved by the next write.
-            _record("account.not_saved", "Account facts were kept in memory only; they are saved at the next write",
-                    None, {"reason": problem, "unsaved": len(_unsaved[0]) + len(_unsaved[1])}, problem)
+        with _lock:
+            unsaved = len(_unsaved[0]) + len(_unsaved[1])
+    if problem is not None:  # S1, S2: kept here (the caller's memory has it) and saved by the next write.
+        _record("account.not_saved", "Account facts were kept in memory only; they are saved at the next write",
+                None, {"reason": problem, "unsaved": unsaved}, problem)
 
 
 def _record(event_type, message, provider_id, details, outcome):
@@ -261,7 +284,7 @@ def _record(event_type, message, provider_id, details, outcome):
 
 # Balances --------------------------------------------------------------------------------------------------------
 
-def note_balance(provider_id, reading):
+def note_balance(provider_id, reading, *, _on_published=None):
     """Keep a reading from endpoint_account_balance.observe_account_balance; None (no reading) changes nothing."""
     try:
         if not isinstance(reading, dict) or type(reading.get("observed_at_ns")) is not int:
@@ -275,14 +298,17 @@ def note_balance(provider_id, reading):
             return
         with _lock:
             _balances[provider_id] = row
-            _save([(provider_id, row)])
+            _stage([(provider_id, row)])
+        if _on_published is not None:
+            _on_published()
+        _save()
         _record("account.balance_read", "A balance was read", provider_id,
                 {"is_available": row["is_available"], "balances": row["balances"]}, "read")
     except Exception:
         pass
 
 
-def _note_failed_check(provider_id, why=None):
+def _note_failed_check(provider_id, why=None, *, _on_published=None):
     """F4: a re-read that failed makes the balance unknown: the last reading stays, with the time the check failed.
     Source335a X2: the row says why (a kind from endpoint_account_balance, never a value)."""
     now = time.time()
@@ -291,7 +317,11 @@ def _note_failed_check(provider_id, why=None):
         if held is not None:
             row = {**held, "failed_at": now}
             _balances[provider_id] = row
-            _save([(provider_id, row)])
+            _stage([(provider_id, row)])
+    if _on_published is not None:
+        _on_published()
+    if held is not None:
+        _save()
     _record("account.balance_read", "A balance check failed; the balance is unknown", provider_id,
             {"is_available": None, "balances": None, "why": why}, "failed")
 
@@ -342,34 +372,98 @@ def _base(endpoint):
     return base
 
 
+def _read_now(adapter, *, _on_published=None):
+    """Read the balance now with the adapter's own key and keep the reading, or that the read failed (F4)."""
+    from .endpoint_account_balance import read_account_balance
+    route = adapter.route
+    reading, why = read_account_balance(_Scope(CHECK_SECONDS), provider_id=route.provider_id,
+                                        endpoint=_base(route.endpoint), secret=getattr(adapter, "_api_key", None))
+    if reading is None:
+        _note_failed_check(route.provider_id, why, _on_published=_on_published)
+        return False
+    note_balance(route.provider_id, reading, _on_published=_on_published)
+    return True
+
+
+def _claim_recheck(provider_id, held):
+    """W19.5: whether a re-read of `held` is due (no reading, a failed re-read, or older than the recheck time) and
+    was not tried within the recheck time; claims the try under _lock, so calls side by side start one.
+    Returns (claimed, previous_tried) so a failed background thread launch can release the claim."""
+    recheck = recheck_seconds()
+    due = held is None or "failed_at" in held or time.time() - held["observed_at"] >= recheck
+    now = time.monotonic()
+    with _lock:
+        tried = _tried.get(provider_id)
+        if not due or (tried is not None and now - tried < recheck):
+            return False, tried
+        _tried[provider_id] = now
+        return True, tried
+
+
+def _release_recheck_claim(provider_id, previous_tried):
+    with _lock:
+        if previous_tried is None:
+            _tried.pop(provider_id, None)
+        else:
+            _tried[provider_id] = previous_tried
+
+
+def _revalidate(adapter, gate, done):
+    """W19.5 (Shard 4 M2): one background re-read; skipped when another check already runs (it saves what it reads).
+    Bounded by the check's own CHECK_SECONDS. Never raises.
+    W19.5 review P2-3: signal `done` as soon as the reading is published in memory (before disk persistence)."""
+    try:
+        if gate.acquire(blocking=False):
+            try:
+                _read_now(adapter, _on_published=done.set)
+            finally:
+                gate.release()
+    except Exception:
+        pass
+    finally:
+        done.set()
+
+
 def _check(adapter, *, force):
     """Read the balance now with the adapter's own key when it is due (or forced). Returns the saved row when it
-    steers (F4), else None: no reading, an old one, or one whose re-read failed."""
+    steers (F4), else None: no reading, an old one, or one whose re-read failed.
+    W19.5 (Shard 4 M2): stale-while-revalidate. A reading that did not refuse is re-read in a background thread when
+    it is due, and the call waits for that at most REVALIDATE_WAIT_SECONDS (an older reading never steers, F4, so a
+    slow check lets the call go). Only no reading, a refusing one, or a forced check (after a 402) waits for the whole
+    check here."""
     route = adapter.route
     provider_id = route.provider_id
     with _lock:
         gate = _checking.setdefault(provider_id, threading.Lock())
+    if not force:
+        held = balance(provider_id)
+        if held is not None and refused_by(held) is None:
+            claimed, previous_tried = _claim_recheck(provider_id, held)
+            if claimed:
+                done = threading.Event()
+                try:
+                    threading.Thread(target=contextvars.copy_context().run, args=(_revalidate, adapter, gate, done),
+                                     name="ar-balance-recheck", daemon=True).start()
+                except BaseException:
+                    _release_recheck_claim(provider_id, previous_tried)
+                    raise
+                done.wait(REVALIDATE_WAIT_SECONDS)
+                # W19.5 review P2-3: always re-read current in-memory balance after either wait outcome so a
+                # refusal already published in memory is never ignored while disk persistence is still running.
+                held = balance(provider_id)
+            return held if _steers(held) else None
     if not gate.acquire(timeout=CHECK_SECONDS + 1):
         held = balance(provider_id)  # Another call is checking; it saves what it reads.
         return held if _steers(held) else None
     try:
         held = balance(provider_id)
-        now = time.monotonic()
-        recheck = recheck_seconds()
-        with _lock:
-            tried = _tried.get(provider_id)
-        due = held is None or "failed_at" in held or time.time() - held["observed_at"] >= recheck
-        if not force and (not due or (tried is not None and now - tried < recheck)):
+        if not force and not _claim_recheck(provider_id, held)[0]:
             return held if _steers(held) else None
-        with _lock:
-            _tried[provider_id] = now
-        from .endpoint_account_balance import read_account_balance
-        reading, why = read_account_balance(_Scope(CHECK_SECONDS), provider_id=provider_id,
-                                            endpoint=_base(route.endpoint), secret=getattr(adapter, "_api_key", None))
-        if reading is None:
-            _note_failed_check(provider_id, why)
+        if force:
+            with _lock:
+                _tried[provider_id] = time.monotonic()
+        if not _read_now(adapter):
             return None
-        note_balance(provider_id, reading)
         held = balance(provider_id)
         return held if _steers(held) else None
     finally:
@@ -452,7 +546,8 @@ def note_limit(provider_id, facts):
         with _lock:
             old = (_limits.get(provider_id) or {}).get(kind)
             _limits.setdefault(provider_id, {})[kind] = row
-            _save(limit_rows=[(provider_id, kind, row)])
+            _stage(limit_rows=[(provider_id, kind, row)])
+        _save()
         if old is None or old.get("status") != facts["status"] or old.get("overage_status") != facts.get(
                 "overage_status"):
             _record("account.limit_facts", "The login's limit status changed", provider_id,

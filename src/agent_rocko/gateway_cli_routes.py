@@ -59,6 +59,11 @@ AUTOMATIC_START = {"context_tokens": 32768, "capacity": 1, "timeout_seconds": 18
 LIVE_LOGIN_START = 2  # cap1: two at once was proven clean on the Codex and Claude logins (2026-11-18 runs).
 MAX_CAPACITY = 64  # What saving allows (normalize_routes).
 CAPACITY_SCHEMA_VERSION = 1
+# W19.5 (Shard 4 H1): a CLI admission re-reads the pool (catalog stats, the graph's selections, paused requests) at
+# most this often; every change made through this owner clears _signature, so it is read again at once.
+POOL_REFRESH_SECONDS = 1.0
+# W19.5: an unchanged access observation's time is saved at most this often (the time is shown, never expires).
+ACCESS_TIME_SAVE_NS = 600 * 10**9
 # cap1: the reason tokens of the automatic capacity's log row.
 RATE_REFUSED, DEMAND_CLEAN_ROUND = "rate_refused", "demand_clean_round"
 
@@ -441,10 +446,12 @@ class GatewayCliRoutes:
         self.catalog = NativeCliModelCatalogStore(self.root)
         self._prefs = pool.preferences({})
         self._signature = None
+        self._refreshed_at = 0.0  # time.monotonic() of the last _refresh_pool
         self._metadata, self._generated, self._accounts = {}, {}, {}
         self._login_epochs = {}
         self._last_call = {}
         self._access_at = {}
+        self._access_saved = {}  # key -> (state, at_ns) as last written to the access file
         self._access_path = self.root / "gateway/cli-model-access.json"
         try:
             if self.path.exists():
@@ -517,8 +524,10 @@ class GatewayCliRoutes:
                     self._access[key] = state
                     if isinstance(observation, dict) and type(observation.get("at_ns")) is int:
                         self._access_at[key] = observation["at_ns"]
+                    self._access_saved[key] = (state, self._access_at.get(key, 0))
         except (OSError, ValueError, TypeError, AttributeError):
             self._access = {}
+            self._access_saved = {}
         try:
             retained = read_bounded_json(self._selection_path, max_bytes=1024 * 1024)
             self._retained = {ref: (normalize_routes([record["row"]], self.root)[0], record["model"])
@@ -656,6 +665,7 @@ class GatewayCliRoutes:
             selections.update({token: ref for token, (_, _, ref) in pending.items()})
         stamp.append((tuple(sorted(selections.items())), self._primary))
         if stamp == self._signature:
+            self._refreshed_at = time.monotonic()
             return
         catalog = {} if self._invalid else self.catalog.snapshot()
         for path, info in zip(self._catalog_paths, stamp):
@@ -680,6 +690,15 @@ class GatewayCliRoutes:
         self._all, self._metadata, self._generated, self._accounts = all_rows, metadata, generated, accounts
         self._legacy_refs = aliases
         self._signature = stamp
+        self._refreshed_at = time.monotonic()
+
+    def _refresh_pool_if_due(self):
+        """W19.5 (Shard 4 H1): the pool read a waiting CLI call's retry needs. It retries on every release and every
+        0.25 s, so it re-reads only when nothing was read yet, a change here cleared _signature, or the last read is
+        POOL_REFRESH_SECONDS old. A call's first try, and every other entry point (status, selection, executors), still
+        reads every time, so a slot just reserved for the master chat is never given to a new call."""
+        if self._signature is None or time.monotonic() - self._refreshed_at >= POOL_REFRESH_SECONDS:
+            self._refresh_pool()
 
     def _keep_selected_models(self, all_rows, metadata, generated, accounts, aliases, selections):
         selected = {ref for ref in selections.values() if ref and ref.startswith(PREFIX)}
@@ -773,12 +792,21 @@ class GatewayCliRoutes:
         if outcome is None:
             return
         with self._lock:
+            now = time.time_ns()
             self._access[key] = outcome
-            self._access_at[key] = time.time_ns()
+            self._access_at[key] = now
+            # W19.5 (Shard 4 H1): this runs under the pool lock at every call's end, so the file (temp file, fsync,
+            # rename) is rewritten only when what it says changes, or an unchanged observation's saved time is
+            # ACCESS_TIME_SAVE_NS old. The time in memory (shown on status) is always the latest.
+            saved = self._access_saved.get(key)
+            changed = saved is None or saved[0] != outcome or now - saved[1] >= ACCESS_TIME_SAVE_NS
             if len(self._access) > 768:
                 current = {self._access_key(r, self._metadata[r["id"]]["model_key"]) for r in self._all}
                 self._access = {k: v for k, v in self._access.items() if k in current or k == key}
                 self._access_at = {k: v for k, v in self._access_at.items() if k in self._access}
+                changed = True
+            if not changed:
+                return
             try:
                 self._access_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 if not self._access_path.parent.is_symlink() and not self._access_path.is_symlink():
@@ -789,6 +817,7 @@ class GatewayCliRoutes:
     def _save_access(self):
         write_document(self._access_path, {key: {"state": state, "at_ns": self._access_at[key]}
             if key in self._access_at else state for key, state in self._access.items()})
+        self._access_saved = {key: (state, self._access_at.get(key, 0)) for key, state in self._access.items()}
 
     def signed_in(self, transport, profile):
         """Guided sign-in may replace an account. Start new access observations for that login only."""
@@ -1208,11 +1237,17 @@ class GatewayCliRoutes:
             return rows
 
     def configured_model_routes(self, *, include_refused=False):
+        return self.configured_from_statuses(self.route_statuses(), include_refused=include_refused)
+
+    @staticmethod
+    def configured_from_statuses(statuses, *, include_refused=False):
+        """configured_model_routes() from rows route_statuses() already built. W19.5 (Shard 4 M4): one status read
+        builds the CLI rows once instead of again for the cooling overlay."""
         from .endpoint_model_pool import POOL_ROLES
         return [{"route_ref": r["route_ref"], "provider_id": r["provider_id"], "model": r["model"],
                  "privacy": "remote_allowed", "transport": "portable_cli", "supported_roles": list(POOL_ROLES),
                  "capacity": r["capacity"], "context_tokens": r["context_tokens"]}
-                for r in self.route_statuses() if r["published"] or (include_refused and r["can_recheck"])]
+                for r in statuses if r["published"] or (include_refused and r["can_recheck"])]
 
     def model_route_display_metadata(self):
         """Non-authoritative picker labels, separate from strict route contracts."""
@@ -1556,7 +1591,10 @@ class _CliExecutor:
                 raise ModelProviderError("provider_cancelled", "Gateway CLI routes are stopping")
             refresh = getattr(self.owner, "_refresh_pool", None)
             if refresh:
-                refresh()
+                # W19.5: a call's first try reads the pool (and so the master chat's reserved slot) fully; only a call
+                # already waiting (its wait recorded in _waits) re-reads at most once a second, unless changed.
+                waiting = wait_id is not None and wait_id in getattr(self.owner, "_waits", ())
+                (getattr(self.owner, "_refresh_pool_if_due", refresh) if waiting else refresh)()
             if self.primary or self.pinned:
                 current = next((r for r in getattr(self.owner, "_all", self.owner._rows) if self.owner._login_key(r) == key), self.row)
                 if refresh and current is self.row:
