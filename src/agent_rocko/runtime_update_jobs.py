@@ -482,7 +482,7 @@ class RuntimeUpdateJobs:
                     self._note_unreadable(checked.document_id, error)
                     continue
                 jobs.append({k: value for k, value in job.items()
-                             if k not in {'chat_delivery_origin', 'chat_delivery_receipt'}})
+                             if k not in {'chat_delivery_origin', 'chat_delivery_receipt', 'chat_delivery_refusal'}})
             return {'jobs': jobs, 'available': not self._closed, 'maximum_active': 1, 'limit': MAX_JOBS}
 
     def cancel(self, job_id, *, owner_id):

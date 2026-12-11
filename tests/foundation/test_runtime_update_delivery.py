@@ -176,6 +176,28 @@ def test_stale_origin_job_gives_up_once_and_does_not_retry_forever(tmp_path, mon
         )]
         assert len(s.delivery.failures) == 1
         assert not any(key[1] == row['job_id'] for key in s.delivery._seen)
+        saved_row = s.jobs.store.load(row['job_id'])
+        marker = saved_row.document.get('chat_delivery_refusal')
+        assert isinstance(marker, dict) and marker.get('reason') == 'PermanentDeliveryError'
+        assert len(marker.get('document_sha256', '')) == 64
+        listed = [item for item in s.jobs.list()['jobs'] if item['job_id'] == row['job_id']]
+        assert listed and 'chat_delivery_refusal' not in listed[0]
+
+        # Fresh scanner after restart must stay completely quiet while document is unchanged.
+        restarted = delivery_module.RuntimeUpdateDelivery(s.workflow, s.jobs, None)
+        for _ in range(3):
+            restarted.scan_page()
+        assert len(noted) == 1 and not restarted.failures
+
+        # Repairing the origin changes the document fingerprint, delivering once and clearing the marker.
+        repaired = dict(saved_row.document)
+        repaired['chat_delivery_origin'] = dict(s.origin)
+        s.jobs.store.save(row['job_id'], repaired, expected_revision=saved_row.revision, command_id='repair-origin')
+        restarted.scan_page()
+        assert len(notes(s)) == 1
+        final_row = s.jobs.store.load(row['job_id'])
+        assert 'chat_delivery_refusal' not in final_row.document
+        assert 'chat_delivery_receipt' in final_row.document
     finally:
         s.jobs.stop()
         _clear(s.broker)
