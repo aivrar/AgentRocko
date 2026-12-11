@@ -24,6 +24,13 @@ Read-only checks proven live by Agent Rocko on 2026-12-11 (updated after `8151ab
 - Proven live on `rocko`: returned HTTP 200 with `schedules: []`. Discoverable via `application.contracts.read` `{"payload":{"action":"examples","example_id":"orchestrator-snapshot-directory"}}` (since `8151ab7`).
 - Creating or editing schedules uses approval-gated `application.orchestrators.manage` actions `create_schedule` and `update_schedule`.
 
+## Workspaces & Experiments (`application.workspaces.read`)
+
+Read-only checks proven live on `01ed60d4`:
+- `{"payload": {"action": "capabilities"}}` -> HTTP 200, lists all 19 supported read actions (`workspace-read-capabilities`).
+- `{"payload": {"action": "list"}}` -> HTTP 200, lists restorable workspace snapshots (`workspace-read-list`). Follow `next_snapshot_id` as `after_snapshot_id` while `has_more` is `true` (`next_snapshot_id` is cleared to `null` once `has_more` is `false`).
+- `{"payload": {"action": "experiments"}}` -> HTTP 200, lists materialized workspace experiments (`0` active, `0` pending on fresh install; `workspace-experiment-list`).
+
 ## Not yet proven
 
 - Managed Canvas preview viewing (`canvases.preview_view`) on a real preview ID.
