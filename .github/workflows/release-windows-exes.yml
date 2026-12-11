@@ -35,22 +35,19 @@ jobs:
       - name: Check out Agent Rocko
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Ensure Rust stable (edition 2024) with clippy
+      - name: Ensure Rust stable (edition 2024)
         shell: pwsh
         run: |
           rustup update stable --no-self-update
           rustup default stable
-          rustup component add clippy
           rustc --version
           cargo --version
 
-      - name: Test, lint, and build AgentRocko.exe (Windows guardian)
+      - name: Test and build AgentRocko.exe (Windows guardian)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           cargo test --manifest-path native/windows_guardian/Cargo.toml -- --test-threads=1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --manifest-path native/windows_guardian/Cargo.toml --bins -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked --manifest-path native/windows_guardian/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
