@@ -342,6 +342,21 @@
       "notes": "Use the returned proposed revision and effects to review a change before sending a non-dry-run command with its own idempotency key."
     },
     {
+      "id": "canvases-read-capabilities",
+      "category": "canvas",
+      "title": "List supported Canvas read actions",
+      "capability_id": "canvases.read",
+      "method": "GET",
+      "path": "/api/v1/canvases",
+      "query": {
+        "action": "capabilities"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Returns the authoritative sorted list of canvases.read actions without mutating any Canvas. manifest.compile and manifest.preview accept JSON object inputs on POST /api/v1/canvases/preview; the other nine actions are GET-compatible."
+    },
+    {
       "id": "canvas-directory",
       "category": "canvas",
       "title": "List bounded Canvas workspaces for one capsule",
@@ -427,6 +442,21 @@
       "stream": false,
       "mapping_status": "requires_qualified_binding",
       "notes": "A read-only turn completes directly. An effectful turn pauses with a sealed invocation hash; inspect it here, approve that exact hash, then resend the original request identity to resume."
+    },
+    {
+      "id": "orchestrators-read-capabilities",
+      "category": "orchestrators",
+      "title": "List supported orchestrator read actions",
+      "capability_id": "orchestrators.read",
+      "method": "GET",
+      "path": "/api/v1/orchestrators",
+      "query": {
+        "action": "capabilities"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Returns supported orchestrators.read actions, bounded limits, and principal-filtered visibility without inference or mutation; person-only actions are omitted for capsule principals."
     },
     {
       "id": "orchestrator-chat-transcript",
