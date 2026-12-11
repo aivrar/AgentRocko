@@ -2184,9 +2184,9 @@ class HarnessEventStore:
 
     def has_paused_chat_on(self, route) -> bool:
         """A pause survives server restarts. Its terminal receipt releases the old primary."""
-        stores = self._all_stores()
-        if len(stores) > 1:
-            return any(store.has_paused_chat_on(route) for store in stores)
+        return any(store._has_paused_chat_on_here(route) for store in self._all_stores())
+
+    def _has_paused_chat_on_here(self, route) -> bool:
         with closing(self._connect()) as db:
             return db.execute("""
                 SELECT 1 FROM harness_streams AS s

@@ -767,3 +767,15 @@ def test_harness_save_rejects_non_independent_worker_and_reviewer(serving, monke
         receipt = save(m, **changes)
         assert receipt["saved"]["revision"] == before_rev + 1
         assert followed
+
+
+def test_has_paused_chat_on_with_branch_stores_does_not_recurse(tmp_path):
+    """Wave 19 regression: _all_stores() includes self; has_paused_chat_on must not recurse on self."""
+    from agent_rocko.harness_event_store import HarnessEventStore
+    from agent_rocko.model_provider import ModelRoute
+
+    core = HarnessEventStore(tmp_path / "events.sqlite3")
+    branch = HarnessEventStore(tmp_path / "branch.sqlite3")
+    core._all_stores = lambda: (core, branch)  # type: ignore[method-assign]
+    route = ModelRoute("openai.codex-cli", "http://127.0.0.1:18001/v1", "gpt-6.2-sol")
+    assert core.has_paused_chat_on(route) is False
