@@ -282,10 +282,12 @@ class CapsuleMemoryStore:
         if not isinstance(tags, (list, tuple)) or len(tags) > 16:
             raise ValueError("Memory tags must be an array of at most 16 strings")
         tags = sorted(set(_text(tag, "tag", 64) for tag in tags))
+        source_provided = source is not None
+        validated_source = _text(source, "source", 512, empty=True) if source_provided else ""
         data = {"capsule_id": capsule_id, "memory_id": memory_id, "kind": kind,
                 "title": _text(title, "title", 256),
                 "content": _text(content, "content", MAX_CONTENT_BYTES, empty=True),
-                "tags": tags, "source": _text(source, "source", 512, empty=True),
+                "tags": tags, "source": validated_source,
                 "outcome": outcome, "archived": archived}
         if attributes is not None:
             data["attributes"] = memory_attributes(attributes)
@@ -295,7 +297,10 @@ class CapsuleMemoryStore:
             data["episode"] = episode_metadata(episode)
         if type(can_unlock) is not bool:
             raise ValueError("Invalid memory unlock authority")
-        request_hash = _digest(_encoded({**data, "expected_revision": expected_revision, "actor": actor}))
+        hash_data = {**data, "expected_revision": expected_revision, "actor": actor}
+        if not source_provided:
+            hash_data["source"] = None
+        request_hash = _digest(_encoded(hash_data))
         check()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -318,6 +323,8 @@ class CapsuleMemoryStore:
                     row = connection.execute(f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE capsule_id=? AND memory_id=? AND revision=?",
                         (capsule_id, memory_id, current["revision"])).fetchone()
                     current_document = self._document(row)
+                if not source_provided:
+                    data["source"] = (current_document or {}).get("source", "")
                 old_attributes = (current_document or {}).get("attributes", ATTRIBUTE_DEFAULTS)
                 next_attributes = data.get("attributes", old_attributes)
                 if old_attributes["read_only"] and (not can_unlock or next_attributes["read_only"]):
