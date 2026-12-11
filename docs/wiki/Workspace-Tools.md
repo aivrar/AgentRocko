@@ -1,9 +1,10 @@
 # Workspace Tools
 
-Read-only checks proven live by Agent Rocko on 2026-12-11 (updated after `8151ab7`).
+Read-only checks proven live by Agent Rocko on 2026-12-11 (updated after `e81a323`).
 
 ## Canvases
 
+- `application.canvases.read` with `{"payload":{"action":"capabilities"}}` returned HTTP 200 with all 11 sorted actions (`capabilities`, `directory`, `events`, `inspect_workspace_file`, `live_browser.status`, `manifest.compile`, `manifest.preview`, `preview.frame`, `preview.lookup`, `preview.view`, `snapshot`), discoverable via `canvases-read-capabilities` (since `e81a323`). Nine actions are GET-compatible; `manifest.compile` and `manifest.preview` require JSON object bodies on `POST /api/v1/canvases/preview`.
 - `application.canvases.read` with `{"payload":{"action":"directory"}}` (omitting `owner_capsule_id`) returned HTTP 400 `canvases.invalid_request` with the explicit message `request fields are invalid (missing required fields: owner_capsule_id)` (since `8151ab7`).
 - `application.contracts.read` with `{"payload":{"action":"examples","capability_id":"canvases.read","example_action":"directory"}}` returned `canvas-directory`. The GET example shows query values as strings; the application tool accepts typed JSON for booleans and numbers.
 - `application.canvases.read` with `{"payload":{"action":"directory","include_deleted":false,"limit":50,"owner_capsule_id":"rocko"}}` returned HTTP 200, `summaries: []`, and `next_after_canvas_id: null`. This covers the Rocko capsule's directory with deleted Canvases excluded.
@@ -17,6 +18,7 @@ Read-only checks proven live by Agent Rocko on 2026-12-11 (updated after `8151ab
 
 ## Schedules and Goals
 
+- `application.orchestrators.read` with `{"payload":{"action":"capabilities"}}` returned HTTP 200 with 36 visible actions (`orchestrators-read-capabilities`, since `e81a323`), and `{"payload":{"action":"inbox","capsule_id":"rocko","limit":5}}` paginates backward cleanly via `before_sequence`.
 - `application.orchestrators.read` has no standalone `schedules` action. Instead, read visible capsules, goals, schedules, and access grants together via:
   ```json
   {"payload": {"action": "snapshot", "view": "directory"}}
