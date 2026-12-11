@@ -154,7 +154,17 @@ moving the review elsewhere.
 
 On 2026-12-11, Claude Opus 5.5 hit `provider_rate_limited` mid-turn. On the next turn, AR automatically selected Codex GPT-6.2-Sol (high, `openai.codex-cli`) from the master's `backup_order`. Sol then hit `context_budget_exhausted` on that attempt, and AR advanced to Grok 4.6.
 
-The pinned rule `rule-reviewer-when-sol-is-master` designates Grok 4.6 for independent review while Sol is the master. The failover records show master routing. Fixed reviewer activation requires its own verification.
+The pinned rule `rule-reviewer-when-sol-is-master` (rev 3) sets the active delegation pool:
+- **Grok 4.6** (`grok-4.6`): default worker for routine coding and gopher tasks.
+- **Claude Opus 5.5**: reserved strictly for tougher coding tasks to conserve Claude usage limits.
+- **Codex GPT-6.2-Sol** (`gpt-6.2-sol`): independent reviewer via `reviewer-codex-sol-explicit-1`, with Grok 4.6 as backup reviewer when independent and as reviewer for Sol's work.
+
+### Directory and storage reads (proven)
+
+- `application.orchestrators.read` `{"action": "capsule_directory", "limit": 10}`: HTTP 200 (8 active capsules).
+- `{"action": "workflow_directory", "limit": 5}`: HTTP 200 (4 workflows: 2 accepted, 2 blocked).
+- `{"action": "storage"}` and `{"action": "retention_preview"}`: HTTP 200 (pressure `normal`, artifact ledger `verified`).
+- `{"action": "pending_approvals"}`: intentionally fails closed for capsules with HTTP 403 `orchestrators.read.permission_denied` ("Listing pending approvals is the person's read").
 
 ## Not yet proven
 

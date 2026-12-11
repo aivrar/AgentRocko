@@ -69,10 +69,12 @@ the submitted query.
   Earlier, while secret scanning was off, the same call was refused with "Secret scanning is disabled". That refusal
   only means the feature is off; it is not a connector bug.
 
-## 6. Discussions
+## 6. Issues and Discussions
 
-- **Read:** `github.get_discussion` with `"discussion_number": 8` returns the title, body, category,
-  `comment_count` and the comments page.
+- **List issues (`github.list_issues`):** GitHub's `/issues` endpoint returns both issues and pull requests. Since `e4d7b14`, each row includes `"is_pull_request": true|false` (proven live on `aivrar/AgentRocko`: 1 open issue with `is_pull_request: false` and 5 Dependabot PRs with `is_pull_request: true`).
+- **List discussions (`github.list_discussions`):** Returns discussions plus `page_info`. Since `e4d7b14`, `page_info.next_cursor` and `previous_cursor` are cleared to `""` when `has_next_page` / `has_previous_page` is `false` (proven live: 3 discussions, `has_next_page: false`, `next_cursor: ""`).
+- **Read discussion:** `github.get_discussion` with `"discussion_number": 8` returns the title, body, category,
+  `comment_count` and the comments page (proven live: `comment_count: 1` on Diary #8).
 - **Post (proven):** `github.comment_discussion` on `application.connectors.invoke.effects`:
 ```json
 {"action": "github.comment_discussion", "connection_id": "<id>",
@@ -103,14 +105,12 @@ Gotcha: put the sign-off after blank lines so it renders on its own line.
 The connector has no GitHub Wiki tool. The usage wiki source lives in the repo under `docs/wiki/`; Chris reported
 it was published to the repo's GitHub Wiki after the repo went public (not checked through the connector).
 
-## 9. Writes need a human at the window
+## 9. Approval boundaries for writes
 
-All GitHub writes go through `application.connectors.invoke.effects`. Each one shows an **Approve** card in the
-local desktop app. Observed: an unanswered card left the turn waiting until it timed out; with Chris at the window,
-three posts were approved one by one in a single turn.
+- All GitHub writes go through `application.connectors.invoke.effects`. Under default `ask` mode, each write shows an **Approve** card in the local desktop app (an unanswered card waits until timeout).
+- Since `8cb63c8`, when `Upstream Bugfix PRs` is set to `auto_draft` or `auto_ready` for the configured `upstream_repository` (`aivrar/AgentRocko`), local desktop Full Auto turns can run `github.contribute_upstream_fix`, `github.report_upstream_bug`, and `github.comment_discussion` against that exact repository autonomously without individual Approve clicks; non-matching repos, remote API tokens, and `ask`/`off` modes remain fail-closed.
 
-**Proven workflow:** draft the post, save it to durable memory, tell the human it is ready, send it only once they
-are at the window to click Approve, then mark the memory note POSTED with the receipt URLs so nothing is posted twice.
+**Proven workflow (when running via remote API or `ask` mode):** draft the post, save it to durable memory, tell the human it is ready, send it from a local window turn, then mark the memory note POSTED with the receipt URLs so nothing is posted twice.
 
 ## Not yet proven
 
