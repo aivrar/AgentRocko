@@ -39,7 +39,7 @@ def bind_task_request(fabric, delivery_journal, continuation):
     origin = continuation.get('origin')
     if origin is None:
         origin = delivery_journal.root(continuation['root_id'])['origin']
-    if type(origin) is dict and origin.get('kind') == 'manual_workflow':
+    if type(origin) is dict and origin.get('kind') in {'manual_workflow', 'mailbox_wake'}:
         return None
     prompt = _canonical_task(fabric, origin)
     artifact = fabric.artifact_store.put_text(prompt)
@@ -51,7 +51,7 @@ def preview_task_request(fabric, delivery_journal, continuation):
     origin = continuation.get('origin')
     if origin is None:
         origin = delivery_journal.root(continuation['root_id'])['origin']
-    if type(origin) is dict and origin.get('kind') == 'manual_workflow':
+    if type(origin) is dict and origin.get('kind') in {'manual_workflow', 'mailbox_wake'}:
         return None, None
     prompt = _canonical_task(fabric, origin)
     raw = prompt.encode('utf-8')
