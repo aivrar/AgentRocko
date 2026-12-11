@@ -381,7 +381,7 @@ ORCHESTRATOR_TYPED_REQUESTS = {
             "archived": {"type": "boolean"},
             "command_id": _text("Unique idempotent command ID for this exact save."),
         }, ["capsule_id", "memory_id", "expected_revision", "title", "content", "command_id"]),
-        "defaults": {"kind": "note", "tags": [], "source": "", "outcome": "unknown", "archived": False},
+        "defaults": {"kind": "note", "tags": [], "outcome": "unknown", "archived": False},
     },
     "application.orchestrators.create": {
         "action": "create",
