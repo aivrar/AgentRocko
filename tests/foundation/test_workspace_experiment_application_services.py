@@ -132,3 +132,47 @@ def test_workspace_read_capabilities_and_actionable_unsupported_action(tmp_path)
     assert bad.status == 400 and bad.error_code == "workspaces.invalid_request"
     assert "Supported actions:" in (bad.error_message or "")
     assert "experiments" in (bad.error_message or "") and "list" in (bad.error_message or "")
+
+
+def test_workspace_list_clears_next_snapshot_id_when_exhausted(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "a.txt").write_text("one", encoding="utf-8")
+    authority = WorkspaceExperimentAuthority(
+        tmp_path / "state.sqlite3",
+        workspace_root=workspace,
+        artifact_store=ProductArtifactStore(tmp_path / "artifacts"),
+    )
+    registry = build_application_service_registry(
+        build_workspace_experiment_application_service_bindings(authority)
+    )
+    ctx = _context("worker", ("workspaces:read", "workspaces:manage"))
+    s1 = registry.invoke(
+        "workspaces.manage",
+        ctx,
+        {"action": "checkpoint_capture", "selected_paths": ["a.txt"]},
+    )
+    assert s1.ok
+    (workspace / "a.txt").write_text("two", encoding="utf-8")
+    s2 = registry.invoke(
+        "workspaces.manage",
+        ctx,
+        {"action": "checkpoint_capture", "selected_paths": ["a.txt"]},
+    )
+    assert s2.ok
+
+    page1 = registry.invoke("workspaces.read", ctx, {"action": "list", "limit": 1})
+    assert page1.ok and page1.result["has_more"] is True
+    assert page1.result["next_snapshot_id"] == page1.result["snapshots"][0]["snapshot_id"]
+
+    page2 = registry.invoke(
+        "workspaces.read",
+        ctx,
+        {"action": "list", "limit": 1, "after_snapshot_id": page1.result["next_snapshot_id"]},
+    )
+    assert page2.ok and page2.result["has_more"] is False
+    assert page2.result["next_snapshot_id"] is None
+
+    full = registry.invoke("workspaces.read", ctx, {"action": "list", "limit": 10})
+    assert full.ok and full.result["has_more"] is False
+    assert full.result["next_snapshot_id"] is None

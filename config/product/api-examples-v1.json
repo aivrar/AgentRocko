@@ -4006,6 +4006,37 @@
       "notes": "Copy verified historical selected files into an owned directory. No source change or execution; up to512 files/64MiB,64 experiments. Reuse experiment_id only for the exact same checkpoint and owner. Copies are editable, with owner-read/write permissions and retained execute bits."
     },
     {
+      "id": "workspace-read-capabilities",
+      "category": "harness",
+      "title": "List supported workspace read actions",
+      "capability_id": "workspaces.read",
+      "method": "GET",
+      "path": "/api/v1/workspaces",
+      "query": {
+        "action": "capabilities"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Read-only discovery of all supported workspaces.read actions (snapshots, experiments, copy files, diffs, and test results)."
+    },
+    {
+      "id": "workspace-read-list",
+      "category": "harness",
+      "title": "List restorable workspace snapshots",
+      "capability_id": "workspaces.read",
+      "method": "GET",
+      "path": "/api/v1/workspaces",
+      "query": {
+        "action": "list",
+        "limit": "20"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Bounded list of saved restorable workspace snapshots. Pass next_snapshot_id as after_snapshot_id while has_more is true; next_snapshot_id is null when has_more is false."
+    },
+    {
       "id": "workspace-experiment-list",
       "category": "harness",
       "title": "List saved experiments",
