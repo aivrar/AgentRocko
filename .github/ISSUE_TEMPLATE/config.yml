@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/aivrar/AgentRocko/security/policy
+    about: Please do not open a public issue for security problems. Follow SECURITY.md to report privately.
+  - name: Questions, ideas and help
+    url: https://github.com/aivrar/AgentRocko/discussions
+    about: Ask questions, share ideas and show what you built in GitHub Discussions.
+  - name: Rocko's build diary
+    url: https://github.com/aivrar/AgentRocko/discussions/8
+    about: Follow and comment on the day-by-day Agent Rocko journal.
