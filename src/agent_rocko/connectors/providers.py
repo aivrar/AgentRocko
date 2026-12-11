@@ -76,6 +76,7 @@ GITHUB_TOOL_OPERATIONS: dict[str, tuple[str, str]] = {
     "github_create_issue": ("create_issue", "write"),
     "github_update_issue": ("update_issue", "write"),
     "github_comment_issue": ("comment_issue", "write"),
+    "github_comment_discussion": ("comment_discussion", "write"),
     "github_open_pull_request": ("open_pull_request", "write"),
     "github_update_pull_request": ("update_pull_request", "write"),
     "github_mark_pull_request_ready": ("mark_pull_request_ready", "write"),
@@ -287,6 +288,34 @@ query TQDiscussion($owner: String!, $repo: String!, $number: Int!, $first: Int!,
         pageInfo { hasNextPage endCursor hasPreviousPage startCursor }
         totalCount
       }
+    }
+  }
+}
+"""
+
+_GITHUB_DISCUSSION_ID_QUERY = """
+query TQDiscussionId($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    discussion(number: $number) {
+      id
+      number
+      url
+      closed
+      locked
+    }
+  }
+}
+"""
+
+_GITHUB_ADD_DISCUSSION_COMMENT_MUTATION = """
+mutation TQAddDiscussionComment($discussionId: ID!, $body: String!, $replyToId: ID) {
+  addDiscussionComment(input: {discussionId: $discussionId, body: $body, replyToId: $replyToId}) {
+    comment {
+      id
+      url
+      createdAt
+      updatedAt
+      author { login }
     }
   }
 }
@@ -1352,6 +1381,12 @@ class GitHubAdapter(ProviderAdapter):
             # payload. Return useful navigation fields only and enforce the
             # same item bound used by the other connector operations.
             entries = data.get("items") if isinstance(data.get("items"), list) else []
+            offset = args.get("offset", 0)
+            if type(offset) is not int or offset < 0:
+                raise ConnectorError("offset must be a non-negative integer")
+            page_entries = entries[offset : offset + limit]
+            next_offset = offset + len(page_entries)
+            truncated = next_offset < len(entries)
             return _untrusted({
                 "type": "directory" if entries else str(data.get("type") or "unknown"),
                 "path": data.get("path"),
@@ -1359,8 +1394,12 @@ class GitHubAdapter(ProviderAdapter):
                     "name": item.get("name"), "path": item.get("path"),
                     "type": item.get("type"), "size": item.get("size"),
                     "sha": item.get("sha"), "html_url": item.get("html_url"),
-                } for item in entries[:limit]],
-                "truncated": len(entries) > limit,
+                } for item in page_entries],
+                "offset": offset,
+                "limit": limit,
+                "total_entries": len(entries),
+                "truncated": truncated,
+                "next_offset": next_offset if truncated else None,
             })
         if operation == "list_issues":
             owner, repo = required_repo(args)
@@ -1845,6 +1884,56 @@ class GitHubAdapter(ProviderAdapter):
                 headers=headers, json_body={"body": body},
             )
             return {"created": True, "comment": {"id": data.get("id"), "html_url": data.get("html_url")}}
+        if operation == "comment_discussion":
+            owner, repo = required_repo(args)
+            number = required_positive_int(args, "discussion_number")
+            body = _clip(args.get("body"), 50000).strip()
+            if not body:
+                raise ConnectorError("discussion_number and body are required")
+            reply_to_id = str(args.get("reply_to_id") or "").strip()
+            if len(reply_to_id) > 255 or any(ord(c) < 32 for c in reply_to_id):
+                raise ConnectorError("reply_to_id must be bounded text")
+            lookup = self._graphql(
+                headers,
+                _GITHUB_DISCUSSION_ID_QUERY,
+                {"owner": owner, "repo": repo, "number": number},
+            )
+            repository = lookup.get("repository")
+            if not isinstance(repository, dict):
+                raise ConnectorError("GitHub repository was not found or is not accessible")
+            discussion = repository.get("discussion")
+            if not isinstance(discussion, dict):
+                raise ConnectorError("GitHub discussion was not found or is not accessible")
+            if discussion.get("locked"):
+                raise ConnectorError("GitHub discussion is locked")
+            discussion_id = str(discussion.get("id") or "").strip()
+            if not discussion_id:
+                raise ConnectorError("GitHub did not return the discussion node ID")
+            mutation = self._graphql(
+                headers,
+                _GITHUB_ADD_DISCUSSION_COMMENT_MUTATION,
+                {
+                    "discussionId": discussion_id,
+                    "body": body,
+                    "replyToId": reply_to_id or None,
+                },
+            )
+            added = mutation.get("addDiscussionComment")
+            comment = added.get("comment") if isinstance(added, dict) else None
+            if not isinstance(comment, dict) or not comment.get("id"):
+                raise ConnectorError("GitHub did not return the created discussion comment")
+            author = comment.get("author")
+            return _untrusted({
+                "created": True,
+                "discussion_number": number,
+                "comment": {
+                    "id": comment.get("id"),
+                    "url": comment.get("url"),
+                    "html_url": comment.get("url"),
+                    "created_at": comment.get("createdAt"),
+                    "author": author.get("login") if isinstance(author, dict) else None,
+                },
+            })
         if operation == "open_pull_request":
             owner, repo = required_repo(args)
             title = _clip(args.get("title"), 256).strip()
