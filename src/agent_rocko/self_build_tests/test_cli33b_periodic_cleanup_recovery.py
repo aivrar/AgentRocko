@@ -98,6 +98,10 @@ class CleanupRecoveryTest(unittest.TestCase):
             snapshot=lambda: SimpleNamespace(schedules=(), capsules=(), graph_id="graph", revision=0))
         fabric._schedule_dispatch_lock = threading.Lock()
         fabric._schedule_dispatcher = _Dispatcher()
+        fabric._branch_disposal_lock = threading.Lock()
+        fabric._disposing_branches = set()
+        fabric._branch_purge_thread = None
+        fabric._branch_purge_resume_after = float("inf")
         fabric._emit = lambda **_: None
         return fabric
 
