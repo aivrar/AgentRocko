@@ -179,6 +179,7 @@ class DurableScheduleDispatcher:
         clock_ns: Callable[[], int] | None = None,
         admission: Callable[[AgentSchedule], AbstractContextManager | None] | None = None,
         skip: Callable[[AgentSchedule], bool] | None = None,
+        reconcile_prepared: Callable[[AgentSchedule, str, int], ScheduleDispatchEvidence | None] | None = None,
     ) -> None:
         if not isinstance(agent_graph, DurableAgentGraphAuthority):
             raise TypeError("agent_graph must be a DurableAgentGraphAuthority")
@@ -204,6 +205,9 @@ class DurableScheduleDispatcher:
         # Wave 19: a cheap check against the pass's own snapshot (an owner being retired). True leaves the schedule due
         # and passes over it before its lease, snapshot or admission is taken, and outside the bounded scan.
         self.skip = skip
+        if reconcile_prepared is not None and not callable(reconcile_prepared):
+            raise TypeError("reconcile_prepared must be callable or null")
+        self._reconcile_prepared = reconcile_prepared
         self._replay_lock = RLock()
         self._replay_sequence = 0
         self._replay_head_hash: str | None = None
@@ -670,25 +674,59 @@ class DurableScheduleDispatcher:
                 current_receipt = self._receipt(current_events, replayed=True)
                 if current_receipt is not None:
                     continue
-                receipt = self._append_terminal(
-                    self._prepared(current_events),
-                    status="indeterminate",
-                    evidence=None,
-                    failure_code="prepared_without_terminal",
-                )
+                prepared_event = self._prepared(current_events)
+                reconciled_evidence = None
+                if self._reconcile_prepared is not None:
+                    # Do not swallow transient read/store errors into permanent indeterminate state;
+                    # let them propagate so the next dispatch pass retries reconciliation cleanly.
+                    candidate = self._reconcile_prepared(
+                        self._schedule(prepared_event),
+                        prepared_event.correlation_id,
+                        int(prepared_event.payload.get("claimed_at_ns", 1)),
+                    )
+                    if isinstance(candidate, ScheduleDispatchEvidence):
+                        reconciled_evidence = candidate
+                if reconciled_evidence is not None:
+                    receipt = self._append_terminal(
+                        prepared_event,
+                        status="succeeded",
+                        evidence=reconciled_evidence,
+                        failure_code=None,
+                    )
+                else:
+                    receipt = self._append_terminal(
+                        prepared_event,
+                        status="indeterminate",
+                        evidence=None,
+                        failure_code="prepared_without_terminal",
+                    )
             receipts.append(receipt)
-            recovered += 1
-            self._emit(
-                event_type="harness.schedule.indeterminate",
-                level="ERROR",
-                message="Prepared schedule effect is indeterminate and was not replayed",
-                outcome="indeterminate",
-                dispatch_id=receipt.dispatch_id,
-                details={
-                    "schedule_id": receipt.schedule.schedule_id,
-                    "schedule_revision": receipt.schedule.revision,
-                },
-            )
+            if reconciled_evidence is None:
+                recovered += 1
+                self._emit(
+                    event_type="harness.schedule.indeterminate",
+                    level="ERROR",
+                    message="Prepared schedule effect is indeterminate and was not replayed",
+                    outcome="indeterminate",
+                    dispatch_id=receipt.dispatch_id,
+                    details={
+                        "schedule_id": receipt.schedule.schedule_id,
+                        "schedule_revision": receipt.schedule.revision,
+                    },
+                )
+            else:
+                self._emit(
+                    event_type="harness.schedule.reconciled",
+                    level="INFO",
+                    message="Reconciled already-committed durable schedule effect",
+                    outcome="succeeded",
+                    dispatch_id=receipt.dispatch_id,
+                    details={
+                        "schedule_id": receipt.schedule.schedule_id,
+                        "schedule_revision": receipt.schedule.revision,
+                        "evidence_sha256": reconciled_evidence.evidence_sha256,
+                    },
+                )
 
         snapshot = self.agent_graph.snapshot()
         due = sorted(

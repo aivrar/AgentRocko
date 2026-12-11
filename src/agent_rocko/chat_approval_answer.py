@@ -34,7 +34,7 @@ LAPSED_WORDS = {"declined": "it was declined", "not_answered": "nobody answered 
                 "superseded": "a new message replaced it"}
 _TERMINAL = frozenset({"model.execution.completed", "model.execution.failed", "model.execution.cancelled",
                        "chat.notification.cancelled"})
-_NOTIFICATION_KEYS = ("model_backup_id", "application_update_id", "production_id", "workflow_id")
+_NOTIFICATION_KEYS = ("model_backup_id", "application_update_id", "production_id", "wake_id", "workflow_id")
 MAX_RESUMES = 8  # Server resumes running at once; more wait for the next scan.
 MAX_RESUME_TRIES = 5  # Fix round 1 (1): tries of one owed resume, each RESUME_RETRY_SECONDS * 2**(n-1) after the last.
 RESUME_RETRY_SECONDS = 30

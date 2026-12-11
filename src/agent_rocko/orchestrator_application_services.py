@@ -2320,7 +2320,8 @@ def build_orchestrator_application_service_bindings(
                     from .cli_route_spread import route_for_new_agent
                     model_route_ref = route_for_new_agent(fabric, creation)
                 grantees = set()
-                if _boolean(payload.get('share_with_creator', False), 'share_with_creator'):
+                share_with_creator = _boolean(payload.get('share_with_creator', False), 'share_with_creator')
+                if share_with_creator:
                     principal = context.principal.principal_id
                     creator = ('capsule', principal.removeprefix('capsule/')) if principal.startswith('capsule/') else (
                         'user', 'user' if principal.startswith('first-party-ui:') else principal)
@@ -2331,7 +2332,11 @@ def build_orchestrator_application_service_bindings(
                     if fabric.capsule_permission_allowed(principal_id='user', capsule_id=parent_id,
                                                          permission='read_content'):
                         grantees.add(('user', 'user'))
-                creation.update(model_route_ref=model_route_ref, _initial_grantees=tuple(sorted(grantees)))
+                creation.update(
+                    model_route_ref=model_route_ref,
+                    _initial_grantees=tuple(sorted(grantees)),
+                    _reciprocal_parent_messaging=share_with_creator,
+                )
                 admission = None
                 if context.coordination_action == 'create':
                     if creation['parent_capsule_id'] != context.principal.principal_id.removeprefix('capsule/'):
@@ -2903,6 +2908,17 @@ def build_orchestrator_application_service_bindings(
                 return fabric.application_updates.request_resume(
                     _text(payload.get('application_update_id'), 'application_update_id', maximum=128),
                     capsule_id=capsule_id, request_id=_text(payload.get('request_id'), 'request_id'))
+            if "wake_id" in payload:
+                _fields(payload, {"action", "capsule_id", "request_id", "wake_id"})
+                require_workflow_admission(context)
+                delivery = getattr(fabric, "mailbox_wake_delivery", None)
+                if delivery is None:
+                    raise RuntimeError("Mailbox wake delivery is not available")
+                return delivery.request_resume(
+                    _text(payload.get("wake_id"), "wake_id", maximum=160),
+                    capsule_id=capsule_id,
+                    request_id=_text(payload.get("request_id"), "request_id"),
+                )
             if "production_id" in payload:
                 _fields(payload, {"action", "capsule_id", "request_id", "production_id"})
                 require_workflow_admission(context)

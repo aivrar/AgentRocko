@@ -59,6 +59,8 @@ from .orchestration_workflow_plan import (
 )
 from .orchestration_review import parse_workflow_review
 from .contract_spine import SESSION_IDENTITY_SCHEMA_VERSION, SessionIdentity
+from .contract_spine.json_value import encoded_json_size
+from .contract_spine.retained_agent import MAX_AGENT_MAILBOX_BYTES
 from .context_history_window import HistoryCheckUnfinished
 from .context_checkpoint import (
     CONTEXT_CHECKPOINT_TRIGGERS,
@@ -70,6 +72,9 @@ from .context_checkpoint import (
 from .durable_agent_graph import (
     DurableAgentGraphAuthority,
     DurableAgentGraphConflict,
+    GRAPH_REVISION_MISMATCH,
+    SCHEDULE_SENDER_PREFIX,
+    schedule_sender_agent_id,
 )
 from .durable_operation_graph import (
     DurableOperationGraphAuthority,
@@ -166,6 +171,7 @@ from .workflow_completion_notice import WorkflowCompletionNotice
 from .production_stage_notice import ProductionStageNotice
 from .application_source_update import ApplicationUpdateNotice
 from .chat_model_backup import ChatModelBackups, ModelBackupNotice
+from .mailbox_wake_notice import MailboxWakeNotice, WAKE_ORIGIN
 from . import orchestrator_chat_lifecycle as _chat_lifecycle
 from .orchestrator_chat_lifecycle import ActiveChatTurnRegistry
 from .global_work_scheduler import (
@@ -880,6 +886,9 @@ class OrchestratorFabric:
         # B1: notices whose accepted Stop could not be saved yet (the next turn held the chat); this process refuses them.
         self._stopped_notices: set[tuple[str, str]] = set()
         self._nested_workflows = None
+        self.mailbox_wake_delivery = None
+        self._wake_hop_lock = threading.Lock()
+        self._active_wake_hops: dict[str, int] = {}
         self._schedule_dispatch_lock = threading.RLock()
         self._schedule_dispatcher: DurableScheduleDispatcher | None = None
         self._history_refresh_lock = threading.Lock()
@@ -2126,10 +2135,6 @@ class OrchestratorFabric:
                     "unsupported grant scope requires the master capsule"
                 )
             return
-        if action == "message":
-            require_branch(payload_id("sender_capsule_id"))
-            require_branch(payload_id("recipient_capsule_id"))
-            return
         if action == "message_transition":
             require_branch(payload_id("owner_capsule_id"))
             return
@@ -2151,6 +2156,7 @@ class OrchestratorFabric:
         command_id: str,
         model_route_ref: str | None = None,
         _initial_grantees: Sequence[tuple[str, str]] = (),
+        _reciprocal_parent_messaging: bool = False,
         _context_initializer: Callable[[AgentCapsule], None] | None = None,
         _creation_admission: Callable[[bool], None] | None = None,
     ) -> dict[str, Any]:
@@ -2231,14 +2237,34 @@ class OrchestratorFabric:
             grantees = sorted(set(_initial_grantees))
             if len(grantees) > 3:
                 raise ValueError('initial visibility exceeds its creation bound')
-            grants = tuple(AgentVisibilityGrant(
+            grant_rows = [AgentVisibilityGrant(
                 AGENT_GRAPH_SCHEMA_VERSION, AGENT_ROCKO_GRAPH_ID,
                 'create-share-' + hashlib.sha256((command_id + '\0' + kind + '\0' + grantee).encode()).hexdigest(),
                 capsule.capsule_id, kind, _identifier(grantee, 'grantee_id'),
                 'capsule', capsule.capsule_id,
                 ('discover', 'read_content', 'receive_summary', 'send_messages', 'view_resource_metadata'),
                 now_ns, None, None, 0,
-            ) for kind, grantee in grantees)
+            ) for kind, grantee in grantees]
+            include_reciprocal = _reciprocal_parent_messaging and (
+                not saved
+                or any(
+                    ev.event_type == "agent_graph.visibility_granted"
+                    and ev.payload.get("grant", {}).get("subject_capsule_id") == parent_capsule_id
+                    for ev in saved
+                )
+            )
+            if include_reciprocal:
+                grant_rows.append(AgentVisibilityGrant(
+                    AGENT_GRAPH_SCHEMA_VERSION, AGENT_ROCKO_GRAPH_ID,
+                    'create-reply-' + hashlib.sha256(
+                        (command_id + '\0' + capsule.capsule_id + '\0' + parent_capsule_id).encode()
+                    ).hexdigest(),
+                    parent_capsule_id, 'capsule', capsule.capsule_id,
+                    'capsule', parent_capsule_id,
+                    ('send_messages',),
+                    now_ns, None, None, 0,
+                ))
+            grants = tuple(grant_rows)
         # Wave 18: a top-level sub-orchestrator and all its descendants keep their events in one branch file. Wave 19:
         # its owner's branch id is recorded exactly (an ambiguous one is refused before anything is published).
         branch_id = self._branch_id_for_capsule(snapshot, capsule.capsule_id, pending=capsule, register=not saved)
@@ -3650,6 +3676,272 @@ class OrchestratorFabric:
             if item.schedule_id == schedule_id
         )
 
+    def _set_active_wake_hop(self, capsule_id: str, hop_count: int) -> None:
+        lock = getattr(self, "_wake_hop_lock", None)
+        if lock is None:
+            return
+        with lock:
+            self._active_wake_hops[capsule_id] = int(hop_count)
+
+    def _clear_active_wake_hop(self, capsule_id: str) -> None:
+        lock = getattr(self, "_wake_hop_lock", None)
+        if lock is None:
+            return
+        with lock:
+            self._active_wake_hops.pop(capsule_id, None)
+
+    def active_wake_hop(self, capsule_id: str) -> int | None:
+        lock = getattr(self, "_wake_hop_lock", None)
+        if lock is None:
+            return None
+        with lock:
+            return self._active_wake_hops.get(capsule_id)
+
+    def _reclaim_terminal_mailbox_prefix(
+        self,
+        *,
+        owner_capsule_id: str,
+        token_seed: str,
+        max_items: int = 16,
+    ) -> bool:
+        """Reclaim a contiguous head prefix of terminal mailbox messages."""
+        terminal = {"acknowledged", "rejected", "expired", "cancelled"}
+        for _attempt in range(3):
+            snapshot = self.agent_graph.snapshot()
+            mailbox = next(
+                (
+                    item
+                    for item in snapshot.mailboxes
+                    if item.owner_agent_id == owner_capsule_id
+                ),
+                None,
+            )
+            if mailbox is None:
+                return False
+            prefix = []
+            for item in mailbox.messages:
+                if item.state not in terminal:
+                    break
+                prefix.append(item)
+                if len(prefix) >= max_items:
+                    break
+            if not prefix:
+                return False
+            through_sequence = prefix[-1].sequence
+            release_token = hashlib.sha256(
+                f"{owner_capsule_id}\0{token_seed}\0{snapshot.revision}\0{mailbox.revision}\0{through_sequence}".encode("utf-8")
+            ).hexdigest()
+            try:
+                self.agent_graph.release_terminal_mailbox_messages(
+                    expected_graph_revision=snapshot.revision,
+                    owner_agent_id=owner_capsule_id,
+                    expected_mailbox_revision=mailbox.revision,
+                    through_sequence=through_sequence,
+                    command_id=f"mailbox-release-{release_token}",
+                )
+                return True
+            except DurableAgentGraphConflict as exc:
+                reason = str(exc)
+                if reason in {
+                    GRAPH_REVISION_MISMATCH,
+                    "mailbox release rejected: revision_mismatch",
+                }:
+                    continue
+                return False
+        return False
+
+    def _mailbox_sequence_for_enqueue(self, enqueue_event: HarnessEvent) -> int:
+        """Return the exact 1-based mailbox sequence assigned to one canonical enqueue event."""
+        recipient = enqueue_event.payload["recipient_agent_id"]
+        target_seq = enqueue_event.sequence
+        count = 0
+        after_seq = 0
+        stream_id = self.agent_graph.stream_id
+        while True:
+            page = self.event_store.read_stream_events_by_type(
+                stream_id,
+                "agent_graph.mailbox_message_enqueued",
+                after_sequence=after_seq,
+                limit=1000,
+                newest=False,
+            )
+            if not page:
+                break
+            for ev in page:
+                if ev.sequence > target_seq:
+                    return count
+                if ev.payload.get("recipient_agent_id") == recipient:
+                    count += 1
+                if ev.sequence == target_seq:
+                    return count
+            if len(page) < 1000:
+                break
+            after_seq = page[-1].sequence
+        return count
+
+    def _reconstruct_enqueued_message(
+        self,
+        enqueue_event: HarnessEvent,
+        snapshot: Any,
+        *,
+        original_queued_state: bool = False,
+    ) -> dict[str, Any]:
+        """Reconstruct the exact message for an enqueue event without aliasing reused IDs."""
+        ev_payload = enqueue_event.payload
+        recipient = ev_payload["recipient_agent_id"]
+        message_id = ev_payload["message_id"]
+        exact_sequence = self._mailbox_sequence_for_enqueue(enqueue_event)
+        if exact_sequence < 1:
+            raise RuntimeError("enqueue event sequence could not be resolved")
+        if not original_queued_state:
+            mailbox = next(
+                (item for item in snapshot.mailboxes if item.owner_agent_id == recipient),
+                None,
+            )
+            if mailbox is not None:
+                live = next(
+                    (
+                        item
+                        for item in mailbox.messages
+                        if item.sequence == exact_sequence and item.message_id == message_id
+                    ),
+                    None,
+                )
+                if live is not None:
+                    return live.as_dict()
+        state = "queued"
+        if not original_queued_state:
+            # Determine exact final state of this specific enqueue occurrence before any later ID reuse.
+            stream_id = self.agent_graph.stream_id
+            next_reuse_seq: int | None = None
+            after_seq = enqueue_event.sequence
+            while True:
+                page = self.event_store.read_stream_events_by_type(
+                    stream_id,
+                    "agent_graph.mailbox_message_enqueued",
+                    after_sequence=after_seq,
+                    limit=1000,
+                    newest=False,
+                )
+                if not page:
+                    break
+                for ev in page:
+                    if (
+                        ev.payload.get("recipient_agent_id") == recipient
+                        and ev.payload.get("message_id") == message_id
+                    ):
+                        next_reuse_seq = ev.sequence
+                        break
+                if next_reuse_seq is not None or len(page) < 1000:
+                    break
+                after_seq = page[-1].sequence
+            after_seq = enqueue_event.sequence
+            while True:
+                page = self.event_store.read_stream_events_by_type(
+                    stream_id,
+                    "agent_graph.mailbox_message_transitioned",
+                    after_sequence=after_seq,
+                    limit=1000,
+                    newest=False,
+                )
+                if not page:
+                    break
+                for ev in page:
+                    if next_reuse_seq is not None and ev.sequence >= next_reuse_seq:
+                        next_reuse_seq = -1
+                        break
+                    if (
+                        ev.payload.get("owner_agent_id") == recipient
+                        and ev.payload.get("message_id") == message_id
+                    ):
+                        state = str(ev.payload["state"])
+                if next_reuse_seq == -1 or len(page) < 1000:
+                    break
+                after_seq = page[-1].sequence
+        from .contract_spine.json_value import thaw_json_value
+
+        return {
+            "schema_version": 1,
+            "message_id": message_id,
+            "sender_agent_id": ev_payload["sender_agent_id"],
+            "recipient_agent_id": recipient,
+            "message_type": ev_payload["message_type"],
+            "visibility": ev_payload["visibility"],
+            "state": state,
+            "sequence": exact_sequence,
+            "created_at_ms": int(ev_payload["created_at_ms"]),
+            "deadline_at_ms": (
+                None if ev_payload["deadline_at_ms"] is None else int(ev_payload["deadline_at_ms"])
+            ),
+            "payload": thaw_json_value(ev_payload["payload"]),
+            "artifact_refs": thaw_json_value(ev_payload.get("artifact_refs", ())),
+        }
+
+    def _reconcile_prepared_schedule_dispatch(
+        self,
+        schedule: AgentSchedule,
+        dispatch_id: str,
+        claimed_at_ns: int,
+    ) -> ScheduleDispatchEvidence | None:
+        """Reconcile a prepared schedule occurrence whose deterministic mailbox enqueue already committed."""
+        command_id = (
+            "schedule-message-"
+            + hashlib.sha256(dispatch_id.encode("utf-8")).hexdigest()
+        )
+        expected_message_id = (
+            "schedule-"
+            + hashlib.sha256(dispatch_id.encode("utf-8")).hexdigest()[:40]
+        )
+        saved = self.event_store.read_correlation(self.agent_graph.stream_id, command_id)
+        if len(saved) != 1 or saved[0].event_type != "agent_graph.mailbox_message_enqueued":
+            return None
+        ev = saved[0]
+        body = ev.payload.get("payload")
+        if (
+            ev.payload.get("recipient_agent_id") != schedule.owner_capsule_id
+            or ev.payload.get("message_id") != expected_message_id
+            or ev.payload.get("message_type") != "assignment"
+            or ev.payload.get("sender_agent_id") not in {schedule_sender_agent_id(schedule.schedule_id), "user"}
+            or not isinstance(body, Mapping)
+            or body.get("dispatch_id") != dispatch_id
+            or body.get("schedule_id") != schedule.schedule_id
+        ):
+            return None
+        original = self._reconstruct_enqueued_message(
+            ev, self.agent_graph.snapshot(), original_queued_state=True
+        )
+        return ScheduleDispatchEvidence(_request_hash(original), operation_id=None)
+
+    def _ensure_mailbox_headroom(
+        self,
+        *,
+        owner_capsule_id: str,
+        mailbox: Any,
+        incoming_payload: Any,
+        token_seed: str,
+    ) -> None:
+        """Reserve 1024 bytes of transition headroom so queued->acknowledged never hits the byte cap."""
+        try:
+            incoming_estimate = encoded_json_size(incoming_payload) + 512
+        except ValueError:
+            return
+        if mailbox.encoded_bytes + incoming_estimate <= MAX_AGENT_MAILBOX_BYTES - 1024:
+            return
+        self._reclaim_terminal_mailbox_prefix(
+            owner_capsule_id=owner_capsule_id,
+            token_seed=f"headroom:{token_seed}",
+        )
+        refreshed = next(
+            (
+                item
+                for item in self.agent_graph.snapshot().mailboxes
+                if item.owner_agent_id == owner_capsule_id
+            ),
+            None,
+        )
+        if refreshed is not None and refreshed.encoded_bytes + incoming_estimate > MAX_AGENT_MAILBOX_BYTES - 1024:
+            raise DurableAgentGraphConflict("mailbox enqueue rejected: mailbox_byte_limit")
+
     def dispatch_due_schedules(
         self, *, observed_at_ns: int, max_dispatches: int
     ) -> dict[str, Any]:
@@ -3657,52 +3949,134 @@ class OrchestratorFabric:
 
         def handler(schedule: AgentSchedule):
             def dispatch(context: Any) -> ScheduleDispatchEvidence:
-                current = self.agent_graph.snapshot()
-                mailbox = next(
-                    item
-                    for item in current.mailboxes
-                    if item.owner_agent_id == schedule.owner_capsule_id
-                )
-                goal = next(
-                    item for item in current.goals if item.goal_id == schedule.goal_id
-                )
                 message_id = (
                     "schedule-"
                     + hashlib.sha256(context.dispatch_id.encode("utf-8")).hexdigest()[
                         :40
                     ]
                 )
-                result = self.agent_graph.enqueue_message(
-                    expected_graph_revision=current.revision,
-                    expected_mailbox_revision=mailbox.revision,
-                    message_id=message_id,
-                    sender_agent_id="user",
-                    recipient_agent_id=schedule.owner_capsule_id,
-                    message_type="assignment",
-                    visibility="private",
-                    created_at_ns=context.claimed_at_ns,
-                    deadline_at_ns=goal.deadline_at_ns,
-                    payload={
+                command_id = (
+                    "schedule-message-"
+                    + hashlib.sha256(context.dispatch_id.encode("utf-8")).hexdigest()
+                )
+                default_sender_id = schedule_sender_agent_id(schedule.schedule_id)
+                capacity_errors = {
+                    "mailbox enqueue rejected: mailbox_byte_limit",
+                    "mailbox enqueue rejected: mailbox_message_limit",
+                }
+                retryable_errors = {
+                    GRAPH_REVISION_MISMATCH,
+                    "mailbox enqueue rejected: revision_mismatch",
+                }
+                saved = self.event_store.read_correlation(
+                    self.agent_graph.stream_id, command_id
+                )
+                if saved and saved[0].event_type != "agent_graph.mailbox_message_enqueued":
+                    raise DurableAgentGraphConflict(
+                        "schedule message command_id was already used with different input"
+                    )
+                result = None
+                attempt = 0
+                while True:
+                    current = self.agent_graph.snapshot()
+                    mailbox = next(
+                        item
+                        for item in current.mailboxes
+                        if item.owner_agent_id == schedule.owner_capsule_id
+                    )
+                    goal = next(
+                        item for item in current.goals if item.goal_id == schedule.goal_id
+                    )
+                    msg_payload = {
                         "dispatch_id": context.dispatch_id,
                         "schedule_id": schedule.schedule_id,
                         "goal_id": goal.goal_id,
                         "objective": goal.objective,
                         "acceptance_check_ids": list(goal.acceptance_check_ids),
-                    },
-                    command_id="schedule-message-"
-                    + hashlib.sha256(context.dispatch_id.encode("utf-8")).hexdigest(),
-                )
-                message = next(
-                    item
-                    for item in next(
-                        box
-                        for box in result.snapshot.mailboxes
-                        if box.owner_agent_id == schedule.owner_capsule_id
-                    ).messages
-                    if item.message_id == message_id
+                    }
+                    if not saved:
+                        self._ensure_mailbox_headroom(
+                            owner_capsule_id=schedule.owner_capsule_id,
+                            mailbox=mailbox,
+                            incoming_payload=msg_payload,
+                            token_seed=f"schedule:{context.dispatch_id}:{attempt}",
+                        )
+                        current = self.agent_graph.snapshot()
+                        mailbox = next(
+                            item
+                            for item in current.mailboxes
+                            if item.owner_agent_id == schedule.owner_capsule_id
+                        )
+                    expected_graph_rev = (
+                        saved[0].payload["expected_graph_revision"]
+                        if saved
+                        else current.revision
+                    )
+                    expected_box_rev = (
+                        saved[0].payload["expected_mailbox_revision"]
+                        if saved
+                        else mailbox.revision
+                    )
+                    created_at_ns = (
+                        saved[0].payload["created_at_ns"]
+                        if saved
+                        else context.claimed_at_ns
+                    )
+                    # Preserve verified legacy "user" sender when replaying a pre-Wave-20 occurrence.
+                    sender_id = (
+                        saved[0].payload["sender_agent_id"]
+                        if saved
+                        and saved[0].payload.get("sender_agent_id") in {default_sender_id, "user"}
+                        and isinstance(saved[0].payload.get("payload"), Mapping)
+                        and saved[0].payload["payload"].get("dispatch_id") == context.dispatch_id
+                        else default_sender_id
+                    )
+                    try:
+                        result = self.agent_graph.enqueue_message(
+                            expected_graph_revision=expected_graph_rev,
+                            expected_mailbox_revision=expected_box_rev,
+                            message_id=message_id,
+                            sender_agent_id=sender_id,
+                            recipient_agent_id=schedule.owner_capsule_id,
+                            message_type="assignment",
+                            visibility="private",
+                            created_at_ns=created_at_ns,
+                            deadline_at_ns=goal.deadline_at_ns,
+                            payload=msg_payload,
+                            command_id=command_id,
+                            _reserve_transition_headroom=not saved,
+                        )
+                        break
+                    except DurableAgentGraphConflict as exc:
+                        reason = str(exc)
+                        if not saved:
+                            rechecked = self.event_store.read_correlation(
+                                self.agent_graph.stream_id, command_id
+                            )
+                            if rechecked:
+                                if rechecked[0].event_type != "agent_graph.mailbox_message_enqueued":
+                                    raise
+                                saved = rechecked
+                                continue
+                        if saved or attempt >= 5:
+                            raise
+                        attempt += 1
+                        if reason in capacity_errors:
+                            if not self._reclaim_terminal_mailbox_prefix(
+                                owner_capsule_id=schedule.owner_capsule_id,
+                                token_seed=f"schedule:{context.dispatch_id}:{attempt}",
+                            ):
+                                raise
+                            continue
+                        if reason in retryable_errors:
+                            continue
+                        raise
+                assert result is not None
+                original = self._reconstruct_enqueued_message(
+                    result.events[0], result.snapshot, original_queued_state=True
                 )
                 return ScheduleDispatchEvidence(
-                    _request_hash(message.as_dict()), operation_id=None
+                    _request_hash(original), operation_id=None
                 )
 
             return dispatch
@@ -3712,14 +4086,21 @@ class OrchestratorFabric:
             if self._schedule_dispatcher is None:
                 self._schedule_dispatcher = DurableScheduleDispatcher(
                     self.agent_graph, handlers, debug_log=self.operation_log,
-                    admission=self._schedule_owner_admission, skip=self._schedule_owner_retiring)
+                    admission=self._schedule_owner_admission, skip=self._schedule_owner_retiring,
+                    reconcile_prepared=self._reconcile_prepared_schedule_dispatch)
             else:
                 # These IDs and callbacks come from the verified graph and the
                 # same handler factory above. Retain the verified replay cursor
                 # while reflecting newly created/updated schedules on every tick.
                 self._schedule_dispatcher.handlers = handlers
+                self._schedule_dispatcher._reconcile_prepared = self._reconcile_prepared_schedule_dispatch
             result = self._schedule_dispatcher.dispatch_due(
                 now_ns=observed_at_ns, max_dispatches=max_dispatches)
+        wake_delivery = getattr(self, "mailbox_wake_delivery", None)
+        if wake_delivery is not None:
+            for item in result.receipts:
+                if item.status == "succeeded":
+                    wake_delivery.wake(item.schedule.owner_capsule_id)
         from .memory_maintenance import run_due
         def check_memory_policy(actor, capsule_id):
             self.require_capsule_permission(principal_id=actor, capsule_id=capsule_id, permission="read_content")
@@ -3808,55 +4189,199 @@ class OrchestratorFabric:
 
     def _enqueue_message_admitted(self, *, message_id, sender_capsule_id, recipient_capsule_id, message_type,
                                   visibility, payload, deadline_at_ns, command_id) -> dict[str, Any]:
-        snapshot = self.agent_graph.snapshot()
-        mailbox = next(
-            (
-                item
-                for item in snapshot.mailboxes
-                if item.owner_agent_id == recipient_capsule_id
-            ),
-            None,
-        )
-        if mailbox is None:
-            raise KeyError(recipient_capsule_id)
-        result = self.agent_graph.enqueue_message(
-            expected_graph_revision=snapshot.revision,
-            expected_mailbox_revision=mailbox.revision,
-            message_id=_identifier(message_id, "message_id", maximum=128),
-            sender_agent_id=_identifier(sender_capsule_id, "sender_capsule_id"),
-            recipient_agent_id=_identifier(
-                recipient_capsule_id, "recipient_capsule_id"
-            ),
-            message_type=message_type,
-            visibility=visibility,
-            created_at_ns=max(time.time_ns(), 1),
-            deadline_at_ns=deadline_at_ns,
-            payload=payload,
-            command_id=_identifier(command_id, "command_id", maximum=128),
-        )
+        message_id = _identifier(message_id, "message_id", maximum=128)
+        sender_capsule_id = _identifier(sender_capsule_id, "sender_capsule_id")
+        recipient_capsule_id = _identifier(recipient_capsule_id, "recipient_capsule_id")
+        command_id = _identifier(command_id, "command_id", maximum=128)
+        if sender_capsule_id.startswith((f"{SCHEDULE_SENDER_PREFIX}id:", f"{SCHEDULE_SENDER_PREFIX}h:")):
+            if not any(
+                item.capsule_id == sender_capsule_id
+                for item in self.agent_graph.snapshot().capsules
+            ):
+                raise PermissionError(
+                    "Schedule sender identity is reserved for durable schedule dispatch"
+                )
+        wake_delivery = getattr(self, "mailbox_wake_delivery", None)
+        active_hop = self.active_wake_hop(sender_capsule_id)
+        max_hops = getattr(wake_delivery, "max_hops", 6)
+        saved = self.event_store.read_correlation(self.agent_graph.stream_id, command_id)
+        if saved and saved[0].event_type != "agent_graph.mailbox_message_enqueued":
+            raise DurableAgentGraphConflict(
+                "message command_id was already used with different input"
+            )
+        if not saved and active_hop is not None and active_hop + 1 > max_hops:
+            raise PermissionError(
+                f"Autonomous message hop limit ({max_hops}) exceeded for {sender_capsule_id}"
+            )
+        capacity_errors = {
+            "mailbox enqueue rejected: mailbox_byte_limit",
+            "mailbox enqueue rejected: mailbox_message_limit",
+        }
+        retryable_errors = {
+            GRAPH_REVISION_MISMATCH,
+            "mailbox enqueue rejected: revision_mismatch",
+        }
+        result = None
+        attempt = 0
+        while True:
+            snapshot = self.agent_graph.snapshot()
+            mailbox = next(
+                (
+                    item
+                    for item in snapshot.mailboxes
+                    if item.owner_agent_id == recipient_capsule_id
+                ),
+                None,
+            )
+            if mailbox is None:
+                raise KeyError(recipient_capsule_id)
+            if not saved:
+                self._ensure_mailbox_headroom(
+                    owner_capsule_id=recipient_capsule_id,
+                    mailbox=mailbox,
+                    incoming_payload=payload,
+                    token_seed=f"enqueue:{command_id}:{attempt}",
+                )
+                snapshot = self.agent_graph.snapshot()
+                mailbox = next(
+                    (
+                        item
+                        for item in snapshot.mailboxes
+                        if item.owner_agent_id == recipient_capsule_id
+                    ),
+                    None,
+                )
+                if mailbox is None:
+                    raise KeyError(recipient_capsule_id)
+            expected_graph_rev = (
+                saved[0].payload["expected_graph_revision"]
+                if saved
+                else snapshot.revision
+            )
+            expected_box_rev = (
+                saved[0].payload["expected_mailbox_revision"]
+                if saved
+                else mailbox.revision
+            )
+            created_at_ns = (
+                saved[0].payload["created_at_ns"]
+                if saved
+                else max(time.time_ns(), 1)
+            )
+            wake_hop = (
+                int(saved[0].payload.get("wake_hop", 0))
+                if saved
+                else (active_hop + 1 if active_hop is not None else 0)
+            )
+            try:
+                result = self.agent_graph.enqueue_message(
+                    expected_graph_revision=expected_graph_rev,
+                    expected_mailbox_revision=expected_box_rev,
+                    message_id=message_id,
+                    sender_agent_id=sender_capsule_id,
+                    recipient_agent_id=recipient_capsule_id,
+                    message_type=message_type,
+                    visibility=visibility,
+                    created_at_ns=created_at_ns,
+                    deadline_at_ns=deadline_at_ns,
+                    payload=payload,
+                    command_id=command_id,
+                    wake_hop=wake_hop,
+                    _reserve_transition_headroom=not saved,
+                )
+                break
+            except DurableAgentGraphConflict as exc:
+                reason = str(exc)
+                if not saved:
+                    rechecked = self.event_store.read_correlation(
+                        self.agent_graph.stream_id, command_id
+                    )
+                    if rechecked:
+                        if rechecked[0].event_type != "agent_graph.mailbox_message_enqueued":
+                            raise
+                        saved = rechecked
+                        continue
+                if saved or attempt >= 5:
+                    raise
+                attempt += 1
+                if reason in capacity_errors:
+                    if not self._reclaim_terminal_mailbox_prefix(
+                        owner_capsule_id=recipient_capsule_id,
+                        token_seed=f"enqueue:{command_id}:{attempt}",
+                    ):
+                        raise
+                    continue
+                if reason in retryable_errors:
+                    continue
+                raise
+        assert result is not None
         updated = next(
             item
             for item in result.snapshot.mailboxes
             if item.owner_agent_id == recipient_capsule_id
         )
-        message = next(
-            item for item in updated.messages if item.message_id == message_id
-        )
-        self._emit(
-            level="INFO",
-            event_type="orchestrator.message.enqueued",
-            message="Enqueued one durable capsule message.",
-            details={
-                "message_id": message_id,
-                "sender_capsule_id": sender_capsule_id,
-                "recipient_capsule_id": recipient_capsule_id,
-                "message_type": message_type,
-                "payload_sha256": _request_hash(payload),
-                "mailbox_revision": updated.revision,
-            },
-            outcome="queued",
-        )
-        return message.as_dict()
+        if saved:
+            message_dict = self._reconstruct_enqueued_message(result.events[0], result.snapshot)
+        else:
+            fresh_message = next(
+                (item for item in reversed(updated.messages) if item.message_id == message_id),
+                None,
+            )
+            message_dict = (
+                fresh_message.as_dict()
+                if fresh_message is not None
+                else self._reconstruct_enqueued_message(result.events[0], result.snapshot)
+            )
+        if not saved:
+            self._emit(
+                level="INFO",
+                event_type="orchestrator.message.enqueued",
+                message="Enqueued one durable capsule message.",
+                details={
+                    "message_id": message_id,
+                    "sender_capsule_id": sender_capsule_id,
+                    "recipient_capsule_id": recipient_capsule_id,
+                    "message_type": message_type,
+                    "payload_sha256": _request_hash(payload),
+                    "mailbox_revision": updated.revision,
+                },
+                outcome="queued",
+            )
+        if wake_delivery is not None:
+            if message_type != "control" and sender_capsule_id != "user":
+                wake_delivery.wake(recipient_capsule_id)
+        return message_dict
+
+    def _enqueue_event_preceding_transition(
+        self,
+        *,
+        owner_capsule_id: str,
+        message_id: str,
+        before_stream_sequence: int,
+    ) -> HarnessEvent | None:
+        """Locate the exact enqueue event targeted by a transition at before_stream_sequence."""
+        stream_id = self.agent_graph.stream_id
+        before_seq = before_stream_sequence
+        while True:
+            page = self.event_store.read_stream_events_by_type(
+                stream_id,
+                "agent_graph.mailbox_message_enqueued",
+                before_sequence=before_seq,
+                limit=500,
+                newest=True,
+            )
+            if not page:
+                return None
+            for ev in reversed(page):
+                if (
+                    ev.payload.get("recipient_agent_id") == owner_capsule_id
+                    and ev.payload.get("message_id") == message_id
+                ):
+                    return ev
+            lowest = min(ev.sequence for ev in page)
+            if lowest <= 1 or len(page) < 500:
+                return None
+            before_seq = lowest
 
     def transition_message(
         self,
@@ -3865,36 +4390,136 @@ class OrchestratorFabric:
         message_id: str,
         state: str,
         command_id: str,
+        observed_at_ns: int | None = None,
+        expected_message_sequence: int | None = None,
     ) -> dict[str, Any]:
-        snapshot = self.agent_graph.snapshot()
-        mailbox = next(
-            (
-                item
-                for item in snapshot.mailboxes
-                if item.owner_agent_id == owner_capsule_id
-            ),
-            None,
-        )
-        if mailbox is None:
-            raise KeyError(owner_capsule_id)
-        result = self.agent_graph.transition_message(
-            expected_graph_revision=snapshot.revision,
-            owner_agent_id=_identifier(owner_capsule_id, "owner_capsule_id"),
-            expected_mailbox_revision=mailbox.revision,
-            message_id=_identifier(message_id, "message_id", maximum=128),
-            state=state,
-            observed_at_ns=max(time.time_ns(), 1),
-            command_id=_identifier(command_id, "command_id", maximum=128),
-        )
+        owner_capsule_id = _identifier(owner_capsule_id, "owner_capsule_id")
+        message_id = _identifier(message_id, "message_id", maximum=128)
+        command_id = _identifier(command_id, "command_id", maximum=128)
+        if observed_at_ns is not None and (
+            isinstance(observed_at_ns, bool)
+            or not isinstance(observed_at_ns, int)
+            or observed_at_ns < 1
+        ):
+            raise ValueError("observed_at_ns must be a positive integer or null")
+        if expected_message_sequence is not None and (
+            isinstance(expected_message_sequence, bool)
+            or not isinstance(expected_message_sequence, int)
+            or expected_message_sequence < 1
+        ):
+            raise ValueError("expected_message_sequence must be a positive integer or null")
+        saved = self.event_store.read_correlation(self.agent_graph.stream_id, command_id)
+        if saved and saved[0].event_type != "agent_graph.mailbox_message_transitioned":
+            raise DurableAgentGraphConflict(
+                "message transition command_id was already used with different input"
+            )
+        retryable_errors = {
+            GRAPH_REVISION_MISMATCH,
+            "mailbox transition rejected: revision_mismatch",
+        }
+        result = None
+        attempt = 0
+        while True:
+            snapshot = self.agent_graph.snapshot()
+            mailbox = next(
+                (
+                    item
+                    for item in snapshot.mailboxes
+                    if item.owner_agent_id == owner_capsule_id
+                ),
+                None,
+            )
+            if mailbox is None:
+                raise KeyError(owner_capsule_id)
+            expected_graph_rev = (
+                saved[0].payload["expected_graph_revision"]
+                if saved
+                else snapshot.revision
+            )
+            expected_box_rev = (
+                saved[0].payload["expected_mailbox_revision"]
+                if saved
+                else mailbox.revision
+            )
+            effective_observed_at_ns = (
+                max(int(saved[0].payload["observed_at_ms"]) * 1_000_000, 1)
+                if saved
+                else (observed_at_ns if observed_at_ns is not None else max(time.time_ns(), 1))
+            )
+            if saved and expected_message_sequence is not None:
+                saved_seq = saved[0].payload.get("expected_message_sequence")
+                if saved_seq != expected_message_sequence:
+                    raise DurableAgentGraphConflict(
+                        "message transition sequence conflicts with saved command"
+                    )
+            effective_msg_seq = (
+                saved[0].payload.get("expected_message_sequence")
+                if saved
+                else expected_message_sequence
+            )
+            try:
+                result = self.agent_graph.transition_message(
+                    expected_graph_revision=expected_graph_rev,
+                    owner_agent_id=owner_capsule_id,
+                    expected_mailbox_revision=expected_box_rev,
+                    message_id=message_id,
+                    state=state,
+                    observed_at_ns=effective_observed_at_ns,
+                    command_id=command_id,
+                    expected_message_sequence=effective_msg_seq,
+                )
+                break
+            except DurableAgentGraphConflict as exc:
+                if not saved:
+                    rechecked = self.event_store.read_correlation(
+                        self.agent_graph.stream_id, command_id
+                    )
+                    if rechecked:
+                        if rechecked[0].event_type != "agent_graph.mailbox_message_transitioned":
+                            raise
+                        saved = rechecked
+                        continue
+                if saved or attempt >= 5 or str(exc) not in retryable_errors:
+                    raise
+                attempt += 1
+        assert result is not None
         updated = next(
             item
             for item in result.snapshot.mailboxes
             if item.owner_agent_id == owner_capsule_id
         )
+        trans_event = result.events[0]
+        if saved:
+            # Resolve by exact original enqueue identity so a reused message_id never leaks another sender's row.
+            orig_enqueue = self._enqueue_event_preceding_transition(
+                owner_capsule_id=owner_capsule_id,
+                message_id=message_id,
+                before_stream_sequence=trans_event.sequence,
+            )
+            if orig_enqueue is not None:
+                return self._reconstruct_enqueued_message(orig_enqueue, result.snapshot)
+            return {
+                "message_id": message_id,
+                "owner_agent_id": owner_capsule_id,
+                "state": state,
+            }
+        expected_seq = trans_event.payload.get("expected_message_sequence")
         message = next(
-            item for item in updated.messages if item.message_id == message_id
+            (
+                item
+                for item in updated.messages
+                if item.message_id == message_id
+                and (expected_seq is None or int(item.sequence) == int(expected_seq))
+            ),
+            None,
         )
-        return message.as_dict()
+        if message is not None:
+            return message.as_dict()
+        return {
+            "message_id": message_id,
+            "owner_agent_id": owner_capsule_id,
+            "state": state,
+        }
 
     @staticmethod
     def _chat_tool_operation_ids(
@@ -5424,6 +6049,18 @@ class OrchestratorFabric:
             elif value.get("origin") == "workflow.completion":
                 notification = {**message(source), "workflow_id": value["completion"]["workflow_id"],
                     "status": value["completion"]["status"], "source": value["source"]}
+            elif value.get("origin") == WAKE_ORIGIN:
+                from .mailbox_wake_notice import validate_wake
+                wake = validate_wake(value["wake"])
+                notification = {
+                    **message(source),
+                    "wake_id": wake["wake_id"],
+                    "message_ids": list(wake["message_ids"]),
+                    "message_count": len(wake["messages"]),
+                    "hop_count": wake["hop_count"],
+                    "status": "delivered",
+                    "source": value["source"],
+                }
             else:
                 raise RuntimeError("chat notification provenance is invalid")
         work = next((event for event in reversed(events) if event.event_type == "chat.work.saved"), None)
@@ -5941,7 +6578,7 @@ class OrchestratorFabric:
         finish_check: Callable[[], str | None] | None = None,
     ) -> dict[str, Any]:
         """Internal host entrypoint; completion authority comes from the validator."""
-        if not isinstance(notice, (WorkflowCompletionNotice, ProductionStageNotice, ApplicationUpdateNotice, ModelBackupNotice)):
+        if not isinstance(notice, (WorkflowCompletionNotice, ProductionStageNotice, ApplicationUpdateNotice, ModelBackupNotice, MailboxWakeNotice)):
             raise TypeError("notice must be a WorkflowCompletionNotice")
         if not callable(validate_notice):
             raise TypeError("validate_notice must be callable")
@@ -5955,15 +6592,19 @@ class OrchestratorFabric:
         is_production_stage = isinstance(notice, ProductionStageNotice)
         is_application_update = isinstance(notice, ApplicationUpdateNotice)
         is_model_backup = isinstance(notice, ModelBackupNotice)
+        is_mailbox_wake = isinstance(notice, MailboxWakeNotice)
         if is_model_backup and (task_continuation is not None or task_system_context is not None):
             raise ModelHarnessRuntimeError('A model backup carries no nested task input')
+        if is_mailbox_wake:
+            if task_continuation is not None or task_system_context is not None or getattr(self, "mailbox_wake_delivery", None) is None:
+                raise ModelHarnessRuntimeError("Mailbox wake requires its composed authority and no nested input")
         if is_application_update:
             if task_continuation is not None or task_system_context is not None or getattr(self, 'application_updates', None) is None:
                 raise ModelHarnessRuntimeError('Application update requires its composed authority')
         if is_production_stage:
             if task_continuation is not None or task_system_context is not None or getattr(self, "production_stage_delivery", None) is None:
                 raise ModelHarnessRuntimeError("Production stage requires its composed authority and no nested input")
-        elif not is_application_update and not is_model_backup and self._nested_workflows is not None:
+        elif not is_application_update and not is_model_backup and not is_mailbox_wake and self._nested_workflows is not None:
             self._nested_workflows.validate_task_input(notice, task_continuation, task_system_context)
         elif task_continuation is not None or task_system_context is not None:
             raise ModelHarnessRuntimeError("nested task input requires its composed workflow authority")
@@ -5993,10 +6634,10 @@ class OrchestratorFabric:
                 details={"capsule_id": capsule_id, "request_id": request_id,
                          "error_type": type(settlement_error).__name__}, outcome="settlement_unavailable")
         notice_key = ('backup' if is_model_backup else 'update' if is_application_update
-                      else 'stage' if is_production_stage else 'completion')
+                      else 'stage' if is_production_stage else 'wake' if is_mailbox_wake else 'completion')
         notice_identity = notice.as_dict()[notice_key]
         identity_key = ('failed_request_id' if is_model_backup else 'request_id' if is_application_update
-                        else 'production_id' if is_production_stage else 'workflow_id')
+                        else 'production_id' if is_production_stage else 'wake_id' if is_mailbox_wake else 'workflow_id')
         turn_key = (capsule_id, request_id)
         explicit_cancellation = threading.Event()
         registered = False
@@ -6057,6 +6698,8 @@ class OrchestratorFabric:
                     self.production_stage_delivery.validate_notice(session, actual_notice)
                 elif is_application_update:
                     self.application_updates.validate_notice(session, actual_notice)
+                elif is_mailbox_wake:
+                    self.mailbox_wake_delivery.validate_notice(session, actual_notice)
                 elif self._nested_workflows is not None and not is_model_backup:
                     self._nested_workflows.validate_task_input(actual_notice, task_continuation, task_system_context)
                 rate_scope.enter_context(chat_context_rate(self, capsule, request_id, provider))
@@ -6068,14 +6711,22 @@ class OrchestratorFabric:
                     cancellation=_AnyCancellationSignal(combined, cancellation),
                     resuming=resuming, mediated=mediated,
                     workflow_completion=(not is_production_stage and not is_application_update and not is_model_backup
-                                         and task_continuation is None),
+                                         and not is_mailbox_wake and task_continuation is None),
                     finish_check=finish_check,
                 ) as execution:
                     # A deferred notice has not started work on any model. Pin
                     # only after conversation and resource admission succeed;
                     # paused/admitted work still retains its exact original pin.
                     pin_request_executor(self, capsule, request_id, provider)
-                    yield execution
+                    if is_mailbox_wake:
+                        # Wave 20: bind active wake hop strictly while H1 session lease and
+                        # model admission are held, and clear BEFORE releasing H1.
+                        self._set_active_wake_hop(capsule_id, notice_identity["hop_count"])
+                    try:
+                        yield execution
+                    finally:
+                        if is_mailbox_wake:
+                            self._clear_active_wake_hop(capsule_id)
 
             system_context = (self._chat_request_system_context(capsule, request_id, notice=notice)
                               if task_continuation is None else task_system_context)
