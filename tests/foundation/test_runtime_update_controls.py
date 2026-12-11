@@ -485,3 +485,43 @@ def test_runtime_update_status_compacts_prepared_pack_review_for_model_reads():
     assert 'files' not in model_list['jobs']['jobs'][0]['result']['prepared_pack_review']['review']['packs'][0]
 
 
+def test_mediated_runtime_updates_compacts_oversized_check_results_to_avoid_413():
+    from agent_rocko.runtime_update_service import handle_runtime_update
+
+    big_check = {
+        'job_id': 'runtime-update-big-check',
+        'kind': 'check',
+        'state': 'completed',
+        'result': {'entries': [{'id': f'comp-{i}', 'detail': 'x' * 4000} for i in range(25)]},
+    }
+
+    class FakeJobs:
+        inventory = SimpleNamespace(observe=lambda: {'entries': []})
+
+        def cli_releases(self):
+            return {}
+
+        def list(self):
+            return {'jobs': [big_check] + [{'job_id': f'job-{i}', 'kind': 'check', 'state': 'completed'} for i in range(15)]}
+
+        def status(self, job_id):
+            assert job_id == 'runtime-update-big-check'
+            return big_check
+
+    model_context = SimpleNamespace(
+        principal=SimpleNamespace(principal_id='capsule/rocko'),
+        mediated_tool_call=True,
+        mediated_workload_id='chat-turn',
+    )
+    listed = handle_runtime_update(model_context, {'action': 'runtime_updates'}, FakeJobs())
+    assert len(listed['jobs']['jobs']) == 12
+    assert listed['jobs']['jobs_omitted'] == 4
+    assert listed['jobs']['jobs'][0]['result']['omitted_for_size'] is True
+    assert listed['jobs']['jobs'][0]['result']['status_request'] == {
+        'action': 'runtime_update_status',
+        'job_id': 'runtime-update-big-check',
+    }
+    single = handle_runtime_update(model_context, {'action': 'runtime_update_status', 'job_id': 'runtime-update-big-check'}, FakeJobs())
+    assert len(single['result']['entries']) == 25
+
+
