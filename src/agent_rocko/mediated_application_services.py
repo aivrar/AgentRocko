@@ -13,7 +13,7 @@ import hashlib
 import json
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -3062,6 +3062,37 @@ def typed_application_payload(request, arguments, *, capability_id):
     return payload
 
 
+def _reconcile_mediated_discovery_authorization(
+    result: Any, is_granted: Callable[[str], bool]
+) -> Any:
+    """Reflect the capsule's mediated capability grants on discovery rows without widening call scopes."""
+    if not isinstance(result, Mapping):
+        return result
+
+    def _patch_rows(rows: Any) -> Any:
+        if not isinstance(rows, list):
+            return rows
+        return [
+            {**row, "authorized": bool(is_granted(str(row["capability_id"])))}
+            if isinstance(row, Mapping) and isinstance(row.get("capability_id"), str) and "authorized" in row
+            else row
+            for row in rows
+        ]
+
+    updated = dict(result)
+    if "capabilities" in updated:
+        updated["capabilities"] = _patch_rows(updated["capabilities"])
+    if updated.get("view") == "item" and "items" in updated:
+        updated["items"] = _patch_rows(updated["items"])
+    pages = updated.get("pages")
+    if isinstance(pages, Mapping) and isinstance(pages.get("capabilities"), Mapping):
+        cap_page = dict(pages["capabilities"])
+        if "items" in cap_page:
+            cap_page["items"] = _patch_rows(cap_page["items"])
+        updated["pages"] = {**pages, "capabilities": cap_page}
+    return updated
+
+
 @dataclass(frozen=True)
 class MediatedApplicationServiceCatalog:
     """One explicit capsule-scoped projection of the unified service registry."""
@@ -3105,12 +3136,18 @@ class MediatedApplicationServiceCatalog:
             if normalized != allowed:
                 raise ValueError("allowed_capability_ids must be unique and sorted")
 
+    def _capability_granted(self, capability_id: str) -> bool:
+        if capability_id == "self_build.application_update" and self.discovery_version < 77:
+            return False
+        if capability_id.startswith("server.") and self.discovery_version < 76:
+            return False
+        if capability_id in RECURSIVE_CHAT_CAPABILITIES:
+            return False
+        if self.allowed_capability_ids is not None and capability_id not in self.allowed_capability_ids:
+            return False
+        return True
+
     def entries(self) -> tuple[Mapping[str, Any], ...]:
-        allowed = (
-            None
-            if self.allowed_capability_ids is None
-            else set(self.allowed_capability_ids)
-        )
         result = []
         catalog = self.catalog_snapshot
         if catalog is None:
@@ -3119,13 +3156,7 @@ class MediatedApplicationServiceCatalog:
             if not entry["status"]["accepts_requests"]:
                 continue
             capability_id = str(entry["capability_id"])
-            if capability_id == 'self_build.application_update' and self.discovery_version < 77:
-                continue
-            if capability_id.startswith("server.") and self.discovery_version < 76:
-                continue
-            if capability_id in RECURSIVE_CHAT_CAPABILITIES:
-                continue
-            if allowed is not None and capability_id not in allowed:
+            if not self._capability_granted(capability_id):
                 continue
             result.append(entry)
         return tuple(result)
@@ -3295,6 +3326,10 @@ class MediatedApplicationServiceCatalog:
                             pass  # Preserve binary or partial-code-point ranges exactly.
                         else:
                             projected["result"] = {**content, "content": decoded, "content_encoding": "utf-8"}
+            if capability_id == "capabilities.discover":
+                projected["result"] = _reconcile_mediated_discovery_authorization(
+                    projected.get("result"), self._capability_granted
+                )
             return _bounded_tool_result(projected, capability_id=capability_id, action=payload.get("action"),
                                         request=payload, principal_id=principal_id,  # read-bounds: routes' view.
                                         effect=effect, correlation={  # Source342a (X2): the row's task IDs.
