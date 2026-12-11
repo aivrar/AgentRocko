@@ -135,3 +135,4 @@ secrets/
 
 # Lock files of operation logs, not dependency locks (Cargo.lock and the *.lock requirement files stay tracked)
 /docs/qualification/*/operations.lock
+AGENTS.md
