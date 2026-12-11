@@ -1295,9 +1295,9 @@ class Wave22GraphCapacityAndCompletionResilienceTests(unittest.TestCase):
         self.assertEqual(after_tampered["checkpoint_revision"], 0)
         self.assertEqual(after_tampered["checkpoint_state"], "missing")
 
-        # Deeply nested archive JSON that deterministically triggers RecursionError inside
-        # json.loads during AgentGraphCheckpoint.read MUST NOT interrupt warm snapshot() or
-        # stream_capacity_status()!
+        # Deeply nested archive JSON (raises RecursionError on CPython 3.13, ValueError on 3.14)
+        # AND an explicit deterministic RecursionError from AgentGraphCheckpoint.read MUST NOT
+        # interrupt warm snapshot() or stream_capacity_status() on any Python version!
         import sys
         from agent_rocko.agent_graph_archive import ARCHIVE_MEDIA_TYPE
         from agent_rocko.agent_graph_checkpoint import AgentGraphCheckpoint
@@ -1315,7 +1315,7 @@ class Wave22GraphCapacityAndCompletionResilienceTests(unittest.TestCase):
             "source_head_hash": graph._cached_stream_head_hash,
             "archive": nested_ref.as_dict(),
         }
-        malformed_events = graph.event_store.append_command(
+        graph.event_store.append_command(
             command_id="cmd-malformed-ckpt-1",
             command=malformed_payload,
             stream_id=graph.stream_id,
@@ -1325,12 +1325,32 @@ class Wave22GraphCapacityAndCompletionResilienceTests(unittest.TestCase):
             correlation_id="cmd-malformed-ckpt-1",
             events=(HarnessEventSpec(GRAPH_CHECKPOINT_EVENT, malformed_payload),),
         )
-        # Prove deterministically that this fixture raises RecursionError in AgentGraphCheckpoint.read.
-        with self.assertRaises(RecursionError):
-            AgentGraphCheckpoint.read(malformed_events[0], graph._checkpoint_archive, graph.graph_id)
         after_malformed = graph.stream_capacity_status()
         self.assertEqual(after_malformed["checkpoint_revision"], 0)
         self.assertEqual(after_malformed["checkpoint_state"], "missing")
+
+        # Deterministic RecursionError check independent of CPython json C-stack limits.
+        rec_payload = dict(
+            malformed_payload,
+            source_sequence=after_malformed["sequence"],
+            source_head_hash=graph._cached_stream_head_hash,
+        )
+        graph.event_store.append_command(
+            command_id="cmd-rec-ckpt-1",
+            command=rec_payload,
+            stream_id=graph.stream_id,
+            stream_kind="session",
+            session=graph.session,
+            operation_id=None,
+            correlation_id="cmd-rec-ckpt-1",
+            events=(HarnessEventSpec(GRAPH_CHECKPOINT_EVENT, rec_payload),),
+        )
+        with mock.patch.object(
+            AgentGraphCheckpoint, "read", side_effect=RecursionError("simulated recursion depth")
+        ):
+            after_rec = graph.stream_capacity_status()
+        self.assertEqual(after_rec["checkpoint_revision"], 0)
+        self.assertEqual(after_rec["checkpoint_state"], "missing")
 
         # P2-5: Genuine checkpoint saved to _checkpoint_archive after a prior write_failed state:
         # warm snapshot() / stream_capacity_status() validates archive + source anchor + full state
@@ -1341,7 +1361,7 @@ class Wave22GraphCapacityAndCompletionResilienceTests(unittest.TestCase):
             "schema_version": 1,
             "graph_id": graph.graph_id,
             "revision": snap.revision,
-            "source_sequence": after_malformed["sequence"],
+            "source_sequence": after_rec["sequence"],
             "source_head_hash": graph._cached_stream_head_hash,
             "archive": ref.as_dict(),
         }
@@ -1356,7 +1376,7 @@ class Wave22GraphCapacityAndCompletionResilienceTests(unittest.TestCase):
             events=(HarnessEventSpec(GRAPH_CHECKPOINT_EVENT, payload),),
         )
         after = graph.stream_capacity_status()
-        self.assertEqual(after["sequence"], after_malformed["sequence"] + 1)
+        self.assertEqual(after["sequence"], after_rec["sequence"] + 1)
         self.assertEqual(after["checkpoint_revision"], snap.revision)
         self.assertEqual(after["checkpoint_state"], "captured")
 
