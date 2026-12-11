@@ -162,7 +162,7 @@
       },
       "stream": false,
       "mapping_status": "native",
-      "notes": "Only an exact qualified candidate with approved independent review is accepted. Saves the originating task, waits for a quiet maintenance boundary, then the native guardian applies, verifies and restarts. Source-only update; unsupported dependencies and native changes require their runtime build. Status uses action=status on the same route."
+      "notes": "Only an exact qualified candidate with approved independent review is accepted. Saves the originating task, waits for a quiet maintenance boundary, then the native guardian applies, verifies and restarts. Source-only update; unsupported dependencies and native changes require their runtime build. HTTP status uses action=status on the same route; mediated capsules use application.self_build.application_update_status."
     },
     {
       "category": "browser",
@@ -2794,6 +2794,21 @@
       "stream": false,
       "mapping_status": "native",
       "notes": "Read exact base identity, limits, allowed paths and required checks. Read contracts.read action schema with schema_id self-build-request.schema.json for full assess/propose/prepare/qualify/review fields. Source writes and promotion are separate authorities."
+    },
+    {
+      "id": "self-build-capabilities",
+      "category": "harness",
+      "title": "Self build capabilities",
+      "capability_id": "self_build.manage",
+      "method": "POST",
+      "path": "/api/v1/self-build/actions",
+      "query": {},
+      "payload": {
+        "action": "capabilities"
+      },
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Inspect self-build capabilities and allowed actions. Mediated read tool application.self_build.manage filters actions to read-only actions; effectful actions require application.self_build.manage.effects with exact approval."
     },
     {
       "id": "self-build-assess-gap",
