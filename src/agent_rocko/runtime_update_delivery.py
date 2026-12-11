@@ -1,11 +1,13 @@
 """Host receipts for background updates on the existing delivery loop."""
 from collections import deque
+from collections.abc import Mapping
 import hashlib
 import json
 import re
 
 from .contract_spine.json_value import thaw_json_value
 from .harness_event_store import HarnessEventSpec, HarnessExecutionLeaseUnavailable, session_stream_id
+from .job_document_store import JobDocumentConflict
 from .model_http_control import HTTPExecutionStopped
 from .render_completion_delivery import validate_render_origin
 from .workflow_delivery_origin import resolve_workflow_continuation
@@ -13,6 +15,29 @@ from .log_failure_note import note_failure
 
 EVENT = 'chat.runtime.result'
 _STATES = {'completed', 'failed', 'cancelled', 'interrupted', 'deferred'}
+_HASH = re.compile(r'[0-9a-f]{64}\Z')
+
+
+def _refusal_fingerprint(document):
+    if not isinstance(document, Mapping):
+        return None
+    try:
+        cleaned = thaw_json_value(document)
+        cleaned.pop('chat_delivery_refusal', None)
+        encoded = json.dumps(cleaned, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
+        return hashlib.sha256(encoded.encode()).hexdigest()
+    except (TypeError, ValueError):
+        return None
+
+
+def _has_matching_refusal(document):
+    if not isinstance(document, Mapping):
+        return False
+    marker = document.get('chat_delivery_refusal')
+    if not isinstance(marker, Mapping):
+        return False
+    sha = marker.get('document_sha256')
+    return isinstance(sha, str) and bool(_HASH.fullmatch(sha)) and sha == _refusal_fingerprint(document)
 
 
 class PermanentDeliveryError(ValueError):
@@ -130,7 +155,8 @@ class RuntimeUpdateDelivery:
             self._cursor = (self._cursor + 1) % len(rows)
             doc = row.document
             key = (row.document_schema, row.document_id)
-            if (not doc.get('chat_delivery_origin') or self._seen.get(key) == row.revision
+            if (not doc.get('chat_delivery_origin') or _has_matching_refusal(doc)
+                    or self._seen.get(key) == row.revision
                     or self._given_up.get(key) == row.revision
                     or doc['state'] not in _STATES):
                 continue
@@ -140,7 +166,10 @@ class RuntimeUpdateDelivery:
                     if len(self._seen) > 64:
                         self._seen.pop(next(iter(self._seen)))
             except PermanentDeliveryError as error:
-                self._given_up[key] = row.revision
+                settled_revision = self._record_refusal(controller, row, error)
+                if settled_revision is None:
+                    continue
+                self._given_up[key] = settled_revision
                 if len(self._given_up) > 512:
                     self._given_up.pop(next(iter(self._given_up)))
                 note_failure('runtime_update.delivery_given_up',
@@ -161,8 +190,32 @@ class RuntimeUpdateDelivery:
                 self.failures.append((row.document_id, type(error).__name__))
         return False
 
+    def _record_refusal(self, controller, row, error):
+        fingerprint = _refusal_fingerprint(row.document)
+        if fingerprint is None or not isinstance(getattr(row, 'revision', None), int):
+            return getattr(row, 'revision', None)
+        saved = thaw_json_value(row.document)
+        saved['chat_delivery_refusal'] = {
+            'reason': type(error).__name__,
+            'document_sha256': fingerprint,
+        }
+        try:
+            updated = controller.store.save(
+                row.document_id,
+                saved,
+                expected_revision=row.revision,
+                command_id='runtime-notice-refused-' + fingerprint,
+            )
+            return updated.revision
+        except JobDocumentConflict:
+            return None
+        except Exception:
+            return row.revision
+
     def _deliver(self, controller, row):
         doc = row.document
+        if _has_matching_refusal(doc):
+            return True
         if controller.status(row.document_id)['active']:
             return False
         try:
@@ -208,6 +261,7 @@ class RuntimeUpdateDelivery:
                 session=capsule.session, operation_id=None, correlation_id=origin['request_id'],
                 events=(HarnessEventSpec(EVENT, {'content': content}),))[0]
         saved = thaw_json_value(doc)
+        saved.pop('chat_delivery_refusal', None)
         saved['chat_delivery_receipt'] = {'event_id': recorded.event_id, 'event_hash': recorded.event_hash}
         controller.store.save(row.document_id, saved, expected_revision=row.revision,
                               command_id='runtime-notice-recorded-' + digest)
