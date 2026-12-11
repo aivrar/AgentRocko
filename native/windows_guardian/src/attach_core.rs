@@ -416,8 +416,8 @@ mod tests {
         assert!(hold_folders(&other.join("storage/models.vhdx")).is_ok());
         assert_eq!(check_image(&other.join("storage"), &sid()), Err("disk-not-a-file"));
         let disk = other.join("storage/models.vhdx");
-        let disk_owner = open(&disk, 0x80 | 0x0002_0000).and_then(|h| owner(&h));
-        if disk_owner.as_deref() == Some(ADMINISTRATORS) {
+        let disk_owner = super::open(&disk, 0x80 | 0x0002_0000).and_then(|h| super::owner(&h));
+        if disk_owner.as_deref() == Some(super::ADMINISTRATORS) {
             assert_eq!(check_image(&disk, "S-1-5-21-0-0-0-500"), Ok(()));
         } else {
             assert_eq!(check_image(&disk, "S-1-5-21-0-0-0-500"), Err("disk-owner"));
