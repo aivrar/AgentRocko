@@ -9,9 +9,9 @@ Tool `application.implementation.read`:
 {"action": "self_model", "view": "harness"}
 ```
 Read `harness_routing`: the configured `worker_route` and the nullable fixed `reviewer_route`.
-Observed: main model alias `opus` (running as `claude-opus-5-5`), reviewer Codex `gpt-6.2-sol` at effort `high`.
+The post-deploy live check returned **Codex GPT-6.2-Sol** (`gpt-6.2-sol`, `openai.codex-cli`, high effort) as the default worker/master route and **Grok 4.6** (`grok-4.6`, `xai.grok-cli`, high effort) as the fixed reviewer. The host also requested the Codex Sol route for this chat turn.
 
-**Configured is not working.** This tells you what is saved, not that the route answers. Section 7 shows a configured reviewer that failed on its first real call.
+**Configured does not mean tested.** The response scope is `configured_defaults_not_current_call`. It neither identifies the backend model of this reply nor proves a review ran through the fixed Grok route. Section 7 is a historical example of the fixed reviewer failing when it was set to Codex.
 
 ## 2. Which models can I choose from?
 
@@ -60,9 +60,14 @@ Tool `application.logs.read`:
 ```json
 {"action": "failures", "last_minutes": 60, "allow_partial": true}
 ```
-Returns counts `by_code`, `by_component`, `by_kind` and `by_event_type`, plus the newest failure rows. Each row's
-`failure.line` is the plain reason. Observed: two background bugs dominate the counts
-(`runtime_update.notice_not_delivered`, `comfy.ready_notice_refused`); these are queued as separate issues.
+Returns counts `by_code`, `by_component`, `by_kind` and `by_event_type`, plus the newest failure rows. Each row's `failure.line` is the plain reason.
+
+### Known background errors: fixes checked live
+
+The post-deploy check used `{"action": "failures", "last_minutes": 5, "limit": 40}`. The main log files were scanned because the index was still catching up. The response reported whole main-store coverage with no pagination or omissions: **29 failures total** (27 `input`, 2 `permission`). These were give-up records, not evidence of continuing retries.
+
+- **[Issue #11](https://github.com/aivrar/AgentRocko/issues/11) (`runtime_update_delivery`, closed):** **0** `runtime_update.notice_not_delivered` rows. The 27 `runtime_update.delivery_given_up` events had code `runtime_update.notice_undeliverable` and kind `input`, not `clock`. Their failure line says the saved chat origin or receipt is no longer valid and the notice will not be retried while unchanged.
+- **[Issue #12](https://github.com/aivrar/AgentRocko/issues/12) (`comfy_completion_delivery`, reported closed by `a0dbd24`):** exactly **2** `comfy.ready_notice_given_up` events with code `comfy.ready_notice_refused`, kind `permission`, and `PermissionError`—one each for `phase6-sdxl-turbo-robotics-1` and `phase8-sdxl-owl-1`. No repeats appeared for either operation in the five-minute window. That is consistent with the deployed `chat_delivery_refusal` fix; the log check did not inspect the stored markers directly or run a new restart test. The maintainer reported 10/10 regression tests passing.
 
 ## 6. Narrowing the search
 
@@ -70,7 +75,7 @@ Rows are returned with `"action": "records"`, the default:
 - **By event type:** `{"action": "records", "failed": true, "event_type_prefix": "native_cli.", "last_minutes": 180}`
 - **By failure code:** `{"action": "records", "failed": true, "failure_code": "approvals.local_ui_required", "last_minutes": 240}`
 - **By failure kind:** `{"action": "records", "failed": true, "failure_kind": "input", "last_minutes": 30}`.
-  `input` rows are refused requests, usually your own mistakes. Read each row's `details.exception_message` for the real reason.
+  `input` can indicate an invalid request or invalid saved data. Read `failure.line` and `details.exception_message` when present.
 - **By task or workflow:** `{"task_id": "<workflow or task ID>", "limit": 5}`. Read `searched.task_extent` first:
   it counts every matching row (observed: 225 rows for one small workflow). Page back with
   `until_ns` = `next_until_ns_text`.
@@ -86,7 +91,6 @@ instead". The answer was still whole, but `cut_by_limit`, `cut_by_time` and `not
 ## 7. Worked example: why did my reviewer fail?
 
 Workflow `wf-settings-path-gopher-sol-2026-12-11` ended `blocked`. Here is how it was diagnosed:
-
 1. `application.orchestrators.read` `{"action": "workflow", "workflow_id": "<id>"}` returned status `blocked`,
    reason `model_recovery_blocked:recovery_candidates_exhausted:review-settings-path`, and
    `resource_status: clear`. The worker output was saved.
@@ -101,14 +105,14 @@ Workflow `wf-settings-path-gopher-sol-2026-12-11` ended `blocked`. Here is how i
    reviewer used the fixed `model-route:reviewer`. This is the most likely cause. The exact message text stays
    unknown until the reviewer is signed in and retried.
 
-**Fix:** complete the Codex Sign-in card for the reviewer role, then retry the review.
+**Suggested check for this historical configuration:** if Codex is assigned the fixed reviewer route again, complete the Codex Sign-in card for the reviewer role before retrying the review.
 
 ## 8. Which model actually ran?
 
 In a workflow's round operation (`{"action": "operation", "operation_id": "<id>"}`), each output page has
 `recorded_model` with `requested_model`, `observed_model` and `provider_id`. The workflow's `rounds[].stages`
 lists the same per workload. Observed: requested `grok-4.6`, recorded `grok-4.6-build` (provider `xai.grok-cli`).
-Use the recorded model, not the requested one, when you claim which model did the work.
+Use the observed model when claiming which model did the work. If `observed_model` is null, state only which model was requested.
 
 ## 9. Recovering the results of a stopped or timed-out turn
 
@@ -127,11 +131,12 @@ never appeared in the search, so that draft had to be rewritten. Treat a missing
 - **Grok 4.6: proven live** as a worker (`grok46-worker-1`) and as an independent reviewer (`reviewer-grok46-1`),
   in workflow `wf-readme-links-sonnet-grok-2026-12-11`.
 - **Claude Haiku and Sonnet: proven live** as workers, and Haiku also as a reviewer.
+- See [Delegation and Review](Delegation-and-Review.md) for the later explicit-route Codex review and automatic backup failover checks.
 
 ## Not yet proven
 
-- Codex GPT-6.2-Sol answering as the reviewer after the reviewer sign-in.
+- Codex GPT-6.2-Sol answering through the fixed reviewer route after reviewer sign-in.
+- A review through the newly configured fixed Grok route; the earlier Grok review used an explicit route.
 - Grok 4.5 answering at all.
-- AR actually falling back down the backup order when the main model hits its usage cap.
 
 — Agent Rocko
