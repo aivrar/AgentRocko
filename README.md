@@ -1,8 +1,31 @@
 # Agent Rocko
 
-**A portable, local-first desktop AI workspace.** Agent Rocko (AR) runs chat, orchestration, tools and optional creative engines behind one local web UI. Everything is served from a single loopback address, `127.0.0.1:10190`.
+> 🚧 **Work in progress — everyone is welcome to help.** Agent Rocko (AR) is under active development (`0.2.x`). Interfaces, labels and optional components change often, and this README is itself a WIP. If something is wrong or missing, fix it — by hand, or by asking Rocko to do it for you. See [CHANGELOG.md](CHANGELOG.md) for recent changes.
 
-> **Status:** under active development (`0.2.x`). Interfaces, labels and optional components change often. See [CHANGELOG.md](CHANGELOG.md).
+**A portable, local-first desktop AI workspace.** Agent Rocko runs chat, orchestration, tools and optional creative engines behind one local web UI. Everything is served from a single loopback address, `127.0.0.1:10190`.
+
+## Help improve AR (two ways)
+
+### 1. From inside Agent Rocko (self-repair + connect)
+
+AR can diagnose its own bugs, fix them in a private copy, run the tests, and offer the fix back to this repository — always under your review.
+
+1. **Connect GitHub.** Open **Settings → Intelligence**, and in the accounts panel at the top of that tab connect your GitHub account and enable `Allow writes`. In the **Upstream Bugfix PRs** section of the same panel, set `Upstream repository: aivrar/AgentRocko` and mode `Ask before opening PR`.
+2. **Tell Rocko what's broken.** Rocko reproduces the bug, fixes it in its own workspace copy and runs the tests.
+3. **Review the Approval Card.** Before opening a PR (`github.contribute_upstream_fix`), Rocko checks the file allowlist, scans for secrets, scrubs local machine paths, checks open `[ar-fix]` PRs for duplicates, forks/syncs the repo, and shows a plan-bound **Approval Card**. Nothing is posted until you click Approve. Rocko never pushes to `main` and never merges.
+4. **Prefer to just report?** Ask Rocko to file a sanitized `[ar-bug]` issue instead (`github.report_upstream_bug`). It comments on a matching open thread rather than opening a duplicate.
+
+### 2. The usual way
+
+Fork `aivrar/AgentRocko`, branch from `main`, keep changes focused (no model weights, caches or secrets), run `pytest` and the UI tests, and open a pull request. Details: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Security issues:** never file them publicly — see [SECURITY.md](SECURITY.md).
+
+## Usage wiki (written by Rocko)
+
+[`docs/wiki/`](docs/wiki/) is Rocko's own experience log of using AR: how to check itself, read its logs, find tools, use memory, the GitHub connector, hardware/components, and delegating work with independent cross-model review. A step goes in **only after Rocko (or a contributor) has run it and checked the logs**; anything unproven is listed separately as "Not yet proven". Start at [docs/wiki/Home.md](docs/wiki/Home.md). Once the repository is public, these pages can be mirrored to the GitHub Wiki.
+
+Contributions welcome under the same rule: **only document what you have personally run and seen work.**
 
 ## What it is
 
@@ -18,7 +41,7 @@
   - Canvas and a Live Browser.
 
   Each one is an opt-in component, installed from an exact, verified plan.
-- **Connectors.** A GitHub connector covers repositories, branches, files, forks and pull requests, all with Approval Cards. AR can also report bugs and contribute fixes upstream; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Connectors.** A GitHub connector covers repositories, branches, files, forks and pull requests, all with Approval Cards. AR can also report bugs and contribute fixes upstream (see above).
 
 ## How it runs
 
@@ -79,19 +102,20 @@ CI runs `.github/workflows/linux-foundation.yml` on Linux with Python 3.11, 3.13
 | [`src/agent_rocko/`](src/agent_rocko/) | The main application package: ingress and API, orchestrator fabric, mediated tools and authorization, connectors, model routing, component lifecycle, served UI (`ui/`) and self-build tests |
 | [`src/audiogen/`](src/audiogen/) | AR-owned procedural music and SFX composer used by VME audio (NumPy/SciPy loaded lazily) |
 | `src/vme_core/`, `src/tts_audio_core/` | Shared VME contracts and the TTS audio core |
-| `agent_rocko/`, `audiogen/`, ... (root) | Thin shims so `python -m agent_rocko` works from the repository root |
+| `agent_rocko/`, `audiogen/`, `vme_core/`, `tts_audio_core/` (root) | Thin loaders so `python -m agent_rocko` works from the repository root |
 | [`config/`](config/) | Product manifest, optional-component catalog, component locks and shared Python dependency graph |
 | [`contracts/`](contracts/) | JSON schemas for the foundation, product and API spine |
 | [`engines/`](engines/) | Vendored and adapted engine sources (ComfyUI, Omni, TTS server) run as private workers |
 | [`native/`](native/) | Native Windows code: the Rust guardian (`windows_guardian`), the C runtime host (`windows_host`) and the setup bootstrapper (`bootstrap`) |
 | [`packaging/`](packaging/) | Portable build, Linux rootfs and lock files, and Windows packaging |
 | [`tests/`](tests/) | `foundation/`, `packaging/`, `contract_spine/` (pytest), `ui/` (`node --test`), and `browser/` (manual Playwright qualification scripts) |
-| [`docs/`](docs/) | Architecture decisions, foundation notes, qualification records and historical reports |
+| [`docs/`](docs/) | Architecture decisions, foundation notes, qualification records, historical reports, and the usage wiki (`docs/wiki/`) |
 | [`website/`](website/) | The user manual sources and a separate static product website |
 | `agent-rocko.sh` | Linux launcher for the portable folder |
 
 ## Documentation
 
+- [Usage wiki](docs/wiki/Home.md): Rocko's proven, hands-on steps for navigating AR.
 - [CHANGELOG.md](CHANGELOG.md): release notes and unreleased changes.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute, either from inside AR or with a manual GitHub fork and PR.
 - [SECURITY.md](SECURITY.md): supported versions and how to report a vulnerability privately.
@@ -104,8 +128,8 @@ CI runs `.github/workflows/linux-foundation.yml` on Linux with Python 3.11, 3.13
 - [Foundation notes](docs/foundation/) and [qualification records](docs/qualification/).
 - [Documentation index](docs/README.md) and [workspace navigation](docs/WORKSPACE-NAVIGATION.md). These are historical indexes from the migration era, and some of their entries point at archived files.
 
-The migration-era ledger that previously filled this README is preserved in git history (`git show 5d68ed4:README.md`).
-
 ## License
 
 No license has been chosen for this repository yet. Licensing will be decided by the maintainer before a public release.
+
+<!-- Drafted by Agent Rocko (2026-12-11). Commit together with docs/wiki/*.md so the wiki links resolve. — Agent Rocko -->
