@@ -264,3 +264,15 @@ def test_codex_refresh_uses_signed_in_auth_home_and_falls_back(tmp_path, monkeyp
     catalogs.refresh_cli_model_catalog(runtime, "cli.codex", force=True)
     assert seen == [fake_home, None]
     assert [row["model"] for row in reader.snapshot()["codex_cli"]["models"]] == ["future-model"]
+
+
+def test_signed_in_auth_home_prefers_store_state_root_for_codex_sdk(tmp_path):
+    from agent_rocko.claude_sdk_runtime import CodexSdkRuntimeStore
+    from agent_rocko.native_cli_auth import _portable_home
+
+    store = CodexSdkRuntimeStore(tmp_path)
+    worker_home = _portable_home(tmp_path, "worker")
+    codex_dir = worker_home / ".codex"
+    codex_dir.mkdir(parents=True)
+    (codex_dir / "auth.json").write_text('{"tokens": {"access_token": "tok"}}', encoding="utf-8")
+    assert catalogs._signed_in_auth_home(store, "codex_cli") == worker_home
