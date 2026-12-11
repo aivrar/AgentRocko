@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 import sys
 import threading
+import traceback
 from types import ModuleType
 
 import pytest
@@ -21,12 +22,15 @@ def worker(tmp_path, monkeypatch):
     # worker or importing optional Torch/model packages into the test process.
     tree = ast.parse(WORKER.read_text(encoding="utf-8"))
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
-                 and node.name in {"_load_moshi", "_load_model"}]
+                 and node.name in {"_clear_failed_load_frames", "_load_moshi", "_load_model"}]
     namespace = {
         "MODELS_DIR": tmp_path, "_variant_weights_dir": None,
         "omni_weights_path": lambda _model_id, name: tmp_path / "omni" / name,
-        "logger": logging.getLogger(__name__), "_model_obj": None,
-        "_loaded": False, "_load_lock": threading.Lock(),
+        "logger": logging.getLogger(__name__), "traceback": traceback,
+        "_validate_loaded_placement": lambda candidate: {"ok": True},
+        "_release_loaded_model_state": lambda: None,
+        "_loaded_placement": None,
+        "_model_obj": None, "_loaded": False, "_load_lock": threading.Lock(),
         "_model_name": "moshi", "_device": "cpu",
     }
     exec(compile(ast.Module(body=functions, type_ignores=[]), str(WORKER), "exec"), namespace)

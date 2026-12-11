@@ -34,7 +34,14 @@ def _custom_secrets(source):
     return cue, found
 
 def import_chat_keys(manager, context, prompt):
-    require_local_ui(context)
+    try:
+        require_local_ui(context)
+    except ApplicationServiceError:
+        raise ApplicationServiceError(
+            'models.endpoints.local_ui_required',
+            'Manage endpoint API keys in the local app.',
+            status=403,
+        ) from None
     # Also reject a forged local principal on mediated/recursive calls.
     if getattr(context, 'mediated_workload_id', None) is not None:
         raise ApplicationServiceError('models.endpoints.local_ui_required', 'Key intake is a direct user action.', status=403)
