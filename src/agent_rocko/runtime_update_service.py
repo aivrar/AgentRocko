@@ -77,19 +77,27 @@ def handle_runtime_update(context, payload, jobs):
                 }
             elif compact_list_result:
                 encoded = json.dumps(out['result'], separators=(',', ':'), sort_keys=True)
-                if len(encoded) > 2048:
+                if len(encoded) > 1024:
                     out['result'] = {
                         'omitted_for_size': True,
                         'result_bytes': len(encoded),
                         'status_request': {'action': 'runtime_update_status', 'job_id': out.get('job_id')},
                     }
+        if model_read and compact_list_result and isinstance(out.get('request'), dict):
+            encoded_req = json.dumps(out['request'], separators=(',', ':'), sort_keys=True)
+            if len(encoded_req) > 1024:
+                out['request'] = {
+                    'omitted_for_size': True,
+                    'request_bytes': len(encoded_req),
+                    'status_request': {'action': 'runtime_update_status', 'job_id': out.get('job_id')},
+                }
         return out
 
     if action == 'runtime_updates':
         listed = jobs.list()
         if model_read and isinstance(listed, dict) and isinstance(listed.get('jobs'), list):
             raw_jobs = listed['jobs']
-            cap = 12
+            cap = 5
             kept = [public(item, compact_list_result=True) for item in raw_jobs[:cap]]
             listed = {**listed, 'jobs': kept}
             if len(raw_jobs) > cap:

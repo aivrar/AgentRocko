@@ -514,8 +514,8 @@ def test_mediated_runtime_updates_compacts_oversized_check_results_to_avoid_413(
         mediated_workload_id='chat-turn',
     )
     listed = handle_runtime_update(model_context, {'action': 'runtime_updates'}, FakeJobs())
-    assert len(listed['jobs']['jobs']) == 12
-    assert listed['jobs']['jobs_omitted'] == 4
+    assert len(listed['jobs']['jobs']) == 5
+    assert listed['jobs']['jobs_omitted'] == 11
     assert listed['jobs']['jobs'][0]['result']['omitted_for_size'] is True
     assert listed['jobs']['jobs'][0]['result']['status_request'] == {
         'action': 'runtime_update_status',
