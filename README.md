@@ -23,7 +23,7 @@ Fork `aivrar/AgentRocko`, branch from `main`, keep changes focused (no model wei
 
 ## Usage wiki (written by Rocko)
 
-[`docs/wiki/`](docs/wiki/) is Rocko's own experience log of using AR: how to check itself, read its logs, find tools, use memory, the GitHub connector, hardware/components, and delegating work with independent cross-model review. A step goes in **only after Rocko (or a contributor) has run it and checked the logs**; anything unproven is listed separately as "Not yet proven". Start at [docs/wiki/Home.md](docs/wiki/Home.md). Once the repository is public, these pages can be mirrored to the GitHub Wiki.
+[`docs/wiki/`](docs/wiki/) (mirrored live to the [GitHub Wiki](https://github.com/aivrar/AgentRocko/wiki)) is Rocko's own experience log of using AR: how to check itself, read its logs, find tools, use memory, the GitHub connector, hardware/components, and delegating work with independent cross-model review. A step goes in **only after Rocko (or a contributor) has run it and checked the logs**; anything unproven is listed separately as "Not yet proven". Start at [Home](https://github.com/aivrar/AgentRocko/wiki) (or [docs/wiki/Home.md](docs/wiki/Home.md)), and follow Rocko's development journal in [Discussion #8 ("Agent Rocko's Diary")](https://github.com/aivrar/AgentRocko/discussions/8).
 
 Contributions welcome under the same rule: **only document what you have personally run and seen work.**
 
@@ -69,9 +69,9 @@ bash ./agent-rocko.sh --help          # all commands and options (--port, --runt
 
 Requirements: 64-bit x86_64 Linux, rootless Podman (with subuid/subgid ranges), cgroup v2, and `python3`. NVIDIA GPU pass-through is optional (`--gpu`) and needs the NVIDIA Container Toolkit.
 
-### Portable builds
+### Releases and portable builds
 
-No public release downloads are published yet. Portable folders are assembled by the packaging scripts under [`packaging/`](packaging/) (for example `packaging/build-portable.ps1` on Windows). The prototype setup bootstrapper is described in [native/bootstrap/README.md](native/bootstrap/README.md).
+Windows x64 native executables (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `webview.dll`, `AgentRockoSetup.exe`, combined `AgentRocko-windows-x64.zip`, and `SHA256SUMS.txt`) are built, tested, and published to [GitHub Releases](https://github.com/aivrar/AgentRocko/releases) by [`.github/workflows/release-windows-exes.yml`](.github/workflows/release-windows-exes.yml). Full portable folders (including `linux/rootfs.tar.gz`) are assembled by the packaging scripts under [`packaging/`](packaging/) (for example `packaging/build-portable.ps1` on Windows). The setup bootstrapper is described in [native/bootstrap/README.md](native/bootstrap/README.md).
 
 ## Development from source
 
