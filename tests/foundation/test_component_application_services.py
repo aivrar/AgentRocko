@@ -1313,3 +1313,20 @@ def test_saved_load_setup_service_binds_principal_and_separates_read_from_change
     assert all(call[1]["principal_id"] == context.principal.principal_id for call in manager.calls)
     with pytest.raises(ApplicationServiceError):
         fleet.handler(context,{"action":"load_presets","principal_id":"another-owner"})
+
+
+def test_availability_surfaces_builtin_dependency_blockers(tmp_path):
+    _authority, _manager, bindings = _bindings(tmp_path, native=False)
+    result = bindings["components.read"].handler(
+        _context("components:read"),
+        {"action": "availability", "query": "tts.kokoro", "limit": 5},
+    )
+    assert result["total"] >= 1
+    kokoro = next(item for item in result["components"] if item["id"] == "tts.kokoro")
+    blockers = kokoro["installability"]["blockers"]
+    assert {"code": "dependency_not_installable", "subject_id": "tts.core"} in blockers
+    assert any(
+        item["code"] == "shared_dependency_activation_unavailable"
+        and item["subject_id"] in {"system.media-core", "python.media-core", "python.service-core"}
+        for item in blockers
+    )

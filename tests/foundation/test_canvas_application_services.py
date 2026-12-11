@@ -124,3 +124,24 @@ def test_canvas_bindings_translate_strict_errors_and_common_registry_scopes(tmp_
             },
         )
     assert oversized.value.code == "canvases.invalid_request"
+
+
+def test_canvas_missing_and_unexpected_fields_report_exact_names(tmp_path):
+    by_id = {
+        binding.capability_id: binding
+        for binding in build_canvas_application_service_bindings(
+            CanvasAuthority(tmp_path / "canvas.sqlite3")
+        )
+    }
+    with pytest.raises(ApplicationServiceError) as missing:
+        by_id["canvases.read"].handler(_context(), {"action": "directory"})
+    assert missing.value.code == "canvases.invalid_request"
+    assert "missing required fields: owner_capsule_id" in str(missing.value)
+
+    with pytest.raises(ApplicationServiceError) as unexpected:
+        by_id["canvases.read"].handler(
+            _context(),
+            {"action": "directory", "owner_capsule_id": "capsule-1", "bogus": 1},
+        )
+    assert unexpected.value.code == "canvases.invalid_request"
+    assert "unsupported fields: bogus" in str(unexpected.value)

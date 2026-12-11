@@ -34,8 +34,15 @@ def _require_fields(
     if not isinstance(payload, Mapping):
         raise TypeError("request must be an object")
     fields = set(payload)
-    if not required <= fields or not fields <= required | optional:
-        raise ValueError("request fields are invalid")
+    missing = sorted(required - fields)
+    unexpected = sorted(fields - (required | optional))
+    if missing or unexpected:
+        parts: list[str] = []
+        if missing:
+            parts.append(f"missing required fields: {', '.join(missing)}")
+        if unexpected:
+            parts.append(f"unsupported fields: {', '.join(unexpected)}")
+        raise ValueError(f"request fields are invalid ({'; '.join(parts)})")
 
 
 def _integer(

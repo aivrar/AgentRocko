@@ -360,6 +360,21 @@
       "notes": "Use next_after_canvas_id for keyset continuation; Canvas stores bounded layout and references rather than duplicating domain content."
     },
     {
+      "id": "canvas-live-browser-status",
+      "category": "canvas",
+      "title": "Read Windows Live Browser status",
+      "capability_id": "canvases.read",
+      "method": "GET",
+      "path": "/api/v1/canvases",
+      "query": {
+        "action": "live_browser.status"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Read whether the Windows WebView2 Live Browser is available and currently open. Opening, closing, and capturing remain gated to the first-party UI."
+    },
+    {
       "id": "canvas-create",
       "category": "canvas",
       "title": "Create one durable capsule-owned Canvas",
@@ -535,6 +550,22 @@
       "stream": false,
       "mapping_status": "native",
       "notes": "The latest page is chronological and requires read_content for the exact capsule; next_before_sequence continues backward without mutating messages or inferring approvals."
+    },
+    {
+      "id": "orchestrator-snapshot-directory",
+      "category": "orchestrators",
+      "title": "Read orchestrator directory snapshot including schedules and goals",
+      "capability_id": "orchestrators.read",
+      "method": "GET",
+      "path": "/api/v1/orchestrators",
+      "query": {
+        "action": "snapshot",
+        "view": "directory"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Lists visible capsules, goals, schedules, and access grants in a bounded directory view without mutating state. Schedule creation and edits use approval-gated orchestrators.manage actions create_schedule and update_schedule."
     },
     {
       "id": "orchestrator-allocation-preview",
@@ -2813,6 +2844,74 @@
       "stream": false,
       "mapping_status": "native",
       "notes": "Read supported implementation inspection actions before choosing a bounded source or capability query."
+    },
+    {
+      "id": "implementation-self-model",
+      "category": "harness",
+      "title": "Read configured harness routing self-model",
+      "capability_id": "implementation.read",
+      "method": "GET",
+      "path": "/api/v1/implementation",
+      "query": {
+        "action": "self_model",
+        "view": "harness"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Returns configured harness routing defaults (not current caller identity). Omit view or pass full for the complete runtime self-model."
+    },
+    {
+      "id": "implementation-map",
+      "category": "harness",
+      "title": "Browse local implementation source tree map",
+      "capability_id": "implementation.read",
+      "method": "GET",
+      "path": "/api/v1/implementation",
+      "query": {
+        "action": "map",
+        "prefix": "src/agent_rocko/",
+        "limit": "20"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Lists indexed local source paths under an optional prefix with cursor continuation."
+    },
+    {
+      "id": "implementation-search",
+      "category": "harness",
+      "title": "Search local implementation source index",
+      "capability_id": "implementation.read",
+      "method": "GET",
+      "path": "/api/v1/implementation",
+      "query": {
+        "action": "search",
+        "query": "endpoint_configuration",
+        "limit": "12"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Fast bounded search across AR's local indexed source tree (~100-250ms). Prefer this over GitHub API searches when inspecting AR's own code."
+    },
+    {
+      "id": "implementation-source",
+      "category": "harness",
+      "title": "Read a bounded line range from a local source file",
+      "capability_id": "implementation.read",
+      "method": "GET",
+      "path": "/api/v1/implementation",
+      "query": {
+        "action": "source",
+        "path": "src/agent_rocko/harness_routing.py",
+        "start_line": "1",
+        "end_line": "40"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Reads bounded lines (or a named symbol) directly from AR's local indexed source tree."
     },
     {
       "id": "workspace-checkpoint",

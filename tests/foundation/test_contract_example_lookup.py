@@ -107,3 +107,22 @@ def test_unsupported_example_pagination_explains_exact_retry(extra):
     assert corrected.ok and corrected.result['examples']
     assert all(row['capability_id'] == 'media.finish' and row['payload']['action'] == 'analyze'
                for row in corrected.result['examples'])
+
+
+def test_implementation_and_discovery_examples_are_discoverable():
+    registry = build_application_service_registry((build_api_contract_application_service_binding(),))
+    impl = registry.invoke('contracts.read', _context('contracts:read'),
+                           {'action': 'examples', 'capability_id': 'implementation.read'})
+    assert impl.ok
+    impl_actions = {row['query']['action'] for row in impl.result['examples']}
+    assert {'capabilities', 'status', 'self_model', 'map', 'search', 'source'} <= impl_actions
+
+    live_browser = registry.invoke('contracts.read', _context('contracts:read'),
+                                   {'action': 'examples', 'example_id': 'canvas-live-browser-status'})
+    assert live_browser.ok and len(live_browser.result['examples']) == 1
+    assert live_browser.result['examples'][0]['query']['action'] == 'live_browser.status'
+
+    snap = registry.invoke('contracts.read', _context('contracts:read'),
+                           {'action': 'examples', 'example_id': 'orchestrator-snapshot-directory'})
+    assert snap.ok and len(snap.result['examples']) == 1
+    assert snap.result['examples'][0]['query'] == {'action': 'snapshot', 'view': 'directory'}
