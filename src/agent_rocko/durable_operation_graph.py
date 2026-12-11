@@ -305,10 +305,10 @@ def _apply_event(
             or planned.dependency_workload_ids
             or planned.acceptance_check_ids
             or planned.request.workload_kind != "chat"
-            or planned.request.admission_class.name != "interactive"
+            or planned.request.admission_class.name not in {"interactive", "batch"}
         ):
             raise DurableOperationGraphConflict(
-                "resource replacement requires never-admitted interactive chat work"
+                "resource replacement requires never-admitted chat work"
             )
         try:
             resource_request = GlobalResourceRequest.from_dict(payload["resource_request"])
