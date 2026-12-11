@@ -2069,7 +2069,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "pass expected_revision from the read. The person's card is required to enable automatic "
                     "PRs, change the upstream repository, base branch or account, or change duplicate checks "
                     "or verification evidence in automatic mode. If mode is off or no GitHub account is "
-                    "connected, report that and point to Settings > Accounts > Upstream Bugfix PRs. "
+                    "connected, report that and point to Settings > Intelligence > Accounts > Upstream Bugfix PRs. "
                     "Use application.connectors.invoke.effects action github.contribute_upstream_fix with a "
                     "one-line title, a clear bug summary, the root cause, only the allowlisted "
                     "repository-relative changed files (use action 'patch' with edits: [{find, replacement}] "

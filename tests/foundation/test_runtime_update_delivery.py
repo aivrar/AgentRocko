@@ -136,3 +136,46 @@ def test_a_damaged_record_is_skipped_once_the_notice_is_delivered_and_stop_still
     finally:
         assert s.jobs.stop() == {'stopped': True, 'active_updates': 0}
         _clear(s.broker)
+
+
+def test_stale_origin_job_gives_up_once_and_does_not_retry_forever(tmp_path, monkeypatch):
+    import agent_rocko.runtime_update_delivery as delivery_module
+    from agent_rocko.log_failure import failure_fields
+
+    # Issue #11: 'runtime_update.*' must not falsely match 'time_up' inside 'run[time_up]date'.
+    assert failure_fields(ValueError('stale'), code='runtime_update.notice_undeliverable')['failure']['kind'] == 'input'
+    assert failure_fields(ValueError('stale'), code='runtime_update.notice_not_delivered')['failure']['kind'] == 'input'
+    assert failure_fields(ValueError('timeout'), code='job.time_up')['failure']['kind'] == 'clock'
+
+    noted = []
+    monkeypatch.setattr(
+        delivery_module,
+        'note_failure',
+        lambda event, words, **fields: noted.append((event, fields.get('kind'), fields.get('code'), fields.get('correlation'))),
+    )
+    s = setup(tmp_path, monkeypatch)
+    try:
+        stale_origin = {**s.origin, 'stream_id': 'session-stream-from-before-fresh-birth'}
+        row = s.jobs.submit(
+            'cli_update',
+            owner_id='capsule/rocko',
+            operation_id='stale-origin-job',
+            component_ids=['cli.grok'],
+            confirmed=True,
+            origin=stale_origin,
+        )
+        finish(s.jobs, row['job_id'])
+        # Multiple scans must only note the permanent give-up ONCE (no infinite retry loop).
+        for _ in range(5):
+            s.delivery.scan_page()
+        assert noted == [(
+            'runtime_update.delivery_given_up',
+            'input',
+            'runtime_update.notice_undeliverable',
+            {'job_id': row['job_id']},
+        )]
+        assert len(s.delivery.failures) == 1
+        assert not any(key[1] == row['job_id'] for key in s.delivery._seen)
+    finally:
+        s.jobs.stop()
+        _clear(s.broker)

@@ -125,8 +125,8 @@ CODE_KINDS = (
     # Session expiry (e.g. ui.session_expired, HTTP 401) is an auth/session rejection, not a clock timeout; checked
     # before the generic "expired" clock pattern below while keeping approval_expired / real timeouts as "clock".
     (re.compile(_whole("session_expired")), "permission"),
-    (re.compile(r"timeout|timed_out|deadline|time_up|too_long|no_progress|nothing_new|quiet|ceiling|looping|stall|"
-                + _whole("expired")), "clock"),
+    (re.compile(r"timeout|timed_out|deadline|too_long|no_progress|nothing_new|quiet|ceiling|looping|stall|"
+                + _whole("expired", "time_up")), "clock"),
     (re.compile(r"context_budget|context_full|context_length|no_room|memory|vram|oom|disk_full|no_space|capacity|"
                 r"saturat|admission|lease_unavailable|busy|too_large|candidate_limit_reached"), "resource"),
     (re.compile(r"permission|denied|forbidden|not_allowed|needs_card|needs_full_auto|approval|revoked|unauthorized|"

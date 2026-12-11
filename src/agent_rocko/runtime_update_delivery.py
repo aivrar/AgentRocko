@@ -13,6 +13,10 @@ from .log_failure_note import note_failure
 
 EVENT = 'chat.runtime.result'
 _STATES = {'completed', 'failed', 'cancelled', 'interrupted', 'deferred'}
+
+
+class PermanentDeliveryError(ValueError):
+    """A runtime notice whose saved origin or receipt can never be satisfied on retry."""
 _CLI_SIGN_IN_COMPONENTS = {
     'codex_cli': 'cli.codex',
     'grok_cli': 'cli.grok',
@@ -81,6 +85,7 @@ class RuntimeUpdateDelivery:
         self.setup = setup_jobs
         self._cursor = 0
         self._seen = {}
+        self._given_up = {}
         self.failures = deque(maxlen=16)
         self._damaged_noted = set()  # Damaged records already noted by this scanner: one note each.
 
@@ -126,6 +131,7 @@ class RuntimeUpdateDelivery:
             doc = row.document
             key = (row.document_schema, row.document_id)
             if (not doc.get('chat_delivery_origin') or self._seen.get(key) == row.revision
+                    or self._given_up.get(key) == row.revision
                     or doc['state'] not in _STATES):
                 continue
             try:
@@ -133,6 +139,16 @@ class RuntimeUpdateDelivery:
                     self._seen[key] = row.revision
                     if len(self._seen) > 64:
                         self._seen.pop(next(iter(self._seen)))
+            except PermanentDeliveryError as error:
+                self._given_up[key] = row.revision
+                if len(self._given_up) > 512:
+                    self._given_up.pop(next(iter(self._given_up)))
+                note_failure('runtime_update.delivery_given_up',
+                             'The update-finished chat notice could not be delivered because its saved chat origin '
+                             'or receipt is no longer valid; it will not be retried while unchanged.',
+                             component='runtime_update_delivery', error=error, kind='input',
+                             code='runtime_update.notice_undeliverable', correlation={'job_id': row.document_id})
+                self.failures.append((row.document_id, type(error).__name__))
             except Exception as error:
                 # A damaged record cannot stop unrelated deliveries. Busy chat
                 # leases fail immediately and are retried by the existing scan.
@@ -149,16 +165,19 @@ class RuntimeUpdateDelivery:
         doc = row.document
         if controller.status(row.document_id)['active']:
             return False
-        origin = validate_render_origin(doc['chat_delivery_origin'], doc['owner_id'])
+        try:
+            origin = validate_render_origin(doc['chat_delivery_origin'], doc['owner_id'])
+        except (ValueError, PermissionError) as error:
+            raise PermanentDeliveryError(str(error)) from error
         marker = doc.get('chat_delivery_receipt')
         if marker:
             prior = self.fabric.event_store.read_event(origin['stream_id'], marker.get('event_id'))
             if (prior is None or prior.event_type != EVENT or prior.correlation_id != origin['request_id']
                     or prior.event_hash != marker.get('event_hash')):
-                raise ValueError('Runtime delivery receipt is missing or changed')
+                raise PermanentDeliveryError('Runtime delivery receipt is missing or changed')
             notice = validate_runtime_notice(prior.payload.get('content'))
             if notice['job_id'] != row.document_id or notice['state'] != doc['state']:
-                raise ValueError('Runtime delivery receipt belongs to another outcome')
+                raise PermanentDeliveryError('Runtime delivery receipt belongs to another outcome')
             return True
         setup = controller is self.setup
         components = list(doc['component_ids']) if setup else list(doc['request']['component_ids'])
@@ -174,12 +193,12 @@ class RuntimeUpdateDelivery:
         capsule = self.fabric._chat_capsule(origin['capsule_id'])
         stream = session_stream_id(capsule.session)
         if stream != origin['stream_id']:
-            raise ValueError('Background result destination changed')
+            raise PermanentDeliveryError('Background result destination changed')
         with self.fabric.event_store.acquire_execution_lease(stream):
             source = self.fabric.event_store.read_event(stream, origin['event_id'])
             if (source is None or source.event_type != 'chat.user.message' or source.event_hash != origin['event_hash']
                     or source.correlation_id != origin['request_id']):
-                raise ValueError('Background result lacks its canonical initiating user message')
+                raise PermanentDeliveryError('Background result lacks its canonical initiating user message')
             events = self.fabric.event_store.read_correlation(stream, origin['request_id'])
             if not any(event.event_type in {'model.execution.completed', 'model.execution.failed',
                     'model.execution.cancelled', 'chat.turn.cancelled'} for event in events):
