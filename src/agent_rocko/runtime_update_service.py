@@ -1,4 +1,6 @@
 """Additive actions on the existing components read/manage permissions."""
+import json
+
 from .application_services import ApplicationServiceError
 from .contract_spine.json_value import thaw_json_value
 from .runtime_update_jobs import RuntimeUpdateBusy
@@ -65,19 +67,33 @@ def handle_runtime_update(context, payload, jobs):
         or principal.principal_id.startswith('capsule/')
     )
 
-    def public(row):
+    def public(row, *, compact_list_result: bool = False):
         out = {key: value for key, value in row.items() if key not in {'chat_delivery_origin', 'chat_delivery_receipt', 'chat_delivery_refusal'}}
-        if model_read and isinstance(out.get('result'), dict) and 'prepared_pack_review' in out['result']:
-            out['result'] = {
-                **out['result'],
-                'prepared_pack_review': _compact_prepared_pack_review(out['result']['prepared_pack_review']),
-            }
+        if model_read and isinstance(out.get('result'), dict):
+            if 'prepared_pack_review' in out['result']:
+                out['result'] = {
+                    **out['result'],
+                    'prepared_pack_review': _compact_prepared_pack_review(out['result']['prepared_pack_review']),
+                }
+            elif compact_list_result:
+                encoded = json.dumps(out['result'], separators=(',', ':'), sort_keys=True)
+                if len(encoded) > 2048:
+                    out['result'] = {
+                        'omitted_for_size': True,
+                        'result_bytes': len(encoded),
+                        'status_request': {'action': 'runtime_update_status', 'job_id': out.get('job_id')},
+                    }
         return out
 
     if action == 'runtime_updates':
         listed = jobs.list()
         if model_read and isinstance(listed, dict) and isinstance(listed.get('jobs'), list):
-            listed = {**listed, 'jobs': [public(item) for item in listed['jobs']]}
+            raw_jobs = listed['jobs']
+            cap = 12
+            kept = [public(item, compact_list_result=True) for item in raw_jobs[:cap]]
+            listed = {**listed, 'jobs': kept}
+            if len(raw_jobs) > cap:
+                listed['jobs_omitted'] = len(raw_jobs) - cap
         return {**jobs.inventory.observe(), 'jobs': listed, 'cli_releases': jobs.cli_releases()}
     if action == 'runtime_update_status':
         try:
