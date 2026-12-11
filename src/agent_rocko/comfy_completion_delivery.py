@@ -11,6 +11,7 @@ from .comfy_api import ComfyPrivateApiClient
 from .comfy_workflow_runtime import COMFY_OPERATION_DOCUMENT_SCHEMA, _validate_comfy_document
 from .contract_spine.json_value import thaw_json_value
 from .harness_event_store import HarnessEventSpec, HarnessExecutionLeaseUnavailable, session_stream_id
+from .job_document_store import JobDocumentConflict
 from .render_completion_delivery import MEDIA_EVENT, validate_render_origin
 from .workflow_delivery_origin import resolve_workflow_continuation
 from .model_http_control import HTTPExecutionControl, HTTPExecutionStopped
@@ -23,6 +24,32 @@ _ARTIFACT = re.compile(r'sha256:[0-9a-f]{64}\Z')
 
 def _canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
+
+
+def _refusal_fingerprint(document):
+    if not isinstance(document, Mapping):
+        return None
+    try:
+        cleaned = thaw_json_value(document)
+        provenance = cleaned.get('donor_provenance')
+        if isinstance(provenance, dict):
+            provenance.pop('chat_delivery_refusal', None)
+        return hashlib.sha256(_canonical(cleaned).encode()).hexdigest()
+    except (TypeError, ValueError):
+        return None
+
+
+def _has_matching_refusal(document):
+    if not isinstance(document, Mapping):
+        return False
+    provenance = document.get('donor_provenance')
+    if not isinstance(provenance, Mapping):
+        return False
+    marker = provenance.get('chat_delivery_refusal')
+    if not isinstance(marker, Mapping):
+        return False
+    sha = marker.get('document_sha256')
+    return isinstance(sha, str) and bool(_HASH.fullmatch(sha)) and sha == _refusal_fingerprint(document)
 
 
 def validate_comfy_media_notice(content):
@@ -105,11 +132,37 @@ class ComfyCompletionDelivery:
 
     def track(self, operation_id):
         row = self.comfy.operation_store.load(operation_id)
-        if 'chat_delivery_origin' not in row.document['donor_provenance']:
+        if 'chat_delivery_origin' not in row.document['donor_provenance'] or _has_matching_refusal(row.document):
             return
         with self._lock:
             self._admit_locked(operation_id)
         self.workflow.delivery.wake()
+
+    def _record_refusal(self, row, error):
+        if (row is None or not isinstance(getattr(row, 'revision', None), int)
+                or not isinstance(row.document, Mapping)
+                or not isinstance(row.document.get('donor_provenance'), Mapping)):
+            return None if row is None else getattr(row, 'revision', None)
+        fingerprint = _refusal_fingerprint(row.document)
+        if fingerprint is None:
+            return row.revision
+        saved = thaw_json_value(row.document)
+        saved['donor_provenance']['chat_delivery_refusal'] = dict(
+            reason=type(error).__name__,
+            document_sha256=fingerprint,
+        )
+        try:
+            updated = self.comfy.operation_store.save(
+                row.document_id,
+                saved,
+                expected_revision=row.revision,
+                command_id='comfy-notice-refused-' + fingerprint,
+            )
+            return updated.revision
+        except JobDocumentConflict:
+            return None
+        except Exception:
+            return row.revision
 
     def _check_active(self):
         if self.workflow.delivery._stop.is_set():
@@ -150,6 +203,8 @@ class ComfyCompletionDelivery:
             if control is not None:
                 control.check()
         check_active()
+        if _has_matching_refusal(row.document):
+            return True
         doc, _, _ = _validate_comfy_document(row)
         origin = validate_render_origin(doc['donor_provenance']['chat_delivery_origin'], doc['owner_id'])
         # Validate canonical ownership before any automatic collection side effect.
@@ -198,6 +253,7 @@ class ComfyCompletionDelivery:
                 session=capsule.session, operation_id=None, correlation_id=origin['request_id'],
                 events=(HarnessEventSpec(MEDIA_EVENT, {'content':content}),))[0]
         saved = thaw_json_value(doc)
+        saved['donor_provenance'].pop('chat_delivery_refusal', None)
         saved['donor_provenance']['chat_delivery_receipt'] = dict(notice_sha256=digest,
             event_id=recorded.event_id, event_hash=recorded.event_hash)
         self.comfy.operation_store.save(row.document_id, saved, expected_revision=row.revision,
@@ -227,6 +283,7 @@ class ComfyCompletionDelivery:
                         continue
                     revision = getattr(row, 'revision', None)
                     if ('chat_delivery_origin' in row.document.get('donor_provenance', {})
+                            and not _has_matching_refusal(row.document)
                             and (revision is None or self._settled.get(row.document_id) != revision)):
                         self._admit_locked(row.document_id)
                 self._cursor = page[-1].cursor if len(page) == 8 else None
@@ -236,6 +293,7 @@ class ComfyCompletionDelivery:
             with HTTPExecutionControl(30, self.workflow.delivery._stop) as control:
                 for operation_id in selected:
                     control.check()
+                    row = None
                     try:
                         row = self.comfy.operation_store.load(operation_id)
                         done = self._deliver(row, control=control)
@@ -250,12 +308,20 @@ class ComfyCompletionDelivery:
                                      code="comfy.ready_notice_record_missing", correlation={"operation_id": operation_id})
                         done = True
                     except (PermissionError, ValueError, TypeError) as error:
-                        note_failure("comfy.ready_notice_given_up",
-                                     "A picture-ready chat notice was given up because its delivery was refused or its record was invalid.",
-                                     component="comfy_completion_delivery", error=error,
-                                     code="comfy.ready_notice_refused", correlation={"operation_id": operation_id})
-                        self.failures.append((operation_id, type(error).__name__))
-                        done = True
+                        settled_revision = self._record_refusal(row, error)
+                        if settled_revision is None and row is not None and isinstance(getattr(row, 'revision', None), int):
+                            done = False
+                        else:
+                            note_failure("comfy.ready_notice_given_up",
+                                         "A picture-ready chat notice was given up because its delivery was refused or its record was invalid.",
+                                         component="comfy_completion_delivery", error=error,
+                                         code="comfy.ready_notice_refused", correlation={"operation_id": operation_id})
+                            self.failures.append((operation_id, type(error).__name__))
+                            if isinstance(settled_revision, int):
+                                with self._lock:
+                                    if len(self._settled) < 4096:
+                                        self._settled[operation_id] = settled_revision
+                            done = True
                     except HTTPExecutionStopped:
                         # Rotate the interrupted job before yielding to other deliveries.
                         with self._lock:
