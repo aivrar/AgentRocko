@@ -267,7 +267,7 @@ def test_stale_or_invalid_fences_do_not_publish(env, case):
     assert _authority(root, broker).snapshot() == before
 
 
-@pytest.mark.parametrize("case", ["admitted", "cancelled", "failed", "paused", "multi", "deps", "checks", "batch", "model", "review", "build"])
+@pytest.mark.parametrize("case", ["admitted", "cancelled", "failed", "paused", "multi", "deps", "checks", "model", "review", "build"])
 def test_ineligible_graphs_do_not_publish(env, case):
     authority, broker, root = env
     item = GlobalScheduledWork(_request(), (), 10, ())
@@ -279,8 +279,6 @@ def test_ineligible_graphs_do_not_publish(env, case):
         items = (item, other)
     elif case == "checks":
         items = (replace(item, acceptance_check_ids=("check",)),)
-    elif case == "batch":
-        items = (replace(item, request=replace(_request(), admission_class=AdmissionClass("batch"))),)
     elif case in {"model", "review", "build"}:
         items = (replace(item, request=replace(_request(), workload_kind=case)),)
     before = _create(authority, items)

@@ -2395,6 +2395,18 @@ class OrchestratorFabric:
         """Wave 19: whether the graph holds this capsule as archived (read after the caller's admission)."""
         return self._any_archived((capsule_id,))
 
+    def reclaim_archived_capsule_memory(self, capsule_id: str) -> dict[str, Any]:
+        """Wave 22: reclaim memory rows owned by an archived capsule without disturbing live capsules or inherited blocks."""
+        capsule_id = _identifier(capsule_id, "capsule_id")
+        if capsule_id == self.master_capsule_id:
+            raise ValueError("Master orchestrator memory cannot be reclaimed")
+        capsule = self._retained_capsule(capsule_id)
+        if capsule.status != "archived":
+            raise ValueError("Only archived capsules can have their retained memory reclaimed")
+        if self.memory is None:
+            return {"purged_records": 0, "purged_revisions": 0, "preserved_referenced_records": 0, "reclaimed_bytes": 0}
+        return self.memory.purge_capsule(capsule_id)
+
     def _bind_owner_branch(self, stream_id: str, owner_capsule_id: str) -> str | None:
         """Wave 19: route a new operation or workflow stream of a branch-owned capsule to that branch's file before
         its first event (these streams use the master's session, so the session route alone never moved them). A
@@ -4592,6 +4604,7 @@ class OrchestratorFabric:
         additional_input_bytes: int = 0,
         allow_pending_retry: bool = False,
         capacity_wait: Callable[..., Any] | None = None,
+        background_wake: bool = False,
     ) -> tuple[DurableOperationGraphAuthority, Any, Any]:
         if self.harness is None or self.resource_broker is None:
             raise RuntimeError("mediated chat requires the model harness and H2 broker")
@@ -4628,6 +4641,7 @@ class OrchestratorFabric:
                 owner_instance_id=capsule.capsule_id,
                 submitted_at_ns=now_ns,
                 additional_input_bytes=additional_input_bytes,
+                admission_class_override=("batch" if background_wake else None),
             )
             graph = GlobalWorkGraph(
                 GLOBAL_WORK_GRAPH_SCHEMA_VERSION,
@@ -4686,6 +4700,11 @@ class OrchestratorFabric:
         if allow_pending_retry and pending and request is None:
             raise ValueError("pending chat resource retry requires a prepared request")
         if allow_pending_retry and request is not None:
+            retry_admission = (
+                "batch"
+                if background_wake and stored_request.admission_class.name == "batch"
+                else None
+            )
             expected = governor.resource_request(
                 provider,
                 request,
@@ -4695,6 +4714,7 @@ class OrchestratorFabric:
                 owner_instance_id=capsule.capsule_id,
                 submitted_at_ns=stored_request.submitted_at_ns,
                 additional_input_bytes=additional_input_bytes,
+                admission_class_override=retry_admission,
             )
             mutable_fields = {
                 "requested",
@@ -4901,6 +4921,7 @@ class OrchestratorFabric:
         workflow_completion: bool = False,
         capacity_wait: Callable[..., Any] | None = None,
         finish_check: Callable[[], str | None] | None = None,
+        background_wake: bool = False,
     ) -> MediatedHarnessOperationComposition:
         if self.harness is None or self.resource_broker is None:
             raise RuntimeError("mediated chat requires the model harness and H2 broker")
@@ -4970,6 +4991,7 @@ class OrchestratorFabric:
             additional_input_bytes=additional_input_bytes,
             allow_pending_retry=allow_pending_retry,
             capacity_wait=capacity_wait,
+            background_wake=background_wake,
         )
         try:
             if binding.phase == "chat" and request is not None and frozen_catalog is None:
@@ -5097,6 +5119,7 @@ class OrchestratorFabric:
         mediated: bool,
         workflow_completion: bool = False,
         finish_check: Callable[[], str | None] | None = None,
+        background_wake: bool = False,
     ) -> Iterator[ChatModelExecution]:
         if type(resuming) is not bool or type(mediated) is not bool:
             raise TypeError("resuming and mediated must be booleans")
@@ -5157,6 +5180,7 @@ class OrchestratorFabric:
                 allow_pending_retry=True,
                 workflow_completion=workflow_completion,
                 finish_check=finish_check,
+                background_wake=background_wake,
             )
             authority = composition.executor.operation_graph
             owned_workload = composition.runner.workload
@@ -5169,6 +5193,7 @@ class OrchestratorFabric:
                 request=request,
                 additional_input_bytes=0,
                 allow_pending_retry=True,
+                background_wake=background_wake,
             )
             lease_id = owned_workload.lease_id
             fencing_token = owned_workload.fencing_token
@@ -5218,10 +5243,16 @@ class OrchestratorFabric:
                         note_missing_catalog(self, capsule, request_id, provider)
                         try:
                             def invoke(exchange):
+                                wake_override = (
+                                    "batch"
+                                    if background_wake and owned_lease.receipt.request.admission_class.name == "batch"
+                                    else None
+                                )
                                 if exchange.request_id == request_id:
                                     return governor.execute_borrowed(
                                         provider, exchange, phase="chat", receipt=owned_lease.receipt,
                                         cancellation=combined, on_stream_event=on_stream_event,
+                                        admission_class_override=wake_override,
                                     )
                                 # The first exchange settled its own quota. Free its slot before
                                 # admitting the larger retry against this same capsule and workload.
@@ -5232,6 +5263,7 @@ class OrchestratorFabric:
                                 return governor.execute(
                                     provider, exchange, phase="chat", operation_id=operation_id, workload_id=workload_id,
                                     owner_instance_id=capsule.capsule_id, cancellation=combined, on_stream_event=on_stream_event,
+                                    admission_class_override=("batch" if background_wake else None),
                                 )
 
                             result = self.harness.runtime._chat_reply_attempts(
@@ -6713,6 +6745,7 @@ class OrchestratorFabric:
                     workflow_completion=(not is_production_stage and not is_application_update and not is_model_backup
                                          and not is_mailbox_wake and task_continuation is None),
                     finish_check=finish_check,
+                    background_wake=is_mailbox_wake,
                 ) as execution:
                     # A deferred notice has not started work on any model. Pin
                     # only after conversation and resource admission succeed;
@@ -6783,7 +6816,11 @@ class OrchestratorFabric:
                 or resource_request.workload_id != workload_id
                 or resource_request.owner_instance_id != capsule_id
                 or resource_request.workload_kind != "chat"
-                or resource_request.admission_class.name != "interactive"
+                or (
+                    resource_request.admission_class.name not in {"batch", "interactive"}
+                    if is_mailbox_wake
+                    else resource_request.admission_class.name != "interactive"
+                )
                 or node.dependency_workload_ids
                 or node.acceptance_check_ids
                 or node.estimated_duration_ns != resource_request.lease_duration_ns

@@ -193,7 +193,8 @@ class WorkflowCompletionDelivery:
         self._now = time.monotonic
         # Created and never run: its journal stream and head. Nothing can complete until that journal grows.
         self._unrun_hints = {}
-        self._busy_probes = {}  # Process-local hints, never execution authority.
+        self._busy_probes = {}
+        self._busy_races = {}  # Process-local hints, never execution authority.
         self._health_state = "stopped"
         self._retry_attempt = 0
         self._retry_at_ms = 0
@@ -803,6 +804,12 @@ class WorkflowCompletionDelivery:
         return capsule, events, kinds
 
     def validate_notice(self, workflow_id, session, notice, *, task_sha256=None):
+        with self.runtime._lock:
+            if (
+                getattr(self.runtime, "_global_cleanup_halt", False)
+                or workflow_id in self.runtime._cleanup_workflows
+            ):
+                raise ValueError("workflow is quarantined pending cleanup verification")
         config = self.runtime.controller._journal(workflow_id).snapshot()["config"]
         root = self.journal.validate_workflow(config)
         if root["turns"].get(workflow_id) != notice.request_id:
@@ -1030,12 +1037,14 @@ class WorkflowCompletionDelivery:
                 # deadline still bounds this wait, including after a restart.
                 if self.clock() >= root["expires_at_ns"]:
                     return update("blocked", reason="continuation_lifetime_exhausted")
-                if self.fabric.notification_busy(capsule.capsule_id) is not None:
+                busy_reason = self.fabric.notification_busy(capsule.capsule_id)
+                if busy_reason is not None:
+                    probe_cooldown = 5_000_000_000 if busy_reason == "session_busy" else 30_000_000_000
                     with self._lock:
                         if len(self._busy_probes) >= 32:
                             self._busy_probes.pop(next(iter(self._busy_probes)))
                         self._busy_probes[workflow_id] = (
-                            min(root["expires_at_ns"], self.clock() + 30_000_000_000), saved)
+                            min(root["expires_at_ns"], self.clock() + probe_cooldown), saved)
                     return saved
             try:
                 self.journal.reserve_turn(config, request_id)
@@ -1072,6 +1081,55 @@ class WorkflowCompletionDelivery:
                                  code="deferral_after_model_start", correlation={"workflow_id": workflow_id},
                                  reason=getattr(error, "reason", None))
                     return update("indeterminate", reason="deferral_after_model_start")
+                now_ns = self.clock()
+                if not started and now_ns >= root["expires_at_ns"]:
+                    return update("blocked", reason="continuation_lifetime_exhausted")
+                if error.reason == "session_busy" and not started:
+                    # Wave 22: a session_busy race with foreground or wake work is
+                    # ordinary waiting (even if the lock already cleared). Maintain the
+                    # exact invariant `revision + 2 * remaining_deferrals <= 234` so that
+                    # even across sleep-extended lifetimes and switches to resource_capacity
+                    # or conversation_busy, delivery can never exhaust the 240-receipt
+                    # non-terminal journal bound.
+                    remaining_deferrals = max(
+                        0,
+                        int(root["limits"]["max_deferrals"])
+                        - (0 if saved is None else saved["deferrals"]),
+                    )
+                    busy_rev_ceiling = max(4, 240 - 2 * remaining_deferrals - 6)
+                    post_deferred_rev = revision + 1
+                    if post_deferred_rev <= busy_rev_ceiling:
+                        with self._lock:
+                            races = self._busy_races.get(workflow_id, 0) + 1
+                            if len(self._busy_races) >= 64 and workflow_id not in self._busy_races:
+                                self._busy_races.pop(next(iter(self._busy_races)))
+                            self._busy_races[workflow_id] = races
+                        delay_ns = (
+                            5_000_000_000 if races <= 8
+                            else 15_000_000_000 if races <= 16
+                            else 30_000_000_000
+                        )
+                        remaining_pairs = (busy_rev_ceiling - post_deferred_rev) // 2
+                        remaining_ns = root["expires_at_ns"] - now_ns
+                        if remaining_pairs <= 0:
+                            next_at = root["expires_at_ns"]
+                        else:
+                            if post_deferred_rev >= 32:
+                                paced_ns = (remaining_ns + remaining_pairs - 1) // remaining_pairs
+                                if paced_ns > delay_ns:
+                                    delay_ns = paced_ns
+                            next_at = min(root["expires_at_ns"], now_ns + delay_ns)
+                        deferred_row = update(
+                            "deferred",
+                            reason=error.reason,
+                            deferrals=(0 if saved is None else saved["deferrals"]),
+                            next_attempt_at_ns=next_at,
+                        )
+                        with self._lock:
+                            if len(self._busy_probes) >= 32:
+                                self._busy_probes.pop(next(iter(self._busy_probes)))
+                            self._busy_probes[workflow_id] = (next_at, deferred_row)
+                        return deferred_row
                 count = (0 if saved is None else saved["deferrals"]) + 1
                 if count >= root["limits"]["max_deferrals"]:
                     note_failure("workflow_delivery.deferral_limit_failed",
@@ -1082,7 +1140,7 @@ class WorkflowCompletionDelivery:
                     return update("blocked", reason="delivery_deferral_limit", deferrals=count)
                 delay = notification_retry_delay(count)
                 return update("deferred", reason=error.reason, deferrals=count,
-                              next_attempt_at_ns=self.clock() + delay * 1_000_000_000)
+                              next_attempt_at_ns=min(root["expires_at_ns"], now_ns + delay * 1_000_000_000))
             except Exception as error:
                 _, current_events, current = self._evidence(workflow_id, notice)
                 if "chat.notification.cancelled" in current:

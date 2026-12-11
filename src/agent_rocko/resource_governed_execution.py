@@ -435,6 +435,7 @@ class HarnessResourceGovernor:
         submitted_at_ns: int | None = None,
         additional_input_bytes: int = 0,
         lease_duration_ns: int | None = None,
+        admission_class_override: str | None = None,
     ) -> GlobalResourceRequest:
         """Build the exact H2 request used by direct or supervisor-owned execution. A workflow round may give its
         steps a longer lease (Source307b, A1); the default is the configured one."""
@@ -446,6 +447,14 @@ class HarnessResourceGovernor:
         if not isinstance(request, ModelRequest):
             raise TypeError("request must be a ModelRequest")
         workload_kind, admission_class, priority, preemptible = _HARNESS_PHASES[phase]
+        if admission_class_override is not None:
+            if admission_class_override != "batch":
+                raise ValueError("admission_class_override supports only 'batch'")
+            # Wave 22: autonomous background mailbox wakes share batch capacity and
+            # never consume human interactive_reserve or starve waiting interactive chats.
+            admission_class = "batch"
+            priority = 500
+            preemptible = True
         admitted_at_ns = self.clock_ns() if submitted_at_ns is None else submitted_at_ns
         provider_id = executor.route.provider_id
         phase_resource = self.phase_resources[phase]
@@ -520,6 +529,7 @@ class HarnessResourceGovernor:
         capacity_wait: Callable[..., Any] | None = None,
         owner_instance_id: str | None = None,
         additional_input_bytes: int = 0,
+        admission_class_override: str | None = None,
     ) -> ModelExecutionResult:
         if cancellation is not None and cancellation.is_set():
             raise ModelExecutionCancelled()
@@ -531,6 +541,7 @@ class HarnessResourceGovernor:
             workload_id=workload_id,
             owner_instance_id=owner_instance_id,
             additional_input_bytes=additional_input_bytes,
+            admission_class_override=admission_class_override,
         )
         return _execute_governed_model(
             executor=executor,
@@ -557,6 +568,7 @@ class HarnessResourceGovernor:
         receipt: GlobalResourceLeaseReceipt,
         cancellation: CancellationSignal | None = None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
+        admission_class_override: str | None = None,
     ) -> ModelExecutionResult:
         """Execute under the exact supervisor-owned lease without admitting twice."""
 
@@ -574,6 +586,7 @@ class HarnessResourceGovernor:
             lease_duration_ns=(receipt.request.lease_duration_ns
                                if self.lease_duration_ns <= receipt.request.lease_duration_ns
                                <= MAX_RESOURCE_LEASE_DURATION_NS else None),
+            admission_class_override=admission_class_override,
         )
         exact_fields_match = all(
             getattr(expected, field) == getattr(receipt.request, field)

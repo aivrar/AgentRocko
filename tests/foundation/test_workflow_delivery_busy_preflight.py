@@ -63,10 +63,10 @@ def test_real_admission_race_keeps_existing_deferral_limit(tmp_path, monkeypatch
     _completed_without_delivery(scenario, runtime)
     notice = runtime.completion_notice(scenario.workflow_id)
     runtime.delivery.journal.update_delivery(scenario.workflow_id, notice.request_id,
-        'deferred', expected_revision=0, deferrals=31, reason='session_busy')
+        'deferred', expected_revision=0, deferrals=31, reason='resource_capacity')
     monkeypatch.setattr(scenario.fabric, 'notification_busy', lambda capsule_id: None)
     def collide(**kwargs):
-        raise HarnessNotificationDeferred('session_busy')
+        raise HarnessNotificationDeferred('resource_capacity')
     monkeypatch.setattr(scenario.fabric, 'notify', collide)
     result = runtime.delivery.deliver_one(scenario.workflow_id)
     assert result['state'] == 'blocked'

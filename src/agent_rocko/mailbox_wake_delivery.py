@@ -1044,7 +1044,7 @@ class MailboxWakeDelivery:
             or resource_request.workload_id != workload_id
             or resource_request.owner_instance_id != capsule.capsule_id
             or resource_request.workload_kind != "chat"
-            or resource_request.admission_class.name != "interactive"
+            or resource_request.admission_class.name not in {"batch", "interactive"}
             or node.dependency_workload_ids
             or node.acceptance_check_ids
             or node.estimated_duration_ns != resource_request.lease_duration_ns

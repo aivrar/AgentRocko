@@ -160,7 +160,10 @@ def save_policy(*, store, capsule_id, policy, expected_revision, command_id, act
             raw=_encoded(record)
             if (len(raw)>2048 or (state is None and connection.execute('SELECT COUNT(*) FROM cleanup_policies').fetchone()[0]>=MAX_POLICIES)):
                 raise MemoryCapacityError('Memory policy retention is full; no policy changed')
-            check_capacity(connection, store, len(raw), enabled_delta=int(policy['enabled']) - int(current is not None and current['policy']['enabled']))
+            enabled_delta = int(policy['enabled']) - int(current is not None and current['policy']['enabled'])
+            check_capacity(connection, store, len(raw), enabled_delta=enabled_delta)
+            if enabled_delta >= 0 and hasattr(store, 'check_capsule_quota'):
+                store.check_capsule_quota(connection, capsule_id, len(raw), is_new_record=False)
             digest=_digest(raw)
             connection.execute('INSERT INTO cleanup_policy_revisions VALUES(?,?,?,?,?,?)',
                 (capsule_id,record['revision'],command_id,request_hash,raw,digest))
@@ -188,6 +191,8 @@ def _retain_run(connection, store, record, now_ms, due_ms, result):
     if len(raw)>8192:
         raise MemoryCapacityError('Memory retention cannot preserve cleanup evidence')
     check_capacity(connection, store, len(raw))
+    if hasattr(store, 'check_capsule_quota'):
+        store.check_capsule_quota(connection, record['capsule_id'], len(raw), is_new_record=False)
     connection.execute('INSERT INTO cleanup_runs(capsule_id,policy_revision,due_ms,document,sha256) VALUES(?,?,?,?,?)',
         (record['capsule_id'],record['revision'],due_ms,raw,_digest(raw)))
     connection.execute('UPDATE capacity SET bytes=bytes+?,revisions=revisions+1 WHERE singleton=1',(len(raw),))
@@ -206,7 +211,7 @@ def run_due(*, store, now_ms, check):
             connection.execute('BEGIN IMMEDIATE')
             try:
                 state,record=_current(connection,due['capsule_id'])
-                if state['next_due_ms'] is None or state['next_due_ms']>now_ms:
+                if state is None or state['next_due_ms'] is None or state['next_due_ms']>now_ms:
                     connection.rollback();return None
                 verify=lambda:check(record['actor'],record['capsule_id'])
                 verify();policy=record['policy']
