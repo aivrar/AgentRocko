@@ -43,7 +43,7 @@ class HistoryStatusVerifyScope(unittest.TestCase):
         if hasattr(self.store, "_wal_holder"):
             self.addCleanup(self.store._wal_holder.close)
         self.archive = HistoricalArchiveIndex(self.store, root / "history.sqlite3")
-        self.capsules = tuple(NS(capsule_id=item, session=_session(item)) for item in CAPSULES)
+        self.capsules = tuple(NS(capsule_id=item, session=_session(item), status="active") for item in CAPSULES)
         self.stream = {item.capsule_id: session_stream_id(item.session) for item in self.capsules}
         self.said = 0
         for capsule_id in CAPSULES:
