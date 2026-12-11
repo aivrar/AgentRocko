@@ -1599,7 +1599,7 @@ class OperationDebugLog:
                             continue
                         try:
                             decoding = time.perf_counter()
-                            record = json.loads(line)
+                            record = json.loads(line.decode("utf-8"))
                             work["decode"] += time.perf_counter() - decoding
                         except (UnicodeDecodeError, json.JSONDecodeError) as error:
                             work["decode"] += time.perf_counter() - decoding  # G3: a failed decode is decode time.

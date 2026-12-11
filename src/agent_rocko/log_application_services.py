@@ -1146,9 +1146,18 @@ def build_log_application_service_binding(
                 "logs.invalid_request", "Log query input is invalid"
             ) from exc
         except OperationDebugLogReadError as exc:
+            detail = ""
+            matched = re.fullmatch(r"invalid operation log record: ([A-Za-z0-9._-]+:[0-9]+)", str(exc))
+            if matched is not None:
+                cause = type(exc.__cause__).__name__ if exc.__cause__ is not None else ""
+                suffix = f", {cause}" if cause else ""
+                detail = (
+                    f" ({matched.group(1)}{suffix}). Retry with allow_partial: true to skip damaged rows, "
+                    "or narrow the time window with last_minutes or include_archives: false"
+                )
             raise ApplicationServiceError(
                 "logs.integrity_failed",
-                "The durable operation log could not be read safely",
+                "The durable operation log could not be read safely" + detail,
                 status=500,
             ) from exc
         finally:

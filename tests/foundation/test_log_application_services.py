@@ -133,3 +133,43 @@ def test_logs_read_fails_closed_on_corrupt_durable_record(tmp_path):
 
     assert result.status == 500
     assert result.as_dict()["error"]["code"] == "logs.integrity_failed"
+    assert "operations.jsonl:1" in result.as_dict()["error"]["message"]
+    assert "allow_partial: true" in result.as_dict()["error"]["message"]
+
+
+def test_logs_read_handles_nul_padded_and_bad_utf8_archive_rows_cleanly(tmp_path):
+    import gzip
+    import json
+
+    operation_log, registry = _registry(tmp_path)
+    operation_log.emit(level="INFO", event_type="task.event", component="test", message="first valid", outcome="ok", correlation={"operation_id": "t-1"})
+    operation_log.emit(level="INFO", event_type="task.event", component="test", message="second valid", outcome="ok", correlation={"operation_id": "t-1"})
+    valid_lines = operation_log.path.read_bytes().splitlines(keepends=True)
+    assert len(valid_lines) == 2
+
+    # Archive with a crash-induced NUL-padded line (which previously triggered json.loads UTF-32-BE guessing)
+    # and a genuinely invalid UTF-8 line between two valid matching rows.
+    archive = operation_log.log_root / "operations.20261206T212835964720Z.15bf15fc.jsonl.gz"
+    nul_padded = (b"\x00" * 16) + valid_lines[0]
+    bad_utf8 = b'{"message":"\xff\xfe"}\n'
+    with gzip.open(archive, "wb") as handle:
+        handle.write(valid_lines[0])
+        handle.write(nul_padded)
+        handle.write(bad_utf8)
+        handle.write(valid_lines[1])
+    operation_log.path.write_bytes(b"")
+
+    strict = registry.invoke("logs.read", _context(), {"task_id": "t-1", "limit": 10})
+    assert strict.status == 500
+    err = strict.as_dict()["error"]
+    assert err["code"] == "logs.integrity_failed"
+    assert f"{archive.name}:2" in err["message"]
+    assert "JSONDecodeError" in err["message"]
+    assert "allow_partial: true" in err["message"]
+
+    partial = registry.invoke("logs.read", _context(), {"task_id": "t-1", "limit": 10, "allow_partial": True})
+    assert partial.status == 200
+    body = partial.as_dict()["result"]
+    assert body["skipped_records"] == 2
+    assert [row["message"] for row in body["records"]] == ["first valid", "second valid"]
+    assert json.dumps(body)
