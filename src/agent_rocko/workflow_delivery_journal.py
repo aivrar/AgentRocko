@@ -157,7 +157,7 @@ class WorkflowDeliveryJournal:
     @staticmethod
     def root_id(origin):
         _require(type(origin) is dict and origin.get("kind") in {
-            "user_message", "manual_workflow"}, "untrusted continuation origin")
+            "user_message", "manual_workflow", "mailbox_wake"}, "untrusted continuation origin")
         _require(len(json.dumps(origin).encode("utf-8")) <= 4096,
                  "continuation origin is too large")
         return "workflow-root-" + _hash(origin)

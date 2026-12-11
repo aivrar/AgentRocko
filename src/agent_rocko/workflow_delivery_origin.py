@@ -110,6 +110,23 @@ def resolve_workflow_continuation(runtime, context, *, owner_capsule_id, command
             return {'origin': delivery.continuation_origin(notice)}
         if attach_workload and source.payload.get("task_continuation_sha256") is not None:
             raise PermissionError("a nested return cannot attach another child workflow")
+        if content.get("origin") == "mailbox.wake":
+            from .mailbox_wake_notice import MailboxWakeNotice
+            delivery = getattr(fabric, "mailbox_wake_delivery", None)
+            if delivery is None:
+                raise PermissionError("Mailbox wake authority is not composed")
+            notice = delivery.accepted_notice(source)
+            if not isinstance(notice, MailboxWakeNotice) or notice.request_id != request_id:
+                raise PermissionError("Mailbox wake origin notification provenance mismatch")
+            return {"origin": {
+                "kind": "mailbox_wake",
+                "stream_id": source.stream_id,
+                "event_id": source.event_id,
+                "event_hash": source.event_hash,
+                "capsule_id": capsule_id,
+                "request_id": request_id,
+                "wake_id": notice.as_dict()["wake"]["wake_id"],
+            }}
         if content.get("origin") == "production.stage":
             from .production_stage_notice import ProductionStageNotice
             delivery = getattr(runtime, "production_stage_delivery", None)

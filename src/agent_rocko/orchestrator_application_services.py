@@ -1610,6 +1610,8 @@ def build_orchestrator_application_service_bindings(
     ) -> Mapping[str, Any]:
         try:
             action = _text(payload.get("action"), "action", maximum=32)
+            if isinstance(payload.get("command_id"), str) and payload["command_id"].startswith("host.standing."):
+                raise PermissionError("command_id uses a reserved host prefix")
             if action in _PERSON_ONLY_MANAGEMENT_ACTIONS and not _person_call(context):
                 # LRN1a-r2: refuse before the shared authority check takes any graph snapshot.
                 raise PermissionError("Sending a skill candidate to qualification is the person's action")
@@ -1860,6 +1862,8 @@ def build_orchestrator_application_service_bindings(
                     workflow_runtime, context, owner_capsule_id=caller,
                     command_id=str(payload.get("command_id", payload.get("run_id", ""))),
                 )
+                source = (origin["origin"] if "origin" in origin
+                          else workflow_runtime.delivery.journal.root(origin["root_id"])["origin"])
                 if action in {"run_workflow", "control_workflow"}:
                     target = workflow_controller._journal(payload.get("workflow_id")).snapshot()["config"]
                     root = workflow_runtime.delivery.journal.validate_workflow(target)
@@ -1867,9 +1871,7 @@ def build_orchestrator_application_service_bindings(
                                      workflow_runtime.delivery.journal.root_id(origin["origin"]))
                     if root["root_id"] != expected_root:
                         from .task_new_projects import continues_own_work
-                        source = (origin["origin"] if "origin" in origin
-                                  else workflow_runtime.delivery.journal.root(origin["root_id"])["origin"])
-                        if not continues_own_work(fabric, caller, target, source, root):
+                        if source.get("kind") == "mailbox_wake" or not continues_own_work(fabric, caller, target, source, root):
                             raise PermissionError(
                                 "This workflow belongs to an earlier task; exact approval is required. "
                                 "Use application.orchestrators.manage with payload containing "
@@ -1878,6 +1880,15 @@ def build_orchestrator_application_service_bindings(
                                 "Keep the original IDs: changing them does not grant authority. "
                                 "No workflow run or control was performed."
                             )
+                if source.get("kind") == "mailbox_wake":
+                    if getattr(fabric, "task_execution_authority", None) is None:
+                        raise PermissionError("Standing autonomous grant authority is unavailable")
+                    fabric.task_execution_authority.standing.authorize_coordination(
+                        context=context,
+                        action=action,
+                        payload=payload,
+                        origin=source,
+                    )
             if action == 'authorize_workflow_builds':
                 _fields(payload, {'action', 'workflow_id', 'isolated_builds'})
                 require_workflow_admission(context)
@@ -2768,13 +2779,34 @@ def build_orchestrator_application_service_bindings(
                     payload,
                     {"action", "owner_capsule_id", "message_id", "state", "command_id"},
                 )
+                owner_id = _text(payload.get("owner_capsule_id"), "owner_capsule_id")
+                msg_id = _text(payload.get("message_id"), "message_id")
+                expected_msg_seq = None
+                if context.task_grant is not None:
+                    mailbox = next(
+                        (
+                            item
+                            for item in fabric.agent_graph.snapshot().mailboxes
+                            if item.owner_agent_id == owner_id
+                        ),
+                        None,
+                    )
+                    target_msg = (
+                        None
+                        if mailbox is None
+                        else next((m for m in mailbox.messages if m.message_id == msg_id), None)
+                    )
+                    if target_msg is None:
+                        raise PermissionError("Target mailbox message was not found")
+                    if target_msg.message_type == "control":
+                        raise PermissionError("Automatic grants cannot transition control messages")
+                    expected_msg_seq = int(target_msg.sequence)
                 return fabric.transition_message(
-                    owner_capsule_id=_text(
-                        payload.get("owner_capsule_id"), "owner_capsule_id"
-                    ),
-                    message_id=_text(payload.get("message_id"), "message_id"),
+                    owner_capsule_id=owner_id,
+                    message_id=msg_id,
                     state=_text(payload.get("state"), "state"),
                     command_id=_text(payload.get("command_id"), "command_id"),
+                    expected_message_sequence=expected_msg_seq,
                 )
             raise ValueError("orchestrator management action is unsupported")
         except BaseException as exc:
@@ -2792,7 +2824,7 @@ def build_orchestrator_application_service_bindings(
             principal_id=context.principal.principal_id,
             capsule_id=capsule_id,
             permission=(
-                "read_content" if action in {"pending", "status"} else "publish_content"
+                "read_content" if action in {"pending", "status", "standing_grants"} else "publish_content"
             ),
         )
         if action in {"pending", "status"}:
@@ -2940,6 +2972,90 @@ def build_orchestrator_application_service_bindings(
             _fields(payload, {"action", "capsule_id", "request_id"})
             return fabric.task_execution_authority.revoke(context.principal, capsule_id=capsule_id,
                 request_id=_text(payload.get("request_id"), "request_id"))
+        if action == "grant_standing":
+            _fields(
+                payload,
+                {
+                    "action",
+                    "capsule_id",
+                    "grant_id",
+                    "max_daily_effects",
+                    "max_effects_per_wake",
+                    "lifetime_seconds",
+                    "expires_at_ns",
+                    "allowed_trigger_kinds",
+                    "allowed_sender_ids",
+                    "allowed_tools",
+                    "note",
+                    "command_id",
+                },
+            )
+            kwargs: dict[str, Any] = {"capsule_id": capsule_id}
+            if payload.get("grant_id") is not None:
+                kwargs["grant_id"] = _text(payload.get("grant_id"), "grant_id")
+            if payload.get("max_daily_effects") is not None:
+                kwargs["max_daily_effects"] = _integer(
+                    payload.get("max_daily_effects"), "max_daily_effects", minimum=1, maximum=500
+                )
+            if payload.get("max_effects_per_wake") is not None:
+                kwargs["max_effects_per_wake"] = _integer(
+                    payload.get("max_effects_per_wake"), "max_effects_per_wake", minimum=1, maximum=64
+                )
+            if payload.get("lifetime_seconds") is not None:
+                kwargs["lifetime_seconds"] = _integer(
+                    payload.get("lifetime_seconds"), "lifetime_seconds", minimum=60, maximum=365 * 86_400
+                )
+            if payload.get("expires_at_ns") is not None:
+                kwargs["expires_at_ns"] = _integer(
+                    payload.get("expires_at_ns"), "expires_at_ns", minimum=1, maximum=2**63 - 1
+                )
+            if "allowed_trigger_kinds" in payload:
+                kwargs["allowed_trigger_kinds"] = _array(
+                    payload.get("allowed_trigger_kinds"), "allowed_trigger_kinds", maximum=8
+                )
+            if "allowed_sender_ids" in payload:
+                kwargs["allowed_sender_ids"] = _array(
+                    payload.get("allowed_sender_ids"), "allowed_sender_ids", maximum=64
+                )
+            if "allowed_tools" in payload:
+                kwargs["allowed_tools"] = _array(
+                    payload.get("allowed_tools"), "allowed_tools", maximum=64
+                )
+            if "note" in payload and payload.get("note") is not None:
+                note_val = payload.get("note")
+                if not isinstance(note_val, str) or len(note_val.encode("utf-8")) > 256:
+                    raise ValueError("note must be a string up to 256 UTF-8 bytes")
+                kwargs["note"] = note_val
+            if payload.get("command_id") is not None:
+                kwargs["command_id"] = _text(payload.get("command_id"), "command_id")
+            return fabric.task_execution_authority.standing.grant(
+                context.principal, **kwargs
+            )
+        if action == "revoke_standing":
+            _fields(payload, {"action", "capsule_id", "grant_id", "reason"})
+            reason = (
+                "operator_revoked"
+                if payload.get("reason") is None
+                else _text(payload.get("reason"), "reason", maximum=256)
+            )
+            return fabric.task_execution_authority.standing.revoke(
+                context.principal,
+                capsule_id=capsule_id,
+                grant_id=_text(payload.get("grant_id"), "grant_id"),
+                reason=reason,
+            )
+        if action == "standing_grants":
+            _fields(payload, {"action", "capsule_id", "include_inactive"})
+            include_inactive = (
+                True
+                if "include_inactive" not in payload
+                else _boolean(payload.get("include_inactive"), "include_inactive")
+            )
+            return fabric.task_execution_authority.standing.status(
+                context.principal,
+                capsule_id=capsule_id,
+                include_inactive=include_inactive,
+            )
         if action == "revoke_workspace_task":
             _fields(payload, {"action", "capsule_id", "request_id"})
             return fabric.task_workspace_authority.revoke(context.principal, capsule_id=capsule_id,

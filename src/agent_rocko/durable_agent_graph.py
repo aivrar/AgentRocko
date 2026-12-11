@@ -1100,6 +1100,11 @@ class DurableAgentGraphAuthority:
             observed_at_ns=observed_at_ns,
         )
 
+    @staticmethod
+    def _reject_reserved_command_id(command_id: str) -> None:
+        if isinstance(command_id, str) and command_id.startswith("host.standing."):
+            raise DurableAgentGraphConflict("command_id uses a reserved host prefix")
+
     def _commit(
         self,
         *,
@@ -1109,6 +1114,7 @@ class DurableAgentGraphAuthority:
         _before_publish: Callable[[bool], None] | None = None,
         _check_state: Callable[[AgentGraphSnapshot], None] | None = None,
     ) -> DurableAgentGraphResult:
+        self._reject_reserved_command_id(command_id)
         full_payload = {
             "schema_version": AGENT_GRAPH_SCHEMA_VERSION,
             "graph_id": self.graph_id,
@@ -1242,6 +1248,7 @@ class DurableAgentGraphAuthority:
             row.pop('created_at_ns')
             permissions.append(row)
         command = {'action': 'create_shared_capsule', 'capsule': identity, 'grants': permissions}
+        self._reject_reserved_command_id(command_id)
         try:
             with self._mutation_lease():
                 existing = self.event_store.read_correlation(self.stream_id, command_id)
@@ -1548,6 +1555,7 @@ class DurableAgentGraphAuthority:
             "expected_schedule_revision": expected_schedule_revision,
             "observed_at_ns": observed_at_ns,
         }
+        self._reject_reserved_command_id(command_id)
         try:
             with self._mutation_lease():
                 existing = self.event_store.read_correlation(self.stream_id, command_id)

@@ -1033,7 +1033,14 @@ class MediatedToolExecutor:
             # Grant revalidation can take other locks. Reserve the settings writer
             # only for the final level check and the durable execution decision.
             guard = getattr(self.task_approval_authority, "guard_effect_preparation", None) if effectful else None
-            with guard() if guard is not None else nullcontext():
+            standing_guard = (
+                getattr(self.task_approval_authority, "guard_standing_preparation", None)
+                if effectful and run_approval is not None and run_approval.task_grant is not None
+                else None
+            )
+            with (guard() if guard is not None else nullcontext()), (
+                standing_guard(invocation, run_approval) if standing_guard is not None else nullcontext()
+            ):
                 now_ns = self.clock_ns()
                 self._validate_active_workload(invocation, now_ns=now_ns)
                 if effectful:
