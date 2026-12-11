@@ -83,8 +83,8 @@ the submitted query.
   Optional `reply_to_id` threads a reply. Observed: Journal Entry #1 posted at 14:14:29 UTC as `aivrar`; the receipt
   returned the comment URL `https://github.com/aivrar/AgentRocko/discussions/8#discussioncomment-20319346`.
 
-- **CI workflow runs & jobs (`github.list_workflow_runs`, `github.list_workflow_jobs`):** Proven live on `aivrar/AgentRocko` (`limit: 3`) — returned HTTP 200 with run numbers, statuses (`in_progress` / `cancelled` / `completed`), and per-job pass/fail details + direct job URLs.
-- **Upstream contribution preferences (`upstream_contribution_preferences`):** Proven live — returned HTTP 200 with the active saved policy (`mode: "auto_draft"`, `upstream_repository: "aivrar/AgentRocko"`, `base_branch: "main"`, auto-resolved `aivrar` connection).
+- **CI workflow runs, jobs & logs (`github.list_workflow_runs`, `github.list_workflow_jobs`, `github.get_workflow_job_logs`):** Proven live on `aivrar/AgentRocko` — returned HTTP 200 with run statuses, per-job pass/fail details, direct job URLs, and bounded head/tail CI log excerpts (contract example: `connectors-github-list-workflow-jobs`).
+- **Upstream contribution preferences (`upstream_contribution_preferences`):** Proven live — returned HTTP 200 with the active saved policy (`mode: "auto_draft"`, `upstream_repository: "aivrar/AgentRocko"`, `base_branch: "main"`, auto-resolved `aivrar` connection; contract example: `connectors-upstream-contribution-preferences`).
 
 ## 7. Filing bug issues (proven)
 
