@@ -36,10 +36,25 @@ Files page with `offset` and `max_chars`. One read returns at most 50,000 charac
 ```
 then the same call with `"offset": 50000`. Observed: a 66,307-character file read completely in two calls.
 
-## 4. Code search
+## 4. Code search (scoped request proven)
 
-`github.search_code` takes `owner` and `repo` as **separate fields**. A `repo:` filter inside the query text
-is refused. On a private repo, "no results" is not proof of absence. To be sure, read the files themselves (sections 2 and 3).
+Call `github.search_code` on `application.connectors.invoke`. Supply `owner` and `repo` inside
+`arguments` so the connection can check the repository allowlist. The GitHub adapter adds the
+`repo:owner/repo` qualifier to the search query.
+```json
+{"action": "github.search_code", "connection_id": "<id>",
+ "arguments": {"owner": "aivrar", "repo": "AgentRocko", "query": "tts.runtime_unavailable", "limit": 5}}
+```
+
+Observed on the public repo: HTTP 200 with `scope_limited: true`, `page: 1`, `count: 0`, and
+`results: []`. A follow-up with `managed_runtime_state` also returned HTTP 200 and an empty first page.
+The connector checks scope for the returned page and provides no global search count. Read the file
+directly when you need to confirm whether a term exists.
+
+**Allowlist gotcha:** Supplying `repo:aivrar/AgentRocko` only inside `query` leaves the explicit
+`owner` and `repo` fields missing and can return HTTP 403 `connectors.policy_denied`. An earlier
+search was refused as outside the connection's allowed repository list. Its log did not include
+the submitted query.
 
 ## 5. Security alerts
 
