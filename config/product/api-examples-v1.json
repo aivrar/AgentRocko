@@ -7773,6 +7773,43 @@
         "timeout_seconds": 180
       },
       "notes": "Use application.omni.generate with the actual loaded worker ID, fresh operation_id/idempotency_key for NEW work. Read schema/dry_run via application.omni.generate.observe. full generates melody and chords, melody plans melody only, off generates directly. Saved ABC can be supplied as request.abc with full/melody. Return actual WAV/score/music-token artifact IDs already saved in Media, and any warning. max_duration_s is an upper bound constrained by model context plus actual text/score; a capped excerpt may be unfinished. Recover uncertain output by its original operation ID; do not regenerate."
+    },
+    {
+      "id": "connectors-upstream-contribution-preferences",
+      "category": "connectors",
+      "title": "Read saved upstream contribution preferences",
+      "capability_id": "connectors.invoke",
+      "method": "POST",
+      "path": "/api/v1/connectors",
+      "query": {},
+      "payload": {
+        "action": "upstream_contribution_preferences"
+      },
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Read-only AR settings. The action-only payload is valid: this read needs no preference fields and no connection selection. preference_action_fields also accepts arguments:{} and ignores connection_id at the root or inside that wrapper. Returns preferences, github_accounts, resolved_account_id and account_resolution. Change preferences with set_upstream_contribution_preferences on the effects projection."
+    },
+    {
+      "id": "connectors-github-list-workflow-jobs",
+      "category": "connectors",
+      "title": "List GitHub Actions jobs for one workflow run",
+      "capability_id": "connectors.invoke",
+      "method": "POST",
+      "path": "/api/v1/connectors",
+      "query": {},
+      "payload": {
+        "action": "github.list_workflow_jobs",
+        "connection_id": "github-primary",
+        "arguments": {
+          "owner": "aivrar",
+          "repo": "AgentRocko",
+          "run_id": 123456789,
+          "page": 1
+        }
+      },
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Replace connection_id with a ready GitHub account from action accounts, or omit it when exactly one ready visible GitHub connection exists. owner, repo and positive integer run_id are required inside arguments. Optional page defaults to 1; optional limit defaults to 20. Read result.result.has_next_page from the HTTP JSON response and increment arguments.page when true. Query string stays empty; paging is not an HTTP query parameter on this route."
     }
   ]
 }

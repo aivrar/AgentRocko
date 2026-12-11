@@ -157,7 +157,20 @@ On 2026-12-11, Claude Opus 5.5 hit `provider_rate_limited` mid-turn. On the next
 The pinned rule `rule-reviewer-when-sol-is-master` (rev 3) sets the active delegation pool:
 - **Grok 4.6** (`grok-4.6`): default worker for routine coding and gopher tasks.
 - **Claude Opus 5.5**: reserved strictly for tougher coding tasks to conserve Claude usage limits.
-- **Codex GPT-6.2-Sol** (`gpt-6.2-sol`): independent reviewer via `reviewer-codex-sol-explicit-1`, with Grok 4.6 as backup reviewer when independent and as reviewer for Sol's work.
+- **Codex GPT-6.2-Sol** (`gpt-6.2-sol`): independent reviewer via `reviewer-codex-sol-explicit-1` (no-tools excerpt review) or `reviewer-codex-sol-source-1` (live installed-source review), with Grok 4.6 as backup reviewer when independent and as reviewer for Sol's work.
+
+### Source-backed worker + reviewer pair (proven)
+
+When both the worker and the independent reviewer need direct read-only access to the installed AR source (instead of guessing from pasted excerpts), grant `capability_ids: ["implementation.read"]` to **both** capsules and pair these exact routing phases (`harness_routing.py:2225-2233`, `mediated_application_services.py:512-550`):
+
+| Capsule | Routing phase | Unlocked source tool |
+|---|---|---|
+| `grok46-source-worker-1` (`grok-4.6-build`) | `operation.repository-specialist.worker` | `application.implementation.read.repository-observe` (+ 5 repo tools) |
+| `reviewer-codex-sol-source-1` (`gpt-6.2-sol`) | `operation.specialist-review.reviewer` | `application.implementation.read.review-observe` |
+
+- **Gotcha (caught by `workload_context`):** Using `operation.specialist-review.reviewer` on a capsule with `capability_ids: []` (such as `reviewer-codex-sol-explicit-1`) fails fast at `workload_context` with HTTP 409 `orchestrators.read.conflict` (`recursive routing phase has no mediated backend for selected skill: review.security-observe`), saving wasted model turns.
+- **Gotcha:** `operation.repository-tool.reviewer` is for reviewing **workspace copies** (`workspaces.read`), not the installed AR source (`implementation.read`).
+- **Proven live (`wf-grok-sol-source-backed-connectors-2026-12-11`):** Both `grok46-source-worker-1` and `reviewer-codex-sol-source-1` read live installed source files (`api_contracts.py`, `connector_application_services.py`, `providers.py`, `runtime.py`, `application_service_http.py`), ran an automatic Round-1 repair, and independently verified two new `connectors.invoke` contract examples (`connectors-upstream-contribution-preferences` and `connectors-github-list-workflow-jobs`).
 
 ### Directory and storage reads (proven)
 
