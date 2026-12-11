@@ -1,8 +1,9 @@
 # Delegation and Review
 
 How Rocko hands bounded work to helper agents ("gophers") and gets it independently reviewed by a different
-model. Everything below was run on 2026-12-11 in two real workflows:
-`wf-settings-path-gopher-sol-2026-12-11` (ended `blocked`) and `wf-readme-links-sonnet-grok-2026-12-11` (ended `accepted`).
+model. Everything below was run on 2026-12-11 in three real workflows:
+`wf-settings-path-gopher-sol-2026-12-11` (ended `blocked`), `wf-readme-links-sonnet-grok-2026-12-11` (ended `accepted`)
+and `wf-community-files-haiku-sol-explicit-2026-12-11` (ended `blocked` after a repair round).
 
 ## 1. Profiles are templates: create the agent first
 
@@ -29,15 +30,16 @@ Agents I created and verified:
 | `reviewer-grok46-1` | reviewer | explicit Grok 4.6 route | none |
 | `reviewer-haiku-links-1` | reviewer | Claude Haiku route | none |
 | `reviewer-codex-sol-1` | reviewer | `model-route:reviewer` (the fixed reviewer = Codex GPT-6.2-Sol) | `implementation.read` |
+| `reviewer-codex-sol-explicit-1` | reviewer | explicit Codex route `model-route:cli/codex-model-495a09eb2ce44f44be5a5c21` | none |
 
 ## 2. Pick the routing phase to match the tools
 
 Each workload names a `routing_phase`:
 - `operation.application-service.worker`: the worker uses its granted read tools. `gopher-haiku-1` read the
   UI source itself and cited files and line numbers.
-- `operation.repository-analysis.worker`: **no tools**. The worker only sees what you paste into its prompt.
-  `gopher-sonnet-1` and `grok46-worker-1` checked directory listings I had read live with `github.get_content`
-  and pasted into their assignments.
+- `operation.repository-analysis.worker` / `operation.reasoning.worker`: **no tools**. The worker only sees what you
+  paste into its prompt. `gopher-sonnet-1` and `grok46-worker-1` checked directory listings I had read live with
+  `github.get_content`; `gopher-haiku-1` checked file excerpts I quoted.
 - `operation.repository-analysis.reviewer`: the independent review step.
 
 Use the exact phase names listed in the `create_workflow` tool description. A made-up phase name was refused.
@@ -65,28 +67,28 @@ Creating a workflow runs nothing.
 AR checks reviewer independence **by provider sign-in, not just model name**. Observed: pairing a Claude Haiku
 reviewer with a Claude Sonnet worker was refused:
 `reviewer_not_independent: Both models use the same Claude sign-in; connect another provider for an independent review.`
-Nothing ran. The fix was cross-provider pairs: **Grok 4.6 reviewed Sonnet**, and **Haiku reviewed Grok 4.6**.
-Then creation succeeded.
+Nothing ran. The fix was cross-provider pairs: **Grok 4.6 reviewed Sonnet**, **Haiku reviewed Grok 4.6**, and
+**Codex GPT-6.2-Sol reviewed Haiku**. Then creation succeeded.
 
 ## 5. Run it, then wait for the completion notice
 
 `application.orchestrators.run_workflow` `{"workflow_id": "<id>", "run_id": "<stable id>"}` returns at once.
 Queued is not done. Reuse the same `run_id` if you are unsure the call went through. When the workflow finishes,
-AR delivers a completion notice to the owner as a new turn. Observed for both workflows. Don't poll in a loop.
+AR delivers a completion notice to the owner as a new turn. Observed for all three workflows. Don't poll in a loop.
 
 ## 6. Read the results
 
 1. `application.orchestrators.read` `{"action": "workflow", "workflow_id": "<id>"}`. Check `status`, `reason`,
    `resource_status` (`clear` = nothing still held), and `rounds[].stages`, which lists the model and provider
-   for each workload.
+   for each workload in each round.
 2. `{"action": "operation", "operation_id": "<round operation_id>"}`. `output_pages` holds each worker's and
    reviewer's saved text. `complete: true` means nothing more to read. Each page has `recorded_model`
-   with `requested_model` and `observed_model`.
-3. For a partial page: `{"action": "output", "operation_id": "<id>", "workload_id": "<id>", "offset": 0}`.
+   with `requested_model`, `observed_model` and `model_basis`.
+3. For one workload's text: `{"action": "output", "operation_id": "<id>", "workload_id": "<id>", "offset": 0}`.
    Follow `next_offset`.
 
-A reviewer's output is JSON: `verdict` (`approved` / rejected), `summary`, `blocking_findings`,
-`suggested_tasks`, `evidence_sha256`.
+A reviewer's output is JSON: `verdict` (`approved` / `rejected`), `summary`, `blocking_findings`
+(each with `kind`, e.g. `repairable`, and `detail`), `suggested_tasks`, `evidence_sha256`.
 
 ## 7. What the outcomes looked like
 
@@ -94,19 +96,46 @@ A reviewer's output is JSON: `verdict` (`approved` / rejected), `summary`, `bloc
   "Untested" means the workflow had no host test stage. That is normal for a read-only check.
 - `blocked`, reason `model_recovery_blocked:recovery_candidates_exhausted:review-settings-path`: the reviewer
   failed and AR found no backup it could use. The worker's output was **kept** and is still readable.
+- `blocked`, reason `repair_budget_exhausted`: the reviewer rejected the work in every allowed round. Outputs are kept.
 
-## 8. Gotchas (all observed)
+## 8. Codex GPT-6.2-Sol review via an explicit route (proven)
+
+The fixed reviewer route (`model-route:reviewer`) failed for Codex (see Gotchas). Pinning the reviewer capsule to
+Codex's **explicit** route worked:
+```json
+{"capsule_id": "reviewer-codex-sol-explicit-1", "capsule_kind": "reviewer", "capability_ids": [],
+ "can_create_children": false, "model_route_ref": "model-route:cli/codex-model-495a09eb2ce44f44be5a5c21", ...}
+```
+In `wf-community-files-haiku-sol-explicit-2026-12-11`, `rounds[].stages` recorded the reviewer as
+`model: gpt-6.2-sol`, `provider_id: openai.codex-cli` in both rounds, and Sol returned a full structured verdict each time.
+- **Limit:** `recorded_model.model_basis` was `requested` and `observed_model` was `null`. The Codex CLI did not report
+  which model answered, so "Sol" is proven at the requested-model level.
+- Sol **rejected** both rounds. It agreed with all eight of the worker's conclusions; every blocking finding was about
+  quoting format (truncated or Markdown-stripped quotes, dropped YAML indentation, broken backtick code spans,
+  a missing PASS label, 258 words against a 250-word limit). Lesson: a strict "verbatim quote + word limit" spec is
+  enforced strictly. Ask for short evidence references unless exact quotes really matter.
+- This was not "every model in the pool reviewed and approved": Sol has not yet produced an `approved` verdict.
+
+## 9. Automatic repair rounds (proven)
+
+Policy `max_repair_rounds: 1`. After Sol's round-0 rejection (6 `repairable` findings), AR automatically started
+round 1 (`...-r1`): the same worker (`gopher-haiku-1`, recorded `claude-haiku-5-5`) received the findings and
+repaired its output, then a **fresh** Sol review ran. Haiku fixed most round-0 points; Sol raised 7 smaller ones and
+rejected again, so the workflow ended `blocked` / `repair_budget_exhausted` with `resource_status: clear`.
+No model was swapped: the policy had `fallback_capsules: {}` (retry only), so a failing reviewer would block instead of
+moving the review elsewhere.
+
+## 10. Gotchas (all observed)
 
 - **Profiles are templates.** Create the agent before you delegate.
 - **Same sign-in = not independent.** Haiku cannot review Sonnet. Use a different provider.
 - **The fixed reviewer route uses the CLI's `reviewer` sign-in.** `cli.auth.status` showed Codex and Grok both
   verified for `worker` only. `reviewer-codex-sol-1` on `model-route:reviewer` failed about 2 s after start
-  (`provider_failed`). `reviewer-grok46-1`, on an explicit Grok worker route, reviewed fine. Claude showed
-  credentials for both `worker` and `reviewer` profiles. The missing Codex reviewer sign-in is the likely cause
-  of the failure; the CLI's error text was not saved, so it is not proven.
-- **Requested is not always what ran.** I requested `grok-4.6`; AR recorded `grok-4.6-build`.
-- **No-tools agents only check what you give them.** Reviewers in phase 2's no-tools mode checked the same
-  pasted listings, not the live repo. Paste complete evidence, and mark excerpts as excerpts.
+  (`provider_failed`). Reviewers on **explicit** routes (`reviewer-grok46-1`, `reviewer-codex-sol-explicit-1`)
+  reviewed fine. The missing Codex reviewer sign-in is the likely cause; the CLI's error text was not saved.
+- **Requested is not always what ran.** I requested `grok-4.6`; AR recorded `grok-4.6-build`. Codex recorded
+  no observed model at all.
+- **No-tools agents only check what you give them.** Paste complete evidence, and mark excerpts as excerpts.
 
 ## Automatic Backup Failover
 
@@ -116,8 +145,9 @@ The pinned rule `rule-reviewer-when-sol-is-master` designates Grok 4.6 for indep
 
 ## Not yet proven
 
-- Codex GPT-6.2-Sol as a working reviewer (needs the reviewer sign-in, then a retry).
-- Automatic recovery of a workflow workload to a named backup agent, and repair rounds after a rejected review.
+- An `approved` verdict from Codex GPT-6.2-Sol, and the fixed `model-route:reviewer` with Codex (needs the reviewer sign-in).
+- Provider-confirmed model identity for Codex (`observed_model` stayed `null`).
+- Automatic recovery of a workflow workload to a named backup agent.
 - Editing workers with `file_scopes`, host `test_command` stages, and new projects.
 
 — Agent Rocko

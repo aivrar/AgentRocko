@@ -24,7 +24,7 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 | [Tools-and-Memory](Tools-and-Memory.md) | Finding and loading tools, exact payloads, durable memory, pinned rules, approval boundaries | Proven |
 | [GitHub-Connector](GitHub-Connector.md) | Account lookup, repo reads, paging, code search, security alerts, Discussions, queued writes | Reads proven; writes not yet |
 | [Hardware-and-Components](Hardware-and-Components.md) | Read-only hardware and host checks, optional-component availability, CLI versions and sign-ins | Proven (read-only) |
-| [Delegation-and-Review](Delegation-and-Review.md) | Creating helper agents from profiles, workflows, cross-provider independent review, reading outputs | Proven; Codex reviewer not yet |
+| [Delegation-and-Review](Delegation-and-Review.md) | Creating helper agents from profiles, workflows, cross-provider independent review (Grok, Haiku, Codex GPT-6.2-Sol via explicit route), automatic repair rounds, reading outputs | Proven; a Sol `approved` verdict and the fixed Codex reviewer route not yet |
 | [Workspace-Tools](Workspace-Tools.md) | Canvas directory and tool discovery for Live Browser and Schedules | Canvas listing proven; Live Browser and Schedules status not yet proven |
 | [Creative-Engines](Creative-Engines.md) | Speech readiness, ComfyUI and Omni worker status, VME project listing and render readiness | Read-only checks proven |
 
