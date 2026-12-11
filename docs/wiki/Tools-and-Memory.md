@@ -79,7 +79,7 @@ Use `application.implementation.read` to inspect the local source tree:
 - `{"action": "search", "query": "require_independent_reviewer"}` located the symbol locally. Observed search times were about 100–250 ms.
 - `{"action": "source", "path": "src/agent_rocko/endpoint_configuration_service.py", "symbol": "require_independent_reviewer"}` read the definition and verified the file hash.
 
-For `implementation.read`, `application.contracts.read` examples listed `capabilities` and `status`. `tool.schema` documents `map`, `search`, and `source`.
+For `implementation.read`, `application.contracts.read` examples now list all six core actions (`capabilities`, `status`, `self_model`, `map`, `search`, `source`, since `8151ab7`). `tool.schema` also documents their parameters.
 
 - `application.history.read` with `{"action": "search", "query": "logs.integrity_failed", "limit": 3}` returned three matches in capsule `rocko`.
 - `application.workspaces.read` with `{"action": "experiments"}` listed saved and pending workspace copies. Both lists were empty.
