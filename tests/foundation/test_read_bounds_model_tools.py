@@ -499,3 +499,51 @@ def test_mediated_capabilities_discover_reflects_capsule_grants_without_widening
     denied_single = discover_handler(ctx, {"payload_json": '{"include_unavailable": false, "item": "logs.read"}'})
     assert denied_single["ok"] is True
     assert denied_single["result"]["items"][0]["authorized"] is False
+
+
+def test_vme_render_observe_capabilities_filters_out_effectful_actions(tmp_path):
+    from agent_rocko.application_services import (
+        ApplicationCapabilityStatus,
+        ApplicationServiceBinding,
+        build_application_service_registry,
+    )
+    from agent_rocko.mediated_application_services import MediatedApplicationServiceCatalog
+    from agent_rocko.mediated_tool_contracts import MediatedToolContext
+    from agent_rocko.mediated_tool_registry import MediatedToolRegistry
+
+    full_caps = {
+        "actions": ["capabilities", "probe_encoders", "analyze", "submit", "operation", "events", "cancel", "recover"],
+        "asynchronous_submit": True,
+        "supports_cancellation": True,
+        "poll_action": "operation",
+    }
+    registry = build_application_service_registry((
+        ApplicationServiceBinding(
+            "vme.render",
+            lambda _c, _p: dict(full_caps),
+            lambda: ApplicationCapabilityStatus("vme.render", "available", "ready", "verified", True),
+        ),
+    ))
+    catalog = MediatedApplicationServiceCatalog(
+        registry=registry,
+        principal_id="capsule/rocko",
+        allowed_capability_ids=("vme.render",),
+    )
+    mediated = MediatedToolRegistry()
+    catalog.register_into(mediated)
+    mediated.seal()
+    observe_handler = mediated._entries["application.vme.render.observe"].handler
+    ctx = MediatedToolContext(
+        invocation_id="inv-vme-1",
+        operation_id="op-vme-1",
+        workload_id="wl-vme-1",
+        lease_id="lease-1",
+        fencing_token=1,
+        workspace_root=tmp_path,
+        started_at_ns=1,
+    )
+    res = observe_handler(ctx, {"payload_json": '{"action": "capabilities"}'})
+    assert res["ok"] is True
+    assert res["result"]["actions"] == ["capabilities", "analyze", "operation", "events"]
+    assert res["result"]["asynchronous_submit"] is True
+    assert res["result"]["poll_action"] == "operation"

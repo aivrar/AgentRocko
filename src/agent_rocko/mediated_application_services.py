@@ -3330,6 +3330,17 @@ class MediatedApplicationServiceCatalog:
                 projected["result"] = _reconcile_mediated_discovery_authorization(
                     projected.get("result"), self._capability_granted
                 )
+            if (
+                capability_id == "vme.render"
+                and allowed_actions is not None
+                and payload.get("action", default_action) == "capabilities"
+                and isinstance(projected.get("result"), Mapping)
+                and isinstance(projected["result"].get("actions"), list)
+            ):
+                projected["result"] = {
+                    **projected["result"],
+                    "actions": [a for a in projected["result"]["actions"] if a in allowed_actions],
+                }
             return _bounded_tool_result(projected, capability_id=capability_id, action=payload.get("action"),
                                         request=payload, principal_id=principal_id,  # read-bounds: routes' view.
                                         effect=effect, correlation={  # Source342a (X2): the row's task IDs.
