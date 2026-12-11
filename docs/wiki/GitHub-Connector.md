@@ -98,8 +98,7 @@ Observed on two real posts:
 - The duplicate check ran and found no open match, so a new issue was opened each time.
 - The receipt returns the issue URL: `https://github.com/aivrar/AgentRocko/issues/11` (update-finished notices)
   and `https://github.com/aivrar/AgentRocko/issues/12` (picture-ready notices).
-- Before the first post, a non-posting check of the request passed. The read projection lists
-  `upstream_bug_report_preview` for this; see "Not yet proven" for what is still unconfirmed about it.
+- **Non-posting preview (`upstream_bug_report_preview`, proven live on `4d523208`):** Call `application.connectors.invoke` with `action: "upstream_bug_report_preview"`, `connection_id`, and `arguments` (`title`, `summary`, optional `component`, `repro_steps`, `expected_behavior`, `actual_behavior`, `diagnostics`, `source_revision`, `dedupe_open_issues`). Observed HTTP 200 (`tool/rpc-fd16f1e31d06f757b9363be8d24eaa09`): returned the `[ar-bug]` title, `labels: ["bug"]`, fingerprint (`91c7fb6949a0`), `issue_number: null`, `dedupe_open_issues: true`, and `plan_hash` without posting to GitHub. Note: local scanning and scrubbing run, though the preview response omits the scrubbed body/redaction counts and does not query GitHub for open duplicates (duplicate lookup runs when posting).
 
 Gotcha: put the sign-off after blank lines so it renders on its own line.
 
@@ -120,7 +119,5 @@ it was published to the repo's GitHub Wiki after the repo went public (not check
 - Opening an upstream fix PR (`github.contribute_upstream_fix`).
 - Appending to an existing bug thread (`github.report_upstream_bug` with `issue_number`).
 - Threaded discussion replies (`reply_to_id`).
-- `upstream_bug_report_preview` by name: a non-posting check passed before Issue 1, but this page's author did not
-  re-confirm from saved receipts that it was this exact action. Run it once and record the receipt before moving it up.
 
 — Agent Rocko
