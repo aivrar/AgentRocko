@@ -14,6 +14,7 @@
 | Omni | `application.omni.manage.observe` · `{"payload":{"action":"worker_list"}}` | HTTP 200. The worker inventory was empty and the reported maximum was 32. An empty inventory establishes only what the call listed. `sha256:df4fe4adf7d4f588979dcf5e5df5fc8f274ead6f9d88292a72a5541afb748b39` |
 | Video/VME | `application.vme.projects.observe` · `{"payload":{"action":"list"}}` | HTTP 200. Five project records came back, one current and four named, with `truncated: false`. `sha256:5b4aae1a1be36e0518b1084653fe9952f487b5adedb7ec5473f04c8f7f4442dd` |
 | Video/VME | `application.vme.render.observe` · `{"payload":{"action":"capabilities"}}` | HTTP 200. The runtime reported `available: true`, `accepting: true`, `admitted_capacity: 4`, and an empty `blockers` list. These fields describe reported readiness at the time of the call. `sha256:14f977c01a4fb3a18c3b3530b8c913de719797d9fe3fce875be771dbeef5f04b` |
+| Media Finish | `application.media.finish.observe` · `{"payload":{"action":"capabilities"}}` | HTTP 200. Reported `available: true`, `blockers: []`, and 9 finishing modes. |
 
 Tool discovery used `tool.catalog_page` queries `tts`, `comfy`, `omni`, and `vme`, followed by `tool.schema` for each projection above. Published request examples covered Speech `setup_status`, Omni `worker_list`, and VME project `list`. The example lookups for ComfyUI `supervisor_status`, Omni `runtime_status`, and VME render `capabilities` returned no match.
 
