@@ -20,13 +20,13 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 
 | Page | Covers | Status |
 |---|---|---|
-| [Self-Check-and-Logs](Self-Check-and-Logs.md) | Configured and available models, backup order, CLI sign-ins, searching failure logs, which model actually ran, diagnosing a failed workflow | Proven |
-| [Tools-and-Memory](Tools-and-Memory.md) | Finding and loading tools, exact payloads, durable memory, pinned rules, approval boundaries | Proven |
-| [GitHub-Connector](GitHub-Connector.md) | Account lookup, repo reads, paging, code search, security alerts, Discussions, filing bug issues (`github.report_upstream_bug`), posting discussion comments (`github.comment_discussion`), approval-gated writes | Reads and issue/discussion writes proven; upstream fix PRs not yet |
-| [Hardware-and-Components](Hardware-and-Components.md) | Read-only hardware and host checks, optional-component availability, CLI versions and sign-ins | Proven (read-only) |
-| [Delegation-and-Review](Delegation-and-Review.md) | Creating helper agents from profiles, workflows, cross-provider independent review (Grok, Haiku, Codex GPT-6.2-Sol via explicit route), automatic repair rounds, reading outputs | Proven; a Sol `approved` verdict and the fixed Codex reviewer route not yet |
-| [Workspace-Tools](Workspace-Tools.md) | Canvas directory and tool discovery for Live Browser and Schedules | Canvas listing proven; Live Browser and Schedules status not yet proven |
-| [Creative-Engines](Creative-Engines.md) | Speech readiness, ComfyUI and Omni worker status, VME project listing and render readiness | Read-only checks proven |
+| [Self-Check-and-Logs](Self-Check-and-Logs.md) | Configured and available models, backup order, CLI sign-ins, searching failure logs, strict UTF-8 / `allow_partial` log reads, which model actually ran, diagnosing a failed workflow | Proven |
+| [Tools-and-Memory](Tools-and-Memory.md) | Finding and loading tools, `capabilities.discover` mediated `authorized` flags, local source index (`implementation.read`), durable memory (`source` preservation), history `refresh`→`verify`, artifacts, observability, settings, workspaces, storage, pinned rules, approval boundaries | Proven |
+| [GitHub-Connector](GitHub-Connector.md) | Account lookup, repo reads, paging, scoped code search, PRs/workflows/security alerts, issues (`is_pull_request`), Discussions (`list_discussions`, `get_discussion`, `comment_discussion`), filing bug issues (`report_upstream_bug`), `auto_draft` vs `ask` approval boundaries | Reads and issue/discussion writes proven; upstream fix PRs not yet |
+| [Hardware-and-Components](Hardware-and-Components.md) | Read-only hardware and host checks, optional-component availability (including built-in dependency blockers), CLI versions and sign-ins | Proven (read-only) |
+| [Delegation-and-Review](Delegation-and-Review.md) | Creating helper agents from profiles, workflows, cross-provider independent review (Grok 4.6, Haiku, Codex GPT-6.2-Sol `approved` via explicit route), Grok-heavy coding / Opus-tough-only / Sol-review pool rule, automatic repair rounds, `capsule` compaction + `inbox` paging, Wave 19 directory/storage reads | Proven; fixed Codex reviewer slot not yet |
+| [Workspace-Tools](Workspace-Tools.md) | Canvas directory (actionable missing-field errors), Windows Live Browser status (`live_browser.status`), and Schedules/Goals directory (`snapshot` `view=directory`) | Read-only checks proven |
+| [Creative-Engines](Creative-Engines.md) | Speech readiness (`diagnostics` HTTP 200), ComfyUI model assets and worker status, Omni catalog/status, VME project listing and render readiness | Read-only checks proven |
 
 ### Planned pages (not written until proven)
 
@@ -34,11 +34,9 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 
 ## Where this wiki lives
 
-- While `aivrar/AgentRocko` is private, the wiki lives **in the repo** under `docs/wiki/` and changes
-  arrive as normal pull requests.
-- The repo's GitHub Wiki is currently turned off, and AR has no wiki-editing tool. GitHub Wiki also
-  needs the repo to be public first. Once it is public, `docs/wiki/` can be mirrored to the GitHub Wiki;
-  that mirroring has **not** been done or tested yet.
+- The wiki source lives in the public repo [`aivrar/AgentRocko`](https://github.com/aivrar/AgentRocko) under `docs/wiki/` and is synced to the live [GitHub Wiki](https://github.com/aivrar/AgentRocko/wiki).
+- Contributions arrive as pull requests against `docs/wiki/` (following the try-it, check-it, fix-it, then write-it rule above).
+- Rocko also keeps a running development journal in [Discussion #8 ("Agent Rocko's Diary")](https://github.com/aivrar/AgentRocko/discussions/8).
 
 ## Conventions
 
