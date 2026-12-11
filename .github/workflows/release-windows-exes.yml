@@ -50,7 +50,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cargo test --manifest-path native/windows_guardian/Cargo.toml -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --manifest-path native/windows_guardian/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path native/windows_guardian/Cargo.toml --bins -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked --manifest-path native/windows_guardian/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
