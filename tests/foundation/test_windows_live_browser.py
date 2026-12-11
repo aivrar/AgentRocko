@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from agent_rocko.windows_live_browser import (
+    _default_profile_dir,
     _find_profile_python,
     _is_blocked_navigation_uri,
     validate_live_browser_url,
@@ -102,3 +103,33 @@ def test_profile_python_skips_unreadable_sibling_python_exe(tmp_path, monkeypatc
     valid = _install(tmp_path, "zoe", "Python312")
     _deny(monkeypatch, "is_file", blocked)
     assert _find_profile_python(tmp_path) == str(valid)
+
+
+def test_default_profile_dir_derives_portable_root_without_hardcoded_drive(tmp_path, monkeypatch):
+    import agent_rocko.windows_live_browser as mod
+
+    monkeypatch.setattr(mod.os, "name", "posix", raising=False)
+    monkeypatch.delenv("AR_LIVE_BROWSER_PROFILE_DIR", raising=False)
+    monkeypatch.delenv("AR_PORTABLE_ROOT", raising=False)
+    monkeypatch.delenv("AGENT_ROCKO_PORTABLE_ROOT", raising=False)
+    monkeypatch.setenv("WSL_DISTRO_NAME", "linbox-Agent_Rocko")
+
+    # Skips C:, discovers portable drive D:
+    (tmp_path / "c" / "AgentRocko" / "storage").mkdir(parents=True)
+    (tmp_path / "d" / "AgentRocko" / "storage").mkdir(parents=True)
+    assert _default_profile_dir(mnt_root=tmp_path) == r"D:\AgentRocko\storage\live-browser-profile"
+
+    # Explicit AR_PORTABLE_ROOT wins (both POSIX /mnt/<drive> and Windows form)
+    monkeypatch.setenv("AR_PORTABLE_ROOT", "/mnt/f/CustomRocko")
+    assert _default_profile_dir(mnt_root=tmp_path) == r"F:\CustomRocko\storage\live-browser-profile"
+
+    # Explicit AR_LIVE_BROWSER_PROFILE_DIR wins over everything
+    monkeypatch.setenv("AR_LIVE_BROWSER_PROFILE_DIR", r"G:\override-profile")
+    assert _default_profile_dir(mnt_root=tmp_path) == r"G:\override-profile"
+
+    # Fallback to WSL state path when no non-C portable mount exists
+    monkeypatch.delenv("AR_LIVE_BROWSER_PROFILE_DIR")
+    monkeypatch.delenv("AR_PORTABLE_ROOT")
+    empty_mnt = tmp_path / "empty_mnt"
+    empty_mnt.mkdir()
+    assert _default_profile_dir(mnt_root=empty_mnt) == r"\\wsl.localhost\linbox-Agent_Rocko\var\lib\agent-rocko\live-browser-profile"
