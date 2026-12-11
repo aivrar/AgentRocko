@@ -1863,6 +1863,42 @@ for (const status of ["completed", "rolled_back"]) {
   });
 }
 
+test("mailbox wake notice is readable alongside retained user turns and carries wake identity", async () => {
+  const prior = turn({requestId: "original-user-turn", firstSequence: 1});
+  const wake = turn({requestId: "mailbox-wake-1", firstSequence: 7});
+  wake.notification = {
+    ...wake.user,
+    wake_id: "wake-" + "a".repeat(40),
+    message_ids: ["msg-1", "msg-2"],
+    message_count: 2,
+    hop_count: 1,
+    status: "delivered",
+    source: {stream_id: "session:agent_graph", event_id: "enqueue-event-2", event_hash: HEAD}
+  };
+  wake.user = null;
+  const client = new ConversationClient({orchestratorClient: new FakeOrchestratorClient(),
+    applicationClient: applicationClient({invoke: async () => transcript({streamSequence: 10, turns: [prior, wake]})})});
+  try {
+    const handle = await client.open("rocko");
+    const saved = client.state(handle).turns[1];
+    assert.equal(saved.notification.wakeId, "wake-" + "a".repeat(40));
+    assert.deepEqual(saved.notification.messageIds, ["msg-1", "msg-2"]);
+    assert.equal(saved.notification.messageCount, 2);
+    assert.equal(saved.notification.hopCount, 1);
+    assert.equal(saved.notification.status, "delivered");
+    assert.equal(saved.user, null);
+  } finally {client.disposeAll();}
+
+  const badWake = turn({requestId: "mailbox-wake-bad-hop", firstSequence: 7});
+  badWake.notification = {...wake.notification, hop_count: 33};
+  badWake.user = null;
+  const badClient = new ConversationClient({orchestratorClient: new FakeOrchestratorClient(),
+    applicationClient: applicationClient({invoke: async () => transcript({streamSequence: 10, turns: [badWake]})})});
+  try {
+    await assert.rejects(() => badClient.open("rocko"), /bounded integer/);
+  } finally {badClient.disposeAll();}
+});
+
 test("approved-resume rejects changed pause, terminal turn, or refreshed epoch during status read", async (t) => {
   for (const [name, changes] of Object.entries({
     pause: { pause: { pause_id: "replacement-invocation", reason: "exact_tool_approval_required" } },

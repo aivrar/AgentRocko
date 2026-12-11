@@ -62,6 +62,7 @@ export function activityHistory(snapshot) {
       entries: [], omittedCount: 0, revision: turn.lastSequence,
       ...(observed ? { current: { label: observed.status === "stopping" ? "Stopping background work"
         : observed.card === "held" ? "Approval needed"
+        : turn.notification?.wakeId ? "Processing mailbox wake"
         : turn.notification?.productionId ? "Continuing production" : "Background agent working" } } : {}) };
   });
   return [...turns, ...live.values()].sort((left, right) => left.startedAtMs - right.startedAtMs);
