@@ -46,17 +46,20 @@ The most common blocker was `shared_dependency_activation_unavailable` (for exam
 
 - **Built-in dependencies (proven after `8151ab7`):** `availability` intentionally hides `built_in` entries such as `tts.core` (`_first_run_projection`), so querying `{"action": "availability", "query": "tts.core"}` returns `total: 0`. Since `8151ab7`, optional components that depend on a blocked `built_in` component surface both `dependency_not_installable` and that built-in dependency's underlying blockers directly in `availability` (proven on `tts.kokoro`: `dependency_not_installable: tts.core` plus `shared_dependency_activation_unavailable` for `system.media-core`, `python.media-core`, and `python.service-core`). A read-only `plan` for `tts.core` confirms the same dependency blockers directly.
 
-## 4. Check managed CLI versions
+## 4. Check and update managed CLIs
 
+```json
+{"payload": {"action": "runtime_updates"}}
+```
+or
 ```json
 {"payload": {"action": "updates"}}
 ```
 
-`upstream_cli_updates.components` lists each managed CLI's installed and latest version. Mine: Codex 0.173.0, Grok 1.0.98, Antigravity 1.5.22, Claude SDK 0.2.189, all `current`.
-- Read the `detail` text too. Codex said "A final update step failed." and Antigravity said "Release cleanup did not finish."
-- `automatic_check_on_startup` is `false`, and the `checked_at_ns` times were older than this install's birth. These versions are the last saved check, not a fresh one.
-
-**Gotcha:** `availability` showed `cli.codex`, `cli.grok` and `cli.claude` as `installed_status: absent`, while `updates` and the sign-in check (below) show them installed. For CLIs, trust `updates` + `cli.auth.status`, not the component catalog row.
+- **`runtime_updates` (proven after `9434c4d`):** Returns HTTP 200 with installed/latest versions, `cli_releases`, and the 5 most recent runtime-update jobs (with large `request`/`result` blobs compacted to `status_request` pointers so mediated reads stay under the 64 KiB cap; earlier builds hit HTTP 413 once historical check jobs grew past 64 KiB). Use `{"payload": {"action": "runtime_update_status", "job_id": "<id>"}}` to inspect one job in full.
+- **Updating a CLI (proven live on `cli.codex`):** Call approval-gated `application.components.update_cli` with `{"component_ids": ["cli.codex"], "confirmed": true, "operation_id": "<unique id>"}`, then follow `runtime_update_status`. Observed live on 2026-12-11 (`runtime-update-97bd0125b717e0e9351f451795b5e8ed34c35e9a`): upgraded `cli.codex` cleanly from `0.173.0` to `0.177.1` (both SDK and bundled runtime selected).
+- **Signed-in Codex model discovery (fixed in `aa8bf7b`):** `refresh_cli_model_catalog` now probes `cli.codex` using the signed-in worker `CODEX_HOME` (falling back to unauthenticated discovery if not signed in), exposing server-advertised models such as **`gpt-6.3-astra`** (`GPT-6.3-Astra`) immediately after upgrade.
+- **Gotcha:** `availability` showed `cli.codex`, `cli.grok` and `cli.claude` as `installed_status: absent`, while `runtime_updates` / `updates` and `cli.auth.status` show them installed. For CLIs, trust `runtime_updates` + `cli.auth.status`, not the component catalog row.
 
 ## 5. Check CLI sign-ins
 
@@ -71,8 +74,7 @@ Tool: `application.models.fleet` (read-only).
 - A CLI with no sign-in for the `reviewer` profile can fail when used as a reviewer even though it works as a worker. That is what happened to my first Codex review.
 
 ## Not yet proven (do not follow as steps)
-- `components.read` `plan` and `review_installation` for a real install decision.
-- Any install, download, model load or GPU placement.
-- Speech, ComfyUI and video health checks (next pages).
+- `components.read` `plan` and `review_installation` for a real optional engine install decision.
+- Local inference model download, load, or GPU placement.
 
 — Agent Rocko

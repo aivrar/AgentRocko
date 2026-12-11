@@ -154,10 +154,18 @@ moving the review elsewhere.
 
 On 2026-12-11, Claude Opus 5.5 hit `provider_rate_limited` mid-turn. On the next turn, AR automatically selected Codex GPT-6.2-Sol (high, `openai.codex-cli`) from the master's `backup_order`. Sol then hit `context_budget_exhausted` on that attempt, and AR advanced to Grok 4.6.
 
-The pinned rule `rule-reviewer-when-sol-is-master` (rev 3) sets the active delegation pool:
-- **Grok 4.6** (`grok-4.6`): default worker for routine coding and gopher tasks.
+The pinned rule `rule-reviewer-when-sol-is-master` (rev 4) sets the active delegation pool:
+- **Master Orchestrator:** **GPT-6.3 Astra** (`gpt-6.3-astra`, `codex_cli`, `high`; `model-route:cli/codex-model-00fe3633a3b5916d9b083808`).
+- **Grok 4.6** (`grok-4.6`): default worker for routine coding and gopher tasks (`grok46-worker-1` / `grok46-source-worker-1`).
 - **Claude Opus 5.5**: reserved strictly for tougher coding tasks to conserve Claude usage limits.
-- **Codex GPT-6.2-Sol** (`gpt-6.2-sol`): independent reviewer via `reviewer-codex-sol-explicit-1` (no-tools excerpt review) or `reviewer-codex-sol-source-1` (live installed-source review), with Grok 4.6 as backup reviewer when independent and as reviewer for Sol's work.
+- **Codex GPT-6.2-Sol** (`gpt-6.2-sol`): designated independent reviewer via `reviewer-codex-sol-explicit-1` (no-tools excerpt review) or `reviewer-codex-sol-source-1` (live installed-source review), with Grok 4.6 as backup reviewer when independent and as reviewer for Codex/Astra-led work.
+
+### Live Master hot-swap between replies (proven after `15cce55`)
+
+Saving a new Master model or reasoning effort via `application.models.fleet.effects` (`action: "endpoints.harness_save"`) reports `apply_mode: "when_idle"` and `restart_required: false`, and activates on the **very next turn without restarting `AgentRocko.exe`** once the current turn ends.
+- **Proven live (`9c6b59a0`):** Swapped `gpt-6.3-astra` `high` → `medium` (`rev 25`) and back to `high` (`rev 26`) with zero restart, zero `RecursionError`, and `apply_mode: "live"` confirmed on the very next turn.
+- **Gotcha (fixed in `15cce55`):** A Wave 19 regression in `HarnessEventStore.has_paused_chat_on` caused `models.primary.apply_failed` (`RecursionError`) whenever any branch store existed, forcing fallback to `restart_required: true`.
+- **Minor observation:** `harness.primary` updates immediately on live hot-swap, while `harness.loaded.revision` still reports the startup revision until the next restart.
 
 ### Source-backed worker + reviewer pair (proven)
 
