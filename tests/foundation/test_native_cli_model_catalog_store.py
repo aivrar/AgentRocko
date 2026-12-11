@@ -225,3 +225,42 @@ def test_incomplete_update_keeps_previous_models_and_release(tmp_path, monkeypat
     catalogs.refresh_cli_model_catalog(runtime, "cli.codex", force=True)
     after = reader.snapshot()["codex_cli"]
     assert after["models"] == before["models"] and after["status"] == "stale"
+
+
+def test_codex_refresh_uses_signed_in_auth_home_and_falls_back(tmp_path, monkeypatch):
+    runtime, reader = fixture(tmp_path, monkeypatch)
+    fake_home = tmp_path / "worker-home"
+    (fake_home / ".codex").mkdir(parents=True)
+    monkeypatch.setattr(catalogs, "_signed_in_auth_home", lambda store, transport, preferred_role=None: fake_home if transport == "codex_cli" else None)
+
+    seen = []
+    astra_rows = [{
+        "model": "gpt-6.3-astra",
+        "display_name": "GPT-6.3-Astra",
+        "reasoning_efforts": ["low", "medium", "high"],
+        "default_reasoning_effort": "medium",
+        "input_modalities": ["text", "image"],
+    }]
+
+    def probe(executable, work, *, auth_home=None):
+        seen.append(auth_home)
+        return deepcopy(astra_rows) if auth_home == fake_home else deepcopy(ROWS)
+
+    monkeypatch.setattr(catalogs, "probe_codex_models", probe)
+    catalogs.refresh_cli_model_catalog(runtime, "cli.codex", force=True)
+    assert seen == [fake_home]
+    assert [row["model"] for row in reader.snapshot()["codex_cli"]["models"]] == ["gpt-6.3-astra"]
+
+    # If the signed-in probe fails, refresh falls back to unauthenticated discovery.
+    seen.clear()
+
+    def probe_fallback(executable, work, *, auth_home=None):
+        seen.append(auth_home)
+        if auth_home is not None:
+            raise RuntimeError("transient auth probe error")
+        return deepcopy(ROWS)
+
+    monkeypatch.setattr(catalogs, "probe_codex_models", probe_fallback)
+    catalogs.refresh_cli_model_catalog(runtime, "cli.codex", force=True)
+    assert seen == [fake_home, None]
+    assert [row["model"] for row in reader.snapshot()["codex_cli"]["models"]] == ["future-model"]

@@ -49,6 +49,20 @@ def _read(path, identity):
             'models': validate_catalog_rows(value['models'])}
 
 
+def _signed_in_auth_home(store, transport: str, preferred_role=None):
+    try:
+        from .native_cli_auth import PROFILES, _login_present, _portable_home
+        state_root = store.root.parent.parent
+        roles = ((preferred_role, *(r for r in PROFILES if r != preferred_role))
+                 if preferred_role in PROFILES else PROFILES)
+        for role in roles:
+            if _login_present(state_root, transport, role):
+                return _portable_home(state_root, role)
+    except (OSError, ValueError, AttributeError):
+        return None
+    return None
+
+
 def refresh_cli_model_catalog(store, component, *, force=False, preferred_role=None):
     """Best-effort metadata inside the already bounded CLI updater.
 
@@ -83,22 +97,18 @@ def refresh_cli_model_catalog(store, component, *, force=False, preferred_role=N
                 if before.st_size != identity['executable_bytes']:
                     raise ValueError('CLI executable size differs from the active release')
                 if component == COMPONENT:
-                    rows = probe_codex_models(executable, path.parent)
+                    auth_home = _signed_in_auth_home(store, 'codex_cli', preferred_role)
+                    if auth_home is not None:
+                        try:
+                            rows = probe_codex_models(executable, path.parent, auth_home=auth_home)
+                        except Exception:
+                            rows = probe_codex_models(executable, path.parent)
+                    else:
+                        rows = probe_codex_models(executable, path.parent)
                 elif component == 'cli.grok':
                     rows = probe_grok_models(executable, path.parent)
                 elif component == 'cli.antigravity':
-                    auth_home = None
-                    try:
-                        from .native_cli_auth import PROFILES, _login_present, _portable_home
-                        state_root = store.root.parent.parent
-                        roles = ((preferred_role, *(r for r in PROFILES if r != preferred_role))
-                                 if preferred_role in PROFILES else PROFILES)
-                        for role in roles:
-                            if _login_present(state_root, 'antigravity_cli', role):
-                                auth_home = _portable_home(state_root, role)
-                                break
-                    except (OSError, ValueError, AttributeError):
-                        auth_home = None
+                    auth_home = _signed_in_auth_home(store, 'antigravity_cli', preferred_role)
                     rows = probe_antigravity_models(executable, path.parent, auth_home=auth_home)
                 else:
                     rows = probe_claude_models(executable, path.parent, python)
