@@ -200,6 +200,9 @@ class _TtsHandler(BaseHTTPRequestHandler):
             return self._json(200, {"models": {"speecht5": {"loaded": True}}})
         if self.path == "/api/devices":
             return self._json(200, {"devices": []})
+        if self.path == "/api/diagnostics":
+            self.server.diagnostics_count = getattr(self.server, "diagnostics_count", 0) + 1
+            return self._json(200, {"status": "ok", "gateway": "ready"})
         if self.path == "/api/workers":
             return self._json(200, {"workers": []})
         if self.path == "/api/voices":
@@ -2490,3 +2493,62 @@ def test_tts_startup_preserves_uncertainty_but_new_registration_failure_is_rejec
     assert registration.value.code == "tts.operation_registration_failed"
     rejected = second_store.load("tts:tts-local-duplicate", include_deleted=True)
     assert rejected.deleted and rejected.document["state"] == "rejected"
+
+
+def test_diagnostics_reports_structured_readiness_when_disabled_stopped_or_ready(
+    tmp_path: Path, tts_server
+):
+    # 1. Disabled runtime -> structured HTTP 200 without starting or calling gateway.
+    disabled_registry, _, _ = _registry(tmp_path / "disabled", None)
+    disabled = disabled_registry.invoke("tts.manage", _context(), {"action": "diagnostics"})
+    assert disabled.ok is True and disabled.status == 200
+    assert disabled.result["upstream"]["available"] is False
+    assert disabled.result["upstream"]["runtime_state"] == "disabled"
+    assert disabled.result["upstream"]["reason"] == "runtime_disabled"
+    assert disabled.result["upstream"]["managed_start_on_load"] is False
+
+    # 2. Stopped managed runtime -> structured HTTP 200, zero starter or gateway calls;
+    #    synthesis still fails closed with HTTP 503.
+    class StoppedRuntime(_Runtime):
+        def __init__(self, port):
+            super().__init__(port)
+            self.ready = False
+            self.starts = 0
+
+        @property
+        def gateway_running(self):
+            return self.ready
+
+        def status(self):
+            return SimpleNamespace(running=self.ready, ready=self.ready)
+
+        def start(self):
+            self.starts += 1
+            self.ready = True
+
+    runtime = StoppedRuntime(tts_server.server_port)
+    registry, _, _ = _registry(
+        tmp_path / "managed", runtime, runtime_starter=lambda _context: runtime.start()
+    )
+    before_calls = getattr(tts_server, "diagnostics_count", 0)
+    stopped = registry.invoke("tts.manage", _context(), {"action": "diagnostics"})
+    assert stopped.ok is True and stopped.status == 200
+    assert stopped.result["upstream"]["available"] is False
+    assert stopped.result["upstream"]["runtime_state"] == "stopped"
+    assert stopped.result["upstream"]["reason"] == "runtime_not_ready"
+    assert stopped.result["upstream"]["managed_start_on_load"] is True
+    assert stopped.result["upstream"]["next_step"] == {
+        "tool_id": "application.tts.manage",
+        "action": "connect",
+        "covered": False,
+    }
+    assert runtime.starts == 0
+    assert getattr(tts_server, "diagnostics_count", 0) == before_calls
+    assert registry.invoke("tts.manage", _context(), {"action": "voices"}).status == 503
+
+    # 3. Ready runtime -> forwards to gateway /api/diagnostics as before.
+    runtime.ready = True
+    ready = registry.invoke("tts.manage", _context(), {"action": "diagnostics"})
+    assert ready.ok is True and ready.status == 200
+    assert ready.result["upstream"] == {"status": "ok", "gateway": "ready"}
+    assert getattr(tts_server, "diagnostics_count", 0) == before_calls + 1
