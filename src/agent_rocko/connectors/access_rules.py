@@ -18,7 +18,7 @@ _RULE_LISTS = ('principals', 'task_ids', 'email_recipients', 'github_repositorie
 # These reviewed adapter operations actually use owner/repo in their provider
 # path/query. An ignored extra argument must never manufacture a target scope.
 GITHUB_REPOSITORY_OPERATIONS = frozenset({
-    'cancel_workflow', 'comment_issue', 'contribute_upstream_fix', 'report_upstream_bug', 'create_branch', 'create_issue', 'create_or_update_file',
+    'cancel_workflow', 'comment_discussion', 'comment_issue', 'contribute_upstream_fix', 'report_upstream_bug', 'create_branch', 'create_issue', 'create_or_update_file',
     'create_private_repository', 'create_pull_request_review', 'create_release', 'create_repository',
     'delete_branch', 'delete_file', 'delete_repository', 'dispatch_workflow', 'fork_repository', 'get_content',
     'get_discussion', 'get_issue', 'get_pull_request', 'get_pull_request_checks',
