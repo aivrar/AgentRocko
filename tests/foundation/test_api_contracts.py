@@ -298,6 +298,8 @@ def test_openapi_is_deterministic_and_exactly_matches_generated_file():
         "execution_grants",
         "failure_cases",
         "examples",
+        "pending_approvals",
+        "capsule_directory",
     ]
     assert orchestrator_parameters["request_id"]["schema"]["maxLength"] == 128
     assert orchestrator_parameters["workflow_id"]["schema"] == {
