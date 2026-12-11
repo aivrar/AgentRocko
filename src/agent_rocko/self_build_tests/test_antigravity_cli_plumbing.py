@@ -540,6 +540,31 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
         self.assertIn("cli.auth.offer", read_actions)
         self.assertIn("cli.auth.offer", read_tool.description)
 
+    def test_all_capability_projections_fit_description_limit_at_latest_discovery(self):
+        from agent_rocko.application_services import load_application_service_catalog
+        from agent_rocko.mediated_application_services import (
+            TOOL_DISCOVERY_SCHEMA_VERSIONS,
+            _all_tool_projections,
+        )
+        from agent_rocko.mediated_tool_contracts import MAX_MEDIATED_TOOL_TEXT_CHARS
+
+        repo_root = Path(__file__).resolve().parents[3]
+        installed_root = Path("/usr/local/share/agent-rocko/source")
+        root = repo_root if (repo_root / "config").is_dir() else installed_root
+        defs = load_application_service_catalog(root / "config/product/application-services.json")
+        all_ids = frozenset(d.capability_id for d in defs)
+        latest_dv = max(TOOL_DISCOVERY_SCHEMA_VERSIONS)
+        for defn in defs:
+            projs = _all_tool_projections(
+                defn, all_ids, "capsule/rocko", recursive_coordination=True, discovery_version=latest_dv
+            )
+            for tool, _, _ in projs:
+                self.assertLessEqual(
+                    len(tool.description),
+                    MAX_MEDIATED_TOOL_TEXT_CHARS,
+                    f"{defn.capability_id} -> {tool.tool_id} ({len(tool.description)} > {MAX_MEDIATED_TOOL_TEXT_CHARS})",
+                )
+
     def test_grok_catalog_guard_antigravity_hooks_and_own_tools_only_protections(self):
         import threading
         from types import SimpleNamespace
