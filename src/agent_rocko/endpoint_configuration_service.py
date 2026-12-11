@@ -13,7 +13,7 @@ from .endpoint_configuration import (
     EndpointConfigurationStore, endpoint_route_limits,
 )
 from .endpoint_model_pool import EndpointModelPool, EndpointTransportOwner
-from .model_provider import ModelProviderError, ModelRoute, validate_bearer_key
+from .model_provider import ModelProviderError, ModelRoute, review_refusal, validate_bearer_key
 from .endpoint_model_discovery import discover_endpoint_models, EndpointModelDiscoveryError
 from .hugging_face_access import require_local_ui
 from . import guardian_options
@@ -34,6 +34,30 @@ READ_ACTIONS = ("endpoints.status", "endpoints.guardian_options")  # +GC
 EFFECT_ACTIONS = ("endpoints.save", "endpoints.update", "endpoints.remove",
                   "endpoints.credential_save", "endpoints.credential_remove", "endpoints.harness_save", "endpoints.models", "endpoints.chat_keys", "endpoints.check",
                   "endpoints.guardian_option")  # +GC
+_CLI_ROLE_ROUTES = {
+    "codex_cli": ("openai.codex-cli", "https://chatgpt.com/codex-cli"),
+    "grok_cli": ("xai.grok-cli", "https://x.ai/cli"),
+    "claude_agent_sdk": ("anthropic.claude-sdk", "https://claude.ai/agent-sdk"),
+    "antigravity_cli": ("google.antigravity-cli", "https://antigravity.google/cli"),
+}
+
+
+def _candidate_role_route(prefix, environment):
+    if not any(key.startswith(prefix + "_") for key in environment):
+        return None
+    transport = str(environment.get(f"{prefix}_TRANSPORT", "openai_compatible")).strip().lower()
+    if transport in _CLI_ROLE_ROUTES:
+        provider_id, endpoint = _CLI_ROLE_ROUTES[transport]
+        default_model = "sonnet" if transport == "claude_agent_sdk" else "configured-default"
+        model = str(environment.get(f"{prefix}_MODEL", "")).strip() or default_model
+        return ModelRoute(provider_id, endpoint, model, "remote_allowed")
+    provider_id = str(environment.get(f"{prefix}_PROVIDER_ID", "")).strip()
+    endpoint = str(environment.get(f"{prefix}_ENDPOINT", "")).strip()
+    model = str(environment.get(f"{prefix}_MODEL", "")).strip()
+    if not (provider_id and endpoint and model):
+        return None
+    privacy = str(environment.get(f"{prefix}_PRIVACY", "")).strip() or "remote_allowed"
+    return ModelRoute(provider_id, endpoint, model, privacy)
 
 
 class EndpointConfigurationManager:
@@ -208,6 +232,24 @@ class EndpointConfigurationManager:
                             or entry['base_url'] != normalize_base_url(primary['endpoint'])):
                         raise ValueError('Primary endpoint credential is unavailable or mismatched')
         return limits, json.loads(changes[STATUS_ENV])["overridden"]
+
+    def require_independent_reviewer(self, snapshot, *, endpoint_routes=None):
+        environment = dict(self.startup_environment)
+        for key in (self.loaded_settings or {}).get("applied_keys", []):
+            environment.pop(key, None)
+        routes = self.store.snapshot()["routes"] if endpoint_routes is None else endpoint_routes
+        changes = startup_environment(snapshot, environment, endpoint_routes=routes)
+        environment.update(changes)
+        worker_route = _candidate_role_route("AR_HARNESS_WORKER", environment)
+        reviewer_route = _candidate_role_route("AR_HARNESS_REVIEWER", environment)
+        if worker_route is None or reviewer_route is None:
+            return
+        try:
+            reason = review_refusal(worker_route.review_identity, reviewer_route.review_identity)
+        except ValueError:
+            return
+        if reason:
+            raise ApplicationServiceError("models.endpoints.reviewer_not_independent", reason, status=400)
 
     def load_pool(self, *, allow_partial=False):
         """Called once by startup; saving settings never calls this method."""
@@ -681,8 +723,9 @@ def _handle_endpoint_configuration(manager, context, payload):
                 # Validate before committing. Live publication follows a successful save.
                 current = manager.harness_settings.snapshot()
                 caution = manager.require_new_chat_model(current["settings"], settings)
-                manager.settings_preview({"revision": payload["expected_revision"] + 1,
-                    "settings": settings, "sha256": ""})
+                candidate = {"revision": payload["expected_revision"] + 1, "settings": settings, "sha256": ""}
+                manager.settings_preview(candidate)
+                manager.require_independent_reviewer(candidate)
                 if context.cancelled() or context.deadline_expired():
                     raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
                 if recheck_raise is not None:
