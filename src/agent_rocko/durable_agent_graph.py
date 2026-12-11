@@ -51,6 +51,8 @@ AGENT_GRAPH_EVENT_PREFIX = "agent_graph."
 SYSTEM_RESOURCE_BROKER_AGENT_ID = "system/resource-broker"
 SCHEDULE_SENDER_PREFIX = "schedule:"
 MAX_AGENT_GRAPH_STREAM_EVENTS = 1_000_000
+AGENT_GRAPH_STREAM_WARN_RATIO = 0.80
+AGENT_GRAPH_STREAM_CRITICAL_RATIO = 0.95
 AGENT_GRAPH_EVENT_PAGE_SIZE = 5_000
 
 
@@ -741,6 +743,34 @@ class DurableAgentGraphAuthority:
         self._verified_from_seq1_revision: Any = None
         self._verified_checkpoint: tuple[int, str, Any] | None = None
         self._saved_verified_checkpoint: tuple[int, str, Any] | None = None
+        self._capacity_warning_level: str = "ok"
+
+    def stream_capacity_status(self) -> dict[str, Any]:
+        """Wave 22: report live agent-graph stream utilization and checkpoint health before the 1M ceiling."""
+        with self._snapshot_lock:
+            self.snapshot()
+            seq = int(self._cached_stream_sequence)
+            ckpt_rev = int(self._checkpoint_revision)
+            ckpt_state = str(self._checkpoint_state)
+        ratio = seq / float(MAX_AGENT_GRAPH_STREAM_EVENTS) if MAX_AGENT_GRAPH_STREAM_EVENTS > 0 else 1.0
+        if seq >= MAX_AGENT_GRAPH_STREAM_EVENTS:
+            level = "exhausted"
+        elif ratio >= AGENT_GRAPH_STREAM_CRITICAL_RATIO:
+            level = "critical"
+        elif ratio >= AGENT_GRAPH_STREAM_WARN_RATIO:
+            level = "warning"
+        else:
+            level = "ok"
+        return {
+            "schema_version": 1,
+            "sequence": seq,
+            "max_events": MAX_AGENT_GRAPH_STREAM_EVENTS,
+            "remaining_events": max(0, MAX_AGENT_GRAPH_STREAM_EVENTS - seq),
+            "utilization_ratio": round(ratio, 6),
+            "warning_level": level,
+            "checkpoint_revision": ckpt_rev,
+            "checkpoint_state": ckpt_state,
+        }
 
     def _checkpoint_binding_hash(
         self,
@@ -845,12 +875,11 @@ class DurableAgentGraphAuthority:
                     stream_id=self.stream_id, stream_kind='session', session=self.session,
                     operation_id=None, correlation_id=identity,
                     events=(HarnessEventSpec(GRAPH_CHECKPOINT_EVENT, payload),))
-                self._checkpoint_revision = state.revision
-                self._checkpoint_state = 'captured'
-                # Advance snapshot and record the exact verified checkpoint binding
-                # only when this process has proved the full chain from seq=1 at this revision.
-                self.snapshot()
+                # Advance snapshot and publish checkpoint revision/state atomically under _snapshot_lock.
                 with self._snapshot_lock:
+                    self.snapshot()
+                    self._checkpoint_revision = state.revision
+                    self._checkpoint_state = 'captured'
                     cur_rev = self.event_store.context_history_revision()
                     if (
                         committed_events
@@ -923,6 +952,7 @@ class DurableAgentGraphAuthority:
                     verified_count = replayed_count = 0
                     used_verified_checkpoint = False
                     checkpoint_binding_hash = None
+                    warm_checkpoint_rev: int | None = None
                     if (
                         cold
                         and checkpoint is not None
@@ -1010,6 +1040,26 @@ class DurableAgentGraphAuthority:
                                 if event.event_hash != checkpoint.event.event_hash:
                                     raise DurableAgentGraphIntegrityError('checkpoint event changed during restoration')
                                 checkpoint_event_seen = True
+                            if (
+                                not cold
+                                and self._checkpoint_archive is not None
+                                and event.event_type == GRAPH_CHECKPOINT_EVENT
+                                and event.payload.get("graph_id") == self.graph_id
+                            ):
+                                try:
+                                    warm_ckpt = AgentGraphCheckpoint.read(
+                                        event, self._checkpoint_archive, self.graph_id
+                                    )
+                                except Exception:
+                                    warm_ckpt = None
+                                if (
+                                    warm_ckpt is not None
+                                    and warm_ckpt.source_sequence == event.sequence - 1
+                                    and warm_ckpt.source_head_hash == event.previous_event_hash
+                                    and warm_ckpt.snapshot == state
+                                    and (warm_checkpoint_rev is None or warm_ckpt.snapshot.revision > warm_checkpoint_rev)
+                                ):
+                                    warm_checkpoint_rev = warm_ckpt.snapshot.revision
                             if not event.event_type.startswith(AGENT_GRAPH_EVENT_PREFIX):
                                 continue
                             if event.payload.get("graph_id") != self.graph_id:
@@ -1050,6 +1100,9 @@ class DurableAgentGraphAuthority:
                 self._cached_stream_sequence = page.next_sequence
                 self._cached_stream_head_hash = page.stream_head_hash
                 self._snapshot_cache_initialized = True
+                if warm_checkpoint_rev is not None and warm_checkpoint_rev >= self._checkpoint_revision:
+                    self._checkpoint_revision = warm_checkpoint_rev
+                    self._checkpoint_state = "captured"
                 after_revision = self.event_store.context_history_revision()
                 if cold and revision is not None and after_revision == revision:
                     self._verified_from_seq1_revision = revision

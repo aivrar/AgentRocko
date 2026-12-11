@@ -167,6 +167,7 @@ class _Job:
     wake: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
     directory_head: tuple | None = None  # The scanned head it was launched at; None for fresh work.
+    owner_capsule_id: str | None = None
     lease_rejected: bool = False  # Its own thread ended on GlobalResourceLeaseRejected.
     lease_unavailable: bool = False  # Its own thread ended on HarnessExecutionLeaseUnavailable.
 
@@ -204,8 +205,13 @@ class BoundedWorkflowRuntime:
         self._scan_retry = {}
         self._failures = deque(maxlen=16)
         self._cleanup_required = False
+        self._global_cleanup_halt = False
         self._cleanup_workflows = set()
         self._recovering = False
+        # Wave 22: bounded workflow->owner cache and LRU fairness sequence for per-owner scheduling.
+        self._workflow_owners = {}
+        self._owner_dispatch_seq = {}
+        self._dispatch_counter = 0
         # S1-P2-1: the dispatcher stopped itself on an error (not a stop() and not a latched cleanup), so start() may
         # restart it once every runtime thread has exited.
         self._dispatcher_halted = False
@@ -297,7 +303,14 @@ class BoundedWorkflowRuntime:
             if cleanup:
                 self._cleanup_required = True
                 self._cleanup_workflows.add(workflow_id)
-                self._halt_locked()
+                if workflow_id is None:
+                    # Unattributed runtime-wide cleanup still halts the dispatcher.
+                    self._global_cleanup_halt = True
+                    self._halt_locked()
+                else:
+                    # Wave 22: quarantine only the affected workflow so unrelated orchestrators continue.
+                    self._pending.pop(workflow_id, None)
+                    self._deferred.pop(workflow_id, None)
         if self.operation_log is not None:
             try:
                 self.operation_log.emit(
@@ -305,7 +318,11 @@ class BoundedWorkflowRuntime:
                     event_type="orchestrator.workflow.runtime_failed",
                     component="orchestrator.workflow",
                     message="Workflow execution needs attention",
-                    details={"error_type": error_type, **(scan_diagnostic or {})},
+                    details={
+                        "error_type": error_type,
+                        **({"quarantined": workflow_id is not None} if cleanup else {}),
+                        **(scan_diagnostic or {}),
+                    },
                     correlation={"workflow_id": workflow_id}, durable=True,
                 )
             except Exception:
@@ -355,7 +372,7 @@ class BoundedWorkflowRuntime:
             if (self._recovering or (self._state == "stopping" and not halted)
                     or any(thread.is_alive() for thread in self._threads_locked())):
                 raise RuntimeError("workflow runtime is still stopping")
-            if self._cleanup_required:
+            if self._global_cleanup_halt or None in self._cleanup_workflows:
                 raise RuntimeError("workflow runtime requires cleanup")
             self._start_dispatcher_locked()
         try:
@@ -368,6 +385,8 @@ class BoundedWorkflowRuntime:
         if directory_head is None:
             self._scan_retry_clear(workflow_id)  # Fresh work is checked at once.
         with self._lock:
+            if workflow_id in self._cleanup_workflows:
+                return
             job = self._jobs.get(workflow_id)
             if job is not None and job.thread.is_alive():
                 job.wake.set()
@@ -376,7 +395,7 @@ class BoundedWorkflowRuntime:
                     # Accepted fresh work keeps its dispatch path even when scan entries fill the queue.
                     self._deferred.pop(workflow_id, None)
                     self._pending[workflow_id] = None
-                elif (len(self._pending) < _PENDING_SCAN_LIMIT
+                elif (sum(1 for head in self._pending.values() if head is not None) < _PENDING_SCAN_LIMIT
                       and workflow_id not in self._deferred
                       and self._pending.get(workflow_id, directory_head) is not None):
                     self._pending[workflow_id] = directory_head
@@ -392,6 +411,10 @@ class BoundedWorkflowRuntime:
         with self._lock:
             if self._state != "running":
                 raise RuntimeError("workflow runtime is not accepting submissions")
+            if workflow_id in self._cleanup_workflows:
+                raise WorkflowRuntimeCleanupRequired(
+                    "This workflow requires cleanup verification before running again."
+                )
         journal = self.controller._journal(workflow_id)
         if not_before_at_ms is not None:
             saved = journal.snapshot()
@@ -411,7 +434,7 @@ class BoundedWorkflowRuntime:
         self._enqueue(workflow_id)
         public = self.controller.read(workflow_id)
         runtime = self.snapshot()
-        if runtime["state"] != "running":
+        if runtime.get("dispatcher_state", runtime["state"]) != "running":
             dispatch_status = "queued_for_restart"
         elif workflow_id in runtime["active_workflows"]:
             dispatch_status = "active"
@@ -446,6 +469,7 @@ class BoundedWorkflowRuntime:
             alive = any(thread.is_alive() for thread in self._threads_locked())
             return {
                 "state": "cleanup_required" if self._cleanup_required else self._state,
+                "dispatcher_state": self._state,
                 "clean": not alive and not self._cleanup_required and delivery["thread_count"] == 0,
                 "active_count": len(active), "pending_count": len(self._pending) + len(self._deferred),
                 "active_workflows": active, "failures": list(self._failures),
@@ -458,15 +482,17 @@ class BoundedWorkflowRuntime:
         """Copy current ownership, without scanning saved workflow history."""
         delivery_available, rows = self.delivery.owned_workflows()
         with self._lock:
-            for key in (*self._pending, *self._deferred):
+            for key in (*self._pending, *getattr(self, "_deferred", ())):
                 rows[key] = 'queued'
             for key in self._jobs:
                 rows[key] = 'working'
             for key in self._cleanup_workflows:
                 if isinstance(key, str):
                     rows[key] = 'cleanup_required'
-            available = (self._state == 'running' and not self._cleanup_required
-                         and delivery_available)
+            global_halt = getattr(self, "_global_cleanup_halt", False) or (
+                self._cleanup_required and not any(isinstance(k, str) for k in self._cleanup_workflows)
+            )
+            available = (self._state == 'running' and not global_halt and delivery_available)
         return available, rows
 
     @staticmethod
@@ -568,11 +594,17 @@ class BoundedWorkflowRuntime:
             if self._recovering:
                 raise WorkflowRuntimeCleanupRequired("A cleanup verification is already in progress.")
             self._recovering = True
+            need_global_stop = self._global_cleanup_halt or self._state != "running"
+            own_job = self._jobs.get(workflow_id)
+            own_alive = own_job is not None and own_job.thread is not None and own_job.thread.is_alive()
         try:
-            # The failure already requested a stop. Do not wait inside an API
-            # request or claim that live execution has finished.
-            stopped = self.stop(timeout_seconds=0)
-            if stopped["thread_count"]:
+            if need_global_stop:
+                # The failure already requested a stop. Do not wait inside an API
+                # request or claim that live execution has finished.
+                stopped = self.stop(timeout_seconds=0)
+                if stopped["thread_count"]:
+                    raise WorkflowRuntimeCleanupRequired("Workflow execution is still stopping. Try again after it exits.")
+            elif own_alive:
                 raise WorkflowRuntimeCleanupRequired("Workflow execution is still stopping. Try again after it exits.")
             journal = self.controller._journal(workflow_id)
             operations = []
@@ -641,7 +673,11 @@ class BoundedWorkflowRuntime:
                         del self.controller._observed[operation_id]
             with self._lock:
                 self._cleanup_workflows.remove(workflow_id)
+                self._global_cleanup_halt = None in self._cleanup_workflows
                 self._cleanup_required = bool(self._cleanup_workflows)
+                still_running = self._state == "running"
+            if still_running:
+                self._enqueue(workflow_id)
             return {"workflow_id": workflow_id, "recovered": True}
         finally:
             with self._lock:
@@ -1005,6 +1041,8 @@ class BoundedWorkflowRuntime:
     def completion_owner_released(self, workflow_id):
         """Prove local thread exit and cross-process job ownership before delivery."""
         with self._lock:
+            if getattr(self, "_global_cleanup_halt", False) or workflow_id in self._cleanup_workflows:
+                return False
             job = self._jobs.get(workflow_id)
             if job is not None:
                 if job.thread.is_alive():
@@ -1024,6 +1062,8 @@ class BoundedWorkflowRuntime:
     def workflow_owner_released(self, workflow_id):
         """A suspended parent's job must exit before its continuation can start."""
         with self._lock:
+            if getattr(self, "_global_cleanup_halt", False) or workflow_id in self._cleanup_workflows:
+                return False
             job = self._jobs.get(workflow_id)
             if job is not None and job.thread.is_alive():
                 return False
@@ -1042,7 +1082,7 @@ class BoundedWorkflowRuntime:
 
     def _complete(self, journal):
         with self._lock:
-            if self._cleanup_required:
+            if self._global_cleanup_halt or journal.workflow_id in self._cleanup_workflows:
                 return
         if "repeat" in journal.snapshot()["config"] and not self.repetitions.completion_clear(journal.snapshot()):
             return
@@ -1210,6 +1250,70 @@ class BoundedWorkflowRuntime:
             due = min(self._deferred.values(), default=None)
         return seconds if due is None else min(seconds, max(0, (due - time.time_ns()) / 1e9))
 
+    def _owner_of(self, workflow_id):
+        """Best-effort cached owner_capsule_id lookup for per-owner scheduling fairness."""
+        owners_cache = getattr(self, "_workflow_owners", None)
+        if owners_cache is None:
+            owners_cache = {}
+            self._workflow_owners = owners_cache
+        with self._hint_lock:
+            cached = owners_cache.get(workflow_id)
+        if cached is not None:
+            return cached
+        try:
+            owner = self.controller._journal(workflow_id).snapshot()["config"].get("owner_capsule_id")
+        except Exception:
+            return None
+        if isinstance(owner, str) and owner:
+            with self._hint_lock:
+                if len(owners_cache) >= _HINT_LIMIT:
+                    owners_cache.pop(next(iter(owners_cache)))
+                owners_cache[workflow_id] = owner
+            return owner
+        return None
+
+    def _select_fair_candidate_locked(self, candidate_keys, owner_map, *, fresh_keys=None):
+        """Pick the next pending workflow using full-queue per-owner fairness (least active, then LRU)."""
+        if len(candidate_keys) <= 1:
+            return candidate_keys[0] if candidate_keys else None
+        active_by_owner = {}
+        for job in self._jobs.values():
+            owner = getattr(job, "owner_capsule_id", None)
+            if owner is not None:
+                active_by_owner[owner] = active_by_owner.get(owner, 0) + 1
+        fresh_set = set(fresh_keys) if fresh_keys is not None else set()
+        owners = {key: owner_map.get(key) for key in candidate_keys}
+        distinct = {owner for owner in owners.values() if owner is not None} | set(active_by_owner)
+        has_unknown = any(owner is None for owner in owners.values())
+        if len(distinct) <= 1 and not has_unknown:
+            if fresh_set:
+                for key in candidate_keys:
+                    if key in fresh_set:
+                        return key
+            return candidate_keys[0]
+        # When multiple owners compete and max_active >= 2, avoid letting one owner monopolize every slot.
+        soft_cap = max(1, self.max_active - 1) if self.max_active >= 2 else self.max_active
+        eligible = [
+            (idx, key, owners[key])
+            for idx, key in enumerate(candidate_keys)
+            if owners[key] is None or active_by_owner.get(owners[key], 0) < soft_cap
+        ]
+        pool = eligible if eligible else [(idx, key, owners[key]) for idx, key in enumerate(candidate_keys)]
+        dispatch_seq = getattr(self, "_owner_dispatch_seq", {})
+        _, chosen, _ = min(
+            pool,
+            key=lambda item: (
+                active_by_owner.get(item[2], 0)
+                if item[2] is not None
+                else (1 if active_by_owner else 0),
+                1 if item[2] is None else 0,
+                dispatch_seq.get(item[2], 0) if item[2] is not None else 0,
+                0 if (not fresh_set or item[1] in fresh_set) else 1,
+                item[0],
+            ),
+        )
+        return chosen
+
     def _launch_pending(self, *, fresh_only=False):
         for _ in range(max(self.max_active, _PENDING_SCAN_LIMIT)):
             with self._lock:
@@ -1224,21 +1328,52 @@ class BoundedWorkflowRuntime:
             for key, job in dead:
                 self._job_exited(key, job)
                 self._settle_exited(key)
+            # Pre-populate missing owners outside self._lock across the full pending queue.
             with self._lock:
                 if self._state != "running" or len(self._jobs) >= self.max_active:
                     return
                 now = time.time_ns()
-                ready = [key for key, due in self._deferred.items() if due <= now]
-                for key in ready:
-                    del self._deferred[key]
-                    self._pending[key] = None
-                workflow_id = next((key for key, head in self._pending.items() if head is None), None)
+                deferred = getattr(self, "_deferred", None)
+                if deferred:
+                    ready = [key for key, due in deferred.items() if due <= now]
+                    for key in ready:
+                        del deferred[key]
+                        if key not in self._cleanup_workflows:
+                            self._pending[key] = None
+                candidate_snapshot = list(self._pending)
+            owners_cache = getattr(self, "_workflow_owners", None)
+            if owners_cache is None:
+                owners_cache = {}
+                self._workflow_owners = owners_cache
+            with self._hint_lock:
+                owner_map = {
+                    key: owners_cache[key]
+                    for key in candidate_snapshot
+                    if key in owners_cache
+                }
+            for key in candidate_snapshot:
+                if key not in owner_map:
+                    owner = self._owner_of(key)
+                    if owner is not None:
+                        owner_map[key] = owner
+            with self._lock:
+                if self._state != "running" or len(self._jobs) >= self.max_active:
+                    return
+                for qkey in list(self._cleanup_workflows):
+                    if isinstance(qkey, str):
+                        self._pending.pop(qkey, None)
+                fresh_keys = [key for key, head in self._pending.items() if head is None]
+                if fresh_only and not fresh_keys:
+                    return
+                if not self._pending:
+                    return
+                workflow_id = self._select_fair_candidate_locked(
+                    list(self._pending), owner_map, fresh_keys=fresh_keys
+                )
                 if workflow_id is None:
-                    if fresh_only or not self._pending:
-                        return
-                    workflow_id = next(iter(self._pending))
+                    return
                 directory_head = self._pending.pop(workflow_id)
-                if workflow_id in self._jobs:
+                if workflow_id in self._jobs or workflow_id in self._cleanup_workflows:
                     continue
             try:
                 eligible = self._eligible(workflow_id, directory_head=directory_head,
@@ -1250,19 +1385,27 @@ class BoundedWorkflowRuntime:
                 if directory_head is not None:
                     self._scan_retry_clear(workflow_id)
                 continue
+            owner_capsule_id = self._owner_of(workflow_id)
             with self._lock:
                 if self._state != "running":
                     return
-                if workflow_id in self._jobs:
+                if workflow_id in self._jobs or workflow_id in self._cleanup_workflows:
                     continue
                 self._pending.pop(workflow_id, None)
                 # Its retry entry stays across the launch: a lease rejected again at this head grows the delay.
-                job = _Job(directory_head=directory_head)
+                job = _Job(directory_head=directory_head, owner_capsule_id=owner_capsule_id)
                 job.thread = threading.Thread(
                     target=self._worker, args=(workflow_id, job),
                     name="ar-workflow-" + _digest(workflow_id)[:12], daemon=True,
                 )
                 self._jobs[workflow_id] = job
+                if owner_capsule_id is not None:
+                    self._dispatch_counter = getattr(self, "_dispatch_counter", 0) + 1
+                    seq_map = getattr(self, "_owner_dispatch_seq", None)
+                    if seq_map is None:
+                        seq_map = {}
+                        self._owner_dispatch_seq = seq_map
+                    seq_map[owner_capsule_id] = self._dispatch_counter
                 try:
                     job.thread.start()
                 except Exception:
@@ -1693,8 +1836,13 @@ class BoundedWorkflowRuntime:
                     journal, "blocked", "runtime_error:" + type(error).__name__[:128],
                 )
         except Exception as finish_error:
-            self._failure(workflow_id, finish_error)
-            self._halt()
+            with self._lock:
+                already_quarantined = workflow_id in self._cleanup_workflows
+            is_cleanup = isinstance(finish_error, WorkflowRuntimeCleanupRequired) or already_quarantined
+            if not already_quarantined:
+                self._failure(workflow_id, finish_error, cleanup=is_cleanup)
+            if not is_cleanup:
+                self._halt()
 
     def _execute_owned(self, workflow_id, journal, job, owner):
         if "repeat" in journal.snapshot()["config"]:
@@ -1783,8 +1931,13 @@ class BoundedWorkflowRuntime:
         except Exception as error:
             # No journal mutation here: ownership may not have been acquired or may
             # already have been released. Execution classification happens inside it.
-            self._failure(workflow_id, error)
-            self._halt()
+            with self._lock:
+                already_quarantined = workflow_id in self._cleanup_workflows
+            is_cleanup = isinstance(error, WorkflowRuntimeCleanupRequired) or already_quarantined
+            if not already_quarantined:
+                self._failure(workflow_id, error, cleanup=is_cleanup)
+            if not is_cleanup:
+                self._halt()
         finally:
             self._wake.set()
 

@@ -29,6 +29,12 @@ MAX_CONTENT_BYTES = 16 * 1024
 MAX_RETAINED_BYTES = 16 * 1024 * 1024
 MAX_RECORDS = 4096
 MAX_REVISIONS = 32768
+# Wave 22: fair per-capsule memory quotas prevent one runaway sub-agent from
+# exhausting the shared memory store for Master Rocko or sibling agents.
+MAX_CAPSULE_RECORDS = 512
+MAX_CAPSULE_BYTES = 4 * 1024 * 1024
+MAX_CAPSULE_REVISIONS = 4096
+DEFAULT_UNLIMITED_CAPSULE_IDS = frozenset({"rocko"})
 _ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}\Z")
 _REVISION_COLUMNS = ("capsule_id,memory_id,revision,command_id,request_sha256,sha256,"
                      "CASE WHEN length(document)<=24576 THEN document END AS document")
@@ -131,9 +137,22 @@ class CapsuleMemoryStore:
     runs only when the harness accepts a new chat turn.
     """
 
-    def __init__(self, database_path: str | Path, *, max_retained_bytes=MAX_RETAINED_BYTES):
+    def __init__(
+        self,
+        database_path: str | Path,
+        *,
+        max_retained_bytes=MAX_RETAINED_BYTES,
+        max_capsule_bytes=MAX_CAPSULE_BYTES,
+        max_capsule_records=MAX_CAPSULE_RECORDS,
+        max_capsule_revisions=MAX_CAPSULE_REVISIONS,
+        unlimited_capsule_ids=DEFAULT_UNLIMITED_CAPSULE_IDS,
+    ):
         self.database_path = Path(database_path)
         self.max_retained_bytes = _integer(max_retained_bytes, "max_retained_bytes", 1, MAX_RETAINED_BYTES)
+        self.max_capsule_bytes = _integer(max_capsule_bytes, "max_capsule_bytes", 1, MAX_RETAINED_BYTES)
+        self.max_capsule_records = _integer(max_capsule_records, "max_capsule_records", 1, MAX_RECORDS)
+        self.max_capsule_revisions = _integer(max_capsule_revisions, "max_capsule_revisions", 1, MAX_REVISIONS)
+        self.unlimited_capsule_ids = frozenset(unlimited_capsule_ids)
 
     @contextmanager
     def _connect(self):
@@ -289,6 +308,8 @@ class CapsuleMemoryStore:
                     check()
                     connection.commit()
                     return {"record": result, "replayed": True}
+                if command_id.startswith("memory-cleanup/"):
+                    raise ValueError("Reserved memory-cleanup/ command_id prefix is only valid for cleanup batches")
                 current = connection.execute("SELECT rowid,revision FROM records WHERE capsule_id=? AND memory_id=?", (capsule_id, memory_id)).fetchone()
                 if (current["revision"] if current else 0) != expected_revision:
                     raise MemoryConflict("This note changed; reload it before saving your edits")
@@ -336,6 +357,48 @@ class CapsuleMemoryStore:
                 raise
 
 
+    def check_capsule_quota(
+        self,
+        connection,
+        capsule_id: str,
+        additional_bytes: int,
+        *,
+        is_new_record: bool = False,
+    ) -> None:
+        """Wave 22: enforce fair per-capsule record, byte, and revision quotas across notes and policy history."""
+        if capsule_id in self.unlimited_capsule_ids:
+            return
+        rev_count, rev_bytes = connection.execute(
+            "SELECT COUNT(*), COALESCE(SUM(length(document)), 0) FROM revisions WHERE capsule_id=?",
+            (capsule_id,),
+        ).fetchone()
+        pol_count, pol_bytes = connection.execute(
+            "SELECT COUNT(*), COALESCE(SUM(length(document)), 0) FROM cleanup_policy_revisions WHERE capsule_id=?",
+            (capsule_id,),
+        ).fetchone()
+        run_count, run_bytes = connection.execute(
+            "SELECT COUNT(*), COALESCE(SUM(length(document)), 0) FROM cleanup_runs WHERE capsule_id=?",
+            (capsule_id,),
+        ).fetchone()
+        if is_new_record:
+            cap_rec_count = connection.execute(
+                "SELECT COUNT(*) FROM records WHERE capsule_id=?",
+                (capsule_id,),
+            ).fetchone()[0]
+            if cap_rec_count >= self.max_capsule_records:
+                raise MemoryCapacityError(
+                    "This agent's memory record quota is full; archive or prune older notes before saving new ones"
+                )
+        total_bytes = int(rev_bytes) + int(pol_bytes) + int(run_bytes)
+        total_revisions = int(rev_count) + int(pol_count) + int(run_count)
+        if (
+            total_bytes + additional_bytes > self.max_capsule_bytes
+            or total_revisions + 1 > self.max_capsule_revisions
+        ):
+            raise MemoryCapacityError(
+                "This agent's memory byte or revision quota is full; no existing note was changed"
+            )
+
     def _append_revision(self, connection, document, command_id, request_hash, *, is_new):
         """Persist one validated revision inside the caller-owned transaction."""
         capsule_id, memory_id = document["capsule_id"], document["memory_id"]
@@ -349,6 +412,7 @@ class CapsuleMemoryStore:
         check_capacity(connection, self, len(encoded))
         if is_new and capacity["records"] >= MAX_RECORDS:
             raise MemoryCapacityError("Memory retention is full; no existing note was changed")
+        self.check_capsule_quota(connection, capsule_id, len(encoded), is_new_record=is_new)
         content_hash = _digest(encoded)
         connection.execute("INSERT INTO revisions VALUES(?,?,?,?,?,?,?)", (capsule_id, memory_id,
             document["revision"], command_id, request_hash, encoded, content_hash))
@@ -364,6 +428,153 @@ class CapsuleMemoryStore:
         connection.execute("INSERT INTO memory_search(rowid,title,content,tags) VALUES(?,?,?,?)", (rowid, title, indexed_content, " ".join(tags)))
         connection.execute("UPDATE capacity SET bytes=bytes+?,records=records+?,revisions=revisions+1 WHERE singleton=1", (len(encoded), int(is_new)))
         return content_hash
+
+    def purge_capsule(self, capsule_id: str) -> dict[str, int]:
+        """Wave 22: atomically reclaim all unreferenced memory rows owned by one capsule.
+
+        Any block still inherited as a ``source_block`` by another capsule is preserved
+        intact so live sibling/parent blocks never lose their source. Global capacity
+        counters are recomputed from retained rows inside the same write transaction.
+        """
+        capsule_id = _id(capsule_id, "capsule_id")
+        if not self.database_path.exists():
+            return {
+                "purged_records": 0,
+                "purged_revisions": 0,
+                "preserved_referenced_records": 0,
+                "reclaimed_bytes": 0,
+            }
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                before_bytes = int(
+                    connection.execute("SELECT bytes FROM capacity WHERE singleton=1").fetchone()[0]
+                )
+                protected_ids: set[str] = set()
+                for row in connection.execute(
+                    "SELECT attributes FROM records WHERE capsule_id<>? AND kind='block'",
+                    (capsule_id,),
+                ).fetchall():
+                    try:
+                        attrs = json.loads(row["attributes"] or "{}")
+                    except (TypeError, ValueError):
+                        continue
+                    src = attrs.get("source_block") if isinstance(attrs, dict) else None
+                    if (
+                        isinstance(src, dict)
+                        and src.get("capsule_id") == capsule_id
+                        and isinstance(src.get("memory_id"), str)
+                    ):
+                        protected_ids.add(src["memory_id"])
+
+                # Wave 22: preserve sibling records sharing any genuine cleanup-batch command
+                # prefix ("memory-cleanup/<64-hex>/<index>") with a protected record so exact
+                # cleanup batch replay stays intact, without LIKE wildcards or non-cleanup matches.
+                if protected_ids:
+                    _hex = frozenset("0123456789abcdef")
+
+                    def _cleanup_batch_prefix(cmd: str) -> str | None:
+                        parts = cmd.split("/")
+                        if (
+                            len(parts) == 3
+                            and parts[0] == "memory-cleanup"
+                            and len(parts[1]) == 64
+                            and all(ch in _hex for ch in parts[1])
+                            and parts[2].isdigit()
+                        ):
+                            return f"memory-cleanup/{parts[1]}/"
+                        return None
+
+                    seen_batches: set[tuple[str, str]] = set()
+                    while True:
+                        added = False
+                        for mem_id in tuple(protected_ids):
+                            for r in connection.execute(
+                                "SELECT command_id, request_sha256, revision FROM revisions "
+                                "WHERE capsule_id=? AND memory_id=? AND revision>=2 "
+                                "AND command_id >= 'memory-cleanup/' AND command_id < 'memory-cleanup0'",
+                                (capsule_id, mem_id),
+                            ).fetchall():
+                                prefix = _cleanup_batch_prefix(str(r["command_id"]))
+                                req_hash = str(r["request_sha256"])
+                                if prefix is None or (prefix, req_hash) in seen_batches:
+                                    continue
+                                seen_batches.add((prefix, req_hash))
+                                prefix_end = prefix[:-1] + "0"
+                                for sib in connection.execute(
+                                    "SELECT memory_id, command_id FROM revisions "
+                                    "WHERE capsule_id=? AND revision>=2 AND request_sha256=? "
+                                    "AND command_id >= ? AND command_id < ?",
+                                    (capsule_id, req_hash, prefix, prefix_end),
+                                ).fetchall():
+                                    if _cleanup_batch_prefix(str(sib["command_id"])) != prefix:
+                                        continue
+                                    sib_id = sib["memory_id"]
+                                    if sib_id not in protected_ids:
+                                        protected_ids.add(sib_id)
+                                        added = True
+                        if not added:
+                            break
+
+                owned_rows = connection.execute(
+                    "SELECT rowid, memory_id FROM records WHERE capsule_id=?",
+                    (capsule_id,),
+                ).fetchall()
+                purge_rowids = [
+                    int(r["rowid"]) for r in owned_rows if r["memory_id"] not in protected_ids
+                ]
+                purge_mem_ids = [
+                    r["memory_id"] for r in owned_rows if r["memory_id"] not in protected_ids
+                ]
+                preserved_count = len(owned_rows) - len(purge_mem_ids)
+
+                purged_revisions = 0
+                for rowid in purge_rowids:
+                    connection.execute("DELETE FROM memory_search WHERE rowid=?", (rowid,))
+                for mem_id in purge_mem_ids:
+                    connection.execute(
+                        "DELETE FROM records WHERE capsule_id=? AND memory_id=?",
+                        (capsule_id, mem_id),
+                    )
+                    cur = connection.execute(
+                        "DELETE FROM revisions WHERE capsule_id=? AND memory_id=?",
+                        (capsule_id, mem_id),
+                    )
+                    purged_revisions += max(0, cur.rowcount)
+
+                if not protected_ids:
+                    connection.execute("DELETE FROM cleanup_policies WHERE capsule_id=?", (capsule_id,))
+                    connection.execute(
+                        "DELETE FROM cleanup_policy_revisions WHERE capsule_id=?", (capsule_id,)
+                    )
+                    connection.execute("DELETE FROM cleanup_runs WHERE capsule_id=?", (capsule_id,))
+
+                rev_bytes, rev_count = connection.execute(
+                    "SELECT COALESCE(SUM(length(document)), 0), COUNT(*) FROM revisions"
+                ).fetchone()
+                pol_bytes, pol_count = connection.execute(
+                    "SELECT COALESCE(SUM(length(document)), 0), COUNT(*) FROM cleanup_policy_revisions"
+                ).fetchone()
+                run_bytes, run_count = connection.execute(
+                    "SELECT COALESCE(SUM(length(document)), 0), COUNT(*) FROM cleanup_runs"
+                ).fetchone()
+                rec_count = connection.execute("SELECT COUNT(*) FROM records").fetchone()[0]
+                after_bytes = int(rev_bytes) + int(pol_bytes) + int(run_bytes)
+                after_revisions = int(rev_count) + int(pol_count) + int(run_count)
+                connection.execute(
+                    "UPDATE capacity SET bytes=?, records=?, revisions=? WHERE singleton=1",
+                    (after_bytes, int(rec_count), after_revisions),
+                )
+                connection.commit()
+                return {
+                    "purged_records": len(purge_mem_ids),
+                    "purged_revisions": purged_revisions,
+                    "preserved_referenced_records": preserved_count,
+                    "reclaimed_bytes": max(0, before_bytes - after_bytes),
+                }
+            except BaseException:
+                connection.rollback()
+                raise
 
     def get(self, *, capsule_id, memory_id, revision=None, check):
         _id(capsule_id, "capsule_id"), _id(memory_id, "memory_id")
