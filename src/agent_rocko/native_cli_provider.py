@@ -2051,11 +2051,23 @@ class NativeCliModelAdapter:
             prepare()
         from .native_cli_retention import cli_login_use, grok_profile_use, maintain_grok_profiles
         home = self.environment.get('GROK_HOME') if self.provider_name == 'grok' else None
+        target = self
+        if getattr(request, "internal_effort", None) == "low" and (
+            hasattr(self, "reasoning_effort") or hasattr(self, "_reasoning_effort")
+        ):
+            # Internal structured calls (e.g. conversation-quote memory) use low effort
+            # on a per-call shallow copy so the route's configured effort stays unchanged.
+            target = copy.copy(self)
+            if hasattr(target, "reasoning_effort"):
+                target.reasoning_effort = "low"
+            if hasattr(target, "_reasoning_effort"):
+                target._reasoning_effort = "low"
+            target.effort_sent = "low"
         try:
             try:
                 # Source292: shared with other app calls; waits while a Grok job holds this login (cli_job_runner).
                 with grok_profile_use(home), cli_login_use(home, exclusive=False, cancelled=cancellation):
-                    return self._execute_versioned(request, cancellation=cancellation,
+                    return target._execute_versioned(request, cancellation=cancellation,
                         on_stream_event=on_stream_event, process_observer=process_observer,
                         cpu_millicores=cpu_millicores, operation_id=operation_id)
             except BlockingIOError as error:

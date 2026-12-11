@@ -96,6 +96,51 @@ def test_the_claude_adapter_sends_low_effort_for_that_call_only(tmp_path, monkey
     assert (adapter.reasoning_effort, adapter.effort_sent) == ("high", "high"), "the adapter itself is unchanged"
 
 
+def test_codex_and_grok_adapters_send_low_effort_for_internal_effort_only(tmp_path, monkeypatch):
+    from agent_rocko import codex_sdk_provider, native_cli_provider
+    seen = []
+
+    def fake_versioned(self, request, **_kwargs):
+        effort = getattr(self, "reasoning_effort", getattr(self, "_reasoning_effort", None))
+        seen.append((effort, self.effort_sent, self._command(request, tmp_path / "prompt.txt")))
+    monkeypatch.setattr(native_cli_provider.NativeCliModelAdapter, "_execute_versioned", fake_versioned)
+    monkeypatch.setattr(codex_sdk_provider.CodexSdkModelAdapter, "_execute_versioned", fake_versioned)
+
+    message = (ModelMessage("user", "hi"),)
+    low_req = ModelRequest("r-low", message, max_output_tokens=4096, require_json_object=True, internal_effort="low")
+    route_req = ModelRequest("r-route", message)
+
+    codex = native_cli_provider.CodexCliModelAdapter(
+        model="gpt-6.2-sol", reasoning_effort="high", executable=sys.executable,
+        workspace_root=tmp_path, scratch_root=tmp_path,
+    )
+    codex_sdk = codex_sdk_provider.CodexSdkModelAdapter(
+        model="gpt-6.2-sol", reasoning_effort="high", executable=sys.executable,
+        workspace_root=tmp_path, scratch_root=tmp_path,
+    )
+    codex_sdk._sdk_bound = True
+    grok = native_cli_provider.GrokCliModelAdapter(
+        model="grok-4.6", reasoning_effort="high", executable=sys.executable,
+        workspace_root=tmp_path, scratch_root=tmp_path,
+    )
+
+    for adapter in (codex, codex_sdk, grok):
+        seen.clear()
+        for req in (low_req, route_req):
+            adapter._execute(req, cancellation=None, on_stream_event=None, process_observer=None)
+        (low_effort, low_sent, low_cmd), (route_effort, route_sent, route_cmd) = seen
+        assert (low_effort, low_sent) == ("low", "low")
+        assert (route_effort, route_sent) == ("high", "high")
+        if adapter is grok:
+            assert low_cmd[low_cmd.index("--reasoning-effort") + 1] == "low"
+            assert route_cmd[route_cmd.index("--reasoning-effort") + 1] == "high"
+            assert (adapter._reasoning_effort, adapter.effort_sent) == ("high", "high")
+        else:
+            assert 'model_reasoning_effort="low"' in low_cmd
+            assert 'model_reasoning_effort="high"' in route_cmd
+            assert (adapter.reasoning_effort, adapter.effort_sent) == ("high", "high")
+
+
 # C ------------------------------------------------------------------------------------------------------------------
 def _discover(registry, principal_id, payload=None, **context):
     principal = ApplicationPrincipal.internal(principal_id, ("capabilities:read",))
