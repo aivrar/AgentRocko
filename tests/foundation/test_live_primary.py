@@ -658,3 +658,112 @@ def test_new_remote_provider_limits_hot_activate_without_restart(tmp_path, monke
     assert added["apply_mode"] == "additive_live"
     assert any(r["route_ref"] == "endpoint:temp-glm-1" and r["state"] == "ready" for r in m.status()["running_routes"])
     assert not m.status()["harness"]["restart_required"]
+
+
+@pytest.mark.parametrize(
+    "case,changes,expected_error",
+    [
+        (
+            "same-codex-signin",
+            {
+                "cli": {
+                    "worker": {"transport": "codex_cli", "model": "gpt-6.2-sol", "reasoning_effort": "high", "context_tokens": 200000, "capacity": 1},
+                    "reviewer": {"transport": "codex_cli", "model": "gpt-6.2-sol", "reasoning_effort": "high", "context_tokens": 200000, "capacity": 2},
+                }
+            },
+            "Both models use the same Codex sign-in",
+        ),
+        (
+            "same-claude-signin",
+            {
+                "cli": {
+                    "worker": {"transport": "claude_agent_sdk", "model": "opus", "reasoning_effort": "high", "context_tokens": 131072, "capacity": 1},
+                    "reviewer": {"transport": "claude_agent_sdk", "model": "sonnet", "reasoning_effort": "high", "context_tokens": 131072, "capacity": 1},
+                }
+            },
+            "Both models use the same Claude sign-in",
+        ),
+        (
+            "endpoint-env-reviewer-collision",
+            {
+                "cli": {},
+                "primary_route_ref": "endpoint:shared-hosted",
+            },
+            "same model and login",
+        ),
+        (
+            "independent-pair",
+            {
+                "cli": {
+                    "worker": {"transport": "codex_cli", "model": "gpt-6.2-sol", "reasoning_effort": "high", "context_tokens": 200000, "capacity": 1},
+                    "reviewer": {"transport": "grok_cli", "model": "grok-4.6", "reasoning_effort": "high", "context_tokens": 200000, "capacity": 2},
+                }
+            },
+            None,
+        ),
+        (
+            "worker-only",
+            {
+                "cli": {
+                    "worker": {"transport": "codex_cli", "model": "gpt-6.2-sol", "reasoning_effort": "high", "context_tokens": 200000, "capacity": 1},
+                }
+            },
+            None,
+        ),
+        (
+            "empty-cli",
+            {
+                "cli": {},
+            },
+            None,
+        ),
+    ],
+)
+def test_harness_save_rejects_non_independent_worker_and_reviewer(serving, monkeypatch, case, changes, expected_error):
+    from agent_rocko.application_services import ApplicationServiceError
+    import agent_rocko.primary_budget_transaction as budget_tx
+
+    m, _harness, _resolver = serving
+    if case == "endpoint-env-reviewer-collision":
+        save(m, provider_limits={**m.provider_limits, "hosted": 4})
+        colliding = route(
+            route_ref="endpoint:shared-hosted",
+            provider_id="hosted",
+            endpoint="https://example.test/v1",
+            model="shared-model",
+            privacy="remote_allowed",
+            context_tokens=131072,
+        )
+        handle_endpoint_configuration(
+            m,
+            context(),
+            {"action": "endpoints.update", "route": colliding, "expected_revision": 0, "command_id": "add-colliding"},
+        )
+        m.startup_environment = {
+            **m.startup_environment,
+            "AR_HARNESS_REVIEWER_TRANSPORT": "openai_compatible",
+            "AR_HARNESS_REVIEWER_PROVIDER_ID": "hosted",
+            "AR_HARNESS_REVIEWER_ENDPOINT": "https://example.test/v1",
+            "AR_HARNESS_REVIEWER_MODEL": "shared-model",
+            "AR_HARNESS_REVIEWER_PRIVACY": "remote_allowed",
+        }
+
+    before_rev = m.harness_settings.snapshot()["revision"]
+    staged = []
+    followed = []
+    monkeypatch.setattr(budget_tx, "stage_selection", lambda *a, **kw: staged.append((a, kw)))
+    orig_follow = m.live_primary.follow
+    monkeypatch.setattr(m.live_primary, "follow", lambda: (followed.append(True), orig_follow())[1])
+
+    if expected_error is not None:
+        with pytest.raises(ApplicationServiceError) as exc_info:
+            save(m, **changes)
+        assert exc_info.value.status == 400
+        assert exc_info.value.code == "models.endpoints.reviewer_not_independent"
+        assert expected_error in exc_info.value.message
+        assert m.harness_settings.snapshot()["revision"] == before_rev
+        assert not staged and not followed
+    else:
+        receipt = save(m, **changes)
+        assert receipt["saved"]["revision"] == before_rev + 1
+        assert followed
