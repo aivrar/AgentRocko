@@ -130,6 +130,8 @@ CI runs `.github/workflows/linux-foundation.yml` on Linux with Python 3.11, 3.13
 
 ## License
 
-No license has been chosen for this repository yet. Licensing will be decided by the maintainer before a public release.
+Agent Rocko's own source code is licensed under the [MIT License](LICENSE).
+
+Vendored third-party components keep their own licenses — in particular, [`engines/comfy/upstream/`](engines/comfy/upstream/LICENSE) is licensed under GPL-3.0 and [`src/agent_rocko/vendor/lmstudio-sdk-2.1.0.cjs`](src/agent_rocko/vendor/lmstudio-sdk-2.1.0.NOTICES.txt) is Apache-2.0 / MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
 
 <!-- Drafted by Agent Rocko (2026-12-11). Commit together with docs/wiki/*.md so the wiki links resolve. — Agent Rocko -->
