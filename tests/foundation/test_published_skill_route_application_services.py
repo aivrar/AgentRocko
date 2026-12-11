@@ -127,3 +127,15 @@ def test_skill_route_services_require_independent_review_and_project_effective_r
         },
     )
     assert denied.status == 403
+
+    caps = registry.invoke("skills.routes.read", reviewer, {"action": "capabilities"})
+    assert caps.ok
+    assert list(caps.result["actions"]) == ["capabilities", "catalog", "draft", "integrity"]
+
+    bad_read = registry.invoke("skills.routes.read", reviewer, {})
+    assert not bad_read.ok and bad_read.status == 400
+    assert "supported actions: capabilities, catalog, draft, integrity" in bad_read.error_message
+
+    bad_manage = registry.invoke("skills.routes.manage", author, {"action": "bogus"})
+    assert not bad_manage.ok and bad_manage.status == 400
+    assert "supported actions: prepare, review" in bad_manage.error_message

@@ -547,3 +547,82 @@ def test_vme_render_observe_capabilities_filters_out_effectful_actions(tmp_path)
     assert res["result"]["actions"] == ["capabilities", "analyze", "operation", "events"]
     assert res["result"]["asynchronous_submit"] is True
     assert res["result"]["poll_action"] == "operation"
+
+
+def test_self_build_manage_read_tool_filters_actions_to_read_only_allowlist(tmp_path):
+    """application.self_build.manage must only advertise read-only actions it permits."""
+    from agent_rocko.application_services import (
+        ApplicationCapabilityStatus,
+        ApplicationServiceBinding,
+        build_application_service_registry,
+    )
+    from agent_rocko.mediated_application_services import MediatedApplicationServiceCatalog
+    from agent_rocko.mediated_tool_contracts import MediatedToolContext
+    from agent_rocko.mediated_tool_registry import MediatedToolRegistry
+
+    full_status = {
+        "available": True,
+        "candidate_only": True,
+        "actions": [
+            "assess",
+            "candidate",
+            "candidate_file",
+            "candidate_search",
+            "candidate_diff",
+            "candidate_provenance",
+            "qualification_log",
+            "baseline",
+            "review_summary",
+            "capabilities",
+            "prepare",
+            "prepare_saved",
+            "promotion_handoff",
+            "promotion_readiness",
+            "propose",
+            "qualify",
+            "review",
+            "status",
+        ],
+    }
+    registry = build_application_service_registry((
+        ApplicationServiceBinding(
+            "self_build.manage",
+            lambda _c, _p: dict(full_status),
+            lambda: ApplicationCapabilityStatus("self_build.manage", "available", "ready", "verified", True),
+        ),
+    ))
+    catalog = MediatedApplicationServiceCatalog(
+        registry=registry,
+        principal_id="capsule/rocko",
+        allowed_capability_ids=("self_build.manage",),
+    )
+    mediated = MediatedToolRegistry()
+    catalog.register_into(mediated)
+    mediated.seal()
+    read_handler = mediated._entries["application.self_build.manage"].handler
+    ctx = MediatedToolContext(
+        invocation_id="inv-sb-1",
+        operation_id="op-sb-1",
+        workload_id="wl-sb-1",
+        lease_id="lease-1",
+        fencing_token=1,
+        workspace_root=tmp_path,
+        started_at_ns=1,
+    )
+    expected = [
+        "candidate",
+        "candidate_file",
+        "candidate_search",
+        "candidate_diff",
+        "qualification_log",
+        "capabilities",
+        "promotion_readiness",
+        "status",
+    ]
+    for payload_json in ('{"action": "capabilities"}', '{"action": "status"}', '{}'):
+        res = read_handler(ctx, {"payload_json": payload_json})
+        assert res["ok"] is True
+        assert res["result"]["actions"] == expected
+        assert "propose" not in res["result"]["actions"]
+        assert "qualify" not in res["result"]["actions"]
+        assert "review_summary" not in res["result"]["actions"]

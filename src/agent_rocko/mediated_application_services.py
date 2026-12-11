@@ -3331,9 +3331,17 @@ class MediatedApplicationServiceCatalog:
                     projected.get("result"), self._capability_granted
                 )
             if (
-                capability_id == "vme.render"
-                and allowed_actions is not None
-                and payload.get("action", default_action) == "capabilities"
+                allowed_actions is not None
+                and (
+                    (
+                        capability_id == "vme.render"
+                        and payload.get("action", default_action) == "capabilities"
+                    )
+                    or (
+                        capability_id == "self_build.manage"
+                        and payload.get("action", default_action) in {"capabilities", "status"}
+                    )
+                )
                 and isinstance(projected.get("result"), Mapping)
                 and isinstance(projected["result"].get("actions"), list)
             ):
