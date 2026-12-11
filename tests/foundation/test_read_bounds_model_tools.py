@@ -405,3 +405,43 @@ def test_a_bound_field_of_the_wrong_type_is_an_invalid_request(fleet, request_pa
     with pytest.raises(ApplicationServiceError) as caught:
         fleet.handler(_model(_context("models:manage")), {"action": "load_presets", **request_payload})
     assert caught.value.status == 400 and caught.value.code == "models.fleet.invalid_request"
+
+
+def test_capsule_read_compacts_oversized_mailbox_and_preserves_small_inline_mailbox():
+    capsule = {"capsule_id": "rocko", "capsule_kind": "master_orchestrator", "status": "active", "name": "Rocko"}
+    small = {
+        "ok": True,
+        "status": 200,
+        "result": {
+            "capsule": capsule,
+            "mailbox": {
+                "owner_agent_id": "rocko",
+                "messages": [{"sequence": 1, "payload": {"note": "hello"}}],
+            },
+        },
+    }
+    small_out = _bounded_tool_result(small, capability_id="orchestrators.read", action="capsule", effect="read_only")
+    assert small_out == small
+
+    big_messages = [{"sequence": i, "payload": {"body": "x" * 2048}} for i in range(1, 50)]
+    oversized = {
+        "ok": True,
+        "status": 200,
+        "result": {
+            "capsule": capsule,
+            "mailbox": {
+                "owner_agent_id": "rocko",
+                "next_sequence": 50,
+                "messages": big_messages,
+            },
+        },
+    }
+    assert _size(oversized) > MAX_MEDIATED_TOOL_RESULT_BYTES
+    compact = _bounded_tool_result(oversized, capability_id="orchestrators.read", action="capsule", effect="read_only")
+    assert compact["ok"] is True and compact["status"] == 200
+    assert _size(compact) <= MAX_MEDIATED_TOOL_RESULT_BYTES
+    assert compact["result"]["capsule"] == capsule
+    mb = compact["result"]["mailbox"]
+    assert mb["owner_agent_id"] == "rocko" and mb["next_sequence"] == 50
+    assert mb["messages"] == [] and mb["message_count"] == 49 and mb["messages_omitted"] is True
+    assert mb["inbox_request"] == {"action": "inbox", "capsule_id": "rocko", "limit": 20}
