@@ -119,14 +119,23 @@ def _check_system_configuration() -> None:
         raise ValueError("CLI model discovery refuses machine-wide Codex configuration")
 
 
-def _environment(root: Path) -> tuple[dict[str, str], Path]:
-    home, cwd, temporary = root / "home", root / "cwd", root / "tmp"
-    codex = home / ".codex"
-    for directory in (home, cwd, temporary, codex, root / "appdata", root / "localappdata"):
+def _environment(root: Path, *, auth_home: Path | None = None) -> tuple[dict[str, str], Path]:
+    cwd, temporary = root / "cwd", root / "tmp"
+    for directory in (cwd, temporary, root / "appdata", root / "localappdata"):
         directory.mkdir(mode=0o700)
-    (codex / "config.toml").write_text(
-        'cli_auth_credentials_store = "file"\nproject_root_markers = []\n[analytics]\nenabled = false\n',
-        encoding="utf-8")
+    if auth_home is not None:
+        home = Path(auth_home).resolve(strict=True)
+        codex = home / ".codex"
+        if codex.is_symlink() or not codex.is_dir():
+            raise ValueError("CLI model discovery Codex auth home is missing or unsafe")
+    else:
+        home = root / "home"
+        codex = home / ".codex"
+        home.mkdir(mode=0o700)
+        codex.mkdir(mode=0o700)
+        (codex / "config.toml").write_text(
+            'cli_auth_credentials_store = "file"\nproject_root_markers = []\n[analytics]\nenabled = false\n',
+            encoding="utf-8")
     # Deliberately exclude all ambient auth, provider, proxy and plugin settings.
     environment = {"HOME": str(home), "USERPROFILE": str(home), "CODEX_HOME": str(codex),
                    "APPDATA": str(root / "appdata"), "LOCALAPPDATA": str(root / "localappdata"),
@@ -152,7 +161,7 @@ def _nonfinite(value):
     raise ValueError("CLI model catalog has non-finite JSON numbers")
 
 
-def probe_codex_models(executable: Path, work: Path) -> list[dict]:
+def probe_codex_models(executable: Path, work: Path, *, auth_home: Path | None = None) -> list[dict]:
     """Query metadata inside the caller's owned process group/cgroup.
 
     No separate session/group is created: stopping the updater also stops this
@@ -165,7 +174,7 @@ def probe_codex_models(executable: Path, work: Path) -> list[dict]:
     deadline = time.monotonic() + CATALOG_TIMEOUT_SECONDS
     with tempfile.TemporaryDirectory(prefix="catalog-", dir=work) as directory:
         root = Path(directory)
-        environment, cwd = _environment(root)
+        environment, cwd = _environment(root, auth_home=auth_home)
         with (root / "stdout").open("wb") as output, (root / "stderr").open("wb") as errors:
             process = subprocess.Popen(
                 [str(executable), "app-server", "--stdio", "--strict-config"],
