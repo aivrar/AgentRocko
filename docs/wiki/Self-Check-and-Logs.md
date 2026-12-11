@@ -129,9 +129,12 @@ never appeared in the search, so that draft had to be rewritten. Treat a missing
 ## Live route checks so far
 
 - **Grok 4.6: proven live** as a worker (`grok46-worker-1`) and as an independent reviewer (`reviewer-grok46-1`),
-  in workflow `wf-readme-links-sonnet-grok-2026-12-11`.
+  in workflow `wf-readme-links-sonnet-grok-2026-12-11` and `wf-harness-save-grok-sol-2026-12-11`.
 - **Claude Haiku and Sonnet: proven live** as workers, and Haiku also as a reviewer.
-- See [Delegation and Review](Delegation-and-Review.md) for the later explicit-route Codex review and automatic backup failover checks.
+- **Model Fleet & Catalog bounded reads (proven):** `application.models.fleet` `presets` (20 presets), `routes` `view: "planning"` (61 routes), `load_presets` (0), and `application.models.catalog` (62 model IDs) all return `view: "bounded"` with `pages.<list>.{items,offset,total,next_offset}`.
+- **Context-summary on Codex CLI (proven after `edee6aa`):** Codex CLI/SDK and Grok CLI adapters now honor `internal_effort="low"` on internal structured calls, so `context-summary` on `openai.codex-cli / gpt-6.2-sol` completes cleanly (`Conversation quotes verified`, `quote_count: 9` in 32.2 s) instead of hitting the 45 s timeout at `high` effort.
+- **HTTP ingress failure accounting (proven after `6e05274`):** Service-level HTTP rejections (such as HTTP 400 `models.endpoints.invalid_request`) are marked passed-on at `remote.ingress` rather than double-counted as phantom `unknown · unstated` failures in `application.logs.read` `failures`.
+- See [Delegation and Review](Delegation-and-Review.md) for the later explicit-route Codex review, Grok-heavy pool policy, and automatic backup failover checks.
 
 ## Not yet proven
 
