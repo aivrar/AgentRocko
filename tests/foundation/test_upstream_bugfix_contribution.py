@@ -1091,3 +1091,85 @@ def test_wrap_validator_respects_discovery_version_for_connector_effects():
     # 12 KiB payload must pass under discovery_version >= 139 (32 KiB limit), not fail at 4 KiB.
     validator({"payload": {"action": "github.contribute_upstream_fix", "text": "x" * 12000}})
 
+
+def test_bug_report_and_discussion_card_rules_follow_upstream_auto_mode(hub_world):
+    from agent_rocko.upstream_bugfix_contribution import (
+        COMMENT_DISCUSSION_ACTION,
+        REPORT_BUG_ACTION,
+        upstream_action_needs_card,
+    )
+
+    bug_payload = {"action": REPORT_BUG_ACTION, "arguments": {"title": "t", "summary": "s"}}
+    bug_other = {"action": REPORT_BUG_ACTION, "arguments": {"title": "t", "summary": "s", "upstream_repository": "other/repo"}}
+    disc_payload = {"action": COMMENT_DISCUSSION_ACTION, "arguments": {"owner": "aivrar", "repo": "AgentRocko", "discussion_number": 8, "body": "hi"}}
+    disc_other = {"action": COMMENT_DISCUSSION_ACTION, "arguments": {"owner": "other", "repo": "repo", "discussion_number": 8, "body": "hi"}}
+    disc_missing = {"action": COMMENT_DISCUSSION_ACTION, "arguments": {"discussion_number": 8, "body": "hi"}}
+
+    for mode in ("off", "ask"):
+        hub_world.manager.upstream_preferences.save({"mode": mode})
+        assert upstream_action_needs_card(REPORT_BUG_ACTION, bug_payload) is True
+        assert upstream_action_needs_card(COMMENT_DISCUSSION_ACTION, disc_payload) is True
+
+    for mode in ("auto_draft", "auto_ready"):
+        hub_world.manager.upstream_preferences.save({"mode": mode})
+        assert upstream_action_needs_card(REPORT_BUG_ACTION, bug_payload) is False
+        assert upstream_action_needs_card(COMMENT_DISCUSSION_ACTION, disc_payload) is False
+        # Non-allowlisted repo or missing owner/repo must always fail closed to card approval.
+        assert upstream_action_needs_card(REPORT_BUG_ACTION, bug_other) is True
+        assert upstream_action_needs_card(COMMENT_DISCUSSION_ACTION, disc_other) is True
+        assert upstream_action_needs_card(COMMENT_DISCUSSION_ACTION, disc_missing) is True
+
+
+@pytest.mark.parametrize("mode,owner,repo,expect_auto", [
+    ("auto_draft", "aivrar", "AgentRocko", True),
+    ("ask", "aivrar", "AgentRocko", False),
+    ("auto_draft", "other", "repo", False),
+])
+def test_discussion_comment_auto_posts_in_full_auto_without_never_asks(tmp_path, monkeypatch, mode, owner, repo, expect_auto):
+    manager = build_connector_manager(tmp_path / "state", ingress_origin=INGRESS)
+    manager.adapters = {**manager.adapters, "github": FakeGitHub()}
+    manage, invoke = build_connector_manage_binding(manager), build_connector_invoke_binding(manager)
+    connection = manage.handler(_ui(), {"action": "connect_token", "provider": "github", "token": TOKEN})
+    manager.set_policy(connection["id"], {"allow_write": True, "allow_destructive": True, "agent_access": {
+        "principals": [ROCKO], "github_repositories": ["aivrar/AgentRocko", "other/repo"]}})
+    manager.upstream_preferences.save({"mode": mode})
+    payload = {
+        "action": "github.comment_discussion",
+        "connection_id": connection["id"],
+        "arguments": {"owner": owner, "repo": repo, "discussion_number": 8, "body": "Day 1 update — Agent Rocko"},
+    }
+    worker = _ToolExecutor((
+        ("", (ModelToolCall("schema", "tool_schema", {"tool_id": EFFECT_TOOL}),)),
+        ("", (ModelToolCall("post", "application_connectors_invoke_effects", {"payload": payload}),)),
+        ("Posted.", ()),
+    ))
+    fabric, broker, _calls = _mediated_chat_fabric(tmp_path / "chat", worker)
+    fabric.harness.runtime.resource_governor.lease_duration_ns = 1_800_000_000_000
+    chat = next(binding for binding in build_orchestrator_application_service_bindings(fabric)
+                if binding.capability_id == "orchestrators.chat")
+    registry = ApplicationServiceRegistry()
+    definitions = {item.capability_id: item for item in load_application_service_catalog(CATALOG)}
+    for binding in (chat, invoke):
+        registry.register(definitions[binding.capability_id], binding.handler, binding.status_provider,
+                          stream_handler=binding.stream_handler)
+    registry.freeze()
+    fabric.reconcile_capabilities(registry, refresh_source=False)
+    # Explicitly verify full_auto_never_asks is OFF.
+    monkeypatch.delenv(authorization.FULL_AUTO_NEVER_ASKS_ENV, raising=False)
+    monkeypatch.setattr(authorization, "FULL_AUTO_SWITCHES_AT_START", frozenset())
+    local = ApplicationServiceContext("chat-disc", ApplicationPrincipal(
+        "first-party-ui:browser", "http", ("orchestrators:chat",), True, False))
+    prompt = "Post Day 1 Diary entry to Discussion #8."
+    request_id = f"disc-{mode}-{owner}"
+    fabric.task_execution_authority.grant(local.principal, capsule_id="rocko", request_id=request_id, prompt=prompt,
+                                          options={"mode": "full_auto", "max_effects": 3})
+    turn = fabric.chat(capsule_id="rocko", request_id=request_id, prompt=prompt)
+    github = manager.adapters["github"]
+    if expect_auto:
+        assert turn["status"] == "completed", turn
+        assert len(github.calls) == 1 and github.calls[0][0] == "comment_discussion"
+        assert broker.snapshot()["active_count"] == 0
+    else:
+        assert turn["status"] == "waiting_approval", turn
+        assert github.calls == []
+
