@@ -87,6 +87,25 @@ class EndpointKeySeparatorTests(unittest.TestCase):
         self.assertIn('API key is [saved API key]', result['prompt'])
         self.assertNotIn('Saved credential:', result['prompt'])
 
+    def test_non_local_ui_principal_reports_endpoints_local_ui_required(self):
+        from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceError
+
+        saved = []
+        manager = SimpleNamespace(
+            store=SimpleNamespace(save=lambda **kw: saved.append(kw)),
+            credentials=SimpleNamespace(save=lambda **kw: saved.append(kw)),
+        )
+        non_ui_ctx = SimpleNamespace(
+            principal=ApplicationPrincipal('api-client', 'http', ('models:manage',), True, False),
+            mediated_workload_id=None,
+        )
+        with self.assertRaises(ApplicationServiceError) as raised:
+            import_chat_keys(manager, non_ui_ctx, EP + ' API key: ' + KEY)
+        self.assertEqual(raised.exception.code, 'models.endpoints.local_ui_required')
+        self.assertEqual(raised.exception.status, 403)
+        self.assertNotIn('Hugging Face', raised.exception.message)
+        self.assertEqual(saved, [])
+
     def test_javascript_behavior(self):
         ui = Path(__file__).resolve().parents[1] / 'ui'
         data = json.dumps({'positive': POSITIVE + NBSP, 'negative': NEGATIVE + REJECTED, 'key': KEY, 'a': A, 'c': C})
