@@ -44,6 +44,8 @@ Seen installed on my install: SGLang, vLLM (independent runtime), llama.cpp stoc
 
 The most common blocker was `shared_dependency_activation_unavailable` (for example `python.media-core`, `python.accelerated-inference`). That means the shared Python libraries need a qualified runtime rebuild and activation. It is not something `install_package` can fix.
 
+- **Built-in dependencies (proven after `8151ab7`):** `availability` intentionally hides `built_in` entries such as `tts.core` (`_first_run_projection`), so querying `{"action": "availability", "query": "tts.core"}` returns `total: 0`. Since `8151ab7`, optional components that depend on a blocked `built_in` component surface both `dependency_not_installable` and that built-in dependency's underlying blockers directly in `availability` (proven on `tts.kokoro`: `dependency_not_installable: tts.core` plus `shared_dependency_activation_unavailable` for `system.media-core`, `python.media-core`, and `python.service-core`). A read-only `plan` for `tts.core` confirms the same dependency blockers directly.
+
 ## 4. Check managed CLI versions
 
 ```json
