@@ -33,7 +33,25 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
     } catch (error) { if (isMounted()) standingStatus.textContent = `Standing autonomy failed: ${error.message}`; }
     finally { busy = false; if (isMounted()) update(); }
   }) : null;
-  const update = () => { for (const b of [refresh, earlier, ...(enableStanding ? [enableStanding] : []), ...controls]) b.disabled = busy; };
+  let activeStandingCount = 0;
+  let standingToggleCallback = null;
+  const quickStanding = hasStanding ? button('Standing autonomy: check', async () => {
+    if (busy || !isMounted()) return;
+    if (activeStandingCount > 0) {
+      if (typeof standingToggleCallback === 'function') standingToggleCallback();
+      panel.open = true;
+      await load(null);
+      return;
+    }
+    enableStanding.click();
+  }) : null;
+  const syncQuickStanding = () => {
+    if (!quickStanding) return;
+    quickStanding.textContent = activeStandingCount > 0
+      ? `Standing autonomy: ON (${activeStandingCount})`
+      : 'Enable standing autonomy (90d)';
+  };
+  const update = () => { for (const b of [refresh, earlier, ...(enableStanding ? [enableStanding] : []), ...(quickStanding ? [quickStanding] : []), ...controls]) b.disabled = busy; };
   async function loadStanding() {
     if (!hasStanding || !isMounted()) return;
     try {
@@ -41,6 +59,8 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       if (!isMounted()) return;
       standingList.replaceChildren();
       const active = (result.grants || []).filter(g => g.status === 'active');
+      activeStandingCount = active.length;
+      syncQuickStanding();
       if (active.length === 0) {
         standingStatus.textContent = 'Standing autonomy (scheduled & inter-agent wakes): off.';
       } else {
@@ -130,5 +150,12 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
     }
     banner.hidden = !banner.textContent;
   }
-  return {element: panel, banner, checkUnlocked};
+  return {
+    element: panel,
+    banner,
+    checkUnlocked,
+    standingButton: quickStanding,
+    refreshStanding: loadStanding,
+    onOpenStanding: (fn) => { standingToggleCallback = fn; },
+  };
 }

@@ -107,14 +107,24 @@ test('standing autonomy can be enabled, inspected, and revoked in one click', as
     },
   };
   try {
-    const panel = createExecutionGrantPanel({client, handle: 'rocko'}).element;
+    const made = createExecutionGrantPanel({client, handle: 'rocko'});
+    const panel = made.element;
+    let opened = false;
+    made.onOpenStanding(() => { opened = true; });
     await find(panel, 'Refresh automatic permissions').listeners.click();
     assert.ok(find(panel, 'Standing autonomy (scheduled & inter-agent wakes): off.'));
+    assert.equal(made.standingButton.textContent, 'Enable standing autonomy (90d)');
     await find(panel, 'Enable standing autonomy (90 days)').listeners.click();
     assert.equal(calls.some(c => c[0] === 'standing_grant'), true);
+    assert.equal(made.standingButton.textContent, 'Standing autonomy: ON (1)');
+    await made.standingButton.listeners.click();
+    assert.equal(opened, true);
+    assert.equal(panel.open, true);
+    assert.equal(calls.some(c => c[0] === 'standing_revoke'), false);
     assert.ok(find(panel, 'Revoke standing autonomy'));
     await find(panel, 'Revoke standing autonomy').listeners.click();
     assert.deepEqual(calls.at(-2), ['standing_revoke', 'sg-1']);
+    assert.equal(made.standingButton.textContent, 'Enable standing autonomy (90d)');
     assert.equal(find(panel, 'Revoke standing autonomy'), undefined);
   } finally { globalThis.document = previous; }
 });
