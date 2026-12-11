@@ -440,12 +440,36 @@ def build_workspace_experiment_application_service_bindings(
             raise _workspace_store_unavailable()
         try:
             action = payload.get("action")
+            supported_read_actions = [
+                "capabilities",
+                "checkpoint_compare",
+                "experiment",
+                "experiment_baseline_file",
+                "experiment_changes",
+                "experiment_cleanup_review",
+                "experiment_compare",
+                "experiment_file",
+                "experiment_files",
+                "experiment_release_review",
+                "experiment_run_result",
+                "experiment_runs",
+                "experiments",
+                "integrity",
+                "list",
+                "promotion_compare",
+                "promotion_review",
+                "snapshot",
+                *([] if fabric is None else [NODES_ACTION]),
+            ]
             actor = context.principal.principal_id
             if actor.startswith('capsule/'):
                 if fabric is None:
                     raise PermissionError('Agent workspace reads require their session authority')
                 caller = actor.removeprefix('capsule/')
                 fabric._retained_capsule(caller)
+                if action == "capabilities":
+                    _fields(payload, {"action"})
+                    return {"actions": supported_read_actions}
                 from .workspace_commands import _binding
                 if action == 'experiments':
                     _fields(payload, {'action'})
@@ -472,6 +496,9 @@ def build_workspace_experiment_application_service_bindings(
                         _binding(authority, fabric, payload['experiment_id'], actor)
                 elif fabric.capsule_workspace_root(caller) != authority.workspace_root:
                     raise PermissionError('This agent can read assigned project files and results, not the application-wide snapshot catalog. Use its experiment_id.')
+            if action == "capabilities":
+                _fields(payload, {"action"})
+                return {"actions": supported_read_actions}
             if action == 'experiment_files':
                 from .workspace_file_listing import list_files
                 optional = {'directory', 'after_path', 'limit'} & set(payload)
@@ -584,7 +611,10 @@ def build_workspace_experiment_application_service_bindings(
                 _fields(payload, {'action', 'experiment_id', 'query'} | ({'exact'} & set(payload)))
                 _text(payload['experiment_id'], 'experiment_id')
                 return image_nodes_for(fabric, context, payload)
-            raise ValueError("workspace read action is unsupported")
+            raise ValueError(
+                "workspace read action is unsupported. Supported actions: "
+                + ", ".join(supported_read_actions)
+            )
         except ApplicationServiceError:
             raise
         except (KeyboardInterrupt, SystemExit, GeneratorExit, MemoryError):

@@ -166,3 +166,68 @@ def test_typed_memory_tools_keep_read_and_effect_authority_separate():
         _specialist_service("orchestrators.manage", calls), principal_id="capsule/rocko"))
     tool = registry.resolve("application.orchestrators.memory_save", "1.0.0")
     assert tool.definition.effect == "external_effect" and tool.definition.approval_required is True
+
+
+def test_memory_save_preserves_source_when_omitted_and_clears_when_explicitly_empty(tmp_path):
+    from agent_rocko.mediated_application_services import typed_application_payload
+    from agent_rocko.mediated_orchestrator_tools import ORCHESTRATOR_TYPED_REQUESTS
+
+    scenario = _Scenario(tmp_path)
+    registry = _registry(scenario)
+    spec = ORCHESTRATOR_TYPED_REQUESTS["application.orchestrators.memory_save"]
+
+    create_payload = typed_application_payload(
+        spec,
+        {
+            "capsule_id": "rocko",
+            "memory_id": "diary-note",
+            "expected_revision": 0,
+            "title": "Diary",
+            "content": "Rev 1",
+            "source": "https://github.com/aivrar/AgentRocko/discussions/8",
+            "command_id": "cmd-r1",
+        },
+        capability_id="orchestrators.manage",
+    )
+    r1 = registry.invoke("orchestrators.manage", context(), create_payload)
+    assert r1.status == 200
+    assert r1.result["record"]["source"] == "https://github.com/aivrar/AgentRocko/discussions/8"
+
+    # Revising without `source` must preserve the prior source metadata.
+    update_omitted = typed_application_payload(
+        spec,
+        {
+            "capsule_id": "rocko",
+            "memory_id": "diary-note",
+            "expected_revision": 1,
+            "title": "Diary",
+            "content": "Rev 2",
+            "command_id": "cmd-r2",
+        },
+        capability_id="orchestrators.manage",
+    )
+    assert "source" not in update_omitted
+    r2 = registry.invoke("orchestrators.manage", context(), update_omitted)
+    assert r2.status == 200
+    assert r2.result["record"]["source"] == "https://github.com/aivrar/AgentRocko/discussions/8"
+    # Idempotent replay of omitted source succeeds without conflict.
+    r2_replay = registry.invoke("orchestrators.manage", context(), update_omitted)
+    assert r2_replay.status == 200 and r2_replay.result["replayed"] is True
+
+    # Explicit empty string still clears source intentionally.
+    update_cleared = typed_application_payload(
+        spec,
+        {
+            "capsule_id": "rocko",
+            "memory_id": "diary-note",
+            "expected_revision": 2,
+            "title": "Diary",
+            "content": "Rev 3",
+            "source": "",
+            "command_id": "cmd-r3",
+        },
+        capability_id="orchestrators.manage",
+    )
+    r3 = registry.invoke("orchestrators.manage", context(), update_cleared)
+    assert r3.status == 200
+    assert r3.result["record"]["source"] == ""

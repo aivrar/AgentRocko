@@ -1845,7 +1845,7 @@ def build_orchestrator_application_service_bindings(
                 return fabric.memory.save(capsule_id=capsule_id,
                     memory_id=payload.get("memory_id"), expected_revision=payload.get("expected_revision"),
                     kind=payload.get("kind", "note"), title=payload.get("title"), content=payload.get("content"),
-                    tags=tags, source=payload.get("source", ""),
+                    tags=tags, source=payload.get("source"),
                     outcome=payload.get("outcome", "unknown"), archived=payload.get("archived", False),
                     command_id=payload.get("command_id"), actor=context.principal.principal_id,
                     attributes=attributes,

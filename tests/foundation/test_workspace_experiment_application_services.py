@@ -110,3 +110,25 @@ def test_workspace_read_namespace_stays_separate_from_manage(tmp_path):
         result = registry.invoke('workspaces.manage', context, {'action':action})
         assert result.status == 400 and result.error_code == 'workspaces.invalid_request'
     assert authority.list_snapshots()['snapshots'] == []
+
+
+def test_workspace_read_capabilities_and_actionable_unsupported_action(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    authority = WorkspaceExperimentAuthority(
+        tmp_path / "state.sqlite3",
+        workspace_root=workspace,
+        artifact_store=ProductArtifactStore(tmp_path / "artifacts"),
+    )
+    registry = build_application_service_registry(
+        build_workspace_experiment_application_service_bindings(authority)
+    )
+    ctx = _context("worker", ("workspaces:read",))
+    caps = registry.invoke("workspaces.read", ctx, {"action": "capabilities"})
+    assert caps.ok and caps.status == 200
+    assert {"capabilities", "experiments", "list", "integrity", "snapshot"} <= set(caps.result["actions"])
+
+    bad = registry.invoke("workspaces.read", ctx, {"action": "not_an_action"})
+    assert bad.status == 400 and bad.error_code == "workspaces.invalid_request"
+    assert "Supported actions:" in (bad.error_message or "")
+    assert "experiments" in (bad.error_message or "") and "list" in (bad.error_message or "")
