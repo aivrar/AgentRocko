@@ -165,7 +165,7 @@ The pinned rule `rule-reviewer-when-sol-is-master` (rev 4) sets the active deleg
 Saving a new Master model or reasoning effort via `application.models.fleet.effects` (`action: "endpoints.harness_save"`) reports `apply_mode: "when_idle"` and `restart_required: false`, and activates on the **very next turn without restarting `AgentRocko.exe`** once the current turn ends.
 - **Proven live (`9c6b59a0`):** Swapped `gpt-6.3-astra` `high` → `medium` (`rev 25`) and back to `high` (`rev 26`) with zero restart, zero `RecursionError`, and `apply_mode: "live"` confirmed on the very next turn.
 - **Gotcha (fixed in `15cce55`):** A Wave 19 regression in `HarnessEventStore.has_paused_chat_on` caused `models.primary.apply_failed` (`RecursionError`) whenever any branch store existed, forcing fallback to `restart_required: true`.
-- **Minor observation:** `harness.primary` updates immediately on live hot-swap, while `harness.loaded.revision` still reports the startup revision until the next restart.
+- **Live revision tracking (`harness.primary.applied_revision`):** `harness.loaded.revision` stays pinned to the startup snapshot so restart-only settings never misreport; `harness.primary.applied_revision` records the exact revision applied to the live primary worker and preserves its last applied revision across `when_idle` pending, failed, and no-op saves.
 
 ### Source-backed worker + reviewer pair (proven)
 
