@@ -118,6 +118,11 @@ STANDING_HUB_READ_ACTIONS = frozenset({
     "download_review",
     "url_review",
 })
+STANDING_UPSTREAM_CONNECTOR_ACTIONS = frozenset({
+    "github.contribute_upstream_fix",
+    "github.report_upstream_bug",
+    "github.comment_discussion",
+})
 STANDING_ALLOWED_ACTIONS: Mapping[str, frozenset[str]] = {
     "application.orchestrators.manage": STANDING_SAFE_ORCHESTRATOR_ACTIONS,
     "application.orchestrators.create": frozenset({"create"}),
@@ -128,6 +133,7 @@ STANDING_ALLOWED_ACTIONS: Mapping[str, frozenset[str]] = {
     "application.orchestrators.capture_skill_candidate": frozenset({"capture_skill_candidate"}),
     "application.models.hub.read": STANDING_HUB_READ_ACTIONS,
     "application.browser.control.effects": frozenset({"vision.describe"}),
+    "application.connectors.invoke.effects": STANDING_UPSTREAM_CONNECTOR_ACTIONS,
 }
 
 _ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
@@ -903,6 +909,11 @@ class StandingAutonomousGrantAuthority:
 
         if invocation.tool_id == "application.models.hub.read":
             return True
+
+        if invocation.tool_id == "application.connectors.invoke.effects":
+            from .task_execution_authorization import _upstream_auto_allowed
+
+            return _upstream_auto_allowed(invocation)
 
         if invocation.tool_id == _MEMORY_SAVE:
             return _permits_own_memory_save(payload, caller)
