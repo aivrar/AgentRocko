@@ -19,7 +19,11 @@ from .canvas_authority import (
     CanvasConflict,
     CanvasError,
 )
-from .canvas_contracts import MAX_CANVAS_DIRECTORY_PAGE, MAX_CANVAS_EVENT_PAGE
+from .canvas_contracts import (
+    CANVAS_READ_ACTIONS,
+    MAX_CANVAS_DIRECTORY_PAGE,
+    MAX_CANVAS_EVENT_PAGE,
+)
 from .typed_artifact_plans import compile_plan
 from .canvas_preview import publish_preview
 from .browser_control import BrowserControlError, _map_error
@@ -158,6 +162,9 @@ def build_canvas_application_service_bindings(
             if not isinstance(payload, Mapping):
                 raise TypeError("request must be an object")
             action = payload.get("action")
+            if action == "capabilities":
+                _require_fields(payload, required={"action"})
+                return {"actions": list(CANVAS_READ_ACTIONS)}
             if action == "live_browser.status":
                 _require_fields(payload, required={"action"})
                 return _live_browser().status()
@@ -250,8 +257,9 @@ def build_canvas_application_service_bindings(
                     ),
                     cancel_check=context.cancelled,
                 ).as_dict()
-            raise ValueError("Canvas read action is unsupported. Use one of: directory, events, inspect_workspace_file, "
-                             "manifest.compile, manifest.preview, preview.frame, preview.lookup, preview.view, snapshot")
+            raise ValueError(
+                f"Canvas read action is unsupported. Use one of: {', '.join(CANVAS_READ_ACTIONS)}"
+            )
         except ApplicationServiceError:
             raise
         except MemoryError:

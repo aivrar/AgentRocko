@@ -25,6 +25,7 @@ from .application_services import (
 )
 from .bounded_json import read_bounded_json
 from .canvas_contracts import (
+    CANVAS_GET_READ_ACTIONS,
     MAX_CANVAS_DIRECTORY_PAGE,
     MAX_CANVAS_EVENT_PAGE,
     MAX_CANVAS_EXTERNAL_ID_CHARACTERS,
@@ -213,7 +214,7 @@ _OPENAPI_QUERY_PARAMETER_SCHEMAS: Mapping[tuple[str, str], Mapping[str, Any]] = 
                 }
             ),
             ("canvases.read", "action"): MappingProxyType(
-                {"type": "string", "enum": ["snapshot", "directory", "events", "inspect_workspace_file", "preview.view", "preview.frame", "preview.lookup", "live_browser.status"]}
+                {"type": "string", "enum": list(CANVAS_GET_READ_ACTIONS)}
             ),
             ("canvases.read", "canvas_id"): MappingProxyType(
                 {
