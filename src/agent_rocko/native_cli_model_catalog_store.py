@@ -52,7 +52,9 @@ def _read(path, identity):
 def _signed_in_auth_home(store, transport: str, preferred_role=None):
     try:
         from .native_cli_auth import PROFILES, _login_present, _portable_home
-        state_root = store.root.parent.parent
+        state_root = getattr(store, 'state_root', None)
+        if state_root is None:
+            state_root = store.root.parent.parent
         roles = ((preferred_role, *(r for r in PROFILES if r != preferred_role))
                  if preferred_role in PROFILES else PROFILES)
         for role in roles:
