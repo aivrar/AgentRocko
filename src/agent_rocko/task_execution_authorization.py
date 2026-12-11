@@ -488,11 +488,25 @@ def _card_only_payload(invocation):
 # Community self-healing (upstream bug-fix PRs): card-only depending on the person's saved preferences. A contribution
 # needs the card unless the mode is auto_draft/auto_ready; an agent's preference change needs it when it turns automatic
 # PRs on or points them at another repository. Unknown state fails closed (card).
-_UPSTREAM_CARD_ACTIONS = frozenset({
+_UPSTREAM_AUTO_ACTIONS = frozenset({
     'github.contribute_upstream_fix',
     'github.report_upstream_bug',
+    'github.comment_discussion',
+})
+_UPSTREAM_CARD_ACTIONS = _UPSTREAM_AUTO_ACTIONS | frozenset({
     'set_upstream_contribution_preferences',
 })
+
+
+def _upstream_auto_allowed(invocation):
+    if invocation.tool_id not in _CARD_ONLY_ACTION_TOOLS:
+        return False
+    payload = _card_only_payload(invocation)
+    action = payload.get('action') if payload is not None else None
+    if not isinstance(action, str) or action not in _UPSTREAM_AUTO_ACTIONS:
+        return False
+    from .upstream_bugfix_contribution import upstream_action_needs_card
+    return not upstream_action_needs_card(action, payload)
 
 
 def _card_only_action(tool_id, action, payload=None):
@@ -2071,9 +2085,10 @@ class TaskExecutionAuthorization:
             and isinstance(payload.get('action'), str)
             and payload['action'] in STANDING_SAFE_ORCHESTRATOR_ACTIONS
         )
+        upstream_auto = stop is not None and _upstream_auto_allowed(invocation)
         lift = None if stop is None else _lifting_switch(invocation.tool_id, _card_only_payload(invocation)
             if payload is None and invocation.tool_id in _CARD_ONLY_ACTION_TOOLS else payload)
-        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START and not standing_candidate:
+        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START and not standing_candidate and not upstream_auto:
             _refuse(previous is None, stop)
             return None
         listed = not public_search and stop is None  # The call's own narrower checks apply.
@@ -2112,7 +2127,7 @@ class TaskExecutionAuthorization:
                 public_search=public_search,
                 previous=previous,
             )
-        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START:
+        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START and not upstream_auto:
             _refuse(previous is None, stop)
             return None
         if origin.get('kind') != 'user_message':
@@ -2136,7 +2151,10 @@ class TaskExecutionAuthorization:
             # perm-levels: Ask only for risky actions keeps every stop asking.
             running = frozenset() if level == _levels.ASK_RISKY else _running_switches(value)
             if stop is not None:
-                permitted = lift in running  # Source218: recorded in this message's grant and still on.
+                permitted = (lift in running) or (
+                    upstream_auto and level != _levels.ASK_RISKY
+                    and (level == _levels.FULL_AUTO or value['options']['mode'] == 'full_auto')
+                )
             elif public_search:
                 permitted = (value['policy_version'] >= (38 if invocation.tool_id == 'web.read_page' else 35)
                     and value['options'].get('allow_public_research') is True
