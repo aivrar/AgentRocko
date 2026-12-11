@@ -27,7 +27,7 @@ from .orchestration_workflow_runtime import BoundedWorkflowRuntime
 from .workflow_delivery_origin import resolve_workflow_continuation
 from .chat_activity import activity_event
 from .chat_secret_guard import detect_unvaulted_secret
-from .orchestrator_read_actions import visible_read_actions
+from .orchestrator_read_actions import HISTORY_READ_ACTIONS, visible_read_actions
 from .workflow_directory import workflow_directory_page
 from .history_pages import encoded_size
 from .model_provider import ModelExecutionCancelled, ModelProviderError, ModelRoute
@@ -3737,23 +3737,7 @@ def build_orchestrator_application_service_bindings(
             if action == "capabilities":
                 _fields(payload, {"action"})
                 return {
-                    "actions": [
-                        "capabilities",
-                        "recall",
-                        "refresh",
-                        "search",
-                        "status",
-                        "verify",
-                        "search_execution",
-                        "recall_execution",
-                        "refresh_execution",
-                        "execution_status",
-                        "memory_search",
-                        "memory_get",
-                        "memory_usage",
-                        "memory_cleanup_preview",
-                        "memory_cleanup_policy",
-                    ],
+                    "actions": list(HISTORY_READ_ACTIONS),
                     "permission_scoped": True,
                     "canonical_receipts": True,
                 }
@@ -3888,7 +3872,9 @@ def build_orchestrator_application_service_bindings(
                     if not current.permits(capsule_id=binding.capsule_id, stream_id=stream_id):
                         raise PermissionError("Conversation history permissions changed during the read")
                 return result
-            raise ValueError("history action is unsupported")
+            raise ValueError(
+                f"history action is unsupported. Supported actions: {', '.join(HISTORY_READ_ACTIONS)}"
+            )
         except BaseException as exc:
             raise _translate(exc, "history.read") from None
 

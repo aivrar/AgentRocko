@@ -45,6 +45,7 @@ SETTING_SCOPE_KINDS = (
 SETTING_APPLY_MODES = ("live", "new_work_only", "restart_required")
 SETTING_VALUE_TYPES = ("boolean", "string", "integer", "number", "string_list")
 SETTING_SENSITIVITIES = ("public", "secret")
+SETTINGS_READ_ACTIONS = ("capabilities",)
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 _SETTING_KEY = re.compile(r"^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$")
