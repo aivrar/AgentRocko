@@ -1087,6 +1087,14 @@ def _remote_ingress_audit_sink(operation_log: OperationDebugLog):
             "stale",
             "failed",
         }
+        raw_details = dict(event.get("details") or {})
+        extra: dict[str, Any] = {}
+        if rejected and raw_details.pop("failure_passed_on", False) is True:
+            from .log_failure import code_kind, passed_on_fields
+            code = _audit_code(event.get("error_code"))
+            status = raw_details.get("status") if type(raw_details.get("status")) is int else 0
+            kind = code_kind(code) or ("resource" if status == 429 else "internal" if 500 <= status <= 599 else None)
+            extra = passed_on_fields(code, kind)
         operation_log.emit(
             level="WARNING" if rejected else "INFO",
             event_type=str(event["event_type"]),
@@ -1099,7 +1107,8 @@ def _remote_ingress_audit_sink(operation_log: OperationDebugLog):
             },
             details={
                 "error_code": event.get("error_code"),
-                **dict(event.get("details") or {}),
+                **raw_details,
+                **extra,
             },
             outcome=str(event["outcome"]),
             duration_ms=event.get("duration_ms"),
