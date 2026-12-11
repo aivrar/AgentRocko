@@ -55,7 +55,13 @@ from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
 from agent_rocko.resource_governed_execution import HarnessResourceGovernor
 
 
-ROOT = Path(__file__).resolve().parents[3]
+_CANDIDATE_ROOT = Path(__file__).resolve().parents[3]
+_INSTALLED_ROOT = Path("/usr/local/share/agent-rocko/source")
+ROOT = (
+    _CANDIDATE_ROOT
+    if (_CANDIDATE_ROOT / "config").is_dir()
+    else (_INSTALLED_ROOT if (_INSTALLED_ROOT / "config").is_dir() else _CANDIDATE_ROOT)
+)
 
 
 class _SimpleExecutor:
