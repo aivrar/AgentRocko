@@ -38,6 +38,7 @@ from .resource_contracts import AdmissionClass, ResourceVector
 from .resource_governed_execution import (
     GlobalResourceAdmissionDenied,
     GlobalResourceLeaseGuard,
+    _retry_resource_cleanup,
 )
 
 _TERMINAL = frozenset({"accepted", "blocked", "cancelled"})
@@ -1477,7 +1478,11 @@ class BoundedWorkflowRuntime:
                 finally:
                     # Inspect even when guard exit raises or preserves a body error.
                     # Cleanup proof is read-only: never release a second time.
-                    view = self.broker.lease_view(receipt.lease_id)
+                    # W19.5 review P1-8: retry transient SQLITE_BUSY/SQLITE_LOCKED on the read-only proof so one
+                    # busy snapshot does not trip the global cleanup halt after a successful release.
+                    view = _retry_resource_cleanup(
+                        lambda: self.broker.lease_view(receipt.lease_id)
+                    )
                     actual = view.receipt
                     if (view.status not in {"released", "expired", "revoked"}
                             or actual.lease_id != receipt.lease_id

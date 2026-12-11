@@ -63,6 +63,7 @@ FIRST_PARTY_UI_POLL_HEADER = "x-agent-rocko-poll"
 _PAGE_POLLS: "OrderedDict[str, None]" = OrderedDict()  # Marked requests in flight, by request ID (bounded).
 _PAGE_POLLS_LOCK = threading.Lock()
 MAX_PAGE_POLLS = 1024
+SLOW_REQUEST_CHECK_INTERVAL_NS = 1_000_000_000
 
 
 def runtime_host_platform(environ: Mapping[str, str] | None = None) -> str:
@@ -452,6 +453,9 @@ class FirstPartyUiSessionAuthority:
         # Source163: requests in flight (path, live-clock start, thread), and when the last slow-thread row was written.
         self._inflight: OrderedDict[str, tuple[str, int, int]] = OrderedDict()
         self._slow_dump_at_ns = 0
+        # W19.5 (Shard 5 L4): admissions scan the in-flight table at most once a second (a plain read and write: two
+        # threads racing past it only scan twice).
+        self._slow_check_at_ns: int | None = None
 
     @property
     def active_session_count(self) -> int:
@@ -777,13 +781,24 @@ class FirstPartyUiSessionAuthority:
             details={"method": method, "path": path, "request_bytes": request_bytes,
                      **({"poll": True} if admission.page_poll else {})},
         )
-        if now_monotonic_ns is None and not (chat_turn or component_download or model_load):
-            with self._lock:
-                self._inflight[request_id] = (str(path)[:256], observed, threading.get_ident())
-                while len(self._inflight) > 4096:
-                    self._inflight.popitem(last=False)
+        run_slow_check: int | None = None
         if now_monotonic_ns is None:
-            self.check_slow_requests(observed)
+            with self._lock:
+                if not (chat_turn or component_download or model_load):
+                    self._inflight[request_id] = (str(path)[:256], observed, threading.get_ident())
+                    while len(self._inflight) > 4096:
+                        self._inflight.popitem(last=False)
+                # W19.5 review P2-12: claim the slow-request scan atomically under _lock with a fresh monotonic
+                # timestamp so concurrent admissions never double-scan or roll the timestamp backward.
+                check_now = time.monotonic_ns()
+                if (
+                    self._slow_check_at_ns is None
+                    or check_now - self._slow_check_at_ns >= SLOW_REQUEST_CHECK_INTERVAL_NS
+                ):
+                    self._slow_check_at_ns = check_now
+                    run_slow_check = check_now
+        if run_slow_check is not None:
+            self.check_slow_requests(run_slow_check)
         return admission
 
     def check_slow_requests(self, now_monotonic_ns: int) -> bool:

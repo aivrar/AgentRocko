@@ -374,20 +374,38 @@ def _remove_pending(root, pending):
     shutil.rmtree(resolved)
 
 
-def _review_run_history(connection, experiment_id, native_runner, cancel_check):
-    """Bind reviewed deletion to this copy's bounded records and owned log files."""
+def _fetch_run_history_metadata(connection, experiment_id):
+    """W19.5 review P2-5: fetch bounded run history and shared-log ownership in SQLite without holding a cursor
+    across filesystem lstat() calls."""
     from .workspace_commands import MAX_RETAINED_RUNS, _record_sha
-    records, logs, log_bytes = [], {}, 0
-    for row in connection.execute(
+    rows = connection.execute(
         'SELECT * FROM workspace_command_runs WHERE experiment_id=? ORDER BY run_id LIMIT ?',
         (experiment_id, MAX_RETAINED_RUNS + 1),
-    ):
+    ).fetchall()
+    if len(rows) > MAX_RETAINED_RUNS:
+        raise WorkspaceExperimentConflict('Retained test history exceeds its cleanup bound')
+    entries = [
+        {'run_id': row['run_id'], 'record_sha256': _record_sha(row), 'log_name': row['log_name']}
+        for row in rows
+    ]
+    shared_logs = set()
+    for name in dict.fromkeys(item['log_name'] for item in entries if item['log_name'] is not None):
+        if connection.execute(
+            'SELECT 1 FROM workspace_command_runs WHERE log_name=? AND experiment_id<>? LIMIT 1',
+            (name, experiment_id),
+        ).fetchone() is not None:
+            shared_logs.add(name)
+    return entries, shared_logs
+
+
+def _inspect_run_history_files(entries, shared_logs, native_runner, cancel_check):
+    """Inspect owned log files on disk after all SQLite queries/cursors are finished."""
+    records, logs, log_bytes = [], {}, 0
+    for item in entries:
         if cancel_check is not None and cancel_check():
             raise WorkspaceExperimentCancellationError('Experiment cleanup cancelled')
-        if len(records) == MAX_RETAINED_RUNS:
-            raise WorkspaceExperimentConflict('Retained test history exceeds its cleanup bound')
-        name = row['log_name']
-        records.append({'run_id': row['run_id'], 'record_sha256': _record_sha(row), 'log_name': name})
+        name = item['log_name']
+        records.append(item)
         if name is None or name in logs:
             continue
         if native_runner is None or not name or Path(name).name != name:
@@ -396,10 +414,7 @@ def _review_run_history(connection, experiment_id, native_runner, cancel_check):
         path = root / name
         if path.resolve().parent != root.resolve():
             raise WorkspaceExperimentIntegrityError('Run log is outside its owned directory')
-        if connection.execute(
-            'SELECT 1 FROM workspace_command_runs WHERE log_name=? AND experiment_id<>? LIMIT 1',
-            (name, experiment_id),
-        ).fetchone() is not None:
+        if name in shared_logs:
             raise WorkspaceExperimentConflict('Run log is also retained by another copy')
         try:
             metadata = path.lstat()
@@ -414,22 +429,43 @@ def _review_run_history(connection, experiment_id, native_runner, cancel_check):
     return records, logs, log_bytes
 
 
+def _review_run_history(connection, experiment_id, native_runner, cancel_check):
+    """Bind reviewed deletion to this copy's bounded records and owned log files."""
+    entries, shared_logs = _fetch_run_history_metadata(connection, experiment_id)
+    return _inspect_run_history_files(entries, shared_logs, native_runner, cancel_check)
+
+
 def _cleanup_review(authority, connection, experiment_id, pending, cancel_check, native_runner):
     if type(pending) is not bool:
         raise ValueError("pending must be a boolean")
     if cancel_check is not None and cancel_check():
         raise WorkspaceExperimentCancellationError("Experiment cleanup cancelled")
+    # W19.5 review P2-5: fetch ownership and run-history metadata first in one short read transaction (closing it
+    # before any filesystem scandir/lstat when called outside a writer's BEGIN IMMEDIATE) so slow log/workspace
+    # disks never hold a SQLite SHARED lock or live cursor across writer commits.
+    started_read_tx = False
+    if not connection.in_transaction:
+        connection.execute("BEGIN DEFERRED")
+        started_read_tx = True
+    try:
+        owner = connection.execute(
+            'SELECT b.capsule_id FROM workspace_session_bindings b '
+            'LEFT JOIN workspace_session_releases r ON r.capsule_id=b.capsule_id '
+            'WHERE b.experiment_id=? AND r.capsule_id IS NULL',
+            (experiment_id,)).fetchone()
+        owner_capsule_id = owner['capsule_id'] if owner is not None else None
+        history_entries, shared_logs = ([], set()) if pending else _fetch_run_history_metadata(
+            connection, experiment_id
+        )
+    finally:
+        if started_read_tx and connection.in_transaction:
+            connection.execute("ROLLBACK")
     root = _root(authority)
     target = root / (_token(experiment_id) + (".pending" if pending else ""))
     receipt, marker = _cleanup_receipt(target)
-    owner = connection.execute(
-        'SELECT b.capsule_id FROM workspace_session_bindings b '
-        'LEFT JOIN workspace_session_releases r ON r.capsule_id=b.capsule_id '
-        'WHERE b.experiment_id=? AND r.capsule_id IS NULL',
-        (experiment_id,)).fetchone()
-    if owner is not None:
+    if owner_capsule_id is not None:
         raise WorkspaceExperimentConflict(
-            f"Experiment is retained by session {owner['capsule_id']}; its workspace owner must release it first")
+            f"Experiment is retained by session {owner_capsule_id}; its workspace owner must release it first")
     if receipt.get("execution_started") is not False:
         raise WorkspaceExperimentConflict("An executed experiment requires its execution owner to release it")
     if target.resolve().parent != root.resolve(strict=True):
@@ -473,8 +509,8 @@ def _cleanup_review(authority, connection, experiment_id, pending, cancel_check,
         if _stat_identity(folder.lstat()) != _stat_identity(before):
             raise WorkspaceExperimentConflict("Experiment changed during cleanup review")
     # A staging directory is not the final copy and never owns its run history.
-    records, logs, log_bytes = ([], {}, 0) if pending else _review_run_history(
-        connection, experiment_id, native_runner, cancel_check)
+    records, logs, log_bytes = ([], {}, 0) if pending else _inspect_run_history_files(
+        history_entries, shared_logs, native_runner, cancel_check)
     result = {"schema_version": 1, "experiment_id": experiment_id, "pending": pending,
               "receipt_sha256": receipt["receipt_sha256"], "file_count": file_count,
               "reclaimable_bytes": total + log_bytes, "test_run_count": len(records),
@@ -1137,7 +1173,9 @@ def write_back_undo(authority, experiment_id, *, branch, commit, cancel_check=No
 def experiment_cleanup_review(authority, experiment_id, *, pending=False, cancel_check=None, native_runner=None):
     connection = authority._connect()
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        # Wave 19.5 & review P2-5: the review takes no write lock and closes its short read transaction before
+        # inspecting files on disk (in this rollback-journal store a held read lock/cursor would stall every
+        # writer's commit); remove_experiment recomputes this exact review under its BEGIN IMMEDIATE.
         return _cleanup_review(authority, connection, experiment_id, pending, cancel_check, native_runner)[1]
     finally:
         if connection.in_transaction:

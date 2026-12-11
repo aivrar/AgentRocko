@@ -267,7 +267,11 @@ class GlobalResourceLeaseGuard:
             return False
         reason = "completed" if error_type is None else "workload_failed"
         try:
-            self.broker.release(
+            # A transient SQLite busy/locked write gets one exact retry, and any
+            # SQLite failure is handled like a broker failure rather than
+            # escaping as an unattributed error that halts every workflow.
+            _retry_resource_cleanup(
+                self.broker.release,
                 lease_id=self.receipt.lease_id,
                 fencing_token=self.receipt.fencing_token,
                 owner_instance_id=self.request.owner_instance_id,
@@ -275,7 +279,7 @@ class GlobalResourceLeaseGuard:
                 now_ns=self.clock_ns(),
                 reason=reason,
             )
-        except GlobalResourceBrokerError as release_error:
+        except (GlobalResourceBrokerError, sqlite3.Error) as release_error:
             if error is None:
                 raise
             if hasattr(error, "add_note"):

@@ -758,6 +758,13 @@ class MiniMaxMusic3Supervisor:
         survivors = tuple(pid for pid in targets if self._pid_alive(pid))
         for pid in survivors:
             self._signal_group(pid, signal.SIGKILL)
+        # Give SIGKILL a bounded moment to land, so a just-killed worker is not counted as a survivor (which would
+        # skip _release_resources and keep its VRAM lease until expiry).
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and any(
+            self._pid_alive(pid) for pid in survivors
+        ):
+            time.sleep(0.05)
         return tuple(pid for pid in survivors if self._pid_alive(pid))
 
     def stop(
@@ -796,106 +803,159 @@ class MiniMaxMusic3Supervisor:
                 ),
             }
 
-        lifecycle_snapshot = (
-            None
-            if self.worker_lifecycle is None
-            else self.worker_lifecycle.get("omni-minimax-music3")
-        )
-        lifecycle_owned = (
-            lifecycle_snapshot is not None
-            and lifecycle_snapshot.state not in {"stopped", "failed", "quarantined"}
-        )
-        if lifecycle_owned and lifecycle_snapshot.process is not None:
-            self.worker_lifecycle.stop_worker(
-                "omni-minimax-music3",
-                graceful_stop=graceful_stop if graceful else None,
-                observed_at_ns=max(time.time_ns(), 1),
-            )
-            self._worker_snapshot = self.worker_lifecycle.get(
-                "omni-minimax-music3"
-            )
-            self._contained_record = None
-            if process is not None:
-                try:
-                    process.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    pass
-        elif self.containment is not None and self._contained_record is not None:
-            if graceful:
-                graceful_stop()
-            # The exact containment branch below owns signaling and reaping.
-        elif process is not None and process.poll() is None:
-            if graceful:
-                try:
-                    self._request("/shutdown", payload={}, timeout=5)
-                except (OSError, RuntimeError, urllib.error.URLError):
-                    pass
-                try:
-                    process.wait(timeout=30)
-                except subprocess.TimeoutExpired:
-                    self._signal_group(process.pid, signal.SIGTERM)
-            else:
-                self._signal_group(process.pid, signal.SIGTERM)
-            if process.poll() is None:
-                try:
-                    process.wait(timeout=20)
-                except subprocess.TimeoutExpired:
-                    self._signal_group(process.pid, signal.SIGKILL)
-                    process.wait(timeout=5)
-        if lifecycle_owned and lifecycle_snapshot.process is None:
-            self.worker_lifecycle.stop_worker(
-                "omni-minimax-music3",
-                observed_at_ns=max(time.time_ns(), 1),
-            )
-            self._worker_snapshot = self.worker_lifecycle.get(
-                "omni-minimax-music3"
-            )
-        exact_survivors: tuple[int, ...] = ()
-        if (
-            not lifecycle_owned
-            and self.containment is not None
-            and self._contained_record is not None
-        ):
-            _, survivor = self.containment.stop_exact(
-                self._contained_record,
-                observed_at_ns=max(time.time_ns(), 1),
-                graceful_timeout_seconds=0,
-            )
-            if survivor is not None:
-                exact_survivors = (survivor.pid,)
-            self._contained_record = None
-        survivors = tuple(
-            sorted(set((*exact_survivors, *self.cleanup_owned_processes())))
-        )
-        resource_error: Exception | None = None
-        if not survivors:
-            try:
-                self._release_resources()
-            except Exception as error:
-                note_failure("omni.minimax_lease_release_failed",
-                             "The MiniMax worker's memory claim could not be released after it stopped, so it may "
-                             "stay held until it expires.",
-                             component="omni_runtime_supervisor", error=error,
-                             code="omni.minimax_lease_release_failed", kind="resource")
-                self._resource_release_error = f"{type(error).__name__}: {error}"
-                resource_error = error
-        if self._log_stream is not None:
-            self._log_stream.close()
-            self._log_stream = None
-        self._engine_log.stop_best_effort()
         try:
-            self.process_record_path.unlink()
-        except FileNotFoundError:
-            pass
-        self._process = None
-        release_empty_workload_cache()
-        if survivors and raise_on_survivors:
-            raise RuntimeError(f"AR MiniMax worker survived shutdown: {survivors}")
-        if resource_error is not None and raise_on_survivors:
-            raise RuntimeError(
-                "AR MiniMax resource ownership survived shutdown: "
-                f"{self._resource_release_error}"
-            ) from resource_error
+            lifecycle_snapshot = (
+                None
+                if self.worker_lifecycle is None
+                else self.worker_lifecycle.get("omni-minimax-music3")
+            )
+            worker_snapshot = getattr(self, "_worker_snapshot", None)
+            expected_gen = (
+                None if worker_snapshot is None else worker_snapshot.generation
+            )
+            lifecycle_owned = (
+                lifecycle_snapshot is not None
+                and lifecycle_snapshot.state not in {"stopped", "failed", "quarantined"}
+                and (expected_gen is None or lifecycle_snapshot.generation == expected_gen)
+            )
+            exact_survivors: list[int] = []
+            exact_contained_stopped = False
+            lifecycle_cleanup_unverified = False
+
+            def record_lifecycle_stop(receipt: Any) -> None:
+                nonlocal exact_contained_stopped, lifecycle_cleanup_unverified
+                exact_contained_stopped = True
+                if getattr(receipt, "cleanup_verified", True):
+                    self._contained_record = None
+                    return
+                lifecycle_cleanup_unverified = True
+                survivor_pid = getattr(receipt, "process_survivor_pid", None)
+                if survivor_pid is None:
+                    survivor_pid = getattr(receipt, "survivor_pid", None)
+                if survivor_pid is not None:
+                    exact_survivors.append(int(survivor_pid))
+                elif self._contained_record is not None and getattr(self._contained_record, "pid", None) is not None:
+                    exact_survivors.append(int(self._contained_record.pid))
+
+            if lifecycle_owned and lifecycle_snapshot.process is not None:
+                stop_receipt = self.worker_lifecycle.stop_worker(
+                    "omni-minimax-music3",
+                    graceful_stop=graceful_stop if graceful else None,
+                    observed_at_ns=max(time.time_ns(), 1),
+                    expected_generation=lifecycle_snapshot.generation,
+                    contained_record=self._contained_record,
+                )
+                self._worker_snapshot = self.worker_lifecycle.get(
+                    "omni-minimax-music3"
+                )
+                record_lifecycle_stop(stop_receipt)
+                if process is not None:
+                    try:
+                        process.wait(timeout=1)
+                    except (subprocess.TimeoutExpired, OSError):
+                        pass
+            elif self.containment is not None and self._contained_record is not None:
+                if graceful:
+                    graceful_stop()
+                # The exact containment branch below owns signaling and reaping.
+            elif process is not None and process.poll() is None:
+                if graceful:
+                    try:
+                        self._request("/shutdown", payload={}, timeout=5)
+                    except (OSError, RuntimeError, urllib.error.URLError):
+                        pass
+                    try:
+                        process.wait(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        self._signal_group(process.pid, signal.SIGTERM)
+                else:
+                    self._signal_group(process.pid, signal.SIGTERM)
+                if process.poll() is None:
+                    try:
+                        process.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        self._signal_group(process.pid, signal.SIGKILL)
+                        try:
+                            process.wait(timeout=5)
+                        except (subprocess.TimeoutExpired, OSError):
+                            pass
+            if lifecycle_owned and lifecycle_snapshot.process is None:
+                stop_receipt = self.worker_lifecycle.stop_worker(
+                    "omni-minimax-music3",
+                    observed_at_ns=max(time.time_ns(), 1),
+                    expected_generation=lifecycle_snapshot.generation,
+                    contained_record=self._contained_record,
+                )
+                self._worker_snapshot = self.worker_lifecycle.get(
+                    "omni-minimax-music3"
+                )
+                record_lifecycle_stop(stop_receipt)
+            if (
+                not lifecycle_owned
+                and self.containment is not None
+                and self._contained_record is not None
+            ):
+                exact_contained_stopped = True
+                _, survivor = self.containment.stop_exact(
+                    self._contained_record,
+                    observed_at_ns=max(time.time_ns(), 1),
+                    graceful_timeout_seconds=0,
+                )
+                if survivor is not None:
+                    exact_survivors.append(survivor.pid)
+                else:
+                    self._contained_record = None
+            # W19.5 review P2-9: explicitly poll/reap the exact child handle after any wait timeout so a zombie
+            # whose /proc cmdline vanished is either reaped or counted as an unconfirmed survivor.
+            child_exited = True
+            if process is not None:
+                child_exited = process.poll() is not None
+                if not child_exited:
+                    try:
+                        process.wait(timeout=0)
+                    except (subprocess.TimeoutExpired, OSError):
+                        pass
+                    child_exited = process.poll() is not None
+                if not child_exited:
+                    exact_survivors.append(process.pid)
+            # W19.5 review P1-2: when exact containment or lifecycle stop already handled this generation's record,
+            # do not sweep unrelated component records; only sweep when there was no exact contained/lifecycle stop.
+            swept = () if exact_contained_stopped else self.cleanup_owned_processes()
+            survivors = tuple(sorted(set((*exact_survivors, *swept))))
+            resource_error: Exception | None = None
+            if not survivors and not lifecycle_cleanup_unverified:
+                try:
+                    self._release_resources()
+                except Exception as error:
+                    note_failure("omni.minimax_lease_release_failed",
+                                 "The MiniMax worker's memory claim could not be released after it stopped, so it may "
+                                 "stay held until it expires.",
+                                 component="omni_runtime_supervisor", error=error,
+                                 code="omni.minimax_lease_release_failed", kind="resource")
+                    self._resource_release_error = f"{type(error).__name__}: {error}"
+                    resource_error = error
+                try:
+                    self.process_record_path.unlink()
+                except FileNotFoundError:
+                    pass
+            if child_exited:
+                self._process = None
+            self._last_stop_clean = (
+                not survivors and not lifecycle_cleanup_unverified and resource_error is None
+            )
+            release_empty_workload_cache()
+            if (survivors or lifecycle_cleanup_unverified) and raise_on_survivors:
+                raise RuntimeError(f"AR MiniMax worker survived shutdown: {survivors}")
+            if resource_error is not None and raise_on_survivors:
+                raise RuntimeError(
+                    "AR MiniMax resource ownership survived shutdown: "
+                    f"{self._resource_release_error}"
+                ) from resource_error
+        finally:
+            if self._log_stream is not None:
+                self._log_stream.close()
+                self._log_stream = None
+            self._engine_log.stop_best_effort()
 
 
 __all__ = [

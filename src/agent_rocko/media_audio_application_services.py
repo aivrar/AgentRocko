@@ -7,6 +7,7 @@ import importlib.util
 import json
 import shutil
 import threading
+from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,9 @@ MAX_MEDIA_AUDIO_SOURCE_BYTES = 512 * 1024 * 1024
 MAX_MEDIA_AUDIO_WORKING_BYTES = 2 * 1024 * 1024 * 1024
 MAX_MEDIA_AUDIO_DURATION_SECONDS = 4 * 60 * 60
 MAX_MEDIA_AUDIO_EDITS = 128
+# Waveform peaks of immutable CAS artifacts, keyed by (artifact_id, buckets); a bounded LRU.
+MAX_MEDIA_AUDIO_PEAKS_CACHE = 64
+MAX_MEDIA_AUDIO_CONCURRENT_PEAK_SCANS = 4
 
 _MEDIA_AUDIO_OPERATION_PROFILE = JobDocumentOperationProfile(
     document_schema=MEDIA_AUDIO_OPERATION_SCHEMA,
@@ -260,6 +264,14 @@ def _validate_edits(value: Any, *, sample_rate: int) -> list[dict[str, Any]]:
             )
         normalized.append({"type": effect, "params": checked})
     return normalized
+
+
+def _copy_waveform(waveform: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy a caller can change without touching the cached peaks."""
+    copied = dict(waveform)
+    copied["peaks"] = [list(pair) for pair in waveform.get("peaks", ())]
+    copied["rms"] = list(waveform.get("rms", ()))
+    return copied
 
 
 def _availability() -> dict[str, Any]:
@@ -595,20 +607,16 @@ class MediaAudioRuntime:
             operation_log=operation_log,
         )
         self._work_lock = threading.Lock()
+        self._peaks_lock = threading.Lock()
+        self._peaks_cache: OrderedDict[tuple[str, int], dict[str, Any]] = OrderedDict()
+        self._peaks_inflight: dict[tuple[str, int], dict[str, Any]] = {}
+        self._peaks_slots = threading.BoundedSemaphore(MAX_MEDIA_AUDIO_CONCURRENT_PEAK_SCANS)
 
     @staticmethod
     def availability() -> dict[str, Any]:
         return _availability()
 
-    def _source_path(self, artifact_id: str) -> tuple[Any, Path]:
-        try:
-            manifest = self.artifacts.verify(artifact_id)
-        except KeyError:
-            raise ApplicationServiceError(
-                "media.audio.source_not_found",
-                "Source artifact was not found",
-                status=404,
-            ) from None
+    def _validate_source_manifest(self, manifest: Any) -> tuple[Any, Path]:
         if not manifest.media_type.startswith("audio/"):
             raise ApplicationServiceError(
                 "media.audio.source_invalid", "Source artifact is not audio", status=409
@@ -620,6 +628,32 @@ class MediaAudioRuntime:
                 status=409,
             )
         return manifest, self.artifacts.root / manifest.relative_path
+
+    def _source_path(self, artifact_id: str) -> tuple[Any, Path]:
+        try:
+            manifest = self.artifacts.verify(artifact_id)
+        except KeyError:
+            raise ApplicationServiceError(
+                "media.audio.source_not_found",
+                "Source artifact was not found",
+                status=404,
+            ) from None
+        return self._validate_source_manifest(manifest)
+
+    def _require_source_metadata(self, artifact_id: str) -> None:
+        """Lightweight metadata-only validation on cached peaks hits (avoids re-hashing up to 512 MiB)."""
+        artifacts = getattr(self, "artifacts", None)
+        if artifacts is None:
+            return
+        try:
+            manifest = artifacts.require(artifact_id)
+        except KeyError:
+            raise ApplicationServiceError(
+                "media.audio.source_not_found",
+                "Source artifact was not found",
+                status=404,
+            ) from None
+        self._validate_source_manifest(manifest)
 
     @staticmethod
     def _source_hold_id(operation_id: str) -> str:
@@ -739,18 +773,57 @@ class MediaAudioRuntime:
                 "media.audio.invalid_request", "buckets must be between 64 and 4096"
             )
         core = _core()
-        _manifest, source = self._source_path(artifact_id)
-        if not self._work_lock.acquire(blocking=False):
-            raise ApplicationServiceError(
-                "media.audio.busy",
-                "Another shared audio operation is active",
-                status=409,
+        # Read-only bounded streaming scan of an immutable artifact: it never takes the render's _work_lock.
+        # W19.5 review2 P2-10: share in-flight computations (INCLUDING full artifact verification via _source_path)
+        # per (artifact_id, buckets) key and bound parallel distinct-key scans independently of _work_lock so
+        # concurrent cold misses never duplicate 512 MiB verification hashing or waveform decodes.
+        key = (artifact_id, buckets)
+        flight: dict[str, Any] | None = None
+        owner = False
+        with self._peaks_lock:
+            inflight = self.__dict__.setdefault("_peaks_inflight", {})
+            slots = self.__dict__.setdefault(
+                "_peaks_slots",
+                threading.BoundedSemaphore(MAX_MEDIA_AUDIO_CONCURRENT_PEAK_SCANS),
             )
+            cached = self._peaks_cache.get(key)
+            if cached is not None:
+                self._peaks_cache.move_to_end(key)
+            else:
+                flight = inflight.get(key)
+                if flight is None:
+                    flight = {"event": threading.Event(), "result": None, "error": None}
+                    inflight[key] = flight
+                    owner = True
+        if cached is not None:
+            self._require_source_metadata(artifact_id)
+            return {"source_artifact_id": artifact_id, "waveform": _copy_waveform(cached)}
+        if not owner:
+            assert flight is not None
+            flight["event"].wait()
+            if flight["error"] is not None:
+                raise flight["error"]
+            return {"source_artifact_id": artifact_id, "waveform": _copy_waveform(flight["result"])}
+        assert flight is not None
         try:
-            result = core.extract_peaks(source, buckets=buckets)
-            return {"source_artifact_id": artifact_id, "waveform": result}
+            with slots:
+                _manifest, source = self._source_path(artifact_id)
+                computed = _copy_waveform(core.extract_peaks(source, buckets=buckets))
+            with self._peaks_lock:
+                self._peaks_cache[key] = computed
+                self._peaks_cache.move_to_end(key)
+                while len(self._peaks_cache) > MAX_MEDIA_AUDIO_PEAKS_CACHE:
+                    self._peaks_cache.popitem(last=False)
+            flight["result"] = computed
+        except BaseException as exc:
+            flight["error"] = exc
+            raise
         finally:
-            self._work_lock.release()
+            with self._peaks_lock:
+                if inflight.get(key) is flight:
+                    del inflight[key]
+            flight["event"].set()
+        return {"source_artifact_id": artifact_id, "waveform": _copy_waveform(computed)}
 
     def _temporary_path(self, operation_id: str, output_format: str) -> Path:
         digest = hashlib.sha256(operation_id.encode("utf-8")).hexdigest()

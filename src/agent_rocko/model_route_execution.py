@@ -271,7 +271,8 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
     def master_model_routes(self):
         return self.configured_model_routes(include_refused=True)
 
-    def configured_model_routes(self, *, include_refused=False):
+    def configured_model_routes(self, *, include_refused=False, _cli_routes=None):
+        """`_cli_routes`: the CLI owner's configured rows when the caller already built them (W19.5, route_statuses)."""
         from .endpoint_model_pool import POOL_ROLES
 
         routes = []
@@ -289,7 +290,11 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
                                    "supported_roles": list(POOL_ROLES), "capacity": getattr(self.harness, role + "_capacity", 1),
                                    "context_tokens": getattr(participant, "context_tokens", None)})
         for owner in (self.model_fleet, self.endpoint_pool, self.lm_studio_manager, self.cli_routes, self.on_demand):
-            if owner is not None:
+            if owner is None:
+                continue
+            if owner is self.cli_routes and _cli_routes is not None and not include_refused:
+                routes.extend(_cli_routes)
+            else:
                 routes.extend(owner.configured_model_routes(include_refused=True)
                               if include_refused and owner is self.cli_routes else owner.configured_model_routes())
         refs = [row["route_ref"] for row in routes]
@@ -372,8 +377,13 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
             rows.extend(self.endpoint_pool.route_statuses())
         if self.lm_studio_manager is not None:
             rows.extend(self.lm_studio_manager.route_statuses())
+        cli_configured = None
         if self.cli_routes is not None:
-            rows.extend(self.cli_routes.route_statuses())
+            cli_rows = self.cli_routes.route_statuses()
+            rows.extend(cli_rows)
+            built = getattr(self.cli_routes, "configured_from_statuses", None)
+            if callable(built):
+                cli_configured = built(cli_rows)  # Before the rows below gain their calibration fields.
         if self.on_demand is not None:
             rows.extend(self.on_demand.route_statuses())
         refs = [row["route_ref"] for row in rows]
@@ -394,7 +404,13 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
                 reader = getattr(self.model_fleet, "recorded_route", None)
                 if callable(reader):
                     row.update(prompt_calibration_metadata(reader(ref)))
-        return overlay(rows, self.configured_model_routes, lambda ref: route_host(self, ref))  # Second review Q1.
+        configured = self.configured_model_routes
+        if (cli_configured is not None and
+                getattr(configured, "__func__", None) is ProductionModelRouteExecutionResolver.configured_model_routes):
+            # W19.5 (Shard 4 M4): the overlay's route list reuses the CLI rows built above; building them again took
+            # the gateway lock, re-read each CLI's install record and stat'ed every login's notes a second time.
+            configured = lambda: self.configured_model_routes(_cli_routes=cli_configured)
+        return overlay(rows, configured, lambda ref: route_host(self, ref))  # Second review Q1.
 
     def resolve(
         self,

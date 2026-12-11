@@ -55,6 +55,10 @@ _SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 _TERMINAL_WORKLOAD_STATES = frozenset({"completed", "failed", "cancelled"})
 _POST_EFFECT_WORKLOAD_STATES = frozenset({"verifying", "reviewing"})
 _INDETERMINATE_WORKLOAD_STATES = frozenset({"running", "cancel_requested"})
+# Wave 19.5: the run observer ticks at the minimum on in-memory signals only; its store read backs off to the maximum.
+_OBSERVER_MIN_POLL_SECONDS = 0.1
+_OBSERVER_MAX_POLL_SECONDS = 1.0
+_REAL_THREADING_EVENT = threading.Event
 
 
 def _with_admission_wait(call, seconds):
@@ -1047,6 +1051,8 @@ class RecursiveOperationSupervisor:
         # One coordinator retains H1 ownership until every executor has really
         # unwound. Returning to a cancelled caller never releases H1/H2 early.
         finished = threading.Event()
+        real_event_wait = isinstance(finished, _REAL_THREADING_EVENT)
+        wake = _REAL_THREADING_EVENT() if real_event_wait else None
         outcome: Future[RecursiveOperationSupervisorResult] = Future()
         self._drain_finished = finished
 
@@ -1069,63 +1075,157 @@ class RecursiveOperationSupervisor:
                 )
             finally:
                 finished.set()
+                if wake is not None:
+                    wake.set()
 
         owner = threading.Thread(target=own_run, name="ar-supervisor-owner", daemon=False)
         try:
-            snapshot = self._snapshot()
+            snapshot, observed_head = self._snapshot_with_head()
             owner.start()
         except BaseException:
             lease.close()
             admission.close()
             finished.set()
+            if wake is not None:
+                wake.set()
             raise
+        # W19.5 review P2-6: when cancellation supports .wait(timeout) and we are on real OS events, bridge it into
+        # `wake` so an in-memory Stop wakes the observer immediately rather than waiting for the next 100 ms tick.
+        stop_bridge = _REAL_THREADING_EVENT() if wake is not None else None
+        cancel_wait = (
+            getattr(cancellation, "wait", None)
+            if real_event_wait and cancellation is not None
+            else None
+        )
+        if wake is not None and stop_bridge is not None and callable(cancel_wait):
+            def bridge_cancel():
+                while not finished.is_set() and not stop_bridge.is_set():
+                    try:
+                        if cancel_wait(0.2):
+                            wake.set()
+                            return
+                    except Exception:
+                        return
+            threading.Thread(
+                target=bridge_cancel, name="ar-supervisor-cancel-wake", daemon=True
+            ).start()
+
+        def wait_next_observation(next_poll_at: float) -> bool:
+            """Return True when the owner finished, False when it is time to inspect cancellation or the store."""
+            if finished.is_set():
+                return True
+            if not real_event_wait or wake is None:
+                return finished.wait(_OBSERVER_MIN_POLL_SECONDS)
+            remaining = max(0.0, next_poll_at - time.monotonic())
+            deadline_ns = cancellation_deadline_unix_ns(cancellation)
+            if deadline_ns is not None:
+                remaining = min(remaining, max(0.0, (deadline_ns - time.time_ns()) / 1_000_000_000))
+            if cancellation is not None and not callable(cancel_wait):
+                remaining = min(remaining, _OBSERVER_MIN_POLL_SECONDS)
+            if self._stop_requested(cancellation):
+                return finished.is_set()
+            wake.wait(remaining)
+            wake.clear()
+            return finished.is_set()
+
         observation_failures = 0
-        while not finished.wait(0.1):
-            try:
-                snapshot = self._snapshot()
-                if self._stop_requested(cancellation):
-                    snapshot = self._cancel_owned(run_id)
-                observation_failures = 0
-            except Exception as error:
-                # Observation cannot abandon the still-live owner. Retry short
-                # I/O/contention failures only; integrity failures drain at once.
-                observation_failures += 1
-                transient = (is_sqlite_busy(error) or isinstance(error, (
-                    OSError, HarnessExecutionLeaseUnavailable)))
+        # Wave 19.5 & review P2-6: compare the lightweight stream-head descriptor before paging, wake immediately
+        # on owner completion or waitable cancellation signals, and back off unchanged checks from 0.1 s to 1 s.
+        poll_delay = _OBSERVER_MIN_POLL_SECONDS
+        next_poll = time.monotonic() + poll_delay
+        try:
+            while not wait_next_observation(next_poll):
+                try:
+                    stop = self._stop_requested(cancellation)
+                    if not stop and time.monotonic() < next_poll:
+                        continue
+                    previous = snapshot
+                    if stop:
+                        snapshot, observed_head = self._snapshot_with_head()
+                        snapshot = self._cancel_owned(run_id)
+                        cached_pos_fn = getattr(self.operation_graph, "cached_stream_position", None)
+                        observed_head = cached_pos_fn() if callable(cached_pos_fn) else None
+                    else:
+                        snapshot, observed_head = self._observe_snapshot(snapshot, observed_head)
+                    observation_failures = 0
+                    # An unchanged authority returns its identical cached snapshot.
+                    poll_delay = (_OBSERVER_MIN_POLL_SECONDS if stop or snapshot is not previous
+                                  else min(_OBSERVER_MAX_POLL_SECONDS, poll_delay * 1.5))
+                    next_poll = time.monotonic() + poll_delay
+                except Exception as error:
+                    # Observation cannot abandon the still-live owner. Retry short
+                    # I/O/contention failures only; integrity failures drain at once.
+                    observation_failures += 1
+                    poll_delay = _OBSERVER_MIN_POLL_SECONDS
+                    next_poll = time.monotonic()
+                    transient = (is_sqlite_busy(error) or isinstance(error, (
+                        OSError, HarnessExecutionLeaseUnavailable)))
+                    if finished.is_set():
+                        break
+                    if transient and observation_failures < 3:
+                        continue
+                    pending = tuple(sorted(w.workload_id for w in snapshot.workloads
+                                           if w.state not in _TERMINAL_WORKLOAD_STATES))
+                    self._emit(
+                        event_type="harness.supervisor.observation_failed", level="ERROR",
+                        message="Observation unavailable; the live owner still settles its work",
+                        outcome="draining", run_id=run_id,
+                        details={"error_type": type(error).__name__,
+                                 "observation_attempts": observation_failures},
+                    )
+                    return RecursiveOperationSupervisorResult(
+                        "draining", snapshot, 0, (), (), pending, (), (),
+                        blocked_reason="coordinator_observation_unavailable",
+                    )
+                if snapshot.status not in {"paused", "cancelled"}:
+                    continue
                 if finished.is_set():
                     break
-                if transient and observation_failures < 3:
-                    continue
                 pending = tuple(sorted(w.workload_id for w in snapshot.workloads
-                                       if w.state not in _TERMINAL_WORKLOAD_STATES))
+                                       if w.state in _INDETERMINATE_WORKLOAD_STATES))
                 self._emit(
-                    event_type="harness.supervisor.observation_failed", level="ERROR",
-                    message="Observation unavailable; the live owner still settles its work",
+                    event_type="harness.supervisor.draining", level="INFO",
+                    message="Stop recorded; unfinished work still owns its resources",
                     outcome="draining", run_id=run_id,
-                    details={"error_type": type(error).__name__,
-                             "observation_attempts": observation_failures},
+                    details={"operation_status": snapshot.status,
+                             "pending_workload_ids": list(pending)},
                 )
                 return RecursiveOperationSupervisorResult(
                     "draining", snapshot, 0, (), (), pending, (), (),
-                    blocked_reason="coordinator_observation_unavailable",
                 )
-            if snapshot.status not in {"paused", "cancelled"}:
-                continue
-            if finished.is_set():
-                break
-            pending = tuple(sorted(w.workload_id for w in snapshot.workloads
-                                   if w.state in _INDETERMINATE_WORKLOAD_STATES))
-            self._emit(
-                event_type="harness.supervisor.draining", level="INFO",
-                message="Stop recorded; unfinished work still owns its resources",
-                outcome="draining", run_id=run_id,
-                details={"operation_status": snapshot.status,
-                         "pending_workload_ids": list(pending)},
-            )
-            return RecursiveOperationSupervisorResult(
-                "draining", snapshot, 0, (), (), pending, (), (),
-            )
+        finally:
+            if stop_bridge is not None:
+                stop_bridge.set()
         return outcome.result()
+
+    def _snapshot_with_head(
+        self,
+    ) -> tuple[DurableOperationGraphSnapshot, tuple[int, str | None] | None]:
+        """Read the current snapshot paired with its own exact verified stream head."""
+        with_pos = getattr(self.operation_graph, "snapshot_with_stream_position", None)
+        if callable(with_pos):
+            snap, seq, head_hash = with_pos()
+            if snap is None:
+                raise RecursiveOperationSupervisorError("operation graph does not exist")
+            return snap, (int(seq), head_hash)
+        snap = self._snapshot()
+        cached_pos_fn = getattr(self.operation_graph, "cached_stream_position", None)
+        head = cached_pos_fn() if callable(cached_pos_fn) else None
+        return snap, head
+
+    def _observe_snapshot(
+        self,
+        previous: DurableOperationGraphSnapshot,
+        observed_head: tuple[int, str | None] | None,
+    ) -> tuple[DurableOperationGraphSnapshot, tuple[int, str | None] | None]:
+        """W19.5 review2 P2-6: compare the stream-head descriptor against the observer's OWN last verified head
+        (never the shared authority cache head that the owner thread may have advanced) before paging."""
+        read_head_fn = getattr(self.operation_graph, "read_stream_head", None)
+        if observed_head is not None and callable(read_head_fn):
+            head = read_head_fn(expected_sequence=observed_head[0])
+            if head == observed_head:
+                return previous, observed_head
+        return self._snapshot_with_head()
 
     def wait_for_drain(self, timeout: float | None = None) -> bool:
         """Wait for this supervisor's last owned run without releasing its leases."""

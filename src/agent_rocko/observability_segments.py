@@ -22,6 +22,16 @@ class ObservabilityError(RuntimeError):
     """Invalid or unavailable normalized telemetry storage."""
 
 
+def capacity_exhausted(message: str) -> ObservabilityError:
+    """W19.5: the error an append gets once the store's budget or segment limit is reached.
+
+    The same type and message as before; the mark lets the authority latch it and refuse later new rows without
+    opening a write transaction (ObservabilityAuthority._capacity_refusal)."""
+    error = ObservabilityError(message)
+    error.capacity_exhausted = True
+    return error
+
+
 def create_event_tables(db: sqlite3.Connection, schema: str, identities: tuple[str, ...]) -> None:
     # Schema and column names are product constants, never request input.
     columns = ','.join(f'{name} TEXT' for name in identities)
@@ -126,11 +136,11 @@ class TelemetrySegments:
 
     def enforce_total_budget(self, db: sqlite3.Connection, tables: list[str]) -> None:
         if sum(self.bytes_used(db, name) for name in tables) > self.max_total_bytes:
-            raise ObservabilityError('observability aggregate storage budget is exhausted')
+            raise capacity_exhausted('observability aggregate storage budget is exhausted')
 
     def create_next(self, db: sqlite3.Connection, tables: list[str], sequence: int) -> str:
         if len(tables) >= self.max_segments:
-            raise ObservabilityError('observability segment capacity is exhausted; preserved history requires storage review')
+            raise capacity_exhausted('observability segment capacity is exhausted; preserved history requires storage review')
         number = len(tables)
         path = self.path_for(number)
         try:

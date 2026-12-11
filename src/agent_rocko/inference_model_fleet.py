@@ -558,6 +558,10 @@ class InferenceModelFleetManager:
             raise TypeError("GPU inventory provider must be callable")
         self._gpu_inventory_provider = gpu_inventory_provider
         self._lock = threading.RLock()
+        # Bumped under the lock by every record save and supervisor publication,
+        # so a route read taken without the lock can prove it is still current.
+        self._route_revision = 0
+        self._route_revisions: dict[str, int] = {}
         self._loading_models = {}
         self._supervisors: dict[str, InferenceModelWorkerSupervisor] = {}
         # S2-P2-02: ready routes whose supervisor a load is starting outside the fleet locks.
@@ -804,6 +808,8 @@ class InferenceModelFleetManager:
         # before waiting on SQLite. A fresh execution binding must requalify it.
         with self._lock:
             self._prompt_counter_bindings.pop(normalized['instance_id'], None)
+            self._route_revision += 1
+            self.__dict__.setdefault("_route_revisions", {})[normalized['instance_id']] = self._route_revision
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -1556,6 +1562,8 @@ class InferenceModelFleetManager:
                                and instance_id not in self._supervisors)
                     if publish:
                         self._supervisors[instance_id] = supervisor
+                        self._route_revision += 1
+                        self.__dict__.setdefault("_route_revisions", {})[instance_id] = self._route_revision
             finally:
                 # An unpublished worker is stopped while the route is still marked starting, so
                 # reconcile or another load cannot adopt a worker this stop is about to end.
@@ -2193,7 +2201,7 @@ class InferenceModelFleetManager:
                     "schema_version": INFERENCE_MODEL_FLEET_SCHEMA_VERSION,
                     "action": "release",
                     "idempotent": True,
-                    "route": self.status(instance_id),
+                    "route": self.status(instance_id, probe_health=False),
                 }
                 self._record_command(
                     idempotency_key, "release", request_sha256, response
@@ -2292,7 +2300,7 @@ class InferenceModelFleetManager:
                     "schema_version": INFERENCE_MODEL_FLEET_SCHEMA_VERSION,
                     "action": "release",
                     "idempotent": False,
-                    "route": self.status(instance_id),
+                    "route": self.status(instance_id, probe_health=False),
                 }
                 self._record_command(
                     idempotency_key, "release", request_sha256, response
@@ -2355,6 +2363,27 @@ class InferenceModelFleetManager:
         contained = self.containment.active(component_id=configuration.component_id)
         return self._status_from(record, snapshot, contained,
                                  probe_health=probe_health, include_configuration=include_configuration)
+
+    def _status_for_record(
+        self,
+        record: Mapping[str, Any],
+        *,
+        probe_health: bool = False,
+        include_configuration: bool = False,
+    ) -> tuple[InferenceModelLaunchConfiguration, dict[str, Any], Any]:
+        """W19.5 review P2-4: build status directly from an already-captured route record without re-reading SQLite."""
+        configuration = InferenceModelLaunchConfiguration.from_dict(record["configuration"])
+        snapshot = self.worker_lifecycle.get(configuration.component_id)
+        contained = self.containment.active(component_id=configuration.component_id)
+        supervisor = self._supervisors.get(configuration.instance_id)
+        status = self._status_from(
+            record,
+            snapshot,
+            contained,
+            probe_health=probe_health,
+            include_configuration=include_configuration,
+        )
+        return configuration, status, supervisor
 
     def _status_from(self, record, snapshot, contained, *, probe_health, include_configuration=False):
         configuration = InferenceModelLaunchConfiguration.from_dict(record["configuration"])
@@ -2623,12 +2652,17 @@ class InferenceModelFleetManager:
         checked once at execution time, outside the fleet-wide lifecycle lock.
         """
 
-        with self._lock:
+        def observe():
             record = self._record_for_route(route_ref)
-            configuration = InferenceModelLaunchConfiguration.from_dict(
-                record["configuration"]
+            configuration, status, observed_supervisor = self._status_for_record(
+                record, probe_health=False
             )
-            status = self.status(configuration.instance_id, probe_health=False)
+            return record, configuration, status, observed_supervisor
+
+        with self._fenced_read(
+            observe,
+            route_selector=lambda observed: (observed[1].instance_id, observed[3]),
+        ) as (record, configuration, status, _observed_supervisor):
             if not status["published"]:
                 raise InferenceModelFleetGenerationChanged(
                     "local model route no longer names its exact published generation"
@@ -2689,6 +2723,53 @@ class InferenceModelFleetManager:
         if len(matches) != 1:
             raise InferenceModelFleetRouteNotFound("model route is missing")
         return matches[0]
+
+    @contextmanager
+    def _fenced_read(
+        self,
+        read: Callable[[], Any],
+        *,
+        route_selector: Callable[[Any], tuple[str, Any]] | None = None,
+    ) -> Iterator[Any]:
+        """Run ``read`` without the fleet lock, then hold the lock over its result.
+
+        Route, lifecycle, containment and lease reads can each wait on SQLite
+        (busy_timeout 30 s), which would stall every local route behind one
+        writer. Record saves and supervisor publications bump ``_route_revision``
+        and ``_route_revisions[instance_id]`` under the lock. When ``route_selector``
+        is given, unrelated route mutations do not force a retry or fallback under
+        the fleet lock: only the exact route's revision and supervisor must match.
+        After two raced attempts it runs under the lock, as before.
+        """
+        for _attempt in range(2):
+            with self._lock:
+                revision = self._route_revision
+                route_revisions_map = self.__dict__.setdefault("_route_revisions", {})
+                route_revisions = (
+                    dict(route_revisions_map) if route_selector is not None else None
+                )
+            value = read()
+            with self._lock:
+                if route_selector is not None:
+                    instance_id, observed_supervisor = route_selector(value)
+                    assert route_revisions is not None
+                    current_route_revisions = self.__dict__.setdefault("_route_revisions", {})
+                    if (
+                        current_route_revisions.get(instance_id)
+                        == route_revisions.get(instance_id)
+                        and self._supervisors.get(instance_id) is observed_supervisor
+                        and (
+                            self._route_revision == revision
+                            or current_route_revisions != route_revisions
+                        )
+                    ):
+                        yield value
+                        return
+                elif self._route_revision == revision:
+                    yield value
+                    return
+        with self._lock:
+            yield read()
 
     def _wait_for_inference_headroom(self, supervisor, *, cancellation, deadline, release_requested, admission_recovery=None, wait_for_recovery_capacity=False):
         """Wait for headroom and a recovery permit without claiming model work."""
@@ -2768,8 +2849,7 @@ class InferenceModelFleetManager:
     def recorded_route(self, route_ref):
         """The configured inference key without health probes or loading."""
         try:
-            with self._lock:
-                record = self._record_for_route(route_ref)
+            record = self._record_for_route(route_ref)
         except InferenceModelFleetRouteNotFound:
             return None
         config = InferenceModelLaunchConfiguration.from_dict(record["configuration"])
@@ -2785,8 +2865,7 @@ class InferenceModelFleetManager:
     ) -> InferenceModelFleetInvocation:
         """Invoke one published route, taking a turn in its line while every slot is in use."""
 
-        with self._lock:
-            record = self._record_for_route(route_ref)
+        record = self._record_for_route(route_ref)
         configuration = InferenceModelLaunchConfiguration.from_dict(record["configuration"])
         instance_id = configuration.instance_id
         route = ModelRoute("agent-rocko-local", f"http://127.0.0.1:{configuration.port}/v1",
@@ -2845,29 +2924,29 @@ class InferenceModelFleetManager:
                 expected_configuration_sha256,
                 "expected_configuration_sha256",
             )
-        with self._lock:
-            record = self._record_for_route(route_ref)
-            if (
-                expected_worker_generation is not None
-                and record["worker_generation"] != expected_worker_generation
-            ) or (
-                expected_configuration_sha256 is not None
-                and record["configuration_sha256"] != expected_configuration_sha256
-            ):
-                raise InferenceModelFleetGenerationChanged(
-                    "local model route changed after dispatch resolution"
-                )
-            configuration = InferenceModelLaunchConfiguration.from_dict(
-                record["configuration"]
+        # A check-only bind: it changes nothing, and the claim below re-fences
+        # every bound value under the lock, so its SQLite reads take no lock.
+        record = self._record_for_route(route_ref)
+        if (
+            expected_worker_generation is not None
+            and record["worker_generation"] != expected_worker_generation
+        ) or (
+            expected_configuration_sha256 is not None
+            and record["configuration_sha256"] != expected_configuration_sha256
+        ):
+            raise InferenceModelFleetGenerationChanged(
+                "local model route changed after dispatch resolution"
             )
-            status = self.status(configuration.instance_id, probe_health=False)
-            if not status["published"]:
-                raise InferenceModelFleetGenerationChanged(
-                    "local model route no longer names its exact published generation"
-                )
-            bound_worker_generation = record["worker_generation"]
-            bound_configuration_sha256 = record["configuration_sha256"]
-            bound_launch_contract_sha256 = record.get("launch_contract_sha256")
+        configuration, status, _observed_supervisor = self._status_for_record(
+            record, probe_health=False
+        )
+        if not status["published"]:
+            raise InferenceModelFleetGenerationChanged(
+                "local model route no longer names its exact published generation"
+            )
+        bound_worker_generation = record["worker_generation"]
+        bound_configuration_sha256 = record["configuration_sha256"]
+        bound_launch_contract_sha256 = record.get("launch_contract_sha256")
 
         # A private-worker health request can take up to its transport timeout.
         # Never serialize unrelated route/lifecycle work behind that I/O.  The
@@ -2906,7 +2985,7 @@ class InferenceModelFleetManager:
             )
         ).hexdigest()
 
-        with self._lock:
+        def observe_claim():
             record = self._record_for_route(route_ref)
             if (
                 record["worker_generation"] != bound_worker_generation
@@ -2924,10 +3003,15 @@ class InferenceModelFleetManager:
                 raise InferenceModelFleetGenerationChanged(
                     "local model route changed after its execution health check"
                 )
-            configuration = InferenceModelLaunchConfiguration.from_dict(
-                record["configuration"]
+            configuration, status, observed_supervisor = self._status_for_record(
+                record, probe_health=False
             )
-            status = self.status(configuration.instance_id, probe_health=False)
+            return record, configuration, status, observed_supervisor
+
+        with self._fenced_read(
+            observe_claim,
+            route_selector=lambda observed: (observed[1].instance_id, observed[3]),
+        ) as (record, configuration, status, _observed_supervisor):
             if not status["published"]:
                 raise InferenceModelFleetGenerationChanged(
                     "local model route no longer names its exact published generation"
@@ -2991,16 +3075,18 @@ class InferenceModelFleetManager:
                     release_requested=release_requested, admission_recovery=admission_recovery,
                     wait_for_recovery_capacity=wait_for_recovery_capacity,
                 )
-                with self._lock:
-                    current = self._record_for_route(route_ref)
-                    if (current["worker_generation"] != bound_worker_generation
-                            or current.get("launch_contract_sha256") != bound_launch_contract_sha256
-                            or current["configuration_sha256"] != bound_configuration_sha256
-                            or self._supervisors.get(configuration.instance_id) is not supervisor
-                            or not self.status(configuration.instance_id, probe_health=False)["published"]):
-                        raise InferenceModelFleetGenerationChanged(
-                            "local model route changed during its pressure check"
-                        )
+                # Check-only: the post-claim observation below re-fences all of
+                # this under the lock, so these SQLite reads take no lock.
+                current = self._record_for_route(route_ref)
+                _, current_pressure_status, _ = self._status_for_record(current, probe_health=False)
+                if (current["worker_generation"] != bound_worker_generation
+                        or current.get("launch_contract_sha256") != bound_launch_contract_sha256
+                        or current["configuration_sha256"] != bound_configuration_sha256
+                        or self._supervisors.get(configuration.instance_id) is not supervisor
+                        or not current_pressure_status["published"]):
+                    raise InferenceModelFleetGenerationChanged(
+                        "local model route changed during its pressure check"
+                    )
             with self._lock:
                 if prior is None:
                     self._check_admission_release(release_requested)
@@ -3050,24 +3136,6 @@ class InferenceModelFleetManager:
                 # already prevents normal release; don't hold the owner lock
                 # across these observations. Re-fence the observed generation
                 # and the exact in-memory owner/slot after the reads complete.
-                current = self._record_for_route(route_ref)
-                current_status = self.status(configuration.instance_id, probe_health=False)
-                with self._lock:
-                    if cancellation is not None and cancellation.is_set():
-                        raise ModelExecutionCancelled()
-                    if (
-                        current["worker_generation"] != bound_worker_generation
-                        or current.get("launch_contract_sha256") != bound_launch_contract_sha256
-                        or current["configuration_sha256"] != bound_configuration_sha256
-                        or current_status["worker_generation"] != bound_worker_generation
-                        or current_status["configuration_sha256"] != bound_configuration_sha256
-                        or self._supervisors.get(configuration.instance_id) is not bound_supervisor
-                        or self._route_slots.get(configuration.instance_id) is not slot
-                        or not current_status["published"]
-                    ):
-                        raise InferenceModelFleetGenerationChanged(
-                            "local model route changed during its durable invocation claim"
-                        )
                 def observe_response(observation):
                     self._emit(
                         level="INFO", event_type="inference.fleet.response_observation",
@@ -3131,11 +3199,73 @@ class InferenceModelFleetManager:
                                  error=noted, code="thinking_forms_unreadable",
                                  correlation={"instance_id": configuration.instance_id, "operation_id": operation_id})
                     pass
-                result = adapter.execute(
-                    request,
-                    cancellation=cancellation,
-                    on_stream_event=on_stream_event,
-                )
+                # W19.5 review3 P2-4: run the final per-route revision fence AFTER adapter preparation and claim
+                # dispatch atomically under self._lock so shutdown cannot move this generation to "stopping" in
+                # between the check and adapter.execute(); shutdown honors this claim and signals cancellation.
+                def observe_dispatch():
+                    rec = self._record_for_route(route_ref)
+                    _, st, obs_sup = self._status_for_record(rec, probe_health=False)
+                    return rec, st, obs_sup
+
+                dispatch_claimed = False
+                route_shutdown_event: threading.Event | None = None
+                with self._fenced_read(
+                    observe_dispatch,
+                    route_selector=lambda observed: (configuration.instance_id, observed[2]),
+                ) as (current, current_status, _obs_dispatch_sup):
+                    if cancellation is not None and cancellation.is_set():
+                        raise ModelExecutionCancelled()
+                    shutting_down = self.__dict__.setdefault("_shutting_down_instances", set())
+                    shutdown_events = self.__dict__.setdefault("_route_shutdown_events", {})
+                    if (
+                        configuration.instance_id in shutting_down
+                        or current["state"] != "ready"
+                        or current["worker_generation"] != bound_worker_generation
+                        or current.get("launch_contract_sha256") != bound_launch_contract_sha256
+                        or current["configuration_sha256"] != bound_configuration_sha256
+                        or current_status["worker_generation"] != bound_worker_generation
+                        or current_status["configuration_sha256"] != bound_configuration_sha256
+                        or self._supervisors.get(configuration.instance_id) is not bound_supervisor
+                        or self._route_slots.get(configuration.instance_id) is not slot
+                        or not current_status["published"]
+                    ):
+                        raise InferenceModelFleetGenerationChanged(
+                            "local model route changed during its durable invocation claim"
+                        )
+                    dispatched = self.__dict__.setdefault("_dispatched_invocations", {})
+                    dispatched[configuration.instance_id] = (
+                        dispatched.get(configuration.instance_id, 0) + 1
+                    )
+                    route_shutdown_event = shutdown_events.setdefault(
+                        configuration.instance_id, threading.Event()
+                    )
+                    dispatch_claimed = True
+                try:
+                    effective_cancellation = cancellation
+                    if route_shutdown_event is not None:
+                        from .model_cancellation import CombinedCancellationSignal
+                        effective_cancellation = (
+                            CombinedCancellationSignal(cancellation, route_shutdown_event)
+                            if cancellation is not None
+                            else route_shutdown_event
+                        )
+                    result = adapter.execute(
+                        request,
+                        cancellation=effective_cancellation,
+                        on_stream_event=on_stream_event,
+                    )
+                finally:
+                    if dispatch_claimed:
+                        with self._lock:
+                            dispatched = self.__dict__.setdefault("_dispatched_invocations", {})
+                            remaining_dispatches = dispatched.get(configuration.instance_id, 1) - 1
+                            if remaining_dispatches <= 0:
+                                dispatched.pop(configuration.instance_id, None)
+                            else:
+                                dispatched[configuration.instance_id] = remaining_dispatches
+                            drained = self.__dict__.get("_dispatch_drained")
+                            if drained is not None:
+                                drained.notify_all()
                 if measured and result.usage is not None and measured[-1] != result.usage.prompt_tokens:
                     with self._lock:
                         self._disabled_prompt_counters[configuration.instance_id] = bound_worker_generation
@@ -3412,6 +3542,11 @@ class InferenceModelFleetManager:
                 configuration = InferenceModelLaunchConfiguration.from_dict(
                     record["configuration"]
                 )
+                self.__dict__.setdefault("_shutting_down_instances", set()).add(instance_id)
+                shutdown_event = self.__dict__.setdefault("_route_shutdown_events", {}).setdefault(
+                    instance_id, threading.Event()
+                )
+                shutdown_event.set()
                 record.update(
                     {
                         "state": "stopping",
@@ -3422,6 +3557,18 @@ class InferenceModelFleetManager:
                 )
                 self._save_record(record)
             try:
+                # Honor any dispatch claim already admitted before shutdown entered: give it a brief bounded
+                # window to observe cancellation/finish before tearing down the worker process.
+                with self._lock:
+                    drained = self.__dict__.setdefault(
+                        "_dispatch_drained", threading.Condition(self._lock)
+                    )
+                    drain_deadline = time.monotonic() + 1.0
+                    while self.__dict__.get("_dispatched_invocations", {}).get(instance_id, 0) > 0:
+                        rem = drain_deadline - time.monotonic()
+                        if rem <= 0:
+                            break
+                        drained.wait(rem)
                 supervisor = self._supervisors.get(instance_id)
                 if supervisor is not None:
                     supervisor.stop()
@@ -3449,6 +3596,8 @@ class InferenceModelFleetManager:
                     self._route_slots.pop(instance_id, None)
                     self._admission_recovery.pop(instance_id, None)
                     self._active_invocations_by_instance.pop(instance_id, None)
+                    self.__dict__.get("_shutting_down_instances", set()).discard(instance_id)
+                    self.__dict__.get("_route_shutdown_events", {}).pop(instance_id, None)
                     stopped.append(instance_id)
             except Exception as primary_error:
                 try:
@@ -3470,6 +3619,8 @@ class InferenceModelFleetManager:
                         self._route_slots.pop(instance_id, None)
                         self._admission_recovery.pop(instance_id, None)
                         self._active_invocations_by_instance.pop(instance_id, None)
+                        self.__dict__.get("_shutting_down_instances", set()).discard(instance_id)
+                        self.__dict__.get("_route_shutdown_events", {}).pop(instance_id, None)
                         stopped.append(instance_id)
                     self._emit(
                         level="WARNING",

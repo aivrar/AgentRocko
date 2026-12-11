@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import signal
+import sqlite3
 import stat
 import subprocess
 import time
@@ -29,6 +30,7 @@ from .global_resource_contracts import (
 from .model_provider import CancellationSignal
 from .log_failure_note import note_failure
 from .process_identity import observe_process_identity, process_group_execution_absent
+from .resource_governed_execution import _retry_resource_cleanup
 from .runtime_limits import bounded_native_cpu_launch
 
 
@@ -445,8 +447,11 @@ class ResourceGovernedNativeProcessRunner:
             try:
                 view = self.broker.lease_view(admitted_receipt.lease_id)
                 if view.status == "active":
-                    self._release(admitted_receipt, "admitted_native_preflight_failed")
-            except GlobalResourceBrokerError as error:
+                    _retry_resource_cleanup(
+                        self._release, receipt=admitted_receipt,
+                        reason="admitted_native_preflight_failed",
+                    )
+            except (GlobalResourceBrokerError, sqlite3.Error) as error:
                 note_failure("native_process.lease_release_failed",
                              "A native process's resource claim could not be released after a failed run, so it "
                              "may stay held until it expires.",
@@ -777,15 +782,19 @@ class ResourceGovernedNativeProcessRunner:
             completed_at_ns = self.clock_ns()
         finally:
             if launch_guard_id is not None and (process is None or process_stopped):
+                # Each cleanup write retries a transient SQLite busy once and
+                # catches SQLite failures, so one never skips the steps below
+                # (process confirmation, lease release and the log rename).
                 try:
-                    self.broker.confirm_activity_stopped(
+                    _retry_resource_cleanup(
+                        self.broker.confirm_activity_stopped,
                         lease_id=receipt.lease_id, fencing_token=receipt.fencing_token,
                         owner_instance_id=receipt.request.owner_instance_id,
                         operation_id=receipt.request.operation_id,
                         activity_kind="native_process_launch", activity_id=launch_guard_id,
                         now_ns=self.clock_ns(), reason="native_child_absent_or_reaped",
                     )
-                except GlobalResourceBrokerError as cleanup_error:
+                except (GlobalResourceBrokerError, sqlite3.Error) as cleanup_error:
                     if primary_error is None:
                         primary_error = cleanup_error
                     else:
@@ -797,7 +806,8 @@ class ResourceGovernedNativeProcessRunner:
                 and process_start_token is not None
             ):
                 try:
-                    self.broker.confirm_process_stopped(
+                    _retry_resource_cleanup(
+                        self.broker.confirm_process_stopped,
                         lease_id=receipt.lease_id,
                         fencing_token=receipt.fencing_token,
                         owner_instance_id=receipt.request.owner_instance_id,
@@ -807,7 +817,7 @@ class ResourceGovernedNativeProcessRunner:
                         now_ns=self.clock_ns(),
                         reason=f"native_process_{status}",
                     )
-                except GlobalResourceBrokerError as cleanup_error:
+                except (GlobalResourceBrokerError, sqlite3.Error) as cleanup_error:
                     if primary_error is None:
                         primary_error = cleanup_error
                     elif hasattr(primary_error, "add_note"):
@@ -822,10 +832,12 @@ class ResourceGovernedNativeProcessRunner:
                         graceful_timeout_seconds=0,
                     )
                     if survivor is not None:
+                        process_stopped = False
                         raise RuntimeError(
                             "native process survived terminal lifecycle reporting"
                         )
                 except BaseException as cleanup_error:
+                    process_stopped = False
                     if primary_error is None:
                         primary_error = cleanup_error
                     elif hasattr(primary_error, "add_note"):
@@ -835,14 +847,27 @@ class ResourceGovernedNativeProcessRunner:
                         )
             if release_receipt and (process is None or process_stopped):
                 try:
-                    self._release(receipt, f"native_process_{status}")
-                except GlobalResourceBrokerError as release_error:
+                    _retry_resource_cleanup(
+                        self._release, receipt=receipt, reason=f"native_process_{status}",
+                    )
+                except (GlobalResourceBrokerError, sqlite3.Error) as release_error:
                     if primary_error is None:
                         primary_error = release_error
                     elif hasattr(primary_error, "add_note"):
                         primary_error.add_note(
                             f"native process resource release failed: {release_error}"
                         )
+            # W19.5 review P1-4: record exact termination proof on any raised error so callers (e.g. hosted media)
+            # never delete inputs while an unconfirmed probe or worker process may still be using them.
+            if primary_error is not None:
+                try:
+                    setattr(
+                        primary_error,
+                        "native_process_stopped",
+                        process is None or process_stopped,
+                    )
+                except (AttributeError, TypeError):
+                    pass
 
         if temporary_path is None or not temporary_path.is_file():
             if primary_error is not None:

@@ -2005,10 +2005,16 @@ class PrivateWorkerLifecycleAuthority:
         *,
         graceful_stop: Callable[[], Mapping[str, Any]] | None = None,
         observed_at_ns: int | None = None,
+        expected_generation: int | None = None,
+        contained_record: Any | None = None,
     ) -> PrivateWorkerStopReceipt:
         current = self.get(worker_id)
         if current is None:
             raise KeyError("private worker is missing")
+        if expected_generation is not None and current.generation != expected_generation:
+            raise PrivateWorkerConflict(
+                f"private worker generation changed before stop ({current.generation} != {expected_generation})"
+            )
         completed_at = (
             max(time.time_ns(), 1)
             if observed_at_ns is None
@@ -2034,9 +2040,32 @@ class PrivateWorkerLifecycleAuthority:
             if not isinstance(graceful_result, Mapping):
                 raise TypeError("graceful stop must return an object")
         survivors = []
-        component_records = self.containment.active(
-            component_id=current.definition.component_id
+        # W19.5 review3 P1-2: when stopping an exact generation or contained record, only stop and verify that
+        # exact process identity instead of sweeping unrelated containment records for the component. If an exact
+        # generation has no attached process and no contained record, sweep nothing.
+        exact_scoped = expected_generation is not None or contained_record is not None
+        exact_target = contained_record if contained_record is not None else (
+            current.process if expected_generation is not None else None
         )
+        if exact_target is not None:
+            target_key = (exact_target.pid, exact_target.process_start_token)
+            active_records = self.containment.active(
+                component_id=current.definition.component_id
+            )
+            component_records = [
+                record for record in active_records
+                if (record.pid, record.process_start_token) == target_key
+            ]
+            if not component_records and contained_record is not None:
+                component_records = [contained_record]
+        elif exact_scoped:
+            target_key = None
+            component_records = []
+        else:
+            target_key = None
+            component_records = self.containment.active(
+                component_id=current.definition.component_id
+            )
         for process in component_records:
             _terminal, survivor = self.containment.stop_exact(
                 process,
@@ -2044,9 +2073,18 @@ class PrivateWorkerLifecycleAuthority:
             )
             if survivor is not None:
                 survivors.append(survivor)
-        cleanup_verified = not survivors and not self.containment.active(
-            component_id=current.definition.component_id
-        )
+        if exact_scoped and target_key is None:
+            remaining = []
+        else:
+            remaining = self.containment.active(
+                component_id=current.definition.component_id
+            )
+            if target_key is not None:
+                remaining = [
+                    record for record in remaining
+                    if (record.pid, record.process_start_token) == target_key
+                ]
+        cleanup_verified = not survivors and not remaining
         accepted = self.complete_stop(
             current.worker_id,
             expected_generation=current.generation,
