@@ -451,3 +451,45 @@ def test_concurrent_refresh_success_survives_losing_refresh_failure(setup, monke
     assert len(github.calls) == 1
     assert manager.store.get_connection(connection["id"])["status"] == "ready"
     assert manager._get_secret(connection["refresh_ref"]) == "new-refresh-fixture"
+
+
+def test_github_issue_summary_marks_pull_requests_and_page_info_clears_exhausted_cursors():
+    from agent_rocko.connectors.providers import github_page_info, issue_summary
+
+    issue = issue_summary({"id": 1, "number": 1, "title": "Real issue", "state": "open"})
+    assert issue["is_pull_request"] is False
+
+    pr_as_issue = issue_summary({
+        "id": 2,
+        "number": 2,
+        "title": "Bump dep",
+        "state": "open",
+        "pull_request": {"url": "https://api.github.com/repos/o/r/pulls/2"},
+    })
+    assert pr_as_issue["is_pull_request"] is True
+
+    exhausted = github_page_info({
+        "hasNextPage": False,
+        "endCursor": "Y3Vyc29yOjM=",
+        "hasPreviousPage": False,
+        "startCursor": "Y3Vyc29yOjE=",
+    })
+    assert exhausted == {
+        "has_next_page": False,
+        "next_cursor": "",
+        "has_previous_page": False,
+        "previous_cursor": "",
+    }
+
+    more = github_page_info({
+        "hasNextPage": True,
+        "endCursor": "Y3Vyc29yOjM=",
+        "hasPreviousPage": True,
+        "startCursor": "Y3Vyc29yOjE=",
+    })
+    assert more == {
+        "has_next_page": True,
+        "next_cursor": "Y3Vyc29yOjM=",
+        "has_previous_page": True,
+        "previous_cursor": "Y3Vyc29yOjE=",
+    }

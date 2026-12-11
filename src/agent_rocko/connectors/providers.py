@@ -3506,7 +3506,9 @@ def issue_summary(item: dict, detailed: bool = False) -> dict:
         "id": item.get("id"), "number": item.get("number"),
         "title": _clip(item.get("title"), 1000), "state": item.get("state"),
         "state_reason": item.get("state_reason"), "html_url": item.get("html_url"),
-        "draft": bool(item.get("draft")), "user": (item.get("user") or {}).get("login"),
+        "draft": bool(item.get("draft")),
+        "is_pull_request": isinstance(item.get("pull_request"), dict),
+        "user": (item.get("user") or {}).get("login"),
         "labels": [
             _clip(label.get("name") if isinstance(label, dict) else label, 100)
             for label in (item.get("labels") or [])[:20]
@@ -3612,11 +3614,13 @@ def github_notification_summary(item: dict) -> dict:
 
 def github_page_info(value: Any) -> dict:
     item = value if isinstance(value, dict) else {}
+    has_next = bool(item.get("hasNextPage"))
+    has_prev = bool(item.get("hasPreviousPage"))
     return {
-        "has_next_page": bool(item.get("hasNextPage")),
-        "next_cursor": str(item.get("endCursor") or ""),
-        "has_previous_page": bool(item.get("hasPreviousPage")),
-        "previous_cursor": str(item.get("startCursor") or ""),
+        "has_next_page": has_next,
+        "next_cursor": str(item.get("endCursor") or "") if has_next else "",
+        "has_previous_page": has_prev,
+        "previous_cursor": str(item.get("startCursor") or "") if has_prev else "",
     }
 
 
