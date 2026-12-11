@@ -17,6 +17,7 @@ from .settings_authority import SettingsAuthority
 from .settings_contracts import (
     MAX_SETTINGS_PAGE_SIZE,
     MAX_SETTINGS_EVENT_SEQUENCE,
+    SETTINGS_READ_ACTIONS,
     SettingScope,
     SettingsCapacityError,
     SettingsConflict,
@@ -195,6 +196,15 @@ def build_settings_application_service_bindings(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
         try:
+            if isinstance(payload, Mapping) and "action" in payload:
+                if payload.get("action") == "capabilities":
+                    if set(payload) != {"action"}:
+                        raise _elsewhere(ValueError("request fields are invalid"))  # sw22b
+                    return {"actions": list(SETTINGS_READ_ACTIONS)}
+                raise ValueError(
+                    "settings read action is unsupported. Use view=effective or view=events with scopes. "
+                    f"{HARNESS_SETTINGS_ELSEWHERE} Supported actions: {', '.join(SETTINGS_READ_ACTIONS)}"
+                )
             allowed = {
                 "view",
                 "scopes",

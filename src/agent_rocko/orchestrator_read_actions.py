@@ -70,6 +70,23 @@ READ_ACTIONS = (
 ORCHESTRATOR_READ_ACTIONS = tuple(action.name for action in READ_ACTIONS)
 PEOPLE_ONLY_READ_ACTIONS = frozenset(action.name for action in READ_ACTIONS if action.people_only)
 READ_ACTION_SUMMARIES = {action.name: action.summary for action in READ_ACTIONS}
+HISTORY_READ_ACTIONS = (
+    "capabilities",
+    "recall",
+    "refresh",
+    "search",
+    "status",
+    "verify",
+    "search_execution",
+    "recall_execution",
+    "refresh_execution",
+    "execution_status",
+    "memory_search",
+    "memory_get",
+    "memory_usage",
+    "memory_cleanup_preview",
+    "memory_cleanup_policy",
+)
 
 
 def visible_read_actions(principal_id: str) -> list[str]:

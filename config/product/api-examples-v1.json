@@ -296,6 +296,21 @@
       "notes": "Only sessions owned by the authenticated principal are returned; browser packages and executables remain optional."
     },
     {
+      "id": "settings-read-capabilities",
+      "category": "settings",
+      "title": "List supported Settings read actions",
+      "capability_id": "settings.read",
+      "method": "GET",
+      "path": "/api/v1/settings",
+      "query": {
+        "action": "capabilities"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Returns the supported settings.read action names without requiring scopes or mutating preferences; omit action and pass scopes with view=effective or view=events for Settings reads."
+    },
+    {
       "id": "settings-effective-read",
       "category": "settings",
       "title": "Read effective user settings with provenance",
@@ -1536,6 +1551,21 @@
       "notes": "Replace the example digest with an authorized artifact identity. For mediated application.artifacts.read pass only artifact_id; omit action entirely. The GET path carries that ID for HTTP clients. This reads metadata, not source content; use application.artifacts.content with a verified bounded range for an SRT or other text artifact."
     },
     {
+      "id": "artifacts-read-capabilities",
+      "category": "artifacts",
+      "title": "List supported Artifact curation read actions",
+      "capability_id": "artifacts.read",
+      "method": "GET",
+      "path": "/api/v1/artifacts/curation",
+      "query": {
+        "action": "capabilities"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Returns the named artifacts.read actions accepted on /api/v1/artifacts/curation. For single-artifact metadata reads, call /api/v1/artifacts/{artifact_id} with only artifact_id and no action."
+    },
+    {
       "id": "artifact-curation-page",
       "category": "artifacts",
       "title": "Read one caller-scoped artifact curation page",
@@ -2584,6 +2614,21 @@
       "stream": false,
       "mapping_status": "native",
       "notes": "Read-only impact for selected components. Installation requires the separate reviewed pack/native lifecycle."
+    },
+    {
+      "id": "history-read-capabilities",
+      "category": "orchestrators",
+      "title": "List supported History read actions",
+      "capability_id": "history.read",
+      "method": "GET",
+      "path": "/api/v1/history",
+      "query": {
+        "action": "capabilities"
+      },
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Returns all 15 supported history.read actions alongside permission_scoped and canonical_receipts flags without refreshing streams or reading message bodies."
     },
     {
       "id": "history-selected-search",
