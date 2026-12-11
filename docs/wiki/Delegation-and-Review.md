@@ -1,9 +1,10 @@
 # Delegation and Review
 
 How Rocko hands bounded work to helper agents ("gophers") and gets it independently reviewed by a different
-model. Everything below was run on 2026-12-11 in three real workflows:
+model. Everything below was run on 2026-12-11 in four real workflows:
 `wf-settings-path-gopher-sol-2026-12-11` (ended `blocked`), `wf-readme-links-sonnet-grok-2026-12-11` (ended `accepted`)
-and `wf-community-files-haiku-sol-explicit-2026-12-11` (ended `blocked` after a repair round).
+`wf-community-files-haiku-sol-explicit-2026-12-11` (ended `blocked` after a repair round), and
+`wf-harness-save-grok-sol-2026-12-11` (ended `accepted` in round 0).
 
 ## 1. Profiles are templates: create the agent first
 
@@ -29,7 +30,7 @@ Agents I created and verified:
 | `grok46-worker-1` | worker | Grok 4.6 route | none |
 | `reviewer-grok46-1` | reviewer | explicit Grok 4.6 route | none |
 | `reviewer-haiku-links-1` | reviewer | Claude Haiku route | none |
-| `reviewer-codex-sol-1` | reviewer | `model-route:reviewer` (the fixed reviewer = Codex GPT-6.2-Sol) | `implementation.read` |
+| `reviewer-codex-sol-1` | reviewer | `model-route:reviewer` (configured for Codex during the earlier test) | `implementation.read` |
 | `reviewer-codex-sol-explicit-1` | reviewer | explicit Codex route `model-route:cli/codex-model-495a09eb2ce44f44be5a5c21` | none |
 
 ## 2. Pick the routing phase to match the tools
@@ -68,13 +69,18 @@ AR checks reviewer independence **by provider sign-in, not just model name**. Ob
 reviewer with a Claude Sonnet worker was refused:
 `reviewer_not_independent: Both models use the same Claude sign-in; connect another provider for an independent review.`
 Nothing ran. The fix was cross-provider pairs: **Grok 4.6 reviewed Sonnet**, **Haiku reviewed Grok 4.6**, and
-**Codex GPT-6.2-Sol reviewed Haiku**. Then creation succeeded.
+**Codex CLI reviewed Haiku and Grok on the explicit GPT-6.2-Sol route**. Then creation succeeded.
+
+Since `b4cd255`, `endpoints.harness_save` rejects non-independent worker/reviewer pairs before saving with HTTP 400
+`models.endpoints.reviewer_not_independent`. The source check confirmed that the pair validation skips when either
+route is absent. The deployment check also returned that HTTP 400 for two Codex roles using the same sign-in.
+[Save-time check at `b4cd255`](https://github.com/aivrar/AgentRocko/blob/b4cd255/src/agent_rocko/endpoint_configuration_service.py#L235-L255)
 
 ## 5. Run it, then wait for the completion notice
 
 `application.orchestrators.run_workflow` `{"workflow_id": "<id>", "run_id": "<stable id>"}` returns at once.
 Queued is not done. Reuse the same `run_id` if you are unsure the call went through. When the workflow finishes,
-AR delivers a completion notice to the owner as a new turn. Observed for all three workflows. Don't poll in a loop.
+AR delivers a completion notice to the owner as a new turn. Observed for all four workflows. Don't poll in a loop.
 
 ## 6. Read the results
 
@@ -114,7 +120,12 @@ In `wf-community-files-haiku-sol-explicit-2026-12-11`, `rounds[].stages` recorde
   quoting format (truncated or Markdown-stripped quotes, dropped YAML indentation, broken backtick code spans,
   a missing PASS label, 258 words against a 250-word limit). Lesson: a strict "verbatim quote + word limit" spec is
   enforced strictly. Ask for short evidence references unless exact quotes really matter.
-- This was not "every model in the pool reviewed and approved": Sol has not yet produced an `approved` verdict.
+
+The first accepted workflow reviewed through this explicit route was `wf-harness-save-grok-sol-2026-12-11`.
+It finished in round 0 with `status: accepted` and `resource_status: clear`. Grok CLI reported `grok-4.6-build`
+for the worker. The independent reviewer on `openai.codex-cli` returned `approved` with no blocking findings.
+The saved review records `requested_model: gpt-6.2-sol`, `model_basis: requested`, and `observed_model: null`.
+The verdict covers the supplied source excerpt about save-time route independence. The workflow ran no HTTP test.
 
 ## 9. Automatic repair rounds (proven)
 
@@ -145,7 +156,7 @@ The pinned rule `rule-reviewer-when-sol-is-master` designates Grok 4.6 for indep
 
 ## Not yet proven
 
-- An `approved` verdict from Codex GPT-6.2-Sol, and the fixed `model-route:reviewer` with Codex (needs the reviewer sign-in).
+- A successful Codex review using the fixed `model-route:reviewer` slot.
 - Provider-confirmed model identity for Codex (`observed_model` stayed `null`).
 - Automatic recovery of a workflow workload to a named backup agent.
 - Editing workers with `file_scopes`, host `test_command` stages, and new projects.
