@@ -4738,14 +4738,15 @@ class ModelHarnessRuntime:
             raise TypeError("session must be a SessionIdentity")
         from .application_source_update import ApplicationUpdateNotice
         from .chat_model_backup import ModelBackupNotice
-        if not isinstance(notice, (WorkflowCompletionNotice, ProductionStageNotice, ApplicationUpdateNotice, ModelBackupNotice)):
+        from .mailbox_wake_notice import MailboxWakeNotice
+        if not isinstance(notice, (WorkflowCompletionNotice, ProductionStageNotice, ApplicationUpdateNotice, ModelBackupNotice, MailboxWakeNotice)):
             raise TypeError("notice must be a WorkflowCompletionNotice")
         if not callable(validate_notice):
             raise TypeError("validate_notice must be callable")
         if not callable(model_admission):
             raise TypeError("model_admission must be callable")
-        if isinstance(notice, ProductionStageNotice) and task_continuation is not None:
-            raise ValueError("Production stage cannot replace nested task input")
+        if isinstance(notice, (ProductionStageNotice, MailboxWakeNotice)) and task_continuation is not None:
+            raise ValueError("Production stage or mailbox wake cannot replace nested task input")
         if task_continuation is not None and not isinstance(task_continuation, WorkflowTaskContinuation):
             raise TypeError("task_continuation must be a WorkflowTaskContinuation")
         if system_context is not None and (

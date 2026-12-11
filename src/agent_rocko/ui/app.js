@@ -8568,8 +8568,15 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
   item.dataset.requestId = turn.requestId;
   if (turn.notification) {
     const notice = element("details", "conversation-team-result");
-    const title = turn.notification.modelBackupId ? element("summary", "", turn.notification.line) : element("summary", "", `${turn.notification.applicationUpdateId ? "Application update" : turn.notification.productionId ? "Production checkpoint" : "Team result"}: ${humanizeToken(turn.notification.status)}`);
-    notice.append(title, element("p", "", turn.notification.modelBackupId ?? turn.notification.applicationUpdateId ?? turn.notification.productionId ?? turn.notification.workflowId),
+    const wakeSummary = turn.notification.wakeId
+      ? `Mailbox wake: ${turn.notification.messageCount} ${turn.notification.messageCount === 1 ? "message" : "messages"}`
+      : null;
+    const title = turn.notification.modelBackupId
+      ? element("summary", "", turn.notification.line)
+      : wakeSummary
+        ? element("summary", "", wakeSummary)
+        : element("summary", "", `${turn.notification.applicationUpdateId ? "Application update" : turn.notification.productionId ? "Production checkpoint" : "Team result"}: ${humanizeToken(turn.notification.status)}`);
+    notice.append(title, element("p", "", turn.notification.wakeId ?? turn.notification.modelBackupId ?? turn.notification.applicationUpdateId ?? turn.notification.productionId ?? turn.notification.workflowId),
       element("pre", "conversation-message-content", turn.notification.content));
     if (turn.notification.applicationUpdateId && turn.notification.status === "completed") {
       const reload = element("button", "button secondary", "Reload updated interface");
@@ -8577,7 +8584,8 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       reload.addEventListener("click", () => globalThis.location.reload());
       notice.append(reload);
     }
-    const artifactActions = (!artifactNavigation || artifactNavigation.open)
+    // Untrusted mailbox wake payloads are rendered strictly as text; never infer navigation actions from them.
+    const artifactActions = (!turn.notification.wakeId && (!artifactNavigation || artifactNavigation.open))
       ? renderChatArtifactActions(element, turn.notification.content,
         artifactNavigation?.open ?? (artifactId => navigate("media", "player", {artifactId})),
         artifactNavigation?.destination ?? "Media") : null;

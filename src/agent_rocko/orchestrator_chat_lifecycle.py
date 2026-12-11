@@ -26,6 +26,7 @@ from .durable_agent_graph import DurableAgentGraphConflict
 from .harness_artifacts import ImmutableHarnessArtifact
 from .harness_event_store import session_stream_id
 from .historical_archive import default_chat_history_binding
+from .mailbox_wake_notice import MailboxWakeNotice, WAKE_ORIGIN
 from .model_harness_runtime import HarnessSessionPolicyMismatch, ModelHarnessRuntimeError, RoutingScanYielded
 from .model_provider import ModelExecutionCancelled
 from .production_stage_notice import ProductionStageNotice
@@ -849,6 +850,7 @@ def chat_request_system_context(fabric, capsule, request_id, *, notice=None, mas
     from .orchestrator_fabric import _identifier
     stage_delivery = getattr(fabric, "production_stage_delivery", None)
     application_updates = getattr(fabric, 'application_updates', None)
+    mailbox_wakes = getattr(fabric, "mailbox_wake_delivery", None)
     if isinstance(notice, ModelBackupNotice):
         return fabric.chat_backups.system_context(capsule, notice)
     if isinstance(notice, ApplicationUpdateNotice):
@@ -859,6 +861,28 @@ def chat_request_system_context(fabric, capsule, request_id, *, notice=None, mas
         if stage_delivery is None:
             raise ModelHarnessRuntimeError("Production stage authority is not composed")
         return stage_delivery.system_context(capsule, notice)
+    if isinstance(notice, MailboxWakeNotice):
+        if mailbox_wakes is None:
+            raise ModelHarnessRuntimeError("Mailbox wake authority is not composed")
+        # If this wake notice was already accepted earlier (approval resume / retry),
+        # prefer the exact stored system context bound to its original acceptance hash.
+        prior_events = fabric.harness.runtime.store.read_correlation(session_stream_id(capsule.session), request_id)
+        prior_inputs = [e for e in prior_events if e.event_type == "chat.notification.message"]
+        if prior_inputs:
+            started = next((e.payload for e in reversed(prior_events) if e.event_type == "model.execution.started"), None)
+            anchor = (started or {}).get("system_context_sha256") or prior_inputs[0].payload.get("system_context_sha256")
+            stored = next(
+                (
+                    e.payload.get("system_context")
+                    for e in reversed(prior_events)
+                    if e.event_type == "turn.context.stored"
+                    and e.payload.get("system_context_sha256") == anchor
+                ),
+                None,
+            ) if anchor else None
+            if isinstance(stored, str) and hashlib.sha256(stored.encode("utf-8")).hexdigest() == anchor:
+                return stored
+        return mailbox_wakes.system_context(capsule, notice)
     # Approval/cancellation reconstructs the same typed notice, never a user prompt.
     stage_events = fabric.harness.runtime.store.read_correlation(session_stream_id(capsule.session), request_id)
     stage_inputs = [e for e in stage_events if e.event_type == "chat.notification.message"]
@@ -872,6 +896,24 @@ def chat_request_system_context(fabric, capsule, request_id, *, notice=None, mas
         if stage_delivery is None:
             raise ModelHarnessRuntimeError("Production stage authority is not composed")
         return stage_delivery.system_context(capsule, stage_delivery.accepted_notice(stage_inputs[0]))
+    if stage_inputs and json.loads(stage_inputs[0].payload["content"]).get("origin") == WAKE_ORIGIN:
+        if mailbox_wakes is None:
+            raise ModelHarnessRuntimeError("Mailbox wake authority is not composed")
+        # Preserve exact stored system context across pauses/restarts if capsule state changed since acceptance.
+        started = next((e.payload for e in reversed(stage_events) if e.event_type == "model.execution.started"), None)
+        anchor = (started or {}).get("system_context_sha256") or stage_inputs[0].payload.get("system_context_sha256")
+        stored = next(
+            (
+                e.payload.get("system_context")
+                for e in reversed(stage_events)
+                if e.event_type == "turn.context.stored"
+                and e.payload.get("system_context_sha256") == anchor
+            ),
+            None,
+        ) if anchor else None
+        if isinstance(stored, str) and hashlib.sha256(stored.encode("utf-8")).hexdigest() == anchor:
+            return stored
+        return mailbox_wakes.system_context(capsule, mailbox_wakes.accepted_notice(stage_inputs[0]))
     base = fabric._request_context_base(capsule, request_id)
     # Already accepted notifications retain the exact authority context they
     # hashed, including legacy paused turns. Never rewrite their identities.

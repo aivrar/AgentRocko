@@ -212,6 +212,10 @@ if TYPE_CHECKING:
         BoundedScheduleDispatchService,
         ScheduleDispatchShutdownParticipant,
     )
+    from .mailbox_wake_delivery import (
+        MailboxWakeDelivery,
+        MailboxWakeShutdownParticipant,
+    )
     from .orchestration_workflow import OrchestrationWorkflowController
     from .orchestration_workflow_runtime import (
         BoundedWorkflowRuntime,
@@ -451,6 +455,10 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
     ".schedule_dispatch_service": (
         "BoundedScheduleDispatchService",
         "ScheduleDispatchShutdownParticipant",
+    ),
+    ".mailbox_wake_delivery": (
+        "MailboxWakeDelivery",
+        "MailboxWakeShutdownParticipant",
     ),
     ".orchestration_workflow": ("OrchestrationWorkflowController",),
     ".orchestration_workflow_runtime": (
@@ -2049,6 +2057,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         creative_resource_authority = None
         creative_resource_monitor = None
         schedule_dispatch_service = None
+        mailbox_wake_delivery = None
         workflow_runtime = None
         log_index = None  # Source340a: the log search index (serve only).
         log_sink_queue = None  # Source340a: the observability sink's queue (serve only).
@@ -2808,6 +2817,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     orchestrator_fabric.dispatch_due_schedules,
                     operation_log=composition.operation_log,
                 )
+                mailbox_wake_delivery = MailboxWakeDelivery(
+                    orchestrator_fabric,
+                    operation_log=composition.operation_log,
+                )
+                orchestrator_fabric.mailbox_wake_delivery = mailbox_wake_delivery
                 workflow_runtime = BoundedWorkflowRuntime(
                     OrchestrationWorkflowController(orchestrator_fabric),
                     max_active=workflow_max_active(composition.resource_configuration),
@@ -2920,6 +2934,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     None
                     if schedule_dispatch_service is None
                     else ScheduleDispatchShutdownParticipant(schedule_dispatch_service),
+                    None
+                    if mailbox_wake_delivery is None
+                    else MailboxWakeShutdownParticipant(mailbox_wake_delivery),
                     None
                     if workflow_runtime is None
                     else WorkflowRuntimeShutdownParticipant(workflow_runtime),
@@ -3101,6 +3118,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             "schedule_dispatch": (
                                 schedule_dispatch_service.snapshot().state
                                 if schedule_dispatch_service is not None
+                                else "disabled"
+                            ),
+                            "mailbox_wake_delivery": (
+                                mailbox_wake_delivery.snapshot().state
+                                if mailbox_wake_delivery is not None
                                 else "disabled"
                             ),
                             "creative_resource_ownership": (
@@ -3499,6 +3521,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 # Wave 10: hold the first schedule clock tick until AR serves (serving() below the listener).
                 schedule_dispatch_service.hold()
                 schedule_dispatch_service.start()
+                # Wave 20: hold the first mailbox-wake recovery scan until AR serves (serving() below the listener).
+                mailbox_wake_delivery.hold()
+                mailbox_wake_delivery.start()
                 # The historical workflow scan waits until AR serves (serving() below the listener); new
                 # submissions still launch at once.
                 workflow_runtime.hold()
@@ -3606,6 +3631,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 workflow_runtime.serving()  # The same point; the historical workflow scan may begin.
             if schedule_dispatch_service is not None:
                 schedule_dispatch_service.serving()  # Wave 10: the same point; the schedule clock may begin.
+            if mailbox_wake_delivery is not None:
+                mailbox_wake_delivery.serving()  # Wave 20: the same point; mailbox wake recovery may begin.
             if composition is not None and composition.resource_broker is not None:
                 resource_retention_thread = _start_resource_retention(
                     composition.resource_broker, resource_retention_stop

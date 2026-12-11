@@ -49,8 +49,19 @@ import json
 
 AGENT_GRAPH_EVENT_PREFIX = "agent_graph."
 SYSTEM_RESOURCE_BROKER_AGENT_ID = "system/resource-broker"
+SCHEDULE_SENDER_PREFIX = "schedule:"
 MAX_AGENT_GRAPH_STREAM_EVENTS = 1_000_000
 AGENT_GRAPH_EVENT_PAGE_SIZE = 5_000
+
+
+def schedule_sender_agent_id(schedule_id: str) -> str:
+    """Return a collision-free canonical mailbox sender identity for a durable schedule."""
+    if not isinstance(schedule_id, str) or not schedule_id:
+        raise ValueError("schedule_id must be a nonempty string")
+    if len(schedule_id) <= 116:
+        return f"{SCHEDULE_SENDER_PREFIX}id:{schedule_id}"
+    digest = hashlib.sha256(schedule_id.encode("utf-8")).hexdigest()
+    return f"{SCHEDULE_SENDER_PREFIX}h:{digest}"
 AGENT_GRAPH_EVENT_TYPES = frozenset('agent_graph.' + name for name in (
     'capsule_created', 'capsule_transitioned', 'capsule_model_selected', 'visibility_granted', 'visibility_revoked',
     'team_created', 'team_updated', 'team_deleted', 'goal_created', 'goal_transitioned',
@@ -508,7 +519,44 @@ def _apply_event(
         if mailbox is None:
             raise DurableAgentGraphConflict("recipient mailbox is missing")
         sender = payload.get("sender_agent_id")
-        if sender != SYSTEM_RESOURCE_BROKER_AGENT_ID and sender != "user":
+        is_schedule_sender = (
+            isinstance(sender, str)
+            and sender.startswith((f"{SCHEDULE_SENDER_PREFIX}id:", f"{SCHEDULE_SENDER_PREFIX}h:"))
+            and sender not in capsules
+        )
+        if is_schedule_sender:
+            if payload.get("message_type") != "assignment":
+                raise DurableAgentGraphConflict(
+                    "schedule sender may send only assignment messages"
+                )
+            body = payload.get("payload")
+            schedule_id = body.get("schedule_id") if isinstance(body, Mapping) else None
+            dispatch_id = body.get("dispatch_id") if isinstance(body, Mapping) else None
+            goal_id = body.get("goal_id") if isinstance(body, Mapping) else None
+            if (
+                not isinstance(schedule_id, str)
+                or not schedule_id
+                or not isinstance(dispatch_id, str)
+                or not dispatch_id
+                or sender != schedule_sender_agent_id(schedule_id)
+            ):
+                raise DurableAgentGraphConflict("sender lacks schedule message authority")
+            expected_msg_id = (
+                "schedule-" + hashlib.sha256(dispatch_id.encode("utf-8")).hexdigest()[:40]
+            )
+            if payload.get("message_id") != expected_msg_id:
+                raise DurableAgentGraphConflict("schedule message identity mismatch")
+            schedule = next(
+                (item for item in snapshot.schedules if item.schedule_id == schedule_id),
+                None,
+            )
+            if (
+                schedule is None
+                or schedule.owner_capsule_id != recipient
+                or (goal_id is not None and goal_id != schedule.goal_id)
+            ):
+                raise DurableAgentGraphConflict("sender lacks schedule message authority")
+        elif sender != SYSTEM_RESOURCE_BROKER_AGENT_ID and sender != "user":
             if sender not in capsules:
                 raise DurableAgentGraphConflict("sender capsule is missing")
             if not _allows(
@@ -562,6 +610,16 @@ def _apply_event(
         mailbox = mailboxes.get(owner)
         if mailbox is None:
             raise DurableAgentGraphConflict("mailbox is missing")
+        expected_msg_seq = payload.get("expected_message_sequence")
+        if expected_msg_seq is not None:
+            if isinstance(expected_msg_seq, bool) or not isinstance(expected_msg_seq, int) or expected_msg_seq < 1:
+                raise DurableAgentGraphConflict("mailbox transition rejected: invalid_message_sequence")
+            target_msg = next(
+                (item for item in mailbox.messages if item.message_id == payload.get("message_id")),
+                None,
+            )
+            if target_msg is None or int(target_msg.sequence) != expected_msg_seq:
+                raise DurableAgentGraphConflict("mailbox transition rejected: message_sequence_mismatch")
         update = transition_agent_message(
             mailbox,
             payload.get("message_id"),
@@ -1145,17 +1203,41 @@ class DurableAgentGraphAuthority:
         host-generated timestamps and CAS revisions, so uncertain retries can
         return the original records without re-granting revoked permissions.
         """
-        if not 1 <= len(grants) <= 3:
-            raise ValueError('shared creation needs one to three initial grants')
+        if not 1 <= len(grants) <= 4:
+            raise ValueError('shared creation needs one to four initial grants')
         identity = capsule.as_dict()
         identity.pop('created_at_ns')
         identity.pop('updated_at_ns')
         permissions = []
+        child_grants = 0
+        reciprocal_grants = 0
         for grant in grants:
-            if (grant.subject_capsule_id != capsule.capsule_id or grant.scope_kind != 'capsule'
-                    or grant.scope_id != capsule.capsule_id or grant.revision != 0
-                    or grant.revoked_at_ns is not None):
+            is_child_grant = (
+                grant.subject_capsule_id == capsule.capsule_id
+                and grant.scope_kind == 'capsule'
+                and grant.scope_id == capsule.capsule_id
+                and grant.revision == 0
+                and grant.revoked_at_ns is None
+            )
+            is_reciprocal_parent_messaging = (
+                capsule.parent_capsule_id is not None
+                and grant.subject_capsule_id == capsule.parent_capsule_id
+                and grant.grantee_kind == 'capsule'
+                and grant.grantee_id == capsule.capsule_id
+                and grant.scope_kind == 'capsule'
+                and grant.scope_id == capsule.parent_capsule_id
+                and grant.permissions == ('send_messages',)
+                and grant.revision == 0
+                and grant.revoked_at_ns is None
+            )
+            if is_child_grant:
+                child_grants += 1
+            elif is_reciprocal_parent_messaging:
+                reciprocal_grants += 1
+            else:
                 raise ValueError('initial grant must name only the new capsule')
+            if child_grants > 3 or reciprocal_grants > 1:
+                raise ValueError('shared creation exceeds its initial grant bounds')
             row = grant.as_dict()
             row.pop('created_at_ns')
             permissions.append(row)
@@ -1573,11 +1655,15 @@ class DurableAgentGraphAuthority:
         payload: Any,
         artifact_refs: Sequence[Mapping[str, Any]] = (),
         command_id: str,
+        wake_hop: int = 0,
+        _reserve_transition_headroom: bool = False,
     ) -> DurableAgentGraphResult:
         if created_at_ns < 1:
             raise ValueError("created_at_ns must be positive")
         if deadline_at_ns is not None and deadline_at_ns < 1:
             raise ValueError("deadline_at_ns must be positive or null")
+        if isinstance(wake_hop, bool) or not isinstance(wake_hop, int) or wake_hop < 0:
+            raise ValueError("wake_hop must be a nonnegative integer")
 
         def recipient_admits(state):
             # Wave 19: under the mutation lease, so serialized with archival, on the state the commit already read
@@ -1585,28 +1671,114 @@ class DurableAgentGraphAuthority:
             if any(capsule.capsule_id == recipient_agent_id and capsule.status == "archived"
                    for capsule in state.capsules):
                 raise DurableAgentGraphConflict("recipient capsule is archived")
+            # Wave 20: enforce exact per-message and per-mailbox transition headroom under the mutation lease
+            # so queued -> delivered/acknowledged/expired/rejected can never fail byte-cap validation.
+            if _reserve_transition_headroom:
+                from .contract_spine.retained_agent import (
+                    AgentMailboxMessage,
+                    MAX_AGENT_MAILBOX_BYTES,
+                    MAX_AGENT_MESSAGE_BYTES,
+                    RETAINED_AGENT_SCHEMA_VERSION,
+                )
+                target_box = next(
+                    (item for item in state.mailboxes if item.owner_agent_id == recipient_agent_id),
+                    None,
+                )
+                if target_box is not None:
+                    candidate_msg = AgentMailboxMessage(
+                        schema_version=RETAINED_AGENT_SCHEMA_VERSION,
+                        message_id=message_id,
+                        sender_agent_id=sender_agent_id,
+                        recipient_agent_id=recipient_agent_id,
+                        message_type=message_type,
+                        visibility=visibility,
+                        state="queued",
+                        sequence=target_box.next_sequence,
+                        created_at_ms=created_at_ns // 1_000_000,
+                        deadline_at_ms=(
+                            None if deadline_at_ns is None else deadline_at_ns // 1_000_000
+                        ),
+                        payload=payload,
+                        artifact_refs=tuple(artifact_refs),
+                    )
+                    # "acknowledged" is 6 bytes longer than "queued"; reserve 8 bytes per message + 1024 mailbox margin.
+                    if candidate_msg.encoded_bytes + 8 > MAX_AGENT_MESSAGE_BYTES:
+                        raise DurableAgentGraphConflict("mailbox enqueue rejected: message_byte_limit")
+                    if target_box.encoded_bytes + candidate_msg.encoded_bytes + 1024 > MAX_AGENT_MAILBOX_BYTES:
+                        raise DurableAgentGraphConflict("mailbox enqueue rejected: mailbox_byte_limit")
+            # Wave 20: a new schedule-attributed message must correspond to an exact prepared,
+            # non-terminal schedule dispatch occurrence in this graph stream.
+            if (
+                isinstance(sender_agent_id, str)
+                and sender_agent_id.startswith((f"{SCHEDULE_SENDER_PREFIX}id:", f"{SCHEDULE_SENDER_PREFIX}h:"))
+                and not any(c.capsule_id == sender_agent_id for c in state.capsules)
+            ):
+                body = payload if isinstance(payload, Mapping) else None
+                schedule_id = body.get("schedule_id") if body is not None else None
+                dispatch_id = body.get("dispatch_id") if body is not None else None
+                goal_id = body.get("goal_id") if body is not None else None
+                if (
+                    not isinstance(schedule_id, str)
+                    or not isinstance(dispatch_id, str)
+                    or not dispatch_id
+                    or not isinstance(goal_id, str)
+                    or not goal_id
+                ):
+                    raise DurableAgentGraphConflict("sender lacks schedule message authority")
+                expected_msg_id = (
+                    "schedule-" + hashlib.sha256(dispatch_id.encode("utf-8")).hexdigest()[:40]
+                )
+                expected_cmd = "schedule-message-" + hashlib.sha256(dispatch_id.encode("utf-8")).hexdigest()
+                if message_id != expected_msg_id or command_id != expected_cmd:
+                    raise DurableAgentGraphConflict("schedule message command identity mismatch")
+                dispatch_events = self.event_store.read_correlation(self.stream_id, dispatch_id)
+                prepared = [
+                    ev for ev in dispatch_events if ev.event_type == "schedule_dispatch.prepared"
+                ]
+                terminal = [
+                    ev for ev in dispatch_events
+                    if ev.event_type in {
+                        "schedule_dispatch.succeeded",
+                        "schedule_dispatch.failed",
+                        "schedule_dispatch.indeterminate",
+                    }
+                ]
+                if len(prepared) != 1 or terminal:
+                    raise DurableAgentGraphConflict("schedule dispatch occurrence is not prepared")
+                prepared_sched = prepared[0].payload.get("schedule")
+                if (
+                    not isinstance(prepared_sched, Mapping)
+                    or prepared_sched.get("schedule_id") != schedule_id
+                    or prepared_sched.get("owner_capsule_id") != recipient_agent_id
+                    or prepared_sched.get("goal_id") != goal_id
+                ):
+                    raise DurableAgentGraphConflict("schedule dispatch ownership mismatch")
+
+        event_payload = {
+            "expected_graph_revision": expected_graph_revision,
+            "expected_mailbox_revision": expected_mailbox_revision,
+            "message_id": message_id,
+            "sender_agent_id": sender_agent_id,
+            "recipient_agent_id": recipient_agent_id,
+            "message_type": message_type,
+            "visibility": visibility,
+            "created_at_ns": created_at_ns,
+            "created_at_ms": created_at_ns // 1_000_000,
+            "deadline_at_ns": deadline_at_ns,
+            "deadline_at_ms": (
+                None if deadline_at_ns is None else deadline_at_ns // 1_000_000
+            ),
+            "payload": payload,
+            "artifact_refs": list(artifact_refs),
+        }
+        if wake_hop > 0:
+            event_payload["wake_hop"] = wake_hop
 
         return self._commit(
             _check_state=recipient_admits,
             command_id=command_id,
             event_type="agent_graph.mailbox_message_enqueued",
-            payload={
-                "expected_graph_revision": expected_graph_revision,
-                "expected_mailbox_revision": expected_mailbox_revision,
-                "message_id": message_id,
-                "sender_agent_id": sender_agent_id,
-                "recipient_agent_id": recipient_agent_id,
-                "message_type": message_type,
-                "visibility": visibility,
-                "created_at_ns": created_at_ns,
-                "created_at_ms": created_at_ns // 1_000_000,
-                "deadline_at_ns": deadline_at_ns,
-                "deadline_at_ms": (
-                    None if deadline_at_ns is None else deadline_at_ns // 1_000_000
-                ),
-                "payload": payload,
-                "artifact_refs": list(artifact_refs),
-            },
+            payload=event_payload,
         )
 
     def transition_message(
@@ -1619,18 +1791,28 @@ class DurableAgentGraphAuthority:
         state: str,
         observed_at_ns: int,
         command_id: str,
+        expected_message_sequence: int | None = None,
     ) -> DurableAgentGraphResult:
+        if expected_message_sequence is not None and (
+            isinstance(expected_message_sequence, bool)
+            or not isinstance(expected_message_sequence, int)
+            or expected_message_sequence < 1
+        ):
+            raise ValueError("expected_message_sequence must be a positive integer or null")
+        event_payload = {
+            "expected_graph_revision": expected_graph_revision,
+            "owner_agent_id": owner_agent_id,
+            "expected_mailbox_revision": expected_mailbox_revision,
+            "message_id": message_id,
+            "state": state,
+            "observed_at_ms": observed_at_ns // 1_000_000,
+        }
+        if expected_message_sequence is not None:
+            event_payload["expected_message_sequence"] = expected_message_sequence
         return self._commit(
             command_id=command_id,
             event_type="agent_graph.mailbox_message_transitioned",
-            payload={
-                "expected_graph_revision": expected_graph_revision,
-                "owner_agent_id": owner_agent_id,
-                "expected_mailbox_revision": expected_mailbox_revision,
-                "message_id": message_id,
-                "state": state,
-                "observed_at_ms": observed_at_ns // 1_000_000,
-            },
+            payload=event_payload,
         )
 
     def release_terminal_mailbox_messages(
@@ -1712,11 +1894,14 @@ class DurableAgentGraphAuthority:
 __all__ = [
     "AGENT_GRAPH_EVENT_PREFIX",
     "AGENT_GRAPH_EVENT_PAGE_SIZE",
+    "GRAPH_REVISION_MISMATCH",
     "MAX_AGENT_GRAPH_STREAM_EVENTS",
+    "SCHEDULE_SENDER_PREFIX",
     "SYSTEM_RESOURCE_BROKER_AGENT_ID",
     "DurableAgentGraphAuthority",
     "DurableAgentGraphConflict",
     "DurableAgentGraphError",
     "DurableAgentGraphIntegrityError",
     "DurableAgentGraphResult",
+    "schedule_sender_agent_id",
 ]

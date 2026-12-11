@@ -153,10 +153,11 @@ function exactFields(value, expected, field) {
   return object;
 }
 
-function requireInteger(value, field, { minimum = 0, safe = true } = {}) {
+function requireInteger(value, field, { minimum = 0, maximum = Number.MAX_SAFE_INTEGER, safe = true } = {}) {
   if (
     !(safe ? Number.isSafeInteger(value) : Number.isInteger(value)) ||
-    value < minimum
+    value < minimum ||
+    value > maximum
   ) {
     throw new ConversationClientError(
       `${field} must be a bounded integer`,
@@ -679,22 +680,45 @@ function validateTurn(value, index) {
   const failure = validateFailure(turn.failure, `${field}.failure`);
   let notification = null;
   if (Object.prototype.hasOwnProperty.call(turn, "notification")) {
+    const mailboxWake = Object.hasOwn(turn.notification, "wake_id");
     const production = Object.hasOwn(turn.notification, "production_id");
     const applicationUpdate = Object.hasOwn(turn.notification, "application_update_id");
     const modelBackup = Object.hasOwn(turn.notification, "model_backup_id");
-    const identityKey = modelBackup ? "model_backup_id" : applicationUpdate ? "application_update_id" : production ? "production_id" : "workflow_id";
+    const identityKey = mailboxWake ? "wake_id" : modelBackup ? "model_backup_id" : applicationUpdate ? "application_update_id" : production ? "production_id" : "workflow_id";
     const raw = exactFields(turn.notification,
-      ["sequence", "occurred_at_ns", "content", identityKey, "status", "source", ...(modelBackup ? ["line"] : [])],
+      ["sequence", "occurred_at_ns", "content", identityKey, "status", "source",
+        ...(modelBackup ? ["line"] : []),
+        ...(mailboxWake ? ["message_ids", "message_count", "hop_count"] : [])],
       `${field}.notification`);
     const message = validateMessage({ sequence: raw.sequence, occurred_at_ns: raw.occurred_at_ns,
       content: raw.content }, `${field}.notification`);
     const source = exactFields(raw.source, ["stream_id", "event_id", "event_hash"], `${field}.notification.source`);
-    const statuses = modelBackup ? ["carrying_on"] : applicationUpdate ? ["completed", "rolled_back"] : production ? ["awaiting_review", "speech_paused", "paused", "cleanup_required", "completed"] : ["accepted", "blocked", "cancelled"];
+    const statuses = mailboxWake ? ["delivered"] : modelBackup ? ["carrying_on"] : applicationUpdate ? ["completed", "rolled_back"] : production ? ["awaiting_review", "speech_paused", "paused", "cleanup_required", "completed"] : ["accepted", "blocked", "cancelled"];
     if (user !== null || !statuses.includes(raw.status)) {
       throw new ConversationClientError("Notification input or outcome is inconsistent", "conversation.invalid_response");
     }
+    let wakeFields = null;
+    if (mailboxWake) {
+      if (!Array.isArray(raw.message_ids) || raw.message_ids.length < 1 || raw.message_ids.length > 16) {
+        throw new ConversationClientError("Notification wake message_ids is invalid", "conversation.invalid_response");
+      }
+      const messageIds = Object.freeze(raw.message_ids.map((id, idx) =>
+        validateExternalIdentifier(id, `notification.message_ids[${idx}]`)));
+      const messageCount = requireInteger(raw.message_count, "notification.message_count", { minimum: 1, maximum: 16 });
+      if (messageCount !== messageIds.length) {
+        throw new ConversationClientError("Notification wake message_count mismatch", "conversation.invalid_response");
+      }
+      const hopCount = requireInteger(raw.hop_count, "notification.hop_count", { minimum: 0, maximum: 32 });
+      wakeFields = {
+        wakeId: validateExternalIdentifier(raw.wake_id, "notification.wake_id"),
+        messageIds,
+        messageCount,
+        hopCount
+      };
+    }
     notification = Object.freeze({ ...message,
-      ...(modelBackup ? {modelBackupId: validateExternalIdentifier(raw.model_backup_id, "notification.model_backup_id"),
+      ...(mailboxWake ? wakeFields
+        : modelBackup ? {modelBackupId: validateExternalIdentifier(raw.model_backup_id, "notification.model_backup_id"),
         line: requireText(raw.line, "notification.line", 1024)}
         : applicationUpdate ? {applicationUpdateId: validateExternalIdentifier(raw.application_update_id, "notification.application_update_id")}
         : production ? {productionId: validateExternalIdentifier(raw.production_id, "notification.production_id")}
@@ -3104,8 +3128,8 @@ export class ConversationClient {
       selected.phase = "reconciling";
       this._publish(selected, { immediate: true });
       try {
-        const identityKey = turn.notification.modelBackupId ? "model_backup_id" : turn.notification.applicationUpdateId ? "application_update_id" : turn.notification.productionId ? "production_id" : "workflow_id";
-        const identity = turn.notification.modelBackupId ?? turn.notification.applicationUpdateId ?? turn.notification.productionId ?? turn.notification.workflowId;
+        const identityKey = turn.notification.wakeId ? "wake_id" : turn.notification.modelBackupId ? "model_backup_id" : turn.notification.applicationUpdateId ? "application_update_id" : turn.notification.productionId ? "production_id" : "workflow_id";
+        const identity = turn.notification.wakeId ?? turn.notification.modelBackupId ?? turn.notification.applicationUpdateId ?? turn.notification.productionId ?? turn.notification.workflowId;
         const resumed = exactFields(await this._applicationClient.invoke(CHAT_PATH, {
           method: "POST", timeoutMs: 30_000,
           body: { action: "resume_notification", capsule_id: selected.capsule.capsuleId,
