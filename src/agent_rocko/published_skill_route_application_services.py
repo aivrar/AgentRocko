@@ -72,6 +72,9 @@ def build_published_skill_route_application_service_bindings(
     ) -> Mapping[str, Any]:
         try:
             action = payload.get("action")
+            if action == "capabilities":
+                _fields(payload, {"action"})
+                return {"actions": ["capabilities", "catalog", "draft", "integrity"]}
             if action == "catalog":
                 _fields(payload, {"action"})
                 return authority.catalog()
@@ -81,7 +84,10 @@ def build_published_skill_route_application_service_bindings(
             if action == "integrity":
                 _fields(payload, {"action"})
                 return authority.integrity_check()
-            raise ValueError("published skill route read action is unsupported")
+            raise ValueError(
+                "published skill route read action is unsupported "
+                "(supported actions: capabilities, catalog, draft, integrity)"
+            )
         except ApplicationServiceError:
             raise
         except (KeyboardInterrupt, SystemExit, GeneratorExit, MemoryError):
@@ -142,7 +148,10 @@ def build_published_skill_route_application_service_bindings(
                     approved=payload["approved"],
                     reason=_text(payload["reason"], "reason"),
                 )
-            raise ValueError("published skill route manage action is unsupported")
+            raise ValueError(
+                "published skill route manage action is unsupported "
+                "(supported actions: prepare, review)"
+            )
         except ApplicationServiceError:
             raise
         except (KeyboardInterrupt, SystemExit, GeneratorExit, MemoryError):
