@@ -1296,6 +1296,8 @@ class TaskExecutionAuthorization:
         self.runtime = runtime
         self.fabric = runtime.controller.fabric
         self.store = self.fabric.event_store
+        from .standing_autonomous_grants import StandingAutonomousGrantAuthority
+        self.standing = StandingAutonomousGrantAuthority(self)
 
     @contextmanager
     def _effect_lease(self, correlation):
@@ -1906,6 +1908,9 @@ class TaskExecutionAuthorization:
         from .orchestrator_levels import guard_effect_preparation
         return guard_effect_preparation(self.fabric)
 
+    def guard_standing_preparation(self, invocation, approval):
+        return self.standing.guard_preparation(invocation, approval)
+
     def level_refusal(self, invocation):
         """perm-levels: the executor asks this before any card or coordination call; words for Read only, else None."""
         from .orchestrator_levels import refusal
@@ -2019,8 +2024,7 @@ class TaskExecutionAuthorization:
             if invocation.tool_id == _WORKSPACE_MANAGE:
                 actions = _ACTIONS_V71[_WORKSPACE_MANAGE]  # Only the saved grant's own table permits it (Source175).
             if invocation.tool_id == 'application.orchestrators.manage':
-                actions = (actions or frozenset()) | {'model_select', 'capture_skill_candidate', 'message', 'recover_workflow',
-                                                      'memory_save'}
+                actions = (actions or frozenset()) | {'model_select', 'capture_skill_candidate', 'message', 'recover_workflow', 'memory_save'}
             if invocation.tool_id == 'application.models.hub.read':
                 actions = _ACTIONS_V42[invocation.tool_id]
             if invocation.tool_id == 'application.browser.control.effects':
@@ -2059,9 +2063,17 @@ class TaskExecutionAuthorization:
                     return None
         # Source218: a stop runs on only when the switch that lifts it was on at start; below, the message's grant must
         # have recorded it too. Every other check of the call is as before.
+        from .standing_autonomous_grants import STANDING_SAFE_ORCHESTRATOR_ACTIONS
+        standing_candidate = (
+            stop == 'Execution grant cannot authorize this action'
+            and invocation.tool_id == 'application.orchestrators.manage'
+            and isinstance(payload, Mapping)
+            and isinstance(payload.get('action'), str)
+            and payload['action'] in STANDING_SAFE_ORCHESTRATOR_ACTIONS
+        )
         lift = None if stop is None else _lifting_switch(invocation.tool_id, _card_only_payload(invocation)
             if payload is None and invocation.tool_id in _CARD_ONLY_ACTION_TOOLS else payload)
-        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START:
+        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START and not standing_candidate:
             _refuse(previous is None, stop)
             return None
         listed = not public_search and stop is None  # The call's own narrower checks apply.
@@ -2087,6 +2099,22 @@ class TaskExecutionAuthorization:
             command_id=invocation.invocation_id, include_worker_origin=True)
         root = None if 'origin' in lineage else self.runtime.delivery.journal.root(lineage['root_id'])
         origin = lineage['origin'] if root is None else root['origin']
+        if origin.get('kind') == 'mailbox_wake':
+            if stop is not None and not standing_candidate:
+                _refuse(previous is None, stop)
+                return None
+            return self.standing.authorize_mailbox_wake(
+                invocation=invocation,
+                origin=origin,
+                caller=caller,
+                context=context,
+                payload=payload,
+                public_search=public_search,
+                previous=previous,
+            )
+        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START:
+            _refuse(previous is None, stop)
+            return None
         if origin.get('kind') != 'user_message':
             _require(previous is None, 'Execution approval lost its user request')
             return None

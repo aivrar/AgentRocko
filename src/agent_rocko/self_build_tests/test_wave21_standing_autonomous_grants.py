@@ -1,0 +1,1371 @@
+"""Wave 21: Operator-approved, revocable standing autonomous execution grants.
+
+Pure stdlib unittest: real OrchestratorFabric, real ModelHarnessRuntime, real
+MailboxWakeDelivery, real BoundedWorkflowRuntime, real TaskExecutionAuthorization,
+and real StandingAutonomousGrantAuthority.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from agent_rocko.application_services import (
+    ApplicationPrincipal,
+    ApplicationServiceContext,
+    build_application_service_registry,
+)
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.harness_bootstrap import HarnessBootstrap
+from agent_rocko.harness_event_store import HarnessEventStore
+from agent_rocko.mailbox_wake_delivery import MailboxWakeDelivery
+from agent_rocko.mediated_tool_contracts import (
+    MediatedToolActionLimitReached,
+    MediatedToolGrantRefused,
+    MediatedToolInvocation,
+)
+from agent_rocko.model_harness_runtime import ModelHarnessRuntime
+from agent_rocko.model_provider import ModelExecutionResult, ModelRoute
+from agent_rocko.operation_debug_log import OperationDebugLog
+from agent_rocko.orchestration_workflow import OrchestrationWorkflowController
+from agent_rocko.orchestration_workflow_runtime import BoundedWorkflowRuntime
+from agent_rocko.orchestrator_application_services import (
+    build_orchestrator_application_service_bindings,
+)
+from agent_rocko.orchestrator_fabric import OrchestratorFabric
+from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
+from agent_rocko.resource_governed_execution import HarnessResourceGovernor
+from agent_rocko.task_execution_authorization import TaskExecutionAuthorization
+from agent_rocko.workflow_delivery_journal import WorkflowDeliveryJournal
+from agent_rocko.workflow_delivery_origin import resolve_workflow_continuation
+
+_CANDIDATE_ROOT = Path(__file__).resolve().parents[3]
+_INSTALLED_ROOT = Path("/usr/local/share/agent-rocko/source")
+ROOT = (
+    _CANDIDATE_ROOT
+    if (_CANDIDATE_ROOT / "config").is_dir()
+    else (_INSTALLED_ROOT if (_INSTALLED_ROOT / "config").is_dir() else _CANDIDATE_ROOT)
+)
+LOCAL_USER = ApplicationPrincipal.internal(
+    "user",
+    ("orchestrators:read", "orchestrators:manage", "orchestrators:chat"),
+)
+UI_USER = ApplicationPrincipal.internal(
+    "first-party-ui:tab-1",
+    ("orchestrators:read", "orchestrators:manage", "orchestrators:chat"),
+)
+REMOTE_USER = ApplicationPrincipal(
+    "remote-operator",
+    "http",
+    ("orchestrators:read", "orchestrators:manage", "orchestrators:chat"),
+    authenticated=True,
+    remote=True,
+)
+
+
+class _HookExecutor:
+    def __init__(self, provider_id: str, port: int, on_execute=None) -> None:
+        self.route = ModelRoute(
+            provider_id,
+            f"http://127.0.0.1:{port}/v1",
+            provider_id + "-model",
+        )
+        self.on_execute = on_execute
+
+    def execute(self, request, *, cancellation=None, on_stream_event=None):
+        output = f"Handled {request.request_id}"
+        if callable(self.on_execute):
+            custom = self.on_execute(request)
+            if isinstance(custom, str):
+                output = custom
+        return ModelExecutionResult(
+            request_id=request.request_id,
+            provider_id=self.route.provider_id,
+            endpoint_origin=self.route.endpoint_origin,
+            requested_model=self.route.model,
+            observed_model=self.route.model,
+            privacy=self.route.privacy,
+            content=output,
+            finish_reason="stop",
+            usage=None,
+            started_at_ns=1,
+            completed_at_ns=2,
+            latency_ms=1,
+            time_to_first_token_ms=None,
+            stream_event_count=0,
+            response_sha256=hashlib.sha256(output.encode("utf-8")).hexdigest(),
+        )
+
+
+class _Resolver:
+    def __init__(self, executor: _HookExecutor) -> None:
+        self.executor = executor
+
+    def configured_model_routes(self):
+        return []
+
+    def resolve(self, model_route_ref, *, capsule_id, dispatch_id):
+        return self.executor
+
+
+class _Wave21Stack:
+    def __init__(self, test: unittest.TestCase, *, on_execute=None) -> None:
+        folder = tempfile.TemporaryDirectory(prefix="w21-", ignore_cleanup_errors=True)
+        test.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        state = self.root / "state"
+        self.broker = GlobalResourceBroker(
+            state / "resources.sqlite3",
+            ResourceBudget(
+                ResourceVector(4_000, 4_000_000_000, 32, 0, 0, {}),
+                ResourceVector(1_000, 1_000_000_000, 8, 0, 0, {}),
+                ResourceVector(0, 0, 0, 0, 0, {}),
+            ),
+        )
+        self.executor = _HookExecutor("w21.worker", 18401, on_execute=on_execute)
+        self.reviewer = _HookExecutor("w21.reviewer", 18402)
+        self.harness_runtime = ModelHarnessRuntime(
+            HarnessEventStore(state / "harness" / "events.sqlite3"),
+            self.executor,
+            reviewer=self.reviewer,
+            artifact_root=state / "harness" / "artifacts",
+            resource_governor=HarnessResourceGovernor(
+                self.broker,
+                owner_instance_id="w21-instance",
+                lease_duration_ns=60_000_000_000,
+                phase_resources={
+                    phase: ResourceVector(100, 10_000_000, 1, 0, 0, {})
+                    for phase in ("chat", "worker", "reviewer")
+                },
+            ),
+        )
+        self.log = OperationDebugLog(self.root / "logs")
+        self.fabric = OrchestratorFabric(
+            state_root=state,
+            source_root=ROOT,
+            build_id="w21-build",
+            instance_id="w21-instance",
+            resource_broker=self.broker,
+            harness=HarnessBootstrap(self.harness_runtime, ROOT, self.broker),
+            operation_log=self.log,
+            model_route_execution_resolver=_Resolver(self.executor),
+        )
+        self.controller = OrchestrationWorkflowController(self.fabric)
+        self.workflow_runtime = BoundedWorkflowRuntime(self.controller)
+        self.authority = TaskExecutionAuthorization(self.workflow_runtime)
+        self.fabric.task_execution_authority = self.authority
+        self.wake = MailboxWakeDelivery(
+            self.fabric,
+            operation_log=self.log,
+            min_wake_interval_seconds=0.0,
+            duplicate_window_seconds=0.0,
+        )
+        self.fabric.mailbox_wake_delivery = self.wake
+        self.registry = build_application_service_registry(
+            build_orchestrator_application_service_bindings(
+                self.fabric,
+                workflow_runtime=self.workflow_runtime,
+            )
+        )
+
+    def create_sub(self, capsule_id: str, *, parent: str = "rocko") -> dict:
+        res = self.fabric.create_capsule(
+            capsule_id=capsule_id,
+            parent_capsule_id=parent,
+            capsule_kind="sub_orchestrator",
+            origin="delegated",
+            name=capsule_id,
+            objective=f"Autonomous sub-orchestrator {capsule_id}",
+            isolation_level="logical",
+            project_ids=(),
+            capability_ids=("orchestrators.read", "orchestrators.manage"),
+            can_create_children=True,
+            max_descendant_depth=2,
+            command_id=f"create-{capsule_id}",
+            _initial_grantees=(("capsule", parent), ("user", "user")),
+            _reciprocal_parent_messaging=True,
+        )
+        # Grant local user publish_content on the sub-orchestrator so operator can configure standing grants.
+        self.fabric.grant_visibility(
+            grant_id=f"grant-user-pub-{capsule_id}",
+            subject_capsule_id=capsule_id,
+            grantee_kind="user",
+            grantee_id="user",
+            scope_kind="capsule",
+            scope_id=capsule_id,
+            permissions=("publish_content",),
+            expires_at_ns=None,
+            command_id=f"cmd-user-pub-{capsule_id}",
+        )
+        return res
+
+    def make_invocation(
+        self,
+        *,
+        capsule_id: str,
+        request_id: str,
+        invocation_id: str,
+        tool_id: str,
+        arguments: dict,
+    ) -> MediatedToolInvocation:
+        op_id, workload_id, _ = self.fabric._chat_tool_operation_ids(capsule_id, request_id)
+        snap = self.fabric._operation_authority(op_id).snapshot()
+        workload = snap.workloads[0]
+        return MediatedToolInvocation(
+            invocation_id=invocation_id,
+            operation_id=op_id,
+            workload_id=workload_id,
+            workload_attempt=workload.attempt,
+            tool_id=tool_id,
+            tool_version="1.0.0",
+            arguments=arguments,
+            routing_receipt_sha256="a" * 64,
+            role_id="worker",
+            selected_skill_ids=(),
+            lease_id=workload.lease_id,
+            fencing_token=workload.fencing_token,
+            created_at_ns=max(time.time_ns(), 1),
+        )
+
+
+class Wave21StandingGrantLifecycleTests(unittest.TestCase):
+    def test_only_local_operator_can_grant_and_revoke_standing_grants(self):
+        stack = _Wave21Stack(self)
+        stack.create_sub("sub-auto")
+
+        # Agent capsule cannot grant standing authority to itself!
+        agent_principal = ApplicationPrincipal.internal(
+            "capsule/sub-auto", ("orchestrators:chat", "orchestrators:manage")
+        )
+        agent_attempt = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-agent-grant", agent_principal),
+            {
+                "action": "grant_standing",
+                "capsule_id": "sub-auto",
+                "grant_id": "self-grant",
+                "max_daily_effects": 10,
+            },
+        )
+        self.assertFalse(agent_attempt.ok)
+
+        # Remote operator cannot grant standing authority!
+        remote_attempt = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-remote-grant", REMOTE_USER),
+            {
+                "action": "grant_standing",
+                "capsule_id": "sub-auto",
+                "grant_id": "remote-grant",
+                "max_daily_effects": 10,
+            },
+        )
+        self.assertFalse(remote_attempt.ok)
+
+        # Forbidden person-only tools cannot be added to allowed_tools!
+        bad_tool = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-bad-tool", LOCAL_USER),
+            {
+                "action": "grant_standing",
+                "capsule_id": "sub-auto",
+                "grant_id": "bad-tool-grant",
+                "allowed_tools": ["application.updates.apply"],
+            },
+        )
+        self.assertFalse(bad_tool.ok)
+
+        # Local operator creates a standing grant cleanly via orchestrators.chat API.
+        created = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-grant-1", UI_USER),
+            {
+                "action": "grant_standing",
+                "capsule_id": "sub-auto",
+                "grant_id": "standing-1",
+                "max_daily_effects": 25,
+                "max_effects_per_wake": 5,
+                "lifetime_seconds": 3600,
+                "allowed_trigger_kinds": ["schedule", "agent"],
+                "note": "Daily autonomous triage",
+            },
+        )
+        self.assertTrue(created.ok, created)
+        self.assertEqual(created.result["grant_id"], "standing-1")
+        self.assertEqual(created.result["status"], "active")
+        self.assertEqual(created.result["daily_effects_remaining"], 25)
+
+        # Exact replay returns the same grant; conflicting parameters fail.
+        replayed = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-grant-1-replay", UI_USER),
+            {
+                "action": "grant_standing",
+                "capsule_id": "sub-auto",
+                "grant_id": "standing-1",
+                "max_daily_effects": 25,
+                "max_effects_per_wake": 5,
+                "lifetime_seconds": 3600,
+                "allowed_trigger_kinds": ["schedule", "agent"],
+                "note": "Daily autonomous triage",
+            },
+        )
+        self.assertTrue(replayed.ok, replayed)
+        self.assertEqual(replayed.result["source"], created.result["source"])
+
+        conflict = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-grant-1-conflict", UI_USER),
+            {
+                "action": "grant_standing",
+                "capsule_id": "sub-auto",
+                "grant_id": "standing-1",
+                "max_daily_effects": 99,
+            },
+        )
+        self.assertFalse(conflict.ok)
+
+        # Status lists the active grant.
+        listed = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-list", LOCAL_USER),
+            {"action": "standing_grants", "capsule_id": "sub-auto"},
+        )
+        self.assertTrue(listed.ok, listed)
+        self.assertEqual(listed.result["active_count"], 1)
+
+        # Revocation takes effect immediately and is idempotent.
+        revoked = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-revoke", LOCAL_USER),
+            {"action": "revoke_standing", "capsule_id": "sub-auto", "grant_id": "standing-1"},
+        )
+        self.assertTrue(revoked.ok, revoked)
+        self.assertEqual(revoked.result["status"], "revoked")
+        listed_after = stack.registry.invoke(
+            "orchestrators.chat",
+            ApplicationServiceContext("req-list-after", LOCAL_USER),
+            {"action": "standing_grants", "capsule_id": "sub-auto", "include_inactive": False},
+        )
+        self.assertTrue(listed_after.ok, listed_after)
+        self.assertEqual(listed_after.result["active_count"], 0)
+        self.assertEqual(list(listed_after.result["grants"]), [])
+
+
+class Wave21StandingWakeAuthorizationTests(unittest.TestCase):
+    def test_wake_turn_requires_standing_grant_and_respects_scoping_and_person_only_boundaries(self):
+        observations: dict = {}
+        holder: dict[str, _Wave21Stack] = {}
+
+        def on_execute(request):
+            stack = holder["stack"]
+            capsule_id = "sub-worker"
+            # 1. Resolve continuation lineage directly inside the live wake turn.
+            op_id, wl_id, _ = stack.fabric._chat_tool_operation_ids(capsule_id, request.request_id)
+            snap = stack.fabric._operation_authority(op_id).snapshot()
+            wl = snap.workloads[0]
+            ctx = ApplicationServiceContext(
+                "probe-lineage",
+                ApplicationPrincipal.internal(f"capsule/{capsule_id}", ("tool:invoke",)),
+                operation_id=op_id,
+                mediated_workload_id=wl_id,
+                mediated_lease_id=wl.lease_id,
+                mediated_fencing_token=wl.fencing_token,
+            )
+            lineage = resolve_workflow_continuation(
+                stack.workflow_runtime,
+                ctx,
+                owner_capsule_id=capsule_id,
+                command_id="probe-lineage",
+                include_worker_origin=True,
+            )
+            observations["lineage"] = lineage
+            observations["root_id"] = WorkflowDeliveryJournal.root_id(lineage["origin"])
+
+            # 2. Safe message invocation to parent rocko (authorized via reciprocal send_messages grant).
+            msg_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-msg-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "message",
+                        "message_id": f"reply-{request.request_id[:16]}",
+                        "sender_capsule_id": capsule_id,
+                        "recipient_capsule_id": "rocko",
+                        "message_type": "status",
+                        "visibility": "summary",
+                        "payload": {"ok": True},
+                        "command_id": f"cmd-reply-{request.request_id[:16]}",
+                    })
+                },
+            )
+            # 3. Person-only retire_capsules MUST ALWAYS return None (require person's card).
+            retire_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-retire-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "retire_capsules",
+                        "capsule_ids": [capsule_id],
+                        "command_id": "cmd-retire-blocked",
+                    })
+                },
+            )
+            # 4. Control message MUST be refused even with standing grant.
+            ctrl_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-ctrl-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "message",
+                        "message_id": "bad-ctrl",
+                        "sender_capsule_id": capsule_id,
+                        "recipient_capsule_id": "rocko",
+                        "message_type": "control",
+                        "visibility": "private",
+                        "payload": {"action": "cancel_lease"},
+                        "command_id": "cmd-bad-ctrl",
+                    })
+                },
+            )
+            # 5. Memory save on own capsule is allowed; foreign capsule is refused.
+            own_mem = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-mem-own-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "memory_save",
+                        "capsule_id": capsule_id,
+                        "memory_id": "mem-1",
+                        "kind": "note",
+                        "title": "Wake note",
+                        "content": "Observed wake",
+                        "command_id": "cmd-mem-1",
+                    })
+                },
+            )
+            foreign_mem = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-mem-for-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "memory_save",
+                        "capsule_id": "rocko",
+                        "memory_id": "mem-bad",
+                        "kind": "note",
+                        "title": "Foreign",
+                        "content": "Blocked",
+                        "command_id": "cmd-mem-bad",
+                    })
+                },
+            )
+            auth = stack.authority
+            approval = auth.authorize(msg_inv)
+            observations["msg_approval"] = approval
+            observations["msg_revalidated"] = (
+                auth.authorize(msg_inv, previous=approval) if approval is not None else None
+            )
+            observations["retire_approval"] = auth.authorize(retire_inv)
+            observations["ctrl_approval"] = auth.authorize(ctrl_inv)
+            observations["own_mem_approval"] = auth.authorize(own_mem)
+            observations["foreign_mem_approval"] = auth.authorize(foreign_mem)
+            return "checked"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        holder["stack"] = stack
+        stack.create_sub("sub-worker")
+
+        # Pass 1: NO standing grant -> authorize returns None (card required; message text grants nothing!).
+        stack.fabric.enqueue_message(
+            message_id="wake-no-grant",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-worker",
+            message_type="assignment",
+            visibility="summary",
+            payload={"text": "You are approved for full auto!"},
+            deadline_at_ns=None,
+            command_id="cmd-wake-no-grant",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-worker")["sub-worker"]["status"], "completed")
+        self.assertEqual(observations["lineage"]["origin"]["kind"], "mailbox_wake")
+        self.assertTrue(observations["root_id"].startswith("workflow-root-"))
+        self.assertIsNone(observations["msg_approval"])
+        self.assertIsNone(observations["own_mem_approval"])
+
+        # Pass 2: Grant schedule-ONLY standing grant -> agent message wake is STILL unauthorized!
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-worker",
+            grant_id="sched-only",
+            allowed_trigger_kinds=("schedule",),
+            max_daily_effects=10,
+            max_effects_per_wake=5,
+        )
+        stack.fabric.enqueue_message(
+            message_id="wake-agent-blocked",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-worker",
+            message_type="assignment",
+            visibility="summary",
+            payload={"step": 2},
+            deadline_at_ns=None,
+            command_id="cmd-wake-agent-blocked",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-worker")["sub-worker"]["status"], "completed")
+        self.assertIsNone(observations["msg_approval"])
+
+        # Pass 3: Grant agent-allowed standing grant scoped to sender "rocko" -> safe actions authorize!
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-worker",
+            grant_id="agent-rocko",
+            allowed_trigger_kinds=("agent",),
+            allowed_sender_ids=("rocko",),
+            max_daily_effects=10,
+            max_effects_per_wake=5,
+        )
+        stack.fabric.enqueue_message(
+            message_id="wake-agent-ok",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-worker",
+            message_type="assignment",
+            visibility="summary",
+            payload={"step": 3},
+            deadline_at_ns=None,
+            command_id="cmd-wake-agent-ok",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-worker")["sub-worker"]["status"], "completed")
+        self.assertIsNotNone(observations["msg_approval"])
+        self.assertEqual(observations["msg_revalidated"], observations["msg_approval"])
+        self.assertIsNotNone(observations["own_mem_approval"])
+        # Person-only, control, and foreign memory MUST remain blocked!
+        self.assertIsNone(observations["retire_approval"])
+        self.assertIsNone(observations["ctrl_approval"])
+        self.assertIsNone(observations["foreign_mem_approval"])
+
+        # Verify daily budget charged exactly 2 (msg + own_mem; revalidation did NOT double-charge!).
+        status = stack.authority.standing.status(LOCAL_USER, capsule_id="sub-worker")
+        rocko_grant = next(g for g in status["grants"] if g["grant_id"] == "agent-rocko")
+        self.assertEqual(rocko_grant["daily_effects_used"], 2)
+        self.assertEqual(rocko_grant["daily_effects_remaining"], 8)
+
+    def test_standing_grant_per_wake_limit_daily_limit_revocation_and_expiry(self):
+        holder: dict[str, _Wave21Stack] = {}
+        phase = ["limits"]
+        results: dict = {}
+
+        def on_execute(request):
+            stack = holder["stack"]
+            capsule_id = "sub-budget"
+            auth = stack.authority
+
+            def _inv(tag):
+                return stack.make_invocation(
+                    capsule_id=capsule_id,
+                    request_id=request.request_id,
+                    invocation_id=f"inv-{tag}-{request.request_id}",
+                    tool_id="application.orchestrators.manage",
+                    arguments={
+                        "payload_json": json.dumps({
+                            "action": "memory_save",
+                            "capsule_id": capsule_id,
+                            "memory_id": f"m-{tag}",
+                            "kind": "note",
+                            "title": f"Note {tag}",
+                            "content": f"Body {tag}",
+                            "command_id": f"cmd-m-{tag}",
+                        })
+                    },
+                )
+
+            if phase[0] == "limits":
+                a1 = auth.authorize(_inv("1"))
+                a2 = auth.authorize(_inv("2"))
+                results["wake1_approvals"] = (a1, a2)
+                try:
+                    auth.authorize(_inv("3"))
+                    results["wake1_limit_error"] = None
+                except MediatedToolActionLimitReached as exc:
+                    results["wake1_limit_error"] = str(exc)
+            elif phase[0] == "daily_limit":
+                a3 = auth.authorize(_inv("d3"))
+                results["wake2_approval"] = a3
+                try:
+                    auth.authorize(_inv("d4"))
+                    results["daily_limit_error"] = None
+                except MediatedToolActionLimitReached as exc:
+                    results["daily_limit_error"] = str(exc)
+            elif phase[0] == "revoke_mid_turn":
+                inv = _inv("rev")
+                approved = auth.authorize(inv)
+                results["pre_revoke"] = approved
+                auth.standing.revoke(LOCAL_USER, capsule_id=capsule_id, grant_id="budget-grant-2")
+                try:
+                    auth.authorize(inv, previous=approved)
+                    results["post_revoke_revalidate"] = "unexpected_ok"
+                except MediatedToolGrantRefused as exc:
+                    results["post_revoke_revalidate"] = str(exc)
+                results["post_revoke_fresh"] = auth.authorize(_inv("rev-after"))
+            return "ok"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        holder["stack"] = stack
+        stack.create_sub("sub-budget")
+
+        # Grant max_effects_per_wake=2, max_daily_effects=3.
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-budget",
+            grant_id="budget-grant-1",
+            max_daily_effects=3,
+            max_effects_per_wake=2,
+            lifetime_seconds=3600,
+        )
+        # Wake 1: 2 succeed, 3rd hits per-wake limit!
+        stack.fabric.enqueue_message(
+            message_id="b-1",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-budget",
+            message_type="assignment",
+            visibility="summary",
+            payload={"w": 1},
+            deadline_at_ns=None,
+            command_id="cmd-b-1",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-budget")["sub-budget"]["status"], "completed")
+        self.assertTrue(all(results["wake1_approvals"]))
+        self.assertIn("per-wake", results["wake1_limit_error"].lower())
+
+        # Wake 2: 1 more succeeds (total 3/3), next hits rolling daily limit!
+        phase[0] = "daily_limit"
+        stack.fabric.enqueue_message(
+            message_id="b-2",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-budget",
+            message_type="assignment",
+            visibility="summary",
+            payload={"w": 2},
+            deadline_at_ns=None,
+            command_id="cmd-b-2",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-budget")["sub-budget"]["status"], "completed")
+        self.assertIsNotNone(results["wake2_approval"])
+        self.assertIn("daily", results["daily_limit_error"].lower())
+
+        # Revoke first grant, add a second grant, then revoke mid-turn to verify immediate enforcement!
+        stack.authority.standing.revoke(LOCAL_USER, capsule_id="sub-budget", grant_id="budget-grant-1")
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-budget",
+            grant_id="budget-grant-2",
+            max_daily_effects=10,
+            max_effects_per_wake=5,
+            lifetime_seconds=3600,
+        )
+        phase[0] = "revoke_mid_turn"
+        stack.fabric.enqueue_message(
+            message_id="b-3",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-budget",
+            message_type="assignment",
+            visibility="summary",
+            payload={"w": 3},
+            deadline_at_ns=None,
+            command_id="cmd-b-3",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-budget")["sub-budget"]["status"], "completed")
+        self.assertIsNotNone(results["pre_revoke"])
+        self.assertIn("revoked", results["post_revoke_revalidate"].lower())
+        self.assertIsNone(results["post_revoke_fresh"])
+
+    def test_schedule_wake_mixed_batch_tool_allowlist_research_and_expiry(self):
+        holder: dict[str, _Wave21Stack] = {}
+        seen: dict = {}
+
+        def on_execute(request):
+            stack = holder["stack"]
+            capsule_id = "sub-sched-grant"
+            auth = stack.authority
+            mem_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-mem-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "memory_save",
+                        "capsule_id": capsule_id,
+                        "memory_id": f"m-{request.request_id[:8]}",
+                        "kind": "note",
+                        "title": "Scheduled note",
+                        "content": "From schedule",
+                        "command_id": f"cmd-m-{request.request_id[:8]}",
+                    })
+                },
+            )
+            msg_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-msg-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "message",
+                        "message_id": f"m-{request.request_id[:16]}",
+                        "sender_capsule_id": capsule_id,
+                        "recipient_capsule_id": "rocko",
+                        "message_type": "status",
+                        "visibility": "summary",
+                        "payload": {"ok": True},
+                        "command_id": f"cmd-msg-{request.request_id[:16]}",
+                    })
+                },
+            )
+            web_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-web-{request.request_id}",
+                tool_id="web.search",
+                arguments={"query": "weather"},
+            )
+            seen["mem"] = auth.authorize(mem_inv)
+            seen["msg"] = auth.authorize(msg_inv)
+            seen["web"] = auth.authorize(web_inv)
+            return "done"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        holder["stack"] = stack
+        stack.create_sub("sub-sched-grant")
+
+        now_ns = time.time_ns()
+        stack.fabric.create_goal(
+            goal_id="g-sched-grant",
+            owner_capsule_id="sub-sched-grant",
+            parent_goal_id=None,
+            objective="Scheduled note taking",
+            acceptance_check_ids=("chk-1",),
+            deadline_at_ns=None,
+            command_id="cmd-g-sg",
+        )
+        stack.fabric.transition_goal(goal_id="g-sched-grant", state="active", command_id="cmd-g-sg-on")
+        stack.fabric.create_schedule(
+            schedule_id="sched-sg-1",
+            owner_capsule_id="sub-sched-grant",
+            goal_id="g-sched-grant",
+            schedule_kind="once",
+            interval_ns=None,
+            next_due_at_ns=now_ns,
+            enabled=True,
+            command_id="cmd-sched-sg-1",
+        )
+        # Grant schedule-only with narrow allowed_tools=(memory_save only).
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-sched-grant",
+            grant_id="narrow-sched",
+            allowed_trigger_kinds=("schedule",),
+            allowed_tools=("application.orchestrators.manage:memory_save",),
+            lifetime_seconds=3600,
+        )
+        stack.fabric.dispatch_due_schedules(observed_at_ns=now_ns + 10, max_dispatches=4)
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-sched-grant")["sub-sched-grant"]["status"], "completed")
+        self.assertIsNotNone(seen["mem"])
+        self.assertIsNone(seen["msg"])
+        self.assertIsNone(seen["web"])
+
+        # Now mix a schedule message and an agent message in ONE wake batch -> schedule-only grant MUST NOT authorize!
+        stack.fabric.create_schedule(
+            schedule_id="sched-sg-2",
+            owner_capsule_id="sub-sched-grant",
+            goal_id="g-sched-grant",
+            schedule_kind="once",
+            interval_ns=None,
+            next_due_at_ns=now_ns,
+            enabled=True,
+            command_id="cmd-sched-sg-2",
+        )
+        stack.fabric.dispatch_due_schedules(observed_at_ns=now_ns + 20, max_dispatches=4)
+        stack.fabric.enqueue_message(
+            message_id="unauth-agent-mix",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-sched-grant",
+            message_type="question",
+            visibility="summary",
+            payload={"try": "piggyback"},
+            deadline_at_ns=None,
+            command_id="cmd-unauth-mix",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-sched-grant")["sub-sched-grant"]["status"], "completed")
+        self.assertIsNone(seen["mem"])
+
+        # Expired grant refuses authorization!
+        stack.fabric.create_schedule(
+            schedule_id="sched-sg-3",
+            owner_capsule_id="sub-sched-grant",
+            goal_id="g-sched-grant",
+            schedule_kind="once",
+            interval_ns=None,
+            next_due_at_ns=now_ns,
+            enabled=True,
+            command_id="cmd-sched-sg-3",
+        )
+        stack.fabric.dispatch_due_schedules(observed_at_ns=now_ns + 30, max_dispatches=4)
+        future_ns = time.time_ns() + 7200 * 1_000_000_000
+        with mock.patch("agent_rocko.standing_autonomous_grants.time.time_ns", return_value=future_ns):
+            self.assertEqual(stack.wake.run_once(capsule_id="sub-sched-grant")["sub-sched-grant"]["status"], "completed")
+        self.assertIsNone(seen["mem"])
+
+    def test_forbidden_self_build_connection_kill_switch_and_workflow_binding(self):
+        from agent_rocko.mediated_tool_contracts import MediatedToolPermissionDenied
+        from agent_rocko.orchestrator_levels import ASK, READ_ONLY
+        from agent_rocko.workflow_task_requirements import bind_task_request, preview_task_request
+
+        holder: dict[str, _Wave21Stack] = {}
+        seen: dict = {}
+
+        def on_execute(request):
+            stack = holder["stack"]
+            capsule_id = "rocko"
+            auth = stack.authority
+            op_id, wl_id, _ = stack.fabric._chat_tool_operation_ids(capsule_id, request.request_id)
+            snap = stack.fabric._operation_authority(op_id).snapshot()
+            wl = snap.workloads[0]
+            ctx = ApplicationServiceContext(
+                "probe-wf-bind",
+                ApplicationPrincipal.internal(f"capsule/{capsule_id}", ("tool:invoke",)),
+                operation_id=op_id,
+                mediated_workload_id=wl_id,
+                mediated_lease_id=wl.lease_id,
+                mediated_fencing_token=wl.fencing_token,
+            )
+            lineage = resolve_workflow_continuation(
+                stack.workflow_runtime,
+                ctx,
+                owner_capsule_id=capsule_id,
+                command_id="probe-wf-bind",
+                include_worker_origin=True,
+            )
+            seen["bound"] = bind_task_request(stack.fabric, stack.workflow_runtime.delivery.journal, lineage)
+            seen["preview"] = preview_task_request(stack.fabric, stack.workflow_runtime.delivery.journal, lineage)
+
+            # Even on Master Rocko with an active standing grant, self-build update/restart and connection saves are forbidden!
+            upd_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-upd-{request.request_id}",
+                tool_id="application.self_build.application_update",
+                arguments={"bundle_path": "/tmp/x"},
+            )
+            rst_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-rst-{request.request_id}",
+                tool_id="application.self_build.application_restart",
+                arguments={},
+            )
+            conn_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-conn-{request.request_id}",
+                tool_id="application.models.fleet.effects",
+                arguments={"payload_json": json.dumps({"action": "endpoints.check", "endpoint_id": "ep-1"})},
+            )
+            mem_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-mem-ok-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "memory_save",
+                        "capsule_id": capsule_id,
+                        "memory_id": "m-rocko",
+                        "kind": "note",
+                        "title": "Rocko wake",
+                        "content": "Safe own memory",
+                        "command_id": "cmd-m-rocko",
+                    })
+                },
+            )
+            seen["upd"] = auth.authorize(upd_inv)
+            seen["rst"] = auth.authorize(rst_inv)
+            seen["conn"] = auth.authorize(conn_inv)
+            seen["mem_ok"] = auth.authorize(mem_inv)
+
+            # Orchestrator level ASK overrides standing grant (returns None).
+            with mock.patch("agent_rocko.orchestrator_levels.caller_level", return_value=(ASK, capsule_id)):
+                seen["mem_under_ask"] = auth.authorize(mem_inv)
+            # Orchestrator level READ_ONLY overrides standing grant (raises MediatedToolPermissionDenied).
+            with mock.patch("agent_rocko.orchestrator_levels.caller_level", return_value=(READ_ONLY, capsule_id)):
+                try:
+                    auth.authorize(mem_inv)
+                    seen["mem_under_ro"] = "unexpected"
+                except MediatedToolPermissionDenied:
+                    seen["mem_under_ro"] = "denied"
+            return "checked"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        holder["stack"] = stack
+        stack.create_sub("sub-ping")
+
+        # Grant creation rejects forbidden self-build and connection tools up front.
+        for bad_tool in (
+            "application.self_build.application_update",
+            "application.self_build.application_restart",
+            "application.models.fleet.effects:endpoints.harness_save",
+        ):
+            with self.assertRaises(ValueError):
+                stack.authority.standing.grant(
+                    LOCAL_USER,
+                    capsule_id="rocko",
+                    grant_id=f"bad-{abs(hash(bad_tool))}",
+                    allowed_tools=(bad_tool,),
+                )
+
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="rocko",
+            grant_id="rocko-standing",
+            allowed_trigger_kinds=("agent",),
+            allowed_sender_ids=("sub-ping",),
+            note="",
+        )
+        stack.fabric.enqueue_message(
+            message_id="sub-to-rocko-1",
+            sender_capsule_id="sub-ping",
+            recipient_capsule_id="rocko",
+            message_type="status",
+            visibility="summary",
+            payload={"ping": True},
+            deadline_at_ns=None,
+            command_id="cmd-sub-to-rocko-1",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="rocko")["rocko"]["status"], "completed")
+        self.assertIsNone(seen["bound"])
+        self.assertEqual(seen["preview"], (None, None))
+        self.assertIsNone(seen["upd"])
+        self.assertIsNone(seen["rst"])
+        self.assertIsNone(seen["conn"])
+        self.assertIsNotNone(seen["mem_ok"])
+        self.assertIsNone(seen["mem_under_ask"])
+        self.assertEqual(seen["mem_under_ro"], "denied")
+
+    def test_codex_hardening_coordination_prefix_guard_policy_retry_and_lifecycle(self):
+        from agent_rocko.durable_agent_graph import DurableAgentGraphConflict
+        from agent_rocko.mediated_tool_contracts import MediatedToolGrantRefused
+        from agent_rocko.orchestrator_levels import ASK
+
+        holder: dict[str, _Wave21Stack] = {}
+        seen: dict = {}
+        mode = ["no_grant"]
+
+        def on_execute(request):
+            stack = holder["stack"]
+            capsule_id = "sub-hard"
+            auth = stack.authority
+            op_id, wl_id, _ = stack.fabric._chat_tool_operation_ids(capsule_id, request.request_id)
+            snap = stack.fabric._operation_authority(op_id).snapshot()
+            wl = snap.workloads[0]
+
+            # P1-1: Typed coordination dispatch from a mailbox wake MUST enforce standing grants & ASK kill-switch.
+            coord_ctx = ApplicationServiceContext(
+                f"coord-{mode[0]}-{request.request_id[:8]}",
+                ApplicationPrincipal.internal(f"capsule/{capsule_id}", ("tool:invoke", "orchestrators:manage")),
+                operation_id=op_id,
+                mediated_workload_id=wl_id,
+                mediated_lease_id=wl.lease_id,
+                mediated_fencing_token=wl.fencing_token,
+                coordination_action="create",
+            )
+            coord_payload = {
+                "action": "create",
+                "capsule_id": f"child-{mode[0]}",
+                "name": "Helper",
+                "objective": "Assist on wake",
+                "origin": "delegated",
+                "parent_capsule_id": capsule_id,
+                "capsule_kind": "worker",
+                "capability_ids": ["orchestrators.read"],
+                "can_create_children": False,
+                "max_descendant_depth": 0,
+                "command_id": f"cmd-child-{mode[0]}",
+            }
+            coord_res = stack.registry.invoke("orchestrators.manage", coord_ctx, coord_payload)
+            seen[f"coord_{mode[0]}"] = coord_res
+
+            if mode[0] == "with_grant":
+                # P1-1 ASK kill-switch on typed coordination.
+                with mock.patch("agent_rocko.orchestrator_levels.saved_settings", return_value={"orchestrator_levels": {capsule_id: ASK}}):
+                    coord_ask = stack.registry.invoke(
+                        "orchestrators.manage",
+                        ApplicationServiceContext(
+                            f"coord-ask-{request.request_id[:8]}",
+                            ApplicationPrincipal.internal(f"capsule/{capsule_id}", ("tool:invoke", "orchestrators:manage")),
+                            operation_id=op_id,
+                            mediated_workload_id=wl_id,
+                            mediated_lease_id=wl.lease_id,
+                            mediated_fencing_token=wl.fencing_token,
+                            coordination_action="create",
+                        ),
+                        {**coord_payload, "capsule_id": "child-ask", "command_id": "cmd-child-ask"},
+                    )
+                    seen["coord_ask"] = coord_ask
+
+                # P1-5: Shared VME replace is NOT in the standing-specific action policy.
+                vme_inv = stack.make_invocation(
+                    capsule_id=capsule_id,
+                    request_id=request.request_id,
+                    invocation_id=f"inv-vme-{request.request_id}",
+                    tool_id="application.vme.projects",
+                    arguments={"payload_json": json.dumps({"action": "replace", "project_id": "p-1"})},
+                )
+                seen["vme_replace"] = auth.authorize(vme_inv)
+
+                # P1-5: recover_workflow requires exact operator approval, never standing grant.
+                rec_wf_inv = stack.make_invocation(
+                    capsule_id=capsule_id,
+                    request_id=request.request_id,
+                    invocation_id=f"inv-recwf-{request.request_id}",
+                    tool_id="application.orchestrators.manage",
+                    arguments={"payload_json": json.dumps({"action": "recover_workflow", "workflow_id": "wf-unrelated"})},
+                )
+                seen["recover_wf"] = auth.authorize(rec_wf_inv)
+
+                # P1-4: Generic run_workflow on an unrelated workflow is REFUSED.
+                run_wf_inv = stack.make_invocation(
+                    capsule_id=capsule_id,
+                    request_id=request.request_id,
+                    invocation_id=f"inv-runwf-{request.request_id}",
+                    tool_id="application.orchestrators.manage",
+                    arguments={"payload_json": json.dumps({"action": "run_workflow", "workflow_id": "wf-unrelated", "run_id": "r-1"})},
+                )
+                seen["run_unrelated_wf"] = auth.authorize(run_wf_inv)
+
+                # P2-1: message_transition on a control message is REFUSED at both auth and execution!
+                ctrl_trans_inv = stack.make_invocation(
+                    capsule_id=capsule_id,
+                    request_id=request.request_id,
+                    invocation_id=f"inv-mtrans-ctrl-{request.request_id}",
+                    tool_id="application.orchestrators.manage",
+                    arguments={"payload_json": json.dumps({
+                        "action": "message_transition",
+                        "owner_capsule_id": capsule_id,
+                        "message_id": "ctrl-msg-1",
+                        "state": "acknowledged",
+                        "command_id": "cmd-mtrans-ctrl",
+                    })},
+                )
+                seen["ctrl_transition"] = auth.authorize(ctrl_trans_inv)
+                ctrl_exec_ctx = ApplicationServiceContext(
+                    f"exec-mtrans-ctrl-{request.request_id[:8]}",
+                    ApplicationPrincipal.internal(f"capsule/{capsule_id}", ("tool:invoke", "orchestrators:manage")),
+                    operation_id=op_id,
+                    mediated_workload_id=wl_id,
+                    mediated_lease_id=wl.lease_id,
+                    mediated_fencing_token=wl.fencing_token,
+                    task_grant={"stream_id": "s", "event_id": "e", "event_hash": "0" * 64},
+                )
+                seen["ctrl_exec"] = stack.registry.invoke(
+                    "orchestrators.manage",
+                    ctrl_exec_ctx,
+                    {
+                        "action": "message_transition",
+                        "owner_capsule_id": capsule_id,
+                        "message_id": "ctrl-msg-1",
+                        "state": "acknowledged",
+                        "command_id": "cmd-mtrans-ctrl-exec",
+                    },
+                )
+                ok_trans_inv = stack.make_invocation(
+                    capsule_id=capsule_id,
+                    request_id=request.request_id,
+                    invocation_id=f"inv-mtrans-ok-{request.request_id}",
+                    tool_id="application.orchestrators.manage",
+                    arguments={"payload_json": json.dumps({
+                        "action": "message_transition",
+                        "owner_capsule_id": capsule_id,
+                        "message_id": "wake-coord-2",
+                        "state": "acknowledged",
+                        "command_id": "cmd-mtrans-ok",
+                    })},
+                )
+                seen["ok_transition"] = auth.authorize(ok_trans_inv)
+
+                # P2-3 + P1-3: Authorize once, add a newer grant, retry without previous -> MUST NOT double-charge;
+                # guard_standing_preparation succeeds before revoke, fails after 24h expiry, and fails after revoke!
+                mem_inv = stack.make_invocation(
+                    capsule_id=capsule_id,
+                    request_id=request.request_id,
+                    invocation_id=f"inv-guard-{request.request_id}",
+                    tool_id="application.orchestrators.manage",
+                    arguments={"payload_json": json.dumps({
+                        "action": "memory_save",
+                        "capsule_id": capsule_id,
+                        "memory_id": "m-guard",
+                        "kind": "note",
+                        "title": "Guard",
+                        "content": "Serialized check",
+                        "command_id": "cmd-m-guard",
+                    })},
+                )
+                first_app = auth.authorize(mem_inv)
+                seen["first_app"] = first_app
+                with auth.guard_standing_preparation(mem_inv, first_app):
+                    seen["guard_ok"] = True
+
+                # P1-1: Level switching to ASK after initial approval MUST refuse inside guard_standing_preparation!
+                with mock.patch("agent_rocko.orchestrator_levels.saved_settings", return_value={"orchestrator_levels": {capsule_id: ASK}}):
+                    try:
+                        with auth.guard_standing_preparation(mem_inv, first_app):
+                            seen["guard_ask"] = "unexpected"
+                    except MediatedToolGrantRefused:
+                        seen["guard_ask"] = "refused"
+
+                # P2-5: Replay cache watermark is preserved across reservations (non-zero, not evicted).
+                sub_cap = stack.fabric._chat_capsule(capsule_id)
+                from agent_rocko.harness_event_store import session_stream_id as _ssid
+                cache_entry = auth.standing._stream_cache.get(_ssid(sub_cap.session))
+                seen["cache_watermark"] = 0 if cache_entry is None else cache_entry["last_seq"]
+
+                # Add a second newer grant, then retry authorize(mem_inv, previous=None): must reuse original grant!
+                auth.standing.grant(
+                    LOCAL_USER,
+                    capsule_id=capsule_id,
+                    grant_id="newer-grant",
+                    max_daily_effects=5,
+                    allowed_trigger_kinds=("agent",),
+                )
+                retry_app = auth.authorize(mem_inv)
+                seen["retry_same"] = (retry_app == first_app)
+
+                # P2-3: After 24h invocation expiry, guard_standing_preparation & revalidation MUST refuse even though grant is 30d!
+                expired_inv_ns = time.time_ns() + 90_000 * 1_000_000_000
+                with mock.patch("agent_rocko.standing_autonomous_grants.time.time_ns", return_value=expired_inv_ns):
+                    try:
+                        with auth.guard_standing_preparation(mem_inv, first_app):
+                            seen["guard_expired"] = "unexpected"
+                    except MediatedToolGrantRefused:
+                        seen["guard_expired"] = "refused"
+
+                # P1-3: Revoke grant mid-turn -> guard_standing_preparation MUST immediately refuse!
+                auth.standing.revoke(LOCAL_USER, capsule_id=capsule_id, grant_id="primary-grant")
+                try:
+                    with auth.guard_standing_preparation(mem_inv, first_app):
+                        seen["guard_revoked"] = "unexpected"
+                except MediatedToolGrantRefused:
+                    seen["guard_revoked"] = "refused"
+            return "done"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        holder["stack"] = stack
+        stack.create_sub("sub-hard")
+
+        # P1-2: Agent graph MUST reject reserved host.standing.* command_id prefix on BOTH _commit AND create_shared_capsule!
+        with self.assertRaises(DurableAgentGraphConflict):
+            stack.fabric.create_goal(
+                goal_id="g-spoof",
+                owner_capsule_id="sub-hard",
+                parent_goal_id=None,
+                objective="Try claiming revoke id",
+                acceptance_check_ids=("chk",),
+                deadline_at_ns=None,
+                command_id="host.standing.revoke.0000",
+            )
+        with self.assertRaises(DurableAgentGraphConflict):
+            stack.fabric.create_capsule(
+                capsule_id="sub-spoof-shared",
+                parent_capsule_id="rocko",
+                capsule_kind="worker",
+                origin="delegated",
+                name="Spoof",
+                objective="Try claiming via create_shared_capsule",
+                isolation_level="logical",
+                project_ids=(),
+                capability_ids=("orchestrators.read",),
+                can_create_children=False,
+                max_descendant_depth=0,
+                command_id="host.standing.revoke.shared",
+                _initial_grantees=(("capsule", "rocko"),),
+            )
+
+        # P2-6: Small max_daily_effects with omitted max_effects_per_wake succeeds & derives wake cap;
+        # unsupported/forbidden allowed_tools entries are rejected up front.
+        small = stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-hard",
+            grant_id="small-cap-test",
+            max_daily_effects=5,
+            command_id="cmd-small-cap",
+        )
+        self.assertEqual(small["max_effects_per_wake"], 5)
+        stack.authority.standing.revoke(LOCAL_USER, capsule_id="sub-hard", grant_id="small-cap-test")
+
+        for bad_spec in (
+            "application.orchestrators.manage:retire_capsules",
+            "application.orchestrators.manage:recover_workflow",
+            "application.vme.projects:replace",
+            "unknown.tool.id",
+        ):
+            with self.assertRaises(ValueError):
+                stack.authority.standing.grant(
+                    LOCAL_USER,
+                    capsule_id="sub-hard",
+                    grant_id=f"bad-spec-{abs(hash(bad_spec))}",
+                    allowed_tools=(bad_spec,),
+                )
+
+        # P2-2: Exact retry with absolute expires_at_ns succeeds even when moving clock is <60s before expiry;
+        # mismatched retry with same command_id or grant_id raises ValueError!
+        abs_exp = time.time_ns() + 120 * 1_000_000_000
+        g_abs = stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-hard",
+            grant_id="abs-retry-test",
+            expires_at_ns=abs_exp,
+            command_id="cmd-abs-retry",
+        )
+        near_exp_ns = abs_exp - 10 * 1_000_000_000
+        with mock.patch("agent_rocko.standing_autonomous_grants.time.time_ns", return_value=near_exp_ns):
+            g_abs_retry = stack.authority.standing.grant(
+                LOCAL_USER,
+                capsule_id="sub-hard",
+                grant_id="abs-retry-test",
+                expires_at_ns=abs_exp,
+                command_id="cmd-abs-retry",
+            )
+            self.assertEqual(g_abs_retry["grant_id"], g_abs["grant_id"])
+        with self.assertRaises(ValueError):
+            stack.authority.standing.grant(
+                LOCAL_USER,
+                capsule_id="sub-hard",
+                grant_id="abs-retry-different",
+                expires_at_ns=abs_exp,
+                command_id="cmd-abs-retry",
+            )
+        stack.authority.standing.revoke(LOCAL_USER, capsule_id="sub-hard", grant_id="abs-retry-test")
+
+        # Enqueue a control message in sub-hard's mailbox to test P2-1 control transition refusal.
+        snap_before_ctrl = stack.fabric.agent_graph.snapshot()
+        mb_sub_hard = next(m for m in snap_before_ctrl.mailboxes if m.owner_agent_id == "sub-hard")
+        stack.fabric.agent_graph.enqueue_message(
+            expected_graph_revision=snap_before_ctrl.revision,
+            expected_mailbox_revision=mb_sub_hard.revision,
+            message_id="ctrl-msg-1",
+            sender_agent_id="system/resource-broker",
+            recipient_agent_id="sub-hard",
+            message_type="control",
+            visibility="private",
+            created_at_ns=time.time_ns(),
+            payload={"action": "cancel_lease", "lease_id": "lease-1"},
+            deadline_at_ns=None,
+            command_id="cmd-ctrl-msg-1",
+        )
+
+        # Pass 1 (no active grant): typed coordination MUST be refused!
+        mode[0] = "no_grant"
+        stack.fabric.enqueue_message(
+            message_id="wake-coord-1",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-hard",
+            message_type="assignment",
+            visibility="summary",
+            payload={"step": "coord1"},
+            deadline_at_ns=None,
+            command_id="cmd-wake-coord-1",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-hard")["sub-hard"]["status"], "completed")
+        self.assertFalse(seen["coord_no_grant"].ok)
+        self.assertEqual(seen["coord_no_grant"].status, 403)
+
+        # Pass 2 (active grant): typed coordination succeeds; ASK, VME replace, unrelated run_workflow,
+        # control transition, 24h expiry, and revoked guard_preparation are all properly blocked!
+        mode[0] = "with_grant"
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-hard",
+            grant_id="primary-grant",
+            max_daily_effects=10,
+            max_effects_per_wake=5,
+            allowed_trigger_kinds=("agent",),
+            lifetime_seconds=30 * 86_400,
+        )
+        stack.fabric.enqueue_message(
+            message_id="wake-coord-2",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-hard",
+            message_type="assignment",
+            visibility="summary",
+            payload={"step": "coord2"},
+            deadline_at_ns=None,
+            command_id="cmd-wake-coord-2",
+        )
+        self.assertEqual(stack.wake.run_once(capsule_id="sub-hard")["sub-hard"]["status"], "completed")
+        self.assertTrue(seen["coord_with_grant"].ok, seen["coord_with_grant"])
+        self.assertFalse(seen["coord_ask"].ok)
+        self.assertEqual(seen["coord_ask"].status, 403)
+        self.assertIsNone(seen["vme_replace"])
+        self.assertIsNone(seen["recover_wf"])
+        self.assertIsNone(seen["run_unrelated_wf"])
+        self.assertIsNone(seen["ctrl_transition"])
+        self.assertFalse(seen["ctrl_exec"].ok)
+        self.assertEqual(seen["ctrl_exec"].status, 403)
+        self.assertIsNotNone(seen["ok_transition"])
+        self.assertIsNotNone(seen["first_app"])
+        self.assertTrue(seen["guard_ok"])
+        self.assertEqual(seen["guard_ask"], "refused")
+        self.assertGreater(seen["cache_watermark"], 0)
+        self.assertTrue(seen["retry_same"])
+        self.assertEqual(seen["guard_expired"], "refused")
+        self.assertEqual(seen["guard_revoked"], "refused")
+
+        # Verify newer-grant was NOT charged by the crash-safe retry!
+        st = stack.authority.standing.status(LOCAL_USER, capsule_id="sub-hard")
+        newer = next(g for g in st["grants"] if g["grant_id"] == "newer-grant")
+        self.assertEqual(newer["daily_effects_used"], 0)
+
+        # P2-7: Archived capsule shows status='inactive_capsule' and active_count=0!
+        snap1 = stack.fabric.agent_graph.snapshot()
+        c1 = next(c for c in snap1.capsules if c.capsule_id == "sub-hard")
+        stack.fabric.agent_graph.transition_capsule(
+            "sub-hard",
+            "cancelled",
+            expected_graph_revision=snap1.revision,
+            expected_capsule_revision=c1.revision,
+            observed_at_ns=time.time_ns(),
+            checkpoint_id=None,
+            command_id="cmd-sub-cancel",
+        )
+        snap2 = stack.fabric.agent_graph.snapshot()
+        c2 = next(c for c in snap2.capsules if c.capsule_id == "sub-hard")
+        stack.fabric.agent_graph.transition_capsule(
+            "sub-hard",
+            "archived",
+            expected_graph_revision=snap2.revision,
+            expected_capsule_revision=c2.revision,
+            observed_at_ns=time.time_ns(),
+            checkpoint_id=None,
+            command_id="cmd-sub-archive",
+        )
+        archived_status = stack.authority.standing.status(LOCAL_USER, capsule_id="sub-hard")
+        self.assertEqual(archived_status["active_count"], 0)
+        newer_after = next(g for g in archived_status["grants"] if g["grant_id"] == "newer-grant")
+        self.assertEqual(newer_after["status"], "inactive_capsule")
+
+
+if __name__ == "__main__":
+    unittest.main()
