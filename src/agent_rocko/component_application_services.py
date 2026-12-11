@@ -579,6 +579,8 @@ def _component_installability_projection(
             dependency = resolve(dependency_id)
             if dependency["status"] != "ready":
                 blockers.append(blocker("dependency_not_installable", dependency_id))
+                if components[dependency_id]["install_method"] == "built_in":
+                    blockers.extend(dependency["blockers"])
 
         # Preserve first-cause order while preventing repeated blocker noise.
         unique_blockers: list[dict[str, str]] = []

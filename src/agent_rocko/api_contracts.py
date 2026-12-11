@@ -213,7 +213,7 @@ _OPENAPI_QUERY_PARAMETER_SCHEMAS: Mapping[tuple[str, str], Mapping[str, Any]] = 
                 }
             ),
             ("canvases.read", "action"): MappingProxyType(
-                {"type": "string", "enum": ["snapshot", "directory", "events", "inspect_workspace_file", "preview.view", "preview.frame", "preview.lookup"]}
+                {"type": "string", "enum": ["snapshot", "directory", "events", "inspect_workspace_file", "preview.view", "preview.frame", "preview.lookup", "live_browser.status"]}
             ),
             ("canvases.read", "canvas_id"): MappingProxyType(
                 {
