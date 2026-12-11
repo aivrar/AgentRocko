@@ -20,6 +20,8 @@ to it until you create an agent (a capsule) with `application.orchestrators.crea
 - Leaf helpers use `capsule_kind` `worker` or `reviewer`, `can_create_children: false`, and **no** `conversation` field.
 - `capability_ids` decides which AR tools the agent may use. `[]` means none.
 - Check the result with `application.orchestrators.read` `{"action": "capsule", "capsule_id": "<id>"}`.
+  - Since `5e4022a`, when a capsule's mailbox would exceed the 64 KiB mediated tool result limit, `capsule` keeps the `capsule` record intact, omits inline `mailbox.messages` (`messages: []`, `messages_omitted: true`, `message_count`), and returns `mailbox.inbox_request` (e.g. `{"action": "inbox", "capsule_id": "rocko", "limit": 20}`).
+  - Page through mailbox messages with `application.orchestrators.read` `{"action": "inbox", "capsule_id": "<id>", "limit": 5}` — proven live on `rocko` (`message_count: 48`, returned 5 messages with `has_older: true`, `next_before_sequence: 44`, `requested_limit: 5`, top-level `next_sequence: 49`).
 
 Agents I created and verified:
 
