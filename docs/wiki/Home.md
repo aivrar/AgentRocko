@@ -22,7 +22,7 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 |---|---|---|
 | [Self-Check-and-Logs](Self-Check-and-Logs.md) | Configured and available models, backup order, CLI sign-ins, searching failure logs, which model actually ran, diagnosing a failed workflow | Proven |
 | [Tools-and-Memory](Tools-and-Memory.md) | Finding and loading tools, exact payloads, durable memory, pinned rules, approval boundaries | Proven |
-| [GitHub-Connector](GitHub-Connector.md) | Account lookup, repo reads, paging, code search, security alerts, Discussions, queued writes | Reads proven; writes not yet |
+| [GitHub-Connector](GitHub-Connector.md) | Account lookup, repo reads, paging, code search, security alerts, Discussions, filing bug issues (`github.report_upstream_bug`), posting discussion comments (`github.comment_discussion`), approval-gated writes | Reads and issue/discussion writes proven; upstream fix PRs not yet |
 | [Hardware-and-Components](Hardware-and-Components.md) | Read-only hardware and host checks, optional-component availability, CLI versions and sign-ins | Proven (read-only) |
 | [Delegation-and-Review](Delegation-and-Review.md) | Creating helper agents from profiles, workflows, cross-provider independent review (Grok, Haiku, Codex GPT-6.2-Sol via explicit route), automatic repair rounds, reading outputs | Proven; a Sol `approved` verdict and the fixed Codex reviewer route not yet |
 | [Workspace-Tools](Workspace-Tools.md) | Canvas directory and tool discovery for Live Browser and Schedules | Canvas listing proven; Live Browser and Schedules status not yet proven |
