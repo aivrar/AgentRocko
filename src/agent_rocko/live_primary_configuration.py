@@ -31,6 +31,7 @@ class PrimaryState:
     reason: str | None = None
     pending_provider: str | None = None
     pending_endpoint: str | None = None
+    applied_revision: int | None = None
 
 
 def legacy_effort_unchanged(root, start, executor):
@@ -88,7 +89,14 @@ class LivePrimary:
         self.loaded = (selection(manager.running_settings or {"cli": {}}, manager.store.snapshot()["routes"])
                        if self.runtime.worker is not None else (None, None, None))
         env = manager.startup_environment if self.runtime.worker is not None else {}
-        self.state = PrimaryState(self.runtime.worker, env.get("AR_HARNESS_WORKER_TRANSPORT"), env.get("AR_HARNESS_PRIMARY_ROUTE_REF"))
+        startup_rev = (manager.loaded_settings or {}).get("revision")
+        applied_rev = startup_rev if (self.runtime.worker is not None and isinstance(startup_rev, int) and not isinstance(startup_rev, bool)) else None
+        self.state = PrimaryState(
+            self.runtime.worker,
+            env.get("AR_HARNESS_WORKER_TRANSPORT"),
+            env.get("AR_HARNESS_PRIMARY_ROUTE_REF"),
+            applied_revision=applied_rev,
+        )
 
     def follow(self):
         m = self.manager
@@ -209,7 +217,14 @@ class LivePrimary:
         if pool := getattr(self.runtime, "account_pool", None):
             pool.bind_primary(worker)
         self.runtime.worker = worker
-        return PrimaryState(worker, exported.get("AR_HARNESS_WORKER_TRANSPORT"), exported.get("AR_HARNESS_PRIMARY_ROUTE_REF"))
+        snap_rev = snapshot.get("revision") if isinstance(snapshot, dict) else None
+        applied_rev = snap_rev if (isinstance(snap_rev, int) and not isinstance(snap_rev, bool)) else None
+        return PrimaryState(
+            worker,
+            exported.get("AR_HARNESS_WORKER_TRANSPORT"),
+            exported.get("AR_HARNESS_PRIMARY_ROUTE_REF"),
+            applied_revision=applied_rev,
+        )
 
     def _endpoint_executor(self, row, saved, timeout, limits, publish_budget):
         m = self.manager

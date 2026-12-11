@@ -779,3 +779,42 @@ def test_has_paused_chat_on_with_branch_stores_does_not_recurse(tmp_path):
     core._all_stores = lambda: (core, branch)  # type: ignore[method-assign]
     route = ModelRoute("openai.codex-cli", "http://127.0.0.1:18001/v1", "gpt-6.2-sol")
     assert core.has_paused_chat_on(route) is False
+
+
+def test_live_primary_tracks_applied_revision_separately_from_loaded_revision(serving, monkeypatch):
+    """Grok+Sol reviewed fix: harness.primary.applied_revision tracks live hot-swaps while loaded.revision stays startup-pinned."""
+    m, harness, _ = serving
+    monkeypatch.setattr("agent_rocko.gateway_cli_routes.account_runtime_installed", lambda *_: True)
+
+    initial_status = m.status()
+    startup_loaded_rev = (initial_status["harness"]["loaded"] or {}).get("revision")
+    assert initial_status["harness"]["primary"]["applied_revision"] == (
+        startup_loaded_rev if harness.runtime.worker is not None else None
+    )
+
+    first = save(m, cli=account(model="opus", effort="high"))
+    first_status = m.status()
+    assert first_status["harness"]["primary"]["apply_mode"] == "live"
+    assert first_status["harness"]["primary"]["applied_revision"] == first["saved"]["revision"]
+    assert (first_status["harness"]["loaded"] or {}).get("revision") == startup_loaded_rev
+
+    # While a turn holds the primary, saving queues when_idle and preserves the prior applied_revision.
+    with harness.runtime.primary_changes.using():
+        saved = save(m, cli=account(model="sonnet", effort="medium"))
+        pending_status = m.status()
+        assert pending_status["harness"]["primary"]["apply_mode"] == "when_idle"
+        assert pending_status["harness"]["primary"]["applied_revision"] == first["saved"]["revision"]
+
+    # Once idle, live hot-swap applies: primary.applied_revision advances while loaded.revision stays startup-pinned.
+    live_status = m.status()
+    assert live_status["harness"]["primary"]["apply_mode"] == "live"
+    assert live_status["harness"]["primary"]["loaded_model"] == "sonnet"
+    assert live_status["harness"]["primary"]["applied_revision"] == saved["saved"]["revision"]
+    assert (live_status["harness"]["loaded"] or {}).get("revision") == startup_loaded_rev
+
+    # A failed hot-swap preserves the last successfully applied_revision.
+    monkeypatch.setattr(m.live_primary, "_install", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("boom")))
+    save(m, cli=account(model="haiku", effort="low"))
+    failed_status = m.status()
+    assert failed_status["harness"]["primary"]["apply_mode"] == "restart_required"
+    assert failed_status["harness"]["primary"]["applied_revision"] == saved["saved"]["revision"]

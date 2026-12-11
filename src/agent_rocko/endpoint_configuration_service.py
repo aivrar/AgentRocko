@@ -533,7 +533,8 @@ class EndpointConfigurationManager:
                 result["restart_required"] = credentials_changed or other_saved != other_loaded
                 result["apply_mode"] = live.mode
             primary.update(loaded_route_ref=live.route_ref, loaded_transport=live.transport,
-                           apply_mode=live.mode, apply_reason=live.reason)
+                           apply_mode=live.mode, apply_reason=live.reason,
+                           applied_revision=live.applied_revision)
             from .local_primary import LocalPrimaryExecutor
             worker = live.worker
             primary["loaded_model"] = worker.route.model if worker is not None else None
