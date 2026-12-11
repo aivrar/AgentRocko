@@ -84,6 +84,11 @@ For `implementation.read`, `application.contracts.read` examples now list all si
 - `application.history.read` with `{"action": "search", "query": "logs.integrity_failed", "limit": 3}` returned three matches in capsule `rocko`.
 - `application.workspaces.read` with `{"action": "experiments"}` listed saved and pending workspace copies. Both lists were empty.
 - `application.components.read` with `{"action": "availability", "query": "tts.", "limit": 10}` reported installation state and dependency blockers. All 10 returned components were absent and blocked from installation.
+- `application.artifacts.read` verified live for `storage_budget`, `curation_collections`, and `media_page` (`family: "audio"`).
+- `application.observability.read` verified live for `trace` (`identity_name: "operation_id"`, content-free event stream with `next_sequence`).
+- `application.settings.read` verified live for `view: "effective"`, `scopes: ["user:user"]`.
+- `application.capabilities.discover` returns `view: "bounded"` with `pages.capabilities` (follow `next_offset` with `offset`, or pass `{"item": "<capability_id>"}` for one full definition). Since `7d420f8`, `authorized` accurately reflects the capsule's granted capabilities (proven on `rocko`: `artifacts.read`, `observability.read`, and `settings.read` all report `authorized: true`; only excluded recursive chat capabilities `harness.chat` and `orchestrators.chat` report `false`).
+- `application.orchestrators.read` `{"action": "skill_catalog", "capsule_id": "rocko", "limit": 10}` and `application.self_build.application_update_status` verified live (HTTP 200).
 
 ## Not yet proven
 
