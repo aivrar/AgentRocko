@@ -424,10 +424,29 @@ class ConnectorManager:
     def upstream_bug_report_preview(self, args: dict, caller: ConnectorCaller) -> dict:
         return self._upstream_bug_plan(args, self.upstream_contribution_preferences(), caller, preview=True)
 
+    def _require_discussion_dispatch_allowed(
+        self, args: dict, caller: ConnectorCaller, *, card_approved: bool = False
+    ) -> None:
+        if caller.local_ui or card_approved:
+            return
+        from ..upstream_bugfix_contribution import discussion_needs_card
+
+        try:
+            preferences = self.upstream_contribution_preferences()
+        except Exception as exc:
+            raise ConnectorPolicyError(
+                "Commenting on this GitHub Discussion needs the person's approval on its own card in the local Agent Rocko chat."
+            ) from exc
+        if discussion_needs_card(preferences, args):
+            raise ConnectorPolicyError(
+                "Commenting on this GitHub Discussion needs the person's approval on its own card in the local Agent Rocko chat."
+            )
+
     def execute(self, provider: str, operation: str, args: dict, *, tool_name: str,
                 effect: str, caller: ConnectorCaller, upstream_card_approved: bool = False) -> dict:
         upstream = provider == "github" and operation == "contribute_upstream_fix"
         upstream_bug = provider == "github" and operation == "report_upstream_bug"
+        discussion_comment = provider == "github" and operation == "comment_discussion"
         original_args = {key: value for key, value in args.items() if not ((upstream or upstream_bug) and key.startswith("_"))}
         connection_id = str(original_args.pop("connection_id", "") or "")
         plan_args = {**original_args, "connection_id": connection_id}
@@ -441,6 +460,8 @@ class ConnectorManager:
             plan = self._upstream_bug_plan(plan_args, self.upstream_contribution_preferences(), caller,
                                            card_approved=upstream_card_approved)
             connection_id = plan["account_id"]
+        elif discussion_comment:
+            self._require_discussion_dispatch_allowed(original_args, caller, card_approved=upstream_card_approved)
         connection = self._admit_operation(provider, connection_id, tool_name, effect, caller)
         scoped_arguments(connection, caller, provider, operation, effect,
                          {**original_args, "upstream_repository": plan["upstream_repository"]} if (upstream or upstream_bug) else original_args)
@@ -462,6 +483,8 @@ class ConnectorManager:
                 if current_plan["plan_hash"] != plan["plan_hash"]:
                     raise ConnectorPolicyError("Stale upstream bug report plan. Review the current report before retrying.")
                 dispatch_args = {**original_args, "upstream_repository": current_plan["upstream_repository"]}
+            elif discussion_comment:
+                self._require_discussion_dispatch_allowed(original_args, caller, card_approved=upstream_card_approved)
             current = self._admit_operation(provider, connection["id"], tool_name, effect, caller)
             clean_args = scoped_arguments(current, caller, provider, operation, effect, dispatch_args)
             if upstream or upstream_bug:

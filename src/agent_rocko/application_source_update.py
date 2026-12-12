@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import threading
 import time
 
@@ -23,6 +24,15 @@ from .notification_route_recovery import retryable_route_unavailable, notificati
 from .harness_settings import FULL_AUTO_NEVER_ASKS_ENV
 
 HEADER = 'AGENT_ROCKO_APPLICATION_SOURCE_UPDATE\t1'
+ROLLBACK_REASON_HEADER = 'AGENT_ROCKO_APPLICATION_SOURCE_ROLLBACK\t1'
+ROLLBACK_REASONS = frozenset({
+    'apply-failed',
+    'interrupted-update',
+    'health-failed',
+    'backend-lost',
+    'setup-failed',
+    'source-update-start-failed',
+})
 EVENT = 'application.source.result'
 TERMINAL = {'completed', 'rolled_back', 'cancelled'}
 # G1 (Source161; the user, 2026-11-03: "Wait for me", as a setting). A self-build that changes the checks which
@@ -334,12 +344,74 @@ class ApplicationSourceUpdates:
             current_source = {'notice': 'Source update metadata needs inspection before a runtime replacement.',
                               'inspection_error': str(error)[:512], 'runtime_replacement_requires_live_backup': True}
         waiting = self._waiting_for() if row is not None and row['state'] == 'queued' else None
+        rollback_reason = (
+            self._read_rollback_reason(host, helper, row)
+            if row is not None and row.get('state') == 'rolled_back'
+            else None
+        )
         return dict(available=True, state='ready' if row is None else row['state'],
                     request=None if row is None else {key: row[key] for key in
                         ('request_id', 'candidate_id', 'checkpoint_id', 'source_revision', 'state')},
                     failure=self.failure, continuation=None if row is None else row.get('continuation_state'),
+                    **({'rollback_reason': rollback_reason} if rollback_reason else {}),
                     **({'active_source': current_source} if current_source else {}),
                     **({'waiting_for': waiting} if waiting is not None else {}))
+
+    def _read_verified_result(self, host, helper, row):
+        result_path = host / 'results' / (row['request_id'] + '.guard')
+        helper.plain(result_path)
+        if result_path.stat().st_size > 4096:
+            raise ValueError('Oversized native result')
+        with result_path.open('rb') as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            raise ValueError('Native result grew beyond its bound')
+        lines = raw.decode('ascii').splitlines()
+        fields = dict(line.split('\t', 1) for line in lines[1:])
+        if len(lines) != 6 or lines[0] != HEADER or fields != dict(request_id=row['request_id'],
+                base_build_id=row['base_build_id'], manifest_sha256=row['source_revision'],
+                checkpoint_id=row['checkpoint_id'], status=fields.get('status')):
+            raise ValueError('Native update result differs from saved request')
+        if fields['status'] not in {'completed', 'rolled_back'}:
+            raise ValueError('Invalid native update outcome')
+        return raw, fields['status']
+
+    def _read_rollback_reason(self, host, helper, row):
+        try:
+            result_path = host / 'results' / (row['request_id'] + '.guard')
+            if not result_path.exists():
+                return None
+            raw, status = self._read_verified_result(host, helper, row)
+            if status != 'rolled_back':
+                return None
+            meta_path = host / 'rollback-reasons' / f"{row['request_id']}.v1"
+            if not meta_path.exists() and not meta_path.is_symlink():
+                return None
+            helper.plain(meta_path)
+            meta_stat = meta_path.lstat()
+            if not stat.S_ISREG(meta_stat.st_mode) or meta_stat.st_size > 512:
+                return None
+            with meta_path.open('rb') as stream:
+                meta_raw = stream.read(513)
+            if len(meta_raw) > 512:
+                return None
+            digest = hashlib.sha256(raw).hexdigest()
+            prefix = (
+                f"{ROLLBACK_REASON_HEADER}\n"
+                f"request_id\t{row['request_id']}\n"
+                f"receipt_sha256\t{digest}\n"
+                f"reason\t"
+            ).encode('ascii')
+            if not meta_raw.startswith(prefix) or not meta_raw.endswith(b'\n'):
+                return None
+            code = meta_raw[len(prefix):-1].decode('ascii')
+            if code not in ROLLBACK_REASONS:
+                return None
+            if meta_raw != prefix + code.encode('ascii') + b'\n':
+                return None
+            return code
+        except (OSError, ValueError, KeyError, UnicodeDecodeError):
+            return None
 
     def _waiting_for(self):
         """What a queued update waits on before it restarts, so the wait isn't silent (Source135)."""
@@ -677,23 +749,9 @@ class ApplicationSourceUpdates:
                 host, helper = self._helper()
                 result_path = host / 'results' / (row['request_id'] + '.guard')
                 if result_path.exists():
-                    helper.plain(result_path)
-                    if result_path.stat().st_size > 4096:
-                        raise ValueError('Oversized native result')
-                    with result_path.open('rb') as stream:
-                        raw = stream.read(4097)
-                    if len(raw) > 4096:
-                        raise ValueError('Native result grew beyond its bound')
-                    lines = raw.decode('ascii').splitlines()
-                    fields = dict(line.split('\t', 1) for line in lines[1:])
-                    if len(lines) != 6 or lines[0] != HEADER or fields != dict(request_id=row['request_id'],
-                            base_build_id=row['base_build_id'], manifest_sha256=row['source_revision'],
-                            checkpoint_id=row['checkpoint_id'], status=fields.get('status')):
-                        raise ValueError('Native update result differs from saved request')
-                    if fields['status'] not in {'completed', 'rolled_back'}:
-                        raise ValueError('Invalid native update outcome')
-                    if row['state'] != fields['status']:
-                        row['state'] = fields['status']
+                    _raw, result_status = self._read_verified_result(host, helper, row)
+                    if row['state'] != result_status:
+                        row['state'] = result_status
                         self._save(row)
                 elif (row['state'] in {'queued', 'restarting'}
                         and not (host / 'active.guard').exists()

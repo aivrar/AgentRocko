@@ -578,6 +578,9 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
                 args = {key: value for key, value in args.items() if not key.startswith("_")}
                 return manager.execute(provider, operation, args, tool_name=tool_name, effect=effect, caller=caller,
                                        upstream_card_approved=_card_approved(context))
+            if provider == "github" and operation == "comment_discussion":
+                return manager.execute(provider, operation, args, tool_name=tool_name, effect=effect, caller=caller,
+                                       upstream_card_approved=_card_approved(context))
             return manager.execute(provider, operation, args, tool_name=tool_name, effect=effect, caller=caller)
         except Exception as error:  # translated to safe, typed service errors
             raise _translate(error) from error
