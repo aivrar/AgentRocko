@@ -50,6 +50,7 @@ PERSON_ONLY_SETTINGS = {
     "safety_self_install": "Rocko changes Self-builds that change safety checks" + _ASK_AGAIN,
     "full_auto_skip_stops": "Rocko changes which Full auto stops run without asking" + _ASK_AGAIN,
     "full_auto_never_asks": "Rocko changes Full auto never asks" + _ASK_AGAIN,
+    "unrestricted_browser": "Rocko changes Unrestricted browser mode" + _ASK_AGAIN,
     "windows_python": "Rocko changes the Windows Python executable" + _ASK_AGAIN,
     "payload_folder": "Rocko changes the AR payload folder" + _ASK_AGAIN,
     "payload_address": "Rocko changes the AR payload address" + _ASK_AGAIN,
@@ -71,7 +72,7 @@ OPTIONAL_FIELDS |= {"rocko_cli_own_tools"}  # Step 5a: Rocko's chat turn on its 
 OPTIONAL_FIELDS.add("cli_tool_discovery_seconds")
 # imgfix2 (A): a worker's image tool starts ComfyUI when none is running (on by default; false turns it off). An
 # ordinary setting: the person and a model's request may change it.
-OPTIONAL_FIELDS |= {"worker_image_starts_comfy"}
+OPTIONAL_FIELDS |= {"worker_image_starts_comfy", "unrestricted_browser"}
 # codextools1 (C): Codex jobs get AR's tools (off by default; true turns it on). An ordinary setting.
 OPTIONAL_FIELDS |= {"cli_job_tools_codex", "cli_tools"}
 # approve1 (B): minutes a chat's approval card waits for an answer before the server declines it (unset: 15; never
@@ -419,6 +420,10 @@ def normalize_settings(value, *, reading_saved=False):
         if type(value["safety_self_install"]) is not bool:
             raise ValueError("Safety self-install must be true or false")
         result["safety_self_install"] = value["safety_self_install"]
+    if "unrestricted_browser" in value:
+        if type(value["unrestricted_browser"]) is not bool:
+            raise ValueError("Unrestricted browser mode must be true or false")
+        result["unrestricted_browser"] = value["unrestricted_browser"]
     if "cli_cache_sessions" in value:
         if type(value["cli_cache_sessions"]) is not bool:
             raise ValueError("CLI cache reuse must be true or false")
@@ -710,9 +715,15 @@ def person_only_values(settings):
     return {"safety_self_install": settings.get("safety_self_install") is True,
             "full_auto_skip_stops": sorted(settings.get("full_auto_skip_stops") or ()),
             "full_auto_never_asks": settings.get("full_auto_never_asks") == UNLOCK_WORD,
+            "unrestricted_browser": settings.get("unrestricted_browser") is True,
             "windows_python": (settings.get("lm_studio") or {}).get("windows_python", ""),
             "payload_folder": settings.get("payload_folder"),  # Baby step 8 (W2a C1)
             "payload_address": settings.get("payload_address")}
+
+
+def unrestricted_browser_enabled(settings) -> bool:
+    """True only when the user explicitly persisted unrestricted_browser=True."""
+    return isinstance(settings, Mapping) and settings.get("unrestricted_browser") is True
 
 
 def person_only_changes(before, after):

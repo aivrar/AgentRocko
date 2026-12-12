@@ -154,7 +154,7 @@ _FILES_FOR_WORKERS_V76 = (
     'and credential folders are always refused.')
 # Source317a: 80 no longer says "allow a repair in deadline_seconds". The lead then sent a limit with every change,
 # and a sent limit was fixed: in TRIAL17B it cut a working repair round. 79 keeps its text.
-_POLICY_VERSION = 84  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow (text is 80's).
+_POLICY_VERSION = 85  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow; Wave 15: 84 memory_save; Wave 7: 85 unrestricted_browser opt-in.
 # Wave 15: 84 adds one own-capsule memory_save per message and says so in its text.
 # The owner chat turn's bounds have one copy, in mediated_model_tools (which also checks saved turns against them).
 OWNER_CHAT_LIMITS = {'max_turns': MAX_OWNER_CHAT_MODEL_TURNS, 'max_total_tool_calls': MAX_OWNER_CHAT_TOOL_CALLS,
@@ -2042,8 +2042,8 @@ class TaskExecutionAuthorization:
             if invocation.tool_id == 'application.models.hub.read':
                 actions = _ACTIONS_V42[invocation.tool_id]
             if invocation.tool_id == 'application.browser.control.effects':
-                from .task_browser_permissions import ACTIONS
-                actions = actions | ACTIONS
+                from .task_browser_permissions import ACTIONS, UNRESTRICTED_ACTIONS
+                actions = actions | ACTIONS | UNRESTRICTED_ACTIONS
             if actions is not None:
                 # Candidate recognition preserves lifecycle denials below; only the
                 # saved grant's version-specific table can actually authorize a call.
@@ -2188,11 +2188,15 @@ class TaskExecutionAuthorization:
                                      component="task_execution_authorization", error=noted,
                                      code="connection_permit_unchecked",
                                      correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
+            browser_effect_checked = False
             if (listed and invocation.tool_id == 'application.browser.control.effects'
                     and payload['action'] != 'vision.describe' and value['policy_version'] >= 39):
-                from .task_browser_permissions import permits
-                permitted = permits(self.fabric, context, payload, value['options'],
-                    {row.payload['invocation_sha256'] for row in rows[1:] if row.event_type == _RESERVE})
+                from .task_browser_permissions import permits, permits_unrestricted
+                browser_effect_checked = True
+                reserved_hashes = {row.payload['invocation_sha256'] for row in rows[1:] if row.event_type == _RESERVE}
+                permitted = permits(self.fabric, context, payload, value['options'], reserved_hashes)
+                if not permitted and value['policy_version'] >= 85:
+                    permitted = permits_unrestricted(self.fabric, context, payload, reserved_hashes)
             if (listed and invocation.tool_id.startswith('application.canvases.')
                     and value['policy_version'] >= 48):
                 from .task_canvas_permissions import permits
@@ -2259,6 +2263,7 @@ class TaskExecutionAuthorization:
                 preview = getattr(self.fabric, 'comfy_model_binding_preview', None)
                 permitted = permitted and callable(preview) and preview(payload) is True
             if (not permitted and stop is None and _NEVER_ASKS in running
+                    and not browser_effect_checked
                     and not self._changes_person_only(invocation, payload)):
                 permitted = True  # Source218: with every stop unlocked, a narrower check's card runs too.
             if not permitted:

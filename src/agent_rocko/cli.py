@@ -2251,11 +2251,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         ProviderCredentialAuthority(credential_root)
                     ),
                 )
+                def _unrestricted_browser_live() -> bool:
+                    try:
+                        from .harness_settings import HarnessSettingsStore, unrestricted_browser_enabled
+
+                        snap = HarnessSettingsStore(composition.state_root).snapshot()
+                        return unrestricted_browser_enabled(snap.get("settings"))
+                    except Exception:
+                        return False
+
                 browser_control_runtime = BrowserControlRuntime(
                     product_artifacts,
                     operation_log=composition.operation_log,
                     resource_broker=composition.resource_broker,
                     owner_instance_id=composition.instance_id,
+                    unrestricted_enabled_reader=_unrestricted_browser_live,
                 )
                 # TQ account connectors: tokens in AR's encrypted connector
                 # vault; OAuth redirects return through this one ingress.

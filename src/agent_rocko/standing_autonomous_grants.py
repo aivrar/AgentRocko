@@ -123,6 +123,17 @@ STANDING_UPSTREAM_CONNECTOR_ACTIONS = frozenset({
     "github.report_upstream_bug",
     "github.comment_discussion",
 })
+STANDING_BROWSER_UNRESTRICTED_ACTIONS = frozenset({
+    "session.open",
+    "session.close",
+    "navigate",
+    "snapshot",
+    "screenshot",
+    "interact",
+    "download",
+    "extract_html",
+    "journal",
+})
 STANDING_ALLOWED_ACTIONS: Mapping[str, frozenset[str]] = {
     "application.orchestrators.manage": STANDING_SAFE_ORCHESTRATOR_ACTIONS,
     "application.orchestrators.create": frozenset({"create"}),
@@ -132,7 +143,7 @@ STANDING_ALLOWED_ACTIONS: Mapping[str, frozenset[str]] = {
     "application.orchestrators.memory_save": frozenset({"memory_save"}),
     "application.orchestrators.capture_skill_candidate": frozenset({"capture_skill_candidate"}),
     "application.models.hub.read": STANDING_HUB_READ_ACTIONS,
-    "application.browser.control.effects": frozenset({"vision.describe"}),
+    "application.browser.control.effects": frozenset({"vision.describe"}) | STANDING_BROWSER_UNRESTRICTED_ACTIONS,
     "application.connectors.invoke.effects": STANDING_UPSTREAM_CONNECTOR_ACTIONS,
 }
 
@@ -869,6 +880,7 @@ class StandingAutonomousGrantAuthority:
         context: Any,
         payload: Mapping[str, Any] | None,
         public_search: bool,
+        reservations: Sequence[Any] = (),
     ) -> bool:
         from .task_execution_authorization import (
             _LIFECYCLE_ACTIONS,
@@ -901,11 +913,25 @@ class StandingAutonomousGrantAuthority:
             return False
 
         if invocation.tool_id == "application.browser.control.effects":
-            return (
-                action == "vision.describe"
-                and isinstance(payload.get("artifact_id"), str)
-                and "session_id" not in payload
-            )
+            if action == "vision.describe":
+                return (
+                    isinstance(payload.get("artifact_id"), str)
+                    and "session_id" not in payload
+                )
+            from .task_browser_permissions import permits_unrestricted
+
+            wake_req_id = origin.get("wake_request_id")
+            wake_id = origin.get("wake_id")
+            wake_hashes = {
+                row.payload["invocation_sha256"]
+                for row in reservations
+                if isinstance(row.payload.get("invocation_sha256"), str)
+                and (
+                    (wake_req_id and row.payload.get("wake_request_id") == wake_req_id)
+                    or (wake_id and row.payload.get("wake_id") == wake_id)
+                )
+            }
+            return permits_unrestricted(self.fabric, context, payload, wake_hashes)
 
         if invocation.tool_id == "application.models.hub.read":
             return True
@@ -1125,6 +1151,7 @@ class StandingAutonomousGrantAuthority:
                         context=context,
                         payload=payload,
                         public_search=public_search,
+                        reservations=selected_entry["reservations"],
                     ),
                     "Action is outside this standing autonomous grant",
                 )
@@ -1156,6 +1183,7 @@ class StandingAutonomousGrantAuthority:
                             context=context,
                             payload=payload,
                             public_search=public_search,
+                            reservations=prior_entry["reservations"],
                         ),
                         "Action is outside this standing autonomous grant",
                     )
@@ -1182,6 +1210,7 @@ class StandingAutonomousGrantAuthority:
                             context=context,
                             payload=payload,
                             public_search=public_search,
+                            reservations=entry["reservations"],
                         ):
                             continue
                         selected_entry = entry

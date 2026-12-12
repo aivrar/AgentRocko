@@ -527,6 +527,7 @@ class BrowserNavigationPolicy:
         *,
         resolver: Callable[[str, int], Sequence[str]] | None = None,
         preview_origins: Sequence[str] = (),
+        allow_unrestricted: bool = False,
     ) -> None:
         self._resolver = resolver or _BoundedDnsResolver()
         normalized = tuple(
@@ -538,10 +539,17 @@ class BrowserNavigationPolicy:
         self.preview_origins = normalize_preview_origins(preview_origins) if preview_origins else ()
         if not set(self.preview_origins) <= set(self.private_origins):
             raise ValueError("preview origins must already be configured private origins")
+        if allow_unrestricted and self.preview_origins:
+            raise ValueError("unrestricted browser policy cannot combine with preview_origins")
+        self.allow_unrestricted = bool(allow_unrestricted)
 
     def for_preview(self, origins):
         return BrowserNavigationPolicy(self.private_origins, resolver=self._resolver,
                                        preview_origins=origins)
+
+    def for_unrestricted(self):
+        return BrowserNavigationPolicy(self.private_origins, resolver=self._resolver,
+                                       allow_unrestricted=True)
 
     def validate_request_method(self, method):
         if self.preview_origins and method.upper() not in {"GET", "HEAD", "OPTIONS"}:
@@ -595,8 +603,10 @@ class BrowserNavigationPolicy:
         return f"{origin_scheme}://{authority}"
 
     def validate(self, url: str, *, policy: str) -> BrowserNavigationDecision:
-        if policy not in {"public", "private_exact"}:
+        if policy not in {"public", "private_exact", "unrestricted"}:
             raise BrowserNavigationRejected("browser navigation policy is unsupported")
+        if policy == "unrestricted" and not self.allow_unrestricted:
+            raise BrowserNavigationRejected("unrestricted browser navigation requires an active unrestricted session")
         parsed, port = self._parts(url, schemes=_ROUTABLE_SCHEMES)
         origin = self._origin(parsed, port)
         if self.preview_origins and (origin not in self.preview_origins
@@ -626,7 +636,7 @@ class BrowserNavigationPolicy:
             mapped = getattr(address, "ipv4_mapped", None)
             if mapped is not None:
                 address = mapped
-            if not address.is_global:
+            if policy == "public" and not address.is_global:
                 raise BrowserNavigationRejected(
                     "public browser navigation resolved to a non-global address; "
                     "for an explicitly authorized, already configured private origin use "
@@ -660,6 +670,16 @@ class BrowserNavigationPolicy:
         authority = f"[{host}]" if ":" in host else host
         if policy == "public":
             return self.validate(f"https://{authority}:{port}/", policy="public").resolved_addresses
+        if policy == "unrestricted":
+            if not self.allow_unrestricted:
+                raise BrowserNavigationRejected("unrestricted browser connection requires an active unrestricted session")
+            addresses = (str(literal),) if literal is not None else tuple(self._resolver(host, port))
+            if not addresses or len(addresses) > MAX_BROWSER_DNS_RESULTS:
+                raise BrowserNavigationRejected("browser target did not resolve safely")
+            try:
+                return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in addresses))
+            except ValueError as exc:
+                raise BrowserNavigationRejected("browser connection address is invalid") from exc
         if policy != "private_exact":
             raise BrowserNavigationRejected("browser connection policy is unsupported")
         allowed = False
@@ -1859,6 +1879,7 @@ class _BrowserSession:
     device: str | None = None
     startup_trace: BrowserStartupTrace = field(default_factory=BrowserStartupTrace)
     preview_policy: BrowserNavigationPolicy | None = None
+    unrestricted_policy: BrowserNavigationPolicy | None = None
     created_request_id: str | None = None
     created_operation_id: str | None = None
 
@@ -2148,6 +2169,7 @@ class BrowserControlRuntime:
         maximum_sessions: int = MAX_BROWSER_SESSIONS,
         maximum_sessions_per_owner: int = MAX_BROWSER_SESSIONS_PER_OWNER,
         queue_size: int = MAX_BROWSER_SESSION_QUEUE,
+        unrestricted_enabled_reader: Callable[[], bool] | None = None,
     ) -> None:
         if not isinstance(artifact_store, ProductArtifactStore):
             raise TypeError("artifact_store must be a ProductArtifactStore")
@@ -2195,6 +2217,16 @@ class BrowserControlRuntime:
         self._reservations: dict[str, _BrowserSession] = {}
         self._orphans: dict[str, _BrowserSession] = {}
         self._draining = False
+        self._unrestricted_enabled_reader = unrestricted_enabled_reader
+
+    def _unrestricted_enabled(self) -> bool:
+        reader = self._unrestricted_enabled_reader
+        if not callable(reader):
+            return False
+        try:
+            return reader() is True
+        except Exception:
+            return False
 
     def _emit(
         self,
@@ -2517,7 +2549,7 @@ class BrowserControlRuntime:
             with session.startup_trace.measure("driver_init"):
                 driver = self.driver_factory.open_session(
                     viewport=session.viewport,
-                    navigation_policy=session.preview_policy or self.navigation_policy,
+                    navigation_policy=session.preview_policy or session.unrestricted_policy or self.navigation_policy,
                     **({} if session.device is None else {"device": session.device}),
                     **timing,
                 )
@@ -2667,9 +2699,24 @@ class BrowserControlRuntime:
     def open_session(
         self, context: ApplicationServiceContext, *, viewport: tuple[int, int],
         device: str | None = None, preview_origins: Sequence[str] = (),
+        policy: str | None = None,
     ) -> dict[str, Any]:
-        policy = self.navigation_policy.for_preview(preview_origins) if preview_origins else None
-        return self._open_session(context, viewport=viewport, device=device, preview_policy=policy)
+        if policy not in {None, "public", "private_exact", "unrestricted"}:
+            raise BrowserControlInvalidRequest("browser session policy is unsupported")
+        if policy == "unrestricted":
+            if preview_origins:
+                raise BrowserControlInvalidRequest("unrestricted browser session cannot combine with preview_origins")
+            if not self._unrestricted_enabled():
+                raise BrowserControlForbidden(
+                    "Unrestricted browser mode is off. Enable it in Settings or Chat permissions first."
+                )
+            unrestricted_policy = self.navigation_policy.for_unrestricted()
+            return self._open_session(
+                context, viewport=viewport, device=device, preview_policy=None,
+                unrestricted_policy=unrestricted_policy,
+            )
+        preview_policy = self.navigation_policy.for_preview(preview_origins) if preview_origins else None
+        return self._open_session(context, viewport=viewport, device=device, preview_policy=preview_policy)
 
     def open_managed_preview(self, context, *, origin, viewport):
         # Internal composition only: the managed static server already owns this
@@ -2703,7 +2750,7 @@ class BrowserControlRuntime:
             raise BrowserControlDriverFailure("Preview frame exceeded its image bound")
         return content
 
-    def _open_session(self, context, *, viewport, device, preview_policy):
+    def _open_session(self, context, *, viewport, device, preview_policy, unrestricted_policy=None):
         if device is not None and device not in BROWSER_DEVICE_PRESETS:
             raise BrowserControlInvalidRequest("browser device preset is not reviewed")
         owner_id = self._owner_id(context)
@@ -2722,6 +2769,7 @@ class BrowserControlRuntime:
             raise BrowserControlInvalidRequest("browser viewport is outside its bound")
         session_id = "browser-" + uuid.uuid4().hex
         now = time.monotonic_ns()
+        track_origin = preview_policy is not None or unrestricted_policy is not None
         session = _BrowserSession(
             session_id,
             owner_id,
@@ -2733,8 +2781,9 @@ class BrowserControlRuntime:
             device=device,
             startup_trace=startup_trace,
             preview_policy=preview_policy,
-            created_request_id=context.request_id if preview_policy else None,
-            created_operation_id=context.operation_id if preview_policy else None,
+            unrestricted_policy=unrestricted_policy,
+            created_request_id=context.request_id if track_origin else None,
+            created_operation_id=context.operation_id if track_origin else None,
         )
         ready: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=1)
         thread = threading.Thread(
@@ -2865,9 +2914,16 @@ class BrowserControlRuntime:
             "last_used_monotonic_ns": session.last_used_ns,
         }
         if session.preview_policy is not None:
+            summary["mode"] = "preview"
             summary["preview_origins"] = list(session.preview_policy.preview_origins)
             summary["created_request_id"] = session.created_request_id
             summary["created_operation_id"] = session.created_operation_id
+        elif session.unrestricted_policy is not None:
+            summary["mode"] = "unrestricted"
+            summary["created_request_id"] = session.created_request_id
+            summary["created_operation_id"] = session.created_operation_id
+        else:
+            summary["mode"] = "standard"
         receipt = session.resource_receipt
         summary["resource_lease"] = (
             None
@@ -2910,8 +2966,16 @@ class BrowserControlRuntime:
                 raise BrowserControlNotFound("browser session was not found")
             if session.owner_id != owner_id:
                 raise BrowserControlForbidden("browser session belongs to another principal")
-            session.last_used_ns = time.monotonic_ns()
-            return session
+            if session.unrestricted_policy is not None and not self._unrestricted_enabled():
+                self._sessions.pop(session_id, None)
+                revoked = session
+            else:
+                revoked = None
+                session.last_used_ns = time.monotonic_ns()
+        if revoked is not None:
+            self._stop_record(revoked, reason="unrestricted_browser_disabled")
+            raise BrowserControlForbidden("Unrestricted browser mode was disabled; session closed.")
+        return session
 
     @staticmethod
     def _signal_stop(session: _BrowserSession, *, reason: str) -> None:
@@ -3063,16 +3127,26 @@ class BrowserControlRuntime:
         *,
         session_id: str,
         url: str,
-        policy: str,
+        policy: str | None,
         confirm_private: bool,
         timeout_seconds: int,
     ) -> Mapping[str, Any]:
+        session = self._owned_session(context, session_id)
+        if policy is None:
+            policy = "unrestricted" if session.unrestricted_policy is not None else "public"
+        if session.unrestricted_policy is not None and policy != "unrestricted":
+            raise BrowserControlForbidden(
+                "unrestricted browser sessions must use navigation_policy='unrestricted'"
+            )
+        if session.unrestricted_policy is None and policy == "unrestricted":
+            raise BrowserControlForbidden(
+                "cannot upgrade a standard or preview browser session to unrestricted"
+            )
         if policy == "private_exact" and confirm_private is not True:
             raise BrowserControlForbidden(
                 "private navigation requires confirm_private=true"
             )
-        session = self._owned_session(context, session_id)
-        (session.preview_policy or self.navigation_policy).validate(url, policy=policy)
+        (session.preview_policy or session.unrestricted_policy or self.navigation_policy).validate(url, policy=policy)
         result = self._submit(
             context,
             session_id,
@@ -3645,7 +3719,7 @@ def build_browser_control_application_service_binding(
                 _strict_fields(payload, {"action"})
                 return {"devices": list(BROWSER_DEVICE_PRESETS)}
             if action == "session.open":
-                _strict_fields(payload, {"action", "viewport", "device", "preview_origins"})
+                _strict_fields(payload, {"action", "viewport", "device", "preview_origins", "policy"})
                 viewport = payload.get("viewport", {})
                 if not isinstance(viewport, Mapping):
                     raise BrowserControlInvalidRequest("viewport must be an object")
@@ -3662,7 +3736,13 @@ def build_browser_control_application_service_binding(
                 origins = payload.get("preview_origins", ())
                 if "preview_origins" in payload:
                     origins = normalize_preview_origins(origins)
-                return runtime.open_session(context, viewport=(width, height), device=device, preview_origins=origins)
+                session_policy = payload.get("policy")
+                if session_policy is not None and session_policy not in {"public", "private_exact", "unrestricted"}:
+                    raise BrowserControlInvalidRequest("policy must be public, private_exact, or unrestricted")
+                return runtime.open_session(
+                    context, viewport=(width, height), device=device,
+                    preview_origins=origins, policy=session_policy,
+                )
             if action == "session.close":
                 _strict_fields(payload, {"action", "session_id"})
                 return runtime.close_session(
@@ -3688,14 +3768,21 @@ def build_browser_control_application_service_binding(
                         "session_id",
                         "url",
                         "navigation_policy",
+                        "policy",
                         "confirm_private",
                         "timeout_seconds",
                     },
                 )
-                policy = payload.get("navigation_policy", "public")
-                if policy not in {"public", "private_exact"}:
+                has_nav = "navigation_policy" in payload
+                has_alias = "policy" in payload
+                if has_nav and has_alias and payload["navigation_policy"] != payload["policy"]:
                     raise BrowserControlInvalidRequest(
-                        "navigation_policy must be public or private_exact"
+                        "navigation_policy and policy conflict"
+                    )
+                policy = payload.get("navigation_policy", payload.get("policy"))
+                if policy is not None and policy not in {"public", "private_exact", "unrestricted"}:
+                    raise BrowserControlInvalidRequest(
+                        "navigation_policy must be public, private_exact, or unrestricted"
                     )
                 confirm_private = payload.get("confirm_private", False)
                 if not isinstance(confirm_private, bool):

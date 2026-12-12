@@ -431,6 +431,7 @@ export function expiredApprovalLine(label) {
 const PERSON_ONLY_SETTING_VALUES = [
   ["Self-builds that change safety checks", (s) => s.safety_self_install === true, true],
   ["Full auto never asks", (s) => s.full_auto_never_asks === "UNLOCK", true],
+  ["Unrestricted browser mode", (s) => s.unrestricted_browser === true, true],
   ["the Full auto stops that run without asking", (s) => [...(s.full_auto_skip_stops ?? [])].sort().join(", "), false],
   ["the Windows Python executable", (s) => s.lm_studio?.windows_python ?? "", false],
   ["the AR payload folder", (s) => s.payload_folder ?? "", false],
@@ -1812,6 +1813,31 @@ export class ConversationClient {
         command_id: `harness-settings-${globalThis.crypto.randomUUID()}` } });
     if (result?.saved?.revision !== saved.revision + 1) throw new Error("the save was not confirmed");
     return level;
+  }
+
+  async unrestrictedBrowserStatus() {
+    const status = await this._applicationClient.invoke("/models/fleet", { method: "POST",
+      body: { action: "endpoints.status" }, readOnly: true, timeoutMs: 15000 });
+    const saved = status?.harness?.saved;
+    if (!saved || !Number.isInteger(saved.revision)) throw new Error("the saved settings could not be read");
+    return { enabled: saved.settings?.unrestricted_browser === true, revision: saved.revision };
+  }
+
+  async saveUnrestrictedBrowser(enabled) {
+    if (typeof enabled !== "boolean") throw new RangeError("enabled must be a boolean");
+    if (typeof globalThis.crypto?.randomUUID !== "function") throw new Error("Secure browser command identities are unavailable");
+    const status = await this._applicationClient.invoke("/models/fleet", { method: "POST",
+      body: { action: "endpoints.status" }, readOnly: true, timeoutMs: 15000 });
+    const saved = status?.harness?.saved;
+    if (!saved || !Number.isInteger(saved.revision)) throw new Error("the saved settings could not be read");
+    const settings = structuredClone(saved.settings ?? {});
+    if (enabled) settings.unrestricted_browser = true;
+    else delete settings.unrestricted_browser;
+    const result = await this._applicationClient.invoke("/models/fleet", { method: "POST", readOnly: false, timeoutMs: 15000,
+      body: { action: "endpoints.harness_save", settings, expected_revision: saved.revision,
+        command_id: `harness-settings-${globalThis.crypto.randomUUID()}` } });
+    if (result?.saved?.revision !== saved.revision + 1) throw new Error("the save was not confirmed");
+    return enabled;
   }
 
   setIsolatedBuildDraft(handle, maximum) {

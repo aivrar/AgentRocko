@@ -18,6 +18,45 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
   const earlier = button('Earlier automatic permissions', () => load(next));
   earlier.hidden = true;
   const hasStanding = typeof client.standingGrantStatus === 'function';
+  const hasUnrestrictedBrowser =
+    typeof client.unrestrictedBrowserStatus === 'function' &&
+    typeof client.saveUnrestrictedBrowser === 'function';
+  let unrestrictedBrowserOn = false;
+  const browserSection = node('div');
+  const browserStatus = node('p', 'Unrestricted browser mode: off (default).');
+  browserStatus.setAttribute('role', 'status');
+  const toggleBrowser = hasUnrestrictedBrowser ? button('Enable unrestricted browser mode', async () => {
+    if (busy || !isMounted()) return;
+    const nextEnabled = !unrestrictedBrowserOn;
+    busy = true; update();
+    browserStatus.textContent = nextEnabled ? 'Enabling unrestricted browser mode...' : 'Disabling unrestricted browser mode...';
+    try {
+      unrestrictedBrowserOn = await client.saveUnrestrictedBrowser(nextEnabled);
+      if (isMounted()) syncBrowserToggle();
+    } catch (error) {
+      if (isMounted()) browserStatus.textContent = `Unrestricted browser update failed: ${error.message}`;
+    } finally { busy = false; if (isMounted()) update(); }
+  }) : null;
+  const syncBrowserToggle = () => {
+    if (!toggleBrowser) return;
+    toggleBrowser.textContent = unrestrictedBrowserOn
+      ? 'Disable unrestricted browser mode'
+      : 'Enable unrestricted browser mode';
+    browserStatus.textContent = unrestrictedBrowserOn
+      ? 'Unrestricted browser mode: ON — allows public web, localhost, LAN, forms, downloads, and screenshots in Full auto and Standing autonomy.'
+      : 'Unrestricted browser mode: off (default) — standard public/preview browser limits apply.';
+  };
+  async function loadUnrestrictedBrowser() {
+    if (!hasUnrestrictedBrowser || !isMounted()) return;
+    try {
+      const result = await client.unrestrictedBrowserStatus();
+      if (!isMounted()) return;
+      unrestrictedBrowserOn = result?.enabled === true;
+      syncBrowserToggle();
+    } catch (error) {
+      if (isMounted()) browserStatus.textContent = `Unrestricted browser status unavailable: ${error.message}`;
+    }
+  }
   const enableStanding = hasStanding ? button('Enable standing autonomy (90 days)', async () => {
     if (busy || !isMounted()) return;
     busy = true; update(); standingStatus.textContent = 'Enabling standing autonomy...';
@@ -57,7 +96,7 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       ? `Standing autonomy: ON (${activeStandingCount})`
       : 'Enable standing autonomy (90d)';
   };
-  const update = () => { for (const b of [refresh, earlier, ...(enableStanding ? [enableStanding] : []), ...(quickStanding ? [quickStanding] : []), ...controls]) b.disabled = busy; };
+  const update = () => { for (const b of [refresh, earlier, ...(enableStanding ? [enableStanding] : []), ...(quickStanding ? [quickStanding] : []), ...(toggleBrowser ? [toggleBrowser] : []), ...controls]) b.disabled = busy; };
   async function loadStanding() {
     if (!hasStanding || !isMounted()) return;
     try {
@@ -119,17 +158,21 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
         receipts.append(row);
       }
       await loadStanding();
+      await loadUnrestrictedBrowser();
       loaded = true; next = result.next_before_sequence; earlier.hidden = next === null;
       status.textContent = 'Revocation stops future automatic actions. It does not undo completed work or cancel a job already running.';
     } catch (error) { if (isMounted()) status.textContent = `Automatic permissions unavailable: ${error.message}`; }
     finally { busy = false; if (isMounted()) update(); }
   }
   panel.addEventListener('toggle', () => { if (panel.open && !loaded) load(); });
+  if (hasUnrestrictedBrowser) {
+    browserSection.append(toggleBrowser, browserStatus);
+  }
   if (hasStanding) {
     standingSection.append(enableStanding, standingStatus, standingList);
-    panel.append(refresh, earlier, status, receipts, standingSection);
+    panel.append(refresh, earlier, status, receipts, standingSection, ...(hasUnrestrictedBrowser ? [browserSection] : []));
   } else {
-    panel.append(refresh, earlier, status, receipts);
+    panel.append(refresh, earlier, status, receipts, ...(hasUnrestrictedBrowser ? [browserSection] : []));
   }
   // Source218: a warning while Settings lets Full auto run stops without asking. Read once, only when Full auto is
   // chosen, so the panel stays lazy otherwise.
