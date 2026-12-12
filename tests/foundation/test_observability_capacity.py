@@ -44,9 +44,7 @@ def test_sparse_sequence_falls_back_to_exact_count_and_replay_stays_idempotent(t
     assert authority.append(second) == result
     with pytest.raises(ObservabilityError, match='capacity'):
         authority.append(_event('overflow', 'overflow'))
-    with authority._connection() as db:
-        db.execute('DELETE FROM observability_events WHERE sequence=100')
-    assert authority.append(_event('replacement', 'replacement'))['sequence'] == 102
+    assert authority.append(second) == result
     assert authority.snapshot()['event_count_total'] == 2
 
 

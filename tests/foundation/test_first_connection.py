@@ -98,8 +98,10 @@ def test_small_endpoint_primary_refusal_matches_chat_admission(tmp_path):
     before = m.harness_settings.snapshot()
     with pytest.raises(ApplicationServiceError, match="has 8,192 tokens, chat needs about") as refused:
         select(m, {**defaults(), "primary_route_ref": selected["route_ref"]})
+    from agent_rocko.chat_history_budget import chat_window_status
     assert refused.value.code == "models.endpoints.chat_window"
-    assert str(refused.value) == admission.value.chat_window_message
+    assert str(refused.value) == chat_window_status(worker, configured=output, master=True)["chat_window_message"]
+    assert "has 8,192 tokens, chat needs about" in admission.value.chat_window_message
     assert m.harness_settings.snapshot() == before
 
 

@@ -178,6 +178,27 @@ def _seal_tree_read_only(root: Path) -> None:
         os.chmod(directory, stat.S_IREAD | stat.S_IEXEC)
 
 
+def _replace_sealed_directory(source: Path, target: Path) -> None:
+    """Replace one sealed directory across parents on POSIX without widening other bits."""
+    if os.name != "posix":
+        os.replace(source, target)
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(source, flags)
+    mode: int | None = None
+    try:
+        mode = stat.S_IMODE(os.fstat(fd).st_mode)
+        if not (mode & stat.S_IWUSR):
+            os.fchmod(fd, mode | stat.S_IWUSR)
+        os.replace(source, target)
+    finally:
+        try:
+            if mode is not None and not (mode & stat.S_IWUSR):
+                os.fchmod(fd, mode)
+        finally:
+            os.close(fd)
+
+
 @dataclass(frozen=True)
 class SelfBuildCheckResult:
     schema_version: int
@@ -570,9 +591,9 @@ class ManagedReleaseDriver:
         if self.active_root.exists() and stage.exists():
             if backup.exists():
                 raise SelfBuildGuardianError("promotion backup collision")
-            os.replace(self.active_root, backup)
+            _replace_sealed_directory(self.active_root, backup)
         if stage.exists():
-            os.replace(stage, self.active_root)
+            _replace_sealed_directory(stage, self.active_root)
         observed = self.assembler.inspect_tree(self.active_root)
         if observed.tree_sha256 != receipt["tree_sha256"]:
             raise SelfBuildGuardianError("activated tree hash mismatch")
@@ -590,11 +611,12 @@ class ManagedReleaseDriver:
             if observed.tree_sha256 == receipt["tree_sha256"]:
                 _remove_managed(self.active_root, self.release_root)
         if backup.exists() and not self.active_root.exists():
-            os.replace(backup, self.active_root)
+            _replace_sealed_directory(backup, self.active_root)
         if stage.exists():
             _remove_managed(stage, self.release_root)
         active_receipt = self.release_root / "active-build.json"
         if self.active_root.exists():
+            _seal_tree_read_only(self.active_root)
             observed = self.assembler.inspect_tree(self.active_root)
             _atomic_write(
                 active_receipt,

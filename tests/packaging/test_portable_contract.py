@@ -118,7 +118,7 @@ def test_portable_builder_excludes_development_and_donor_runtime_directories():
     assert "'native\\windows_guardian\\src'" in builder
     assert "windows\\build_native_host.ps1" in builder
     assert "linux_template.exe" not in builder
-    assert "agent-rocko-guardian.exe" in builder
+    assert "Copy-Item -LiteralPath $guardianExe -Destination (Join-Path $stageRoot 'AgentRocko.exe')" in builder
     assert "AgentRockoRuntime.exe" in builder
     assert "cargo.exe build --release --locked" in builder
     assert "--guardian-bootstrap" in builder

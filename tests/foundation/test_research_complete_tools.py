@@ -74,6 +74,7 @@ def test_interrupted_markerless_research_keeps_discovery_when_resumed(tmp_path, 
         if kwargs.get('event_type') == POLICY_EVENT:
             kwargs['payload'].pop('public_research_complete_tools', None)
             kwargs['payload']['context_version'] = 33  # Historical selector too.
+            kwargs['payload']['read_tool_definition_sha256'] = runner._context_read_definitions[33].definition_sha256
             kwargs['payload']['fresh_result_reply_budget'] = 6  # The value version 33 saved.
         return append(*args, **kwargs)
     def interrupted(*args, **kwargs):
