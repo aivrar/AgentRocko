@@ -4530,6 +4530,16 @@ def build_observability_application_service_bindings(
                 _request_fields(payload, {"action"})
                 return {
                     "schema_version": 1,
+                    "actions": [
+                        "capabilities",
+                        "collectors",
+                        "events",
+                        "logs",
+                        "query",
+                        "snapshot",
+                        "storage",
+                        "trace",
+                    ],
                     "domains": list(OBSERVABILITY_DOMAINS),
                     "identity_fields": list(OBSERVABILITY_IDENTITY_FIELDS),
                     "measure_statuses": list(OBSERVABILITY_MEASURE_STATUSES),
