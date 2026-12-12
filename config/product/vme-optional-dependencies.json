@@ -41,14 +41,14 @@
       "evidence": [
         {
           "path": "packaging/linux/setup.sh",
-          "bytes": 13092,
-          "sha256": "a1b80039d6dc57d02b089bc2f4889f1afe861b7e63928ac6f518b30fc88b7455",
+          "bytes": 14542,
+          "sha256": "bfadb4fb9def671849db3ff72fc159b70287e642a8683644a155da1cd866a625",
           "role": "Linux base-image exact package and executable verification authority"
         },
         {
           "path": "src/agent_rocko/vme_render_runtime.py",
-          "bytes": 107224,
-          "sha256": "352bd06a599f36672c2d380a9d971e8dec9a3b9eed81e53db39e04970c712498",
+          "bytes": 142231,
+          "sha256": "3abb750dbd15dd28ea38f45c13bbdd5dd150ad18bf4dd8dfd11a7df567179817",
           "role": "AR-owned executable identity and readiness probe boundary"
         },
         {
@@ -104,8 +104,8 @@
         },
         {
           "path": "src/agent_rocko/vme_audio_generation.py",
-          "bytes": 51009,
-          "sha256": "0d0e272b8f4fbfa906047e2bdd53e5cb44f779ddfb2fd625255bd18a46fd48e1",
+          "bytes": 58731,
+          "sha256": "89814be074596bd6e584ed3fd1ea00ce9c77b2785128dd840ec22898de1b0364",
           "role": "AR-owned VME audio application and fail-closed backend boundary"
         }
       ]
@@ -132,15 +132,9 @@
       "blockers": [],
       "evidence": [
         {
-          "path": "03-video-maker-editor.md",
-          "bytes": 16195,
-          "sha256": "465ac818002114b6c968be847a195817804fa59a07df00d7428bf9c3a551848f",
-          "role": "Retained donor dependency and version evidence"
-        },
-        {
           "path": "src/audiogen/midi/engine.py",
-          "bytes": 12137,
-          "sha256": "0c55056ee9429acc8ec9c2e00638d3ee341d7beba540f6e9a22ee5c8219c236d",
+          "bytes": 12224,
+          "sha256": "9f0b20f42b6a313d3a3be143b11ea9dfd339bb7b03d26b99ae8dc0f940a38b66",
           "role": "Transferred lazy mido import boundary"
         },
         {
@@ -181,7 +175,7 @@
         {
           "path": "contracts/product/qualified-native-component-lock.schema.json",
           "bytes": 3838,
-          "sha256": "ae6f1dba2063e135eb75b16cd36abfda39a939b5448e3a8384269ee84ab4567f",
+          "sha256": "91924b5ef9da14f5cc36d269ef1e9ad4e25811cb23ded9874208508cfcfae76c",
           "role": "Exact Linux native archive, payload, probe, and qualification fields required before promotion"
         },
         {
@@ -214,15 +208,9 @@
       "blockers": [],
       "evidence": [
         {
-          "path": "03-video-maker-editor.md",
-          "bytes": 16195,
-          "sha256": "465ac818002114b6c968be847a195817804fa59a07df00d7428bf9c3a551848f",
-          "role": "Retained partial SoundFont provenance evidence"
-        },
-        {
           "path": "contracts/product/component-pack-lock.schema.json",
-          "bytes": 4017,
-          "sha256": "35582b71e0f9808c2e8aa32a5e88ec87985f7b9dc307586c549057b6da6da39b",
+          "bytes": 7956,
+          "sha256": "6c17f3823bd76790f4cbb15dfb036c493ff7d94ae4a0e4bb30ee21cd3099b08a",
           "role": "Strict managed-content qualification contract"
         },
         {
@@ -257,6 +245,7 @@
         "constriction==0.5.0",
         "more-itertools==11.1.0",
         "numba==0.65.0",
+        "opencc-python-reimplemented==0.1.7",
         "openai-whisper==20250625",
         "regex==2026.7.19",
         "tiktoken==0.14.0"
@@ -270,26 +259,26 @@
       "evidence": [
         {
           "path": "packaging/linux/requirements/qualified-speech-transcription-cp314.lock",
-          "bytes": 310,
+          "bytes": 445,
           "sha256": "0b773a261a8e4a06b410a6ba3ade847ef2751ebc2e7ea5634eac4d04c07b2ca3",
           "role": "Exact shared CPython 3.14.7 transcription roots without Whisper weights"
         },
         {
           "path": "src/agent_rocko/tts_application_services.py",
-          "bytes": 109819,
-          "sha256": "23f5d2d0e469f055cd1d5b92e87537b4fc5e2102e1317b90d27a85bc45a7acdb",
+          "bytes": 162265,
+          "sha256": "2a71fd77640e076e04a4f52560c4642769a646af62b7a2af2b29fc92b429aeb2",
           "role": "Existing shared AR transcription application capability"
         },
         {
           "path": "src/agent_rocko/vme_subtitles.py",
-          "bytes": 13083,
-          "sha256": "0a185fe5c0223a9fd92a79057f5878f7e6f615bc2adb14d43ad0ce92b2ceb595",
+          "bytes": 13978,
+          "sha256": "490ba206091677b9cc7e34ede9b71b278ce2ce5894b9b8de0b26dad466be5c0b",
           "role": "Existing bounded transcript/subtitle timeline import boundary"
         },
         {
           "path": "src/agent_rocko/vme_transcription.py",
-          "bytes": 33709,
-          "sha256": "4d04f770516401b7bfa5c4b5ce269c98fc49b5fa336384e5718ee995f40e6919",
+          "bytes": 35204,
+          "sha256": "1911ce94c540e0d269f643a4a14fa462dff94a92b9dc3786f4e486fe6b206392",
           "role": "AR-owned shared transcription-to-subtitle composition"
         },
         {

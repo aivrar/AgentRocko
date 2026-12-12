@@ -741,6 +741,8 @@ def test_update_rejects_tampered_prior_manifest_before_reference_cleanup(tmp_pat
             "permanent_reference_id": unrelated_reference.reference_id,
         }
     )
+    os.chmod(target, 0o700)
+    os.chmod(manifest_path, 0o600)
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     state_before = authority.load()
     references_before = artifacts.references(unrelated.artifact_id)
@@ -804,6 +806,8 @@ def test_release_rejects_tampered_manifest_before_unrelated_deletion(tmp_path):
             "permanent_reference_id": unrelated_reference.reference_id,
         }
     )
+    os.chmod(target, 0o700)
+    os.chmod(manifest_path, 0o600)
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     state_before = authority.load()
     references_before = artifacts.references(unrelated.artifact_id)

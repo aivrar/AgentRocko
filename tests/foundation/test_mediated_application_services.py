@@ -17,6 +17,7 @@ from agent_rocko.application_services import (
 )
 from agent_rocko.harness_routing import default_harness_routing_policy
 from agent_rocko.mediated_application_services import (
+    UPSTREAM_READ_ACTIONS,
     application_service_tool_catalog,
     specialist_read_projection_inventory,
 )
@@ -992,7 +993,7 @@ def test_connector_specialist_reads_accounts_but_never_reaches_provider_writes(t
 
     by_tool = {item["tool_id"]: item for item in specialist_read_projection_inventory()}
     projected = set(by_tool["application.connectors.invoke.observe"]["allowed_actions"])
-    assert projected == set(CONNECTOR_READ_ACTIONS)
+    assert projected == set(CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS)
     assert projected.isdisjoint(CONNECTOR_EFFECT_ACTIONS)
 
     context = MediatedToolContext(

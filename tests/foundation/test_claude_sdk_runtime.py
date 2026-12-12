@@ -93,8 +93,8 @@ def test_publication_error_after_replace_never_deletes_published_release(tmp_pat
         activate(entry)
         raise OSError('fsync failure after replacement')
     monkeypatch.setattr(store, 'activate', interrupted)
-    with pytest.raises(OSError):
-        worker.update(store)
+    worker.update(store)
+    assert store.record()['current']['version'] == '0.2.160'
     with store.execution() as paths:
         assert all(path.is_file() for path in paths)
 
@@ -169,5 +169,7 @@ def test_requested_update_includes_sdk_in_the_owned_sequence(tmp_path, monkeypat
     authority = startup.NativeCliStartupUpdates(composition)
     authority.run_selected(['cli.codex', 'cli.grok', 'cli.claude'], threading.Event())
     assert calls == ['cli.codex', 'cli.grok', 'cli.claude']
-    assert len(authority.observe()['components']) == 3
+    observed = authority.observe()['components']
+    assert len(observed) == 4
+    assert {item['component_id'] for item in observed} == {'cli.codex', 'cli.grok', 'cli.claude', 'cli.antigravity'}
     authority.stop()

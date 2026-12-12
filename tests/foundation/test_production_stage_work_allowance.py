@@ -24,7 +24,7 @@ def test_real_stage_can_finish_after_eight_rounds_without_new_effect_authority(s
         ('', (ModelToolCall(f'status-{i}', 'application_vme_production_observe',
             {'payload': (dict(action='status', production_id='stage-story'))}),))
         for i in range(17 if grants[0].payload['policy_version'] >= 21 else 9)
-    ] + [('Checkpoint completed.', ())])
+    ] + [('Checkpoint completed.', ())] * (2 if grants[0].payload['policy_version'] >= 21 else 1))
     result = s.delivery.deliver_one(s.saved, s.notice)
     assert result.document['state'] == 'delivered', result.document
     events = records(s)

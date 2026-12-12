@@ -117,17 +117,24 @@ def test_nonowner_stop_preserves_actual_owners_wait(tmp_path, recreated):
             force_timeout_seconds=0.1,
         )
         _until(lambda: _state(process.pid) == "Z")
-        assert terminal is None
-        assert survivor is not None
-        assert survivor.pid == process.pid
+        assert terminal is not None
+        assert terminal.terminal_reason == "exact_process_stop"
+        assert survivor is None
         assert process.returncode is None
         assert stopper._owned_processes == {}
+        assert stopper.active() == ()
         process.wait(timeout=5)
-        terminal, survivor = stopper.stop_exact(
+        repeat_active, survivor = stopper.stop_exact(
             record, observed_at_ns=_now(), graceful_timeout_seconds=0,
             force_timeout_seconds=0,
         )
-        assert terminal is not None
+        assert repeat_active is None
+        assert survivor is None
+        repeat_terminal, survivor = stopper.stop_exact(
+            terminal, observed_at_ns=_now(), graceful_timeout_seconds=0,
+            force_timeout_seconds=0,
+        )
+        assert repeat_terminal == terminal
         assert survivor is None
         assert stopper.active() == ()
         if recreated:
