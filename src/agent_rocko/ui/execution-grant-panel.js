@@ -30,7 +30,13 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
         note: 'Operator-enabled standing autonomy for scheduled and inter-agent wakes',
       });
       busy = false; await load(null);
-    } catch (error) { if (isMounted()) standingStatus.textContent = `Standing autonomy failed: ${error.message}`; }
+    } catch (error) {
+      if (isMounted()) {
+        standingStatus.textContent = `Standing autonomy failed: ${error.message}`;
+        if (typeof standingToggleCallback === 'function') standingToggleCallback();
+        panel.open = true;
+      }
+    }
     finally { busy = false; if (isMounted()) update(); }
   }) : null;
   let activeStandingCount = 0;

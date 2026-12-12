@@ -831,6 +831,11 @@ def unload(state: _AudioLabState, component: str = "all") -> dict:
         if component in ("clap", "all"):
             _free_clap(state)
         if component == "vae":
+            if state.vae_swap is not None:
+                raise ValueError(
+                    "VAE reset requires reloading the active Stable Audio model; "
+                    "use the gateway /api/audio_lab/unload endpoint."
+                )
             logger.warning(
                 "VAE reset requires reloading the active Stable Audio model; "
                 "use the gateway /api/audio_lab/unload endpoint."

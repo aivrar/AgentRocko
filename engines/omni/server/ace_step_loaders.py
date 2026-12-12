@@ -472,7 +472,9 @@ def _free_model(state: _AceStepState) -> None:
                 _detach_lora_handle(entry, pipe=pipe)
             except Exception:
                 logger.exception("Failed to detach LoRA %r during model swap", entry.get("name"))
+        entry = None
         state.lora_stack.clear()
+    pipe = None
     state.model_pipe = None
     state.model_variant = None
     state.model_profile = {}
