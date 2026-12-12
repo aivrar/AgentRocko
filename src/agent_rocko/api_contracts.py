@@ -1300,7 +1300,7 @@ def build_api_contract_application_service_binding() -> ApplicationServiceBindin
         raise ApplicationServiceError(
             "contracts.invalid_request",
             "Contract read action or fields are unsupported. Supported actions: "
-            "capabilities, manifest, openapi, examples, schema. For service usage, "
+            "capabilities, manifest, openapi, examples, schema, guide. For service usage, "
             "use action examples with capability_id. The schema action requires "
             "only action and an exact schema_id from manifest, not capability_id.",
             status=400,
