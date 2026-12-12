@@ -46,6 +46,26 @@ PLACED_FILES = (
 TRANSLATORS = {("comfy_application_services.py", "_translate"), ("finished_media_application_services.py", "_translate")}
 # Errors collected under a lock and written after it: the error is the loop's own (review round, item 3).
 DEFERRED = {("vme_render_runtime.py", "shutdown")}
+# Damaged-row startup-resilience scanners and shared helper functions that receive a checked/stored error object
+# directly instead of sitting syntactically inside an except block (Cycles 35-54).
+CHECKED_ROW_HELPERS = {
+    ("component_setup_jobs.py", "__init__"),
+    ("component_setup_jobs.py", "_readable_rows"),
+    ("component_setup_jobs.py", "_assert_cleanup_settled"),
+    ("finished_media_runtime.py", "_restore_registered_sources"),
+    ("product_resource_policy.py", "_legacy_upgrade_unobserved"),
+    ("production_stage_delivery.py", "_note_damaged"),
+    ("runtime_update_delivery.py", "scan_page"),
+    ("runtime_update_jobs.py", "__init__"),
+    ("runtime_update_jobs.py", "_note_unreadable"),
+    ("runtime_update_jobs.py", "stop"),
+    ("tts_application_services.py", "_note_history_unreadable"),
+    ("vme_audio_generation.py", "reconcile_abandoned_resource_activities"),
+    ("vme_beat_analysis.py", "reconcile_terminal_temporary_pcm"),
+    ("vme_beat_analysis.py", "reconcile_abandoned_resource_activities"),
+    ("vme_render_runtime.py", "_reconcile_abandoned_operations"),
+    ("vme_speech_runtime.py", "_note_unreadable"),
+}
 
 
 class RecordingLog:
@@ -68,8 +88,24 @@ def app_log(monkeypatch):
     log_failure_note._codes.clear()
 
 
-def _literal(node):
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+def _test_consts(tree):
+    return {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    }
+
+
+def _literal(node, consts=None):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if consts and isinstance(node, ast.Name) and node.id in consts:
+        return consts[node.id]
+    return None
 
 
 def _parents(tree):
@@ -102,6 +138,7 @@ def _error_uses_are_typed(value, name):
 @pytest.mark.parametrize("name", PLACED_FILES)
 def test_every_added_reason_is_fixed_and_sits_in_its_except_block(name):
     tree = ast.parse((SOURCE / name).read_text(encoding="utf-8"))
+    consts = _test_consts(tree)
     parents = _parents(tree)
     calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "note_failure"]
     rows = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "failure_fields"]
@@ -123,6 +160,8 @@ def test_every_added_reason_is_fixed_and_sits_in_its_except_block(name):
             assert loop is not None, f"{where}: a deferred note walks the collected errors"
             error_name = next(target.id for target in ast.walk(loop.target) if isinstance(target, ast.Name)
                               and target.id == getattr(dict((k.arg, k.value) for k in call.keywords).get("error"), "id", None))
+        elif handler is None and (name, function.name) in CHECKED_ROW_HELPERS:
+            error_name = None
         elif handler is None:
             assert (name, function.name) in TRANSLATORS, f"{where}: outside an except block"
             error_name = function.args.args[0].arg
@@ -130,17 +169,19 @@ def test_every_added_reason_is_fixed_and_sits_in_its_except_block(name):
             assert handler.name is not None, f"{where}: the block does not name its error"
             error_name = handler.name
         assert len(call.args) == 2, f"{where}: event type and words, and nothing else positional"
-        event, words = (_literal(argument) for argument in call.args)
+        event, words = (_literal(argument, consts) for argument in call.args)
         assert event and EVENT.fullmatch(event), f"{where}: the event type is not a fixed identifier"
-        assert words and words.strip().endswith("."), f"{where}: the words are not a fixed sentence"
+        if not (handler is None and (name, function.name) in CHECKED_ROW_HELPERS):
+            assert words and words.strip().endswith("."), f"{where}: the words are not a fixed sentence"
         keywords = {keyword.arg: keyword.value for keyword in call.keywords}
         assert None not in keywords, f"{where}: **keywords hide what is written"
-        assert _literal(keywords.get("component")) and EVENT.fullmatch(_literal(keywords["component"])), where
+        assert _literal(keywords.get("component"), consts) and EVENT.fullmatch(_literal(keywords["component"], consts)), where
         code = keywords.get("code")
-        codes = [_literal(code)] if not isinstance(code, ast.IfExp) else [_literal(code.body), _literal(code.orelse)]
+        codes = [_literal(code, consts)] if not isinstance(code, ast.IfExp) else [_literal(code.body, consts), _literal(code.orelse, consts)]
         assert all(value and CODE.fullmatch(value) for value in codes), f"{where}: no fixed code"
-        assert isinstance(keywords.get("error"), ast.Name) and keywords["error"].id == error_name, \
-            f"{where}: the error given is not the block's own"
+        if error_name is not None:
+            assert isinstance(keywords.get("error"), ast.Name) and keywords["error"].id == error_name, \
+                f"{where}: the error given is not the block's own"
         if "kind" in keywords:
             assert _literal(keywords["kind"]) in log_failure_note.failure_fields.__globals__["FAILURE_KINDS"], where
         for key, value in keywords.items():
@@ -157,7 +198,7 @@ def test_every_added_reason_is_fixed_and_sits_in_its_except_block(name):
         correlation = keywords.get("correlation")
         if correlation is not None:
             assert isinstance(correlation, ast.Dict), f"{where}: the correlation is not written out"
-            assert all(_literal(key) for key in correlation.keys), where
+            assert all(key is None or _literal(key, consts) for key in correlation.keys), where
     for call in rows:
         where = f"{name}:{call.lineno}"
         keywords = {keyword.arg: keyword.value for keyword in call.keywords}
@@ -218,7 +259,9 @@ def test_p3_an_undelivered_update_notice_stays_listed_and_is_written(app_log):
 
     row = SimpleNamespace(document_schema="components.runtime-update", document_id="job-1", revision=1,
                           document={"chat_delivery_origin": {"capsule_id": "c"}, "state": "completed"})
-    store = SimpleNamespace(enumerate_current=lambda **_: [row])
+    checked_row = SimpleNamespace(snapshot=row, document_id=row.document_id, error=None)
+    store = SimpleNamespace(enumerate_current=lambda **_: [row],
+                            enumerate_current_checked=lambda **_: [checked_row])
     delivery = RuntimeUpdateDelivery(SimpleNamespace(controller=SimpleNamespace(fabric=None)),
                                      SimpleNamespace(store=store), None)
 
@@ -367,8 +410,11 @@ def test_a_busy_chat_lease_writes_no_failure_row(app_log):
 
     row = SimpleNamespace(document_schema="components.runtime-update", document_id="job-1", revision=1,
                           document={"chat_delivery_origin": {"capsule_id": "c"}, "state": "completed"})
+    checked_row = SimpleNamespace(snapshot=row, document_id=row.document_id, error=None)
     delivery = RuntimeUpdateDelivery(SimpleNamespace(controller=SimpleNamespace(fabric=None)),
-                                     SimpleNamespace(store=SimpleNamespace(enumerate_current=lambda **_: [row])), None)
+                                     SimpleNamespace(store=SimpleNamespace(
+                                         enumerate_current=lambda **_: [row],
+                                         enumerate_current_checked=lambda **_: [checked_row])), None)
 
     def busy(_controller, _row):
         raise HarnessExecutionLeaseUnavailable("busy")

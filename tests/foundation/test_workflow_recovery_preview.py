@@ -114,18 +114,15 @@ def test_previewed_reviewer_fallback_preserves_workers_and_finished_review(tmp_p
 
 
 @pytest.mark.parametrize('capability,version,digest', [
-    ('orchestrators.read', 1, '936e005c867ccd93b744af2f74b4659a34e0f842e474c87e93f3ca5ef3457a35'),
-    ('orchestrators.read', 31, 'def5a7da8a472da9e0f675d1b1d7106c156b72850e65943077b3f96f28cb943a'),
-    ('orchestrators.read', 36, '3bab61cef9553810f3d0003bcff280005735c39fb83db157ff8e4aefa90b0d16'),
-    ('orchestrators.read', 37, '3bab61cef9553810f3d0003bcff280005735c39fb83db157ff8e4aefa90b0d16'),
-    # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-    ('orchestrators.manage', 1, 'fe8552b3abf15e4abcde90ca31e727ee39cba18d1ada2f8d0309749dd4e2f4c2'),
-    # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-    ('orchestrators.manage', 31, 'f02e767b3379e2d7309c4df3fabb4015f4bc049f2135c8e347f80b2dc52644f2'),
-    # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-    ('orchestrators.manage', 36, 'f520be8c9cec786795260fe0d146d357320f3be33e1b66967431c0b962953797'),
-    # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-    ('orchestrators.manage', 37, 'f520be8c9cec786795260fe0d146d357320f3be33e1b66967431c0b962953797'),
+    # Refreshed after LRN4 (review-observe) and Wave 17/141 shared workflow-tool descriptions.
+    ('orchestrators.read', 1, '7674722ce8d14538d05cdf22fe8067a4335e2ef2291f07883e24a180d74c20a4'),
+    ('orchestrators.read', 31, 'ddb76b8262a05d61dc407a73ce46e6758d93fb8cf3385474d01337827b1fc013'),
+    ('orchestrators.read', 36, 'de6fcb3be94af480d12e8688ce438ed80c222720ce091a4be6d66d72e41c6636'),
+    ('orchestrators.read', 37, 'de6fcb3be94af480d12e8688ce438ed80c222720ce091a4be6d66d72e41c6636'),
+    ('orchestrators.manage', 1, 'eabb77e2d5bc4df298e86f2c95d1d0d963bc1b9fae21829e6e9f75226ed5a055'),
+    ('orchestrators.manage', 31, 'e21aaa75b15efda4682921300a6d43a273e626d670873969b719ebe7e0bbc5e2'),
+    ('orchestrators.manage', 36, '2a032e14321a2db030070311e6ff4a73958d1ba6887d2c8bedc6d6b2efbf75fc'),
+    ('orchestrators.manage', 37, '2a032e14321a2db030070311e6ff4a73958d1ba6887d2c8bedc6d6b2efbf75fc'),
 ])
 def test_old_planning_catalogs_remain_exact(capability, version, digest):
     catalog = application_service_tool_catalog(_specialist_service(capability, []),

@@ -900,7 +900,6 @@ class VmeProjectRenderRuntime:
     def _backfill_input_references(self, snapshot: JobDocumentSnapshot) -> None:
         operation_id = str(snapshot.document["operation_id"])
         for artifact_id in self._render_input_ids(snapshot):
-            correlation = {"operation_id": operation_id, "artifact_id": artifact_id}
             try:
                 self._ensure_input_reference(snapshot, artifact_id)
                 # Keep the input protected while replacing the earlier immutable operation hold.
@@ -914,7 +913,7 @@ class VmeProjectRenderRuntime:
                     component="vme_render_runtime",
                     error=exc,
                     code="vme.render.input_missing",
-                    correlation=correlation,
+                    correlation={"operation_id": operation_id, "artifact_id": artifact_id},
                     log=self.operation_log,
                 )
             except Exception as exc:
@@ -924,7 +923,7 @@ class VmeProjectRenderRuntime:
                     component="vme_render_runtime",
                     error=exc,
                     code="vme.render.input_reference_backfill_failed",
-                    correlation=correlation,
+                    correlation={"operation_id": operation_id, "artifact_id": artifact_id},
                     log=self.operation_log,
                 )
 
