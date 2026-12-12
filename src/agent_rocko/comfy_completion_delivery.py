@@ -11,7 +11,7 @@ from .comfy_api import ComfyPrivateApiClient
 from .comfy_workflow_runtime import COMFY_OPERATION_DOCUMENT_SCHEMA, _validate_comfy_document
 from .contract_spine.json_value import thaw_json_value
 from .harness_event_store import HarnessEventSpec, HarnessExecutionLeaseUnavailable, session_stream_id
-from .job_document_store import JobDocumentConflict
+from .job_document_store import JobDocumentConflict, JobDocumentIntegrityError
 from .render_completion_delivery import MEDIA_EVENT, validate_render_origin
 from .workflow_delivery_origin import resolve_workflow_continuation
 from .model_http_control import HTTPExecutionControl, HTTPExecutionStopped
@@ -274,12 +274,15 @@ class ComfyCompletionDelivery:
                         # Never admitted: no notice is sent for it and nothing is marked delivered.
                         if checked.document_id not in self._damaged_noted and len(self._damaged_noted) < 1024:
                             self._damaged_noted.add(checked.document_id)
-                            note_failure("job_document.saved_record_damaged",
-                                         "A saved record failed its integrity check; it was left as saved and not used.",
-                                         component="comfy_completion_delivery", error=checked.error,
-                                         code="job_document.saved_record_damaged",
-                                         correlation={"document_id": checked.document_id},
-                                         collection=COMFY_OPERATION_DOCUMENT_SCHEMA)
+                            try:
+                                raise checked.error
+                            except JobDocumentIntegrityError as error:
+                                note_failure("job_document.saved_record_damaged",
+                                             "A saved record failed its integrity check; it was left as saved and not used.",
+                                             component="comfy_completion_delivery", error=error,
+                                             code="job_document.saved_record_damaged",
+                                             correlation={"document_id": checked.document_id},
+                                             collection=COMFY_OPERATION_DOCUMENT_SCHEMA)
                         continue
                     revision = getattr(row, 'revision', None)
                     if ('chat_delivery_origin' in row.document.get('donor_provenance', {})
