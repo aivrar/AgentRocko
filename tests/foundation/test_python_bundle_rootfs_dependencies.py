@@ -27,7 +27,7 @@ def test_actual_library_bundle_review_binds_all_roots_and_projects_no_engines_or
     report = _verify(bundle)
     assert [row['name'] for row in report['native_executables']] == ['ffmpeg', 'ffprobe']
     assert {row['entry_id'] for row in report['dependency_identities']} == {'system.media-core'}
-    assert len(bundle.graph.roots['python.creative-libraries']) == 84
+    assert len(bundle.graph.roots['python.creative-libraries']) == 91
     assert len(bundle.graph.roots['python.comfy-stack']) == 55
     plan = bundle.graph.plan(request['shared_python_group_ids'])
     assert plan['execution_ready']
@@ -55,9 +55,10 @@ def test_actual_library_bundle_review_binds_all_roots_and_projects_no_engines_or
         dependency_component_ids=BUNDLES,
         verified_native_dependency_identities=report['dependency_identities'],
     )
+    expected_versions = {'creative.libraries': '2026.10.27.1', 'comfy.libraries': '2026.09.19'}
     for component_id in BUNDLES:
         assert projected['components'][component_id]['status'] == 'installed'
-        assert projected['components'][component_id]['installed_version'] == '2026.09.19'
+        assert projected['components'][component_id]['installed_version'] == expected_versions[component_id]
     catalog = {row['id']: row for row in bundle.catalog['components']}
     for component_id, entry in projected['components'].items():
         if component_id not in BUNDLES:

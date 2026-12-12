@@ -325,6 +325,7 @@ def test_omni_startup_rechecks_shutdown_after_health(tmp_path: Path):
         state_root=tmp_path / "state",
         cache_root=tmp_path / "cache",
         run_root=tmp_path / "run",
+        log_root=tmp_path / "logs",
         startup_timeout=5.0,
     )
     stopped = []

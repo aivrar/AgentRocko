@@ -97,8 +97,10 @@ def test_with_no_selection_launch_argv_is_todays_argv_and_with_one_a_real_child_
 
 
 def test_a_console_script_runs_as_its_module_through_the_image_interpreter(ar):
+    import sysconfig
     folder = ar.root / use.Activation().run(_state("python.one"))["environment"]
-    assert use.launch_argv(["/usr/local/bin/vllm", "serve", "m"], module=use.VLLM_MODULE) == [
+    vllm_script = str(Path(sysconfig.get_path("scripts")) / "vllm")
+    assert use.launch_argv([vllm_script, "serve", "m"], module=use.VLLM_MODULE) == [
         sys.executable, "-I", "-S", str(Path(gl.__file__).resolve()), str(folder), "-m", use.VLLM_MODULE, "serve", "m"]
 
 

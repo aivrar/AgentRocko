@@ -378,7 +378,7 @@ def test_reviewed_command_rejects_hash_resource_and_candidate_mutation(
         tmp_path,
         scripts={
             "check-mutate": (
-                'from pathlib import Path; Path("src/app.py").write_text("changed")',
+                'import os; from pathlib import Path; os.chmod("src/app.py", 0o600); Path("src/app.py").write_text("changed")',
                 5.0,
             )
         },

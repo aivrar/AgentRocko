@@ -59,8 +59,10 @@ def run_wrapped(environment: Path, code: str, extra: dict | None = None, *args: 
 SPEECH = r'''
 import json, subprocess, sys
 from agent_rocko.runtime_supervisor import AgentRockoRuntimeSupervisor
+from agent_rocko import python_environment_use
 from agent_rocko.python_environment_use import launch_argv
 supervisor = AgentRockoRuntimeSupervisor.from_environment()
+python_environment_use.IMAGE_PYTHON = str(supervisor.python_executable)
 supervisor._validate_runtime()  # The speech gateway's own check, as at its start.
 # The gateway's launch command exactly as start() builds it (runtime_supervisor.py: command, then launch_argv),
 # up to the point it would exec: the engine is not started and no model is loaded.

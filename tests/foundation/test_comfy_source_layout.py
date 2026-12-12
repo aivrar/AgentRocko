@@ -73,8 +73,11 @@ print(json.dumps({'models': folder_paths.models_dir,
                   'database': args.database_url,
                   'input': args.input_directory, 'output': args.output_directory}))
 """
+    command = supervisor._command()
+    assert "--offline" in command
+    upstream_args = [arg for arg in command[1:] if arg != "--offline"]
     result = subprocess.run(
-        [sys.executable, "-B", "-c", code, str(SOURCE), *supervisor._command()[1:]],
+        [sys.executable, "-B", "-c", code, str(SOURCE), *upstream_args],
         env=supervisor._environment(), capture_output=True, text=True, timeout=15, check=True,
     )
     paths = json.loads(result.stdout)

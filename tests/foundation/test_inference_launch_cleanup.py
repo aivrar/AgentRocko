@@ -68,8 +68,10 @@ def test_leader_exit_during_lookup_still_checks_surviving_group(monkeypatch):
     def vanished(pid):
         raise ProcessLookupError()
 
+    import agent_rocko.process_identity as process_identity
     monkeypatch.setattr(os, "getpgid", vanished)
     monkeypatch.setattr(os, "killpg", lambda pid, sig: probes.append((pid, sig)))
+    monkeypatch.setattr(process_identity, "_linux_session_absent", lambda _sid: False)
     assert not InferenceModelWorkerSupervisor._terminate_unregistered_process(child)
     assert probes == [(424242, 0)]
 

@@ -84,14 +84,15 @@ def _flow(tmp_path, monkeypatch, port, *, granted=True):
     real_step = fab.own_tools_step
 
     def own_tools_step(fabric, executor, *, capsule_id, role, spec, workspace_task=None, reviews_edit=False,
-                       author_job=False):
+                       author_job=False, report=True, exact=False):
         if spec["workload_id"] == "wa":
             return "own", executor
         return real_step(fabric, executor, capsule_id=capsule_id, role=role, spec=spec,
-                         workspace_task=workspace_task, reviews_edit=reviews_edit, author_job=author_job)
+                         workspace_task=workspace_task, reviews_edit=reviews_edit, author_job=author_job,
+                         report=report, exact=exact)
 
     def run_worker(fabric, *, executor, capsule_id, spec, request, prompt, workspace_task, workflow_context,
-                   cancellation=None, on_stream_event=None, job_context=None):
+                   cancellation=None, on_stream_event=None, job_context=None, server_factory=None):
         # The worker's step, as AR runs it, up to its CLI: AR's real hooks from the step's own context and binding,
         # AR's real tool server in the job's copy, and the two tools called through AR's bridge as a CLI calls them.
         flow.hooks = fab.job_tool_hooks(fabric, job_context, capsule_id)
@@ -107,8 +108,23 @@ def _flow(tmp_path, monkeypatch, port, *, granted=True):
             finally:
                 client.close()
         return executor.execute(request, cancellation=cancellation, on_stream_event=on_stream_event)
+    real_exec = scenario.fabric._execute_mediated_recursive
+    step_job_context = {}
+
+    def capture_exec(context, capsule, request, binding, *args, **kwargs):
+        step_job_context[capsule.capsule_id] = (context, binding)
+        return real_exec(context, capsule, request, binding, *args, **kwargs)
+
+    def run_read_only_step(fabric, cli, capsule, request, server_factory, cancellation, **_more):
+        return run_worker(fabric, executor=cli, capsule_id=capsule.capsule_id, spec={"workload_id": "wa"},
+                          request=request, prompt="", workspace_task=None, workflow_context={},
+                          cancellation=cancellation, job_context=step_job_context.get(capsule.capsule_id),
+                          server_factory=server_factory)
+
+    monkeypatch.setattr(scenario.fabric, "_execute_mediated_recursive", capture_exec)
     monkeypatch.setattr(fab, "own_tools_step", own_tools_step)
     monkeypatch.setattr(fab, "run_worker", run_worker)
+    monkeypatch.setattr(fab, "run_read_only_step", run_read_only_step)
     return flow
 
 
