@@ -220,12 +220,13 @@ def test_fr1_only_the_call_that_finally_failed_is_reported():
     watch.retry("http_status", 503)
     watch.model_event()  # The first call came back.
     assert watch.failure_facts() is None and watch.summary()["failure"] is None
-    for _ in range(3):
+    limit = watch.limits.retry_run
+    for _ in range(limit):
         watch.retry("connection_reset")
     with pytest.raises(Exception):
         watch.named_stop()
     facts = watch.failure_facts()
-    assert facts["failure_kind"] == "connection_reset" and facts["attempts"] == 3 and len(facts["attempt_seconds"]) == 3
+    assert facts["failure_kind"] == "connection_reset" and facts["attempts"] == limit and len(facts["attempt_seconds"]) == limit
     assert facts["http_status"] is None
 
 
@@ -259,7 +260,7 @@ def test_fr3_a_log_that_raises_never_stops_the_backup(monkeypatch):
     payload = {"failed_route_ref": "model-route:cli/claude-main", "next_route_ref": "endpoint:ds", "number": 1}
     notice = NS(as_dict=lambda: {"backup": payload})
     started = []
-    monkeypatch.setattr(backups, "_prepare", lambda capsule, request_id, error: notice)
+    monkeypatch.setattr(backups, "_prepare", lambda capsule, request_id, error, stopped=None: notice)
     monkeypatch.setattr(backups, "_start", lambda capsule_id, given: started.append(given))
     error = ModelProviderError("provider_unavailable", "The model connection failed 3 times in a row")
     error.failure_facts = {"failure_kind": "other", "http_status": None, "attempts": 3, "attempt_seconds": [1, 1, 1]}
@@ -297,7 +298,7 @@ def test_fr3_a_notice_whose_fields_cannot_be_read_never_turns_a_started_backup_i
     def unreadable():
         raise ValueError("no fields")
     notice = NS(as_dict=unreadable)
-    monkeypatch.setattr(backups, "_prepare", lambda capsule, request_id, error: notice)
+    monkeypatch.setattr(backups, "_prepare", lambda capsule, request_id, error, stopped=None: notice)
     monkeypatch.setattr(backups, "_start", lambda capsule_id, given: started.append(given))
     backups.after_failure(NS(capsule_id="rocko"), "turn-63", ModelProviderError("provider_unavailable", "failed"))
     assert started == [notice]

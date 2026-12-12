@@ -33,8 +33,9 @@ def test_discovery_and_schema_match_canonical_zero_allowances(tmp_path, monkeypa
         options.update(editable_paths=[], max_writes=0)
     env = tasks.setup_task(tmp_path, monkeypatch, options=options, test_worker=mode == 'test_only')
     registry, binding, visible = manifest(env)
-    # delete_file needs deletable_paths in the grant (workspace_task_tools.py:91-92); OPTIONS names none.
-    editing = WORKSPACE_EFFECT_TOOLS - {'application.workspaces.delete_file'}
+    # delete_file needs deletable_paths in the grant (workspace_task_tools.py:105); image_generate requires a
+    # worker_images-marked route (orchestrator_fabric.py:7490). Neither is enabled on this fixture.
+    editing = WORKSPACE_EFFECT_TOOLS - {'application.workspaces.delete_file', 'application.workspaces.image_generate'}
     expected = (editing - {'application.workspaces.run_tests'} if mode == 'write_only'
         else {'application.workspaces.run_tests'} if mode == 'test_only' else editing)
     assert visible.intersection(WORKSPACE_EFFECT_TOOLS) == expected
@@ -50,7 +51,7 @@ def test_discovery_and_schema_match_canonical_zero_allowances(tmp_path, monkeypa
     # Catalogs saved before this change retain their original disclosure.
     _, _, old = manifest(env, version='2.73.0')
     # delete_file arrived at discovery 86; imgtool1: image_generate at 128.
-    assert old.intersection(WORKSPACE_EFFECT_TOOLS) == editing - {'application.workspaces.image_generate'}
+    assert old.intersection(WORKSPACE_EFFECT_TOOLS) == editing
 
 
 def test_write_only_normal_workflow_finishes_without_offering_or_running_tests(tmp_path, monkeypatch):
