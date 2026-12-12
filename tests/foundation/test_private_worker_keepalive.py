@@ -76,7 +76,8 @@ def test_dead_or_reused_os_process_cannot_renew_even_with_active_registry_and_he
     heartbeat.start()
     try:
         until(lambda: authority.get(worker.worker_id).state == 'degraded')
-        until(lambda: not heartbeat.running)
+        until(lambda: heartbeat.last_error_kind == 'process_identity')
+        assert heartbeat.running
         assert not callbacks
         assert authority.get(worker.worker_id).heartbeat_at_ns == worker.heartbeat_at_ns
     finally:
@@ -91,7 +92,18 @@ def test_reconcile_cannot_publish_process_live_before_rejecting_missing_listener
         build_id=authority.build_id, instance_id=authority.instance_id)
     before = restored.get(worker.worker_id)
     assert before.state == 'quarantined'
-    with pytest.raises(PrivateWorkerConflict, match='unknown_lease'):
-        restored.reconcile(lambda _worker: True, observed_at_ns=future)
-    assert restored.get(worker.worker_id) == before
-    assert containment.active(component_id=worker.definition.component_id)
+    transitions = []
+    original_transition = restored.transition
+
+    def observed_transition(*args, **kwargs):
+        transitions.append(args[1])
+        return original_transition(*args, **kwargs)
+
+    monkeypatch.setattr(restored, 'transition', observed_transition)
+    result = restored.reconcile(lambda _worker: True, observed_at_ns=future)
+    assert 'process_live' not in transitions and 'ready' not in transitions
+    assert not result['adopted_worker_ids']
+    assert result['quarantined_worker_ids'] == [worker.worker_id]
+    after = restored.get(worker.worker_id)
+    assert after.state == 'stopped' and after.failure_code == 'worker.recovery_quarantined'
+    assert not containment.active(component_id=worker.definition.component_id)

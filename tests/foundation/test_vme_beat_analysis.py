@@ -1094,8 +1094,10 @@ def test_restart_leaves_a_beat_lease_with_a_bound_process_and_still_starts(tmp_p
     assert any(binding.lease_id == receipts["vme-beat-borrowed-process"].lease_id
                for binding in broker.process_bindings(active_only=True))
     assert leases.get(activities["vme-beat-plain-crash"]).status == "released"
+    assert any(binding.lease_id == receipts["vme-beat-borrowed-process"].lease_id
+               for binding in broker.activity_bindings(active_only=True))
     notes = log.tail(limit=10, event_type="vme.beats.restart_activity_not_released")
-    assert [row["details"]["failure"]["code"] for row in notes] == ["vme.beats.restart_activity_not_released"]
+    assert not notes
 
 
 def test_restart_pcm_cleanup_skips_a_record_that_fails_its_integrity_check(tmp_path, monkeypatch):
