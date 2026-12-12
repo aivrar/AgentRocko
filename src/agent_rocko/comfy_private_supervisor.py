@@ -1925,7 +1925,7 @@ class ComfySupervisorDirectory:
                 receipt = self.lifecycle.stop_worker(worker_id).as_dict()
         else:
             receipt = self.lifecycle.stop_worker(worker_id).as_dict()
-        if self.optional_releases is not None:
+        if self.optional_releases is not None and self._configuration_path(worker_id).exists():
             configuration = self._load_configuration(worker_id)
             from .optional_comfy_runtime import OptionalComfyRuntime
             binding = OptionalComfyRuntime(self.optional_releases, self.state_root, configuration,
@@ -1950,6 +1950,7 @@ class ComfySupervisorDirectory:
             # after a controller restart. Only their ordinary proven stop clears it.
             for worker in self.lifecycle.list(include_terminal=True):
                 if (worker.worker_id not in covered and worker.definition.capability_id == "comfy.workflows"
+                        and self._configuration_path(worker.worker_id).exists()
                         and (self.state_root / "runtime-bindings" / (self._load_configuration(worker.worker_id).instance_id + ".json")).exists()):
                     receipts.append(self.stop(worker.worker_id))
         return {"stopped_count": len(receipts), "receipts": receipts}
