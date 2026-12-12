@@ -92,8 +92,8 @@ def test_pre_run_pause_resume_discovery_never_executes_or_completes(tmp_path, mo
     scanned = threading.Event()
     directory_page = runtime._directory_page
 
-    def observe_page(after_stream_id, limit, required_event_type):
-        page = directory_page(after_stream_id, limit, required_event_type)
+    def observe_page(after_stream_id, limit, required_event_type, **kwargs):
+        page = directory_page(after_stream_id, limit, required_event_type, **kwargs)
         if required_event_type == 'workflow.control':
             assert any(item['workflow_id'] == scenario.workflow_id for item in page['items'])
             scanned.set()
