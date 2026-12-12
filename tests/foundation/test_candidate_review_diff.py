@@ -105,7 +105,10 @@ def test_diff_rejects_unlisted_paths_and_invalid_pages(candidate, arguments):
 def test_diff_rejects_changed_source_or_sealed_file(candidate, side):
     owner, build, _ = candidate
     root = owner.source_root if side == 'before' else Path(build.immutable_path)
-    (root / 'src/app/main.py').write_bytes(b'not the reviewed file\n')
+    target = root / 'src/app/main.py'
+    if side == 'after':
+        target.chmod(0o600)
+    target.write_bytes(b'not the reviewed file\n')
     with pytest.raises(SelfBuildWorkspaceIntegrityError):
         owner.candidate_diff(build.candidate_id, path='src/app/main.py')
 

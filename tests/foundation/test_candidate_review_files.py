@@ -90,7 +90,10 @@ def test_candidate_file_rejects_unlisted_paths_and_invalid_pages(candidate, argu
 def test_candidate_file_rejects_changed_bytes(candidate, side):
     owner, build, _ = candidate
     root = owner.source_root if side == 'before' else Path(build.immutable_path)
-    (root / 'src/app/main.py').write_bytes(b'# changed after candidate preparation\n')
+    target = root / 'src/app/main.py'
+    if side == 'after':
+        target.chmod(0o600)
+    target.write_bytes(b'# changed after candidate preparation\n')
     with pytest.raises(SelfBuildWorkspaceIntegrityError):
         owner.candidate_file(build.candidate_id, path='src/app/main.py', side=side)
 
@@ -149,12 +152,15 @@ def test_review_context_rejects_tampered_or_unmanifested_files(candidate, mutati
     path = 'config/fixture.json'
     target = Path(build.immutable_path) / path
     if mutation == 'bytes':
+        target.chmod(0o600)
         target.write_text('tampered\n')
     elif mutation == 'symlink':
+        target.parent.chmod(0o700)
         target.unlink()
         target.symlink_to(owner.source_root / path)
     else:
         path = 'config/unlisted.json'
+        (Path(build.immutable_path) / 'config').chmod(0o700)
         (Path(build.immutable_path) / path).write_text('{}\n')
     with pytest.raises((SelfBuildWorkspaceIntegrityError, ValueError)):
         owner.candidate_file(build.candidate_id, path=path)
