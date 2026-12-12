@@ -1018,6 +1018,8 @@ class FinishedMediaRuntime:
                 return self._recover_temporary_cleanup(current)
             if document["state"] in _TERMINAL_STATES:
                 return self._project_snapshot(current)
+            if document["state"] == "cancel_requested":
+                return self._cancelled(current, "media.request_cancelled")
             updated = _clone(document)
             observed = _now_after(current.updated_at_ns)
             updated["attempt"] = updated["attempt"] + 1

@@ -484,3 +484,38 @@ def test_gateway_restart_reconciles_only_exact_probe_ready_comfy_process(tmp_pat
     assert receipt["cleanup_verified"]
     original.stop()
     assert containment.active() == ()
+
+
+def test_stop_all_skips_terminal_worker_with_deleted_launch_config(tmp_path):
+    source = tmp_path / "comfy-source"
+    source.mkdir()
+    (source / "main.py").write_text("import sys; sys.exit(1)\n", encoding="utf-8")
+    containment, lifecycle = _authorities(tmp_path)
+    configuration = ComfyLaunchConfiguration(
+        "failed-start-fixture",
+        _managed_port(),
+        (),
+        {},
+        1024,
+        vram_mode="cpu",
+        preview_method="none",
+    )
+    directory = ComfySupervisorDirectory(
+        source_root=source,
+        state_root=tmp_path / "state" / "comfyui",
+        cache_root=tmp_path / "cache",
+        log_root=tmp_path / "logs",
+        containment=containment,
+        lifecycle=lifecycle,
+        python_executable=sys.executable,
+        require_linux=False,
+    )
+    with pytest.raises(ComfySupervisorError):
+        directory.start(configuration)
+    workers = lifecycle.list(include_terminal=True)
+    assert len(workers) == 1
+    assert not directory._configuration_path(workers[0].worker_id).exists()
+    directory.optional_releases = object()
+    result = directory.stop_all()
+    assert result["stopped_count"] == 0
+    assert result["receipts"] == []

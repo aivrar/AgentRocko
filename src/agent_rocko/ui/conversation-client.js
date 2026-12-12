@@ -1573,7 +1573,16 @@ export class ConversationClient {
       this._recoverFollowUp(handle, slot);
     };
     this._commitSend(handle, slot.prep, { beforePost, onDefiniteRejection }).catch(() => {
-      /* Definite pre-dispatch rejections are already recovered synchronously inside _executeTurn. */
+      /* Issue #18: if _commitSend failed before the server persisted slot.slotId (network drop, 5xx,
+         timeout, or pre-dispatch error), recover the claimed slot instead of wedging Send/Queue. */
+      if (
+        handle.followUp === slot &&
+        slot.state === "claimed" &&
+        !handle.turns.some((turn) => turn.requestId === slot.slotId) &&
+        !handle.remoteRequests.some((row) => row.request_id === slot.slotId)
+      ) {
+        this._recoverFollowUp(handle, slot);
+      }
     });
   }
 

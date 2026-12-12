@@ -890,3 +890,25 @@ def test_finished_media_restart_skips_a_record_that_fails_its_integrity_check(tm
     assert directory.operation_ids() == kept
     assert restarted._registered_sources == set(kept)
     assert notes == [("job_document.saved_record_damaged", {"document_id": "media-damage-1"})]
+
+
+def test_recover_honors_cancel_requested_without_reexecuting(tmp_path):
+    store = DurableJobDocumentStore(tmp_path / "media.sqlite3")
+    plan = _plan()
+    doc = _interrupted_document(plan, "media-cancel-recover")
+    doc["state"] = "cancel_requested"
+    store.create(
+        "media-cancel-recover",
+        doc,
+        document_schema=finished_media_runtime_module.FINISHED_MEDIA_OPERATION_DOCUMENT_SCHEMA,
+        document_schema_version=finished_media_runtime_module.FINISHED_MEDIA_OPERATION_DOCUMENT_VERSION,
+        command_id="create-cancel-recover",
+    )
+    directory = ProductOperationProjectionDirectory()
+    runtime = _projection_only_media_runtime(tmp_path, directory)
+    runtime._execute = lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("cancelled job must not re-execute"))
+
+    snapshot = runtime.recover("media-cancel-recover")
+
+    assert snapshot.state == "cancelled"
+    assert store.load("media-cancel-recover").document["state"] == "cancelled"
