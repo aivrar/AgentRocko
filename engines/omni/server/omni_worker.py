@@ -1089,11 +1089,14 @@ def _release_loaded_model_state():
         import torch
         if torch.cuda.is_available():
             for index in range(torch.cuda.device_count()):
-                with torch.cuda.device(index):
-                    torch.cuda.synchronize()
-                    torch.cuda.empty_cache()
+                try:
+                    with torch.cuda.device(index):
+                        torch.cuda.synchronize()
+                        torch.cuda.empty_cache()
+                except Exception:
+                    logger.warning("CUDA cleanup failed on device %s during model unload", index, exc_info=True)
     except Exception:
-        pass
+        logger.warning("CUDA cleanup failed during model unload", exc_info=True)
     offload_dir = _worker_offload_dir()
     offload_root = (CACHE_DIR / "offload").resolve()
     owned = os.environ.get("AR_OMNI_OFFLOAD_DIR")
@@ -2227,7 +2230,10 @@ def audio_lab_load_clap(req: _AudioLabLoadCLAPRequest):
 def audio_lab_unload(req: _AudioLabUnloadRequest):
     state = _require_audio_lab()
     from audio_lab_loaders import unload
-    return unload(state, req.component)
+    try:
+        return unload(state, req.component)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.get("/audio_lab/state")

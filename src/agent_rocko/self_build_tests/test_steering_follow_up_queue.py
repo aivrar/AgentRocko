@@ -273,11 +273,18 @@ class SteeringFollowUpQueueTests(unittest.TestCase):
 
         send_fn = cut("function sendPrompt(", 'composer.addEventListener("submit"')
         self.assertLess(send_fn.index("admitMode()"), send_fn.index("tokenVault.intercept("))
+        self.assertLess(send_fn.index("tokenVault.intercept("), send_fn.index("const submittedBuildLimit ="))
+        self.assertLess(send_fn.index("const submittedBuildLimit ="), send_fn.index("conversationClient.queueFollowUp("))
         self.assertLess(send_fn.index("tokenVault.intercept("), send_fn.index("const acceptedId ="))
         self.assertLess(send_fn.index("const acceptedId ="), send_fn.index('input.value = "";'))
         self.assertLess(send_fn.index("const acceptedId ="), send_fn.index("allowBuild.checked = false;"))
         self.assertIn("supersedeSlotId: supersede", send_fn)
         self.assertIn("isOwnerActive:", send_fn)
+
+        panel_src = (UI_DIR / "execution-grant-panel.js").read_text(encoding="utf-8")
+        self.assertIn("Standing autonomy failed:", panel_src)
+        err_block = panel_src[panel_src.index("Standing autonomy failed:"):panel_src.index("finally { busy = false;")]
+        self.assertIn("panel.open = true;", err_block)
 
         new_chat = cut('newChat.addEventListener("click"', "actions.append(")
         self.assertLess(new_chat.index("checkpointPending = true"), new_chat.index('"hold")'))
