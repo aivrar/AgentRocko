@@ -16,15 +16,27 @@ def delivery_with_rows(count):
         )
         for index in range(count)
     }
+    from agent_rocko.job_document_store import JobDocumentRowCheck
+
     def enumerate_current(*, after_document_id, document_schema, limit):
         return [rows[key] for key in sorted(rows)
                 if after_document_id is None or key > after_document_id][:limit]
+
+    def enumerate_current_checked(*, after_document_id=None, document_schema=None, limit=8):
+        selected = enumerate_current(after_document_id=after_document_id,
+                                     document_schema=document_schema, limit=limit)
+        return tuple(
+            JobDocumentRowCheck(document_id=row.document_id, snapshot=row, error=None, cursor=row.document_id)
+            for row in selected
+        )
+
     workflow = SimpleNamespace(
         controller=SimpleNamespace(fabric=None),
         delivery=SimpleNamespace(_stop=threading.Event(), wake=lambda: None),
     )
     comfy = SimpleNamespace(operation_store=SimpleNamespace(
         load=rows.__getitem__, enumerate_current=enumerate_current,
+        enumerate_current_checked=enumerate_current_checked,
     ))
     delivery = ComfyCompletionDelivery(workflow, comfy)
     delivery._pending.update(dict.fromkeys(rows))

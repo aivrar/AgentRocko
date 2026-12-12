@@ -82,14 +82,20 @@ def test_the_comparison_reader_reads_equality_and_literal_sets():
 
 def test_the_published_enum_is_the_table_and_keeps_its_old_order():
     enum = _OPENAPI_QUERY_PARAMETER_SCHEMAS[("orchestrators.read", "action")]["enum"]
-    assert tuple(enum) == ORCHESTRATOR_READ_ACTIONS == BEFORE_286 + ("examples",)
+    expected = (
+        BEFORE_286[:4]
+        + ("skill_suite_run", "skill_artifact_state")
+        + BEFORE_286[4:]
+        + ("failure_cases", "examples", "pending_approvals", "capsule_directory")
+    )
+    assert tuple(enum) == ORCHESTRATOR_READ_ACTIONS == expected
     assert len(set(ORCHESTRATOR_READ_ACTIONS)) == len(READ_ACTIONS)
 
 
 def test_every_action_has_a_short_summary_in_plain_words():
     for name, summary in READ_ACTION_SUMMARIES.items():
         assert summary and summary == summary.strip() and len(summary) <= 160, name
-    assert PEOPLE_ONLY_READ_ACTIONS == {"workspace_tasks", "execution_grants"}
+    assert PEOPLE_ONLY_READ_ACTIONS == {"workspace_tasks", "execution_grants", "failure_cases", "pending_approvals"}
 
 
 @pytest.mark.parametrize("principal,expected", [
@@ -138,4 +144,11 @@ def test_every_specialist_view_of_orchestrators_read_is_cut_from_the_table():
     assert views, "no specialist view of orchestrators.read was found"
     agent_visible = set(ORCHESTRATOR_READ_ACTIONS) - PEOPLE_ONLY_READ_ACTIONS
     for row in views:
+        if row["tool_id"] == "application.orchestrators.read.review-observe":
+            # LRN4: read-only reviewer observe projection defers action scoping to visible_read_actions / capability grants.
+            assert row["allowed_actions"] is None and row["default_action"] is None
+            assert row["effect"] == "read_only" and row["approval_required"] is False
+            assert row["required_authorities"] == ["review.record", "tool.invoke"]
+            assert row["required_skill_ids"] == ["evidence.review.workflow"]
+            continue
         assert row["allowed_actions"] is not None and set(row["allowed_actions"]) <= agent_visible, row["tool_id"]

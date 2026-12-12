@@ -558,9 +558,12 @@ class ChatModelBackups:
         message = 'A failed chat turn was not carried on by another model.'
         if refused:  # The real reason, with the numbers.
             message += ' ' + '; '.join(row['line'] for row in refused) + '.'
-        self.fabric._emit(level='INFO', event_type='orchestrator.chat.backup_skipped',
-            message=message, outcome='skipped',
-            details={'capsule_id': capsule.capsule_id, 'request_id': request_id, 'reason': reason, **details})
+        try:
+            self.fabric._emit(level='INFO', event_type='orchestrator.chat.backup_skipped',
+                message=message, outcome='skipped',
+                details={'capsule_id': capsule.capsule_id, 'request_id': request_id, 'reason': reason, **details})
+        except Exception:
+            pass
 
     def _prepare(self, capsule, request_id, error, stopped=None):
         if not isinstance(error, ModelProviderError):

@@ -302,7 +302,7 @@ def test_any_other_route_change_still_waits_for_active_calls(tmp_path):
 def test_a_free_tier_line_rides_out_a_cooldown_instead_of_failing():
     adapter = _Adapter()
     route = _PoolExecutor(adapter, 1)
-    route._cooldown_until = time.monotonic() + 1
+    route._permits.cooldown_until = time.monotonic() + 1
     thread, box = _run(route.execute, "one", cancellation=threading.Event())
     _until(lambda: route.status("endpoint:test")["queued_invocation_count"] == 1)
     assert adapter.started == []
@@ -316,7 +316,7 @@ def _leased_route(cooldown_seconds):
     adapter = _Adapter()
     adapter.timeout_seconds = 60
     route = _PoolExecutor(adapter, 1)
-    route._cooldown_until = time.monotonic() + cooldown_seconds
+    route._permits.cooldown_until = time.monotonic() + cooldown_seconds
 
     def call():
         with route_call_class("batch", time.time_ns() + 1800 * 1_000_000_000):
@@ -344,7 +344,7 @@ def test_a_cooldown_the_lease_can_outlast_is_still_ridden_out():
 
 def test_a_cooldown_still_refuses_a_call_that_nothing_can_stop():
     route = _PoolExecutor(_Adapter(), 1)
-    route._cooldown_until = time.monotonic() + 60
+    route._permits.cooldown_until = time.monotonic() + 60
     with pytest.raises(ModelProviderError) as refused:
         route.execute("one")
     assert refused.value.code == "upstream_status"

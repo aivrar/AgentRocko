@@ -46,7 +46,7 @@ def test_rows_are_written_in_order_and_stop_writes_the_rest():
     assert [row['row'] for row in rows] == list(range(50))
 
 
-def test_a_full_queue_writes_on_the_callers_thread_and_drops_nothing():
+def test_a_full_queue_writes_on_the_callers_thread_and_drops_nothing(caplog):
     writer = TelemetryWriter(limit=1)
     release = held(writer)
     rows = []
@@ -55,8 +55,11 @@ def test_a_full_queue_writes_on_the_callers_thread_and_drops_nothing():
     while writer.pending() and time.monotonic() < deadline:
         time.sleep(0.01)
     emit({'row': 'queued'})
-    emit({'row': 'inline'})
-    assert rows == [{'row': 'inline'}] and writer.inline == 1
+    with caplog.at_level('WARNING', logger='agent_rocko.telemetry_writer'):
+        emit({'row': 'dropped'})
+    assert rows == [] and writer.inline == 0 and writer.dropped == 1
+    assert any('The telemetry queue is full: 1 rows dropped so far (1 waiting)' in rec.getMessage()
+               for rec in caplog.records)
     release.set()
     assert writer.stop(10) == 0 and {'row': 'queued'} in rows
 
@@ -165,6 +168,6 @@ def test_stop_gives_up_after_its_timeout_and_says_what_is_left():
     release = held(writer)
     writer.wrap(lambda value: None)({'row': 'left'})
     started = time.monotonic()
-    assert writer.stop(0.3) == 1
-    assert time.monotonic() - started < 2 and reports[-1] == {**reports[-1], 'reason': 'shutdown', 'pending': 1}
+    assert writer.stop(0.3) == 2
+    assert time.monotonic() - started < 2 and reports[-1] == {**reports[-1], 'reason': 'shutdown', 'pending': 2}
     release.set()
