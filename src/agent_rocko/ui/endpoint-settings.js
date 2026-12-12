@@ -946,6 +946,12 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         value => {
           if (value === "off") harnessDraft.full_auto_follow_ups = false; else delete harnessDraft.full_auto_follow_ups;
         }, [["", "On: start follow-ups by itself"], ["off", "Off: tell me and wait"]]);
+      // Wave 7 (Chris): explicit opt-in Unrestricted Browser Mode — strictly OFF unless user turns it on.
+      control(harnessControls, "Unrestricted browser mode", "select", harnessDraft.unrestricted_browser === true ? "on" : "",
+        "Off, the default: browser sessions follow standard public/preview rules. On: allows Rocko to open unrestricted Playwright sessions across public web, localhost, LAN, and local dashboards with full interaction (clicks, forms, POSTs, downloads, and screenshots) in Full auto and Standing autonomy. Only you can change this setting. Applies immediately; turning it off closes active unrestricted sessions.",
+        value => {
+          if (value === "on") harnessDraft.unrestricted_browser = true; else delete harnessDraft.unrestricted_browser;
+        }, [["", "Off: standard browser limits (default)"], ["on", "On: unrestricted browsing & screenshots"]]);
       // Source311a (road line 1): only the default. A request's own brief and your steering lead; read live.
       control(harnessControls, "How open Rocko is to reviewers' ideas", "select", harnessDraft.idea_stance || "",
         "Used only when you haven't said otherwise for a request. Open: take good ideas readily and keep building toward the full thing. Balanced, the default: take ideas that clearly improve what you asked for and leave the rest as next steps. Strict: only what you asked for; ideas go on the list of next steps. You can also tell Rocko in any chat, in your own words, to be more open or tighter, or to wrap it up. Applies right away; no restart.",
