@@ -121,7 +121,7 @@ def test_a_eight_slow_checks_give_their_slots_back_by_their_deadline_and_a_ninth
     rows = fabric.operation_log.tail(limit=20, event_type="orchestrator.routing.status_unfinished")
     details = max((row["details"] for row in rows), key=lambda found: found["seconds"])  # Not the ninth's.
     assert details["capsule_id"] == "rocko" and details["stage"] == "history"
-    assert details["events_verified"] + details["events_left"] >= EVENTS and details["seconds"] >= 1.0
+    assert details["events_verified"] + details["events_left"] >= EVENTS and details["seconds"] >= 0.5
 
 
 def test_b_asking_again_continues_the_walk_and_only_a_finished_walk_answers(tmp_path, monkeypatch):

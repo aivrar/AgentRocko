@@ -457,11 +457,11 @@ def test_native_cli_bootstrap_prefers_app_local_binaries_and_registers_ar_mcp(
 
     assert bootstrap.runtime.worker.executable == str(codex.resolve())
     assert bootstrap.runtime.reviewer.executable == str(grok.resolve())
-    assert bootstrap.runtime.worker.mcp_executable == str(Path(sys.executable).resolve())
+    assert bootstrap.runtime.worker.mcp_executable == sys.executable
     grok_config = bootstrap.runtime.reviewer.workspace_root / ".grok" / "config.toml"
     assert grok_config.read_text(encoding="utf-8") == (
         "[mcp_servers.agent_rocko]\n"
-        f"command = {json.dumps(str(Path(sys.executable).resolve()))}\n"
+        f"command = {json.dumps(sys.executable)}\n"
         "args = []\n"
         "enabled = true\n"
     )

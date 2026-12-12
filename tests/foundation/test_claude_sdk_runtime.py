@@ -94,7 +94,7 @@ def test_publication_error_after_replace_never_deletes_published_release(tmp_pat
         raise OSError('fsync failure after replacement')
     monkeypatch.setattr(store, 'activate', interrupted)
     worker.update(store)
-    assert store.record()['current']['version'] == '0.2.160'
+    assert store.record()['current']['sdk_version'] == '0.2.160'
     with store.execution() as paths:
         assert all(path.is_file() for path in paths)
 

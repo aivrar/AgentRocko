@@ -158,7 +158,7 @@ def test_actual_prepared_inputs_contain_native_ten_and_review_rejects_false_elev
         assert doc['native_project']['reference']['artifact'] == saved['artifact'].as_dict()
     request = scenario.worker.requests[0]
     # Price the executed request with the preview's stream flag and reserved wire fields.
-    body = packing_http_body(scenario.worker.route, replace(request, stream=True))
+    body = packing_http_body(scenario.worker.route, replace(request, stream=True), wire_allowance=0)
     estimated = estimate_http_context_tokens(body, request.max_output_tokens) - request.max_output_tokens
     row = next(row for row in saved['preview']['workloads'] if row['workload_id'] == 'wa')
     assert estimated == row['minimum_input_tokens']
