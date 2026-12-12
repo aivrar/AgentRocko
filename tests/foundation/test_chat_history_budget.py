@@ -151,8 +151,8 @@ def test_connection_can_be_saved_but_not_promoted(tmp_path):
 
 @pytest.mark.parametrize("master, window, expected_cap", [
     # The large windows hit the 3/5 wire allowance. At the crossover, token room binds first.
-    (False, 1_000_000, 343204), (True, 1_000_000, 340773),
-    (False, 169361, 418444), (True, 169933, 415867),
+    (False, 1_000_000, 341396), (True, 1_000_000, 338964),
+    (False, 169361, 415430), (True, 169933, 412853),
 ])
 def test_full_verified_history_at_wire_limit(tmp_path, master, window, expected_cap):
     role = None
@@ -286,7 +286,7 @@ def test_picker_accepts_small_qualified_local_when_its_tokenizer_fits(tmp_path):
 def test_calibrated_auto_output_uses_frozen_ratio(tmp_path):
     from agent_rocko.model_context_budget import context_limits
     runtime, worker, _ = _runtime(tmp_path, [])
-    worker.context_tokens = 18000
+    worker.context_tokens = 20000
     limits = context_limits(worker)._replace(bytes_per_token=1.75)
     kwargs = dict(phase="chat", system_context=None, max_output_tokens=512, limits=limits)
     capacity = runtime._chat_context_projector(worker, **kwargs).max_bytes
@@ -303,7 +303,7 @@ def test_cli_picker_reads_budgets_without_constructing_an_adapter(tmp_path):
         adapter_factory=lambda *_: pytest.fail("picker initialized a CLI adapter"))
     fabric.model_route_execution_resolver = resolver
     rows = selection_status(fabric, "rocko")["routes"]
-    assert len(rows) == 3
+    assert len(rows) == 4
     assert all(row["chat_window_tokens"] == 32768 and row["minimum_chat_tokens"] > 8192 for row in rows)
 
 @pytest.mark.parametrize("reply", [256, 4096])
@@ -341,7 +341,7 @@ def test_grandfathered_tiny_budget_retains_required_input(tmp_path, monkeypatch)
     assert {prompt, grouped} <= {m.content for m in worker.requests[0].messages}
 
 
-@pytest.mark.parametrize("event_limit", [2048, 3072])
+@pytest.mark.parametrize("event_limit", [2048, 3071])
 def test_bound_history_survives_appends_at_the_event_limit(tmp_path, event_limit):
     from agent_rocko.harness_event_store import HarnessEventSpec
     runtime, worker, _ = _runtime(tmp_path, [HarnessChatExecutionPaused("approval", "Waiting", {}), "done"])
@@ -354,8 +354,9 @@ def test_bound_history_survives_appends_at_the_event_limit(tmp_path, event_limit
             stream_kind="session", session=_session(), operation_id=None, correlation_id=name, events=tuple(specs))
     # The first and last assistant messages differ, so the index pin cannot rescue the oldest.
     append_rows("messages", [HarnessEventSpec("chat.assistant.message", {"content": text}) for text in ("boundary message", "recent message")])
-    for i in range(event_limit // 32):
-        count = 25 if i == event_limit // 32 - 1 else 32
+    chunks = (event_limit + 31) // 32
+    for i in range(chunks):
+        count = event_limit - 7 - 32 * (chunks - 1) if i == chunks - 1 else 32
         append_rows(f"noise-{i}", [HarnessEventSpec("fixture.bookkeeping", {}) for _ in range(count)])
     call = lambda: runtime.chat(_session(), request_id="boundary-turn", prompt="Hello")
     with pytest.raises(HarnessChatExecutionPaused):

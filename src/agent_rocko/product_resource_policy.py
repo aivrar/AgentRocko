@@ -561,8 +561,13 @@ def follow_host_capacity(configuration, observe_capacity=None, *, on_unobserved:
             raise
     except Exception as error:
         message = "Host capacity could not be determined. Keeping the saved resource budget for this start."
-        note_failure("resources.follow_host_unobserved", message,
-                     component="product_resource_policy", error=error, code="resources.follow_host_unobserved")
+        note_failure(
+            "resources.follow_host_unobserved",
+            "Host capacity could not be determined. Keeping the saved resource budget for this start.",
+            component="product_resource_policy",
+            error=error,
+            code="resources.follow_host_unobserved",
+        )
         if on_unobserved is not None:
             on_unobserved(message)
         return configuration

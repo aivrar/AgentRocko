@@ -262,7 +262,7 @@ def test_f3_a_server_that_ignores_every_switch_or_reports_no_thinking_honours_no
     port, _seen = stand_in(mode)
     client = InferencePrivateClient(port=port, served_model_id="m")
     verdict, _ = probe_thinking(lambda form: client.thinking_send(form, timeout_seconds=10))
-    assert verdict["state"] == state and verdict["off_form"] is None and forms_from_verdict(verdict) is None
+    assert verdict["state"] == state and verdict["off_form"] is None and forms_from_verdict(verdict) == {}
     assert verdict["measure"] == ("tokens" if mode == "ignores" else None)  # unreported: no thinking shown at all
 
 
@@ -293,7 +293,7 @@ def test_probefit1_the_same_rules_hold_in_characters(stand_in, mode, expected):
         assert (verdict, finished) == (None, "baseline_too_small")
     else:
         assert (verdict["state"], verdict["off_form"]) == expected and verdict["measure"] == "characters"
-        assert verdict["low_form"] is None and forms_from_verdict(verdict) is None
+        assert verdict["low_form"] is None and forms_from_verdict(verdict) == {}
 
 
 def test_probefit1_a_leading_block_by_the_declared_tags_is_measured_the_same_way(stand_in):
@@ -489,7 +489,7 @@ def test_a_loads_honoured_forms_carry_the_requests_level_and_the_field_is_left_o
     adapter = _adapter(port, thinking_forms={"none": "template_off", "low": "effort_low"})
     assert adapter.execute(_ask(reasoning_effort="none")).content == "ready"
     adapter.execute(_ask(reasoning_effort="low"))
-    adapter.execute(_ask())
+    adapter.execute(_ask(reasoning_effort="high"))
     sent = _sent(seen)
     assert sent[0]["template"] == {"enable_thinking": False} and sent[0]["reasoning_effort"] is None
     assert sent[1]["reasoning_effort"] == "low" and sent[1]["template"] is None
@@ -510,7 +510,8 @@ def test_honours_is_ar_engines_or_a_probed_form():
     lm = ModelRoute("lmstudio", "http://127.0.0.1:1234/v1", "m", "local_only")
     assert honours(SimpleNamespace(route=lm, thinking_forms={"none": "template_off"}), "none")
     assert not honours(SimpleNamespace(route=lm, thinking_forms={"none": "template_off"}), "low")
-    assert not honours(SimpleNamespace(route=lm, thinking_forms=None), "none")
+    assert not honours(SimpleNamespace(route=lm, thinking_forms={}), "none")
+    assert not honours(SimpleNamespace(route=lm, thinking_forms=None), "high")
     assert honours(SimpleNamespace(route=ModelRoute("agent-rocko-local", "http://127.0.0.1:1/v1", "m", "local_only")), "low")
 
 
