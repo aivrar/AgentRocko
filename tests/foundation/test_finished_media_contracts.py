@@ -912,3 +912,25 @@ def test_recover_honors_cancel_requested_without_reexecuting(tmp_path):
 
     assert snapshot.state == "cancelled"
     assert store.load("media-cancel-recover").document["state"] == "cancelled"
+
+
+def test_cancelled_persists_artifact_ids_when_artifacts_already_written(tmp_path):
+    store = DurableJobDocumentStore(tmp_path / "media.sqlite3")
+    plan = _plan()
+    doc = _interrupted_document(plan, "media-cancel-artifacts")
+    doc["state"] = "cancel_requested"
+    created = store.create(
+        "media-cancel-artifacts",
+        doc,
+        document_schema=finished_media_runtime_module.FINISHED_MEDIA_OPERATION_DOCUMENT_SCHEMA,
+        document_schema_version=finished_media_runtime_module.FINISHED_MEDIA_OPERATION_DOCUMENT_VERSION,
+        command_id="create-cancel-artifacts",
+    )
+    directory = ProductOperationProjectionDirectory()
+    runtime = _projection_only_media_runtime(tmp_path, directory)
+    persisted_ids = [_artifact_id("1"), _artifact_id("2")]
+
+    snapshot = runtime._cancelled(created, "media.request_cancelled", artifact_ids=persisted_ids)
+
+    assert snapshot.state == "cancelled"
+    assert store.load("media-cancel-artifacts").document["artifact_ids"] == persisted_ids

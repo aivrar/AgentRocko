@@ -9711,7 +9711,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
             ? `${capsule.name} is replying. Press Enter or Queue to send a steering message next, or press Stop.`
             : latest.stopAllowed && !latest.sendAllowed
               ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
-              : "Enter to send · Shift+Enter for a new line");
+              : !latest.sendAllowed && latest.phase === "checking_activity"
+                ? "Checking latest conversation activity…"
+                : "Enter to send · Shift+Enter for a new line");
     send.textContent = mode === "queue" ? "Queue" : "Send";
     allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !(latest.sendAllowed || latest.queueAllowed) || outdated;
     const canSend = composerCanSend() && !tokenVault.isOpen();
