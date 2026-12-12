@@ -193,40 +193,57 @@ class EndpointModelPool:
         self._configurations = configurations
         self._executors = {}
         self._catalog = []
-        for config in configurations:
-            ref = config["route_ref"]
-            route = ModelRoute(config.get("provider_id"), config.get("endpoint"), config.get("model"), config.get("privacy"))
-            if provider_limits.get(route.provider_id, 0) < 1:
-                raise ValueError(f"Endpoint provider {route.provider_id} has no configured H2 admission limit")
-            context = config.get("context_tokens")
-            capacity = config.get("capacity", 1)
-            reference = config.get("credential_ref")
-            key = None
-            if reference is not None:
-                key = credentials.get_for_endpoint(
-                    reference, provider=route.provider_id, base_url=route.endpoint)
-                if not key:
-                    raise ValueError("A configured endpoint credential is unavailable")
-            options = {}
-            if config.get('usage_policy') in ('free_tier', 'trial'):
-                options['max_rate_limit_retries'] = 0
-            if "transport" in config:
-                options["local_transport"] = self.transports.create(route, config["transport"])
-            if 'reasoning_effort' in config:
-                options['reasoning_effort'] = config['reasoning_effort']
-            adapter = adapter_factory(route, api_key=key, context_tokens=context,
-                                      timeout_seconds=min(config["timeout_seconds"], ceilings.get(ref, config["timeout_seconds"])), **options)
-            try:  # The configured route, so its call watch learns per endpoint (model_call_record.route_identity).
-                adapter.route_ref = ref
-            except Exception:
-                pass
-            self._executors[ref] = _PoolExecutor(adapter, capacity, config.get("max_output_tokens"))
-            self._catalog.append({"route_ref": ref, "provider_id": route.provider_id, "model": route.model,
-                                  "privacy": route.privacy, "transport": "openai_compatible",
-                                  "supported_roles": list(POOL_ROLES), "capacity": capacity,
-                                  "context_tokens": context,
-                                  **({'usage_policy': config['usage_policy']} if 'usage_policy' in config else {}),
-                                  **({'reasoning_effort':config['reasoning_effort']} if 'reasoning_effort' in config else {})})
+        created_transports = []
+        try:
+            for config in configurations:
+                ref = config["route_ref"]
+                route = ModelRoute(config.get("provider_id"), config.get("endpoint"), config.get("model"), config.get("privacy"))
+                if provider_limits.get(route.provider_id, 0) < 1:
+                    raise ValueError(f"Endpoint provider {route.provider_id} has no configured H2 admission limit")
+                context = config.get("context_tokens")
+                capacity = config.get("capacity", 1)
+                reference = config.get("credential_ref")
+                key = None
+                if reference is not None:
+                    key = credentials.get_for_endpoint(
+                        reference, provider=route.provider_id, base_url=route.endpoint)
+                    if not key:
+                        raise ValueError("A configured endpoint credential is unavailable")
+                options = {}
+                if config.get('usage_policy') in ('free_tier', 'trial'):
+                    options['max_rate_limit_retries'] = 0
+                if "transport" in config:
+                    transport = self.transports.create(route, config["transport"])
+                    created_transports.append(transport)
+                    options["local_transport"] = transport
+                if 'reasoning_effort' in config:
+                    options['reasoning_effort'] = config['reasoning_effort']
+                adapter = adapter_factory(route, api_key=key, context_tokens=context,
+                                          timeout_seconds=min(config["timeout_seconds"], ceilings.get(ref, config["timeout_seconds"])), **options)
+                try:  # The configured route, so its call watch learns per endpoint (model_call_record.route_identity).
+                    adapter.route_ref = ref
+                except Exception:
+                    pass
+                self._executors[ref] = _PoolExecutor(adapter, capacity, config.get("max_output_tokens"))
+                self._catalog.append({"route_ref": ref, "provider_id": route.provider_id, "model": route.model,
+                                      "privacy": route.privacy, "transport": "openai_compatible",
+                                      "supported_roles": list(POOL_ROLES), "capacity": capacity,
+                                      "context_tokens": context,
+                                      **({'usage_policy': config['usage_policy']} if 'usage_policy' in config else {}),
+                                      **({'reasoning_effort':config['reasoning_effort']} if 'reasoning_effort' in config else {})})
+        except Exception:
+            self._release_transports(created_transports)
+            raise
+        self._owned_transports = tuple(created_transports)
+
+    def _release_transports(self, transports):
+        for transport in reversed(transports):
+            try:
+                self.transports.release(transport)
+            except Exception as noted:
+                note_failure("endpoint_model_pool.bridge_rollback_failed",
+                             "A staged endpoint bridge could not be released after a failed configuration change.",
+                             component="endpoint_model_pool", error=noted, code="bridge_rollback_failed")
 
     def append_remote_routes(self, additions, credentials, *, provider_limits, before_publish=None):
         """Publish new remote routes; existing executor identities never change."""
@@ -298,15 +315,20 @@ class EndpointModelPool:
             merged = normalize_endpoint_configurations(base_configs[:index] + additions + base_configs[index:])
             staged = type(self)(additions, credentials, provider_limits=provider_limits,
                 adapter_factory=self._adapter_factory, transport_owner=self.transports, timeout_ceilings=ceilings)
-            with self._publication_lock:
-                executors = {**self._executors, **staged._executors}
-                catalog = self._catalog[:index] + staged._catalog + self._catalog[index:]
-                if before_publish is not None:
-                    before_publish()
-                # Readers may retain either list. Publish its complete backing map first.
-                self._executors = executors
-                self._catalog = catalog
-                self._configurations = merged
+            try:
+                with self._publication_lock:
+                    executors = {**self._executors, **staged._executors}
+                    catalog = self._catalog[:index] + staged._catalog + self._catalog[index:]
+                    if before_publish is not None:
+                        before_publish()
+                    # Readers may retain either list. Publish its complete backing map first.
+                    self._executors = executors
+                    self._catalog = catalog
+                    self._configurations = merged
+                    self._owned_transports = (*self._owned_transports, *staged._owned_transports)
+            except Exception:
+                self._release_transports(staged._owned_transports)
+                raise
 
     @classmethod
     def from_file(cls, path, credentials, *, provider_limits, transport_owner=None):

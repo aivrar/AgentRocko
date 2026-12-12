@@ -194,3 +194,70 @@ def test_saved_endpoint_key_round_trip_uses_exact_binding(tmp_path):
     models = EndpointModelPool([config()], restored, provider_limits={"openrouter": 2},
                               adapter_factory=Adapter)
     assert models.executor("endpoint:small").context_tokens == 8192
+
+
+def test_failed_pool_construction_and_append_release_staged_bridge_transports():
+    created, released = [], []
+
+    class FakeTransportOwner:
+        def create(self, route, configuration):
+            token = ("bridge", route.endpoint)
+            created.append(token)
+            return token
+
+        def release(self, transport):
+            released.append(transport)
+
+    def bridged(ref, port, credential_ref):
+        return {
+            "route_ref": ref,
+            "provider_id": "lmstudio",
+            "endpoint": f"http://127.0.0.1:{port}/v1",
+            "model": "qwen-test",
+            "privacy": "local_only",
+            "context_tokens": 8192,
+            "capacity": 1,
+            "credential_ref": credential_ref,
+            "transport": {"kind": "windows_loopback", "windows_python": "/mnt/c/Python313/python.exe"},
+        }
+
+    owner = FakeTransportOwner()
+    creds = SimpleNamespace(
+        get_for_endpoint=lambda reference, **binding: "synthetic-key" if reference == "lmstudio:ok" else None
+    )
+
+    class BridgeAdapter:
+        def __init__(self, route, *, api_key, context_tokens, timeout_seconds, local_transport=None):
+            self.route = route
+            self.context_tokens = context_tokens
+            self.local_transport = local_transport
+
+    with pytest.raises(ValueError, match="credential is unavailable"):
+        EndpointModelPool(
+            [bridged("endpoint:b1", 1234, "lmstudio:ok"), bridged("endpoint:b2", 1235, "lmstudio:missing")],
+            creds,
+            provider_limits={"lmstudio": 2},
+            adapter_factory=BridgeAdapter,
+            transport_owner=owner,
+        )
+    assert len(created) == 1 and released == created
+
+    created.clear()
+    released.clear()
+    live = EndpointModelPool(
+        [config()],
+        SimpleNamespace(get_for_endpoint=lambda reference, **binding: "synthetic-key"),
+        provider_limits={"openrouter": 2, "lmstudio": 2},
+        adapter_factory=BridgeAdapter,
+        transport_owner=owner,
+    )
+    with pytest.raises(RuntimeError, match="publish failed"):
+        live.append_primary(
+            bridged("endpoint:b3", 1236, "lmstudio:ok"),
+            creds,
+            {"openrouter": 2, "lmstudio": 2},
+            60,
+            before_publish=lambda: (_ for _ in ()).throw(RuntimeError("publish failed")),
+        )
+    assert len(created) == 1 and released == created
+    assert [row["route_ref"] for row in live.configured_model_routes()] == ["endpoint:small"]
