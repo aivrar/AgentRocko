@@ -30,8 +30,9 @@ def selected_wrapped_environment(root: Path) -> tuple[Path, dict]:
     environment = wrapped_environment(root / "component")
     selected = root / "component" / ".python-env"
     selected.mkdir()
-    environment.rename(selected / environment.name)
-    environment = selected / environment.name
+    env_id = "a" * 32
+    environment.rename(selected / env_id)
+    environment = selected / env_id
     receipt = json.loads((environment / group_launch.RECEIPT).read_text())
     from agent_rocko.python_environment import LAUNCHER
     (environment / "bin" / "python").write_text(LAUNCHER.format(  # The launcher names its folder: written again.

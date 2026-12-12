@@ -149,6 +149,7 @@ def test_comfy_monitor_releases_terminal_h2_without_importing_outputs(tmp_path: 
             owner_id="operator-one",
             idempotency_key="comfy-monitor-request",
         )
+        state.running = []
         state.history["prompt-runtime"] = {
             "status": {"completed": True},
             "outputs": {

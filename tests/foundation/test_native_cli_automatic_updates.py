@@ -124,7 +124,9 @@ def test_failed_probe_and_failed_publication_preserve_working_release(monkeypatc
     monkeypatch.setattr(runtime, "write_document", write)
     worker.update(store, "cli.grok")
     assert store.record("cli.grok")["current"]["lock"]["target"]["version"] == "1.2.4"
-    assert calls.count("download") == 1  # failed probes/publication reuse verified bytes
+    # Grok has no publisher digest, so a failed probe records a rejection and intentionally
+    # bypasses the local archive cache on later attempts for that version.
+    assert calls.count("download") == 3
 
 
 def test_update_from_inside_a_live_call_publishes_and_the_call_keeps_its_release(monkeypatch, tmp_path):

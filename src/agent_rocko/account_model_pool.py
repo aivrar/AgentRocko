@@ -171,13 +171,23 @@ def project(manual, catalog, prefs, defaults, login_key, profiles=(), primary=No
                            r["model"] == "configured-default" and r["profile"] == "worker"), None)
             limit = prefs["capacities"].get(account, next((r["capacity"] for r in originals), None))
             matches = {}
-            def add(row, model_key, setting_id):
-                if model_key in matches:
-                    metadata[matches[model_key]["id"]]["aliases"].append(row["id"])
+            by_model = {}
+            def add(row, model_key, setting_id, *, explicit_saved=False):
+                effort_key = (row.get("reasoning_effort") or "").strip().casefold()
+                variant_key = (model_key, effort_key)
+                if variant_key in matches:
+                    metadata[matches[variant_key]["id"]]["aliases"].append(row["id"])
                     return
                 if model_key == primary_key and primary.get("reasoning_effort"):
-                    row = dict(row, reasoning_effort=primary["reasoning_effort"])
-                matches[model_key] = row
+                    primary_effort = primary["reasoning_effort"].strip().casefold()
+                    if not explicit_saved or not effort_key or effort_key == primary_effort:
+                        row = dict(row, reasoning_effort=primary["reasoning_effort"])
+                        variant_key = (model_key, primary_effort)
+                        if variant_key in matches:
+                            metadata[matches[variant_key]["id"]]["aliases"].append(row["id"])
+                            return
+                matches[variant_key] = row
+                by_model.setdefault(model_key, row)
                 rows.append(dict(row, capacity=limit))
                 metadata[row["id"]] = {"route_id": row["id"], "account": account, "setting_id": setting_id, "model_key": model_key,
                     "catalog_name": labels.get(model_key), "reasoning_efforts": list(efforts.get(model_key, ())),
@@ -189,7 +199,7 @@ def project(manual, catalog, prefs, defaults, login_key, profiles=(), primary=No
                 if row is legacy and (known or info.get("catalog_present") or not automatic):
                     continue
                 model = "sonnet" if row["model"] == "configured-default" and transport == "claude_agent_sdk" else row["model"]
-                add(row, aliases.get(model.casefold(), model.casefold()), row["id"])
+                add(row, aliases.get(model.casefold(), model.casefold()), row["id"], explicit_saved=True)
             legacy_used = False
             for item in sorted(models, key=lambda r: r["model"] in {"default", "configured-default"}):
                 model = item["model"]
@@ -208,11 +218,11 @@ def project(manual, catalog, prefs, defaults, login_key, profiles=(), primary=No
                             prefs["disabled"].append(setting_id)
                 is_default = key == aliases.get("sonnet") if transport == "claude_agent_sdk" else item.get("is_default")
                 use_legacy = legacy is not None and not legacy_used and (is_default or model == "configured-default")
-                if key in matches:
-                    metadata[matches[key]["id"]]["aliases"].extend([setting_id, *prior_ids])
+                if key in by_model:
+                    metadata[by_model[key]["id"]]["aliases"].extend([setting_id, *prior_ids])
                     if use_legacy:
                         legacy_used = True
-                        metadata[matches[key]["id"]]["legacy_id"] = legacy["id"]
+                        metadata[by_model[key]["id"]]["legacy_id"] = legacy["id"]
                     continue
                 identity = setting_id
                 occupied = {r["id"] for r in manual if r is not legacy}

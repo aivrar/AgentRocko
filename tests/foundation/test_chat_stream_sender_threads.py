@@ -14,7 +14,7 @@ class _Receiver:
     """The registry's rule for a stream (application_services bounded_emit): each event's sequence follows the last."""
 
     def __init__(self):
-        self.last, self.seen, self.faults = 0, [], []
+        self.last, self.seen, self.faults, self.events = 0, [], [], []
 
     def __call__(self, event):
         if event.sequence != self.last + 1:
@@ -22,6 +22,7 @@ class _Receiver:
             raise ValueError("stream event sequence is not contiguous")
         time.sleep(0.0005)  # A socket write takes time: another thread may number its event meanwhile.
         self.seen.append(event.sequence)
+        self.events.append(event)
         self.last = event.sequence
         return True
 
@@ -49,8 +50,13 @@ def test_two_threads_sending_through_the_chat_stream_never_break_its_order():
         thread.start()
     for thread in threads:
         thread.join(60)
+    send(ModelStreamEvent(201, "content.delta", delta="", finish_reason="stop"))
     assert errors == [] and receiver.faults == []
-    assert receiver.seen == list(range(1, 401))
+    assert receiver.seen == list(range(1, len(receiver.seen) + 1))
+    activity_ids = [e.data["activity"]["activity_id"] for e in receiver.events if e.event_type == "activity.progress"]
+    assert activity_ids == [f"call-{index}" for index in range(200)]
+    reconstructed = "".join(e.data.get("delta", "") for e in receiver.events if e.event_type == "content.delta")
+    assert reconstructed == "x" * 200
 
 
 def test_after_the_page_went_away_nothing_more_is_sent():

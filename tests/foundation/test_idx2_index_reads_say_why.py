@@ -31,9 +31,9 @@ def _hold_passes(index, monkeypatch):
     gate = threading.Event()
     real = index.run_pass
 
-    def held():
+    def held(*args, **kwargs):
         gate.wait(60)
-        real()
+        return real(*args, **kwargs)
     monkeypatch.setattr(index, "run_pass", held)
     return gate
 
@@ -56,6 +56,7 @@ def test_a_read_whose_wait_runs_out_after_a_recent_full_pass_is_served_from_the_
     assert served["summary"].endswith(f"As of the search index's last pass, {index['pass_age_s']} s ago: failures "
                                       "since then may not be counted.")  # R4
     assert [row["event_id"] for row in served["records"]] == [row["event_id"] for row in scanned["records"]]
+    assert world.index.catch_up(10)
     fresh = _read(world, {"action": "failures"})  # A pass that finishes inside the wait: no age said.
     assert fresh["searched"]["index"] == {"state": "complete"}, fresh["searched"]["index"]
 

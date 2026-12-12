@@ -72,7 +72,7 @@ def test_foreground_finishes_while_two_workers_fill_batch_capacity(tmp_path, fai
                         worker_calls=len(scenario.worker.requests), reviewer_calls=len(scenario.reviewer.requests))
         assert state["status"] == ("blocked" if fail_worker else "accepted")
         if fail_worker:
-            assert state["reason"] == "workload_execution_failed:wa"
+            assert state["reason"] == "model_recovery_blocked:recovery_budget_exhausted"
             assert all(document["assignment"]["depends_on"] != ["wa"]
                        for document in scenario.reviewer.payloads)
         else:

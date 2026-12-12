@@ -29,19 +29,19 @@
     {
       "path": "engines/omni/server/ace_step_loaders.py",
       "donor_sha256": "adc1417e6e77b5c61cfe930714c7d5e1aafacc9490678e48d4f6b30c37ca6cd5",
-      "ar_sha256": "7d7df5159e8e041b6b3bcd3a90c819a22f64a41d97b9afe7978bf9f599596d9a",
+      "ar_sha256": "1cdc86c80336154a05fd5c6e4a6e7423ac9250598e60e5dbce61595e401a0b32",
       "transfer": "adapted"
     },
     {
       "path": "engines/omni/server/audio_lab_loaders.py",
       "donor_sha256": "3569becc1e50504266281ea25602f757b0028cef3a8d8eb45a07d813a7f24ee2",
-      "ar_sha256": "ce90601b55f24b0078aabdb85d13640e3b06c83eb75be8822f8c6177440e6b64",
+      "ar_sha256": "807de7d88270dc3abceffc03b2dcb6a312b2d02406cae69f97d9219638fdf6fe",
       "transfer": "adapted"
     },
     {
       "path": "engines/omni/server/omni_worker.py",
       "donor_sha256": "52254aef794090ed49d1eda96c99a96726213bb4d868c5012578f5426b9d9fe5",
-      "ar_sha256": "96d0096aec78b7e6a03d46f6df693825d85b66dccbcba39c6f6364c5599c2bb4",
+      "ar_sha256": "f59163bf8f66a7af9e134160beaf34a184f5721f9fbab712030e53a74dd7396d",
       "transfer": "adapted"
     },
     {
