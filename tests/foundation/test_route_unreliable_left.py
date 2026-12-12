@@ -368,6 +368,7 @@ def test_r3_two_steps_sharing_a_one_slot_route_wait_for_each_other_and_neither_l
     wait asked). Neither leaves and nothing is held: a wait for a free slot is no one's fault. Steady under load: by
     its second refusal A has two working calls of 1 s each (2 s worked), so its quick refusals would have to take 2 s
     to tip the judge; the waits behind B (about 3 s for each refused call) would tip it if they were counted."""
+    monkeypatch.setenv("AR_HARNESS_RATE_WAIT_FIRST_SECONDS", "1")
     judged, real = [], cooling.unreliable
     monkeypatch.setattr(cooling, "unreliable", lambda *args: judged.append(args) or real(*args))
     stand_in.plan({"mode": "shared", "tool_turns": 4, "steps": {"Step A": 1.0, "Step B": 3.0},

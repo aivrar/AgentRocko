@@ -187,7 +187,7 @@ def test_a_repair_round_gets_a_fresh_copy_holding_the_taken_work_with_a_fresh_co
 
     jobs = [
         _job({"a.py": "a = 9\n", "scratch.txt": "not taken\n"}),
-        _job({"a.py": "a = 2\n"}),
+        _job({"a.py": "a = 2\n", "scratch.txt": None}),
         _job({"b.py": "b = 2\n"}, during=make_direct),
     ]
     authority, repo, root, seam = _git_seam(tmp_path, monkeypatch, jobs)

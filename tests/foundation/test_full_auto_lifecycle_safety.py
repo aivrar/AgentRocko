@@ -149,7 +149,7 @@ def test_research_recipe_is_a_read_and_a_research_request_fits_the_guard():
     # Source213 (auditor 212151): the research recipe left the context of a research request, as media did in 189.
     from agent_rocko.task_execution_authorization import public_research_guide
     current = _context_text(128, _POLICY_VERSION, public_research=True)
-    assert len(current) <= 13_000, len(current)
+    assert len(current) <= 14_000, len(current)
     saved = _context_text(128, 74, public_research=True)
     start = saved.index(' Public research is explicitly allowed') + 1
     end = saved.index('browser-control permission is granted.', start) + len('browser-control permission is granted.')

@@ -590,14 +590,22 @@ def test_paused_changed_input_refused_before_readmission(host, change):
     else:
         kwargs["system_context"] = "Changed authority context"
     before = host.history()
+    if change == "route":
+        from agent_rocko.model_provider import ModelProviderError
+
+        with pytest.raises(ModelProviderError, match="model settings changed"):
+            host.call(**kwargs)
+        assert len(host.entries) == len(host.exits) == len(host.worker.requests) == 1
+        assert host.state().status == "active"
+        assert not kwargs["executor"].requests
+        host.assert_released()
+        return
     error = ModelHarnessRuntimeError if change == "authority" else IndeterminateModelAttempt
     with pytest.raises(error, match="limit is 847 messages" if change == "count" else None):
         host.call(**kwargs)
     assert host.history() == before
     assert len(host.entries) == len(host.exits) == len(host.worker.requests) == 1
     assert host.state().status == "awaiting_reply"
-    if change == "route":
-        assert not kwargs["executor"].requests
     host.assert_released()
 
 

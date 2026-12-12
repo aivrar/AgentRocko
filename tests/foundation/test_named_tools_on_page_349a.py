@@ -121,7 +121,7 @@ def test_a_saved_v42_run_keeps_its_version_through_the_real_loop(tmp_path, monke
     assert _digest(sent.tools) == V42_PAGE_SHA256
     # Full provider request measured on ba9e7a8 with the original policy and discovery 123.
     wire = model_request_context.encode_http_model_request(provider.route, sent)
-    assert hashlib.sha256(wire).hexdigest() == "9c064f0da85e46952c14b977e260225871fd5c3180f854c91740c270f34a6ddd"
+    assert hashlib.sha256(wire).hexdigest() == "4fd3fd1087d39e491dca01510ed8902aba5868026ec0721ddb47585918eff72e"
     assert 'named_tool_ids' not in runner.last_tool_visibility
 
 

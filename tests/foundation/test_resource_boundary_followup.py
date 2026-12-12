@@ -105,7 +105,10 @@ def test_affinity_restore_failure_stops_chunk_before_verification_or_retry(tmp_p
         inferences.append(1)
         return [0.1]*20, 20
     import sys
+    sf_stub = SimpleNamespace(write=lambda name,*a,**k:Path(name).write_bytes(b'audio'),
+                              read=lambda _:pytest.fail('published chunk after restore failure'))
     monkeypatch.setitem(sys.modules, 'audio_processing', SimpleNamespace(post_process=lambda *a, **k: None))
+    monkeypatch.setitem(sys.modules, 'soundfile', sf_stub)
     namespace = dict(Path=Path, httpx=SimpleNamespace(Client=object), uuid=uuid, time=time,
         logger=logging.getLogger(__name__), _ts=lambda:'test', OUTPUT_DIR=tmp_path,
         _infer_via_worker=infer, post_process=lambda *a:None,
@@ -113,8 +116,7 @@ def test_affinity_restore_failure_stops_chunk_before_verification_or_retry(tmp_p
         SpeechPostprocessingUnavailable=SpeechPostprocessingUnavailable,
         _verify_generated_chunk=lambda *a:pytest.fail('verification after restore failure'),
         job_manager=SimpleNamespace(is_cancelled=lambda _:False, update_chunk=lambda *a,**k:None),
-        sf=SimpleNamespace(write=lambda name,*a,**k:Path(name).write_bytes(b'audio'),
-                           read=lambda _:pytest.fail('published chunk after restore failure')))
+        sf=sf_stub)
     exec(compile(ast.Module(nodes, []), 'actual-speech-chunk', 'exec'), namespace)
     result = namespace['_process_single_chunk']('kokoro', 'job', 0, 'hello', {}, {}, tmp_path,
         20, 1., 0., 0., 90, True, False, 3, object())
