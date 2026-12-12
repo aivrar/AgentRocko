@@ -126,7 +126,7 @@ class HarnessBootstrap:
                     "active_invocation_count": active,
                     **call_details,
                     "available_capacity": available,
-                    "queued_invocation_count": activity["queued_invocation_count"],
+                    "queued_invocation_count": activity.get("queued_invocation_count", 0),
                     "queueing_enabled": True,
                     "capacity_state": (
                         "not_accepting"
