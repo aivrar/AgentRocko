@@ -445,6 +445,79 @@ test("Issue #14: a sequential held card with a new held_invocation_id surfaces i
   assert.equal(handle.recentlyAnsweredHeld.size, 0);
 });
 
+test("Issue #14 follow-up: _watchOpenStream polls at 1s after answering a held card on the active streaming tab", async () => {
+  const timers = [];
+  let now = 1_000_000;
+  let activity = {
+    schema_version: 2, capsule_id: "rocko", session_id: "session-rocko", stream_sequence: 3,
+    active_requests: [{ request_id: "r-1", status: "working", card: "held", held_invocation_id: "inv-1" }],
+    delegated_work: { state: "available", workflows: [] }
+  };
+  const invocation = {
+    schema_version: "1.0.0", invocation_id: "inv-1", operation_id: "op-1", workload_id: "w-1",
+    workload_attempt: 1, tool_id: "application.orchestrators.manage", tool_version: "1", role_id: "r",
+    selected_skill_ids: [], arguments: {}, created_at_ns: 1, lease_id: "l", fencing_token: 1,
+    routing_receipt_sha256: "c".repeat(64)
+  };
+  const applicationClient = {
+    async invoke(path, options) {
+      if (path.includes("chat_work_activity")) return activity;
+      if (options?.body?.action === "pending") {
+        return {
+          operation_id: "op-1",
+          pending: [{ schema_version: "1.0.0", invocation, invocation_sha256: SHA,
+            definition_sha256: "d".repeat(64), catalog_sha256: "e".repeat(64), requested_at_ns: 1,
+            request_event_hash: "f".repeat(64) }]
+        };
+      }
+      if (options?.body?.action === "decline") {
+        return { receipt: { status: "failed", error_code: "approval_declined" }, invocation,
+          invocation_sha256: SHA, resume_required: false };
+      }
+      throw new Error("unexpected " + path);
+    },
+    stream() { throw new Error("unused"); }
+  };
+  const client = new ConversationClient({
+    applicationClient,
+    orchestratorClient: { resolveCapsule: async (id) => ({ capsuleId: id, sessionId: "session-" + id,
+      status: "active", capsuleKind: "master_orchestrator" }) },
+    nowImpl: () => now,
+    setTimeoutImpl: (fn, ms) => { const entry = { fn, ms, cleared: false }; timers.push(entry); return entry; },
+    clearTimeoutImpl: (entry) => { if (entry) entry.cleared = true; }
+  });
+  const controller = new AbortController();
+  const handle = {
+    key: "k", phase: "streaming", hydrated: true, epoch: 1, error: null, heldCard: null, heldInvocationId: null,
+    disposed: false, recentlyAnsweredHeld: new Map(), controller,
+    activeTurn: { requestId: "r-1", cancelRequested: false },
+    capsule: { capsuleId: "rocko", sessionId: "session-rocko", status: "active" },
+    turns: [], remoteRequests: [], activityTurns: [], delegatedWork: { state: "available", workflows: [] }
+  };
+  client._ensureLive = () => {};
+  client._resolveHandle = (h) => h;
+  client._publish = () => {};
+  client._handles.set("k", handle);
+  const watcher = client._watchOpenStream(handle, "r-1", controller);
+  assert.equal(timers.at(-1).ms, 5000);
+  await timers.at(-1).fn();
+  assert.equal(handle.heldCard, "r-1");
+  assert.equal(handle.heldInvocationId, "inv-1");
+  await client.declineHeld(handle, { invocationId: "inv-1", expectedInvocationSha256: SHA });
+  assert.equal(handle.heldCard, null);
+  assert.equal(timers.at(-1).ms, 1000, "answering a held card wakes the open stream watcher on a 1s cadence");
+  activity = {
+    ...activity,
+    active_requests: [{ request_id: "r-1", status: "working", card: "held", held_invocation_id: "inv-2" }]
+  };
+  now += 1000;
+  await timers.at(-1).fn();
+  assert.equal(handle.heldCard, "r-1");
+  assert.equal(handle.heldInvocationId, "inv-2");
+  assert.equal(timers.at(-1).ms, 5000, "once the next card arrives, cadence returns to 5s");
+  watcher.stop();
+});
+
 // --- P2-3 ---------------------------------------------------------------------------------------------------------
 
 test("P2-3: a paused turn in the transcript carries its own Review request button", async (t) => {

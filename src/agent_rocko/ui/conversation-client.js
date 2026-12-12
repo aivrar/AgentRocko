@@ -1639,10 +1639,30 @@ export class ConversationClient {
       } catch (_error) {
         // A failed read proves nothing: the stream and its own error paths stay in charge.
       }
-      if (live()) timer = this._setTimeout(tick, STREAM_WATCH_MS);
-    };
-    timer = this._setTimeout(tick, STREAM_WATCH_MS);
-    return { stop: () => { stopped = true; if (timer !== null) this._clearTimeout(timer); timer = null; } };
+        if (live()) {
+          const delayMs = selected.recentlyAnsweredHeld.size > 0 ? ANSWERED_HELD_POLL_MS : STREAM_WATCH_MS;
+          timer = this._setTimeout(tick, delayMs);
+        }
+      };
+      const watcher = {
+        wake: () => {
+          if (!live()) return;
+          if (timer !== null) {
+            this._clearTimeout(timer);
+            timer = null;
+          }
+          timer = this._setTimeout(tick, ANSWERED_HELD_POLL_MS);
+        },
+        stop: () => {
+          stopped = true;
+          if (timer !== null) this._clearTimeout(timer);
+          timer = null;
+          if (selected._streamWatcher === watcher) selected._streamWatcher = null;
+        }
+      };
+      selected._streamWatcher = watcher;
+      timer = this._setTimeout(tick, STREAM_WATCH_MS);
+      return watcher;
   }
 
   _releaseOpenStream(selected, requestId, controller) {
@@ -3193,6 +3213,7 @@ export class ConversationClient {
         )));
       }
       this._publish(selected, { immediate: true });
+      selected._streamWatcher?.wake?.();
       return this.state(selected);
     } finally {
       resumeActivity();
