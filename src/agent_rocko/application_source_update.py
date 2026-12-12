@@ -44,7 +44,7 @@ SAFETY_TESTS = 'src/agent_rocko/self_build_tests/'
 # directory, as the restart reaches it.
 HOLDERS = ('update_in_progress', 'chat_running', 'workflow_active', 'workflow_pending', 'workflow_cleanup',
            'service_call', 'resource_cleanup', 'resource_held', 'activity_held', 'process_held',
-           'this_turn', 'comfy_stop_failed', 'origin_turn_running')
+           'this_turn', 'comfy_stop_failed', 'workflow_delivery', 'origin_turn_running')
 _RESOURCES = ('active_count', 'active_process_count', 'active_activity_count', 'cleanup_required_count')
 _KINDS = frozenset({'chat', 'model', 'review', 'verification', 'build', 'tts', 'omni', 'vme', 'tool', 'system'})
 # The gate, its setting and the two guards that keep a task from saving that setting: these always wait for the
@@ -669,6 +669,9 @@ class ApplicationSourceUpdates:
                     row['state'] = 'cancelled'
                     self._save(row)
                     self.fabric._application_services.end_application_maintenance()
+                    delivery = getattr(self.workflow, 'delivery', None)
+                    if delivery is not None:
+                        delivery.wake()
                     if not row.get('cancel_notice'):
                         return False
                 host, helper = self._helper()
@@ -696,9 +699,9 @@ class ApplicationSourceUpdates:
                         and not (host / 'active.guard').exists()
                         and not (host / 'pending.guard').exists() and self._safe(row)):
                     request = f"{HEADER}\nrequest_id\t{row['request_id']}\nbase_build_id\t{row['base_build_id']}\nmanifest_sha256\t{row['source_revision']}\ncheckpoint_id\t{row['checkpoint_id']}\n"
-                    helper.atomic(host / 'pending.guard', request.encode('ascii'))
-                    row['state'] = 'restarting'
-                    self._save(row)
+                    if self._commit_pending_guard(host, helper, request):
+                        row['state'] = 'restarting'
+                        self._save(row)
                 if (row['state'] in {'completed', 'rolled_back'} or row.get('cancel_notice')) and not row['notice_settled']:
                     pending_notice = row
             if pending_notice is not None:
@@ -706,6 +709,24 @@ class ApplicationSourceUpdates:
         except Exception as error:
             self.failure = type(error).__name__ + ': ' + str(error)[:160]
         return False
+
+    def _commit_pending_guard(self, host, helper, request):
+        ok = False
+        try:
+            delivery = getattr(self.workflow, 'delivery', None)
+            if delivery is not None:
+                holder = delivery.maintenance_holder()
+                if holder is not None:
+                    return self._wait(holder)
+            helper.atomic(host / 'pending.guard', request.encode('ascii'))
+            ok = True
+            return True
+        finally:
+            if not ok:
+                self.fabric._application_services.end_application_maintenance()
+                delivery = getattr(self.workflow, 'delivery', None)
+                if delivery is not None:
+                    delivery.wake()
 
     def _notice(self, row):
         capsule, origin = self._origin(row)
