@@ -365,16 +365,16 @@ def test_a_real_failure_after_the_page_let_go_with_no_registry_row_counts_once_o
 
 
 # --- unchanged behaviour ----------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("request_id,make", [
-    ("no-csrf", lambda request: request("GET", "/api/ui/v1/echo", "no-csrf", csrf=False)),
-    ("bad-body", lambda request: request("POST", "/api/ui/v1/echo", "bad-body", body=b"{not json")),
+@pytest.mark.parametrize("request_id,expected_kind,make", [
+    ("no-csrf", "permission", lambda request: request("GET", "/api/ui/v1/echo", "no-csrf", csrf=False)),
+    ("bad-body", "input", lambda request: request("POST", "/api/ui/v1/echo", "bad-body", body=b"{not json")),
 ], ids=["no-csrf", "bad-body"])
-def test_unchanged_a_refusal_before_admission_counts_once(ui, request_id, make):
+def test_unchanged_a_refusal_before_admission_counts_once(ui, request_id, expected_kind, make):
     adapter, request, counted, _passed_on = ui
     response = adapter.handle(make(request))
     assert 400 <= response.status < 500
     [(event_type, kind, code)] = counted(request_id)
-    assert event_type == "ui.request.rejected" and kind == "input" and code.startswith("ui.")
+    assert event_type == "ui.request.rejected" and kind == expected_kind and code.startswith("ui.")
 
 
 def test_unchanged_when_the_ui_s_own_row_is_not_written_the_completed_row_counts(ui):

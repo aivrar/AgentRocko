@@ -2039,8 +2039,22 @@ def test_non_master_empty_authority_is_not_an_unbounded_child_wildcard(
 ):
     fabric = _fabric(tmp_path)
     fabric.create_capsule(
-        capsule_id="bounded-director",
+        capsule_id="narrow-parent",
         parent_capsule_id="rocko",
+        capsule_kind="sub_orchestrator",
+        origin="delegated",
+        name="Narrow Parent",
+        objective="Narrowed ancestor.",
+        isolation_level="logical",
+        project_ids=(),
+        capability_ids=("orchestrators.manage",),
+        can_create_children=True,
+        max_descendant_depth=3,
+        command_id="create-narrow-parent",
+    )
+    fabric.create_capsule(
+        capsule_id="bounded-director",
+        parent_capsule_id="narrow-parent",
         capsule_kind="sub_orchestrator",
         origin="delegated",
         name="Bounded Director",
@@ -3336,6 +3350,16 @@ def test_master_chat_assessment_refreshes_first_when_an_existing_capability_has_
     worker = _ToolExecutor(
         (
             (
+                "",
+                (
+                    ModelToolCall(
+                        "call-schema-self-build",
+                        "tool_schema",
+                        {"tool_id": "application.self_build.manage.effects"},
+                    ),
+                ),
+            ),
+            (
                 "I will assess the requested capability first.",
                 (
                     ModelToolCall(
@@ -3389,15 +3413,16 @@ def test_master_chat_assessment_refreshes_first_when_an_existing_capability_has_
     assert completed["status"] == "completed"
     tool_messages = [
         message.content
-        for message in worker.requests[1].messages
+        for message in worker.requests[-1].messages
         if message.role == "tool"
     ]
-    assert len(tool_messages) == 1
-    assert '"observed_status":"unknown"' in tool_messages[0]
-    assert '"unknown_reason":"index_empty"' in tool_messages[0]
-    assert '"gap_present":false' in tool_messages[0]
-    assert '"requested_capability_id":"system.health"' in tool_messages[0]
-    result = json.loads(tool_messages[0])["result"]["result"]
+    assert len(tool_messages) == 2
+    assess_message = tool_messages[-1]
+    assert '"observed_status":"unknown"' in assess_message
+    assert '"unknown_reason":"index_empty"' in assess_message
+    assert '"gap_present":false' in assess_message
+    assert '"requested_capability_id":"system.health"' in assess_message
+    result = json.loads(assess_message)["result"]["result"]
     assert "refresh" in result["guidance"].lower()
     with pytest.raises(ValueError, match="Refresh the implementation index"):
         fabric.self_build.propose(
@@ -3406,7 +3431,7 @@ def test_master_chat_assessment_refreshes_first_when_an_existing_capability_has_
             gap_assessment_sha256=result["assessment_sha256"],
             changes=[],
         )
-    assert len(worker.requests) == 2
+    assert len(worker.requests) == 3
     assert broker.snapshot()["active_count"] == 0
 
 

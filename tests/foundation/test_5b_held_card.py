@@ -549,6 +549,7 @@ SCRIPT = """
   const controller = new AbortController();
   const handle = {
     key: 'k', phase: 'streaming', hydrated: true, epoch: 1, error: null, heldCard: null, disposed: false,
+    recentlyAnsweredHeld: new Map(),
     controller, activeTurn: { requestId: 'r-1', cancelRequested: false },
     capsule: { capsuleId: 'rocko', sessionId: 'session-rocko', status: 'active' },
     turns: [], remoteRequests: [], activityTurns: [], delegatedWork: { state: 'available', workflows: [] },

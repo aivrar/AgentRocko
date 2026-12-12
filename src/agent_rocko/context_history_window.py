@@ -593,6 +593,10 @@ class ContextHistoryWindows:
         for event in self.events.read_stream_events_by_type(stream_id,
                 "chat.user.message", before_sequence=last + 1, newest=True, limit=1):
             selected[event.event_id] = event
+            for started in self.events.read_stream_events_by_type(stream_id,
+                    "model.execution.started", before_sequence=last + 1, newest=True, limit=1):
+                if started.correlation_id == event.correlation_id:
+                    selected[started.event_id] = started
         start = max(prior_last, source.last_sequence - max_events)
         tail = deque()
         tail_bytes = 0

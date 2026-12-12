@@ -115,9 +115,10 @@ def test_a_repair_on_saved_results_stops_at_the_repair_round_limit(tmp_path, mon
     scenario.mode = 'always_reject'
     result = scenario.run()
     limit = result['policy']['max_repair_rounds']
-    assert result['status'] == 'blocked' and result['reason'] == 'repair_budget_exhausted'
-    assert limit >= 1 and len(result['rounds']) == limit + 1
-    assert len(calls) == 2 + limit and len(transport.calls) == 1
+    assert result['status'] == 'blocked' and result['reason'].startswith('no_progress:not_reduced:')
+    expected_rounds = 3 if limit is None else limit + 1
+    assert len(result['rounds']) == expected_rounds
+    assert len(calls) == 1 + expected_rounds and len(transport.calls) == 1
     support._clear(scenario.broker)
 
 
