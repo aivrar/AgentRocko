@@ -155,12 +155,17 @@ def test_the_wait_is_the_setting_the_turn_s_budget_or_the_job_s_end_less_the_mar
     server.clock_ns = lambda: 5 * 10 ** 18
     window = {"deadline_at_ms": None, "expired": False}
     monkeypatch.setattr(composition.control, "approval_window", lambda: window)
-    for setting, job_end, budget, expected in ((900.0, None, 5000, 900), (900.0, now + 400, 5000, 400),
-                                               (900.0, None, 300, 300), (None, None, 99999, MAX_HOLD_SECONDS),
-                                               (5 * 3600.0, None, 99999, MAX_HOLD_SECONDS)):
+    for setting, job_end, budget, expected in (
+        (60.0, None, 5000, 60.0),  # Issue #19: 1-minute setting keeps a full 60 s hold instead of lapsing at 0 s.
+        (900.0, None, 5000, 900.0),
+        (900.0, now + 400, 5000, 400 - HOLD_MARGIN_SECONDS),
+        (900.0, None, 300, 300 - HOLD_MARGIN_SECONDS),
+        (None, None, 99999, MAX_HOLD_SECONDS),
+        (5 * 3600.0, None, 99999, MAX_HOLD_SECONDS),
+    ):
         server.answer_seconds, server.ends_at = setting, job_end
         window["deadline_at_ms"] = (5 * 10 ** 18 + budget * 10 ** 9) // 10 ** 6
-        assert server._hold_ends() == pytest.approx(now + expected - HOLD_MARGIN_SECONDS)
+        assert server._hold_ends() == pytest.approx(now + expected)
 
 
 def test_a_turn_with_too_little_time_left_declines_its_card_at_once(tmp_path, monkeypatch):

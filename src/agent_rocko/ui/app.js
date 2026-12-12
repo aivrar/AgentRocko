@@ -9611,8 +9611,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const held = review.held === true;
     const answerMs = held ? Math.min(answerMinutes() * 60_000, 3_600_000) : answerMinutes() * 60_000;
     const answerEndsAtMs = requestedAtMs + answerMs;
-    const answerWindowLimited = turnDeadlineAtMs == null || answerEndsAtMs < turnDeadlineAtMs;
-    const endsAtMs = (answerWindowLimited ? answerEndsAtMs : turnDeadlineAtMs) - (held ? 60_000 : 0);
+    const turnBoundAtMs = turnDeadlineAtMs == null ? null : turnDeadlineAtMs - (held ? 60_000 : 0);
+    const answerWindowLimited = turnBoundAtMs == null || answerEndsAtMs < turnBoundAtMs;
+    const endsAtMs = answerWindowLimited ? answerEndsAtMs : turnBoundAtMs;
     return { deadlineAtMs: Math.trunc(endsAtMs), turnDeadlineAtMs, answerWindowLimited };
   };
   const readAnswerMinutes = () => {

@@ -285,9 +285,17 @@ test("P1-2: a held card's countdown keeps the turn's 60-second hold margin", asy
   h.byKey("conversation.approval.review").click();
   await settle();
   assert.deepEqual(h.calls.filter((c) => typeof c === "string").sort(), ["heldApproval", "settings"]);
-  assert.equal(copyOf(h), "This request has 240 seconds left for your answer. Approving allows only this exact request.");
+  assert.equal(copyOf(h), "This request has 300 seconds left for your answer. Approving allows only this exact request.");
 
-  // A turn deadline shorter than the window: min(window, turn) less the margin.
+  // Issue #19: a 1-minute answer setting gives a full 60 seconds when the turn deadline is far away.
+  const oneMin = mountConversation(t, heldState(), {
+    clock, answerMinutes: 1, review: { requestedAtNs, deadlineAtMs: clock.now + 60 * MINUTE }
+  });
+  oneMin.byKey("conversation.approval.review").click();
+  await settle();
+  assert.equal(copyOf(oneMin), "This request has 60 seconds left for your answer. Approving allows only this exact request.");
+
+  // A turn deadline shorter than the window: turn deadline keeps its 60 s margin.
   const capped = mountConversation(t, heldState(), {
     clock, answerMinutes: 15, review: { requestedAtNs, deadlineAtMs: clock.now + 3 * MINUTE }
   });
