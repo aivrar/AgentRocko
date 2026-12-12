@@ -174,7 +174,9 @@ def test_codex1_every_turn_kind_that_fits_is_sent_as_today_and_one_over_gives_wa
     assert first["max_tokens"] == 4279 >= MIN_FRESH_RESULT_REPLY_TOKENS
 
 
-def test_a_request_that_cannot_fit_at_the_reply_floor_is_refused_in_plain_words(tmp_path, engine, limits_root):
+def test_a_request_that_cannot_fit_at_the_reply_floor_is_refused_in_plain_words(tmp_path, engine, limits_root, monkeypatch):
+    from agent_rocko import model_call_watch
+    monkeypatch.setattr(model_call_watch, "_log", None)
     port, seen = engine("plain")
     floor = MIN_FRESH_RESULT_REPLY_TOKENS
     padding = _padding_at(tmp_path, port, floor, WINDOW + 13)

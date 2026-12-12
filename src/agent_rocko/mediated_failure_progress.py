@@ -11,15 +11,26 @@ _PERMANENT = frozenset({'authorization', 'invalid_request', 'not_found'})
 def service_failure_detail(error):
     """Retain safe typed service facts without changing the receipt contract."""
     from .application_services import ApplicationServiceError
-    from .typed_failure_facts import with_typed_facts
+    from .typed_failure_facts import MAX_FAILURE_DETAIL_BYTES, _dumps, _wrapped, with_typed_facts
     detail = activity_detail(error)
     if not isinstance(error, ApplicationServiceError):
         return with_typed_facts(detail, error)  # Source243: a pre-execution refusal's next step, if it names one.
-    value = json.loads(detail)
-    value.update(service_code=error.code, service_status=error.status,
-        failure_class={400: 'invalid_request', 403: 'authorization', 404: 'not_found',
-            409: 'conflict', 422: 'invalid_request', 503: 'unavailable'}.get(error.status, 'other'))
-    return with_typed_facts(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2), error)
+    service_facts = {
+        "service_code": error.code,
+        "service_status": error.status,
+        "failure_class": {400: 'invalid_request', 403: 'authorization', 404: 'not_found',
+            409: 'conflict', 422: 'invalid_request', 503: 'unavailable'}.get(error.status, 'other'),
+    }
+    try:
+        value = json.loads(detail)
+    except (TypeError, ValueError):
+        value = None
+    if isinstance(value, dict):
+        enriched = _dumps({**value, **service_facts})
+        if len(enriched.encode("utf-8")) <= MAX_FAILURE_DETAIL_BYTES:
+            return with_typed_facts(enriched, error)
+        return with_typed_facts(_wrapped(detail, value, service_facts), error)
+    return with_typed_facts(_wrapped(detail, {}, service_facts), error)
 
 
 FINAL_REPORT_NS = 180 * 1_000_000_000

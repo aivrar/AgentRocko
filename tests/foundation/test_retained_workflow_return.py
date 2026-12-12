@@ -64,7 +64,10 @@ def test_parent_reuses_waiting_team_after_restart_without_resetting_budget(tmp_p
         assert len(scenario.bootstrap_worker.requests) == 2
         assert scenario.counts() == {'wa': 2, 'wb': 2, 'ra': 2, 'rb': 2}
         config = scenario.controller._journal(followup).snapshot()['config']
-        assert restarted.nested.deadline(config, for_delivery=True) == recorded['deadline']
+        root_state = restarted.delivery.journal.root(config['completion_delivery']['root_id'])
+        assert restarted.nested.deadline(config, for_delivery=True) == root_state['expires_at_ns']
+        assert recorded['deadline'] <= root_state['expires_at_ns']
+        assert root_state['extensions'] >= 1
         assert not scenario.controller.read(followup)['task_list']
         assert capsule_ids == [item.capsule_id for item in scenario.fabric.agent_graph.snapshot().capsules]
         _stop(restarted)

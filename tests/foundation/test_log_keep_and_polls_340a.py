@@ -110,6 +110,16 @@ def test_a_folder_without_a_rule_file_keeps_the_count_of_8_as_before(tmp_path):
     assert "operation_log.archives_expired" not in _event_types_in_files(root)
 
 
+def test_archives_does_not_double_count_pending_when_gz_sibling_exists(tmp_path):
+    root = tmp_path / "logs"
+    root.mkdir()
+    gz = _old_archive(root, 1, size=100)
+    pending = root / (gz.name[:-3] + ".pending")
+    pending.write_bytes(b'{"occurred_at_ns": 1}\n')
+    log = OperationDebugLog(root)
+    assert log._archives() == [gz]
+
+
 def test_an_explicit_count_keeps_the_count_rule_and_writes_no_report(tmp_path):
     log = OperationDebugLog(tmp_path / "logs", max_file_bytes=1200, max_record_bytes=900, retained_archives=2)
     for index in range(12):

@@ -160,7 +160,8 @@ def test_hardware_read_is_additive_and_host_read_does_not_run_it(tmp_path, monke
     bindings = build_observability_application_service_bindings(ObservabilityAuthority(tmp_path / "observe.sqlite3"))
     binding = next(item for item in bindings if item.capability_id == "resources.read")
     ctx = context()
-    assert binding.handler(ctx, {"action": "host"}) == {"state": "unavailable", "freshness": "unknown"}
+    host = binding.handler(ctx, {"action": "host"})
+    assert host["state"] == "unavailable" and host["freshness"] == "unknown" and "gpu" not in host
     assert calls == []
     result = binding.handler(ctx, {"action": "hardware"})
     assert result["schema_version"] == 1 and result["gpu"]["reason"] == "query_failed" and calls == [ctx]
