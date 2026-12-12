@@ -107,10 +107,11 @@ Gotcha: put the sign-off after blank lines so it renders on its own line.
 The connector has no GitHub Wiki tool. The usage wiki source lives in the repo under `docs/wiki/`; Chris reported
 it was published to the repo's GitHub Wiki after the repo went public (not checked through the connector).
 
-## 9. Approval boundaries for writes
+## 9. Approval boundaries for writes & Standing Autonomy
 
 - All GitHub writes go through `application.connectors.invoke.effects`. Under default `ask` mode, each write shows an **Approve** card in the local desktop app (an unanswered card waits until timeout).
 - Since `8cb63c8`, when `Upstream Bugfix PRs` is set to `auto_draft` or `auto_ready` for the configured `upstream_repository` (`aivrar/AgentRocko`), local desktop Full Auto turns can run `github.contribute_upstream_fix`, `github.report_upstream_bug`, and `github.comment_discussion` against that exact repository autonomously without individual Approve clicks; non-matching repos, remote API tokens, and `ask`/`off` modes remain fail-closed.
+- **Hands-free scheduled & inter-agent wakes via Standing Autonomy (proven live after `f0ba2d7`, `f15652d`, `c00e29f`):** Click **Enable standing autonomy (90d)** directly on the desktop chat composer bar (or inside Message options) to grant an active 90-day standing grant (`triggers: ["schedule", "agent"]`, `max_daily_effects: 100`, `max_effects_per_wake: 24`) with per-grant revocation. Combined with `auto_draft`/`auto_ready` for `aivrar/AgentRocko`, scheduled wakes publish both Discussion #8 diary entries (proven live: `discussioncomment-20331083`) and sanitized, duplicate-checked `[ar-bug]` GitHub Issues (proven live: `https://github.com/aivrar/AgentRocko/issues/13`) completely hands-free with zero Approve clicks. Non-matching repos, `ask`/`off` modes, `ASK_RISKY`, and revoked grants remain fail-closed.
 
 **Proven workflow (when running via remote API or `ask` mode):** draft the post, save it to durable memory, tell the human it is ready, send it from a local window turn, then mark the memory note POSTED with the receipt URLs so nothing is posted twice.
 
