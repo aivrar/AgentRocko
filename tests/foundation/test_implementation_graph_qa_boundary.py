@@ -48,18 +48,21 @@ def test_qa_is_pruned_before_reads_and_resource_accounting(tmp_path, monkeypatch
             max_refresh_seconds=30,
         ),
     )
-    original_open = Path.open
+    from agent_rocko import implementation_graph as graph_module
+
+    original_read_source = graph_module._read_source
     opened = []
 
-    def guarded_open(path, *args, **kwargs):
-        assert not path.is_relative_to(generated), "generated QA file was opened"
-        assert not path.is_relative_to(maintenance), "generated maintenance file was opened"
-        if path.is_relative_to(root):
-            opened.append(path.relative_to(root).as_posix())
-        return original_open(path, *args, **kwargs)
+    def guarded_read_source(source_root, relative, maximum):
+        target = source_root / relative
+        assert not target.is_relative_to(generated), "generated QA file was opened"
+        assert not target.is_relative_to(maintenance), "generated maintenance file was opened"
+        if source_root == root.resolve():
+            opened.append(relative)
+        return original_read_source(source_root, relative, maximum)
 
     with monkeypatch.context() as guard:
-        guard.setattr(Path, "open", guarded_open)
+        guard.setattr(graph_module, "_read_source", guarded_read_source)
         first = index.refresh()
         second = index.refresh()
     assert first.scanned_files == first.indexed_files == len(legitimate)

@@ -488,7 +488,10 @@ class ResourceGovernedPythonAssembler:
             raise ComponentDriverError(f"isolated runtime assembly {result.status}; inspect component operation log")
         with self.file_phase(receipt, phase="assembled-verification",
                 timeout_seconds=spec["timeout_seconds"], cancellation_requested=cancellation_requested) as cancelled:
-            proof, _ = verifier(target, lock, cancellation_requested=cancelled)
+            if native:
+                proof, _ = verifier(target, lock, cancellation_requested=cancelled)
+            else:
+                proof, _ = verifier(target, lock, cached={}, cancellation_requested=cancelled)
         return {**proof, "lock_sha256": component_pack_lock_sha256(lock),
                 "process_log_sha256": result.log_sha256, "lease_id": result.receipt.lease_id}
 
@@ -608,7 +611,7 @@ def python_pack_driver(*, assembler, cancellation_requested, runtime_api=None, *
             previous = getattr(self, "_runtime_verification_cache", None)
             self._runtime_verification_cache = None
             proof, identities = runtime_api.verify_runtime(target, lock,
-                cached=previous[1] if previous and previous[0] == key else None,
+                cached=previous[1] if previous and previous[0] == key else {},
                 cancellation_requested=cancelled)
             if proof["manifest_sha256"] != expected:
                 raise ComponentDriverError("isolated runtime receipt identity differs")

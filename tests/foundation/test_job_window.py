@@ -600,7 +600,7 @@ def test_a_stopped_worker_s_row_carries_its_window_and_its_stop_is_said_in_the_w
 
 @POSIX
 def test_a_finished_review_s_row_carries_the_window_that_applied(project_area, monkeypatch):
-    def job(adapter, *, copy, prompt, job_root, settings, cancellation, on_state, reviewer, tmp_files):
+    def job(adapter, *, copy, prompt, job_root, settings, cancellation, on_state, reviewer, tmp_files, job_tools=None):
         records = Path(job_root) / "records"
         records.mkdir(parents=True)
         return SimpleNamespace(ok=False, code="job_looping", stopped_by="looping", cancel_reason=None, message=None,

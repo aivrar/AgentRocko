@@ -91,6 +91,7 @@ def test_real_shutdown_owner_closes_counter_even_when_another_participant_fails(
 
 
 def test_one_shot_query_and_safety_limits_are_unchanged():
-    assert hashlib.sha256(pressure._WINDOWS_QUERY.encode()).hexdigest() == 'f5317b8f54c1849ec0ebbcd46aec8dc65250c3adf68a242f78f741491f6948e8'
+    # Includes the Windows 11 GetPerformanceInfo.SystemCache wrap guard.
+    assert hashlib.sha256(pressure._WINDOWS_QUERY.encode()).hexdigest() == 'dc2b4dc8d952913b089b2cb527e3508eecb5e2df931f60d8748ce674c7ae90ed'
     assert pressure._MAX_COLLECTION_AGE_SECONDS == 3
     assert pressure.BATCH_CPU_BUSY_LIMIT == .85

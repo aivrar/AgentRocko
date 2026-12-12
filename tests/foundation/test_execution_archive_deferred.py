@@ -19,11 +19,16 @@ def test_real_preflight_rejection_does_not_hide_later_tools_or_published_output(
     _output(env)
     index=_archive(env,tmp_path)
     _refresh(index)
-    assert len(index.search(authority=_authority('capsule-tool-worker'))['hits'])==2
+    worker_hits=index.search(authority=_authority('capsule-tool-worker'))['hits']
+    assert {(hit['event_type'],hit['selector']) for hit in worker_hits}=={
+        ('mediated_tool.failed','receipt'),
+        ('mediated_tool.prepared','arguments'),
+        ('mediated_tool.succeeded','result'),
+    }
     assert len(index.search(authority=_authority('capsule-rocko'),query='Published')['hits'])==1
     assert len(actual)==1
     with sqlite3.connect(index.database_path) as db:
-        assert db.execute('SELECT COUNT(*) FROM execution_archive_deferred').fetchone()[0]==1
+        assert db.execute('SELECT COUNT(*) FROM execution_archive_deferred').fetchone()[0]==0
     reopened=_archive(env,tmp_path)
     _refresh(reopened)
     assert len(reopened.search(authority=_authority('capsule-rocko'))['hits'])==1

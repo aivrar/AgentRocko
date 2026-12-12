@@ -23,7 +23,7 @@ def test_simple_conversion_drops_unrelated_fillers_but_keeps_discovery(tmp_path)
     assert {'tool_catalog_page','tool_schema'} <= names
     assert 'application_browser_control' not in names
     assert 'application_comfy_manage' not in names
-    assert len(new)<len(old) and after['schema_bytes']<before['schema_bytes']//2
+    assert len(new)<len(old) and after['schema_bytes']<min(before['schema_bytes'],16*1024)
     assert after['catalog_tool_count']==before['catalog_tool_count']
 
 

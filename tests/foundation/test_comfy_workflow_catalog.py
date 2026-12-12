@@ -317,15 +317,21 @@ def test_catalog_search_requires_a_selector_and_fails_closed_on_corrupt_cas(
         document=damaged_document,
         change_token=hashlib.sha256(damaged_bytes).hexdigest(),
     )
-    original_enumerate = catalog.store.enumerate_current
+    from types import SimpleNamespace
+
+    original_enumerate = catalog.store.enumerate_current_checked
+    original_load = catalog.store.load
     monkeypatch.setattr(
         catalog.store,
-        "enumerate_current",
-        lambda **_kwargs: (damaged_snapshot,),
+        "enumerate_current_checked",
+        lambda **_kwargs: (SimpleNamespace(document_id="corruption-check", snapshot=damaged_snapshot, error=None),),
     )
+    assert catalog.search(query="integrity")["workflows"] == []
+    monkeypatch.setattr(catalog.store, "enumerate_current_checked", original_enumerate)
+    monkeypatch.setattr(catalog.store, "load", lambda *_args, **_kwargs: damaged_snapshot)
     with pytest.raises(ComfyWorkflowCatalogError, match="malformed"):
-        catalog.search(query="integrity")
-    monkeypatch.setattr(catalog.store, "enumerate_current", original_enumerate)
+        catalog.get("corruption-check")
+    monkeypatch.setattr(catalog.store, "load", original_load)
 
     manifest = catalog.artifact_store.require(saved["workflow_artifact_id"])
     (catalog.artifact_store.root / manifest.relative_path).write_bytes(b"corrupt")

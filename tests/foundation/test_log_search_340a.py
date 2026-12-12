@@ -138,10 +138,10 @@ def test_a_behind_or_missing_index_falls_back_to_the_scan_and_says_so(world, mon
     import threading
     entered, gate, real = threading.Event(), threading.Event(), world.index.run_pass
 
-    def held():  # idx2 (R7): the pass thread waits here, so no running pass can overtake what is set below.
+    def held(*args, **kwargs):  # idx2 (R7): the pass thread waits here, so no running pass can overtake what is set below.
         entered.set()
         gate.wait(30)
-        real()
+        return real(*args, **kwargs)
     monkeypatch.setattr(world.index, "run_pass", held)
     world.index.wake()
     try:
