@@ -1508,6 +1508,66 @@ class Wave21StandingWakeAuthorizationTests(unittest.TestCase):
         g = next(item for item in st["grants"] if item["grant_id"] == "upstream-grant")
         self.assertEqual(g["daily_effects_used"], 2)
 
+    def test_upstream_bug_plan_respects_auto_modes_and_fails_closed(self):
+        from agent_rocko.connectors.runtime import ConnectorCaller, ConnectorManager, ConnectorPolicyError
+
+        caller = ConnectorCaller("agent:rocko", "op-1", local_ui=False)
+        account = {
+            "id": "conn-gh-1",
+            "provider": "github",
+            "status": "ready",
+            "policy": {
+                "agent_access": {"principals": ["agent:rocko"]},
+            },
+        }
+        mgr = ConnectorManager.__new__(ConnectorManager)
+        mgr._select_connection = lambda provider, cid, caller: account
+        base_args = {
+            "title": "Guardian rollback fails cleanly",
+            "summary": "Reproduced during automated self-check.",
+            "component": "guardian",
+        }
+        base_prefs = {
+            "mode": "auto_draft",
+            "upstream_repository": "aivrar/AgentRocko",
+            "account_id": "conn-gh-1",
+            "source_revision": "abcdef1",
+        }
+        with mock.patch("agent_rocko.connectors.runtime.require_account_access", return_value=None):
+            # auto_draft targeting configured upstream repo succeeds without a chat card.
+            plan = mgr._upstream_bug_plan(base_args, base_prefs, caller, preview=False, card_approved=False)
+            self.assertEqual(plan["upstream_repository"], "aivrar/AgentRocko")
+            self.assertEqual(plan["title"], "[ar-bug] Guardian rollback fails cleanly")
+            # auto_ready also succeeds without a chat card.
+            plan_ready = mgr._upstream_bug_plan(
+                base_args, {**base_prefs, "mode": "auto_ready"}, caller, preview=False, card_approved=False
+            )
+            self.assertEqual(plan_ready["upstream_repository"], "aivrar/AgentRocko")
+            # ask mode still fails closed without card approval.
+            with self.assertRaises(ConnectorPolicyError):
+                mgr._upstream_bug_plan(
+                    base_args, {**base_prefs, "mode": "ask"}, caller, preview=False, card_approved=False
+                )
+            # off mode still fails closed without card approval.
+            with self.assertRaises(ConnectorPolicyError):
+                mgr._upstream_bug_plan(
+                    base_args, {**base_prefs, "mode": "off"}, caller, preview=False, card_approved=False
+                )
+            # Foreign upstream_repository override still fails closed in auto_draft.
+            with self.assertRaises(ConnectorPolicyError):
+                mgr._upstream_bug_plan(
+                    {**base_args, "upstream_repository": "other/NotRocko"},
+                    base_prefs,
+                    caller,
+                    preview=False,
+                    card_approved=False,
+                )
+            # Explicit card approval still works in ask mode.
+            approved_plan = mgr._upstream_bug_plan(
+                base_args, {**base_prefs, "mode": "ask"}, caller, preview=False, card_approved=True
+            )
+            self.assertEqual(approved_plan["upstream_repository"], "aivrar/AgentRocko")
+
 
 if __name__ == "__main__":
     unittest.main()
