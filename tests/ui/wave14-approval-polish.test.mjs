@@ -518,6 +518,55 @@ test("Issue #14 follow-up: _watchOpenStream polls at 1s after answering a held c
   watcher.stop();
 });
 
+test("Issue #18: claimed follow-up slot recovers cleanly when _commitSend fails pre-save", async () => {
+  const client = new ConversationClient({
+    applicationClient: {
+      invoke: async () => { throw new Error("network down"); },
+      stream: () => { throw new Error("network down"); }
+    },
+    orchestratorClient: { resolveCapsule: async (id) => ({ capsuleId: id, sessionId: "session-" + id,
+      status: "active", capsuleKind: "master_orchestrator" }) }
+  });
+  const owner = () => {};
+  const recovery = {
+    prompt: "Follow-up steering text",
+    isolatedBuildDraft: null,
+    workspaceTaskDraft: null,
+    reviewCandidateDraft: "",
+    qualifySavedCandidateDraft: false,
+    executionPolicyDraft: null,
+    permissionLevel: null
+  };
+  const slot = {
+    slotId: "req-follow-1",
+    parentId: "req-parent-1",
+    parentDone: true,
+    state: "queued",
+    owner,
+    isOwnerActive: () => true,
+    prep: { prompt: "Follow-up steering text", recovery },
+    recovery
+  };
+  const handle = {
+    key: "k", phase: "ready", hydrated: true, epoch: 1, error: null, heldCard: null, heldInvocationId: null,
+    disposed: false, recentlyAnsweredHeld: new Map(), controller: null, activeTurn: null,
+    capsule: { capsuleId: "rocko", sessionId: "session-rocko", status: "active" },
+    turns: [{ requestId: "req-parent-1", status: "completed" }],
+    remoteRequests: [], activityTurns: [], delegatedWork: { state: "available", workflows: [] },
+    subscribers: new Set([owner]), followUp: slot, drainTimer: null, composerDraft: "",
+    activityWatcher: null
+  };
+  client._handles.set("k", handle);
+  client._publish = () => {};
+  client._commitSend = async () => { throw new Error("network dropped before save"); };
+
+  client._drainFollowUp(handle);
+  await settle();
+
+  assert.equal(handle.followUp, null, "claimed slot must not stay wedged after pre-save failure");
+  assert.equal(handle.composerDraft, "Follow-up steering text", "steering prompt is restored to composer");
+});
+
 // --- P2-3 ---------------------------------------------------------------------------------------------------------
 
 test("P2-3: a paused turn in the transcript carries its own Review request button", async (t) => {
