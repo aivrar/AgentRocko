@@ -682,7 +682,7 @@ class InferenceModelWorkerSupervisor:
     def _context_row(self, generation, source, server_window, slots, request_tokens) -> None:
         """ctxfit1: once per generation, a durable row of the window AR read at ready or adopt and the one it uses per
         request (per sequence). Numbers only: no path, address or model file name. It never stops a start."""
-        if self._context_row_generation == generation:
+        if getattr(self, "_context_row_generation", None) == generation:
             return
         self._context_row_generation = generation
         try:

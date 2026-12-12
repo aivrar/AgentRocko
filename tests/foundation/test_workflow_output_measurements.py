@@ -12,7 +12,7 @@ from .test_orchestration_workflow import _Scenario
 
 
 def _observations(receipt, **_):  # tfix1: context 17+ reviews read host observations; none here
-    return receipt['artifact']['sha256'], []
+    return receipt['artifact']['sha256'], {}
 
 
 def _document(body, *, previous=None, worker=False):

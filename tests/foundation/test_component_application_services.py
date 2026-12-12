@@ -51,6 +51,13 @@ def _catalog() -> dict:
         if entry["id"] == "python.accelerated-inference":
             entry["target"]["qualification_status"] = "qualified"
             entry["target"]["version"] = "qualified-test"
+    for entry in catalog["components"]:
+        if entry["id"] == "cli.codex":
+            entry["install_method"] = "native_archive"
+            entry["compatibility"]["environment"] = "native_executable"
+            entry["target"]["qualification_status"] = "qualified"
+            if entry["estimate"]["download_bytes"] is None:
+                entry["estimate"]["download_bytes"] = 20_000_000
     return validate_optional_component_catalog(catalog)
 
 
@@ -224,12 +231,13 @@ class _SchedulerSource:
 
 
 class _NativeManager:
-    def __init__(self):
+    def __init__(self, qualified_ids=("inference.llama-cpp.stock",)):
         self.calls = []
+        self._qualified_ids = tuple(qualified_ids)
 
     @property
     def qualified_component_ids(self):
-        return ("cli.codex",)
+        return self._qualified_ids
 
     def plan(self, component_id, *, confirm_expensive=False):
         self.calls.append(("plan", component_id, confirm_expensive))
@@ -370,7 +378,7 @@ class _ModelFleetManager:
 
 def _bindings(tmp_path: Path, *, native=True, upstream_updates=False):
     authority = OptionalComponentStateAuthority(tmp_path / "state", catalog=_catalog())
-    manager = _NativeManager() if native else None
+    manager = _NativeManager(("cli.codex",)) if native else None
     bindings = {
         item.capability_id: item
         for item in build_component_application_service_bindings(
@@ -579,7 +587,7 @@ def test_native_installability_requires_shared_group_activation_path(tmp_path: P
         item.capability_id: item
         for item in build_component_application_service_bindings(
             authority,
-            native_manager=_NativeManager(),
+            native_manager=_NativeManager(("cli.codex",)),
         )
     }
 
