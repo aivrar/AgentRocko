@@ -370,7 +370,7 @@ def check_harness_save_scope(fabric, invocation, orchestrator_id, current):
 
 def save_decision(fabric, invocation, level, orchestrator_id, previous, current):
     """Classify a scoped save as lower, raise or card using the caller's level and one settings revision."""
-    if previous is not None and previous.task_grant is not None:
+    if previous is not None and getattr(previous, "task_grant", None) is not None:
         return None
     found = level_save(fabric, invocation, current)
     if found is None:

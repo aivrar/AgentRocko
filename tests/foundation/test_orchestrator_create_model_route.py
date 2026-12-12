@@ -339,6 +339,8 @@ def test_explicit_route_preserves_parent_scope_and_branch_limits(tmp_path, route
     parent = _request(
         capsule_id="parent",
         capsule_kind="sub_orchestrator",
+        capability_ids=["history.read"] if violation == "capability" else [],
+        project_ids=["parent-project"] if violation == "project" else [],
         can_create_children=violation != "branch",
         max_descendant_depth=0 if violation == "branch" else 1,
     )

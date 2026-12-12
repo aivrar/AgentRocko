@@ -22,6 +22,8 @@ def test_reconciliation_keeps_exact_cleanup_and_skips_only_redundant_reads(tmp_p
         runtime = ComfyWorkflowRuntime(store, ProductArtifactStore(tmp_path / "artifacts"), _Instances(port),
                                        resource_authority=authority, resource_vector=_vector(200))
         runtime.submit(WORKFLOW, operation_id="finished", owner_id="owner", idempotency_key="request")
+        upstream.running.clear()
+        upstream.pending.clear()
         upstream.history["prompt-runtime"] = {"status": {"completed": True}, "outputs": {
             "2": {"images": [{"filename": "result.png", "subfolder": "", "type": "output"}]}}}
         upstream.view_content = PNG
