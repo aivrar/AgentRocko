@@ -28,8 +28,9 @@ def clock(tmp_path, monkeypatch):
     monkeypatch.setattr(person_clock, "_zone", None)
     monkeypatch.setattr(person_clock, "_path", None)
     monkeypatch.setattr(person_clock, "_unsaved", False)
-    for name in ("_rows", "_last_failure", "_ceilings", "_unsaved"):
+    for name in ("_rows", "_last_failure", "_ceilings"):
         monkeypatch.setattr(cooling, name, {}, raising=False)
+    monkeypatch.setattr(cooling, "_unsaved", [], raising=False)
     monkeypatch.setattr(cooling, "_path", None, raising=False)
     person_clock.use_path(tmp_path / "harness" / "person-clock.json")
     (tmp_path / "harness").mkdir()

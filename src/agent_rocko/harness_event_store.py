@@ -2259,7 +2259,7 @@ class HarnessEventStore:
                 "SQLite 3.37 or newer is required for the harness event store"
             )
         target, uri, guard = self.database_path, False, None
-        if self._is_branch:
+        if getattr(self, "_is_branch", False):
             # Wave 19: every connection holds the file's shared lifetime guard until it closes, so no disposal unlinks
             # the file beneath it; never a connection to a disposed branch file (checked under the guard), and never
             # one that could create it again. A completed disposal is refused before the guard, so a stale open never

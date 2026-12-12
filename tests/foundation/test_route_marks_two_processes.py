@@ -220,8 +220,9 @@ def _row(seconds=600):
 @pytest.fixture
 def fresh(monkeypatch):
     from agent_rocko import model_call_watch
-    for name in ("_rows", "_last_failure", "_ceilings", "_unsaved"):
+    for name in ("_rows", "_last_failure", "_ceilings"):
         monkeypatch.setattr(cooling, name, {}, raising=False)
+    monkeypatch.setattr(cooling, "_unsaved", [], raising=False)
     log = _Log()
     monkeypatch.setattr(model_call_watch, "_log", log)
     return log
