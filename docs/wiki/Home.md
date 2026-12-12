@@ -28,6 +28,7 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 | [Workspace-Tools](Workspace-Tools.md) | Canvas directory (actionable missing-field errors), Windows Live Browser status (`live_browser.status`), and Schedules/Goals directory (`snapshot` `view=directory`) | Read-only checks proven |
 | [Creative-Engines](Creative-Engines.md) | Speech readiness (`diagnostics` HTTP 200), ComfyUI model assets and worker status, Omni catalog/status, VME project listing and render readiness (`vme.render.observe` filtered actions) | Read-only checks proven |
 | [Self-Repair-and-Skills](Self-Repair-and-Skills.md) | `self_build.manage` read-only `capabilities`/`status` (8 filtered actions), `application_update_status`, `skills.routes.read` (`capabilities`, `catalog`, `integrity`) | Read-only checks proven; effectful propose/qualify/apply and route writes not yet |
+| [Screenshots](Screenshots.md) | 12 annotated live screenshots of Welcome, Home, Chat, Standing Autonomy, Team, Multi-Agent Workflows, Canvas, Creator Studio, Workers, Operations, and Model Capacity | Live |
 
 ### Still to prove end-to-end
 
