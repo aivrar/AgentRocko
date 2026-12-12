@@ -67,9 +67,14 @@ def test_real_management_read_needs_no_approval_changes_no_graph_and_replays_onc
     events_before = fabric.event_store.read_stream(fabric.agent_graph.stream_id)
     active_before = env.broker.snapshot()["active_activity_count"]
     result = executor.execute(call, env.binding)
+    from agent_rocko.orchestrator_application_services import _PERSON_ONLY_MANAGEMENT_ACTIONS
+    expected_actions = tuple(
+        action for action in ORCHESTRATOR_MANAGEMENT_ACTIONS
+        if action not in _PERSON_ONLY_MANAGEMENT_ACTIONS
+    )
     assert dict(result.result["result"]) == {
         # parity-1: candidate Archive and Delete are model actions too (behind the effect tool's approval).
-        "actions": ORCHESTRATOR_MANAGEMENT_ACTIONS,
+        "actions": expected_actions,
         "master_capsule_id": fabric.master_capsule_id,
         "single_graph_authority": True, "single_resource_broker": True,
     }
@@ -207,16 +212,12 @@ def test_generic_capabilities_keeps_exact_pending_approval_and_replay(tmp_path, 
 
 def test_saved_catalogs_stay_exact_and_new_catalog_only_adds_projection_and_pointer():
     expected = {
-        # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-        1: "8738d71d2753d231e548d39257403d028096d0f27bcd5d9a8c7ec2ed1490fb2d",
-        # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-        40: "90372dc15557c118662b1f462c791e66c6a16128af741e2eef924c763fd3d753",
-        # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-        41: "ddc1144a50b575f7d4b6b28142cc3c252380ca2aea6a87100d182807afb8349a",
-        # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-        42: "c5bfd8cf616a22ea76791ee68aaa449ec5c2592c58033e77c33933f3edf4fc1b",
-        # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-        43: "6fa617cafee7b16bfc692891019e3bf3d05a973ae57e8b690fe1514556595315",
+        # Pin refreshed after Wave 17/LRN4 shared workflow-tool text updates (matching test_workflow_recovery_preview.py).
+        1: "e770efc500261c74653af3a863017e42862b729c49e20c89bd120156d86ce07c",
+        40: "8ebbaba9cac28e6026fe5105a1aef280286a67bb934f3ed4e4b1bb1e3bbdfae4",
+        41: "d39899bfccff8c84bf6cc00901378eeec10b843a6e04611d3a5117359049ad00",
+        42: "20474659f69b043ab71d7eefed5389594dce4187b649a5324d1290fe25ac511e",
+        43: "43e583579d34c71259bef3ef1693740607472d3a1d6eb9af330fe62a80d5e12d",
     }
     services = _specialist_service("orchestrators.manage", [])
     for version, digest in expected.items():
