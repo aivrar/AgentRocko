@@ -1,4 +1,4 @@
-"""Finite local-preview authority, tied to the task that opened the session."""
+"""Finite local-preview and opt-in unrestricted browser authority, tied to the owning task or wake."""
 import hashlib
 import json
 import uuid
@@ -7,32 +7,51 @@ from dataclasses import replace
 from .application_services import ApplicationPrincipal
 from .browser_control import normalize_preview_origins
 from .execution_archive_sources import ExecutionSourceReader
+from .harness_settings import unrestricted_browser_enabled
 
 
 ACTIONS = frozenset({'session.open', 'session.close', 'navigate', 'snapshot',
                      'screenshot', 'interact', 'journal'})
+UNRESTRICTED_ACTIONS = frozenset({
+    'session.open', 'session.close', 'navigate', 'snapshot',
+    'screenshot', 'interact', 'download', 'extract_html', 'journal',
+})
 
 
-def permits(fabric, context, payload, options, reserved_hashes):
-    origins = options.get('browser_origins')
-    if not origins or payload['action'] not in ACTIONS:
+def unrestricted_enabled(fabric) -> bool:
+    """Return True only when the persisted user-controlled unrestricted_browser flag is live."""
+    try:
+        from . import orchestrator_levels as _levels
+        current = _levels.read_store(fabric)
+        settings = current.get('settings') if isinstance(current, dict) else None
+        return unrestricted_browser_enabled(settings)
+    except Exception:
         return False
-    if payload['action'] == 'session.open':
-        return ('preview_origins' in payload and normalize_preview_origins(payload['preview_origins'])
-                == tuple(origins))
+
+
+def _verify_session_lineage(fabric, context, payload, reserved_hashes, *, require_mode=None, require_origins=None):
     registry = fabric._application_services
     if registry is None:
         return False
     # Each permission revalidation is a distinct observational request, not
     # a replay of the effect or a reused observability event identity.
-    read_context = replace(context, request_id='browser-grant-check-' + uuid.uuid4().hex,
-        principal=ApplicationPrincipal.internal(context.principal.principal_id, ('browser:control',)))
+    read_context = replace(
+        context,
+        request_id='browser-grant-check-' + uuid.uuid4().hex,
+        principal=ApplicationPrincipal.internal(context.principal.principal_id, ('browser:control',)),
+    )
     result = registry.invoke('browser.control', read_context, {'action': 'session.list'})
     if not result.ok:
         return False
-    session = next((s for s in result.result['sessions']
-                    if s['session_id'] == payload.get('session_id')), None)
-    if session is None or tuple(session.get('preview_origins', ())) != tuple(origins):
+    session = next(
+        (s for s in result.result['sessions'] if s['session_id'] == payload.get('session_id')),
+        None,
+    )
+    if session is None:
+        return False
+    if require_origins is not None and tuple(session.get('preview_origins', ())) != tuple(require_origins):
+        return False
+    if require_mode is not None and session.get('mode') != require_mode:
         return False
     operation, request = session.get('created_operation_id'), session.get('created_request_id')
     if not operation or not request or not request.startswith('tool/'):
@@ -47,9 +66,16 @@ def permits(fabric, context, payload, options, reserved_hashes):
     if 'payload' in arguments:
         from .structured_application_inputs import legacy_arguments
         arguments = legacy_arguments(arguments, limit=4096)
-    if (receipt is None or invocation.tool_id != 'application.browser.control.effects'
-            or invocation.invocation_sha256 not in reserved_hashes
-            or json.loads(arguments['payload_json']).get('action') != 'session.open'):
+    if (
+        receipt is None
+        or invocation.tool_id != 'application.browser.control.effects'
+        or invocation.invocation_sha256 not in reserved_hashes
+    ):
+        return False
+    open_payload = json.loads(arguments['payload_json'])
+    if open_payload.get('action') != 'session.open':
+        return False
+    if require_mode == 'unrestricted' and open_payload.get('policy') != 'unrestricted':
         return False
     artifact = receipt.result_artifact
     if artifact is None or artifact.size_bytes > 32 * 1024:
@@ -58,6 +84,41 @@ def permits(fabric, context, payload, options, reserved_hashes):
     if hashlib.sha256(raw).hexdigest() != artifact.sha256:
         return False
     saved = json.loads(raw)
-    return (saved.get('ok') is True
-            and saved.get('result', {}).get('session_id') == session['session_id']
-            and saved['result'].get('created_request_id') == request)
+    return (
+        saved.get('ok') is True
+        and saved.get('result', {}).get('session_id') == session['session_id']
+        and saved['result'].get('created_request_id') == request
+    )
+
+
+def permits(fabric, context, payload, options, reserved_hashes):
+    origins = options.get('browser_origins')
+    if not origins or payload.get('action') not in ACTIONS:
+        return False
+    if payload['action'] == 'session.open':
+        return (
+            'preview_origins' in payload
+            and 'policy' not in payload
+            and normalize_preview_origins(payload['preview_origins']) == tuple(origins)
+        )
+    return _verify_session_lineage(
+        fabric, context, payload, reserved_hashes, require_origins=origins
+    )
+
+
+def permits_unrestricted(fabric, context, payload, reserved_hashes):
+    """Authorize full browser actions when the user has explicitly enabled unrestricted_browser."""
+    if not unrestricted_enabled(fabric):
+        return False
+    action = payload.get('action')
+    if action not in UNRESTRICTED_ACTIONS:
+        return False
+    if action == 'session.open':
+        return payload.get('policy') == 'unrestricted' and 'preview_origins' not in payload
+    if action == 'navigate':
+        nav_policy = payload.get('navigation_policy', payload.get('policy'))
+        if nav_policy is not None and nav_policy != 'unrestricted':
+            return False
+    return _verify_session_lineage(
+        fabric, context, payload, reserved_hashes, require_mode='unrestricted'
+    )

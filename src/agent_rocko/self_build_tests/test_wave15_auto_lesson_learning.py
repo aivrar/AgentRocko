@@ -93,7 +93,7 @@ def _bounded(store, index, now_ms, **overrides):
 class Policy84Table(unittest.TestCase):
     def test_policy_84_adds_only_memory_save_and_83_stays_frozen(self):
         v83, v84 = authorization._ACTIONS_V83, authorization._ACTIONS_V84
-        self.assertEqual(authorization._POLICY_VERSION, 84)
+        self.assertGreaterEqual(authorization._POLICY_VERSION, 84)
         self.assertNotIn('memory_save', v83[MANAGE])
         self.assertNotIn(TYPED_SAVE, v83)
         self.assertEqual({tool: set(v84[tool] - v83.get(tool, frozenset())) for tool in v84

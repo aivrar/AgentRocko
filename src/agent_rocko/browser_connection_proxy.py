@@ -104,7 +104,7 @@ class BrowserConnectionProxy:
         return f"socks5://127.0.0.1:{self.port}"
 
     def set_policy(self, policy: str) -> None:
-        if policy not in {"public", "private_exact"}:
+        if policy not in {"public", "private_exact", "unrestricted"}:
             raise ValueError("browser proxy policy is unsupported")
         with self._lock:
             if policy == self._policy:
