@@ -158,8 +158,8 @@ _OPENAPI_QUERY_PARAMETER_SCHEMAS: Mapping[tuple[str, str], Mapping[str, Any]] = 
             }),
             # Source340a: the search.
             ("logs.read", "action"): MappingProxyType({
-                "type": "string", "enum": ["records", "event_types", "failures"], "default": "records",
-                "description": "records returns rows; event_types lists the event types present (with counts, first and last time); failures counts the failures by kind, code, event type and component and returns the newest failure rows (limit, default 20). Every action applies every filter given.",
+                "type": "string", "enum": ["capabilities", "records", "event_types", "failures"], "default": "records",
+                "description": "capabilities lists supported actions, stores, levels and failure kinds; records returns rows; event_types lists the event types present (with counts, first and last time); failures counts the failures by kind, code, event type and component and returns the newest failure rows (limit, default 20). Every action applies every filter given.",
             }),
             # lf1: the failure filters and the span in minutes.
             ("logs.read", "failed"): MappingProxyType({"type": "boolean",

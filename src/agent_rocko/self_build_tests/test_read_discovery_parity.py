@@ -176,3 +176,42 @@ def test_contracts_read_unsupported_action_error_lists_guide() -> None:
         assert "guide" in error.message
         return
     raise AssertionError("Expected contracts.invalid_request for unsupported action")
+
+
+def test_logs_and_observability_capabilities_parity() -> None:
+    import tempfile
+    from pathlib import Path
+    from agent_rocko.log_application_services import (
+        ACTIONS as LOG_ACTIONS,
+        build_log_application_service_binding,
+    )
+    from agent_rocko.observability import (
+        ObservabilityAuthority,
+        build_observability_application_service_bindings,
+    )
+    from agent_rocko.operation_debug_log import OperationDebugLog
+
+    assert "capabilities" in LOG_ACTIONS
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        log_binding = build_log_application_service_binding(OperationDebugLog(tmp_path / "ops.jsonl"))
+        log_caps = log_binding.handler(_context("user/local", ("logs:read",)), {"action": "capabilities"})
+        authority = ObservabilityAuthority(tmp_path / "obs.sqlite3")
+        obs_binding, res_binding = build_observability_application_service_bindings(authority)
+        obs_caps = obs_binding.handler(_context("user/local", ("observability:read",)), {"action": "capabilities"})
+        res_caps = res_binding.handler(_context("user/local", ("resources:read",)), {"action": "capabilities"})
+    assert log_caps["actions"] == list(LOG_ACTIONS)
+    assert log_caps["read_only"] is True
+    assert obs_caps["actions"] == [
+        "capabilities", "collectors", "events", "logs", "query", "snapshot", "storage", "trace"
+    ]
+    assert res_caps["actions"] == ["capabilities", "events", "hardware", "host", "snapshot"]
+
+    openapi = generate_openapi_document()
+    logs_params = {
+        p["name"]: p
+        for p in openapi["paths"]["/api/v1/logs"]["get"]["parameters"]
+        if "name" in p
+    }
+    assert logs_params["action"]["schema"]["enum"] == list(LOG_ACTIONS)
+    assert logs_params["action"]["schema"]["default"] == "records"
