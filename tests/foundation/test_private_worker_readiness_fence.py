@@ -37,7 +37,8 @@ def test_healthy_probe_cannot_promote_a_process_replaced_or_killed_during_the_pr
         readiness_probe=probe, interval_seconds=.1, failure_threshold=1)
     heartbeat.start()
     try:
-        until(lambda: not heartbeat.running)
+        until(lambda: heartbeat.last_error_kind == 'process_identity')
+        assert heartbeat.running
         assert 'ready' not in transitions
         assert authority.get(worker.worker_id).state == 'degraded'
     finally:
@@ -56,13 +57,13 @@ def test_reconcile_refuses_stale_registry_or_probe_replacement_without_stopping_
     def stop_forbidden(*args, **kwargs):
         raise AssertionError('An identity check must not kill a process')
 
-    monkeypatch.setattr(containment, 'stop_exact', stop_forbidden)
-
     def probe(_worker):
         replaced[0] = True
         return True
 
-    result = authority.reconcile(probe, observed_at_ns=time.time_ns())
+    with monkeypatch.context() as mp:
+        mp.setattr(containment, 'stop_exact', stop_forbidden)
+        result = authority.reconcile(probe, observed_at_ns=time.time_ns())
     assert not result['adopted_worker_ids']
     assert result['quarantined_worker_ids'] == [worker.worker_id]
     assert authority.get(worker.worker_id).state != 'ready'
