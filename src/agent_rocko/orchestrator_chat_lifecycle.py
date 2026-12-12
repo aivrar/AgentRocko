@@ -306,13 +306,13 @@ def chat_activity(fabric, *, capsule_id):
                 continue
             if len(active_requests) >= 64:
                 raise ValueError("chat activity exceeds 64 active requests")
+            held_id = None if cancellation.is_set() else held_call(owner_id, request_id)
             active_requests.append(
                 {
                     "request_id": request_id,
                     "status": "stopping" if cancellation.is_set() else "working",
                     # 5b: the running turn holds a card in its CLI's call; the page shows it without a pause.
-                    **({"card": "held"} if not cancellation.is_set()
-                       and held_call(owner_id, request_id) is not None else {}),
+                    **({"card": "held", "held_invocation_id": held_id} if held_id is not None else {}),
                 }
             )
     active_requests.sort(key=lambda item: item["request_id"])
