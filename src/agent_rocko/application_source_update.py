@@ -742,8 +742,9 @@ class ApplicationSourceUpdates:
                     self._save(row)
                     self.fabric._application_services.end_application_maintenance()
                     delivery = getattr(self.workflow, 'delivery', None)
-                    if delivery is not None:
-                        delivery.wake()
+                    wake = getattr(delivery, 'wake', None)
+                    if callable(wake):
+                        wake()
                     if not row.get('cancel_notice'):
                         return False
                 host, helper = self._helper()

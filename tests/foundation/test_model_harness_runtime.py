@@ -1087,6 +1087,7 @@ def test_chat_binds_system_role_skill_directory_route_and_exact_prompt_receipt(
     assert receipt["role"]["role_id"] == "orchestrator.primary"
     assert [item["skill_id"] for item in receipt["selected_skills"]] == [
         "application.services",
+        "engineering.upstream-bugfix-pr",
         "omni-comfy.observe",
         "publication.execute",
         "repository.tool-inspect",

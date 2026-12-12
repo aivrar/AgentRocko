@@ -21,23 +21,43 @@ BEFORE = (" Before the first model call: this model's window is 8192 tokens per 
 def test_every_wrapping_refusal_is_raised_from_the_refusal_it_wraps():
     """The reason is read from the wrapped refusal itself (its __cause__), so each refusal whose text starts with
     another error's text must be raised `from` that error."""
+    def _is_wrapping_call(expr):
+        return (isinstance(expr, ast.Call)
+                and isinstance(expr.func, ast.Name) and expr.func.id == 'ModelProviderError'
+                and len(expr.args) >= 2 and isinstance(expr.args[0], ast.Constant)
+                and expr.args[0].value == 'context_budget_exhausted'
+                and isinstance(expr.args[1], ast.JoinedStr))
+
     wrappers = 0
+    seen = set()
     for name in ('mediated_model_tools', 'model_harness_runtime', 'model_provider', 'mediated_context_rollover'):
-        for node in ast.walk(ast.parse((ROOT / (name + '.py')).read_bytes())):
-            if not (isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)
-                    and isinstance(node.exc.func, ast.Name) and node.exc.func.id == 'ModelProviderError'
-                    and len(node.exc.args) >= 2 and isinstance(node.exc.args[0], ast.Constant)
-                    and node.exc.args[0].value == 'context_budget_exhausted'
-                    and isinstance(node.exc.args[1], ast.JoinedStr)):
+        tree = ast.parse((ROOT / (name + '.py')).read_bytes())
+        for scope in ast.walk(tree):
+            if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            first = node.exc.args[1].values[0]
-            if isinstance(first, ast.FormattedValue) and isinstance(first.value, ast.Name):
-                wrappers += 1
-                assert isinstance(node.cause, ast.Name) and node.cause.id == first.value.id, f'{name}:{node.lineno}'
-                # Its own sentence, numbers as digits, is the one the runtime recognises (_LOCAL_WINDOW_REFUSAL).
-                text = 'inner words' + ''.join(part.value if isinstance(part, ast.Constant) else '8192'
-                                               for part in node.exc.args[1].values[1:])
-                assert _LOCAL_WINDOW_REFUSAL.search(text), f'{name}:{node.lineno}'
+            assigned = {}
+            for node in ast.walk(scope):
+                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                    if _is_wrapping_call(node.value):
+                        assigned.setdefault(node.targets[0].id, []).append(node.value)
+            for node in ast.walk(scope):
+                if not isinstance(node, ast.Raise) or (name, node.lineno) in seen:
+                    continue
+                calls = [node.exc] if _is_wrapping_call(node.exc) else (
+                    assigned.get(node.exc.id, []) if isinstance(node.exc, ast.Name) else []
+                )
+                if not calls:
+                    continue
+                seen.add((name, node.lineno))
+                for call in calls:
+                    first = call.args[1].values[0]
+                    if isinstance(first, ast.FormattedValue) and isinstance(first.value, ast.Name):
+                        wrappers += 1
+                        assert isinstance(node.cause, ast.Name) and node.cause.id == first.value.id, f'{name}:{node.lineno}'
+                        # Its own sentence, numbers as digits, is the one the runtime recognises (_LOCAL_WINDOW_REFUSAL).
+                        text = 'inner words' + ''.join(part.value if isinstance(part, ast.Constant) else '8192'
+                                                       for part in call.args[1].values[1:])
+                        assert _LOCAL_WINDOW_REFUSAL.search(text), f'{name}:{node.lineno}'
     assert wrappers == 3
 
 

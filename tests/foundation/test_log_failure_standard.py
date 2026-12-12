@@ -245,6 +245,7 @@ class _Composition:
     """What serve reads of its composition up to the first stage after the handler's install."""
 
     def __init__(self, root):
+        self.state_root = root
         self.operation_log = OperationDebugLog(root)
         self.instance_id = "distro-test"
 

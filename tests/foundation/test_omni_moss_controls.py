@@ -79,6 +79,7 @@ def test_retime_normal_speed_is_noop_and_timeout_cleans_owned_scratch(tmp_path,m
     def fail(*args,**kwargs):
         raise subprocess.TimeoutExpired("ffmpeg",120)
     monkeypatch.setattr(subprocess,"run",fail)
+    monkeypatch.setattr(shutil,"which",lambda _name:"/usr/bin/ffmpeg")
     transform = retimer(tmp_path)
     assert transform(original,1) == original
     with pytest.raises(subprocess.TimeoutExpired):

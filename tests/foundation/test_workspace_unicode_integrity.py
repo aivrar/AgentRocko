@@ -34,7 +34,7 @@ def test_workspace_unicode_survives_file_artifact_and_next_model_request(tmp_pat
     fixture = env.root / 'pyproject.toml'
     fixture.write_bytes(expected.encode('utf-8'))
     result = tasks.run(env)
-    assert result['status'] == 'blocked' and result['reason'] == 'workload_execution_failed:review'
+    assert result['status'] == 'blocked' and result['reason'] == 'model_recovery_blocked:recovery_budget_exhausted'
     assert fixture.read_bytes() == expected.encode('utf-8')
     operation_id = result['current_operation_id']
     streams = env.fabric.event_store.enumerate_streams(

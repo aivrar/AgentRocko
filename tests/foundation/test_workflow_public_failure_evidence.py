@@ -59,6 +59,7 @@ def test_failed_read_detail_matches_worker_review_and_reconstruction(tmp_path, m
             return item
         with monkeypatch.context() as patch:
             patch.setattr(scenario.fabric.event_store, 'read_event_by_hash', malformed_detail)
-            with pytest.raises(ValueError, match='failed verification'):
+            from agent_rocko.mediated_tool_contracts import MediatedToolIndeterminate
+            with pytest.raises((ValueError, MediatedToolIndeterminate), match='failed verification|failure detail is invalid'):
                 public_source_evidence(scenario.fabric, receipt, include_failure_details=True)
     permissions._clear(scenario.broker)

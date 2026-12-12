@@ -85,7 +85,8 @@ def test_installed_provenance_survives_snapshot_cleanup_and_corruption_isolated(
     assert service.history()['transactions'] == []
     assert service.installed_identity('Custom-name.disabled') == component
     assert service.installed_identity('loose.py') is None
-    directory = SimpleNamespace(state_root=tmp_path/'state', source_root=tmp_path/'bundled', extension_publication=service)
+    directory = SimpleNamespace(state_root=tmp_path/'state', source_root=tmp_path/'bundled',
+                                extension_publication=service, optional_releases=None)
     rows = ComfySupervisorDirectory.extension_inventory(directory)['extensions']
     assert rows[0]['component'] == component
     receipt = service.receipts/'Custom-name.json'

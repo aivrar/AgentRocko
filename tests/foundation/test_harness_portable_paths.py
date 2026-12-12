@@ -162,8 +162,13 @@ def test_relocated_grok_preserves_separate_native_and_mediated_configs(tmp_path,
     mediated = ModelRequest('portable-tools', plain.messages, tools=(
         ModelToolDefinition('fixture_read', 'Read', {
             'type':'object','properties':{},'required':[],'additionalProperties':False}),))
-    assert restored._execution_workspace(plain) == roots[0]
+    import copy
+    assert restored._execution_workspace(plain) == roots[1]
     assert restored._execution_workspace(mediated) == roots[1]
+    unmediated = copy.copy(restored)
+    unmediated._host_mediated = False
+    assert unmediated._execution_workspace(plain) == roots[0]
+    assert unmediated._execution_workspace(mediated) == roots[1]
 
 
 @pytest.mark.parametrize('enabled', [False, True])

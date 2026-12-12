@@ -1083,8 +1083,13 @@ class OperationDebugLog:
         return path.name.split(".")[1:3]
 
     def _archives(self) -> list[Path]:
-        found = [*self.log_root.glob("operations.*.jsonl.gz"), *self.log_root.glob("operations.*.jsonl.pending")]
-        return sorted(found, key=self._archive_key)
+        gz = list(self.log_root.glob("operations.*.jsonl.gz"))
+        gz_bases = {path.name[:-3] for path in gz}
+        pending = [
+            path for path in self.log_root.glob("operations.*.jsonl.pending")
+            if path.name[:-8] not in gz_bases
+        ]
+        return sorted([*gz, *pending], key=self._archive_key)
 
     def _recover_once(self) -> None:
         # Called with both locks held, on this instance's first write.

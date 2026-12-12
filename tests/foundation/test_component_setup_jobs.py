@@ -167,8 +167,12 @@ def test_restart_marks_uncertain_setup_for_inspection_without_replaying(tmp_path
     jobs = ComponentSetupJobs(tmp_path / 'jobs', pack_manager=manager)
     admitted = submit(jobs, manager)
     finish(jobs, admitted['job_id'])
+    import os
     jobs._update(admitted['job_id'], state='installing')  # Lost terminal acknowledgement.
-    jobs.stop()
+    with pytest.raises(RuntimeError, match='exact installer cleanup'):
+        jobs.stop()
+    os.close(jobs._owner_fd)
+    jobs._owner_fd = None
     restored = ComponentSetupJobs(tmp_path / 'jobs', pack_manager=manager)
     try:
         assert restored.status(admitted['job_id'])['state'] == 'interrupted'

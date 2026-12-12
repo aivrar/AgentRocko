@@ -94,6 +94,8 @@ def test_separate_collectors_share_capacity_without_partial_acceptance(tmp_path)
             return False
     with ThreadPoolExecutor(max_workers=6) as pool:
         accepted = sum(pool.map(write,range(6)))
+    for authority in authorities:
+        authority.flush_capacity_refusals(force=True)
     assert accepted == len(first.query()['events']) == 3
     collector = first.collectors()[0]
     assert collector['accepted_events'] == 3 and collector['rejected_events'] == 3

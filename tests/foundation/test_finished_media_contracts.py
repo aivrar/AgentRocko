@@ -836,7 +836,8 @@ def test_shared_and_vme_bindings_use_one_runtime_and_are_remote_discoverable(tmp
     assert native.ok is True
     assert native.result["capability_matrix"]["accepts_filesystem_paths"] is False
     assert compatibility.ok is True
-    assert compatibility.result["execution_ready"] is True
+    expected_ready = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+    assert compatibility.result["execution_ready"] is expected_ready
 
 
 def test_analysis_blocks_when_managed_temporary_space_is_insufficient(

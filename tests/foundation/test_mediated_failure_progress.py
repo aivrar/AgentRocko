@@ -174,3 +174,19 @@ def test_provider_cannot_execute_another_tool_after_the_guard_stops_it(tmp_path)
     request=ModelRequest('guard-ignored',(ModelMessage('user','Bounded work.'),),max_output_tokens=512,stream=False)
     with pytest.raises(MediatedModelToolTurnLimit): runner.run(request)
     assert attempts==[1,2,3] and not provider.requests[-1].tools
+
+
+def test_service_failure_detail_stays_within_receipt_bound(monkeypatch):
+    from agent_rocko.typed_failure_facts import MAX_FAILURE_DETAIL_BYTES
+    from agent_rocko import mediated_failure_progress as mfp
+    error = ApplicationServiceError('fixture.oversized', 'x' * 7000, status=400)
+    detail = service_failure_detail(error)
+    assert len(detail.encode('utf-8')) <= MAX_FAILURE_DETAIL_BYTES
+    parsed = json.loads(detail)
+    assert parsed['service_code'] == 'fixture.oversized' and parsed['service_status'] == 400
+    assert parsed['failure_class'] == 'invalid_request'
+    monkeypatch.setattr(mfp, 'activity_detail', lambda _err: 'truncated non-json preview')
+    wrapped = service_failure_detail(error)
+    assert len(wrapped.encode('utf-8')) <= MAX_FAILURE_DETAIL_BYTES
+    parsed_wrapped = json.loads(wrapped)
+    assert parsed_wrapped['service_code'] == 'fixture.oversized' and parsed_wrapped['detail_truncated'] is True
