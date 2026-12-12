@@ -75,7 +75,7 @@ def test_resource_monitor_reports_confirmed_interrupt_as_cancel_not_node_failure
     assert result['outcome'] == 'released'
     assert result['terminal_truth'] == ('comfy.execution_failed' if real_error else 'comfy_workflow_cancelled')
     assert authority.get('delayed-stop').terminal_reason == (
-        'comfy_execution_failed_observed' if real_error else 'comfy_cancelled_observed')
+        'comfy.execution_failed_confirmed' if real_error else 'comfy_cancelled_confirmed')
 
 
 def test_cancel_uses_the_production_recorded_process_shape_without_false_identity_failure(owned_run, tmp_path, monkeypatch):

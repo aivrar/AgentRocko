@@ -106,10 +106,9 @@ def test_existing_basic_service_shape_checks_run_before_approval(tmp_path, field
 
 
 @pytest.mark.parametrize("version,tool_version,expected", [
-    # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-    (40, "1.0.0", "cae6331ae51ef7d6fe25c09db8705c1825df95bdd7c5abacc3aaac7eefa9d2a6"),
-    # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-    (41, "1.1.0", "26e195fcdf6c49b31d68ea74aa4d9fd28e968d6cb1fd4c7d0813befae5cdc8e0"),
+    # Pin refreshed after Wave 17/LRN4 shared workflow-tool text updates (matching test_orchestrator_tool_preflight.py).
+    (40, "1.0.0", "73d08059a5035d7167c66f62cd28e05e5b72e7203bd7c7027bb670c061ce2e3f"),
+    (41, "1.1.0", "c524ef9a1a0ec82a749d8ea420263144026d7ae95dbf4e1cd7946b0c4a2c818a"),
 ])
 def test_old_catalogs_and_saved_creation_preflight_remain_exact(tmp_path, version, tool_version, expected):
     env, calls = environment(tmp_path), []

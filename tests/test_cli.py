@@ -392,7 +392,8 @@ class CliTests(unittest.TestCase):
         server = Mock()
         server.server_address = ("127.0.0.1", DEFAULT_AGENT_ROCKO_PORT)
         vme_runtime = Mock()
-        composition = Mock(operation_log=Mock(log_root=Path("logs")), containment=_containment_stand_in())
+        from agent_rocko.operation_debug_log import OperationDebugLog
+        composition = Mock(operation_log=Mock(spec=OperationDebugLog, log_root=Path("logs")), containment=_containment_stand_in())
         composition.state_root = Path("state")
         composition.log_root = Path("logs")
         composition.instance_id = "instance-test"
@@ -662,7 +663,8 @@ class CliTests(unittest.TestCase):
             # runtime needs to be started to inspect its actual resource input.
             orchestrator_fabric_builder.side_effect = RuntimeError('fixture: fabric arguments captured')
         harness_runtime.stop_active.return_value = 0
-        composition = Mock(operation_log=Mock(log_root=Path("logs")), containment=_containment_stand_in())
+        from agent_rocko.operation_debug_log import OperationDebugLog
+        composition = Mock(operation_log=Mock(spec=OperationDebugLog, log_root=Path("logs")), containment=_containment_stand_in())
         composition.state_root = Path("state")
         composition.log_root = Path("logs")
         composition.instance_id = "instance-test"

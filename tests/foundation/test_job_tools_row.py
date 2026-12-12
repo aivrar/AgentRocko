@@ -29,9 +29,10 @@ def test_no_step_context(python_here):
 
 
 def test_provider(python_here):
-    assert fab.job_tools_given(FABRIC, "grok", "w1", (STEP, "binding")) == (None, "provider")
-    # imgfix5: Codex waits for a real job's proof (try 55: its exec mode refused the MCP call under approval_policy never).
-    assert fab.job_tools_given(FABRIC, "codex", "w1", (STEP, "binding")) == (None, "provider")
+    for provider in ("grok", "codex", "antigravity"):
+        maker, reason = fab.job_tools_given(FABRIC, provider, "w1", (STEP, "binding"))
+        assert callable(maker) and reason == "offered"
+    assert fab.job_tools_given(FABRIC, "unsupported-cli", "w1", (STEP, "binding")) == (None, "provider")
 
 
 def test_no_python(monkeypatch):
@@ -52,8 +53,9 @@ def test_no_hooks_names_the_missing_hook(python_here, fabric, context, missing):
 
 def test_job_tools_still_gives_only_the_maker(python_here):
     assert callable(fab.job_tools(FABRIC, "claude-sdk", "w1", (STEP, "binding")))
-    assert fab.job_tools(FABRIC, "grok", "w1", (STEP, "binding")) is None
-    assert fab.job_tools(FABRIC, "codex", "w1", (STEP, "binding")) is None  # imgfix5
+    assert callable(fab.job_tools(FABRIC, "grok", "w1", (STEP, "binding")))
+    assert callable(fab.job_tools(FABRIC, "codex", "w1", (STEP, "binding")))
+    assert fab.job_tools(FABRIC, "unsupported-cli", "w1", (STEP, "binding")) is None
 
 
 def test_the_worker_run_row_carries_the_reason():

@@ -69,7 +69,7 @@ def test_vllm_checks_each_gpu_individually_and_reports_experimental_options(tmp_
     other = 'GPU-22222222-2222-3333-4444-555555555555'
     config = replace(config, gpu_uuids=(GPU_UUID, other), resource_request=replace(
         config.resource_request, vram_bytes_by_device={GPU_UUID: 4 * GIB, other: 4 * GIB}))
-    with pytest.raises(InferenceModelContractError, match='known GPU'):
+    with pytest.raises(InferenceModelContractError, match='unknown_vram_device'):
         manager.plan_load(config)
     config = replace(_configuration(18531), engine_options=VllmEngineOptions(
         gpu_memory_utilization_basis_points=1000, kv_cache_dtype='turboquant_4bit_nc'))
@@ -118,7 +118,7 @@ def test_snapshot_cache_expires_and_added_model_payload_is_not_hidden(tmp_path, 
     snapshot, resolver = setup_snapshot(tmp_path)
     config = _vllm_configuration()
     first = resolver.resolve(config)
-    expires = resolver._verified_snapshot[1]
+    expires = resolver._verified_snapshots[(config.model_binding.repository_id, config.model_binding.revision)][1]
     monkeypatch.setattr(resolution.time, 'monotonic', lambda: expires + 1)
     real_verify = resolver._verify_huggingface_snapshot
     calls = []
