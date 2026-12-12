@@ -320,7 +320,7 @@ def test_an_os_error_from_a_job_is_a_typed_failure_so_retry_or_backup_applies():
 
     with pytest.raises(OwnToolsError) as raised:
         _run_job(Cli(), lambda adapter, cancel: None, None)
-    assert raised.value.code == "cli_sandbox_unavailable" and "AF_UNIX path too long" in str(raised.value)
+    assert raised.value.code == "cli_job_failed" and "AF_UNIX path too long" in str(raised.value)
 
 
 def test_a_refused_sandbox_moves_to_the_next_route_and_so_does_a_real_os_error():

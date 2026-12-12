@@ -212,7 +212,7 @@ def test_f3_the_route_s_real_run_job_asks_ar_s_own_network_check(record, monkeyp
     monkeypatch.setattr(host_network_wait, "reachable", lambda host, *more, **values: probed.append(host) or up)
     cli = object.__new__(_CliExecutor)
     cli.adapter, cli.route = NS(provider_name="codex"), NS(provider_id=CODEX, endpoint_origin=origin)
-    cli._invoke = lambda call, request, *, cancellation=None: call(request, cancellation=cancellation)
+    cli._invoke = lambda call, request, *, cancellation=None, **_extra: call(request, cancellation=cancellation)
     for _ in range(2):
         cli.run_job(lambda adapter, cancellation: _end("provider_unavailable", "connection_gone"))
     assert (CODEX in cooling._rows) is cooled
