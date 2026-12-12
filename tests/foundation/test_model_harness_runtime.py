@@ -374,18 +374,24 @@ def test_fixed_route_activity_is_live_bounded_and_released_after_cancellation(
     thread = threading.Thread(target=invoke, name="test-fixed-route-activity")
     thread.start()
     assert worker.started.wait(timeout=5)
-    assert runtime.route_activity(worker.route) == {
+    activity = runtime.route_activity(worker.route)
+    assert {key: value for key, value in activity.items() if key != "active_calls"} == {
         "active_invocation_count": 1,
         "queueing_enabled": True,
         "queued_invocation_count": 0,
         "accepting": True,
     }
+    assert isinstance(activity["active_calls"], list) and len(activity["active_calls"]) == 1
+    assert set(activity["active_calls"][0]) == {"route_ref", "owner", "purpose", "model"}
+    assert activity["active_calls"][0]["model"] == worker.route.model
 
     cancellation.set()
     thread.join(timeout=5)
     assert not thread.is_alive()
     assert errors and isinstance(errors[0], ModelExecutionCancelled)
-    assert runtime.route_activity(worker.route)["active_invocation_count"] == 0
+    after = runtime.route_activity(worker.route)
+    assert after["active_invocation_count"] == 0
+    assert after["active_calls"] == []
 
     runtime.stop_active()
     assert runtime.route_activity(worker.route)["accepting"] is False

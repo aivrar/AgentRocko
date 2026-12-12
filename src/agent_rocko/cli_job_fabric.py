@@ -3826,7 +3826,7 @@ def _run_job(cli, job, cancellation, *, owner=None, purpose="CLI job", on_wait=N
     from .cli_job_sandbox import SandboxUnavailable
     try:
         from .gateway_cli_routes import _CliExecutor
-        if isinstance(cli, _CliExecutor):
+        if isinstance(cli, _CliExecutor) and "run_job" not in getattr(cli, "__dict__", ()):
             return cli.run_job(job, cancellation=cancellation, owner=owner, purpose=purpose, on_wait=on_wait)
         return cli.run_job(job, cancellation=cancellation)
     except SandboxUnavailable as error:

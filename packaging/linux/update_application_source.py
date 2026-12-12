@@ -820,8 +820,10 @@ print('catalog validated')
                 # "retain installed", never "delete/update native". If provided,
                 # every host source must still match. Seal retained hashes too so a
                 # host change between prepare and apply continues to be refused.
-                if directory == 'native' and not plain(candidate / 'native/windows_host').exists():
-                    omitted.update(name for name in old if name.startswith('native/windows_host/'))
+                if directory == 'native':
+                    for skipped_native in ('native/windows_host', 'native/bootstrap'):
+                        if not plain(candidate / skipped_native).exists():
+                            omitted.update(name for name in old if name.startswith(skipped_native + '/'))
                 require({k: v for k, v in old.items() if k not in omitted} == new,
                         f'{directory} changed; use its runtime/component build path')
                 # The inventory digests are the sealed values; preflight re-checks

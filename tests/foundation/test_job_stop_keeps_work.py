@@ -163,7 +163,7 @@ def _seam(root, setter, adapter=None, job=None, limits=None):
     cli = object.__new__(_CliExecutor)
     cli.owner, cli.row = SimpleNamespace(root=root / "state"), {"id": "codex"}
     cli.adapter = adapter or SimpleNamespace(provider_name="codex")
-    cli.run_job = lambda run_job, *, cancellation=None: run_job(cli.adapter, cancellation)
+    cli.run_job = lambda run_job, *, cancellation=None, owner=None, purpose=None, on_wait=None: run_job(cli.adapter, cancellation)
     if job is not None:
         setter(cli_job_runner, "run_cli_job", job)
     setter(fab, "_project_source", lambda authority, experiment_id: (root / "project", "git"))
@@ -831,7 +831,7 @@ def _review(root, monkeypatch, job, step="review1"):
     cli = object.__new__(_CliExecutor)
     cli.owner, cli.row, cli.adapter = SimpleNamespace(root=root / "state"), {"id": "codex"}, SimpleNamespace(
         provider_name="codex")
-    cli.run_job = lambda run_job, *, cancellation=None: run_job(cli.adapter, cancellation)
+    cli.run_job = lambda run_job, *, cancellation=None, owner=None, purpose=None, on_wait=None: run_job(cli.adapter, cancellation)
     monkeypatch.setattr(cli_job_runner, "run_cli_job", job)
     monkeypatch.setattr(fab, "_project_source", lambda authority, experiment_id: (root / "project", "git"))
     monkeypatch.setattr(fab, "_project_lay", lambda *args: None)  # sw24: no lay-over on a stand-in store
