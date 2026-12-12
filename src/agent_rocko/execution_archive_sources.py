@@ -102,12 +102,16 @@ def _plan_workloads(plan: Any, creation: HarnessEvent) -> list[Any]:
     if version == 1:
         # Legacy plans need only the workload bindings used by execution history.
         _require(1 <= len(specs) <= 2048)
-    elif version == 2:
+    elif version in (2, 3):
         # The recursive writer binds the plan to the graph creation time and
         # normalizes at most 64 workloads. Workflow context is optional.
         fields = {"schema_version", "operation_id", "owner_capsule_id", "graph_sha256",
                   "workloads", "created_at_ns"}
+        if version == 3:
+            fields |= {"routing_policy_version"}
         _require(fields <= set(plan) <= fields | {"workflow_context"})
+        if version == 3:
+            _require(isinstance(plan["routing_policy_version"], str) and bool(plan["routing_policy_version"]))
         _require(type(plan["created_at_ns"]) is int and plan["created_at_ns"] == creation.payload["created_at_ns"])
         _require("workflow_context" not in plan or isinstance(plan["workflow_context"], dict))
         _require(1 <= len(specs) <= 64)

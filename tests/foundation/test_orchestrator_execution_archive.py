@@ -122,7 +122,9 @@ def test_production_plan_outputs_are_searchable_and_recallable(tmp_path):
     operation_id = "publish-archive-test"
     fabric.create_operation(operation_id=operation_id, owner_capsule_id="rocko", workloads=workloads,
                             attached_client_ids=(), command_id="create-publish-archive-test")
-    assert fabric._operation_plan(operation_id)["schema_version"] == 2
+    plan = fabric._operation_plan(operation_id)
+    assert plan["schema_version"] == 3
+    assert plan["routing_policy_version"] == fabric.harness.runtime.routing_policy.version
     published = fabric.run_operation(operation_id=operation_id, run_id="run-publish-archive-test", max_workers=2)
     assert published["supervisor_status"] == "completed"
     assert set(published["outputs"]) == {"worker", "reviewer"}

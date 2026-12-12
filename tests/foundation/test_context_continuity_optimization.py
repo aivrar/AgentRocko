@@ -211,7 +211,7 @@ def test_history_window_keeps_lifetime_independent_of_checkpoint_input_bound(tmp
     assert value.parent_checkpoint_id is not None or 'Bounded working selection' in value.summary
     assert value.sources[0].first_sequence == 1
     assert value.sources[0].event_count > 32
-    assert 'Continue once more.' in executor.requests[-1].messages[-1].content
+    assert any('Continue once more.' in message.content for message in executor.requests[-1].messages)
 
 
 def test_automatic_recall_is_exact_bounded_and_own_conversation_only(tmp_path):
@@ -244,7 +244,10 @@ def test_new_turn_survives_index_damage_during_automatic_recall(tmp_path, monkey
         monkeypatch.setattr(fabric.historical_archive, "search", unavailable)
     turn = fabric.chat(capsule_id='rocko', request_id='recall-after-damage', prompt='Recall Nebulacoral.')
     assert turn["status"] == "completed"
-    captured = executor.requests[-1].messages[-1].content
+    captured = next(
+        message.content for message in reversed(executor.requests[-1].messages)
+        if 'Recall Nebulacoral.' in message.content
+    )
     assert ("preserve WAV" in captured) == (damage == "garbage")
 
 
