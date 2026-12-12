@@ -17,8 +17,8 @@ def test_blocked_repair_links_prior_review_without_reexecution(tmp_path, monkeyp
     stopped.reason = 'workflow_deadline'
     prepare = scenario.controller._prepare
 
-    def stop_after_repair_prepared(journal, index, selected, context):
-        prepared = prepare(journal, index, selected, context)
+    def stop_after_repair_prepared(journal, index, selected, context, *, recovery=None):
+        prepared = prepare(journal, index, selected, context, recovery=recovery)
         if index == 1:
             stopped.set()
         return prepared
