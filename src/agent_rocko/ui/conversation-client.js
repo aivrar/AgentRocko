@@ -1344,6 +1344,10 @@ class ConversationHandle {
     this.subscribers = new Set();
     this.publishPending = false;
     this.disposed = false;
+    this.followUp = null;
+    this.drainTimer = null;
+    this.draftEditGen = 0;
+    this.lastSendRejected = false;
   }
 }
 
@@ -1452,6 +1456,106 @@ export class ConversationClient {
 
   _touch(handle) {
     handle.lastUsed = ++this._sequence;
+  }
+
+  _queueBase(handle) {
+    return handle.followUp === null && handle.hydrated && !handle.chatSetupMessage &&
+      handle.phase === "streaming" && handle.controller !== null &&
+      handle.activeTurn !== null && handle.activeTurn.cancelRequested !== true &&
+      CHAT_STATES.has(handle.capsule.status) && !handle.disposed;
+  }
+
+  queueFollowUp(handle, owner, prompt, afterIntake = [], options = {}) {
+    return this.send(handle, prompt, afterIntake, {
+      ...options,
+      supersedeSlotId: null,
+      queueIntent: true,
+      queueOwner: owner,
+    });
+  }
+
+  followUpAction(handle, slotId, action) {
+    const selected = this._resolveHandle(handle);
+    const slot = selected.followUp;
+    const state = slot?.slotId === slotId ? slot.state : "absent";
+    const allowed = { hold: ["queued", "held"], resume: ["held"], recover: ["held"], cancel: ["queued"] }[action];
+    if (!allowed?.includes(state)) {
+      throw new ConversationClientError(`follow-up cannot ${action} while ${state}`, "conversation.follow_up_state");
+    }
+    if (action === "recover" || action === "cancel") return this._recoverFollowUp(selected, slot);
+    slot.state = action === "hold" ? "held" : "queued";
+    this._scheduleDrain(selected);
+    this._publish(selected, { immediate: true });
+    return true;
+  }
+
+  _recoverFollowUp(handle, slot) {
+    if (handle.followUp !== slot) return null;
+    handle.followUp = null;
+    handle.reviewedSecretRequests?.delete(slot.slotId);
+    const recovery = slot.prep.recovery;
+    if (handle.draftEditGen === slot.editGenAfter) {
+      handle.isolatedBuildDraft = recovery.isolatedBuildDraft;
+      handle.workspaceTaskDraft = recovery.workspaceTaskDraft;
+      handle.workspaceTaskDraftError = null;
+      handle.reviewCandidateDraft = recovery.reviewCandidateDraft;
+      handle.qualifySavedCandidateDraft = recovery.qualifySavedCandidateDraft;
+      handle.executionPolicyDraft = recovery.executionPolicyDraft;
+      handle.permissionLevel = recovery.permissionLevel;
+    }
+    if (!handle.composerDraft) handle.composerDraft = recovery.prompt;
+    this._publish(handle, { immediate: true });
+    return recovery.prompt;
+  }
+
+  _observeFollowUp(handle, canonicalTurns) {
+    const slot = handle.followUp;
+    if (!slot) return;
+    const statusOf = (id) => canonicalTurns.find((turn) => turn.requestId === id)?.status;
+    const terminal = ["completed", "failed", "cancelled"];
+    if (terminal.includes(statusOf(slot.parentId))) slot.parentDone = true;
+    if (slot.state !== "claimed" && slot.state !== "paused") return;
+    const ownStatus = statusOf(slot.slotId);
+    if (terminal.includes(ownStatus)) handle.followUp = null;
+    else if (ownStatus === "waiting_approval") slot.state = "paused";
+  }
+
+  _scheduleDrain(handle) {
+    if (handle.drainTimer !== null || handle.followUp?.state !== "queued") return;
+    handle.drainTimer = this._setTimeout(() => {
+      handle.drainTimer = null;
+      this._drainFollowUp(handle);
+    }, 0);
+  }
+
+  _drainFollowUp(handle) {
+    const slot = handle.followUp;
+    if (
+      slot?.state !== "queued" || !slot.parentDone || this._disposed || handle.disposed ||
+      this._handles.get(handle.key) !== handle || handle.phase !== "ready" ||
+      handle.activeTurn !== null || !handle.hydrated || this._activityBlocked(handle)
+    ) return;
+    const ownerLive = () => (
+      handle.followUp === slot && !this._disposed && !handle.disposed &&
+      this._handles.get(handle.key) === handle && handle.subscribers.has(slot.owner) &&
+      (slot.isOwnerActive === null || slot.isOwnerActive() === true)
+    );
+    if (!ownerLive()) {
+      if (!handle.subscribers.has(slot.owner)) this._recoverFollowUp(handle, slot);
+      return;
+    }
+    slot.state = "claimed";
+    const beforePost = () => {
+      if (ownerLive() && handle.activeTurn?.cancelRequested !== true) return true;
+      this._recoverFollowUp(handle, slot);
+      return false;
+    };
+    const onDefiniteRejection = () => {
+      this._recoverFollowUp(handle, slot);
+    };
+    this._commitSend(handle, slot.prep, { beforePost, onDefiniteRejection }).catch(() => {
+      /* Definite pre-dispatch rejections are already recovered synchronously inside _executeTurn. */
+    });
   }
 
   _activityBlocked(handle) {
@@ -1597,8 +1701,16 @@ export class ConversationClient {
         !handle.chatSetupMessage && handle.hydrated &&
         // approve1 (C): a new message while a card waits is taken; the server declines that card as superseded.
         (handle.phase === "ready" || (handle.phase === "waiting_approval" && handle.activeTurn === null)) &&
-        !activityBlocked &&
+        !activityBlocked && (handle.followUp === null || handle.followUp.state === "paused" ||
+          (handle.phase === "waiting_approval" && handle.followUp.state !== "claimed")) &&
         CHAT_STATES.has(handle.capsule.status),
+      queueAllowed: this._queueBase(handle),
+      lastSendRejected: handle.lastSendRejected === true,
+      followUp: handle.followUp && Object.freeze({
+        slotId: handle.followUp.slotId,
+        state: handle.followUp.state,
+        prompt: handle.followUp.prep.recovery.prompt,
+      }),
       stopAllowed:
         handle.phase === "streaming" ||
         handle.phase === "waiting_approval" ||
@@ -1646,6 +1758,7 @@ export class ConversationClient {
     selected.executionPolicyDraft = mode === "full_auto" ? Object.freeze({ mode, max_effects: maxEffects,
       ...(allowPublicResearch ? { allow_public_research: true } : {}),
       ...(browserOrigins.length ? { browser_origins: [...browserOrigins] } : {}) }) : null;
+    selected.draftEditGen += 1;
     saveStandingMode(selected.capsule.capsuleId, selected.executionPolicyDraft);
     this._publish(selected, { immediate: true });
   }
@@ -1658,6 +1771,7 @@ export class ConversationClient {
     if (level === null) {
       if (selected.levelPolicy) { selected.levelPolicy = null; selected.executionPolicyDraft = readStandingMode(selected.capsule.capsuleId); }
       selected.permissionLevel = null;
+      selected.draftEditGen += 1;
       this._publish(selected, { immediate: true });
       return;
     }
@@ -1706,12 +1820,14 @@ export class ConversationClient {
       throw new RangeError("candidate limit must be an integer between 0 and 8");
     }
     selected.isolatedBuildDraft = maximum;  // Workspace edits and builds can share one message (Source133).
+    selected.draftEditGen += 1;
   }
 
   setWorkspaceTaskDraft(handle, value) {
     const selected = this._resolveHandle(handle);
     selected.workspaceTaskDraft = null;
     selected.workspaceTaskDraftError = null;
+    selected.draftEditGen += 1;
     try { selected.workspaceTaskDraft = copyWorkspaceTaskDraft(value); }
     catch (error) { selected.workspaceTaskDraftError = error.message; throw error; }
   }
@@ -1808,12 +1924,14 @@ export class ConversationClient {
     const selected = this._resolveHandle(handle);
     if (typeof text !== "string" || text.length > 2048) throw new RangeError("saved candidate draft exceeds 2 KB");
     selected.reviewCandidateDraft = text;
+    selected.draftEditGen += 1;
   }
 
   setQualifySavedCandidateDraft(handle, enabled) {
     const selected = this._resolveHandle(handle);
     if (typeof enabled !== "boolean") throw new TypeError("saved qualification permission must be boolean");
     selected.qualifySavedCandidateDraft = enabled;
+    selected.draftEditGen += 1;
   }
 
   _publishNow(handle) {
@@ -2019,6 +2137,7 @@ export class ConversationClient {
       watcher.checking = false;
       watcher.needsReconciliation = false;
       watcher.failures = 0;
+      this._scheduleDrain(handle);
       this._publish(handle, { immediate: true });
     } catch (error) {
       if (current()) {
@@ -2053,7 +2172,7 @@ export class ConversationClient {
   _makeHandleRoom() {
     if (this._handles.size < this._maxHandles) return;
     const candidate = Array.from(this._handles.values())
-      .filter((handle) => handle.subscribers.size === 0 && !LIVE_PHASES.has(handle.phase)
+      .filter((handle) => handle.subscribers.size === 0 && !LIVE_PHASES.has(handle.phase) && handle.followUp === null
         && !handle.composerDraft && (handle.executionPolicyDraft === null || Object.keys(handle.executionPolicyDraft).length === 2) && !handle.workspaceTaskDraft?.enabled && !handle.workspaceTaskDraft?.paths && handle.isolatedBuildDraft === null && !handle.reviewCandidateDraft && !handle.qualifySavedCandidateDraft)
       .sort((left, right) => left.lastUsed - right.lastUsed || left.key.localeCompare(right.key))[0];
     if (!candidate) throw new ConversationCapacityError("all conversation handles are active");
@@ -2143,6 +2262,7 @@ export class ConversationClient {
         Number.isFinite(turn.pauseObservedAtMs) &&
         this._now() < turn.pauseObservedAtMs + PROVISIONAL_PAUSE_LIFETIME_MS);
       handle.turns = trimNewest(mergeTurns(page.turns, provenPauses));
+      this._observeFollowUp(handle, page.turns);
       handle.hasOlder = page.hasOlder || countMessages(page.turns) > MAX_MESSAGES;
       handle.olderBeforeSequence = page.olderBeforeSequence;
       handle.streamSequence = page.streamSequence;
@@ -2165,6 +2285,7 @@ export class ConversationClient {
       // and uncertain turns when those need attention first.
       handle.phase = waiting ? "waiting_approval" : unresolved ? "unresolved"
         : POLICY_REJECTION_CODES.has(handle.error?.code) ? "failed" : "ready";
+      this._scheduleDrain(handle);
       // This successful foreground read already reconciled the transcript.
       // Still poll activity on release; only a changed request set/sequence
       // needs another transcript read. Keep failed reads unreconciled.
@@ -2530,7 +2651,7 @@ export class ConversationClient {
     }
   }
 
-  async _executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds = null, reviewCandidateIds = [], qualifyCandidateIds = [], workspaceTask = null, executionPolicy = null, followUpSuggestion = null, afterIntake = [], reviewedSecretSha256 = []) {
+  async _executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds = null, reviewCandidateIds = [], qualifyCandidateIds = [], workspaceTask = null, executionPolicy = null, followUpSuggestion = null, afterIntake = [], reviewedSecretSha256 = [], { beforePost = null, onDefiniteRejection = null, permissionLevel = selected.permissionLevel } = {}) {
     this._ensureCurrentUi();
     const controller = new AbortController();
     const epoch = ++selected.epoch;
@@ -2567,9 +2688,31 @@ export class ConversationClient {
     this._publish(selected, { immediate: true });
     let streamWatch = null;
     try {
+      if (beforePost?.() === false) {
+        if (!selected.disposed) {
+          selected.reviewedSecretRequests?.delete(requestId);
+          this._finishActivity(selected, "cancelled");
+          selected.controller = null;
+          selected.activeTurn = null;
+          selected.phase = "ready";
+          this._publish(selected, { immediate: true });
+        }
+        return null;
+      }
       normalizedPrompt = await prepareEndpointKeyPrompt(this._applicationClient, normalizedPrompt, controller.signal, afterIntake);
       this._assertEpoch(selected, epoch);
       this._ensureCurrentUi();
+      if (beforePost?.() === false) {
+        if (!selected.disposed) {
+          selected.reviewedSecretRequests?.delete(requestId);
+          this._finishActivity(selected, "cancelled");
+          selected.controller = null;
+          selected.activeTurn = null;
+          selected.phase = "ready";
+          this._publish(selected, { immediate: true });
+        }
+        return null;
+      }
       if (afterIntake.length && new TextEncoder().encode(normalizedPrompt).byteLength > MAX_PROMPT_BYTES) {
         throw new RangeError("Message exceeds its durable limit after API key intake.");
       }
@@ -2584,7 +2727,7 @@ export class ConversationClient {
           prompt: normalizedPrompt,
           ...(workspaceTask === null ? {} : {workspace_task:workspaceTask}),
           ...(executionPolicy === null ? {} : { execution_policy: executionPolicy }),
-          ...(executionPolicy === null || !selected.permissionLevel ? {} : { permission_level: selected.permissionLevel }),
+          ...(executionPolicy === null || !permissionLevel ? {} : { permission_level: permissionLevel }),
           ...(followUpSuggestion === null ? {} : { follow_up_suggestion: followUpSuggestion }),
           ...(reviewedSecretSha256.length ? { reviewed_secret_sha256: reviewedSecretSha256 } : {}),
           ...(isolatedBuilds === null ? {} : { isolated_builds: { max_candidates: isolatedBuilds,
@@ -2629,11 +2772,13 @@ export class ConversationClient {
         if (error?.code === "ui.outdated" ||
             (error instanceof ApplicationClientError && error.status === 409 && POLICY_REJECTION_CODES.has(error.code))) {
           // These errors are known before chat dispatch. Other errors need reconciliation.
+          selected.reviewedSecretRequests?.delete(requestId);
           this._finishActivity(selected, "failed");
           selected.controller = null;
           selected.activeTurn = null;
           selected.phase = "failed";
           selected.error = errorSummary(error);
+          onDefiniteRejection?.();
           this._publish(selected, { immediate: true });
           throw error;
         }
@@ -2692,12 +2837,19 @@ export class ConversationClient {
       card.suggestionId);
   }
 
-  async send(handle, prompt, afterIntake = [], { reviewedSecretSha256 = [] } = {}) {
+  async send(handle, prompt, afterIntake = [], { reviewedSecretSha256 = [], supersedeSlotId = null, queueIntent = false, queueOwner = null, isOwnerActive = null } = {}) {
     this._ensureLive();
     this._ensureCurrentUi();
     const selected = this._resolveHandle(handle);
+    selected.lastSendRejected = true;
+    const slot = selected.followUp;
+    const queueing = queueIntent === true;
     const replacesCard = selected.phase === "waiting_approval" && selected.activeTurn === null;  // approve1 (C)
-    if ((selected.phase !== "ready" && !replacesCard) || !selected.hydrated || this._activityBlocked(selected)) {
+    const supersedes = replacesCard && slot?.slotId === supersedeSlotId && ["queued", "held"].includes(slot.state);
+    const ownerActive = isOwnerActive === null || (typeof isOwnerActive === "function" && isOwnerActive() === true);
+    if (queueing
+      ? (!this._queueBase(selected) || typeof queueOwner !== "function" || !selected.subscribers.has(queueOwner) || !ownerActive)
+      : ((selected.phase !== "ready" && !replacesCard) || !selected.hydrated || this._activityBlocked(selected) || (slot !== null && slot.state !== "paused" && !supersedes))) {
       throw new ConversationClientError(
         "conversation is not ready for a new turn",
         "conversation.busy"
@@ -2729,6 +2881,51 @@ export class ConversationClient {
       throw new TypeError("Enter the saved candidate IDs before allowing qualification.");
     }
     const requestId = requireRequestId(this._requestIdFactory(), "request_id");
+    const frozenIntake = afterIntake.map((item) => (item && typeof item === "object" ? Object.freeze({ ...item }) : item));
+    const prep = {
+      requestId,
+      prompt: normalizedPrompt,
+      isolatedBuilds: selected.isolatedBuildDraft,
+      review: reviewCandidateIds,
+      qualify: qualifyCandidateIds,
+      workspaceTask,
+      executionPolicy: selected.executionPolicyDraft,
+      permissionLevel: selected.permissionLevel ?? null,
+      afterIntake: frozenIntake,
+      reviewed,
+      recovery: Object.freeze({
+        prompt: maskEndpointKeys(normalizedPrompt),
+        isolatedBuildDraft: selected.isolatedBuildDraft,
+        workspaceTaskDraft: selected.workspaceTaskDraft,
+        reviewCandidateDraft: selected.reviewCandidateDraft,
+        qualifySavedCandidateDraft: selected.qualifySavedCandidateDraft,
+        executionPolicyDraft: selected.executionPolicyDraft,
+        permissionLevel: selected.permissionLevel ?? null,
+      }),
+    };
+    if (supersedes) selected.followUp = null;
+    selected.lastSendRejected = false;
+    selected.isolatedBuildDraft = null;
+    selected.workspaceTaskDraft = null;
+    selected.reviewCandidateDraft = "";
+    selected.qualifySavedCandidateDraft = false;
+    selected.executionPolicyDraft = selected.levelPolicy ?? readStandingMode(selected.capsule.capsuleId);
+    if (!queueing) return this._commitSend(selected, prep);
+    selected.followUp = {
+      slotId: requestId,
+      owner: queueOwner,
+      isOwnerActive: typeof isOwnerActive === "function" ? isOwnerActive : null,
+      parentId: selected.activeTurn.requestId,
+      prep,
+      state: "queued",
+      parentDone: false,
+      editGenAfter: selected.draftEditGen,
+    };
+    this._publish(selected, { immediate: true });
+    return requestId;
+  }
+
+  _commitSend(selected, prep, { beforePost = null, onDefiniteRejection = null } = {}) {
     const retainedForLiveTurn = trimNewest(selected.turns, MAX_MESSAGES - 2);
     if (retainedForLiveTurn.length < selected.turns.length) {
       selected.turns = retainedForLiveTurn;
@@ -2738,17 +2935,14 @@ export class ConversationClient {
     }
     this._pauseActivity(selected);
     this._scheduleActivity(selected, selected.activityWatcher, 0);
-    const isolatedBuilds = selected.isolatedBuildDraft;
-    selected.isolatedBuildDraft = null;
-    selected.workspaceTaskDraft = null;
-    selected.reviewCandidateDraft = "";
-    selected.qualifySavedCandidateDraft = false;
-    const executionPolicy = selected.executionPolicyDraft;
-    selected.executionPolicyDraft = selected.levelPolicy ?? readStandingMode(selected.capsule.capsuleId);
     // The person's explicit "Send anyway" is remembered for this request only, so resuming its approved turn
     // re-sends the same saved message under the same choice.
-    if (reviewed.length) (selected.reviewedSecretRequests ??= new Map()).set(requestId, reviewed);
-    return this._executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds, reviewCandidateIds, qualifyCandidateIds, workspaceTask, executionPolicy, null, afterIntake, reviewed);
+    if (prep.reviewed.length) (selected.reviewedSecretRequests ??= new Map()).set(prep.requestId, prep.reviewed);
+    return this._executeTurn(
+      selected, prep.requestId, prep.prompt, prep.isolatedBuilds, prep.review, prep.qualify,
+      prep.workspaceTask, prep.executionPolicy, null, prep.afterIntake, prep.reviewed,
+      { beforePost, onDefiniteRejection, permissionLevel: prep.permissionLevel }
+    );
   }
 
   _sameApprovalTurn(selected, requestId, invocationId, epoch, phase) {
@@ -3217,6 +3411,9 @@ export class ConversationClient {
     // Its stale transcript must not restore a ready phase while POST is pending.
     if (active === null) this._pauseActivity(selected);
     if (active !== null) active.cancelRequested = true;
+    if (["queued", "held"].includes(selected.followUp?.state)) {
+      this._recoverFollowUp(selected, selected.followUp);
+    }
     selected.phase = "cancelling";
     selected.error = null;
     this._publish(selected, { immediate: true });
@@ -3325,6 +3522,9 @@ export class ConversationClient {
     handle.activeTurn = null;
     handle.hot = false;
     handle.hydrated = false;
+    if (handle.drainTimer !== null) this._clearTimeout(handle.drainTimer);
+    handle.drainTimer = null;
+    handle.followUp = null;
     handle.phase = "disposed";
     handle.disposed = true;
     this._handles.delete(handle.key);
