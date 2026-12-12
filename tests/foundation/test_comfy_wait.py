@@ -159,6 +159,7 @@ def test_wait_rejects_process_replacement_and_preserves_concurrent_cancellation(
         def cancelled(client, *args, **kwargs):
             value = original(client, *args, **kwargs)
             state.exact_cancel_status = 200
+            state.running = []
             runtime.cancel("wait-owned")
             return value
 

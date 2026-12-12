@@ -44,9 +44,17 @@ class NativeCliUpdateFetcher(Protocol):
 
 class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, msg, headers, newurl):
-        original = (urlsplit(request.full_url).hostname or "").lower()
+        source = urlsplit(request.full_url)
         redirected = urlsplit(newurl)
-        if redirected.scheme != "https" or redirected.netloc.lower() != original:
+        source_port = source.port or (443 if source.scheme == "https" else None)
+        redirected_port = redirected.port or (443 if redirected.scheme == "https" else None)
+        if (
+            redirected.scheme != "https"
+            or redirected.username is not None
+            or redirected.password is not None
+            or (redirected.hostname or "").lower() != (source.hostname or "").lower()
+            or redirected_port != source_port
+        ):
             raise urllib.error.HTTPError(
                 request.full_url,
                 code,

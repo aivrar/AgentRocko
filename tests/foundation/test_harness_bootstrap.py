@@ -450,6 +450,7 @@ def test_native_cli_bootstrap_prefers_app_local_binaries_and_registers_ar_mcp(
     for executable in (codex, grok):
         executable.parent.mkdir(parents=True)
         executable.write_bytes(b"fixture")
+        executable.chmod(0o755)
     monkeypatch.setenv("AR_COMPONENT_ROOT", str(component_root))
     monkeypatch.setenv("AR_NATIVE_MCP_EXECUTABLE", sys.executable)
 

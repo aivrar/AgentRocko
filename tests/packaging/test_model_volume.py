@@ -103,8 +103,9 @@ def test_model_free_build_cannot_ship_a_machine_volume_binding(tmp_path):
 def test_guardian_archive_excludes_every_model_root_but_keeps_user_state(tmp_path):
     source = (ROOT / 'native/windows_guardian/src/main.rs').read_text()
     command = source.split('fn archive_wsl_persistent_state', 1)[1].split('fn ', 1)[0]
+    helper = source.split('fn persistent_archive_code', 1)[1].split('fn ', 1)[0]
     from agent_rocko.storage_archive import archive_exclusions
-    assert 'storage_archive.py' in command
+    assert 'persistent_archive_code()' in command and 'storage_archive.py' in helper
     config = {'schema': 1, 'volume_id': 'a' * 32,
         'filesystem_uuid': '01234567-89ab-cdef-0123-456789abcdef', 'roots': list(volume.TARGETS)}
     excluded = {value.removeprefix('--exclude=') for value in archive_exclusions(model=config)}

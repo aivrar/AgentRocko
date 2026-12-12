@@ -56,11 +56,17 @@ def test_no_history_copy_and_closed_directory_is_portable(tmp_path):
     with store._connection() as db:
         assert db.execute('SELECT COUNT(*) FROM observability_events').fetchone()[0] == 2
         assert db.execute('PRAGMA user_version').fetchone()[0] == 2
+    expected_query = store.query()
+    expected_generation = store.generation()
+    store.close()
+    filter_thread = getattr(store, '_frozen_filter_thread', None)
+    if filter_thread is not None:
+        filter_thread.join(timeout=5)
     destination = tmp_path / 'moved'
-    shutil.copytree(source, destination)
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns('*.idfilter.*.tmp'))
     relocated = authority(destination / 'events.sqlite3')
-    assert relocated.query() == store.query()
-    assert relocated.generation() == store.generation()
+    assert relocated.query() == expected_query
+    assert relocated.generation() == expected_generation
 
 
 def test_missing_or_unrelated_archive_never_yields_partial_success(tmp_path):
