@@ -484,7 +484,7 @@ def test_the_fabric_answers_resume_required_false_for_a_held_call_and_marks_the_
         with fabric._active_chat_lock:
             fabric._active_chat_cancellations[("rocko", REQUEST)] = stop
         rows = fabric.chat_activity(capsule_id="rocko")["active_requests"]
-        assert rows == [{"request_id": REQUEST, "status": "working", "card": "held"}]
+        assert rows == [{"request_id": REQUEST, "status": "working", "card": "held", "held_invocation_id": invocation_id}]
         stop.set()
         assert fabric.chat_activity(capsule_id="rocko")["active_requests"] == [
             {"request_id": REQUEST, "status": "stopping"}], "no card shown once a Stop is asked"

@@ -10316,14 +10316,25 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     // A newly arrived card moves focus to its Review button, never away from someone typing.
     // Wave 14 (P2-6): each paused card has its own key, and no focused field (input, select, editable text) loses focus.
     const lastTurn = snapshot.turns?.at(-1);
-    const cardKey = snapshot.heldCard ?? (snapshot.phase === "waiting_approval"
-      ? `paused:${lastTurn?.pause?.pauseId ?? lastTurn?.requestId ?? "paused"}` : null);
+    const cardKey = snapshot.heldCard
+      ? (snapshot.heldInvocationId ? `held:${snapshot.heldCard}:${snapshot.heldInvocationId}` : snapshot.heldCard)
+      : (snapshot.phase === "waiting_approval"
+        ? `paused:${lastTurn?.pause?.pauseId ?? lastTurn?.requestId ?? "paused"}` : null);
     const focused = document.activeElement;
     const activeTag = String(focused?.tagName ?? "").toUpperCase();
     const typing = focused === input || ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag) || focused?.isContentEditable === true;
     if (cardKey !== null && cardKey !== announcedCard && !typing) reviewApproval.focus?.();
     announcedCard = cardKey;
-    if (!cardOpen(snapshot) || (approvalReview !== null && ((approvalReview.held === true) !== (snapshot.heldCard != null) || (approvalReview.held === true && approvalReview.requestId !== snapshot.heldCard)))) {
+    if (
+      !cardOpen(snapshot) ||
+      (approvalReview !== null && (
+        (approvalReview.held === true) !== (snapshot.heldCard != null) ||
+        (approvalReview.held === true && (
+          approvalReview.requestId !== snapshot.heldCard ||
+          (snapshot.heldInvocationId != null && approvalReview.invocation?.invocationId !== snapshot.heldInvocationId)
+        ))
+      ))
+    ) {
       resetApproval();
     }
     if (snapshot.error !== null) {
