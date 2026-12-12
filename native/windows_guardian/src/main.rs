@@ -2205,6 +2205,22 @@ enum ReadinessOutcome {
     UserStopped,
 }
 
+fn readiness_rollback_reason(outcome: &ReadinessOutcome) -> application_source::RollbackReason {
+    if matches!(outcome, ReadinessOutcome::HealthFailed) {
+        application_source::RollbackReason::HealthFailed
+    } else {
+        application_source::RollbackReason::BackendLost
+    }
+}
+
+fn exit_rollback_reason(code: Option<i32>) -> application_source::RollbackReason {
+    if code == Some(86) {
+        application_source::RollbackReason::SetupFailed
+    } else {
+        application_source::RollbackReason::SourceUpdateStartFailed
+    }
+}
+
 /// What ends a start before any check or limit: a planned replacement or the
 /// child's own exit. Asked again after every slow check, so neither loses to it.
 fn start_settled(child: &mut Child, state_root: &Path, revision: Option<&str>) -> Result<Option<ReadinessOutcome>> {
@@ -3074,7 +3090,12 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
     if let Some(config) = wsl_config.as_ref() {
         prepare_instance_port(state_root, &read_active(state_root)?, config)?;
     }
-    application_source::recover(state_root, wsl_config.as_ref(), &read_active(state_root)?)?;
+    application_source::recover(
+        state_root,
+        wsl_config.as_ref(),
+        &read_active(state_root)?,
+        application_source::RollbackReason::InterruptedUpdate,
+    )?;
     let initial_setup_ms = initial_setup_started.elapsed().as_millis();
     let mut crash_count = 0_u32;
     let mut source_checked = false;
@@ -3262,9 +3283,9 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 ]);
             }
             outcome @ (ReadinessOutcome::HealthFailed | ReadinessOutcome::BackendLost { .. }) => {
-                let reason = if matches!(outcome, ReadinessOutcome::HealthFailed) { "health-failed" } else { "backend-lost" };
-                stop_runtime(&mut child, state_root, reason, wsl_config.as_ref())?;
-                if application_source::recover(state_root, wsl_config.as_ref(), &active)? {
+                let rollback_reason = readiness_rollback_reason(&outcome);
+                stop_runtime(&mut child, state_root, rollback_reason.as_str(), wsl_config.as_ref())?;
+                if application_source::recover(state_root, wsl_config.as_ref(), &active, rollback_reason)? {
                     crash_count = 0;
                     short_runs = 0;
                     continue;
@@ -3282,9 +3303,10 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                     &runtime_job, wsl_config.is_some())?;
                 let clean = record_exit(state_root, &active, status)?;
                 if status.code() == Some(86) {
-                    stop_runtime(&mut child,state_root,"setup-failed",wsl_config.as_ref())?;
+                    let rollback_reason = exit_rollback_reason(status.code());
+                    stop_runtime(&mut child,state_root,rollback_reason.as_str(),wsl_config.as_ref())?;
                     if application_source::expected_revision(state_root)?.is_some()
-                        && application_source::recover(state_root,wsl_config.as_ref(),&active)? {
+                        && application_source::recover(state_root,wsl_config.as_ref(),&active,rollback_reason)? {
                         crash_count = 0;
                         short_runs = 0;
                         continue; // Exactly one retry on the restored base source.
@@ -3304,8 +3326,9 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                     terminate_wsl(config, state_root)?;
                 }
                 if application_source::expected_revision(state_root)?.is_some() {
-                    stop_runtime(&mut child, state_root, "source-update-start-failed", wsl_config.as_ref())?;
-                    application_source::recover(state_root, wsl_config.as_ref(), &active)?;
+                    let rollback_reason = exit_rollback_reason(status.code());
+                    stop_runtime(&mut child, state_root, rollback_reason.as_str(), wsl_config.as_ref())?;
+                    application_source::recover(state_root, wsl_config.as_ref(), &active, rollback_reason)?;
                     crash_count = 0;
                     short_runs = 0;
                     continue;
@@ -4145,5 +4168,27 @@ mod tests {
         assert!(super::parse_wsl_build_identity(true, &[0xff]).is_err());
         assert!(super::parse_wsl_build_identity(true, &[b'a'; 258]).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn launcher_rollback_reason_mapping_matches_issue_13() {
+        use super::application_source::RollbackReason;
+
+        assert_eq!(
+            super::readiness_rollback_reason(&super::ReadinessOutcome::HealthFailed),
+            RollbackReason::HealthFailed
+        );
+        assert_eq!(
+            super::readiness_rollback_reason(&super::ReadinessOutcome::BackendLost { binds_missing: false }),
+            RollbackReason::BackendLost
+        );
+        assert_eq!(
+            super::readiness_rollback_reason(&super::ReadinessOutcome::BackendLost { binds_missing: true }),
+            RollbackReason::BackendLost
+        );
+        assert_eq!(super::exit_rollback_reason(Some(86)), RollbackReason::SetupFailed);
+        assert_eq!(super::exit_rollback_reason(Some(0)), RollbackReason::SourceUpdateStartFailed);
+        assert_eq!(super::exit_rollback_reason(Some(1)), RollbackReason::SourceUpdateStartFailed);
+        assert_eq!(super::exit_rollback_reason(None), RollbackReason::SourceUpdateStartFailed);
     }
 }

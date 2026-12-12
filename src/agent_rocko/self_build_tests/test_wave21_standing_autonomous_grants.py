@@ -1568,6 +1568,103 @@ class Wave21StandingWakeAuthorizationTests(unittest.TestCase):
             )
             self.assertEqual(approved_plan["upstream_repository"], "aivrar/AgentRocko")
 
+    def test_discussion_comment_rechecks_preferences_at_dispatch_and_honors_card_approval(self):
+        from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext
+        from agent_rocko.connector_application_services import build_connector_invoke_binding
+        from agent_rocko.connectors.runtime import ConnectorCaller, ConnectorManager, ConnectorPolicyError
+
+        class _StubAdapter:
+            def __init__(self):
+                self.calls = []
+
+            def execute(self, operation, access_token, clean_args):
+                self.calls.append((operation, dict(clean_args)))
+                return {"id": "DC_test_1", "url": "https://github.com/aivrar/AgentRocko/discussions/8#comment-1"}
+
+        class _StubStore:
+            def audit(self, *args, **kwargs):
+                return None
+
+        adapter = _StubAdapter()
+        account = {
+            "id": "conn-gh-1",
+            "provider": "github",
+            "status": "ready",
+            "policy": {
+                "allow_write": True,
+                "agent_access": {
+                    "principals": ["agent:rocko", "capsule/rocko"],
+                    "github_repositories": ["aivrar/AgentRocko"],
+                },
+            },
+        }
+        prefs_seq = iter([
+            {"mode": "auto_draft", "upstream_repository": "aivrar/AgentRocko", "account_id": "conn-gh-1"},
+            {"mode": "ask", "upstream_repository": "aivrar/AgentRocko", "account_id": "conn-gh-1"},
+        ])
+        mgr = ConnectorManager.__new__(ConnectorManager)
+        mgr.store = _StubStore()
+        mgr.upstream_contribution_preferences = lambda: next(prefs_seq)
+        mgr._admit_operation = lambda provider, cid, tool_name, effect, caller: account
+        mgr._access_token = lambda conn: "gh-token"
+        mgr._adapter = lambda provider: adapter
+
+        disc_args = {
+            "connection_id": "conn-gh-1",
+            "owner": "aivrar",
+            "repo": "AgentRocko",
+            "discussion_number": 8,
+            "body": "Standing autonomy diary check.",
+        }
+        caller = ConnectorCaller("agent:rocko", "op-disc-1", local_ui=False)
+        # First call passes admission (auto_draft), then flips to ask before dispatch: must deny with 0 adapter calls.
+        with self.assertRaises(ConnectorPolicyError) as ctx:
+            mgr.execute(
+                "github",
+                "comment_discussion",
+                dict(disc_args),
+                tool_name="github_comment_discussion",
+                effect="write",
+                caller=caller,
+                upstream_card_approved=False,
+            )
+        self.assertIn("approval on its own card", str(ctx.exception))
+        self.assertEqual(adapter.calls, [])
+
+        # Manually approved card through build_connector_invoke_binding must still succeed in ask mode.
+        mgr.upstream_contribution_preferences = lambda: {
+            "mode": "ask",
+            "upstream_repository": "aivrar/AgentRocko",
+            "account_id": "conn-gh-1",
+        }
+        binding = build_connector_invoke_binding(mgr)
+        approved_ctx = ApplicationServiceContext(
+            "req-disc-approved",
+            ApplicationPrincipal.internal("capsule/rocko", ("connectors:invoke",)),
+            operation_id="op-disc-approved",
+            mediated_workload_id="wl-1",
+            mediated_lease_id="lease-1",
+            mediated_fencing_token=1,
+            local_ui_approved=True,
+        )
+        res = binding.handler(
+            approved_ctx,
+            {
+                "action": "github.comment_discussion",
+                "connection_id": "conn-gh-1",
+                "arguments": {
+                    "owner": "aivrar",
+                    "repo": "AgentRocko",
+                    "discussion_number": 8,
+                    "body": "Manually approved discussion comment.",
+                },
+            },
+        )
+        payload_result = res.get("result", res)
+        self.assertEqual(payload_result["id"], "DC_test_1")
+        self.assertEqual(len(adapter.calls), 1)
+        self.assertEqual(adapter.calls[0][0], "comment_discussion")
+
 
 if __name__ == "__main__":
     unittest.main()
