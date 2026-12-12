@@ -29,7 +29,7 @@ def test_dependent_worker_does_not_silently_inherit_full_pages(version,round_ind
         calls=[]
         def sources(row,**kw):calls.append(row['workload_id']);return 'a'*64,bundle
         text,hashes=evidence_prompt(assignment,outputs,context,read_artifact=lambda ref:ref['ref'],read_public_sources=sources,
-            read_observations=lambda row,**_:(row['artifact']['sha256'],[]))  # tfix1: context 17+ reviews
+            read_observations=lambda row,**_:(row['artifact']['sha256'],{}))  # tfix1: context 17+ reviews
         document=json.loads(text[text.index('{"assignment"'):])
         return text,document,hashes,calls
     text,body,hashes,calls=prompt(synthesis)
