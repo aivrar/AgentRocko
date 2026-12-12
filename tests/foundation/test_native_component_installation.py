@@ -101,6 +101,8 @@ def _lock(archive: bytes, payload: bytes) -> QualifiedNativeComponentLock:
 def _catalog(lock: QualifiedNativeComponentLock) -> dict:
     catalog = copy.deepcopy(load_optional_component_catalog())
     component = next(item for item in catalog["components"] if item["id"] == "cli.codex")
+    component["install_method"] = "native_archive"
+    component["compatibility"]["environment"] = "native_executable"
     component["target"].update(
         {
             "version": lock.target_version,

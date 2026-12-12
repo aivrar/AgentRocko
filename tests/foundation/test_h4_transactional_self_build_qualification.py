@@ -178,7 +178,7 @@ def test_missing_feature_build_promote_resume_bad_candidate_rollback_and_shutdow
     qualification_executor = SelfBuildQualificationExecutor(
         assembler,
         ResourceGovernedNativeProcessRunner(broker, state / "qualification-logs"),
-        executable_paths={"python": sys.executable},
+        executable_paths={"python": Path(sys.executable).resolve(strict=True)},
         max_parallel=2,
         operation_log=operation_log,
     )

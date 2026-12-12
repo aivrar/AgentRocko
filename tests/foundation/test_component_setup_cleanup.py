@@ -52,8 +52,8 @@ def test_persisted_cancel_survives_interrupted_controller(tmp_path):
     manager=Manager()
     jobs=ComponentSetupJobs(tmp_path/'jobs',pack_manager=manager)
     job=submit(jobs,manager);finish(jobs,job['job_id'])
-    jobs._update(job['job_id'],state='installing',cancel_requested=True)
     jobs.stop()
+    jobs._update(job['job_id'],state='installing',cancel_requested=True)
     restored=ComponentSetupJobs(tmp_path/'jobs',pack_manager=manager)
     try:
         status=restored.status(job['job_id'])
@@ -93,9 +93,9 @@ def test_restart_preserves_pre_install_proof_without_replaying(tmp_path, stage):
     jobs=ComponentSetupJobs(tmp_path/'jobs',pack_manager=manager)
     job=submit(jobs,manager);finish(jobs,job['job_id'])
     # Reconstruct a crash at the durable stage boundary, with no install journal.
+    jobs.stop()
     jobs._update(job['job_id'],state=stage)
     manager.install_phase='unknown'
-    jobs.stop()
     calls=tuple(manager.calls)
     restored=ComponentSetupJobs(tmp_path/'jobs',pack_manager=manager)
     try:
