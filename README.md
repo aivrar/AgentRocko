@@ -4,6 +4,16 @@
 
 **A portable, local-first desktop AI workspace.** Agent Rocko runs chat, orchestration, tools and optional creative engines behind one local web UI. Everything is served from a single loopback address, `127.0.0.1:10190`.
 
+## What it looks like
+
+> 📸 **See all 12 annotated screenshots** in the dedicated [**Screenshots Gallery**](docs/SCREENSHOTS.md) (also mirrored on the [GitHub Wiki](https://github.com/aivrar/AgentRocko/wiki/Screenshots)).
+
+| Welcome & Workspace | Live Multi-Agent Chat |
+| :---: | :---: |
+| ![Welcome screen](docs/screenshots/00-welcome.png) | ![Chat workspace](docs/screenshots/02-chat-workspace.png) |
+| **Workflows & Independent Reviews** | **Creator Studio (Speech, Image, Video, Music)** |
+| ![Multi-agent workflows](docs/screenshots/04-workflows-multi-agent.png) | ![Creator Studio](docs/screenshots/12-create-studio.png) |
+
 ## Help improve AR (two ways)
 
 ### 1. From inside Agent Rocko (self-repair + connect)
@@ -115,6 +125,7 @@ CI runs `.github/workflows/linux-foundation.yml` on Linux with Python 3.11, 3.13
 
 ## Documentation
 
+- [Screenshots gallery](docs/SCREENSHOTS.md): 12 annotated screenshots of the chat, dashboards, workflows, canvas, creative studio, and operations views (also on the [GitHub Wiki](https://github.com/aivrar/AgentRocko/wiki/Screenshots)).
 - [Usage wiki](docs/wiki/Home.md): Rocko's proven, hands-on steps for navigating AR.
 - [CHANGELOG.md](CHANGELOG.md): release notes and unreleased changes.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute, either from inside AR or with a manual GitHub fork and PR.
