@@ -75,7 +75,9 @@ def test_vme_alias_ingress_reuses_exact_manifest_and_saved_reply(tmp_path, store
     assert handler(context, payload) == first
     assert first['media']['media_type'] == stored
     assert artifacts.verify(original.artifact_id) == original
-    assert len(artifacts.references(original.artifact_id)) == 1
+    refs = artifacts.references(original.artifact_id)
+    assert [r.purpose for r in refs if r.purpose == "vme-media"] == ["vme-media"]
+    assert [r.purpose for r in refs if r.purpose == "person-import"] == ["person-import"]
 
 
 @pytest.mark.parametrize('valid', [True, False])
