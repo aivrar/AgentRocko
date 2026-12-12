@@ -10545,6 +10545,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     delete error.dataset.local;
     clearError();
     const before = conversationClient.state(handle);
+    const submittedBuildLimit = allowBuild.checked ? Number(buildLimit.value) : null;
     const afterIntake = reviewed?.afterIntake ?? [];
     const opts = { reviewedSecretSha256: reviewed?.reviewedSecretSha256 ?? [] };
     const supersede = mode === "send" && ["queued", "held"].includes(before.followUp?.state) ? before.followUp.slotId : null;
@@ -10571,7 +10572,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         id: acceptedId,
         masked,
         safe: reviewed?.recoveryDraft ?? masked,
-        build: allowBuild.checked ? Number(buildLimit.value) : null,
+        build: submittedBuildLimit,
         optEdit: false,
         done: false,
         last: "queued",
@@ -10579,7 +10580,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       if (mode === "queue") slotRec = rec;
       else sendRec = rec;
       allowBuild.checked = false;
-      saveBuildOptions();
+      buildLimit.hidden = buildHelp.hidden = savedReview.hidden = true;
+      if (acceptedId === "") saveBuildOptions();
       if (!fromStarter) {
         input.value = "";
         conversationClient.setDraft(handle, "");
