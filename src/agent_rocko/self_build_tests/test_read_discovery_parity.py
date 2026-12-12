@@ -161,3 +161,18 @@ def test_history_artifacts_settings_openapi_and_manifest_parity() -> None:
     assert committed_openapi == openapi
     assert committed_manifest["openapi"] == expected_manifest["openapi"]
     assert committed_manifest["examples"] == expected_manifest["examples"]
+
+
+def test_contracts_read_unsupported_action_error_lists_guide() -> None:
+    from agent_rocko.api_contracts import build_api_contract_application_service_binding
+    from agent_rocko.application_services import ApplicationServiceError
+
+    binding = build_api_contract_application_service_binding()
+    try:
+        binding.handler(_context("user/local", ("contracts:read",)), {"action": "bogus_action"})
+    except ApplicationServiceError as error:
+        assert error.code == "contracts.invalid_request"
+        assert error.status == 400
+        assert "guide" in error.message
+        return
+    raise AssertionError("Expected contracts.invalid_request for unsupported action")
