@@ -9110,11 +9110,53 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     });
     modelSwitch.open(capsule.capsuleId, capsule.name);
   });
+  const cancelQueued = element("button", "button secondary", "Cancel queued message");
+  cancelQueued.type = "button";
+  cancelQueued.hidden = true;
+  let checkpointPending = false;
+  let suspendedSlotId = null;
+  let sendRec = null;
+  let slotRec = null;
+  const followUpNow = () => conversationClient.state(handle).followUp;
+  const applyRecovery = (rec) => {
+    if (!rec || rec.done || disposed) return;
+    rec.done = true;
+    if (!input.value) {
+      input.value = rec.safe;
+      conversationClient.setDraft(handle, rec.safe);
+    }
+    if (rec.optEdit) {
+      saveBuildOptions();
+    } else if (rec.build !== null && !allowBuild.checked) {
+      allowBuild.checked = true;
+      buildLimit.value = String(rec.build);
+      saveBuildOptions();
+    }
+    updateComposer();
+  };
+  cancelQueued.addEventListener("click", () => {
+    const id = cancelQueued.dataset.slotId;
+    const f = followUpNow();
+    if (!id || f?.slotId !== id || f.state !== "queued") return;
+    try {
+      conversationClient.followUpAction(handle, id, "cancel");
+    } catch (cause) {
+      showError(cause?.code === "conversation.follow_up_state"
+        ? "That message was already sent."
+        : "The queued message could not be cancelled.");
+    }
+  });
   const newChat = element("button", "button secondary", "New chat");
   newChat.type = "button";
   newChat.dataset.focusKey = "conversation.new-chat";
   newChat.addEventListener("click", async () => {
     if (!isMounted() || !window.confirm(`Start a new chat with ${capsule.name}? Earlier messages stay saved, but ${capsule.name} won't have them in mind.`)) return;
+    checkpointPending = true;
+    updateComposer();
+    const f0 = followUpNow();
+    const slotId = ["queued", "held"].includes(f0?.state) ? f0.slotId : null;
+    if (slotId) conversationClient.followUpAction(handle, slotId, "hold");
+    let settleAction = "resume";
     const token = browserCommandId("new-chat");
     newChat.disabled = true;
     newChat.textContent = "Starting new chat...";  // Source271: a long history can take a while on a cold disk.
@@ -9125,14 +9167,22 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         retain_recent: false, command_id: token
       });
       newChat.textContent = "New chat started";
+      settleAction = "recover";
     } catch (error) {
       newChat.textContent = "New chat";
+      if (error?.code === "ui.request_timeout") settleAction = "recover";
       reportBrowserError(error);
     } finally {
       newChat.disabled = false;
+      checkpointPending = false;
+      const f1 = followUpNow();
+      if (!disposed && slotId && f1?.slotId === slotId && f1.state === "held") {
+        conversationClient.followUpAction(handle, slotId, settleAction);
+      }
+      if (!disposed) updateComposer();
     }
   });
-  actions.append(phase, refresh, stop, loadedModel, changeModel, newChat);
+  actions.append(phase, refresh, stop, cancelQueued, loadedModel, changeModel, newChat);
   if (canvasToggle) actions.append(canvasToggle);
   header.append(heading, actions);
 
@@ -9353,6 +9403,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   };
   allowBuild.addEventListener("change", saveBuildOptions);
   buildLimit.addEventListener("change", saveBuildOptions);
+  const markOptionEdit = () => {
+    for (const rec of [sendRec, slotRec]) if (rec) rec.optEdit = true;
+  };
+  allowBuild.addEventListener("change", markOptionEdit);
+  buildLimit.addEventListener("change", markOptionEdit);
   buildOptions.append(buildLabel, buildLimit, buildHelp, savedReview);
   const codeOptions = element("details", "conversation-code-options conversation-isolated-build");
   codeOptions.open = allowBuild.checked;
@@ -9615,8 +9670,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     approvalInspector.error.hidden = true;
   };
   const promptBytes = () => new TextEncoder().encode(input.value.trim()).byteLength;
-  const composerCanSend = () => !disposed && !suspended && elements.connectionNotice.hidden &&
-    !applicationClient.isUiOutdated() && latest.sendAllowed && previewOrigins.checkValidity();
+  const composerOpen = () => !disposed && !suspended && !starterPending && !checkpointPending &&
+    elements.connectionNotice.hidden && !applicationClient.isUiOutdated() && previewOrigins.checkValidity();
+  const admitMode = () => (!composerOpen() ? null : latest.sendAllowed ? "send" : latest.queueAllowed ? "queue" : null);
+  const composerCanSend = () => admitMode() !== null;
   const updateComposer = () => {
     // perm-levels: a saved level shows as itself; otherwise the browser's mode, as before.
     const savedLevel = executionMode.dataset?.savedLevel;
@@ -9638,14 +9695,23 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     input.disabled = !latest.retained || outdated;
     // The box takes text during a reply, so say why Send is waiting.
     // Wave 14 (P1-1, P2-1): while a card waits, say what Send does to it.
+    const mode = admitMode();
+    const queuedPreview = latest.followUp?.state === "queued"
+      ? `${latest.followUp.prompt.slice(0, 72)}${latest.followUp.prompt.length > 72 ? "…" : ""}`
+      : "";
     help.textContent = latest.chatSetupMessage || (latest.heldCard != null
       ? "Answer the waiting approval request before sending."
       : latest.phase === "waiting_approval"
         ? "Sending a message declines the waiting approval request."
-        : latest.stopAllowed && !latest.sendAllowed
-          ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
-          : "Enter to send · Shift+Enter for a new line");
-    allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !latest.sendAllowed || outdated;
+        : queuedPreview
+          ? `Queued next message: "${queuedPreview}" — sends automatically when ${capsule.name} finishes.`
+          : mode === "queue"
+            ? `${capsule.name} is replying. Press Enter or Queue to send a steering message next, or press Stop.`
+            : latest.stopAllowed && !latest.sendAllowed
+              ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
+              : "Enter to send · Shift+Enter for a new line");
+    send.textContent = mode === "queue" ? "Queue" : "Send";
+    allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !(latest.sendAllowed || latest.queueAllowed) || outdated;
     const canSend = composerCanSend() && !tokenVault.isOpen();
     send.disabled = !canSend || bytes === 0 || overLimit;
     starterRow.update(chatStartersFromSettings(uiState.settingsSnapshot),
@@ -10181,6 +10247,20 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     refresh.title = localBusy || checkingSavedActivity ? "Checking the latest conversation activity. Refresh is available when this check finishes." : "Reload this conversation and its status";
     stop.disabled = !snapshot.stopAllowed;
     stop.hidden = !snapshot.stopAllowed;
+    const followUp = snapshot.followUp;
+    const tracked = slotRec;
+    if (tracked && followUp?.slotId !== tracked.id) {
+      slotRec = null;
+      if (!["claimed", "paused"].includes(tracked.last) || snapshot.composerDraft === tracked.masked) {
+        applyRecovery(tracked);
+      }
+    } else if (tracked && followUp) {
+      tracked.last = followUp.state;
+      if (followUp.state === "claimed") sendRec = tracked;
+    }
+    const queuedSlotId = followUp?.state === "queued" ? followUp.slotId : "";
+    cancelQueued.hidden = cancelQueued.disabled = !queuedSlotId;
+    cancelQueued.dataset.slotId = queuedSlotId;
     count.textContent = `${snapshot.messageCount.toLocaleString()} messages`;
     count.title = `Up to ${CONVERSATION_CLIENT_LIMITS.maxMessages} messages are kept in this view.`;
     older.hidden = !snapshot.hasOlder;
@@ -10452,8 +10532,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
     if (tokenVault.isOpen() || (fromStarter && !latest.firstChatAvailable)) return;
     const bytes = new TextEncoder().encode(prompt).byteLength;
-    if (disposed || suspended || elements.connectionNotice.hidden === false
-      || !latest.sendAllowed || prompt.length === 0) return;
+    const mode = admitMode();
+    if (!mode || prompt.length === 0 || (fromStarter && mode !== "send")) return;
     if (!previewOrigins.reportValidity()) return;
     if (bytes > CONVERSATION_CLIENT_LIMITS.maxPromptBytes) {
       error.dataset.local = "true";
@@ -10464,29 +10544,54 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     if (!fromStarter && !reviewed && tokenVault.intercept(input.value)) return;
     delete error.dataset.local;
     clearError();
-    const submittedBuildLimit = allowBuild.checked ? Number(buildLimit.value) : null;
-    const operation = reviewed?.reviewedSecretSha256?.length
-      ? conversationClient.send(handle, prompt, reviewed.afterIntake, {reviewedSecretSha256: reviewed.reviewedSecretSha256})
-      : conversationClient.send(handle, prompt, reviewed?.afterIntake);
-    allowBuild.checked = false;
-    saveBuildOptions();
-    if (!fromStarter) {
-      input.value = "";
-      conversationClient.setDraft(handle, "");
+    const before = conversationClient.state(handle);
+    const afterIntake = reviewed?.afterIntake ?? [];
+    const opts = { reviewedSecretSha256: reviewed?.reviewedSecretSha256 ?? [] };
+    const supersede = mode === "send" && ["queued", "held"].includes(before.followUp?.state) ? before.followUp.slotId : null;
+    const keptSlot = slotRec;
+    if (supersede) slotRec = null;
+    const operation = mode === "queue"
+      ? conversationClient.queueFollowUp(handle, renderState, prompt, afterIntake, {
+        ...opts,
+        isOwnerActive: () => !disposed && !suspended && isMounted(),
+      })
+      : conversationClient.send(handle, prompt, afterIntake, { ...opts, supersedeSlotId: supersede });
+    const now = conversationClient.state(handle);
+    const acceptedId = mode === "queue"
+      ? (before.followUp === null && now.followUp?.state === "queued" ? now.followUp.slotId : null)
+      : (before.activeTurn === null && now.activeTurn
+        ? now.activeTurn.requestId
+        : (now.lastSendRejected === true ? null : ""));
+    let rec = null;
+    if (acceptedId === null) {
+      slotRec = keptSlot;
     } else {
-      input.focus();
+      const masked = mode === "queue" ? now.followUp.prompt : (now.activeTurn?.prompt ?? prompt);
+      rec = {
+        id: acceptedId,
+        masked,
+        safe: reviewed?.recoveryDraft ?? masked,
+        build: allowBuild.checked ? Number(buildLimit.value) : null,
+        optEdit: false,
+        done: false,
+        last: "queued",
+      };
+      if (mode === "queue") slotRec = rec;
+      else sendRec = rec;
+      allowBuild.checked = false;
+      saveBuildOptions();
+      if (!fromStarter) {
+        input.value = "";
+        conversationClient.setDraft(handle, "");
+      } else {
+        input.focus();
+      }
     }
     updateComposer();
     operation.catch((cause) => {
-      if (!isMounted() || cause?.name === "AbortError") return;
-      if (!input.value) {
-        input.value = reviewed?.recoveryDraft ?? prompt;
-        conversationClient.setDraft(handle, input.value);
-        allowBuild.checked = submittedBuildLimit !== null;
-        if (submittedBuildLimit !== null) buildLimit.value = String(submittedBuildLimit);
-        saveBuildOptions();
-        updateComposer();
-      }
+      if (cause?.name === "AbortError") return;
+      if (rec && mode === "send") applyRecovery(rec);
+      if (disposed || !isMounted()) return;
       showError(cause instanceof Error ? cause.message : "Message delivery failed");
       reportBrowserError("conversation send", cause);
     });
@@ -10537,8 +10642,15 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       reportBrowserError("conversation history", cause);
     });
   });
-  // Stop puts the sent message back in an empty composer, so a typo can be fixed and sent again.
+  // Stop returns this view's own message (safe draft) to an empty composer; a queued/held slot returns via renderState.
   stop.addEventListener("click", () => {
+    if (["queued", "held"].includes(latest.followUp?.state)) return;
+    const rec = sendRec;
+    if (rec && latest.activeTurn?.requestId === rec.id) {
+      applyRecovery(rec);
+      input.focus?.();
+      return;
+    }
     const prompt = latest.activeTurn?.prompt;
     if (typeof prompt !== "string" || input.value.length !== 0) return;
     input.value = prompt;
@@ -10596,6 +10708,15 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
+    const f = followUpNow();
+    const rec = slotRec;
+    if (["queued", "held"].includes(f?.state)) {
+      if (f.state === "queued") conversationClient.followUpAction(handle, f.slotId, "hold");
+      conversationClient.followUpAction(handle, f.slotId, "recover");
+      if (rec?.id === f.slotId && !input.value) conversationClient.setDraft(handle, rec.safe);
+      if (rec?.optEdit) conversationClient.setIsolatedBuildDraft(handle, allowBuild.checked ? Number(buildLimit.value) : null);
+    }
+    suspendedSlotId = null;
     invalidateStarterAttempt();
     tokenVault.dispose();
     document.removeEventListener("visibilitychange", syncActivityWatch);
@@ -10612,6 +10733,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   };
   cleanup.suspend = () => {
     suspended = true;
+    const f = followUpNow();
+    if (!checkpointPending && f?.state === "queued") {
+      conversationClient.followUpAction(handle, f.slotId, "hold");
+      suspendedSlotId = f.slotId;
+    }
     invalidateStarterAttempt();
     tokenVault.close();
     routingPreflight.suspend();
@@ -10620,6 +10746,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   };
   cleanup.resume = () => {
     suspended = false;
+    const resumeId = suspendedSlotId;
+    suspendedSlotId = null;
+    if (!checkpointPending && resumeId) {
+      const f = followUpNow();
+      if (f?.slotId === resumeId && f.state === "held") {
+        conversationClient.followUpAction(handle, resumeId, "resume");
+      }
+    }
     invalidateStarterAttempt();
     applySetupDraft();
     updateComposer();
