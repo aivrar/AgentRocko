@@ -1122,10 +1122,9 @@ class RecursiveOperationSupervisor:
                 remaining = min(remaining, max(0.0, (deadline_ns - time.time_ns()) / 1_000_000_000))
             if cancellation is not None and not callable(cancel_wait):
                 remaining = min(remaining, _OBSERVER_MIN_POLL_SECONDS)
-            if self._stop_requested(cancellation):
-                return finished.is_set()
-            wake.wait(remaining)
-            wake.clear()
+            if remaining > 0.0:
+                wake.wait(remaining)
+                wake.clear()
             return finished.is_set()
 
         observation_failures = 0
@@ -1198,16 +1197,23 @@ class RecursiveOperationSupervisor:
                 stop_bridge.set()
         return outcome.result()
 
+    def _snapshot_overridden(self) -> bool:
+        return (
+            "_snapshot" in getattr(self, "__dict__", ())
+            or type(self)._snapshot is not _DEFAULT_SUPERVISOR_SNAPSHOT
+        )
+
     def _snapshot_with_head(
         self,
     ) -> tuple[DurableOperationGraphSnapshot, tuple[int, str | None] | None]:
         """Read the current snapshot paired with its own exact verified stream head."""
-        with_pos = getattr(self.operation_graph, "snapshot_with_stream_position", None)
-        if callable(with_pos):
-            snap, seq, head_hash = with_pos()
-            if snap is None:
-                raise RecursiveOperationSupervisorError("operation graph does not exist")
-            return snap, (int(seq), head_hash)
+        if not self._snapshot_overridden():
+            with_pos = getattr(self.operation_graph, "snapshot_with_stream_position", None)
+            if callable(with_pos):
+                snap, seq, head_hash = with_pos()
+                if snap is None:
+                    raise RecursiveOperationSupervisorError("operation graph does not exist")
+                return snap, (int(seq), head_hash)
         snap = self._snapshot()
         cached_pos_fn = getattr(self.operation_graph, "cached_stream_position", None)
         head = cached_pos_fn() if callable(cached_pos_fn) else None
@@ -1220,6 +1226,8 @@ class RecursiveOperationSupervisor:
     ) -> tuple[DurableOperationGraphSnapshot, tuple[int, str | None] | None]:
         """W19.5 review2 P2-6: compare the stream-head descriptor against the observer's OWN last verified head
         (never the shared authority cache head that the owner thread may have advanced) before paging."""
+        if self._snapshot_overridden():
+            return self._snapshot(), observed_head
         read_head_fn = getattr(self.operation_graph, "read_stream_head", None)
         if observed_head is not None and callable(read_head_fn):
             head = read_head_fn(expected_sequence=observed_head[0])
@@ -1797,6 +1805,9 @@ class RecursiveOperationSupervisor:
             finally:
                 settle(drain=True)
 
+
+
+_DEFAULT_SUPERVISOR_SNAPSHOT = RecursiveOperationSupervisor._snapshot
 
 
 __all__ = [

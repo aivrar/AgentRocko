@@ -1236,7 +1236,10 @@ class BoundedWorkflowRuntime:
         """A scanned job whose run ended on a lease rejection or an unavailable execution lease waits a growing delay
         at its head before the scan launches it again (60 s up to an hour), instead of every 5 s scan pass; any other
         exit checks at once."""
-        if (job.lease_rejected or job.lease_unavailable) and job.directory_head is not None:
+        if (
+            (getattr(job, "lease_rejected", False) or getattr(job, "lease_unavailable", False))
+            and getattr(job, "directory_head", None) is not None
+        ):
             self._scan_retry_later(workflow_id, job.directory_head)
         else:
             self._scan_retry_clear(workflow_id)
