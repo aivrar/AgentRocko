@@ -2000,7 +2000,7 @@ class TaskExecutionAuthorization:
                     raise MediatedToolGrantRefused("This permission change now needs your approval on its own card.")
                 return previous
             return None if decided == 'card' else _levels.rule_approval(invocation)
-        if previous is not None and previous.task_grant is None:
+        if previous is not None and hasattr(previous, "task_grant") and previous.task_grant is None:
             # An exact card for a mixed save keeps its ordinary path. A rule approval needs its original revision.
             if previous.approved_by == _levels.LEVEL_RULE:
                 raise MediatedToolGrantRefused("Permission settings have changed. Read the settings and try again.")
