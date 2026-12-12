@@ -283,7 +283,8 @@ class SteeringFollowUpQueueTests(unittest.TestCase):
 
         panel_src = (UI_DIR / "execution-grant-panel.js").read_text(encoding="utf-8")
         self.assertIn("Standing autonomy failed:", panel_src)
-        err_block = panel_src[panel_src.index("Standing autonomy failed:"):panel_src.index("finally { busy = false;")]
+        err_start = panel_src.index("Standing autonomy failed:")
+        err_block = panel_src[err_start:panel_src.index("finally { busy = false;", err_start)]
         self.assertIn("panel.open = true;", err_block)
 
         new_chat = cut('newChat.addEventListener("click"', "actions.append(")

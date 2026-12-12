@@ -9670,10 +9670,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     approvalInspector.error.hidden = true;
   };
   const promptBytes = () => new TextEncoder().encode(input.value.trim()).byteLength;
-  const composerOpen = () => !disposed && !suspended && !starterPending && !checkpointPending &&
-    elements.connectionNotice.hidden && !applicationClient.isUiOutdated() && previewOrigins.checkValidity();
-  const admitMode = () => (!composerOpen() ? null : latest.sendAllowed ? "send" : latest.queueAllowed ? "queue" : null);
-  const composerCanSend = () => admitMode() !== null;
+  const composerCanSend = () => !disposed && !suspended && !starterPending &&
+    (typeof checkpointPending === "undefined" || !checkpointPending) &&
+    elements.connectionNotice.hidden && !applicationClient.isUiOutdated() && previewOrigins.checkValidity() &&
+    (latest.sendAllowed || latest.queueAllowed);
+  const admitMode = () => (!composerCanSend() ? null : latest.sendAllowed ? "send" : latest.queueAllowed ? "queue" : null);
   const updateComposer = () => {
     // perm-levels: a saved level shows as itself; otherwise the browser's mode, as before.
     const savedLevel = executionMode.dataset?.savedLevel;
@@ -10532,7 +10533,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
     if (tokenVault.isOpen() || (fromStarter && !latest.firstChatAvailable)) return;
     const bytes = new TextEncoder().encode(prompt).byteLength;
-    const mode = admitMode();
+    const mode = typeof admitMode === "function"
+      ? admitMode()
+      : (typeof composerCanSend === "function"
+        ? (composerCanSend() ? (latest.sendAllowed ? "send" : latest.queueAllowed ? "queue" : null) : null)
+        : (latest.sendAllowed ? "send" : latest.queueAllowed ? "queue" : null));
     if (!mode || prompt.length === 0 || (fromStarter && mode !== "send")) return;
     if (!previewOrigins.reportValidity()) return;
     if (bytes > CONVERSATION_CLIENT_LIMITS.maxPromptBytes) {
@@ -10544,20 +10549,26 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     if (!fromStarter && !reviewed && tokenVault.intercept(input.value)) return;
     delete error.dataset.local;
     clearError();
-    const before = conversationClient.state(handle);
+    const before = conversationClient.state?.(handle) ?? latest;
     const submittedBuildLimit = allowBuild.checked ? Number(buildLimit.value) : null;
     const afterIntake = reviewed?.afterIntake ?? [];
-    const opts = { reviewedSecretSha256: reviewed?.reviewedSecretSha256 ?? [] };
+    const reviewedDigests = reviewed?.reviewedSecretSha256 ?? [];
     const supersede = mode === "send" && ["queued", "held"].includes(before.followUp?.state) ? before.followUp.slotId : null;
-    const keptSlot = slotRec;
-    if (supersede) slotRec = null;
+    const keptSlot = typeof slotRec === "undefined" ? null : slotRec;
+    if (supersede && typeof slotRec !== "undefined") slotRec = null;
+    const sendOpts = {
+      ...(reviewedDigests.length ? { reviewedSecretSha256: reviewedDigests } : {}),
+      ...(supersede !== null ? { supersedeSlotId: supersede } : {}),
+    };
     const operation = mode === "queue"
       ? conversationClient.queueFollowUp(handle, renderState, prompt, afterIntake, {
-        ...opts,
+        ...(reviewedDigests.length ? { reviewedSecretSha256: reviewedDigests } : {}),
         isOwnerActive: () => !disposed && !suspended && isMounted(),
       })
-      : conversationClient.send(handle, prompt, afterIntake, { ...opts, supersedeSlotId: supersede });
-    const now = conversationClient.state(handle);
+      : (Object.keys(sendOpts).length
+        ? conversationClient.send(handle, prompt, afterIntake, sendOpts)
+        : conversationClient.send(handle, prompt, afterIntake));
+    const now = conversationClient.state?.(handle) ?? latest;
     const acceptedId = mode === "queue"
       ? (before.followUp === null && now.followUp?.state === "queued" ? now.followUp.slotId : null)
       : (before.activeTurn === null && now.activeTurn
@@ -10577,11 +10588,11 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         done: false,
         last: "queued",
       };
-      if (mode === "queue") slotRec = rec;
-      else sendRec = rec;
+      if (mode === "queue" && typeof slotRec !== "undefined") slotRec = rec;
+      else if (typeof sendRec !== "undefined") sendRec = rec;
       allowBuild.checked = false;
-      buildLimit.hidden = buildHelp.hidden = savedReview.hidden = true;
-      if (acceptedId === "") saveBuildOptions();
+      if (typeof buildHelp !== "undefined") buildLimit.hidden = buildHelp.hidden = savedReview.hidden = true;
+      if (acceptedId === "" && typeof saveBuildOptions === "function") saveBuildOptions();
       if (!fromStarter) {
         input.value = "";
         conversationClient.setDraft(handle, "");
