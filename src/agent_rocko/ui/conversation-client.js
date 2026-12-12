@@ -1481,6 +1481,7 @@ export class ConversationClient {
     return handle.followUp === null && handle.hydrated && !handle.chatSetupMessage &&
       handle.phase === "streaming" && handle.controller !== null &&
       handle.activeTurn !== null && handle.activeTurn.cancelRequested !== true &&
+      this._heldCard(handle) === null &&
       CHAT_STATES.has(handle.capsule.status) && !handle.disposed;
   }
 
