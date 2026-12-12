@@ -130,7 +130,9 @@ def test_a_hand_over_is_not_a_failed_review_and_belongs_only_to_its_reason(tmp_p
     def check(snapshots):
         from types import SimpleNamespace
         fake = SimpleNamespace(_finished_in_request=lambda continuation: iter(snapshots),
-                               _test_result=lambda snapshot: frozenset())
+                               _test_result=lambda snapshot: frozenset(),
+                               _sealed_candidates=lambda snapshot: SimpleNamespace(
+                                   seals=frozenset(), referenced=frozenset(), unsure=False))
         OrchestrationWorkflowController._refuse_progressless_rereview(fake, {})
     rereview = _finished('blocked', 'review_blocked: still wrong')
     with pytest.raises(NoProgressFollowUpRefused):
