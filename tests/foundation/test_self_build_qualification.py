@@ -139,7 +139,7 @@ def _fixture(tmp_path: Path, *, cpu_budget: int = 2_000):
     executor = SelfBuildQualificationExecutor(
         assembler,
         runner,
-        executable_paths={"python": sys.executable},
+        executable_paths={"python": Path(sys.executable).resolve(strict=True)},
         max_parallel=2,
         operation_log=log,
     )

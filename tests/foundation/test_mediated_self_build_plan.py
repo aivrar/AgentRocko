@@ -511,7 +511,7 @@ def test_multi_file_plan_is_independently_qualified_reviewed_and_promoted(
     executor = SelfBuildQualificationExecutor(
         assembler,
         ResourceGovernedNativeProcessRunner(broker, tmp_path / "native-logs"),
-        executable_paths={"python": sys.executable},
+        executable_paths={"python": Path(sys.executable).resolve(strict=True)},
         max_parallel=2,
     )
     outcome = executor.run(

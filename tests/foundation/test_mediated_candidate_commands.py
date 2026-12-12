@@ -278,7 +278,7 @@ def _runner(
         fixture.assembler,
         ResourceGovernedNativeProcessRunner(broker, tmp_path / "native-logs"),
         ReviewedCandidateCommandCatalog(fixture.commands),
-        executable_paths={"python": sys.executable},
+        executable_paths={"python": Path(sys.executable).resolve(strict=True)},
     )
 
 

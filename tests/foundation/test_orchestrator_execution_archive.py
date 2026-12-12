@@ -254,8 +254,8 @@ def test_own_tools_overflow_recalls_exact_result(tmp_path, monkeypatch, case):
             page=(catalog.definitions, catalog.binding_by_provider_name), catalog=catalog,
             max_calls=2 if case == "limited" and not later else None)
 
-    def mcp_call(bridge, name, arguments):
-        response, = bridge._handle(canonical_bytes({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+    def mcp_call(bridge, name, arguments, rpc_id=1):
+        response, = bridge._handle(canonical_bytes({"jsonrpc": "2.0", "id": rpc_id, "method": "tools/call",
             "params": {"name": name, "arguments": arguments}}))
         reply = response["result"]
         assert reply["isError"] is False, reply["content"][0]["text"]
@@ -271,7 +271,7 @@ def test_own_tools_overflow_recalls_exact_result(tmp_path, monkeypatch, case):
     assert 0 < len(head) == overflow["head_bytes"] <= 8192 and expected.startswith(head)
     terminal = env.event_store.read_event_by_hash(env.graph.stream_id, answer["receipt"]["terminal_event_hash"])
     assert terminal.event_type == "mediated_tool.succeeded"
-    assert mcp_call(server(), "fixture_large", {}) == answer
+    assert mcp_call(bridge, "fixture_large", {}) == answer
     assert calls == ["ran"]
     if effect:
         assert (env.root / "effect.txt").read_text(encoding="utf-8") == "ran"
@@ -298,8 +298,10 @@ def test_own_tools_overflow_recalls_exact_result(tmp_path, monkeypatch, case):
     arguments = reader["arguments"]
     assert arguments["payload"]["sequence"] == terminal.sequence
     parts = []
+    rpc_seq = 1
     while True:
-        page = mcp_call(bridge, reader["name"].removeprefix("mcp__ar__"), arguments)["result"]["result"]
+        rpc_seq += 1
+        page = mcp_call(bridge, reader["name"].removeprefix("mcp__ar__"), arguments, rpc_id=rpc_seq)["result"]["result"]
         assert page["size_bytes"] == answer["archived_result"]["size_bytes"]
         parts.append(page["content"])
         if page["next_offset"] is None:
