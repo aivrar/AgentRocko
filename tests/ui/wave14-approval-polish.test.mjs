@@ -417,6 +417,34 @@ test("P2-2: the suppression lasts only its short TTL", async (t) => {
   assert.equal(handle.recentlyAnsweredHeld.size, 0);
 });
 
+test("Issue #14: a sequential held card with a new held_invocation_id surfaces immediately inside TTL", async (t) => {
+  const f = remoteFixture();
+  const handle = await f.client.open("rocko");
+  const unsub = f.client.subscribe(handle, () => {});
+  const unwatch = f.client.watchActivity(handle);
+  t.after(() => { unwatch(); unsub(); f.client.disposeAll(); });
+  await f.clock.fire();
+  f.state.activity.active_requests = [{ request_id: "remote-1", status: "working", card: "held", held_invocation_id: "inv-held-1" }];
+  await f.clock.fire();
+  assert.equal(f.client.state(handle).heldCard, "remote-1");
+  assert.equal(f.client.state(handle).heldInvocationId, "inv-held-1");
+  await f.client.declineHeld(handle, { invocationId: "inv-held-1", expectedInvocationSha256: SHA });
+  assert.equal(f.client.state(handle).heldCard, null);
+  assert.equal(f.client.state(handle).heldInvocationId, null);
+  // Stale echo of the same invocation inside the 5 s TTL stays suppressed.
+  f.clock.now += 500;
+  await f.clock.fire();
+  assert.equal(f.client.state(handle).heldCard, null);
+  assert.equal(handle.recentlyAnsweredHeld.size, 1);
+  // A brand-new sequential held card on the SAME request_id surfaces immediately without waiting for TTL.
+  f.state.activity.active_requests = [{ request_id: "remote-1", status: "working", card: "held", held_invocation_id: "inv-held-2" }];
+  f.clock.now += 500;
+  await f.clock.fire();
+  assert.equal(f.client.state(handle).heldCard, "remote-1");
+  assert.equal(f.client.state(handle).heldInvocationId, "inv-held-2");
+  assert.equal(handle.recentlyAnsweredHeld.size, 0);
+});
+
 // --- P2-3 ---------------------------------------------------------------------------------------------------------
 
 test("P2-3: a paused turn in the transcript carries its own Review request button", async (t) => {

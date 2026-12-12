@@ -65,6 +65,7 @@ const STREAM_WATCH_MS = 5000;
 // Wave 14 (P2-2): after the person answers a held card, the server's hold loop can still report it for up to a second.
 // An activity read in that gap must not bring the answered card back; the first read without it, or this long, ends that.
 const ANSWERED_HELD_TTL_MS = 5000;
+const ANSWERED_HELD_POLL_MS = 1000;
 const STANDING_MODE_KEY = "agent-rocko.standing-mode.";
 
 // Full auto stays set per agent. Each send still makes its own grant; research and preview choices stay per message.
@@ -1265,9 +1266,17 @@ function validateChatActivity(value, capsule) {
   }
   let previous = null;
   const requests = result.active_requests.map((value) => {
-    // 5b: a running own-tools turn that holds a card in its CLI's call says so ("card": "held").
+    // 5b: a running own-tools turn that holds a card in its CLI's call says so ("card": "held"),
+    // and may include held_invocation_id so sequential held cards surface immediately.
     const held = value !== null && typeof value === "object" && Object.hasOwn(value, "card");
-    const row = exactFields(value, held ? ["request_id", "status", "card"] : ["request_id", "status"], "active request");
+    const hasHeldInvocation = held && Object.hasOwn(value, "held_invocation_id");
+    const row = exactFields(
+      value,
+      held
+        ? (hasHeldInvocation ? ["request_id", "status", "card", "held_invocation_id"] : ["request_id", "status", "card"])
+        : ["request_id", "status"],
+      "active request"
+    );
     const requestId = requireRequestId(row.request_id);
     if (
       (previous !== null && previous >= requestId) ||
@@ -1276,8 +1285,16 @@ function validateChatActivity(value, capsule) {
     ) {
       throw new ConversationClientError("chat activity requests are invalid", "conversation.invalid_response");
     }
+    const heldInvocationId = hasHeldInvocation
+      ? validateExternalIdentifier(row.held_invocation_id, "held_invocation_id")
+      : null;
     previous = requestId;
-    return Object.freeze({ request_id: requestId, status: row.status, ...(held ? { card: "held" } : {}) });
+    return Object.freeze({
+      request_id: requestId,
+      status: row.status,
+      ...(held ? { card: "held" } : {}),
+      ...(heldInvocationId !== null ? { held_invocation_id: heldInvocationId } : {})
+    });
   });
   const delegated = exactFields(result.delegated_work, ["state", "workflows"], "delegated work");
   if (!["available", "unconfirmed"].includes(delegated.state) ||
@@ -1329,6 +1346,7 @@ class ConversationHandle {
     this.chatSetupMessage = null;
     this.remoteRequests = Object.freeze([]);
     this.heldCard = null;  // 5b: the running turn's request id while its CLI's call holds a card.
+    this.heldInvocationId = null;  // Issue #14: exact invocation id for sequential held cards on the same turn.
     // Wave 14 (P2-2): held cards answered here: request id -> { invocationId, answeredAtMs }. The activity read names
     // only the request, so a report of the same request inside the TTL is the answered card, not a new one.
     this.recentlyAnsweredHeld = new Map();
@@ -1600,10 +1618,12 @@ export class ConversationClient {
           { method: "GET", timeoutMs: 10000, signal: controller.signal, poll: true }
         ), selected.capsule);
         if (!live()) return;
-        const held = this._freshHeld(selected,
-          activity.requests.some((row) => row.request_id === requestId && row.card === "held") ? requestId : null);
-        if (selected.heldCard !== held) {
+        const heldRow = activity.requests.find((row) => row.request_id === requestId && row.card === "held") ?? null;
+        const held = this._freshHeld(selected, heldRow ? requestId : null, heldRow?.held_invocation_id ?? null);
+        const heldInvocationId = held !== null ? (heldRow?.held_invocation_id ?? null) : null;
+        if (selected.heldCard !== held || selected.heldInvocationId !== heldInvocationId) {
           selected.heldCard = held;
+          selected.heldInvocationId = heldInvocationId;
           this._publish(selected, { immediate: true });
         }
         if (!activity.requests.some((row) => row.request_id === requestId)) {
@@ -1671,6 +1691,7 @@ export class ConversationClient {
       // 5b: shown for the open stream this page holds, or a held card on a remote/refreshed view,
       // and never while a Stop is asked.
       heldCard: this._heldCard(handle),
+      heldInvocationId: this._heldInvocationId(handle),
       remoteRequests: handle.remoteRequests,
       delegatedWork: handle.delegatedWork,
       activityError: handle.activityError,
@@ -2129,9 +2150,12 @@ export class ConversationClient {
       const activity = validateChatActivity(result, handle.capsule);
       handle.firstChatAvailable = activity.firstChatAvailable;
       handle.chatSetupMessage = activity.chatSetupMessage;
-      // Wave 14 (P2-2): a card answered here a moment ago, still reported by the server, stays answered.
-      const reportedHeld = activity.requests.find((row) => row.card === "held" && row.status === "working")?.request_id ?? null;
-      const shownHeld = this._freshHeld(handle, reportedHeld);
+      // Wave 14 (P2-2) + Issue #14: suppress stale echoes of the same answered invocation inside TTL,
+      // while surfacing any new sequential held invocation immediately.
+      const reportedRow = activity.requests.find((row) => row.card === "held" && row.status === "working") ?? null;
+      const reportedHeld = reportedRow?.request_id ?? null;
+      const shownHeld = this._freshHeld(handle, reportedHeld, reportedRow?.held_invocation_id ?? null);
+      const shownHeldInvocationId = shownHeld !== null ? (reportedRow?.held_invocation_id ?? null) : null;
       const requests = shownHeld === reportedHeld ? activity.requests : Object.freeze(activity.requests.map((row) => (
         row.request_id === reportedHeld && row.card === "held"
           ? Object.freeze({ request_id: row.request_id, status: row.status }) : row)));
@@ -2139,7 +2163,8 @@ export class ConversationClient {
         requests.some((row, index) => (
           row.request_id !== handle.remoteRequests[index]?.request_id ||
           row.status !== handle.remoteRequests[index]?.status ||
-          row.card !== handle.remoteRequests[index]?.card
+          row.card !== handle.remoteRequests[index]?.card ||
+          row.held_invocation_id !== handle.remoteRequests[index]?.held_invocation_id
         ));
       if (
         watcher.needsReconciliation || changed ||
@@ -2158,6 +2183,7 @@ export class ConversationClient {
       // An empty active list is used only after any required canonical refresh.
       handle.remoteRequests = requests;
       handle.heldCard = shownHeld;
+      handle.heldInvocationId = shownHeldInvocationId;
       handle.delegatedWork = activity.delegatedWork;
       handle.activityError = null;
       watcher.checking = false;
@@ -2189,9 +2215,10 @@ export class ConversationClient {
       }
       if (watcher.controller === controller) watcher.controller = null;
       watcher.running = false;
-      this._scheduleActivity(
-        handle, watcher, Math.min(30000, 5000 * (2 ** watcher.failures))
-      );
+      const nextDelayMs = watcher.failures === 0 && handle.recentlyAnsweredHeld.size > 0
+        ? ANSWERED_HELD_POLL_MS
+        : Math.min(30000, 5000 * (2 ** watcher.failures));
+      this._scheduleActivity(handle, watcher, nextDelayMs);
     }
   }
 
@@ -3066,12 +3093,30 @@ export class ConversationClient {
     return row?.request_id ?? null;
   }
 
-  // Wave 14 (P2-2): the held request an activity read reports, or null while it is the card answered here within
-  // ANSWERED_HELD_TTL_MS. A read reporting no card, or another request's, ends the suppression at once.
-  _freshHeld(handle, requestId) {
+  _heldInvocationId(handle) {
+    if (handle.activeTurn !== null) {
+      return handle.activeTurn.cancelRequested !== true &&
+        handle.heldCard === handle.activeTurn.requestId
+        ? (handle.heldInvocationId ?? null)
+        : null;
+    }
+    if (handle.phase === "cancelling" || handle.activityError !== null) {
+      return null;
+    }
+    const row = handle.remoteRequests.find((item) => item.card === "held" && item.status === "working");
+    return row?.held_invocation_id ?? null;
+  }
+
+  // Wave 14 (P2-2) + Issue #14: suppress stale echoes of the answered invocation within ANSWERED_HELD_TTL_MS.
+  // A read reporting no card, another request, or a different held_invocation_id ends suppression immediately.
+  _freshHeld(handle, requestId, invocationId = null) {
     const now = this._now();
     for (const [answered, entry] of handle.recentlyAnsweredHeld) {
-      if (answered !== requestId || now - entry.answeredAtMs > ANSWERED_HELD_TTL_MS) {
+      if (
+        answered !== requestId ||
+        now - entry.answeredAtMs > ANSWERED_HELD_TTL_MS ||
+        (invocationId !== null && entry.invocationId !== invocationId)
+      ) {
         handle.recentlyAnsweredHeld.delete(answered);
       }
     }
@@ -3138,6 +3183,7 @@ export class ConversationClient {
         Object.freeze({ invocationId: reviewedInvocationId, answeredAtMs: this._now() }));
       if (selected.heldCard === reviewed.requestId) {
         selected.heldCard = null;  // The running turn goes on; the next activity read shows any new card.
+        selected.heldInvocationId = null;
       }
       if (selected.remoteRequests.some((row) => row.request_id === reviewed.requestId && row.card === "held")) {
         selected.remoteRequests = Object.freeze(selected.remoteRequests.map((row) => (
@@ -3487,7 +3533,10 @@ export class ConversationClient {
       selected.remoteRequests = Object.freeze(selected.remoteRequests.flatMap(row =>
         row.request_id !== requestId ? [row] : response.status === "cancel_requested"
           ? [Object.freeze({ request_id: row.request_id, status: "stopping" })] : []));
-      if (selected.heldCard === requestId) selected.heldCard = null;
+      if (selected.heldCard === requestId) {
+        selected.heldCard = null;
+        selected.heldInvocationId = null;
+      }
     } catch (error) {
       if (active !== null) active.cancelRequested = false;
       selected.phase = previousPhase;
