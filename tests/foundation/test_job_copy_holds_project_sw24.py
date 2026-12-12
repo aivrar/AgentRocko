@@ -185,16 +185,23 @@ def test_a_repair_round_gets_a_fresh_copy_holding_the_taken_work_with_a_fresh_co
         direct["copy"] = cli_job_runner.make_job_copy(repo, tmp_path / "direct" / "copy",
                                                      lay=fab._project_lay(authority, EXPERIMENT))
 
-    jobs = [_job({"a.py": "a = 2\n", "scratch.txt": "not taken\n"}), _job({"b.py": "b = 2\n"}, during=make_direct)]
+    jobs = [
+        _job({"a.py": "a = 9\n", "scratch.txt": "not taken\n"}),
+        _job({"a.py": "a = 2\n"}),
+        _job({"b.py": "b = 2\n"}, during=make_direct),
+    ]
     authority, repo, root, seam = _git_seam(tmp_path, monkeypatch, jobs)
+    with pytest.raises(fab.OwnToolsError, match=r"Nothing published\. Files outside the write grant or unsupported: scratch\.txt"):
+        seam.run()
+    assert (root / "a.py").read_text() == FILES["a.py"].decode()
     seam.run()
     seam.run()  # The same workflow and step: a repair round.
-    first, second = seam.seen
+    _refused, first, second = seam.seen
     assert first["copy"] != second["copy"]  # Never the kept copy.
     assert second["files"]["a.py"] == b"a = 2\n" and "scratch.txt" not in second["files"]
     tree = cli_job_runner.read_job_copy_record(direct["copy"])["tree"]
     assert second["record"]["tree"] == tree  # The same tree as a fresh copy of the project as it is.
-    assert "was taken into the project, so this folder holds it already" in seam.prompts[1]
+    assert "was taken into the project, so this folder holds it already" in seam.prompts[2]
     assert (root / "a.py").read_text() == "a = 2\n" and (root / "b.py").read_text() == "b = 2\n"
 
 
@@ -311,7 +318,7 @@ def _review(seam, review=None):
                                records=str(records), diff={})
 
     seam.monkeypatch.setattr(cli_job_runner, "run_cli_job", lambda adapter, *, copy, prompt, job_root, settings,
-                             cancellation, on_state, reviewer, tmp_files: review_job(Path(copy), Path(job_root), []))
+                             cancellation, on_state, reviewer, tmp_files, job_tools=None: review_job(Path(copy), Path(job_root), []))
     fab.run_reviewer(seam.fabric, executor=seam.cli, capsule_id="r1", workload_id="review1",
                      request=SimpleNamespace(request_id="r"), prompt="Assignment.", worker_experiment_id=EXPERIMENT,
                      plan_sha256="a" * 64, evidence_sha256=["b" * 64], worker_ids=["edit"], test_files={})

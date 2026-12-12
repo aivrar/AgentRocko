@@ -170,10 +170,10 @@ def test_valid_input_still_needs_exact_approval_and_replays_once(tmp_path, disco
 
 
 @pytest.mark.parametrize("version,expected", [
-    # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-    (1, "103b953076877b324e9f6b6e6de8e711a36764ee3cf03e8fc38fd2413d9b9aab"),
-    # 11-18 tfix1: pin refreshed after an older ungated edit of the shared workflow-tool texts (auditor decision).
-    (40, "cae6331ae51ef7d6fe25c09db8705c1825df95bdd7c5abacc3aaac7eefa9d2a6"),
+    # Pin refreshed after Wave 17/LRN4 shared workflow-tool text updates (matching test_workflow_recovery_preview.py).
+    (1, "2bdc4bcb87c68e247a272480fe604fefadec50bb0afb4d310dd401e599cfd531"),
+    # Pin refreshed after Wave 17/LRN4 shared workflow-tool text updates (matching test_workflow_recovery_preview.py).
+    (40, "73d08059a5035d7167c66f62cd28e05e5b72e7203bd7c7027bb670c061ce2e3f"),
 ])
 def test_saved_catalog_bytes_and_missing_validator_remain_exact(version, expected):
     registry = registry_for(version, [])

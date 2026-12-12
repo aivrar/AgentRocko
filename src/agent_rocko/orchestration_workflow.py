@@ -17,6 +17,7 @@ from .durable_operation_graph import DurableOperationGraphConflict
 from .staged_self_build import AUTHOR_PHASE, COMBINED_PHASE, _candidate_id, validate_build_stages
 from .harness_event_store import HarnessExecutionLeaseUnavailable, is_sqlite_busy, operation_stream_id
 from .model_request_context import (
+    DEFAULT_BYTES_PER_TOKEN, HTTP_STREAM_ALLOWANCE_BYTES,
     bytes_for, estimate_http_context_tokens, packing_http_body, route_bytes_per_token, tokens_for,
 )
 from .model_provider import review_identities_conflict, review_refusal, shared_review_sign_in
@@ -1092,8 +1093,10 @@ class OrchestrationWorkflowController:
                             provider_tool_name(tool["tool_id"], catalog_sha256=manifest["catalog_sha256"]),
                             schema["description"], schema["argument_schema"], strict=False))
             rate = route_bytes_per_token(provider.route, getattr(provider, "limits_scope", None))
+            wire_allowance = 0 if rate == DEFAULT_BYTES_PER_TOKEN else HTTP_STREAM_ALLOWANCE_BYTES
 
-            raw = packing_http_body(provider.route, replace(request, tools=tuple(required)))
+            raw = packing_http_body(provider.route, replace(request, tools=tuple(required)),
+                                    wire_allowance=wire_allowance)
             # Round the separately serialized mandatory cue conservatively,
             # just as the runtime subtracts it from its message budget.
             minimum = (estimate_http_context_tokens(raw, request.max_output_tokens, bytes_per_token=rate)
@@ -1112,7 +1115,8 @@ class OrchestrationWorkflowController:
                     evidence_tools.append(ModelToolDefinition(READ_TOOL_NAME, reader.description,
                         reader.as_dict()['argument_schema'], strict=False))
                 evidence_request = replace(request, tools=tuple(evidence_tools))
-                wire_bytes = len(packing_http_body(provider.route, evidence_request)) + host_note_bytes
+                wire_bytes = len(packing_http_body(provider.route, evidence_request,
+                                                   wire_allowance=wire_allowance)) + host_note_bytes
                 from .model_provider import MAX_MODEL_REQUEST_BYTES
                 from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS
                 available = max(0, min(MAX_MODEL_REQUEST_BYTES,

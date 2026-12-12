@@ -65,7 +65,7 @@ def test_unsettled_terminal_children_still_block_admission(tmp_path, monkeypatch
     scenario.controller._finish(journal, status, 'fixture terminal')
     runtime = BoundedWorkflowRuntime(scenario.controller)
     seen = []
-    def cleanup(key):
+    def cleanup(key, *, state=None):
         seen.append(key)
         return True
     monkeypatch.setattr(runtime.nested, 'cleanup_pending', cleanup)
@@ -197,13 +197,15 @@ def test_cancelled_settle_requires_positive_completion_and_proven_native_termina
     runtime=BoundedWorkflowRuntime(scenario.controller)
     assert journal.snapshot()['status']=='cancelled'
     runtime._complete(journal)
-    assert runtime.completion(scenario.workflow_id)['status']=='cancelled'
+    saved=runtime.completion(scenario.workflow_id)
+    assert saved['status']=='cancelled'
     public=scenario.controller.read(scenario.workflow_id)
     if native_status != 'no_round':
         # Exact negative guard boundary: the completion existed before this
         # observation. An absent/prepared or active operation cannot be hinted.
-        monkeypatch.setattr(scenario.controller,'read',lambda _:dict(public,
+        monkeypatch.setattr(runtime,'_project',lambda _state:dict(public,
             rounds=[{'operation_status':native_status}]))
+        monkeypatch.setattr(runtime,'completion',lambda _:saved)
     head=(2,'c'*64)
     result=runtime._eligible(scenario.workflow_id,directory_head=head)
     if native_status=='active':
