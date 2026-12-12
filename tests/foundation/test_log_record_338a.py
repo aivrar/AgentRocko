@@ -173,8 +173,9 @@ def test_a_refused_lease_renewal_leaves_a_row_and_the_step_s_reach_is_as_before(
 
 @pytest.fixture
 def marks(app_log, monkeypatch, tmp_path):
-    for name in ("_rows", "_last_failure", "_last_failure_facts", "_ceilings", "_unsaved"):
+    for name in ("_rows", "_last_failure", "_last_failure_facts", "_ceilings"):
         monkeypatch.setattr(cooling, name, {}, raising=False)
+    monkeypatch.setattr(cooling, "_unsaved", [], raising=False)
     cooling.use_path(tmp_path / "route-state.json")
     return app_log
 

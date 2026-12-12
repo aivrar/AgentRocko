@@ -133,8 +133,9 @@ def test_a_recovery_under_an_order_names_the_order_the_logins_its_wait_passed_ov
     from agent_rocko import model_route_cooling as cooling
     from agent_rocko.harness_settings import STATUS_ENV
     from .test_backup_order import Log, _pool
-    for name in ("_rows", "_last_failure", "_last_failure_facts", "_ceilings", "_unsaved"):
+    for name in ("_rows", "_last_failure", "_last_failure_facts", "_ceilings"):
         monkeypatch.setattr(cooling, name, {}, raising=False)
+    monkeypatch.setattr(cooling, "_unsaved", [], raising=False)
     monkeypatch.setattr(backup_order, "_open", {}, raising=False)
     monkeypatch.setattr(backup_order, "_waited", OrderedDict(), raising=False)
     cooling.use_path(tmp_path / "route-state.json")

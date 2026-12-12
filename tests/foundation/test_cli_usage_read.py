@@ -114,8 +114,9 @@ class Log:
 
 @pytest.fixture
 def log(monkeypatch, tmp_path):
-    for name in ("_rows", "_last_failure", "_ceilings", "_unsaved"):
+    for name in ("_rows", "_last_failure", "_ceilings"):
         monkeypatch.setattr(cooling, name, {}, raising=False)
+    monkeypatch.setattr(cooling, "_unsaved", [], raising=False)
     monkeypatch.setattr(cooling, "_path", None, raising=False)
     for name in ("_limits", "_balances", "_tried"):
         monkeypatch.setattr(account_facts, name, {})
