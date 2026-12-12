@@ -16,6 +16,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, files
 from pathlib import Path
@@ -908,6 +909,10 @@ def _exception_diagnostic(error: BaseException) -> dict[str, Any]:
     return value
 
 
+class ApplicationMaintenanceClosed(RuntimeError):
+    """Raised when an internal dispatch attempts to start after maintenance closed admission."""
+
+
 class ApplicationServiceRegistry:
     """Explicit bounded application-service composition and invocation point."""
 
@@ -1124,6 +1129,18 @@ class ApplicationServiceRegistry:
                 return False
             self._application_maintenance = True
             return True
+
+    @contextmanager
+    def internal_dispatch(self):
+        with self._lock:
+            if getattr(self, '_application_maintenance', False):
+                raise ApplicationMaintenanceClosed()
+            self._active_invocations = getattr(self, '_active_invocations', 0) + 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._active_invocations -= 1
 
     def end_application_maintenance(self):
         with self._lock:

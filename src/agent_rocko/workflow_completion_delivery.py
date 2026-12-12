@@ -1,7 +1,7 @@
 """Owned, bounded delivery of explicitly enrolled workflow results to their owner."""
 
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import errno
 import hashlib
 import inspect
@@ -10,6 +10,7 @@ import re
 import threading
 import time
 
+from .application_services import ApplicationMaintenanceClosed
 from .harness_event_store import (
     HarnessEventSpec, HarnessEventStoreError, HarnessEventStoreIntegrityError,
     HarnessExecutionLeaseUnavailable, is_sqlite_busy, session_stream_id,
@@ -660,7 +661,12 @@ class WorkflowCompletionDelivery:
                          component="workflow_completion_delivery", error=error.__cause__,
                          code="delivery_input_invalid", correlation={"workflow_id": workflow_id})
             self._record_scan_damage(("workflow", workflow_id), error.__cause__)
-        except (HarnessExecutionLeaseUnavailable, WorkflowDeliveryChanged, KeyError) as noted:
+        except (
+            HarnessExecutionLeaseUnavailable,
+            WorkflowDeliveryChanged,
+            ApplicationMaintenanceClosed,
+            KeyError,
+        ) as noted:
             if isinstance(noted, KeyError):  # A busy lease or a changed delivery is a normal pre-start conflict.
                 note_failure("workflow_delivery.delivery_attempt_failed",
                              "A delivery attempt hit a missing record key and was dropped; the delivery stays unfinished for a later scan.",
@@ -909,16 +915,22 @@ class WorkflowCompletionDelivery:
         # This lease owns delivery identity only, not the child job, root budget,
         # or parent session. A parent may therefore create successor work safely.
         operation_id, _ = self.journal._stream("delivery", workflow_id)
-        with self.runtime.store.acquire_execution_lease(operation_id + "-job"):
+        reg = getattr(self.fabric, "_application_services", None)
+        fence = ExitStack()
+        armed = []
+
+        def arm():
+            if reg is not None and not armed:
+                fence.enter_context(reg.internal_dispatch())
+                armed.append(1)
+
+        with fence, self.runtime.store.acquire_execution_lease(operation_id + "-job"):
             with _validate_delivery_record():
                 root = self.journal.validate_workflow(config)
                 saved = self.journal.delivery(workflow_id)
-                if saved is not None:
-                    resume = resume or saved["state"] == "resume_requested"
-                    if saved["state"] in _TERMINAL:
-                        return saved
-                    if not resume and self.clock() < saved["next_attempt_at_ns"]:
-                        return saved
+                due, resume = delivery_due(saved, self.clock(), resume)
+                if due is not None:
+                    return saved
                 if not self.runtime.completion_owner_released(workflow_id):
                     return saved
                 notice = self.runtime.completion_notice(workflow_id)
@@ -930,6 +942,7 @@ class WorkflowCompletionDelivery:
 
             def update(state, **values):
                 nonlocal revision
+                arm()
                 if state == "failed":
                     try:
                         with _validate_delivery_record():
@@ -965,6 +978,7 @@ class WorkflowCompletionDelivery:
             task = None
             task_system = None
             if "parent" in config["completion_delivery"]:
+                arm()
                 try:
                     gate = self.runtime.nested.delivery_gate(config)
                     if gate != "ready":
@@ -984,20 +998,22 @@ class WorkflowCompletionDelivery:
                                      code="invalid_nested_evidence", correlation={"workflow_id": workflow_id})
                     return update("blocked", reason="invalid_nested_evidence:" + type(error).__name__)
 
-            if "chat.notification.cancelled" in kinds:
+            branch = delivery_branch(kinds, resume)
+            if branch == "cancelled":
                 return update("cancelled", reason="user_cancelled_before_model_start")
-            if "model.execution.cancelled" in kinds:
+            if branch == "model_cancelled":
                 state, reason = _model_cancelled_settlement(events)
                 return update(state, reason=reason)
-            if "model.execution.failed" in kinds:
+            if branch == "failed":
                 return update("failed", reason=_model_failure_reason(events))
+            if branch == "indeterminate":
+                return update("indeterminate", reason="started_without_terminal_receipt")
+            if branch == "waiting_approval":
+                return update("waiting_approval", reason="explicit_tool_approval_required")
+            arm()
             completed = "model.execution.completed" in kinds
             paused = "model.execution.paused" in kinds and not completed
             started = "model.execution.started" in kinds
-            if started and not completed and not paused:
-                return update("indeterminate", reason="started_without_terminal_receipt")
-            if paused and not resume:
-                return update("waiting_approval", reason="explicit_tool_approval_required")
             if resume and not paused:
                 if not completed:
                     raise ValueError("notification is not waiting for approval")
@@ -1279,6 +1295,96 @@ class WorkflowCompletionDelivery:
                 break
             lines.append(line)
         return "\n".join([*lines, *tail])
+
+
+    def maintenance_holder(self):
+        """Read-only replay of deliver_one eligibility gates while maintenance admission is closed."""
+        with self._lock:
+            ids = list(self._pending)[:32]
+        for wid in ids:
+            try:
+                snap = self.runtime.controller._journal(wid).snapshot()
+                cfg = snap["config"]
+                if not cfg or "completion_delivery" not in cfg or "repeat_parent" in cfg:
+                    continue
+                root = self.journal.validate_workflow(cfg)
+                saved = self.journal.delivery(wid)
+            except (KeyError, ValueError, TypeError):
+                continue
+            due, resume = delivery_due(saved, self.clock(), False)
+            if due is not None:
+                continue
+            if not self.runtime.completion_owner_released(wid):
+                continue
+            notice = self.runtime.completion_notice(wid)
+            if notice is None:
+                continue
+            capsule, events, kinds = self._evidence(wid, notice)
+            comp = notice.as_dict()["completion"]
+            if "parent" in cfg["completion_delivery"]:
+                try:
+                    if self.runtime.nested.delivery_gate(cfg) != "ready" or comp["status"] != "accepted":
+                        continue
+                except Exception:
+                    continue
+            if delivery_branch(kinds, resume) != "run":
+                continue
+            completed = "model.execution.completed" in kinds
+            paused = "model.execution.paused" in kinds and not completed
+            started = "model.execution.started" in kinds
+            if resume and not paused and not completed:
+                continue
+            if completed:
+                return ("workflow_delivery", None)
+            org = root["origin"]
+            if (
+                not events
+                and not resume
+                and org.get("kind") == "manual_workflow"
+                and org.get("workflow_id") == wid
+                and "parent" not in cfg["completion_delivery"]
+                and comp["status"] == "cancelled"
+                and comp["round_count"] == 0
+                and comp["current_operation_id"] is None
+                and not snap["run_requests"]
+            ):
+                continue
+            if not started and (
+                self.clock() >= root["expires_at_ns"]
+                or self.fabric.notification_busy(capsule.capsule_id) is not None
+            ):
+                continue
+            return ("workflow_delivery", None)
+        return None
+
+
+def delivery_due(saved, now_ns, resume):
+    """Shared due/terminal check matching deliver_one branch order."""
+    if saved is None:
+        return None, resume
+    resume = resume or saved["state"] == "resume_requested"
+    if saved["state"] in _TERMINAL:
+        return "none", resume
+    if not resume and now_ns < saved["next_attempt_at_ns"]:
+        return "not_due", resume
+    return None, resume
+
+
+def delivery_branch(kinds, resume):
+    """Shared kind-decision branch matching deliver_one order."""
+    if "chat.notification.cancelled" in kinds:
+        return "cancelled"
+    if "model.execution.cancelled" in kinds:
+        return "model_cancelled"
+    if "model.execution.failed" in kinds:
+        return "failed"
+    done = "model.execution.completed" in kinds
+    paused = "model.execution.paused" in kinds and not done
+    if "model.execution.started" in kinds and not done and not paused:
+        return "indeterminate"
+    if paused and not resume:
+        return "waiting_approval"
+    return "run"
 
 
 def _outcome(row):
