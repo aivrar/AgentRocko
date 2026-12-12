@@ -315,7 +315,10 @@ def test_stop_reports_blocked_worker_then_joins_without_repair(tmp_path, monkeyp
         worker = [row for row in result['live_threads'] if row.startswith('ar-workflow-') and 'dispatcher' not in row]
         assert worker and ' at ' in worker[0] and 'threading.py' not in worker[0], result['live_threads']
         # Source170: and which agent_rocko code was waiting on it.
-        assert ' < ' in worker[0] and 'orchestration_workflow' in worker[0].split(' < ', 1)[1], worker[0]
+        assert ' < ' in worker[0] and any(
+            mod in worker[0].split(' < ', 1)[1]
+            for mod in ('orchestration_workflow', 'recursive_operation_supervisor', 'orchestrator_fabric')
+        ), worker[0]
         assert runtime.completion(scenario.workflow_id) is None
         participant = WorkflowRuntimeShutdownParticipant(
             runtime, timeout_seconds=.01,

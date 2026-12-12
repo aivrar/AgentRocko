@@ -136,7 +136,7 @@ def test_real_endpoint_selection_service_reads_occupancy_without_network(tmp_pat
         candidate_route_refs=['endpoint:remote'], privacy='remote_allowed')})['selection']
     assert selected['selected_route_ref'] == 'endpoint:remote'
     assert selected['candidates'][0]['context_tokens'] == 32768
-    pool._executors['endpoint:remote']._active = 1
+    pool._executors['endpoint:remote']._permits.active = 1
     busy = binding.handler(_context('models:read'), {'action':'routes','selection':criteria(
         candidate_route_refs=['endpoint:remote'], privacy='remote_allowed')})['selection']
     assert busy['selected_route_ref'] == 'endpoint:remote' and busy['selected_waits_in_line'] is True

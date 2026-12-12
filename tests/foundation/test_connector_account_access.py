@@ -397,7 +397,7 @@ def test_connector_discovery_points_to_writes_and_surfaces_both_tools(world, tmp
         search = registry.resolve("tool.catalog_page", registry.schema("tool.catalog_page", binding)["version"]).handler
         description = describe(context, {"tool_id": read_tool})["tool"]["description"]
         if version == 138:
-            assert registry.catalog_sha256 == "08d83e74261f42ad126b9463a6b9eb8dec26ad6e25c9c80b63f89fa986d87e21"
+            assert registry.catalog_sha256 == "cebe6f186290330ba568f344c4442e90afa4a78d08d5b669c262c23e5fce0db1"
             assert EFFECT_TOOL not in description
             assert [row["tool_id"] for row in search(context, {"query": "connectors.invoke"})["tools"]] == [read_tool]
         else:

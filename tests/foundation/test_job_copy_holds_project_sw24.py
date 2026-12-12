@@ -193,7 +193,7 @@ def test_a_repair_round_gets_a_fresh_copy_holding_the_taken_work_with_a_fresh_co
     authority, repo, root, seam = _git_seam(tmp_path, monkeypatch, jobs)
     with pytest.raises(fab.OwnToolsError, match=r"Nothing published\. Files outside the write grant or unsupported: scratch\.txt"):
         seam.run()
-    assert (root / "a.py").read_text() == FILES["a.py"].decode()
+    assert (root / "a.py").read_text() == "a = 1\n"
     seam.run()
     seam.run()  # The same workflow and step: a repair round.
     _refused, first, second = seam.seen

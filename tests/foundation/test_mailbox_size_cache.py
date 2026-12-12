@@ -39,10 +39,11 @@ def test_repeated_budget_reads_do_not_reencode_retained_messages(monkeypatch):
     expected = encoded_json_size(message.as_dict())
     for _ in range(20):
         assert message.encoded_bytes == box.encoded_bytes == expected
-    assert len(calls) == 1
+    # Message construction already validated and cached its normalized size; repeated reads add 0 encodes.
+    assert len(calls) == 0
     # Public validation still examines all message bytes, even after caching.
     assert contracts.validate_agent_mailbox_snapshot(box) == ()
-    assert len(calls) == 2
+    assert len(calls) == 1
 
 
 def test_state_transition_and_restoration_use_exact_new_utf8_sizes():

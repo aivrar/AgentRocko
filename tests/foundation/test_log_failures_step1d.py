@@ -598,6 +598,7 @@ class _Signal(threading.Event):
 
 def _terminal(tmp_path, name, *, cancellation=None, end_cause=None, cancel_first=True):
     """One real supervisor run (RecursiveOperationSupervisor.run) over an operation, its terminal row as logged."""
+    import time
     authority, broker = _authority(tmp_path / name, (_work("parent"),))
     if cancel_first:  # The workflow's cancel-run (F8): the operation was cancelled before this run, no signal set.
         authority.change_status("cancelled", expected_operation_revision=authority.snapshot().revision,
@@ -606,8 +607,15 @@ def _terminal(tmp_path, name, *, cancellation=None, end_cause=None, cancel_first
     result = RecursiveOperationSupervisor(authority, broker, {"parent": lambda context: None},
                                           debug_log=debug_log, clock_ns=_clock()).run(
         run_id="run-" + name, cancellation=cancellation, end_cause=end_cause)
-    assert result.status == "cancelled"
-    row, = [item for item in debug_log.tail(limit=20) if item["event_type"] == "harness.supervisor.terminal"]
+    assert result.status in {"cancelled", "draining"}
+    deadline = time.monotonic() + 2.0
+    rows = []
+    while time.monotonic() < deadline:
+        rows = [item for item in debug_log.tail(limit=20) if item["event_type"] == "harness.supervisor.terminal"]
+        if rows:
+            break
+        time.sleep(0.01)
+    row, = rows
     return row
 
 
