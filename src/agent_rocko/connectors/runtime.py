@@ -406,10 +406,12 @@ class ConnectorManager:
 
     def _upstream_bug_plan(self, args: dict, preferences: dict, caller: ConnectorCaller, *, preview: bool = False,
                            card_approved: bool = False) -> dict:
-        from ..upstream_bugfix_contribution import bug_report_approval_preview, prepare_bug_report
+        from ..upstream_bugfix_contribution import (
+            bug_report_approval_preview, contribution_needs_card, prepare_bug_report,
+        )
 
         request = {key: value for key, value in args.items() if key != "connection_id"}
-        if not preview and not (caller.local_ui or card_approved):
+        if not preview and contribution_needs_card(preferences, args) and not (caller.local_ui or card_approved):
             raise ConnectorPolicyError(
                 "Reporting this bug upstream needs the person's approval on its own card in the local Agent Rocko chat.")
         account = self._select_connection("github", args.get("connection_id") or preferences["account_id"], caller=caller)
