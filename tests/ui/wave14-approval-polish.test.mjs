@@ -575,6 +575,31 @@ test("Issue #18: claimed follow-up slot recovers cleanly when _commitSend fails 
   assert.equal(handle.composerDraft, "Follow-up steering text", "steering prompt is restored to composer");
 });
 
+test("Issue #21: Queue is disabled while a held approval card waits and checking_activity shows honest copy", async (t) => {
+  const client = new ConversationClient({
+    applicationClient: { invoke: async () => ({}), stream: () => {} },
+    orchestratorClient: { resolveCapsule: async (id) => ({ capsuleId: id, sessionId: "session-" + id,
+      status: "active", capsuleKind: "master_orchestrator" }) }
+  });
+  const handle = {
+    key: "k", phase: "streaming", hydrated: true, epoch: 1, error: null, heldCard: "r-1", heldInvocationId: "inv-1",
+    disposed: false, recentlyAnsweredHeld: new Map(), controller: new AbortController(),
+    activeTurn: { requestId: "r-1", cancelRequested: false },
+    capsule: { capsuleId: "rocko", sessionId: "session-rocko", status: "active" },
+    turns: [], remoteRequests: [], activityTurns: [], delegatedWork: { state: "available", workflows: [] },
+    followUp: null, chatSetupMessage: null
+  };
+  assert.equal(client._queueBase(handle), false, "Queue must stay disabled while a held card waits");
+  handle.heldCard = null;
+  assert.equal(client._queueBase(handle), true, "Queue re-enables once the held card clears");
+
+  const h = mountConversation(t, pausedState({
+    phase: "checking_activity", sendAllowed: false, queueAllowed: false, stopAllowed: false, heldCard: null, turns: []
+  }));
+  const help = h.find((node) => node.id === "conversation-composer-help");
+  assert.equal(help.textContent, "Checking latest conversation activity…");
+});
+
 // --- P2-3 ---------------------------------------------------------------------------------------------------------
 
 test("P2-3: a paused turn in the transcript carries its own Review request button", async (t) => {

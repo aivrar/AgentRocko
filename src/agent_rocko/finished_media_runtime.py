@@ -1605,13 +1605,24 @@ class FinishedMediaRuntime:
                     "processing_manifest_size_bytes": receipt_manifest.size_bytes,
                 },
             )
-            return self._completed(
-                self.operation_store.load(operation_id),
-                output_manifest,
-                receipt_manifest,
-                validation,
-                process_result,
-            )
+            with self._lock:
+                latest = self.operation_store.load(operation_id)
+                latest_document, _lf, _ll = _validate_finished_media_document(latest)
+                if latest_document["state"] in _TERMINAL_STATES:
+                    return self._project_snapshot(latest)
+                if latest_document["state"] == "cancel_requested" or cancellation.is_set():
+                    return self._cancelled(
+                        latest,
+                        "media.request_cancelled",
+                        artifact_ids=[output_manifest.artifact_id, receipt_manifest.artifact_id],
+                    )
+                return self._completed(
+                    latest,
+                    output_manifest,
+                    receipt_manifest,
+                    validation,
+                    process_result,
+                )
         except (KeyboardInterrupt, SystemExit, GeneratorExit, MemoryError) as exc:
             try:
                 self._log_exception(operation_id, exc, started)
@@ -2054,7 +2065,13 @@ class FinishedMediaRuntime:
         self._log("media.finish.failed", current.document_id, "failed", {"code": code})
         return self._project_snapshot(saved)
 
-    def _cancelled(self, current: JobDocumentSnapshot, code: str) -> ProductOperationSnapshot:
+    def _cancelled(
+        self,
+        current: JobDocumentSnapshot,
+        code: str,
+        *,
+        artifact_ids: list[str] | None = None,
+    ) -> ProductOperationSnapshot:
         current = self.operation_store.load(current.document_id)
         document, _failure, _lifecycle = _validate_finished_media_document(current)
         updated = _clone(document)
@@ -2066,6 +2083,8 @@ class FinishedMediaRuntime:
         updated["cancellation_truth"] = "known"
         updated["cleanup_truth"] = "known"
         updated["failure"] = None
+        if artifact_ids is not None:
+            updated["artifact_ids"] = list(artifact_ids)
         updated["final_receipt"] = {
             "technical_validation": "not_run",
             "perceptual_review": "not_run",
