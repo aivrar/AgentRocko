@@ -25,7 +25,10 @@ from .contract_spine.retained_agent import (
     MAX_AGENT_MAILBOX_BYTES,
     MAX_AGENT_MAILBOX_MESSAGES,
 )
-from .distro_containment import DistroShutdownIncomplete
+from .distro_containment import (
+    DistroShutdownIncomplete,
+    SHUTDOWN_PHASE_INGRESS,
+)
 from .durable_agent_graph import (
     DurableAgentGraphConflict,
     SCHEDULE_SENDER_PREFIX,
@@ -1954,17 +1957,29 @@ class MailboxWakeDelivery:
 class MailboxWakeShutdownParticipant:
     """Distro containment shutdown participant for the mailbox wake delivery service."""
 
-    name = "mailbox-wake-delivery"
+    participant_id: str = "mailbox-wake-delivery"
+    name: str = "mailbox-wake-delivery"
+    shutdown_phase: int = SHUTDOWN_PHASE_INGRESS
 
-    def __init__(self, service: MailboxWakeDelivery) -> None:
+    def __init__(
+        self,
+        service: MailboxWakeDelivery,
+        *,
+        timeout_seconds: float = DEFAULT_WAKE_STOP_TIMEOUT_SECONDS,
+    ) -> None:
         if not isinstance(service, MailboxWakeDelivery):
             raise TypeError("service must be a MailboxWakeDelivery")
         self.service = service
+        self.timeout_seconds = timeout_seconds
+
+    def stop(self) -> dict[str, Any]:
+        return self.service.stop(timeout_seconds=self.timeout_seconds).as_dict()
 
     def shutdown(
-        self, *, timeout_seconds: float = DEFAULT_WAKE_STOP_TIMEOUT_SECONDS
-    ) -> None:
-        self.service.stop(timeout_seconds=timeout_seconds)
+        self, *, timeout_seconds: float | None = None
+    ) -> dict[str, Any]:
+        limit = self.timeout_seconds if timeout_seconds is None else timeout_seconds
+        return self.service.stop(timeout_seconds=limit).as_dict()
 
 
 __all__ = [

@@ -345,19 +345,20 @@ def test_a_cli_catalog_that_cannot_be_read_says_why_and_one_not_saved_yet_stays_
     from types import SimpleNamespace
     from agent_rocko.native_cli_model_catalog_store import NativeCliModelCatalogStore, TRANSPORTS
 
-    def broken():
+    def broken(_component=None):
         raise OSError("disk error at /home/x")
 
     store = object.__new__(NativeCliModelCatalogStore)
     store.runtime = SimpleNamespace(record=lambda _component: None)
     store.claude = SimpleNamespace(record=broken)
+    store.codex = SimpleNamespace(record=lambda: None)
     shown = store.snapshot()
     assert shown[TRANSPORTS["cli.claude"]]["status"] == "unavailable"
     row, = _rows(app_log, "native_cli_catalog.read_failed")
     assert row["failure"]["code"] == "catalog_or_record_unreadable" and row["correlation"]["component_id"] == "cli.claude"
     assert "/home/x" not in json.dumps(row)
 
-    def missing():
+    def missing(_component=None):
         raise FileNotFoundError("no catalog")
 
     store.claude = SimpleNamespace(record=missing)
@@ -366,7 +367,7 @@ def test_a_cli_catalog_that_cannot_be_read_says_why_and_one_not_saved_yet_stays_
     store.snapshot()
     assert len(_rows(app_log, "native_cli_catalog.read_failed")) == 1, "no saved list yet is not a failure"
 
-    def earlier_release():  # Fix round B5: _read's ValueError, a list saved for an earlier release.
+    def earlier_release(_component=None):  # Fix round B5: _read's ValueError, a list saved for an earlier release.
         raise ValueError("CLI catalog identity or shape differs")
 
     store.claude = SimpleNamespace(record=earlier_release)
@@ -388,6 +389,7 @@ def test_a_declined_or_lapsed_card_is_a_decision_and_a_failed_call_still_fails()
 
     written = []
     server = object.__new__(cts.ChatToolServer)
+    server.on_stream_event = None
     server._record = lambda kind, row: written.append(_as_written(kind, row))
     for code in ("approval_declined", "approval_not_answered"):
         server._row("tool.x", "failed", invocation_id="inv-1", code=code)

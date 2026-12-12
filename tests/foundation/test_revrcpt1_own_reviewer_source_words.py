@@ -32,7 +32,7 @@ def test_the_header_says_how_the_requirement_is_met_and_keeps_the_duty():
     words = fab.OWN_SOURCE_REVIEW
     assert "read each changed file it names in full, in this copy" in words  # (a) the duty stays
     assert "AR's record of the copy you read is the evidence" in words  # (b)
-    assert "no application.* receipt is needed or possible here" in words
+    assert "no additional application.* receipt is needed" in words
     assert "Do not block for a missing receipt; block only for what you find in the files" in words  # (c)
     assert "do not claim a read you did not make" in words
     assert "absent in this copy: check that it is gone and say so" in words  # (d)
@@ -51,7 +51,7 @@ def test_a_real_reviewer_prompt_holding_the_requirement_gets_the_words_before_it
     prompt = asked[0]["prompt"]
     assert fab.OWN_SOURCE_REVIEW in prompt and brief in prompt
     assert prompt.index(fab.OWN_SOURCE_REVIEW) < prompt.index("Host source-review requirement")
-    assert prompt.index("are not available here") < prompt.index(fab.OWN_SOURCE_REVIEW)
+    assert prompt.index("with your own tools") < prompt.index("no additional application.* receipt is needed")
 
 
 def test_a_mediated_reviewer_s_brief_is_unchanged_byte_for_byte():
