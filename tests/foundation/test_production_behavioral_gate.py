@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import sys
 import unittest
 import uuid
@@ -386,7 +387,8 @@ def test_plain_test_functions_run_beside_test_case_methods(tests_root, load):
     if load == "regression":
         suite = self_build_regression_checks._candidate_suite(tests_root)
     else:
-        suite = self_build_baseline_checks._suite(tests_root, [plain, failing, classic])
+        suite, missing = self_build_baseline_checks._suite(tests_root, [plain, failing, classic])
+        assert missing == 0
     # Three tests ran; the plain failing one really ran and failed; helper() is not a test.
     assert _outcome(suite) == (3, 1, 0)
 
@@ -428,6 +430,7 @@ def test_a_new_test_file_runs_alone_so_it_cant_patch_the_unchanged_ones(tests_ro
     assert alone == {"tests": 1, "failures": 0, "errors": 0, "skipped": 0, "unexpected_successes": 0,
                      "expected_failures": 0}
     assert _outcome(self_build_regression_checks._candidate_suite(tests_root, exclude={new})) == (1, 0, 0)
+    shutil.rmtree(tests_root / "__pycache__", ignore_errors=True)
     sys.modules.pop(f"test_alone_a_{tag}", None)
     assert _outcome(self_build_regression_checks._candidate_suite(tests_root)) == (2, 1, 0)  # Together: patched.
     sys.modules.pop(f"test_alone_a_{tag}", None)

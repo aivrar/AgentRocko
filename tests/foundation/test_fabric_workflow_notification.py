@@ -122,8 +122,8 @@ def test_plain_success_replay_preserves_owner_context_route_and_lease(env, monke
     resolutions = []
     resolve = host.fabric._capsule_model_executor
 
-    def resolve_provider(capsule, *, role, dispatch_id):
-        provider = resolve(capsule, role=role, dispatch_id=dispatch_id)
+    def resolve_provider(capsule, *, role, dispatch_id, request_id=None):
+        provider = resolve(capsule, role=role, dispatch_id=dispatch_id, request_id=request_id)
         resolutions.append((capsule, role, dispatch_id, provider))
         return provider
 
@@ -375,7 +375,7 @@ def test_route_error_removes_active_cancellation(env, monkeypatch):
     error = ModelRouteExecutionUnavailable('resolver_unavailable', 'fixture route failure')
     before = host.history()
 
-    def fail_route(capsule, *, role, dispatch_id):
+    def fail_route(capsule, *, role, dispatch_id, request_id=None):
         assert (capsule.capsule_id, host.notice.request_id) in (
             host.fabric._active_chat_cancellations
         )
