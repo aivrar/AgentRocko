@@ -48,7 +48,7 @@ _RESOURCES = ("active_count", "active_process_count", "active_activity_count", "
 HOLDERS = ("update_in_progress", "chat_running", "workflow_active", "workflow_pending", "workflow_cleanup",
            "service_call", "resource_cleanup", "resource_held", "activity_held", "process_held",
            # Fix round 1: the asking chat's own turn (its end is awaited), and an idle ComfyUI whose stop failed.
-           "this_turn", "comfy_stop_failed")
+           "this_turn", "comfy_stop_failed", "workflow_delivery")
 _KINDS = frozenset({"chat", "model", "review", "verification", "build", "tts", "omni", "vme", "tool", "system"})
 
 
@@ -147,6 +147,12 @@ class ApplicationRestart:
             if holder is not None:
                 self._note(holder, word)
                 return False
+            delivery = getattr(self.workflow, "delivery", None)
+            if delivery is not None:
+                holder = delivery.maintenance_holder()
+                if holder is not None:
+                    self._note(holder, word)
+                    return False
             with self._lock:  # A check asked since the copy above wins (request() merged it).
                 wanted = self._wanted or wanted
             word = wanted[0]
@@ -214,6 +220,9 @@ class ApplicationRestart:
         registry = getattr(self.fabric, "_application_services", None)
         if registry is not None:
             registry.end_application_maintenance()
+        delivery = getattr(self.workflow, "delivery", None)
+        if delivery is not None:
+            delivery.wake()
         with self._lock:
             self._written, self._taken, self._withdraw_failed = None, False, False
         self._row(outcome, None)
