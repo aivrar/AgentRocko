@@ -32,7 +32,12 @@ def test_terminal_drain_delivers_once_without_restarting_work(
                 draining_wait.set()
             return super().wait(timeout)
 
-    monkeypatch.setattr(runtime_module, '_Job', lambda: real_job(wake=Wake()))
+    def fake_job(*args, **kwargs):
+        job = real_job(*args, **kwargs)
+        job.wake = Wake()
+        return job
+
+    monkeypatch.setattr(runtime_module, '_Job', fake_job)
     class Deadline(threading.Event):
         reason = 'workflow_deadline'
 

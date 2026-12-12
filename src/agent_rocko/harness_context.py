@@ -67,7 +67,7 @@ def recalled_user_content(content: str, snapshot: str | None) -> str:
     if value["schema_version"] == 3:
         history = value.get("history", [])
         fields = {"stream_id", "sequence", "event_hash", "content_sha256", "excerpt", "truncated"}
-        if (not isinstance(history, list) or len(history) > 2 or any(
+        if (not isinstance(history, list) or len(history) > 3 or any(
             not isinstance(row, dict) or set(row) != fields
             or not isinstance(row["stream_id"], str) or not row["stream_id"].startswith("session/")
             or type(row["sequence"]) is not int or row["sequence"] < 1

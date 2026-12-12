@@ -152,9 +152,11 @@ def test_rejected_tool_retains_observation_without_executing_or_replaying(tmp_pa
     assert 'private' not in json.dumps(observation) and 'secret' not in json.dumps(observation)
     assert not any(event.event_type.startswith('mediated_tool.') or
         event.event_type in {'mediated_model_turn.model_observed', 'mediated_model_turn.completed'} for event in events)
+    expected_requests = 2 if (finish == 'tool_calls' and code == 'invalid_response') else 1
+    assert len(provider.requests) == expected_requests
     restarted, _ = _turn_runner(environment, provider, registry)
     with pytest.raises(ModelProviderError) as restored:
         restarted.run(request)
     assert restored.value.code == code and restored.value.response_observation.as_dict() == observation
-    assert len(provider.requests) == 1 and effects == []
+    assert len(provider.requests) == expected_requests and effects == []
     assert restarted._events(request.request_id) == events
