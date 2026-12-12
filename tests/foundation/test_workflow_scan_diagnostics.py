@@ -36,7 +36,7 @@ def _runtime(tmp_path):
 
 def _one_scan(runtime, monkeypatch, scan):
     monkeypatch.setattr(runtime, '_directory_page', scan)
-    monkeypatch.setattr(runtime, '_launch_pending', lambda: None)
+    monkeypatch.setattr(runtime, '_launch_pending', lambda *_args, **_kwargs: None)
     monkeypatch.setattr(runtime._wake, 'wait', lambda timeout: runtime._stop.set())
     runtime._state = 'running'
     runtime._dispatch()
@@ -69,9 +69,10 @@ def test_enumeration_logs_native_classification_and_actual_decision(
 def test_native_busy_retries_the_advanced_cursor_after_the_same_scan_delay(tmp_path, monkeypatch):
     scenario, runtime, logs = _runtime(tmp_path)
     clock = [0.0]
-    monkeypatch.setattr(runtime_module, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(runtime_module, 'time', SimpleNamespace(
+        monotonic=lambda: clock[0], time_ns=lambda: int(clock[0] * 1_000_000_000)))
     monkeypatch.setattr(runtime._wake, 'wait', lambda seconds: clock.__setitem__(0, clock[0] + seconds))
-    monkeypatch.setattr(runtime, '_launch_pending', lambda: None)
+    monkeypatch.setattr(runtime, '_launch_pending', lambda *_args, **_kwargs: None)
     calls = []
     empty = dict(items=[], failures=[], has_more=False, next_cursor=None)
 

@@ -2232,14 +2232,17 @@ def default_mediated_tool_registry(
             schema = lookup(tool_id, context.routing_binding)
         except MediatedToolPermissionDenied as exc:
             # Burst3: accept unambiguous MCP-prefixed or underscore aliases (e.g. mcp__ar__application_self_build_review_file
-            # or application_self_build_review_file) ONLY against tools already visible to this exact routing binding.
-            normalized = tool_id[len("mcp__ar__"):] if tool_id.startswith("mcp__ar__") else tool_id
-            visible = registry.manifest(context.routing_binding)["tools"]
-            matches = [
-                row["tool_id"]
-                for row in visible
-                if row["tool_id"] == normalized or row["tool_id"].replace(".", "_") == normalized
-            ]
+            # or application_self_build_review_file) ONLY against tools already visible to this exact routing binding
+            # (discovery_version >= 3; legacy v1/v2 keep exact canonical ID lookup).
+            matches: list[str] = []
+            if discovery_version >= 3:
+                normalized = tool_id[len("mcp__ar__"):] if tool_id.startswith("mcp__ar__") else tool_id
+                visible = registry.manifest(context.routing_binding)["tools"]
+                matches = [
+                    row["tool_id"]
+                    for row in visible
+                    if row["tool_id"] == normalized or row["tool_id"].replace(".", "_") == normalized
+                ]
             if len(matches) == 1:
                 schema = lookup(matches[0], context.routing_binding)
             else:
