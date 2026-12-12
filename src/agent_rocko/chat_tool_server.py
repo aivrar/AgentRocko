@@ -682,12 +682,12 @@ class ChatToolServer:
 
     # 5b: a card held open inside the CLI's call ----------------------------------------------------------------------
     def _hold_ends(self) -> float:
-        """When this card's wait ends (monotonic): the setting, the turn's own budget, the job's end and MAX_HOLD_SECONDS,
-        less the margin the turn keeps to answer."""
+        """When this card's wait ends (monotonic): the user's answer setting (up to MAX_HOLD_SECONDS),
+        or the turn's own budget / job's end less the 60 s margin the turn keeps to answer."""
         now = self.clock()
         ends = now + min(MAX_HOLD_SECONDS, self.answer_seconds if self.answer_seconds is not None else MAX_HOLD_SECONDS)
         if self.ends_at is not None:
-            ends = min(ends, self.ends_at)
+            ends = min(ends, self.ends_at - HOLD_MARGIN_SECONDS)
         try:
             window = self.control.approval_window()
         except Exception as noted:
@@ -697,8 +697,8 @@ class ChatToolServer:
                          correlation={"request_id": self.request_id, "card": str(self.counts.get("held", 0))})
             return now  # The turn's budget cannot be read: the card is not held (declined at once).
         if window is not None:
-            ends = min(ends, now + (window["deadline_at_ms"] * 1_000_000 - self.clock_ns()) / 1e9)
-        return ends - HOLD_MARGIN_SECONDS
+            ends = min(ends, now + (window["deadline_at_ms"] * 1_000_000 - self.clock_ns()) / 1e9 - HOLD_MARGIN_SECONDS)
+        return ends
 
     def _card_state(self, invocation_id: str) -> str | None:
         """How the card stands: None while it waits, else "approved" or a lapse reason ("ended" for anything else)."""
