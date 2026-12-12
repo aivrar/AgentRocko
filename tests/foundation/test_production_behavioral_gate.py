@@ -160,8 +160,8 @@ def test_the_sealed_source_holds_every_file_the_updater_compares():
         for folder, directories, files in os.walk(root / directory):
             directories[:] = sorted(name for name in directories if name not in skipped and not name.endswith('.egg-info'))
             relative = Path(folder).relative_to(root).as_posix()
-            if relative == 'native/windows_host' or relative.startswith('native/windows_host/'):
-                directories[:] = []  # A candidate leaves the whole host out, and the updater keeps the installed one.
+            if relative in {'native/windows_host', 'native/bootstrap'} or relative.startswith(('native/windows_host/', 'native/bootstrap/')):
+                directories[:] = []  # A candidate leaves standalone host/setup C sources out, and the updater keeps the installed copy.
                 continue
             compared += [f'{relative}/{name}' for name in files if not name.endswith(('.pyc', '.pyo'))]
     assert 'native/windows_guardian/build.rs' in compared and 'native/windows_guardian/resources/startup.rc' in compared
