@@ -20,7 +20,20 @@ def adoption(installed):
     target = load_optional_component_catalog()
     additions = {'inference.strata', 'inference.tqllm', 'inference.magnitude'}
     base = {**target, 'components': [r for r in target['components'] if r['id'] not in additions]}
-    presets = dict(schema_version='1.0.0', product_id='agent-rocko', presets=[])
+    base_preset = dict(
+        preset_id='local.llama-cpp-stock', version='1.0.0', display_name='Local llama.cpp stock',
+        description='Fixture base preset for catalog adoption.', component_ids=['inference.llama-cpp.stock'],
+        supported_roles=['worker'], selection_capabilities=['inference.llama-cpp'],
+        task_hints=['stock'], selection_priority=4, model_binding='caller_supplied',
+    )
+    strata_preset = dict(
+        preset_id='local.strata', version='1.0.0', display_name='Local Strata',
+        description='Fixture added preset for catalog adoption.', component_ids=['inference.strata'],
+        supported_roles=['worker'], selection_capabilities=['inference.strata'],
+        task_hints=['strata'], selection_priority=5, model_binding='caller_supplied',
+    )
+    presets = dict(schema_version='1.0.0', catalog_id='agent-rocko.inference-fleet-presets/1',
+                   product_id='agent-rocko', presets=[base_preset])
     inputs = {'optional-components.json': base, 'inference-fleet-presets.json': presets}
     rows = list(csv.reader(io.StringIO(app.record.read_text())))
     for name, value in inputs.items():
@@ -39,7 +52,7 @@ def adoption(installed):
             dependency_identities=[]))))
     write(candidate/'config/product/optional-components.json', update.encoded(target))
     write(candidate/'config/product/inference-fleet-presets.json', update.encoded({**presets,
-        'presets': [dict(preset_id='local.strata', component_ids=['inference.strata'])]}))
+        'presets': [base_preset, strata_preset]}))
     write(candidate/'config/product/native-host-build-receipt.json', b'not application data')
     plan = app.plan(candidate, local_checkout=True)
     revision = app.prepare(candidate, bundle, plan=plan)
@@ -117,9 +130,9 @@ def test_dangling_preset_is_refused_before_creating_bundle(adoption):
     app, candidate, *_ = adoption
     path = candidate/'config/product/inference-fleet-presets.json'
     data = update.read_json(path)
-    data['presets'][0]['component_ids'] = ['inference.missing']
+    data['presets'][-1]['component_ids'] = ['inference.missing']
     write(path, update.encoded(data))
-    with pytest.raises(ValueError, match='Preset references'):
+    with pytest.raises(ValueError, match='references unknown component'):
         app.plan(candidate, local_checkout=True)
 
 
