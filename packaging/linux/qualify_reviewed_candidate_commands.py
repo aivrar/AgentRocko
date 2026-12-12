@@ -385,7 +385,7 @@ def _qualify(args: argparse.Namespace) -> dict[str, Any]:
             assembler,
             native_runner,
             catalog,
-            executable_paths={"python": sys.executable},
+            executable_paths={"python": Path(sys.executable).resolve(strict=True)},
             operation_log=debug_log,
         )
         registry = default_mediated_tool_registry(

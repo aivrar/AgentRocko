@@ -274,7 +274,7 @@ def _qualify_and_promote_plan(
             state_root / "self-build-plan-native-logs",
             containment=containment,
         ),
-        executable_paths={"python": sys.executable},
+        executable_paths={"python": Path(sys.executable).resolve(strict=True)},
         max_parallel=2,
         operation_log=log,
     )
