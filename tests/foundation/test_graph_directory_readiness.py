@@ -99,7 +99,7 @@ def test_graph_service_enforces_content_authority_and_live_revocation(tmp_path, 
     }
 
 
-@pytest.mark.parametrize("context_tokens", [8192, 16384])
+@pytest.mark.parametrize("context_tokens", [16384, 32768])
 def test_long_chat_compacts_and_recalls_exact_archive_without_repeating_work(tmp_path, context_tokens):
     fabric, worker = _capacity_fabric(tmp_path)
     worker.context_tokens = context_tokens

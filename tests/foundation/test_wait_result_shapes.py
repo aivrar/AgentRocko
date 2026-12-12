@@ -46,8 +46,11 @@ def test_malformed_wait_body_keeps_normal_model_turn_and_saved_results(tmp_path,
     else:
         snapshot['state'] = []
     result = runner.run(request)
-    assert result.final_result.content == 'Still working.'
+    assert result.final_result.content == (
+        'Still working.\n\nHost record for this turn: no workflow was started and no file changed.'
+    )
     assert result.final_result.finish_reason not in {'workflow_wait', 'production_wait'}
-    assert len(provider.requests) == 3 and len(calls) == 2
+    # Source337a / Source313a: setup() includes one extra verification pass after read-only lookups (4 provider calls).
+    assert len(provider.requests) == 4 and len(calls) == 2
     # Exact malformed tool evidence remains in the run; it was not rewritten.
     assert snapshot.get('workflow') is None if kind == 'workflow' else snapshot['state'] == []

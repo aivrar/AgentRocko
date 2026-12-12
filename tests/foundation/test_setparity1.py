@@ -33,6 +33,7 @@ PYTHON = {"endpoint": "http://127.0.0.1:1234", "windows_python": "/mnt/c/Python/
 CARD = [("safety_self_install", {"safety_self_install": True}),
         ("full_auto_skip_stops", {"full_auto_skip_stops": ["write_back"]}),
         ("full_auto_never_asks", {"full_auto_never_asks": "UNLOCK"}),
+        ("unrestricted_browser", {"unrestricted_browser": True}),
         ("windows_python", {"lm_studio": PYTHON}),
         ("payload_folder", {"payload_folder": "E:\\AR-payload"}),
         ("payload_address", {"payload_address": "https://files.example.org/ar"})]
@@ -202,7 +203,7 @@ SCRIPT = """
   // Fix round 1: a save made for another revision shows what each would be after it.
   assert.deepEqual(personOnlySettingValues({ full_auto_never_asks: 'UNLOCK', full_auto_skip_stops: ['write_back'],
     payload_folder: 'E:/AR-payload' }), [
-    'Self-builds that change safety checks: off', 'Full auto never asks: on',
+    'Self-builds that change safety checks: off', 'Full auto never asks: on', 'Unrestricted browser mode: off',
     'The Full auto stops that run without asking: write_back', 'The Windows Python executable: none',
     'The AR payload folder: E:/AR-payload', 'The AR payload address: none']);
 """
