@@ -115,7 +115,8 @@ def _seam(tmp_path, monkeypatch, authority, root, jobs, editable, deletable=()):
     _files_over(root, monkeypatch)
     options = {"experiment_id": EXPERIMENT, "editable_paths": list(editable), "deletable_paths": list(deletable)}
     fabric = SimpleNamespace(workspace_experiments=authority, task_workspace_authority=SimpleNamespace(
-        assignment_context=lambda capsule_id, original: {"state": "active", "options": options}))
+        assignment_context=lambda capsule_id, original: {"state": "active", "options": options},
+        reserve_capture=lambda *args: None))
 
     def run(step="edit", workflow="wf-1"):
         return fab.run_worker(fabric, executor=cli, capsule_id="w1", spec={"workload_id": step},

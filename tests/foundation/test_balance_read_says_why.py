@@ -80,8 +80,9 @@ def stand_in(tmp_path, monkeypatch):
             return super().connection("127.0.0.1", port["value"], secure=False)
 
     monkeypatch.setattr(balance, "HTTPExecutionControl", ToStandIn)
-    for name in ("_rows", "_last_failure", "_ceilings", "_unsaved"):
+    for name in ("_rows", "_last_failure", "_ceilings"):
         monkeypatch.setattr(cooling, name, {}, raising=False)
+    monkeypatch.setattr(cooling, "_unsaved", [], raising=False)
     monkeypatch.setattr(cooling, "_path", None, raising=False)
     for name in ("_limits", "_balances", "_tried", "_checking"):
         monkeypatch.setattr(account_facts, name, {})

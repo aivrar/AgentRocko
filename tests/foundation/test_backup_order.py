@@ -39,8 +39,9 @@ class Log:
 
 @pytest.fixture
 def log(monkeypatch, tmp_path):
-    for name in ("_rows", "_last_failure", "_ceilings", "_unsaved"):
+    for name in ("_rows", "_last_failure", "_ceilings"):
         monkeypatch.setattr(cooling, name, {}, raising=False)
+    monkeypatch.setattr(cooling, "_unsaved", [], raising=False)
     monkeypatch.setattr(backup_order, "_open", {}, raising=False)
     monkeypatch.setattr(backup_order, "_waited", OrderedDict(), raising=False)
     cooling.use_path(tmp_path / "route-state.json")

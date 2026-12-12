@@ -2373,9 +2373,22 @@ class InferenceModelFleetManager:
     ) -> tuple[InferenceModelLaunchConfiguration, dict[str, Any], Any]:
         """W19.5 review P2-4: build status directly from an already-captured route record without re-reading SQLite."""
         configuration = InferenceModelLaunchConfiguration.from_dict(record["configuration"])
+        supervisor = self._supervisors.get(configuration.instance_id)
+        if "status" in getattr(self, "__dict__", ()):
+            if include_configuration:
+                status = self.status(
+                    configuration.instance_id,
+                    probe_health=probe_health,
+                    include_configuration=True,
+                )
+            else:
+                status = self.status(
+                    configuration.instance_id,
+                    probe_health=probe_health,
+                )
+            return configuration, status, supervisor
         snapshot = self.worker_lifecycle.get(configuration.component_id)
         contained = self.containment.active(component_id=configuration.component_id)
-        supervisor = self._supervisors.get(configuration.instance_id)
         status = self._status_from(
             record,
             snapshot,
