@@ -52,7 +52,7 @@ class Assembler:
         manifest = {"schema_version": 1, "lock_sha256": component_pack_lock_sha256(lock),
                     "python": "3.12.14", "packages": {"vllm": "0.28.0"}, "tree": tree}
         (runtime / "runtime-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        proof, _ = verify_runtime(target, lock)
+        proof, _ = verify_runtime(target, lock, cached={})
         return proof
 
     def recover_stopped(self, *args):

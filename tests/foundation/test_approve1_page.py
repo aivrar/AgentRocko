@@ -102,7 +102,7 @@ def test_a_send_is_allowed_while_a_card_waits_and_never_while_a_turn_runs():
     client = (UI / "conversation-client.js").read_text(encoding="utf-8")
     assert '(handle.phase === "ready" || (handle.phase === "waiting_approval" && handle.activeTurn === null)) &&' in client
     assert 'const replacesCard = selected.phase === "waiting_approval" && selected.activeTurn === null;' in client
-    assert 'if ((selected.phase !== "ready" && !replacesCard) || !selected.hydrated' in client
+    assert '((selected.phase !== "ready" && !replacesCard) || !selected.hydrated' in client
 
 
 def test_the_card_has_decline_beside_approve_wired_to_the_client():

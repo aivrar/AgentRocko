@@ -109,12 +109,16 @@ def test_ordinary_writes_cannot_adopt_fingerprint(tmp_path, writer):
         if writer == "single":
             current.record_component_state("cli.grok", status="absent", expected_revision=1)
         elif writer == "transaction":
-            target = next(row for row in current.catalog["components"] if row["id"] == "cli.codex")["target"]
+            entry = next(
+                row for row in current.catalog["components"]
+                if row["target"]["qualification_status"] == "qualified" and not row.get("depends_on")
+            )
+            target = entry["target"]
             current.apply_install_transaction(
                 expected_revision=1, operation_id="unrelated-write",
-                component_updates={"cli.codex": {
+                component_updates={entry["id"]: {
                     "installed_version": target["version"], "installed_ref": target["ref"],
-                    "shared_dependency_groups": [],
+                    "shared_dependency_groups": list(entry.get("shared_dependency_groups") or []),
                 }}, dependency_group_updates={},
             )
         else:

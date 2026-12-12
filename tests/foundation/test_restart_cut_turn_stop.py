@@ -15,7 +15,7 @@ SCRIPT = """
   const turn = (requestId, status) => ({ requestId, status, user: { content: 'hi' }, assistant: null });
   const handle = (phase, last, extra = {}) => ({
     key: 'k', capsule: { capsuleId: 'rocko', sessionId: 's', status: 'active' }, phase,
-    remoteRequests: [], delegatedWork: [], activityError: null, activeTurn: null,
+    remoteRequests: [], delegatedWork: [], activityError: null, activeTurn: null, followUp: null,
     turns: [turn('r-0', 'completed'), last], activityTurns: [], hasOlder: false, streamSequence: 3,
     streamHeadSha256: null, error: null, hydrated: true, hot: true, subscribers: new Set(['page']),
     activityWatcher: { references: 1, checking: false }, ...extra });

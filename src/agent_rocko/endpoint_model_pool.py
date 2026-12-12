@@ -187,6 +187,7 @@ class EndpointModelPool:
                     or not math.isfinite(seconds) or not 0.1 <= seconds <= 3600):
                 raise ValueError("Endpoint timeout ceiling must be between 0.1 and 3600 seconds")
         self.transports = transport_owner if transport_owner is not None else EndpointTransportOwner()
+        self._staging_lock = threading.Lock()
         self._publication_lock = threading.Lock()
         self._adapter_factory = adapter_factory
         self._configurations = configurations
@@ -242,7 +243,7 @@ class EndpointModelPool:
     def update_primary_model(self, row, timeout, *, before_publish=None):
         """Publish a model-only change. Already-issued handles retain their adapter and share admission."""
         ref = row["route_ref"]
-        with self._publication_lock:
+        with self._staging_lock, self._publication_lock:
             old = self.executor(ref)
             adapter = copy(old.adapter)
             adapter.route = replace(old.route, model=row["model"])
@@ -270,37 +271,42 @@ class EndpointModelPool:
         """Rebuild the selected direct route from its saved row and current key (a new address or API key).
         Already-issued handles retain their adapter and share admission."""
         ref = row["route_ref"]
-        with self._publication_lock:
-            old = self.executor(ref)
+        with self._staging_lock:
+            with self._publication_lock:
+                old = self.executor(ref)
             if "transport" in row or getattr(old.adapter, "local_transport", None) is not None:
                 raise ValueError("A bridged route keeps its bridge until restart")
             staged = type(self)([row], credentials, provider_limits=provider_limits, adapter_factory=self._adapter_factory,
                                 transport_owner=self.transports, timeout_ceilings={ref: timeout})
             built = staged._executors[ref]
             executor = _PoolExecutor(built.adapter, built._capacity, built.model_output_tokens, permits=old._permits)
-            if before_publish is not None:
-                before_publish()
-            self._executors = {**self._executors, ref: executor}
-            self._configurations = [row if item["route_ref"] == ref else item for item in self._configurations]
-            self._catalog = [staged._catalog[0] if item["route_ref"] == ref else item for item in self._catalog]
+            with self._publication_lock:
+                if before_publish is not None:
+                    before_publish()
+                self._executors = {**self._executors, ref: executor}
+                self._configurations = [row if item["route_ref"] == ref else item for item in self._configurations]
+                self._catalog = [staged._catalog[0] if item["route_ref"] == ref else item for item in self._catalog]
             return executor
 
     def _append_routes(self, additions, credentials, provider_limits, before_publish, ceilings=None, position=None):
-        with self._publication_lock:
+        with self._staging_lock:
+            with self._publication_lock:
+                base_configs = list(self._configurations)
+                index = len(base_configs) if position is None else position
             # Validate the merged count, bytes and uniqueness before constructing
             # anything. The staged pool makes no requests and owns no new bridge.
-            index = len(self._configurations) if position is None else position
-            merged = normalize_endpoint_configurations(self._configurations[:index] + additions + self._configurations[index:])
+            merged = normalize_endpoint_configurations(base_configs[:index] + additions + base_configs[index:])
             staged = type(self)(additions, credentials, provider_limits=provider_limits,
                 adapter_factory=self._adapter_factory, transport_owner=self.transports, timeout_ceilings=ceilings)
-            executors = {**self._executors, **staged._executors}
-            catalog = self._catalog[:index] + staged._catalog + self._catalog[index:]
-            if before_publish is not None:
-                before_publish()
-            # Readers may retain either list. Publish its complete backing map first.
-            self._executors = executors
-            self._catalog = catalog
-            self._configurations = merged
+            with self._publication_lock:
+                executors = {**self._executors, **staged._executors}
+                catalog = self._catalog[:index] + staged._catalog + self._catalog[index:]
+                if before_publish is not None:
+                    before_publish()
+                # Readers may retain either list. Publish its complete backing map first.
+                self._executors = executors
+                self._catalog = catalog
+                self._configurations = merged
 
     @classmethod
     def from_file(cls, path, credentials, *, provider_limits, transport_owner=None):

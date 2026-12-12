@@ -81,7 +81,7 @@ def test_current_projection_has_only_documented_legacy_deltas():
     memory = actual["application.orchestrators.memory_save"]
     assert memory["effect"] == "external_effect" and memory["approval_required"] is True
     assert memory["required_authorities"] == ["application.service.invoke", "application.service.read", "tool.invoke"]
-    assert legacy.catalog_sha256 == "103b953076877b324e9f6b6e6de8e711a36764ee3cf03e8fc38fd2413d9b9aab"
+    assert legacy.catalog_sha256 == "2bdc4bcb87c68e247a272480fe604fefadec50bb0afb4d310dd401e599cfd531"
     assert legacy.resolve("application.orchestrators.create", "1.0.0").definition.definition_sha256 == (
         "b907cd96e9fd7efef1846355a0a38263bccb4bda2a6df16ca3fd50d889d7f987")
     current = default_harness_routing_policy()
@@ -93,7 +93,7 @@ def test_current_projection_has_only_documented_legacy_deltas():
     assert set(current_role.authorities) - set(prior_role.authorities) == {
         "media.read", "omni.observe", "tts.observe"}
     assert set(current_role.allowed_skills) - set(prior_role.allowed_skills) == {
-        "omni-comfy.observe", "tts.observe", "vme-media.observe"}
+        "engineering.upstream-bugfix-pr", "omni-comfy.observe", "tts.observe", "vme-media.observe"}
     assert replace(current_role, version=prior_role.version,
                    instructions=prior_role.instructions,
                    authorities=tuple(a for a in current_role.authorities if a in prior_role.authorities),

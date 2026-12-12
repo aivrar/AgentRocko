@@ -104,6 +104,8 @@ def test_affinity_restore_failure_stops_chunk_before_verification_or_retry(tmp_p
     def infer(*a, **k):
         inferences.append(1)
         return [0.1]*20, 20
+    import sys
+    monkeypatch.setitem(sys.modules, 'audio_processing', SimpleNamespace(post_process=lambda *a, **k: None))
     namespace = dict(Path=Path, httpx=SimpleNamespace(Client=object), uuid=uuid, time=time,
         logger=logging.getLogger(__name__), _ts=lambda:'test', OUTPUT_DIR=tmp_path,
         _infer_via_worker=infer, post_process=lambda *a:None,

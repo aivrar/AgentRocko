@@ -21,6 +21,7 @@ def test_frozen_foreign_sources_stay_bound_without_grant_transfer(tmp_path,monke
     s,runtime,transport=setup(tmp_path,monkeypatch)
     for adapter in (s.worker,s.reviewer):
         adapter.native_tool_owner=False
+        adapter.host_only_exchange=True
         adapter.context_tokens=32768
     authority=s.fabric.task_execution_authority
     authority.grant(permissions.USER,capsule_id='rocko',request_id='requirements-user',prompt=permissions.PROMPT,
@@ -32,7 +33,7 @@ def test_frozen_foreign_sources_stay_bound_without_grant_transfer(tmp_path,monke
             blocking_findings=[],suggested_tasks=[])
     backup=_Adapter('reviewer',lambda doc:json.dumps(approve(doc)))
     backup.route=replace(backup.route,model='research-backup')
-    backup.native_tool_owner=False;backup.context_tokens=32768
+    backup.native_tool_owner=False;backup.host_only_exchange=True;backup.context_tokens=32768
     s.resolver.executors['model-route:backup']=backup
     _create_route_bound_capsule(s.fabric,capsule_id='research-backup',capsule_kind='reviewer',model_route_ref='model-route:backup')
     s.resolver.configured_model_routes=lambda:[dict(route_ref=ref,provider_id=adapter.route.provider_id,

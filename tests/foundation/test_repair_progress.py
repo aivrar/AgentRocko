@@ -76,8 +76,13 @@ def _finished(status, reason, scopes=None, evidence=None):
 def test_a_follow_up_after_a_re_review_that_changed_nothing_is_refused():
     def check(snapshots, results=None):
         results = iter(results or [frozenset(), frozenset()])
-        fake = SimpleNamespace(_finished_in_request=lambda continuation: iter(snapshots),
-                               _test_result=lambda snapshot: next(results))
+        fake = SimpleNamespace(
+            _finished_in_request=lambda continuation: iter(snapshots),
+            _test_result=lambda snapshot: next(results),
+            _sealed_candidates=lambda snapshot: SimpleNamespace(
+                seals=frozenset(), referenced=frozenset(), unsure=False
+            ),
+        )
         OrchestrationWorkflowController._refuse_progressless_rereview(fake, {})
     rereview = _finished("blocked", "review_blocked: still wrong")
     edited = _finished("blocked", "workload_execution_failed: wa", {"edit": ["a.py"]})

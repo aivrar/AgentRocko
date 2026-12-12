@@ -61,7 +61,8 @@ def test_a_reply_saves_the_reasoning_its_call_ran_with_on_every_route_kind(execu
     ("deepseek", "https://api.deepseek.com", "remote_allowed", None, None, None, None),
     ("agent-rocko-local", "http://127.0.0.1:8010/v1", "local_only", None, "high", None, "high"),
     ("lmstudio", "http://127.0.0.1:1234/v1", "local_only", None, "low", {"low": "effort_low"}, "low"),
-    ("lmstudio", "http://127.0.0.1:1234/v1", "local_only", None, "low", None, None),
+    ("lmstudio", "http://127.0.0.1:1234/v1", "local_only", None, "low", None, "low"),
+    ("lmstudio", "http://127.0.0.1:1234/v1", "local_only", None, "low", {}, None),
 ])
 def test_dispatch_and_reply_label_only_the_reasoning_sent_on_the_wire(provider, endpoint, privacy, setting, effort, forms, expected):
     route = ModelRoute(provider, endpoint, "model", privacy)

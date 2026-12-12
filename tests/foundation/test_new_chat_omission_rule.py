@@ -255,8 +255,14 @@ def test_mixed_versions_give_the_model_what_an_all_listed_build_gives(tmp_path):
         for number, retain, prompt in ((2, False, 'After the new chat'), (3, True, 'After the child')):
             versions.append(_load(fabric, start(fabric, number, retain_recent=retain)).schema_version)
             fabric.chat(capsule_id='rocko', request_id=f'after-{number}', prompt=prompt)
-            contexts.append([(item.role, re.sub(r'[0-9a-f]{64}', 'H', item.content))
-                             for item in executor.requests[-1].messages])
+            contexts.append([
+                (item.role, re.sub(
+                    r'Installation birth: [0-9T:.+-]+Z',
+                    'Installation birth: T',
+                    re.sub(r'[0-9a-f]{64}', 'H', item.content),
+                ))
+                for item in executor.requests[-1].messages
+            ])
         runs.append((versions, contexts))
     assert runs[0][0] == [2, 1] and runs[1][0] == [1, 1]
     assert runs[0][1] == runs[1][1]

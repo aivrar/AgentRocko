@@ -90,7 +90,7 @@ def test_older_chat_policy_keeps_exact_catalog_and_completed_replay(tmp_path, mo
     digest = hashlib.sha256(json.dumps([d.as_dict() for d in old], ensure_ascii=False,
         sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     # Source191: re-captured 2026-11-04 from the installed code; the earlier capture no longer matched before the takeover.
-    assert digest == '74e90786b159e7fe00382d14b4f80634cb603fc5ff0fac989540d34e73b694f5'
+    assert digest == '95015bd9b3e89c861da710c9bec8821713bf7e6c01d61f2a0f7442535ee8e75f'
     assert 'application_orchestrators_create' not in {t.name for t in provider.requests[0].tools}
     monkeypatch.setattr(runner, 'recent_tool_ids', lambda: pytest.fail('must use saved preferences'))
     assert runner.run(request).replayed

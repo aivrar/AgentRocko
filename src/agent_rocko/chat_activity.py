@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .model_provider import ModelStreamEvent, request_reasoning_level, thinking_form_for
+from .model_provider import ModelStreamEvent, lmstudio_level, request_reasoning_level, thinking_form_for
 from .operation_debug_log import activity_detail
 
 
@@ -48,9 +48,11 @@ def model_activity_identity(executor, *, request=None, observed_model=None, obse
         effort = wire_effort
     elif effort is None and request is not None:
         source = getattr(executor, "delegate", executor)
-        form = thinking_form_for(request, getattr(source, "thinking_forms", None),
-                                 getattr(source, "forced_thinking_form", None))
-        effort = request_reasoning_level(executor.route, request, form)
+        forms = getattr(source, "thinking_forms", None)
+        form = thinking_form_for(request, forms, getattr(source, "forced_thinking_form", None))
+        effort = request_reasoning_level(executor.route, request, form) or lmstudio_level(
+            executor.route, request, form, forms
+        )
     if effort not in {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}:
         effort = None
     cli = executor.route.provider_id in COMMAND_FLAG_ROUTES

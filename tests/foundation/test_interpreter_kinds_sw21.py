@@ -37,6 +37,7 @@ def selected_wrapped_environment(root: Path) -> tuple[Path, dict]:
     from agent_rocko.python_environment import LAUNCHER
     (environment / "bin" / "python").write_text(LAUNCHER.format(  # The launcher names its folder: written again.
         python=IMAGE, launcher=Path(group_launch.__file__).resolve(), environment=environment), encoding="utf-8")
+    receipt["environment"] = environment.name
     receipt["identity"] = group_launch.identity(str(environment))
     data = json.dumps(receipt).encode()
     (environment / group_launch.RECEIPT).write_bytes(data)

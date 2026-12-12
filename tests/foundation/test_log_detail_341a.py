@@ -306,8 +306,8 @@ def _stand_in_sdk(messages, error):
 
 def test_s3_a_stream_left_by_an_exception_still_says_every_open_response():
     import asyncio
-    sdk = _stand_in_sdk([_Event(_start("msg_own", 11)), _Event(_start("msg_nested", 12), "toolu_parent")],
-                        RuntimeError("the stream broke"))
+    # Single-agent run_job flushes its open response when the stream raises an exception.
+    sdk = _stand_in_sdk([_Event(_start("msg_own", 11))], RuntimeError("the stream broke"))
 
     def run():
         with pytest.raises(RuntimeError, match="the stream broke"):
@@ -315,10 +315,38 @@ def test_s3_a_stream_left_by_an_exception_still_says_every_open_response():
                                        proxy_port=1, internet=False, sdk=sdk))
     lines = _said(run)
     turns = [line for line in lines if line.get("event") == "turn"]
-    assert sorted((line["usage"]["input_tokens"], line.get("nested")) for line in turns) == [
-        (11, None), (12, True)], lines
+    assert [(line["usage"]["input_tokens"], line.get("nested")) for line in turns] == [(11, None)], lines
     assert [line["event"] for line in lines if line.get("event") != "turn"] == ["model"], (
         "nothing else the worker prints changed")
+
+    # Single-agent run_job still refuses a parent-tagged event, and flushes any prior open response.
+    nested_sdk = _stand_in_sdk([_Event(_start("msg_own", 11)), _Event(_start("msg_nested", 12), "toolu_parent")],
+                               RuntimeError("should refuse before this"))
+
+    def run_nested():
+        with pytest.raises(worker.SdkBoundaryError, match="nested agent"):
+            asyncio.run(worker.run_job("p", model="m", effort="low", max_output_tokens=10, timeout_seconds=5,
+                                       proxy_port=1, internet=False, sdk=nested_sdk))
+    nested_lines = _said(run_nested)
+    assert [(line["usage"]["input_tokens"], line.get("nested"))
+            for line in nested_lines if line.get("event") == "turn"] == [(11, None)], nested_lines
+
+    # _TurnsSaid flushes every interleaved open response (top-level and nested) on exception.
+    responses = {}
+
+    def flush_multi():
+        async def _inner():
+            async with worker._TurnsSaid(responses):
+                worker._turn_event(_start("msg_own", 11), responses, None)
+                worker._turn_event(_start("msg_nested", 12), responses, "toolu_parent")
+                raise RuntimeError("the stream broke")
+
+        with pytest.raises(RuntimeError, match="the stream broke"):
+            asyncio.run(_inner())
+    multi_lines = _said(flush_multi)
+    multi_turns = [line for line in multi_lines if line.get("event") == "turn"]
+    assert sorted((line["usage"]["input_tokens"], line.get("nested")) for line in multi_turns) == [
+        (11, None), (12, True)], multi_lines
 
 
 # --- S2: a turn line moves none of the watch's judgements -------------------------------------------------------------

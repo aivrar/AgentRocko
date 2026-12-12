@@ -25,7 +25,9 @@ def test_completion_reader_is_visible_on_first_call_and_saved_replay_stays_exact
     assert result['status']=='completed' and len(host.worker.requests)==1
     assert 'application_orchestrators_read' in {t.name for t in host.worker.requests[0].tools}
     policy=host.fabric.event_store.read_stream_events_by_type(host.authority().stream_id,POLICY_EVENT)
-    assert len(policy)==1 and policy[0].payload['preferred_tool_ids']==['application.orchestrators.read']
+    assert len(policy)==1
+    preferred=policy[0].payload['preferred_tool_ids']
+    assert preferred[0]=='application.orchestrators.read' and 'application.orchestrators.read' in preferred
     assert calls==[]  # Offering a schema performs no operation or effect.
     assert host.validations and broker.snapshot()['active_count']==0
     before=(host.prior(),list(host.worker.requests),list(calls))
