@@ -27,9 +27,12 @@ def user_message(env, request, prompt=FOLLOWUP):
 
 
 def workflow(env, request, event):
-    specs = env.controller._journal('workspace-task').snapshot()['config']['original_workloads']
+    config = env.controller._journal('workspace-task').snapshot()['config']
+    specs = config['original_workloads']
+    file_scopes = config['policy'].get('file_scopes')
     return env.controller.create(workflow_id=request, owner_capsule_id='owner', workloads=specs,
-        policy={'max_workers': 1, 'max_repair_rounds': 0}, command_id='create-'+request,
+        policy={'max_workers': 1, 'max_repair_rounds': 0,
+                **({'file_scopes': file_scopes} if file_scopes else {})}, command_id='create-'+request,
         _continuation={'origin': dict(kind='user_message', stream_id=event.stream_id,
             event_id=event.event_id, event_hash=event.event_hash, capsule_id='owner')})
 
@@ -108,11 +111,9 @@ def test_continuation_is_prompt_bound_and_cannot_be_upgraded_to_new_grant(tmp_pa
     with pytest.raises(ValueError):
         env.auth.grant(USER, capsule_id='owner', request_id='mixed', prompt=FOLLOWUP,
             options={'continue_request_id': 'task', **OPTIONS})
-    workflow(env, 'followup', user_message(env, 'followup', 'Tampered input'))
-    request = env.controller._journal('followup').snapshot()['config']['original_request']
+    tampered = user_message(env, 'followup', 'Tampered input')
     with pytest.raises(MediatedToolPermissionDenied, match='exact original request'):
-        env.auth.assignment_context('worker', request)
-    assert env.controller.run(workflow_id='followup', run_id='bad-input')['status'] == 'blocked'
+        workflow(env, 'followup', tampered)
     assert continue_task(env) == proof
     assert len(env.auth._records(env.owner, 'task')) == 1 and not env.native.calls
 

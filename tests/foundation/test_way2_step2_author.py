@@ -383,13 +383,15 @@ def _step(owner, tmp_path, monkeypatch, *, job, known=(), grant=True):
     monkeypatch.setattr(built, 'implementation_graph', graph)
     cli = _cli(tmp_path / "cli-state")
     fabric = SimpleNamespace(self_build=built, implementation_graph=graph)
-    area = fab._area(cli, "self-build", "workload-" + SCOPE["request_workload_id"])
+    job_context = (_step_context(SCOPE["request_operation_id"], SCOPE["request_workload_id"]), object())
+    spec = {"workload_id": SCOPE["request_workload_id"]}
+    area = fab._area(cli, fab._self_build_area_key(job_context, capsule_id="author", spec=spec),
+                     "workload-" + SCOPE["request_workload_id"])
     try:
         result = fab.run_self_build_author(fabric, executor=cli, capsule_id="author",
-                                           spec={"workload_id": SCOPE["request_workload_id"]},
+                                           spec=spec,
                                            request=SimpleNamespace(request_id="req-1"), prompt="Do it.",
-                                           job_context=(_step_context(SCOPE["request_operation_id"],
-                                                                      SCOPE["request_workload_id"]), object()))
+                                           job_context=job_context)
     except fab.OwnToolsError as error:
         return error, asked, area, fabric
     return result, asked, area, fabric
@@ -518,7 +520,11 @@ def test_a_run_ar_s_own_stop_cuts_off_keeps_its_marker_and_copy_for_the_recovery
     job, seen = _stand_in_job(raises=Stopping())
     with pytest.raises(Stopping):
         _step(owner, tmp_path, monkeypatch, job=job)
-    area = fab._area(_cli(tmp_path / "cli-state"), "self-build", "workload-" + SCOPE["request_workload_id"])
+    spec = {"workload_id": SCOPE["request_workload_id"]}
+    job_context = (_step_context(SCOPE["request_operation_id"], SCOPE["request_workload_id"]), object())
+    area = fab._area(_cli(tmp_path / "cli-state"),
+                     fab._self_build_area_key(job_context, capsule_id="author", spec=spec),
+                     "workload-" + SCOPE["request_workload_id"])
     run, = _runs(area)
     assert run["ended"] is False and os.path.lexists(run["marker"]) and os.path.lexists(seen[0]["copy"])
 
@@ -599,7 +605,7 @@ def test_the_author_step_through_the_real_task_build_grant_takes_one_slot_and_re
     monkeypatch.setattr(fab, "cli_route_executor", lambda executor: executor)
     monkeypatch.setattr(fab, "_job_settings", lambda cli: None)
     cli = _cli(tmp_path / "cli-state")
-    made, results, original = [], [], scenario.worker.reply
+    made, results, seen_contexts, original = [], [], [], scenario.worker.reply
 
     def worker(document):
         if document["assignment"]["workload_id"] != "wa":
@@ -612,6 +618,7 @@ def test_the_author_step_through_the_real_task_build_grant_takes_one_slot_and_re
         monkeypatch.setattr(builtin, "mediated_tool_invocation_for_binding", invocation)
         context = _step_context(place.operation_id, place.workload_id, attempt=place.workload_attempt,
                                 lease_id=place.lease_id, fencing_token=place.fencing_token)
+        seen_contexts.append(context)
         for request_id in ("req-1", "req-2"):
             try:
                 results.append(fab.run_self_build_author(
@@ -647,7 +654,8 @@ def test_the_author_step_through_the_real_task_build_grant_takes_one_slot_and_re
     # with its code and the setting that sets it.
     assert isinstance(second, fab.OwnToolsError) and second.code == "candidate_limit_reached"
     assert '"Self-build candidates per request"' in str(second) and str(second).endswith("sets it for new requests")
-    area = fab._area(cli, "self-build", "workload-wa")
+    area = fab._area(cli, fab._self_build_area_key((seen_contexts[0], object()), capsule_id="build-author",
+                                                   spec={"workload_id": "wa"}), "workload-wa")
     assert [run.get("candidate_id") for run in _runs(area)] == [candidate_id, None]
     assert "candidate limit" in _runs(area)[1]["self_build_refused"]
     assert _runs(area)[1]["ok"] is False and fab.stop_said(_runs(area)[1])["reason"] == str(second)  # Fix 3, 4.
@@ -697,17 +705,19 @@ def test_a_real_author_job_becomes_a_sealed_candidate(owner, monkeypatch, tmp_pa
         graph.refresh()
         _published_status(graph, monkeypatch)
         monkeypatch.setattr(built, 'implementation_graph', graph)
+        job_context = (_step_context(SCOPE["request_operation_id"], SCOPE["request_workload_id"]), object())
+        spec = {"workload_id": SCOPE["request_workload_id"]}
         result = fab.run_self_build_author(SimpleNamespace(self_build=built, implementation_graph=graph),
                                            executor=cli, capsule_id="author",
-                                           spec={"workload_id": SCOPE["request_workload_id"]},
+                                           spec=spec,
                                            request=SimpleNamespace(request_id="req-real"), prompt="Add the value.",
-                                           job_context=(_step_context(SCOPE["request_operation_id"],
-                                                                      SCOPE["request_workload_id"]), object()))
+                                           job_context=job_context)
         candidate_id = json.loads(result.content)["candidate_id"]
         assert built.candidate(candidate_id)["approval"]["approved_by"] == "task-grant/grant-event"
         assert built.assembler.read_candidate_file(built.assembler.load_candidate(candidate_id),
                                                    "src/agent_rocko/value.py") == VALUE
-        area = fab._area(cli, "self-build", "workload-" + SCOPE["request_workload_id"])
+        area = fab._area(cli, fab._self_build_area_key(job_context, capsule_id="author", spec=spec),
+                         "workload-" + SCOPE["request_workload_id"])
         run, = _runs(area)
         assert run["ended"] is True and run["ok"] is True and not os.path.lexists(run["copy"])
     finally:

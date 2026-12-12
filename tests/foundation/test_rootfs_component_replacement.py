@@ -270,7 +270,7 @@ def test_review_rejects_non_rootfs_pending_and_duplicate_selections(
     )
 
     with pytest.raises(RootfsComponentReplacementError, match="rootfs lifecycle"):
-        _review(authority, component_ids=["cli.codex"])
+        _review(authority, component_ids=["inference.llama-cpp.stock"])
     catalog = copy.deepcopy(load_optional_component_catalog())
     vllm = next(
         item for item in catalog["components"] if item["id"] == "inference.vllm"

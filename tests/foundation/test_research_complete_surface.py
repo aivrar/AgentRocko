@@ -38,13 +38,50 @@ ADDED_SINCE_V33={'deferred_known_tool_ids','backtracked_schema_count','schema_fi
     'native_counter_call_count','named_tool_ids'}
 
 
+def _expected_v45_from_v33_tool(tool):
+    if tool.name != 'context_read_tool_result':
+        return tool
+    from agent_rocko.model_tool_contracts import ModelToolDefinition
+    params = {
+        key: ({k: ({**v, 'maximum': 32768} if k == 'limit' else dict(v)) for k, v in val.items()}
+              if key == 'properties' else ('offset', 'result') if key == 'required' else val)
+        for key, val in tool.parameters.items()
+    }
+    return ModelToolDefinition(
+        name=tool.name,
+        description=tool.description.replace('limit up to8192', 'optional limit up to 32768 (default 32768)', 1),
+        parameters=params,
+        strict=tool.strict,
+    )
+
+
 def assert_same_page_as_v33(new,old):
-    """The current version gives the same tools and bindings as a saved v33, and the same value for every
-    visibility entry v33 had; the only difference is exactly the entries added since."""
-    assert new[0]==old[0] and new[1]==old[1]
+    """The current version gives the same tools and bindings as a saved v33 (with v45's intentional
+    context_read_tool_result limit upgrade), and the same value for every visibility entry v33 had;
+    the only difference is exactly the entries added since."""
+    from agent_rocko.mediated_context_tools import context_read_definitions
+    expected_tools = tuple(_expected_v45_from_v33_tool(tool) for tool in old[0])
+    assert new[0] == expected_tools
+    expected_bindings = dict(old[1])
+    if 'context_read_tool_result' in expected_bindings:
+        current_reader = context_read_definitions()[CURRENT_CONTEXT_VERSION]
+        expected_bindings['context_read_tool_result'] = replace(
+            expected_bindings['context_read_tool_result'],
+            tool_version=current_reader.version,
+            definition_sha256=current_reader.definition_sha256,
+        )
+    assert dict(new[1]) == expected_bindings
     assert set(old[2])<=set(new[2]) and set(new[2])-set(old[2])==ADDED_SINCE_V33,set(new[2])^set(old[2])
-    changed=sorted(key for key in old[2] if new[2][key]!=old[2][key])
-    assert not changed,changed
+    if 'context_read_tool_result' in expected_bindings:
+        v33_reader = next(t for t in old[0] if t.name == 'context_read_tool_result')
+        v45_reader = next(t for t in expected_tools if t.name == 'context_read_tool_result')
+        from agent_rocko.mediated_model_tools import context_encoded
+        schema_delta = len(context_encoded(v45_reader.as_dict())) - len(context_encoded(v33_reader.as_dict()))
+        assert new[2]['schema_bytes'] == old[2]['schema_bytes'] + schema_delta
+        changed = sorted(key for key in old[2] if key != 'schema_bytes' and new[2][key] != old[2][key])
+    else:
+        changed = sorted(key for key in old[2] if new[2][key] != old[2][key])
+    assert not changed, changed
 
 
 @pytest.mark.parametrize('context_read',[False,True])
