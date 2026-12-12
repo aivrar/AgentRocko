@@ -47,7 +47,7 @@ jobs:
       # Unpinned so each Python leg takes the newest wheel it supports; heavy ML
       # packages such as torch stay out and their tests skip.
       - name: Install test-time optional packages
-        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart websockets
+        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart requests websockets
 
       - name: Validate the installed product contract
         run: python -m agent_rocko product validate
@@ -106,7 +106,7 @@ jobs:
       # Unpinned so each Python leg takes the newest wheel it supports; heavy ML
       # packages such as torch stay out and their tests skip.
       - name: Install test-time optional packages
-        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart pytest-xdist websockets
+        run: python -m pip install --prefer-binary fastapi numpy pillow python-multipart pytest-xdist requests websockets
 
       # Deterministic round-robin split: every pytest-discoverable file under
       # tests/ (test_*.py, *_test.py), sorted by POSIX path, goes to shard

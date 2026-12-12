@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -64,6 +65,8 @@ exit $code
 
 
 def _run(tmp_path, script, install, rows, *, apply=False, params=None, hold_lock=False, running=None):
+    if shutil.which("powershell.exe") is None:
+        pytest.skip("requires Windows powershell.exe")
     wrapper = tmp_path / "wrapper.ps1"
     wrapper.write_text(WRAPPER, encoding="utf-8")
     options = tmp_path / "options.json"

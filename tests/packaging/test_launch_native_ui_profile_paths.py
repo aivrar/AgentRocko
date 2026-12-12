@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -20,6 +21,8 @@ def _function() -> str:
 
 
 def _convert(tmp_path: Path, value: str) -> subprocess.CompletedProcess:
+    if shutil.which("powershell.exe") is None:
+        pytest.skip("requires Windows powershell.exe")
     wrapper = tmp_path / "convert.ps1"
     wrapper.write_text(
         "param([string]$Value)\n$ErrorActionPreference='Stop'\n" + _function() + "\nConvertTo-WslMountPath $Value\n",
