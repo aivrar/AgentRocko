@@ -11,6 +11,7 @@ use std::os::windows::fs::MetadataExt;
 use std::process::{Command, Stdio};
 
 const HEADER: &str = "AGENT_ROCKO_APPLICATION_SOURCE_UPDATE\t1";
+const ROLLBACK_REASON_HEADER: &str = "AGENT_ROCKO_APPLICATION_SOURCE_ROLLBACK\t1";
 const HELPER_LIMITS: Limits = Limits::standard(startup_progress::HELPER_CEILING);
 const MAX_HELPER_LOG_BYTES: u64 = 1024 * 1024;
 const MAX_LAUNCH_LOG_BYTES: u64 = 16 * 1024 * 1024;
@@ -31,6 +32,29 @@ fn helper_bytes() -> Vec<u8> {
     [catalog_validation_code().as_bytes(), b"\n",
         include_bytes!("../../../src/agent_rocko/source_tree_identity.py"), b"\n",
         include_bytes!("../../../src/agent_rocko/engine_source_updates.py"), b"\n", HELPER].concat()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RollbackReason {
+    ApplyFailed,
+    InterruptedUpdate,
+    HealthFailed,
+    BackendLost,
+    SetupFailed,
+    SourceUpdateStartFailed,
+}
+
+impl RollbackReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ApplyFailed => "apply-failed",
+            Self::InterruptedUpdate => "interrupted-update",
+            Self::HealthFailed => "health-failed",
+            Self::BackendLost => "backend-lost",
+            Self::SetupFailed => "setup-failed",
+            Self::SourceUpdateStartFailed => "source-update-start-failed",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -538,7 +562,22 @@ pub fn accept_switch_baseline(state: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn finish(state: &Path, request: &Request, status: &str) -> Result<()> {
+fn write_rollback_reason(state: &Path, directory: &Path, request: &Request, receipt_payload: &[u8], reason: RollbackReason) -> Result<()> {
+    let reasons = directory.join("rollback-reasons");
+    checked(state, &reasons)?;
+    fs::create_dir_all(&reasons)?;
+    let path = reasons.join(format!("{}.v1", request.id));
+    checked(state, &path)?;
+    let digest = super::hex_sha256(receipt_payload)?;
+    let metadata = format!(
+        "{ROLLBACK_REASON_HEADER}\nrequest_id\t{}\nreceipt_sha256\t{digest}\nreason\t{}\n",
+        request.id,
+        reason.as_str()
+    );
+    atomic_write(&path, metadata.as_bytes())
+}
+
+fn finish(state: &Path, request: &Request, status: &str, reason: Option<RollbackReason>) -> Result<()> {
     let directory = root(state)?;
     let results = directory.join("results");
     checked(state, &results)?;
@@ -547,8 +586,13 @@ fn finish(state: &Path, request: &Request, status: &str) -> Result<()> {
     checked(state, &result)?;
     let payload = format!("{HEADER}\nrequest_id\t{}\nbase_build_id\t{}\nmanifest_sha256\t{}\ncheckpoint_id\t{}\nstatus\t{status}\n",
         request.id, request.build, request.revision, request.checkpoint);
-    if result.exists() && read_bounded(&result, 4096)? != payload.as_bytes() {
+    let already_present = result.exists();
+    if already_present && read_bounded(&result, 4096)? != payload.as_bytes() {
         return Err(fail("Application update already has another terminal outcome"));
+    }
+    if !already_present && status == "rolled_back" && let Some(reason) = reason {
+        // Advisory diagnostic metadata: never block or alter authoritative receipt publication.
+        let _ = write_rollback_reason(state, &directory, request, payload.as_bytes(), reason);
     }
     atomic_write(&result, payload.as_bytes())?;
     // Any end of a request ends its snapshot; only acceptance (below) uses it.
@@ -565,7 +609,7 @@ fn finish(state: &Path, request: &Request, status: &str) -> Result<()> {
         &[("request_id", request.id.clone()), ("source_revision", request.revision.clone())])
 }
 
-pub fn recover(state: &Path, config: Option<&WslDistroConfig>, active: &ActiveState) -> Result<bool> {
+pub fn recover(state: &Path, config: Option<&WslDistroConfig>, active: &ActiveState, reason: RollbackReason) -> Result<bool> {
     let Some(request) = read(state, "active.guard")? else { return Ok(false); };
     if request.build != active.build_id { return Err(fail("Source recovery belongs to another runtime")); }
     let result = root(state)?.join("results").join(format!("{}.guard", request.id));
@@ -579,12 +623,12 @@ pub fn recover(state: &Path, config: Option<&WslDistroConfig>, active: &ActiveSt
         let status = status.trim_end_matches('\n');
         if !["completed", "rolled_back"].contains(&status) { return Err(fail("Invalid source outcome")); }
         // A durable accepted health result wins over a crash during cleanup.
-        finish(state, &request, status)?;
+        finish(state, &request, status, None)?;
         return Ok(false);
     }
     let config = config.ok_or_else(|| fail("Source recovery requires the registered AR distro"))?;
     execute(state, config, &request, "rollback")?;
-    finish(state, &request, "rolled_back")?;
+    finish(state, &request, "rolled_back", Some(reason))?;
     Ok(true)
 }
 
@@ -600,7 +644,7 @@ pub fn apply_pending(state: &Path, config: Option<&WslDistroConfig>, active: &Ac
     if let Err(error) = execute(state, config, &request, "apply") {
         if error.1 == super::ErrorKind::Unconfirmed { return Err(error); }
         execute(state, config, &request, "rollback")?;
-        finish(state, &request, "rolled_back")?;
+        finish(state, &request, "rolled_back", Some(RollbackReason::ApplyFailed))?;
     }
     Ok(())
 }
@@ -609,7 +653,7 @@ pub fn accept(state: &Path) -> Result<()> {
     if let Some(request) = read(state, "active.guard")? {
         let directory = root(state)?;
         let snapshot = read_bounded(&directory.join(SNAPSHOT), 1024).ok().and_then(|raw| String::from_utf8(raw).ok());
-        finish(state, &request, "completed")?;
+        finish(state, &request, "completed", None)?;
         // Advisory: a key that is not saved only means one more full check.
         let _ = settle_accepted(state, &directory, snapshot.as_deref(), &request.id);
     }
@@ -936,7 +980,7 @@ mod tests {
         check_passed(&state, &directory, &log, checkout.as_deref(), "build-1", "helper")?;
         assert!(directory.join(SNAPSHOT).exists());
         fs::rename(directory.join("pending.guard"), directory.join("active.guard"))?;
-        finish(&state, &parse(startup_request("startup-three-3").as_bytes())?, "rolled_back")?;
+        finish(&state, &parse(startup_request("startup-three-3").as_bytes())?, "rolled_back", Some(RollbackReason::ApplyFailed))?;
         assert!(!directory.join(SNAPSHOT).exists());
         assert!(!directory.join("startup-fingerprint").exists());
         // An AR self-update accepted later was not planned from the checkout: no key.
@@ -979,16 +1023,16 @@ mod tests {
         let request = parse(request_text.as_bytes())?;
         let directory = root(&state)?;
         atomic_write(&directory.join("active.guard"), request_text.as_bytes())?;
-        finish(&state, &request, "completed")?;
+        finish(&state, &request, "completed", None)?;
         // Recreate the pre-cleanup crash window. Recovery must consume the
         // accepted receipt without invoking WSL or rolling code backwards.
         atomic_write(&directory.join("active.guard"), request_text.as_bytes())?;
         let active = ActiveState { build_id: request.build.clone(), activated_at_ns: 1,
             health_host: "127.0.0.1".into(), health_port: 10190, health_timeout_ms: 1000,
             max_restart_attempts: 1, files: vec![] };
-        assert!(!recover(&state, None, &active)?);
+        assert!(!recover(&state, None, &active, RollbackReason::InterruptedUpdate)?);
         assert!(!directory.join("active.guard").exists());
-        assert!(finish(&state, &request, "rolled_back").is_err());
+        assert!(finish(&state, &request, "rolled_back", Some(RollbackReason::HealthFailed)).is_err());
         Ok(())
     }
 
@@ -1304,6 +1348,105 @@ mod tests {
             assert!(!directory.join(REFUSAL).exists(), "{name}");
             assert_eq!(start_skips(&state, &install, "build-1", "helper")?, (false, false), "{name}");
         }
+        Ok(())
+    }
+
+    fn sample_request(id: &str) -> Request {
+        Request {
+            id: id.to_owned(),
+            build: format!("build-{}", "a".repeat(64)),
+            revision: "b".repeat(64),
+            checkpoint: "chk-1".to_owned(),
+        }
+    }
+
+    #[test]
+    fn finish_keeps_six_line_receipt_exact_and_publishes_advisory_rollback_reasons() -> Result<()> {
+        let reasons = [
+            (RollbackReason::ApplyFailed, "apply-failed"),
+            (RollbackReason::InterruptedUpdate, "interrupted-update"),
+            (RollbackReason::HealthFailed, "health-failed"),
+            (RollbackReason::BackendLost, "backend-lost"),
+            (RollbackReason::SetupFailed, "setup-failed"),
+            (RollbackReason::SourceUpdateStartFailed, "source-update-start-failed"),
+        ];
+        for (reason, code) in reasons {
+            let state = fresh_state(&format!("rb-{code}"))?;
+            let req = sample_request(&format!("req-{code}"));
+            finish(&state, &req, "rolled_back", Some(reason))?;
+            let directory = root(&state)?;
+            let receipt_path = directory.join("results").join(format!("{}.guard", req.id));
+            let receipt = fs::read(&receipt_path)?;
+            let expected_receipt = format!(
+                "{HEADER}\nrequest_id\t{}\nbase_build_id\t{}\nmanifest_sha256\t{}\ncheckpoint_id\t{}\nstatus\trolled_back\n",
+                req.id, req.build, req.revision, req.checkpoint
+            );
+            assert_eq!(receipt, expected_receipt.as_bytes(), "{code}");
+            let meta_path = directory.join("rollback-reasons").join(format!("{}.v1", req.id));
+            let meta = fs::read_to_string(&meta_path)?;
+            let digest = super::super::hex_sha256(&receipt)?;
+            assert_eq!(
+                meta,
+                format!("{ROLLBACK_REASON_HEADER}\nrequest_id\t{}\nreceipt_sha256\t{digest}\nreason\t{code}\n", req.id)
+            );
+        }
+
+        // Completed receipt stays exact 6 lines and writes no rollback-reason sidecar.
+        let state = fresh_state("rb-completed")?;
+        let req = sample_request("req-completed");
+        finish(&state, &req, "completed", None)?;
+        let directory = root(&state)?;
+        let receipt = fs::read(directory.join("results").join("req-completed.guard"))?;
+        let expected_completed = format!(
+            "{HEADER}\nrequest_id\t{}\nbase_build_id\t{}\nmanifest_sha256\t{}\ncheckpoint_id\t{}\nstatus\tcompleted\n",
+            req.id, req.build, req.revision, req.checkpoint
+        );
+        assert_eq!(receipt, expected_completed.as_bytes());
+        assert!(!directory.join("rollback-reasons/req-completed.v1").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn finish_isolates_metadata_errors_rejects_conflicts_and_preserves_replay() -> Result<()> {
+        // 1. Metadata directory blocked by a regular file: receipt still publishes cleanly.
+        let state = fresh_state("rb-meta-err")?;
+        let directory = root(&state)?;
+        fs::write(directory.join("rollback-reasons"), b"not-a-dir")?;
+        let req = sample_request("req-meta-err");
+        finish(&state, &req, "rolled_back", Some(RollbackReason::SetupFailed))?;
+        assert!(directory.join("results/req-meta-err.guard").is_file());
+
+        // 2. Conflicting terminal outcome fails and does not create sidecar.
+        let state = fresh_state("rb-conflict")?;
+        let directory = root(&state)?;
+        let req = sample_request("req-conflict");
+        finish(&state, &req, "completed", None)?;
+        assert!(finish(&state, &req, "rolled_back", Some(RollbackReason::HealthFailed)).is_err());
+        assert!(!directory.join("rollback-reasons/req-conflict.v1").exists());
+
+        // 3. Replay via recover preserves original rollback reason and returns Ok(false).
+        let state = fresh_state("rb-replay")?;
+        let directory = root(&state)?;
+        let req = sample_request("req-replay");
+        finish(&state, &req, "rolled_back", Some(RollbackReason::HealthFailed))?;
+        let active_raw = format!(
+            "{HEADER}\nrequest_id\t{}\nbase_build_id\t{}\nmanifest_sha256\t{}\ncheckpoint_id\t{}\n",
+            req.id, req.build, req.revision, req.checkpoint
+        );
+        fs::write(directory.join("active.guard"), active_raw.as_bytes())?;
+        let active = ActiveState {
+            build_id: req.build.clone(),
+            activated_at_ns: 1,
+            health_host: "127.0.0.1".into(),
+            health_port: 10190,
+            health_timeout_ms: 1000,
+            max_restart_attempts: 1,
+            files: vec![],
+        };
+        assert!(!recover(&state, None, &active, RollbackReason::InterruptedUpdate)?);
+        let meta = fs::read_to_string(directory.join("rollback-reasons/req-replay.v1"))?;
+        assert!(meta.contains("reason\thealth-failed\n"), "{meta}");
+        assert!(!directory.join("active.guard").exists());
         Ok(())
     }
 }
