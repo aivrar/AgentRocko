@@ -70,7 +70,13 @@ def test_summary_timeout_retains_exact_results_once_across_restart(tmp_path, mon
     assert turn['saved_work']['content'] == notes[0].payload['content']
     context = project_harness_context(events)
     assert any(notes[0].payload['content'] in message.content for message in context.messages)
-    assert original == scenario.controller.read(scenario.workflow_id)
+    assert scenario.controller.read(scenario.workflow_id) == {
+        **original,
+        'request_limits': {
+            **original['request_limits'],
+            'automatic_turns': original['request_limits']['automatic_turns'] + 1,
+        },
+    }
     _clear(scenario.broker)
 
 

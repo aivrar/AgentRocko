@@ -418,15 +418,17 @@ def test_real_child_an_author_step_whose_job_made_only_caches_ends_author_no_cha
         monkeypatch.setattr(fab, "build_grant", lambda *args: asked.append(args))
         monkeypatch.setattr(fab, "_run_row", lambda event, message, run, status: rows.append((event, dict(run),
                                                                                               status)))
+        job_context = (_step_context(SCOPE["request_operation_id"], SCOPE["request_workload_id"]), object())
+        spec = {"workload_id": SCOPE["request_workload_id"]}
         with pytest.raises(fab.OwnToolsError) as stopped:
             fab.run_self_build_author(SimpleNamespace(self_build=owner[0], implementation_graph=None),
                                       executor=cli, capsule_id="author",
-                                      spec={"workload_id": SCOPE["request_workload_id"]},
+                                      spec=spec,
                                       request=SimpleNamespace(request_id="req-real"), prompt="Change nothing.",
-                                      job_context=(_step_context(SCOPE["request_operation_id"],
-                                                                 SCOPE["request_workload_id"]), object()))
+                                      job_context=job_context)
         assert stopped.value.code == "author_no_change" and asked == []
-        area = fab._area(cli, "self-build", "workload-" + SCOPE["request_workload_id"])
+        area = fab._area(cli, fab._self_build_area_key(job_context, capsule_id="author", spec=spec),
+                         "workload-" + SCOPE["request_workload_id"])
         run, = _runs(area)
         assert (run["ok"], run["code"], run["patch_files"], run["ended"]) == (False, "author_no_change", 0, True)
         assert [(event, status, row["code"]) for event, row, status in rows] == [

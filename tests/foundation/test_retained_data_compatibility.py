@@ -91,7 +91,7 @@ def test_sealed_source_readiness_uses_exact_declaration_without_execution(author
     owner, _ = authority
     # The minimal proposal fixture normally does not seal a tree. Keep declared
     # source directories nonempty so the real assembler can preserve them.
-    for relative in ("contracts/fixture.json", "engines/fixture.py", "native/windows_guardian/src/fixture.rs"):
+    for relative in ("config/fixture.json", "contracts/fixture.json", "engines/fixture.py", "native/windows_guardian/src/fixture.rs"):
         (owner.source_root / relative).write_text("{}\n")
     capacity = ResourceVector(1000, 1_000_000_000, 16, 100_000_000, 100_000_000, {})
     empty = ResourceVector(0, 0, 0, 0, 0, {})
@@ -101,7 +101,7 @@ def test_sealed_source_readiness_uses_exact_declaration_without_execution(author
         path = owner.source_root / CONTRACT_PATH
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(declaration)
-    proposed = propose(authority, [change("config/fixture.json", "{}")])
+    proposed = propose(authority, [change("contracts/fixture-added.json", "{}\n")])
     prepared = owner.prepare(proposed["proposal"], expected_request_sha256=proposed["request_sha256"],
                              approval_id="approval-admission", approved_by="operator")
     candidate = prepared["candidate_id"]
