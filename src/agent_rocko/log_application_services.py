@@ -71,7 +71,7 @@ GUARDIAN_STORE = "guardian"
 STORE_NAMES = (*LOG_STORES, GUARDIAN_STORE)
 GUARDIAN_MAX_BYTES = 16 * 1024 * 1024  # The newest part of the file read; older rows are said to be left out.
 GUARDIAN_MAX_LINE_BYTES = 64 * 1024  # A longer line is skipped and counted (the log's own row bound).
-ACTIONS = ("records", "event_types", "failures")  # lf1: failures
+ACTIONS = ("capabilities", "records", "event_types", "failures")  # lf1: failures
 MAX_LAST_MINUTES = 366 * 24 * 60  # lf1: last_minutes, at most a year (the history days bound what is there).
 DEFAULT_FAILURE_ROWS = 20  # lf1: the failures action's newest rows when no limit is given.
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -982,6 +982,19 @@ def build_log_application_service_binding(
         action = payload.get("action", "records")
         if action not in ACTIONS:
             raise _invalid("action must be one of: " + ", ".join(ACTIONS))
+        if action == "capabilities":
+            extra = set(payload) - {"action"}
+            if extra:
+                raise _invalid(f"capabilities does not accept extra fields: {', '.join(sorted(extra))}")
+            return {
+                "schema_version": 1,
+                "actions": list(ACTIONS),
+                "stores": list(STORE_NAMES),
+                "other_stores": list(OTHER_STORES),
+                "levels": list(LEVELS),
+                "failure_kinds": list(FAILURE_KINDS),
+                "read_only": True,
+            }
         level = payload.get("level")
         if level is not None and (not isinstance(level, str) or level.upper() not in LEVELS):
             raise _invalid("level must be one of: " + ", ".join(LEVELS))
