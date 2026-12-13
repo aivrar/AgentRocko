@@ -4163,7 +4163,7 @@ def test_production_self_build_is_approved_qualified_and_reviewed_without_promot
                 if row.get("returncode") != 0 or row.get("status") != "completed"
             ],
         }
-        raise AssertionError(f"qualification not accepted: {json.dumps(diagnostics, indent=2)}")
+        raise AssertionError(f"qualification not accepted: {json.dumps(diagnostics, indent=2, default=str)}")
     assert outcome["accepted"] is True
     assert {item["check_id"] for item in qualified.result["qualification_outcome"]["check_results"]} == {
         "check-product-contract", "check-python-static", "check-harness-behavior",
