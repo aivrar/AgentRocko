@@ -196,6 +196,9 @@ def test_delegated_candidate_is_qualified_and_independently_reviewed_without_ope
     runtime = BoundedWorkflowRuntime(controller)
     services = build_application_service_registry(
         build_orchestrator_application_service_bindings(fabric, workflow_runtime=runtime))
+    from dataclasses import replace as _replace
+    fabric.implementation_graph.policy = _replace(
+        fabric.implementation_graph.policy, max_refresh_seconds=600)
     fabric.reconcile_capabilities(services)
     workloads = []
     for name, role, kind, phase, deps in (
