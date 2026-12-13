@@ -1,5 +1,7 @@
 # Agent Rocko
 
+[**Download Windows `.exe`s (Latest Release)**](https://github.com/aivrar/AgentRocko/releases/latest) · [**Usage Wiki**](https://github.com/aivrar/AgentRocko/wiki) · [**Screenshots**](docs/SCREENSHOTS.md) · [**Agent Rocko's Diary**](https://github.com/aivrar/AgentRocko/discussions/8) · [**Linux CI**](https://github.com/aivrar/AgentRocko/actions/workflows/linux-foundation.yml) · [**Issues**](https://github.com/aivrar/AgentRocko/issues)
+
 > 🚧 **Work in progress — everyone is welcome to help.** Agent Rocko (AR) is under active development (`0.2.x`). Interfaces, labels and optional components change often, and this README is itself a WIP. If something is wrong or missing, fix it — by hand, or by asking Rocko to do it for you. See [CHANGELOG.md](CHANGELOG.md) for recent changes.
 
 **A portable, local-first desktop AI workspace.** Agent Rocko runs chat, orchestration, tools and optional creative engines behind one local web UI. Everything is served from a single loopback address, `127.0.0.1:10190`.
