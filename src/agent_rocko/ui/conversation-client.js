@@ -2439,10 +2439,15 @@ export class ConversationClient {
     const selected = this._resolveHandle(handle);
     if (LIVE_PHASES.has(selected.phase)) return selected;
     const previousPhase = selected.phase;
+    // _hydrateTail claims epoch+1 synchronously.
+    const epoch = selected.epoch + 1;
     try {
       return await this._hydrateTail(selected, { signal, reconcile: true });
     } catch (error) {
-      if (!selected.disposed && this._handles.get(selected.key) === selected) {
+      const registered = !selected.disposed && this._handles.get(selected.key) === selected;
+      // Superseded (e.g. by Stop): any rejection is obsolete; keep newer state.
+      if (registered && selected.epoch !== epoch) return selected;
+      if (registered) {
         selected.phase = selected.hydrated ? previousPhase : "failed";
         selected.error = errorSummary(error);
         this._publish(selected, { immediate: true });
@@ -2721,8 +2726,12 @@ export class ConversationClient {
   async _reconcileAfterTurn(handle, requestId, fallbackError = null) {
     if (handle.disposed || this._handles.get(handle.key) !== handle) return null;
     const retainedError = fallbackError === null ? null : errorSummary(fallbackError);
+    // _hydrateTail claims epoch+1 synchronously; a later claim (e.g. Stop) owns state.
+    const epoch = handle.epoch + 1;
+    const lost = () => handle.disposed || this._handles.get(handle.key) !== handle || handle.epoch !== epoch;
     try {
       await this._hydrateTail(handle, { reconcile: true });
+      if (lost()) return null;
       const turn = handle.turns.find((item) => item.requestId === requestId);
       if (turn === undefined || ["unresolved", "accepted"].includes(turn.status)) {
         handle.phase = "unresolved";
@@ -2738,7 +2747,7 @@ export class ConversationClient {
       this._publish(handle, { immediate: true });
       return turn ?? null;
     } catch (error) {
-      if (handle.disposed || this._handles.get(handle.key) !== handle) return null;
+      if (lost()) return null;
       handle.phase = fallbackError === null ? "failed" : "unresolved";
       handle.error = errorSummary(fallbackError || error);
       this._publish(handle, { immediate: true });
@@ -3525,6 +3534,16 @@ export class ConversationClient {
     // Invalidate an activity GET/hydration admitted before this exact Stop.
     // Its stale transcript must not restore a ready phase while POST is pending.
     if (active === null) this._pauseActivity(selected);
+    // Nonlocal Stop also supersedes an earlier Refresh/reconciliation read.
+    if (active === null) selected.epoch += 1;
+    const stopEpoch = selected.epoch;
+    // Late POST settlement owns nothing after dispose, settlement, new turn or epoch.
+    const owned = () => !selected.disposed && this._handles.get(selected.key) === selected &&
+      selected.activeTurn === active && selected.epoch === stopEpoch && selected.phase === "cancelling";
+    const yieldStop = () => {
+      if (active === null) this._scheduleActivity(selected, selected.activityWatcher, 5000);
+      return false;
+    };
     if (active !== null) active.cancelRequested = true;
     if (["queued", "held"].includes(selected.followUp?.state)) {
       this._recoverFollowUp(selected, selected.followUp);
@@ -3570,6 +3589,7 @@ export class ConversationClient {
           "conversation.invalid_response"
         );
       }
+      if (!owned()) return yieldStop();
       // This exact response confirms a requested stop, not completed work.
       // A later activity observation supplies final settlement. Do not leave a
       // second Stop enabled solely because its previous observation is stale.
@@ -3581,6 +3601,8 @@ export class ConversationClient {
         selected.heldInvocationId = null;
       }
     } catch (error) {
+      // Late failure after takeover/settlement: no restore, no stale error.
+      if (!owned()) return yieldStop();
       if (active !== null) active.cancelRequested = false;
       selected.phase = previousPhase;
       const detail = errorSummary(error);
@@ -3604,14 +3626,19 @@ export class ConversationClient {
       this._publish(selected, { immediate: true });
       return true;
     }
+    // _hydrateTail claims epoch+1 synchronously; a later claim or dispose owns state.
+    const reconcileEpoch = selected.epoch + 1;
+    const lost = () => selected.disposed || this._handles.get(selected.key) !== selected ||
+      selected.epoch !== reconcileEpoch;
     try {
       await this._hydrateTail(selected, { reconcile: true });
+      // A subscriber of the success publication may dispose or start a newer read.
+      if (lost()) return false;
     } catch (error) {
-      if (!selected.disposed && this._handles.get(selected.key) === selected) {
-        selected.phase = "failed";
-        selected.error = errorSummary(error);
-        this._publish(selected, { immediate: true });
-      }
+      if (lost()) return false;
+      selected.phase = "failed";
+      selected.error = errorSummary(error);
+      this._publish(selected, { immediate: true });
       throw error;
     } finally {
       this._scheduleActivity(selected, selected.activityWatcher, 5000);
