@@ -340,6 +340,8 @@ class HostedMediaRuntime:
 
     def _resource_request(self, doc, stage="generate"):
         identity = f"media/{doc['operation_id']}/{doc['attempt']}/{stage}"
+        if stage.startswith("probe-"):
+            identity = f"{identity}/{uuid.uuid4().hex}"
         return GlobalResourceRequest(GLOBAL_RESOURCE_SCHEMA_VERSION, identity, doc["operation_id"], identity,
             "vme", self.owner_instance_id, AdmissionClass("batch"),
             ResourceVector(500, 1024**3, 1, 16*1024**2, 16*1024**2, {},
