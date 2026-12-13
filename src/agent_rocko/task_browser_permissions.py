@@ -5,7 +5,7 @@ import uuid
 from dataclasses import replace
 
 from .application_services import ApplicationPrincipal
-from .browser_control import normalize_preview_origins
+from .browser_control import BrowserControlError, normalize_preview_origins
 from .execution_archive_sources import ExecutionSourceReader
 from .harness_settings import unrestricted_browser_enabled
 
@@ -96,11 +96,12 @@ def permits(fabric, context, payload, options, reserved_hashes):
     if not origins or payload.get('action') not in ACTIONS:
         return False
     if payload['action'] == 'session.open':
-        return (
-            'preview_origins' in payload
-            and 'policy' not in payload
-            and normalize_preview_origins(payload['preview_origins']) == tuple(origins)
-        )
+        if 'preview_origins' not in payload or 'policy' in payload:
+            return False
+        try:
+            return normalize_preview_origins(payload['preview_origins']) == tuple(origins)
+        except (ValueError, BrowserControlError):
+            return False
     return _verify_session_lineage(
         fabric, context, payload, reserved_hashes, require_origins=origins
     )
