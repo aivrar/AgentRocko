@@ -492,10 +492,129 @@ class AgentRockoRuntimeSupervisor:
         self._validate_runtime()
         if self._process is not None and observe_unreaped_child_exit(self._process) is None:
             return self.status()
+        if self.worker_lifecycle is not None:
+            existing = self.worker_lifecycle.get("tts-gateway")
+            if existing is not None and existing.state in {"ready", "degraded"}:
+                from .process_identity import (
+                    observe_process_identity,
+                    process_group_execution_absent,
+                )
+                try:
+                    live = self.worker_lifecycle.exact_process_is_live(existing)
+                except (OSError, ValueError) as exc:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    ) from exc
+                if live:
+                    self._worker_snapshot = existing
+                    self._contained_record = existing.process
+                    self._stopped = False
+                    self._start_tts_heartbeat(existing)
+                    return self.status()
+                process = existing.process
+                if process is None:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    )
+                try:
+                    observed = observe_process_identity(
+                        process.pid,
+                        observed_at_ns=max(time.time_ns(), 1),
+                        require_live=True,
+                    )
+                except (OSError, ValueError) as exc:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    ) from exc
+                if observed.state in {"inaccessible", "unsupported"}:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    )
+                confirmed_dead = observed.state == "absent" or (
+                    observed.state == "running"
+                    and observed.process_start_token != process.process_start_token
+                )
+                if not confirmed_dead:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    )
+                heartbeat = self._heartbeat
+                self._heartbeat = None
+                if heartbeat is not None:
+                    heartbeat.stop()
+                expected_generation = existing.generation
+                terminal, survivor = self.containment.stop_exact(
+                    process,
+                    observed_at_ns=max(time.time_ns(), 1),
+                    graceful_timeout_seconds=0,
+                )
+                if survivor is not None:
+                    raise RuntimeError(
+                        "private TTS gateway process survived exact stop"
+                    )
+                try:
+                    after = observe_process_identity(
+                        process.pid,
+                        observed_at_ns=max(time.time_ns(), 1),
+                        require_live=True,
+                    )
+                except (OSError, ValueError) as exc:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    ) from exc
+                if after.state in {"inaccessible", "unsupported"}:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    )
+                identity_gone = after.state == "absent" or (
+                    after.state == "running"
+                    and after.process_start_token != process.process_start_token
+                )
+                if not identity_gone:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    )
+                terminal_stopped = (
+                    terminal is not None
+                    and terminal.status in {"exited", "stopped", "identity_reused"}
+                )
+                if not (terminal_stopped or (identity_gone and process_group_execution_absent(process.process_group_id))):
+                    raise RuntimeError(
+                        "private TTS gateway cleanup was not verified before reserve"
+                    )
+                self._worker_snapshot = self.worker_lifecycle.complete_stop(
+                    "tts-gateway",
+                    expected_generation=expected_generation,
+                    command_id=f"start-retire-dead-tts-{expected_generation}",
+                    observed_at_ns=max(time.time_ns(), 1),
+                    cleanup_verified=True,
+                )
+                retired = self.worker_lifecycle.get("tts-gateway")
+                if (
+                    retired is None
+                    or retired.generation != expected_generation
+                    or retired.state != "stopped"
+                    or not retired.cleanup_verified
+                ):
+                    raise RuntimeError(
+                        "private TTS gateway cleanup was not verified before reserve"
+                    )
+                self._worker_snapshot = retired
+                self._contained_record = None
         self.reconcile_private_workers()
         if self.worker_lifecycle is not None:
             existing = self.worker_lifecycle.get("tts-gateway")
-            if existing is not None and existing.state == "ready":
+            if existing is not None and existing.state in {"ready", "degraded"}:
+                try:
+                    live = self.worker_lifecycle.exact_process_is_live(existing)
+                except (OSError, ValueError) as exc:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    ) from exc
+                if not live:
+                    raise RuntimeError(
+                        "private TTS gateway process identity is unconfirmed"
+                    )
                 self._worker_snapshot = existing
                 self._contained_record = existing.process
                 self._stopped = False
@@ -1252,11 +1371,44 @@ class AgentRockoRuntimeSupervisor:
             if self._shutdown_requested.is_set():
                 raise RuntimeError("The private runtime is shutting down")
             was_running = self._running_process_id() is not None
-            if not was_running and not self._owned_process_ids(include_omni=False):
+            snapshot = (
+                None
+                if self.worker_lifecycle is None
+                else self.worker_lifecycle.get("tts-gateway")
+            )
+            generation_pending = snapshot is not None and not (
+                snapshot.state == "stopped" and snapshot.cleanup_verified
+            )
+            if (
+                not was_running
+                and not self._owned_process_ids(include_omni=False)
+                and not generation_pending
+            ):
                 return {"status": "stopped", "was_running": False}
             if before_stop is not None:
                 before_stop()
             self._stop_locked(raise_on_survivors=True, include_omni=False)
+            if self.worker_lifecycle is not None:
+                snapshot = self.worker_lifecycle.get("tts-gateway")
+                if snapshot is not None and not (
+                    snapshot.state == "stopped" and snapshot.cleanup_verified
+                ):
+                    receipt = self.worker_lifecycle.stop_worker(
+                        "tts-gateway",
+                        observed_at_ns=max(time.time_ns(), 1),
+                        expected_generation=snapshot.generation,
+                    )
+                    snapshot = self.worker_lifecycle.get("tts-gateway")
+                    if not (
+                        receipt.final_state == "stopped"
+                        and receipt.cleanup_verified
+                        and snapshot is not None
+                        and snapshot.state == "stopped"
+                        and snapshot.cleanup_verified
+                    ):
+                        raise RuntimeError(
+                            "private TTS gateway generation was not verified stopped"
+                        )
             return {"status": "stopped", "was_running": was_running, "workers_swept": self.containment is None}
 
     def _stop_locked(
@@ -1388,8 +1540,6 @@ class AgentRockoRuntimeSupervisor:
 
     def _running_process_id(self) -> int | None:
         process = self._process
-        running = process is not None and observe_unreaped_child_exit(process) is None
-        snapshot = None
         if self.worker_lifecycle is not None:
             snapshot = self.worker_lifecycle.get("tts-gateway")
             if (
@@ -1397,26 +1547,16 @@ class AgentRockoRuntimeSupervisor:
                 and snapshot.process is not None
                 and snapshot.state not in {"stopped", "failed", "quarantined"}
             ):
-                running = any(
-                    record.pid == snapshot.process.pid
-                    and record.process_start_token
-                    == snapshot.process.process_start_token
-                    for record in self.containment.active(
-                        component_id=snapshot.definition.component_id
-                    )
-                )
-        return (
-            process.pid
-            if running and process is not None
-            else (
-                snapshot.process.pid
-                if running
-                and self.worker_lifecycle is not None
-                and snapshot is not None
-                and snapshot.process is not None
-                else None
-            )
-        )
+                try:
+                    live = self.worker_lifecycle.exact_process_is_live(snapshot)
+                except (OSError, ValueError):
+                    return None
+                if live:
+                    return snapshot.process.pid
+                return None
+        if process is not None and observe_unreaped_child_exit(process) is None:
+            return process.pid
+        return None
 
     @property
     def gateway_running(self) -> bool:
