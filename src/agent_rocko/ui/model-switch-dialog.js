@@ -134,19 +134,19 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
         try {
           // A lost response retries this exact command, never a new effect ID.
           const result = await invoke("/orchestrators/actions", { method: "POST", body: request });
-          if (!alive()) return;
           if (result.capsule_id !== capsuleId || result.requested_route_ref !== request.model_route_ref || result.restart_required !== false) {
             throw new Error("The model-selection receipt did not match this request. Refresh to check the saved selection.");
           }
+          try { onSelected?.(result); } catch(error) { reportError("Refresh model selection",error); }
+          if (!alive()) return;
           snapshot = { ...snapshot, selected_route_ref: result.selected_route_ref,
             graph_revision: result.graph_revision, capsule_revision: result.capsule_revision };
           pending = null;
           feedback.textContent = "Model selected for future work. Running requests and rounds keep their model; later rounds and new work use this selection. You can close this panel.";
-          try { onSelected?.(result); } catch(error) { reportError("Refresh model selection",error); }
         } catch (error) {
+          reportError("Change agent model", error);
           if (!alive()) return;
           feedback.textContent = `${error.message || "The selection could not be confirmed."} Refresh to check, or retry the same selection.`;
-          reportError("Change agent model", error);
         } finally { if (alive()) { busy = false; drawBusy(); } }
       });
       await load();
