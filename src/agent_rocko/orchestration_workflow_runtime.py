@@ -1333,7 +1333,7 @@ class BoundedWorkflowRuntime:
             # the series to wait for an unrelated directory scan.
             for key, job in dead:
                 self._job_exited(key, job)
-                if job.recheck_on_exit:
+                if getattr(job, "recheck_on_exit", False):
                     self._enqueue(key)
                 self._settle_exited(key)
             # Pre-populate missing owners outside self._lock across the full pending queue.
