@@ -4976,6 +4976,9 @@ class OrchestratorFabric:
             if not run_limits and governor is not None:
                 run_limits = self.task_execution_authority.plain_chat_limits(
                     capsule, request_id, lease_duration_ns=governor.lease_duration_ns)
+            if not run_limits and governor is not None:
+                run_limits = self.task_execution_authority.standing_wake_limits(
+                    capsule, request_id, lease_duration_ns=governor.lease_duration_ns)
         turn_limit = run_limits.get("max_turns", MAX_MEDIATED_MODEL_TURNS)
         additional_input_bytes = (
             0 if request is None else mediated_tool_schema_reservation_bytes(
