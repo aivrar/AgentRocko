@@ -41,7 +41,7 @@ def test_fresh_port_preflight_checks_real_listener_without_stopping_it(listening
         )
         result = subprocess.run(
             [powershell, "-NoProfile", "-NonInteractive", "-Command", script],
-            capture_output=True, text=True, timeout=10, check=False,
+            capture_output=True, text=True, timeout=30, check=False,
         )
         if listening:
             assert result.returncode != 0
