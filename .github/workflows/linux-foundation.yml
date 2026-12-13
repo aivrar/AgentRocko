@@ -126,6 +126,8 @@ jobs:
           PY_PREFIX="$(python -c 'import sys; print(sys.base_prefix)')"
           sudo rm -rf /usr/local/ci-python
           sudo cp -a "$PY_PREFIX" /usr/local/ci-python
+          PY_MM="$(/usr/local/ci-python/bin/python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+          printf 'import site\nsite.addsitedir("/usr/local/ci-python/lib/python%s/site-packages")\n' "$PY_MM" | sudo tee "/usr/local/ci-python/lib/python${PY_MM}/sitecustomize.py" >/dev/null
           sudo chown -R "$(id -u):$(id -g)" /usr/local/ci-python
           sudo chmod -R a+rX /usr/local/ci-python
           shopt -s nullglob
@@ -169,18 +171,9 @@ jobs:
               agg.cleanup()
           print("CGROUP_QUALIFY_OK", agg.version)
           PY
-
-      - name: Verify bwrap behavioral qualification (Python 3.14 shard 4 diagnostic)
-        if: matrix.python-version == '3.14' && matrix.shard == 4
-        run: |
-          python - <<'PY'
-          import json
-          from agent_rocko.self_build_behavioral_qualification import qualify
-          r = qualify(".")
-          print(json.dumps({k: v for k, v in r.items() if k != "log_tail"}, indent=2, default=str))
-          if r.get("outcome") != "passed":
-              print("LOG_TAIL:\n" + (r.get("log_tail") or "")[-3000:])
-          PY
+          /usr/bin/bwrap --unshare-all --die-with-parent --clearenv --cap-drop ALL \
+            --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --proc /proc --dev /dev \
+            -- /usr/local/ci-python/bin/python -I -B -c "import yaml, packaging; print('BWRAP_SITE_OK', yaml.__file__, packaging.__file__)"
 
       # Test-time only: optional runtime packages the deterministic suite imports.
       # Unpinned so each Python leg takes the newest wheel it supports; heavy ML

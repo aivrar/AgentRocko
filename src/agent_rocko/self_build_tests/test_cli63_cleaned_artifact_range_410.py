@@ -52,9 +52,11 @@ class _Admission:
             deadline_monotonic_ns=None,
         )
         self.reports: list[tuple[int, str]] = []
+        self.reported = threading.Event()
 
     def report_response(self, status: int, outcome: str, *args, **kwargs) -> None:
         self.reports.append((int(status), outcome))
+        self.reported.set()
 
 
 def _store_without_free_space_reserve(root: Path) -> ProductArtifactStore:
@@ -163,6 +165,7 @@ class CleanedArtifactRange410Test(unittest.TestCase):
         self.assertEqual(status, 410)
         self.assertEqual(body["error"]["code"], "artifacts.cleaned")
         self.assertEqual(body["error"]["message"], MEDIA_CLEANED_MESSAGE)
+        self.assertTrue(self.admissions[-1].reported.wait(5))
         self.assertEqual(self.admissions[-1].reports, [(410, "rejected")])
 
     def test_missing_without_cleaned_record_between_verify_and_first_chunk_is_404(self) -> None:
@@ -175,6 +178,7 @@ class CleanedArtifactRange410Test(unittest.TestCase):
         self.assertIsNone(self.store.cleaned_at_ns(self.artifact_id))
         self.assertEqual(status, 404)
         self.assertEqual(body["error"]["code"], "artifacts.not_found")
+        self.assertTrue(self.admissions[-1].reported.wait(5))
         self.assertEqual(self.admissions[-1].reports, [(404, "rejected")])
 
     def test_cleaned_before_verify_is_410(self) -> None:
@@ -185,6 +189,7 @@ class CleanedArtifactRange410Test(unittest.TestCase):
         self.assertEqual(status, 410)
         self.assertEqual(body["error"]["code"], "artifacts.cleaned")
         self.assertEqual(body["error"]["message"], MEDIA_CLEANED_MESSAGE)
+        self.assertTrue(self.admissions[-1].reported.wait(5))
         self.assertEqual(self.admissions[-1].reports, [(410, "rejected")])
 
 
