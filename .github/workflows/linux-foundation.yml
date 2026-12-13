@@ -105,7 +105,12 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap
-          sudo apparmor_parser -R /etc/apparmor.d/bwrap 2>/dev/null || true
+          for p in /etc/apparmor.d/*bwrap* /etc/apparmor.d/*userns*; do
+            [ -f "$p" ] && sudo apparmor_parser -R "$p" 2>/dev/null || true
+          done
+          for prof in bwrap bwrap-userns-restrict unprivileged_userns; do
+            printf '%s' "$prof" | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null 2>&1 || true
+          done
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0 || true
           # Self-build behavioral qualification requires the sandbox interpreter under /usr
