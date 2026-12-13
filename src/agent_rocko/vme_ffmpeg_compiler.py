@@ -2291,8 +2291,18 @@ def _visual_chain(
         beat_projection=beat_projection,
     )
     if rotation_dynamic or abs(float(transform["rotation"])) > 0.0001:
+        # FFmpeg rotw()/roth() take an angle in radians and ow/oh are
+        # evaluated once at configuration. A static angle gets its exact even
+        # bounding box; an animated angle gets the fixed even diagonal box,
+        # which encloses every rotation without clipping.
+        if rotation_dynamic:
+            rotate_w = rotate_h = "ceil(hypot(iw\\,ih)/2)*2"
+        else:
+            rotate_angle = f"({rotation})*PI/180"
+            rotate_w = f"max(2\\,ceil(rotw({rotate_angle})/2-0.000001)*2)"
+            rotate_h = f"max(2\\,ceil(roth({rotate_angle})/2-0.000001)*2)"
         filters.append(
-            f"rotate='({rotation})*PI/180':ow=rotw(iw):oh=roth(ih):c=black@0"
+            f"rotate='({rotation})*PI/180':ow='{rotate_w}':oh='{rotate_h}':c=black@0"
         )
     opacity, opacity_dynamic = _curve(
         clip,
