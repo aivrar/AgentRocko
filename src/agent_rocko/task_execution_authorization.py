@@ -159,6 +159,8 @@ _POLICY_VERSION = 85  # Source349a: 81 adds Rocko's restart; fullread1: 82 own r
 # The owner chat turn's bounds have one copy, in mediated_model_tools (which also checks saved turns against them).
 OWNER_CHAT_LIMITS = {'max_turns': MAX_OWNER_CHAT_MODEL_TURNS, 'max_total_tool_calls': MAX_OWNER_CHAT_TOOL_CALLS,
                      'task_budget_seconds': MAX_OWNER_CHAT_BUDGET_SECONDS}
+STANDING_WAKE_LIMITS = {'max_turns': 24, 'max_total_tool_calls': MAX_OWNER_CHAT_TOOL_CALLS,
+                        'task_budget_seconds': 900}
 # Version one is immutable: future additions require a new policy version.
 _ACTIONS_V1 = MappingProxyType({
     'application.comfy.manage': frozenset({'start', 'stop'}),
@@ -1526,6 +1528,65 @@ class TaskExecutionAuthorization:
             session_stream_id(capsule.session), request_id)
             if event.event_type == 'chat.user.message']
         return dict(OWNER_CHAT_LIMITS) if len(users) == 1 else {}
+
+    def standing_wake_limits(self, capsule, request_id, *, lease_duration_ns):
+        """Give active Standing Autonomy mailbox wakes a realistic finite budget.
+
+        Scheduled and inter-agent wakes under Standing Autonomy may execute up to
+        max_effects_per_wake (up to 64) actions plus read-only verification calls;
+        the historical 8-turn / 64-tool-call / 300s fallback exhausts the tool
+        budget before multi-item wakes can finish. Already-admitted wake turns
+        always replay their saved run_limits without resizing.
+        """
+        if lease_duration_ns < STANDING_WAKE_LIMITS['task_budget_seconds'] * 1_000_000_000:
+            return {}
+        standing = getattr(self, 'standing', None)
+        if standing is None:
+            return {}
+        inputs = [event for event in self.store.read_correlation(
+            session_stream_id(capsule.session), request_id)
+            if event.event_type == 'chat.notification.message']
+        if len(inputs) != 1:
+            return {}
+        try:
+            content = json.loads(inputs[0].payload['content'])
+        except (KeyError, TypeError, ValueError):
+            return {}
+        from .mailbox_wake_notice import WAKE_ORIGIN
+        from .standing_autonomous_grants import (
+            STANDING_ELIGIBLE_CAPSULE_KINDS,
+            STANDING_ELIGIBLE_CAPSULE_STATES,
+        )
+        if not isinstance(content, dict) or content.get('origin') != WAKE_ORIGIN:
+            return {}
+        wake = content.get('wake')
+        wake_messages = wake.get('messages') if isinstance(wake, dict) else None
+        if not isinstance(wake_messages, list) or not wake_messages:
+            return {}
+        operation, _, _ = self.fabric._chat_tool_operation_ids(capsule.capsule_id, request_id)
+        graph = self.fabric._operation_authority(operation)
+        saved = [event for event in graph.event_store.read_stream(graph.stream_id)
+            if event.event_type == 'mediated_model_turn.context_policy']
+        if saved:
+            saved_limits = saved[0].payload.get('run_limits') or {}
+            if (saved_limits.get('max_turns') == STANDING_WAKE_LIMITS['max_turns']
+                    and saved_limits.get('max_total_tool_calls') == STANDING_WAKE_LIMITS['max_total_tool_calls']):
+                return dict(STANDING_WAKE_LIMITS)
+            return {}  # Never resize an already admitted wake turn.
+        if (capsule.capsule_kind not in STANDING_ELIGIBLE_CAPSULE_KINDS
+                or capsule.status not in STANDING_ELIGIBLE_CAPSULE_STATES):
+            return {}
+        grants = standing._read_capsule_standing_events(capsule)
+        now_ns = max(time.time_ns(), 1)
+        for entry in grants.values():
+            if entry['revoked_event'] is not None:
+                continue
+            gp = entry['payload']
+            if not (int(gp['granted_at_ns']) <= now_ns < int(gp['expires_at_ns'])):
+                continue
+            if standing._grant_matches_wake(gp, wake_messages):
+                return dict(STANDING_WAKE_LIMITS)
+        return {}
 
     def workflow_chat_limits(self, capsule, request_id):
         """New ordinary owner returns keep their original finite work profile.

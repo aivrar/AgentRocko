@@ -80,6 +80,7 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
     finally { busy = false; if (isMounted()) update(); }
   }) : null;
   let activeStandingCount = 0;
+  let hasChatStanding = false;
   let standingState = 'unknown';
   let standingEpoch = 0;
   let standingToggleCallback = null;
@@ -89,6 +90,10 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       if (typeof standingToggleCallback === 'function') standingToggleCallback();
       panel.open = true;
       await load(null);
+      if (isMounted()) {
+        standingSection.scrollIntoView?.({block: 'nearest'});
+        if (activeStandingCount > 0 && !hasChatStanding) enableStanding.focus?.();
+      }
       return;
     }
     enableStanding.click();
@@ -102,9 +107,13 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       quickStanding.textContent = 'Standing autonomy: check';
       return;
     }
-    quickStanding.textContent = activeStandingCount > 0
+    if (activeStandingCount === 0) {
+      quickStanding.textContent = 'Enable standing autonomy (90d)';
+      return;
+    }
+    quickStanding.textContent = hasChatStanding
       ? `Standing autonomy: ON (${activeStandingCount})`
-      : 'Enable standing autonomy (90d)';
+      : 'Standing autonomy: wakes only (add chat)';
   };
   const update = () => { for (const b of [refresh, earlier, ...(enableStanding ? [enableStanding] : []), ...(quickStanding ? [quickStanding] : []), ...(toggleBrowser ? [toggleBrowser] : []), ...controls, ...standingControls]) b.disabled = busy; };
   async function loadStanding() {
@@ -117,13 +126,13 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       standingControls.length = 0;
       const active = (result.grants || []).filter(g => g.status === 'active');
       activeStandingCount = active.length;
+      hasChatStanding = active.some(g => Array.isArray(g.allowed_trigger_kinds) && g.allowed_trigger_kinds.includes('user_chat'));
       standingState = 'loaded';
       syncQuickStanding();
       if (active.length === 0) {
         standingStatus.textContent = 'Standing autonomy (chat turns, scheduled & inter-agent wakes): off. Enabling grants 90 days of bounded hands-free actions for chat turns and wakes.';
       } else {
-        const hasChatGrant = active.some(g => Array.isArray(g.allowed_trigger_kinds) && g.allowed_trigger_kinds.includes('user_chat'));
-        standingStatus.textContent = hasChatGrant
+        standingStatus.textContent = hasChatStanding
           ? `Standing autonomy active (${active.length} grant${active.length === 1 ? '' : 's'}) — chat turns and scheduled wakes run bounded workflows, memory saves, and configured upstream GitHub updates without approval cards.`
           : `Standing autonomy active (${active.length} grant${active.length === 1 ? '' : 's'}) — scheduled & inter-agent wakes only (does not cover chat turns; enable a new grant to include chat turns).`;
         for (const grant of active) {
@@ -152,6 +161,7 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       if (isMounted() && myEpoch === standingEpoch) {
         standingState = 'error';
         activeStandingCount = 0;
+        hasChatStanding = false;
         syncQuickStanding();
         standingStatus.textContent = `Standing autonomy unavailable: ${error.message}`;
       }
@@ -197,7 +207,7 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
   }
   if (hasStanding) {
     standingSection.append(enableStanding, standingStatus, standingList);
-    panel.append(refresh, earlier, status, receipts, standingSection, ...(hasUnrestrictedBrowser ? [browserSection] : []));
+    panel.append(standingSection, ...(hasUnrestrictedBrowser ? [browserSection] : []), refresh, earlier, status, receipts);
   } else {
     panel.append(refresh, earlier, status, receipts, ...(hasUnrestrictedBrowser ? [browserSection] : []));
   }

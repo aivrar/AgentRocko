@@ -2155,6 +2155,90 @@ class Wave21StandingWakeAuthorizationTests(unittest.TestCase):
         self.assertEqual(seen["reval_after_msg_revoke"], "refused")
         self.assertEqual(seen["guard_after_msg_revoke"], "refused")
 
+    def test_standing_wake_limits_expand_tool_budget_and_preserve_replay(self) -> None:
+        from agent_rocko.task_execution_authorization import STANDING_WAKE_LIMITS
+
+        holder: dict[str, _Wave21Stack] = {}
+        seen: dict[str, object] = {}
+
+        def on_execute(request) -> str:
+            stack = holder["stack"]
+            capsule = stack.fabric._chat_capsule("sub-budget")
+            op_id, _, _ = stack.fabric._chat_tool_operation_ids("sub-budget", request.request_id)
+            graph = stack.fabric._operation_authority(op_id)
+            policy_events = [
+                ev for ev in graph.event_store.read_stream(graph.stream_id)
+                if ev.event_type == "mediated_model_turn.context_policy"
+            ]
+            seen[request.request_id] = policy_events[0].payload.get("run_limits") if policy_events else None
+            seen[f"short_{request.request_id}"] = stack.authority.standing_wake_limits(
+                capsule,
+                request.request_id,
+                lease_duration_ns=300 * 1_000_000_000,
+            )
+            return "ok"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        stack.harness_runtime.resource_governor.lease_duration_ns = 1800 * 1_000_000_000
+        stack.fabric._application_services = stack.registry
+        holder["stack"] = stack
+        stack.create_sub("sub-budget")
+
+        # 1. Without a standing grant, mailbox wake stays on historical 8 turns / 64 tool calls.
+        stack.fabric.enqueue_message(
+            message_id="wake-budget-nogrant",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-budget",
+            message_type="assignment",
+            visibility="summary",
+            payload={"step": "no_grant"},
+            deadline_at_ns=None,
+            command_id="cmd-wake-budget-nogrant",
+        )
+        res1 = stack.wake.run_once(capsule_id="sub-budget")["sub-budget"]
+        self.assertEqual(res1["status"], "completed")
+        req1 = res1["request_id"]
+        self.assertEqual(seen[req1]["max_turns"], 8)
+        self.assertEqual(seen[req1]["max_total_tool_calls"], 64)
+
+        # 2. With an active matching standing grant, mailbox wake receives STANDING_WAKE_LIMITS (24 turns / 128 tool calls).
+        stack.authority.standing.grant(
+            LOCAL_USER,
+            capsule_id="sub-budget",
+            grant_id="grant-budget-1",
+            max_daily_effects=24,
+            max_effects_per_wake=24,
+            allowed_trigger_kinds=("agent", "schedule"),
+        )
+        stack.fabric.enqueue_message(
+            message_id="wake-budget-granted",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-budget",
+            message_type="assignment",
+            visibility="summary",
+            payload={"step": "with_grant"},
+            deadline_at_ns=None,
+            command_id="cmd-wake-budget-granted",
+        )
+        res2 = stack.wake.run_once(capsule_id="sub-budget")["sub-budget"]
+        self.assertEqual(res2["status"], "completed")
+        req2 = res2["request_id"]
+        self.assertEqual(seen[req2]["max_turns"], STANDING_WAKE_LIMITS["max_turns"])
+        self.assertEqual(seen[req2]["max_total_tool_calls"], STANDING_WAKE_LIMITS["max_total_tool_calls"])
+        self.assertEqual(seen[f"short_{req2}"], {})
+
+        # 3. After revoking the grant, replay preserves the admitted profile for req2 and never resizes req1.
+        stack.authority.standing.revoke(LOCAL_USER, capsule_id="sub-budget", grant_id="grant-budget-1")
+        capsule = stack.fabric._chat_capsule("sub-budget")
+        self.assertEqual(
+            stack.authority.standing_wake_limits(capsule, req2, lease_duration_ns=1800 * 1_000_000_000),
+            STANDING_WAKE_LIMITS,
+        )
+        self.assertEqual(
+            stack.authority.standing_wake_limits(capsule, req1, lease_duration_ns=1800 * 1_000_000_000),
+            {},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
