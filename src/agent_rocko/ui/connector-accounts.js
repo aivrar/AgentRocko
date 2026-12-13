@@ -427,7 +427,7 @@ export class ConnectorAccountsClient {
   }
 
   upstreamPreferences({ signal = null } = {}) {
-    return this._client.invoke(MANAGE_PATH, { method: "POST", body: { action: READ_UPSTREAM_ACTION }, timeoutMs: READ_TIMEOUT_MS, signal, readOnly: true });
+    return this._client.invoke(MANAGE_PATH, { method: "POST", body: { action: READ_UPSTREAM_ACTION }, timeoutMs: READ_TIMEOUT_MS, signal });
   }
 }
 
@@ -477,7 +477,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
   const accessForms = new Map();
 
   // Upstream Bugfix PRs: read when first opened, saved with the person's own authority.
-  const upstream = { loaded: false, busy: false, epoch: 0, baseline: null, revision: "" };
+  const upstream = { loaded: false, busy: false, epoch: 0, readEpoch: 0, readController: null, baseline: null, revision: "", pendingConflictAccept: false };
   const upstreamSection = el("details", "creator-details settings-upstream-prs");
   upstreamSection.append(el("summary", "", "Upstream Bugfix PRs"));
   const upstreamBody = el("div", "creator-grid");
@@ -576,23 +576,44 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
     upstreamSave.disabled = busy || !upstream.loaded;
   }
 
+  function invalidateUpstreamReads() {
+    upstream.readEpoch++;
+    upstream.readController?.abort();
+    upstream.readController = null;
+  }
+
   async function loadUpstream({ acceptRevision = false, quiet = false } = {}) {
+    if (acceptRevision) upstream.pendingConflictAccept = true;
     if (!active || disposed || upstream.busy) return;
-    const epoch = ++upstream.epoch;
+    const accept = acceptRevision || upstream.pendingConflictAccept;
+    invalidateUpstreamReads();
+    const controller = new AbortController();
+    upstream.readController = controller;
+    const epoch = upstream.readEpoch;
     if (!upstream.loaded) {
       upstreamSave.disabled = true;
       upstreamMessage("Loading upstream preferences…");
     }
     try {
-      const view = await client.upstreamPreferences();
-      if (!active || disposed || epoch !== upstream.epoch) return;
-      fillUpstream(view, { keepEdits: true, acceptRevision });
+      const view = await client.upstreamPreferences({ signal: controller.signal });
+      if (!active || disposed || controller.signal.aborted || epoch !== upstream.readEpoch) return;
+      const recoveringError = accept && upstream.loaded ? upstreamPreferencesModel(view).loadError : "";
+      if (recoveringError) {
+        const note = `Saved preferences could not be refreshed (${recoveringError}); your current draft was kept.`;
+        upstreamNote.textContent = note;
+        upstreamNote.hidden = !note;
+        return;
+      }
+      fillUpstream(view, { keepEdits: true, acceptRevision: accept });
+      upstream.pendingConflictAccept = false;
       upstream.loaded = true;
       if (!quiet) upstreamMessage("");
     } catch (error) {
-      if (!active || disposed || epoch !== upstream.epoch) return;
+      if (!active || disposed || controller.signal.aborted || epoch !== upstream.readEpoch || error?.name === "AbortError") return;
       if (!quiet) upstreamMessage(`Upstream preferences could not be loaded. ${error?.message ?? String(error)}`, true);
       reportError("settings.accounts.upstream", error);
+    } finally {
+      if (upstream.readController === controller) upstream.readController = null;
     }
   }
 
@@ -610,6 +631,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
       changes.upstream_base_branch = changes.upstream_base_branch.trim() || DEFAULT_UPSTREAM_BRANCH;
     }
     const epoch = ++upstream.epoch;
+    invalidateUpstreamReads();
     const focused = document.activeElement;
     const body = { action: SET_UPSTREAM_ACTION, ...changes,
       ...(upstream.revision ? { expected_revision: upstream.revision } : {}) };
@@ -620,6 +642,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
       const view = await client.manage(body);
       if (disposed || epoch !== upstream.epoch) return;
       fillUpstream(view);
+      upstream.pendingConflictAccept = false;
       upstream.loaded = true;
       upstreamMessage("Upstream preferences saved.");
       notify("Upstream bug-fix PR preferences saved.");
@@ -1114,9 +1137,9 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
   draw();
   refresh();
   return { element: root, refresh, loadUpstreamPreferences: loadUpstream,
-    suspend(){if(disposed||!active)return;active=false;statusEpoch++;statusController?.abort();stopPolling();},
+    suspend(){if(disposed||!active)return;active=false;statusEpoch++;statusController?.abort();invalidateUpstreamReads();stopPolling();},
     resume(){if(disposed||active)return;active=true;refresh();},
-    dispose(){disposed=true;active=false;statusEpoch++;statusController?.abort();stopPolling();
+    dispose(){disposed=true;active=false;statusEpoch++;statusController?.abort();invalidateUpstreamReads();stopPolling();
       formCache?.querySelectorAll('input[type="password"]').forEach(control => { control.value = ""; });
       formCache=null;formKey=null;
       accessForms.clear();
