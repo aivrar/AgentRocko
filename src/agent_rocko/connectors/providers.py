@@ -698,6 +698,7 @@ class GitHubAdapter(ProviderAdapter):
         from ..upstream_bugfix_contribution import (
             MAX_FILE_BYTES,
             apply_contribution_edits,
+            extract_patched_scan_regions,
             find_duplicate_open_pr,
             scan_and_scrub_contribution,
         )
@@ -831,10 +832,11 @@ class GitHubAdapter(ProviderAdapter):
                 except UnicodeDecodeError as error:
                     raise ConnectorError(f"Cannot patch {row['path']}: file is not valid UTF-8 text") from error
                 patched_text = apply_contribution_edits(original_text, row["edits"], path=row["path"])
+                patched_regions = extract_patched_scan_regions(original_text, patched_text)
                 scan_and_scrub_contribution(
                     title=plan["title"],
                     summary="",
-                    files=[{"path": row["path"], "action": "upsert", "content": patched_text}],
+                    files=[{"path": row["path"], "action": "upsert", "content": patched_regions}],
                 )
                 file_args["content"] = patched_text
                 if isinstance(existing_file.get("sha"), str) and _GITHUB_SHA.fullmatch(existing_file["sha"].lower()):

@@ -17,7 +17,7 @@ import math
 import re
 from collections import Counter
 
-__all__ = ["detect_unvaulted_secret", "plausible_secret"]
+__all__ = ["detect_known_provider_secret", "detect_unvaulted_secret", "plausible_secret"]
 
 MAX_TOKEN_CHARS = 8192
 _PUNCTUATION = ".,;:!?)]}"
@@ -114,6 +114,16 @@ def _credential_value(raw: str, *, comma_delimited: bool = False) -> tuple[str, 
     if _SHELL_REFERENCE.fullmatch(value.rstrip(_SHELL_PUNCTUATION)):
         return None
     return value.rstrip(_PUNCTUATION), quoted
+
+
+def detect_known_provider_secret(text: str) -> str | None:
+    """Return a high-signal provider secret category label when `text` contains one, else None."""
+    if not isinstance(text, str) or not text:
+        return None
+    for pattern, label in _KNOWN:
+        if pattern.search(text):
+            return label
+    return None
 
 
 def detect_unvaulted_secret(prompt: str, reviewed_sha256: tuple[str, ...] = ()) -> str | None:

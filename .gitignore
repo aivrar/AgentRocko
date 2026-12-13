@@ -96,7 +96,13 @@ secrets/
 # Local Claude Code, ripgrep, and historical internal dev-session reports (local-only, not for public repo).
 /.claude/
 /.ignore
-/docs/reports/
+/docs/reports/**
+!/docs/reports/
+!/docs/reports/harness/
+!/docs/reports/harness/2026-09-13-TQ-MEMORY-PORT.md
+!/docs/reports/audits/
+!/docs/reports/audits/2026-09-26-four-donor/
+!/docs/reports/audits/2026-09-26-four-donor/loader-parameter-comparison.json
 
 # Per-installation runtime state and caches on the Windows side. Not source; state/ holds credentials/ and databases.
 /state/

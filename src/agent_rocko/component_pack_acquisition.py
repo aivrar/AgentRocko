@@ -1103,7 +1103,7 @@ class QualifiedComponentPackAcquirer:
             target = self._blob_path(spec.sha256)
             self._verify_blob(source, spec, cancellation_requested=cancellation_requested)
             for directory in (self.cache_root, self.cache_root / "sha256", target.parent):
-                if directory.is_symlink() or directory.is_junction():
+                if directory.is_symlink() or (hasattr(directory, "is_junction") and directory.is_junction()):
                     raise ComponentPackAcquisitionError("pack cache directory is a link")
                 directory.mkdir(exist_ok=True, mode=0o700)
             if target.exists() or target.is_symlink():
@@ -1129,10 +1129,11 @@ class QualifiedComponentPackAcquirer:
 
     def _download_root(self, *, create: bool) -> Path | None:
         downloads = self.cache_root / ".downloads"
-        if downloads.exists() or downloads.is_symlink() or downloads.is_junction():
+        is_junction = bool(hasattr(downloads, "is_junction") and downloads.is_junction())
+        if downloads.exists() or downloads.is_symlink() or is_junction:
             if (
                 downloads.is_symlink()
-                or downloads.is_junction()
+                or is_junction
                 or not downloads.is_dir()
             ):
                 raise ComponentPackAcquisitionError(
