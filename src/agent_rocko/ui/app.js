@@ -9121,7 +9121,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const applyRecovery = (rec) => {
     if (!rec || rec.done || disposed) return;
     rec.done = true;
-    if (!input.value) {
+    if (!input.value.trim()) {
       input.value = rec.safe;
       conversationClient.setDraft(handle, rec.safe);
     }

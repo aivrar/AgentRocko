@@ -1523,7 +1523,7 @@ export class ConversationClient {
       handle.executionPolicyDraft = recovery.executionPolicyDraft;
       handle.permissionLevel = recovery.permissionLevel;
     }
-    if (!handle.composerDraft) handle.composerDraft = recovery.prompt;
+    if (!String(handle.composerDraft || "").trim()) handle.composerDraft = recovery.prompt;
     this._publish(handle, { immediate: true });
     return recovery.prompt;
   }
@@ -1550,6 +1550,18 @@ export class ConversationClient {
 
   _drainFollowUp(handle) {
     const slot = handle.followUp;
+    if (
+      slot?.state === "queued" && !slot.parentDone && !this._disposed && !handle.disposed &&
+      this._handles.get(handle.key) === handle && handle.phase === "ready" &&
+      handle.activeTurn === null && handle.hydrated && !this._activityBlocked(handle) &&
+      !handle.turns.some((turn) => turn.requestId === slot.parentId) &&
+      !handle.remoteRequests.some((row) => row.request_id === slot.parentId)
+    ) {
+      /* Parent turn never reached the canonical transcript and the server is idle: recover the queued slot
+         instead of leaving Send disabled behind an orphaned queued prompt. */
+      this._recoverFollowUp(handle, slot);
+      return;
+    }
     if (
       slot?.state !== "queued" || !slot.parentDone || this._disposed || handle.disposed ||
       this._handles.get(handle.key) !== handle || handle.phase !== "ready" ||
