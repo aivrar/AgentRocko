@@ -21,7 +21,8 @@ export function clipCurveFields(clip) {
   return result;
 }
 export function curveDuration(clip) {
-  const seconds = clip.out_time === undefined ? Number(clip.duration) : Number(clip.out_time) - Number(clip.in_time ?? clip.start ?? 0);
+  const outTime = clip.out_time === undefined ? clip.end : clip.out_time;
+  const seconds = outTime == null ? Number(clip.duration) : Number(outTime) - Number(clip.in_time ?? clip.start ?? 0);
   if (!Number.isFinite(seconds) || seconds <= 0) throw new TypeError("The clip needs a finite duration.");
   return seconds;
 }
@@ -73,7 +74,10 @@ export function createClipCurveEditor({ clip, state = {}, busy = false, onPrepar
   const root = el("details", "", "vme-clip-curves"); root.open = state.open === true;
   root.append(el("summary", "Animation curves")); root.addEventListener("toggle", () => { state.open = root.open; });
   const content = el("div", "", "work-stack"); root.append(content);
-  const signature = JSON.stringify([clip.keyframes, clip.volume_keyframes, clip.volumeKeyframes, clip.transform, clip.text, clip.opacity, clip.duration, clip.in_time, clip.out_time]);
+  const signature = JSON.stringify([
+    clip.keyframes, clip.volume_keyframes, clip.volumeKeyframes, clip.transform, clip.text, clip.opacity,
+    clip.duration, clip.in_time ?? clip.start, clip.out_time === undefined ? clip.end : clip.out_time
+  ]);
   const reset = () => { state.signature = signature; state.drafts = {}; state.dirty = false; };
   if (!state.drafts || (!state.dirty && state.signature !== signature)) reset();
   function draw() {
