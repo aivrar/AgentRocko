@@ -127,7 +127,7 @@ jobs:
           sudo rm -rf /usr/local/ci-python
           sudo cp -a "$PY_PREFIX" /usr/local/ci-python
           if [[ "${{ matrix.python-version }}" == "3.14" ]]; then
-            printf 'import site, sys\n_sp = "/usr/local/ci-python/lib/python3.14/site-packages"\nif _sp not in sys.path:\n    site.addsitedir(_sp)\nsys.modules.pop("sitecustomize", None)\n' | sudo tee /usr/local/ci-python/lib/python3.14/sitecustomize.py >/dev/null
+            printf 'import site, sys\n_sp = "/usr/local/ci-python/lib/python3.14/site-packages"\nif _sp not in sys.path:\n    site.addsitedir(_sp)\n__file__ = None\n' | sudo tee /usr/local/ci-python/lib/python3.14/sitecustomize.py >/dev/null
           fi
           sudo chown -R "$(id -u):$(id -g)" /usr/local/ci-python
           sudo chmod -R a+rX /usr/local/ci-python
