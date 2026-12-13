@@ -1750,6 +1750,9 @@ class ComfyWorkflowRuntime:
         if isinstance(self.instances, PrivateWorkerComfyInstanceProvider):
             self.instances.release_operation_generation(operation_id)
         if self.resource_authority is not None:
+            record = self.resource_authority.get(operation_id)
+            if record is not None and record.status == "released":
+                return
             self.resource_authority.release(
                 operation_id, now_ns=max(time.time_ns(), 1), reason=reason,
             )
@@ -3842,7 +3845,13 @@ class ComfyWorkflowRuntime:
                 if (
                     record is None
                     or record.capability_id != "comfy.workflows"
-                    or record.status == "released"
+                    or (
+                        record.status == "released"
+                        and (
+                            document["state"] not in {"completed", "failed", "cancelled"}
+                            or document["cleanup_truth"] == "known"
+                        )
+                    )
                 ):
                     skipped += 1
                     continue
@@ -3904,18 +3913,25 @@ class ComfyWorkflowRuntime:
                 raise ComfyWorkflowRuntimeError(
                     "operation is owned by a different creative capability"
                 )
-            if resource_record.status == "released":
+            current = self.operation_store.load(operation_id)
+            document, _failure, _lifecycle = _validate_comfy_document(current)
+            durable_state = document["state"]
+            durable_terminal = durable_state in {"completed", "failed", "cancelled"}
+            if resource_record.status == "released" and (
+                not durable_terminal or document["cleanup_truth"] == "known"
+            ):
                 return {
                     "operation_id": operation_id,
                     "outcome": "skipped",
                     "resource_status": "released",
                 }
 
-            current = self.operation_store.load(operation_id)
-            document, _failure, _lifecycle = _validate_comfy_document(current)
-            durable_state = document["state"]
-            if durable_state in {"completed", "failed", "cancelled"}:
-                self._release_resource_lease(operation_id, f"durable_comfy_{durable_state}_observed")
+            if durable_terminal:
+                release_reason = f"durable_comfy_{durable_state}_observed"
+                if document["cleanup_truth"] != "known":
+                    self._persist_terminal_cleanup(current, release_reason=release_reason)
+                else:
+                    self._release_resource_lease(operation_id, release_reason)
                 released = self.resource_authority.get(operation_id)
                 return {
                     "operation_id": operation_id,
