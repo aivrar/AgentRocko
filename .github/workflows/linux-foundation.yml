@@ -127,7 +127,7 @@ jobs:
           sudo rm -rf /usr/local/ci-python
           sudo cp -a "$PY_PREFIX" /usr/local/ci-python
           if [[ "${{ matrix.python-version }}" == "3.14" ]]; then
-            printf 'home = %s/bin\ninclude-system-site-packages = true\n' "$PY_PREFIX" | sudo tee /usr/local/ci-python/pyvenv.cfg >/dev/null
+            printf 'import os, site, sys\nif not os.path.isdir(sys.prefix):\n    site.addsitedir("/usr/local/ci-python/lib/python3.14/site-packages")\nsys.modules.pop("sitecustomize", None)\n' | sudo tee /usr/local/ci-python/lib/python3.14/sitecustomize.py >/dev/null
           fi
           sudo chown -R "$(id -u):$(id -g)" /usr/local/ci-python
           sudo chmod -R a+rX /usr/local/ci-python
@@ -248,7 +248,8 @@ jobs:
             exit 1
           fi
           echo "Shard ${SHARD_INDEX}/${SHARD_TOTAL}: ${#shard_files[@]} of ${total_files} test files"
-          python -m pytest -n auto --dist loadfile "${shard_files[@]}"
+          python -m compileall -q src tests
+          python -m pytest -n auto --dist loadfile -o "cache_dir=${RUNNER_TEMP:-/tmp}/pytest-cache-${SHARD_INDEX}" "${shard_files[@]}"
 
   self-build-tests:
     name: Full self-build tests (non-blocking)
