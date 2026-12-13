@@ -97,7 +97,7 @@ test('standing autonomy can be enabled, inspected, and revoked in one click', as
     async standingGrantStatus(_handle, opts) { calls.push(['standing_status', opts]); return {capsule_id: 'rocko', grants: standingGrants}; },
     async grantStandingAutonomy(_handle, opts) {
       calls.push(['standing_grant', opts]);
-      standingGrants = [{grant_id: 'sg-1', status: 'active', daily_effects_used: 0, max_daily_effects: 100, max_effects_per_wake: 24, expires_at_ns: Date.UTC(2027, 2, 11) * 1e6}];
+      standingGrants = [{grant_id: 'sg-1', status: 'active', allowed_trigger_kinds: opts?.allowedTriggerKinds || ['schedule', 'agent'], daily_effects_used: 0, max_daily_effects: 100, max_effects_per_wake: 24, expires_at_ns: Date.UTC(2027, 2, 11) * 1e6}];
       return {capsule_id: 'rocko', grant_id: 'sg-1'};
     },
     async revokeStandingAutonomy(_handle, grantId) {
@@ -112,10 +112,12 @@ test('standing autonomy can be enabled, inspected, and revoked in one click', as
     let opened = false;
     made.onOpenStanding(() => { opened = true; });
     await find(panel, 'Refresh automatic permissions').listeners.click();
-    assert.ok(find(panel, 'Standing autonomy (scheduled & inter-agent wakes): off.'));
+    assert.ok(find(panel, 'Standing autonomy (chat turns, scheduled & inter-agent wakes): off. Enabling grants 90 days of bounded hands-free actions for chat turns and wakes.'));
     assert.equal(made.standingButton.textContent, 'Enable standing autonomy (90d)');
     await find(panel, 'Enable standing autonomy (90 days)').listeners.click();
     assert.equal(calls.some(c => c[0] === 'standing_grant'), true);
+    const grantCall = calls.find(c => c[0] === 'standing_grant');
+    assert.deepEqual(grantCall[1].allowedTriggerKinds, ['schedule', 'agent', 'user_chat']);
     assert.equal(made.standingButton.textContent, 'Standing autonomy: ON (1)');
     await made.standingButton.listeners.click();
     assert.equal(opened, true);

@@ -168,6 +168,12 @@ class TaskApprovalRouter:
         from .orchestrator_levels import guard_effect_preparation
         return guard_effect_preparation(self._level_fabric())
 
+    def guard_standing_preparation(self, invocation, approval):
+        if self.execution is None:
+            from contextlib import nullcontext
+            return nullcontext()
+        return self.execution.guard_standing_preparation(invocation, approval)
+
     def level_refusal(self, invocation):
         """perm-levels: Read only's refusal, asked by the executor before any card or coordination call."""
         from .orchestrator_levels import refusal

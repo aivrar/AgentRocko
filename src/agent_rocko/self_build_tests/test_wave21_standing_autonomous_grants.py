@@ -1665,6 +1665,496 @@ class Wave21StandingWakeAuthorizationTests(unittest.TestCase):
         self.assertEqual(len(adapter.calls), 1)
         self.assertEqual(adapter.calls[0][0], "comment_discussion")
 
+    def test_user_message_standing_grant_authorizes_hands_free_and_fails_closed(self):
+        from agent_rocko.orchestrator_levels import ASK, ASK_RISKY, FULL_AUTO
+
+        holder: dict[str, _Wave21Stack] = {}
+        seen: dict[str, object] = {}
+
+        def on_execute(request):
+            stack = holder["stack"]
+            auth = stack.authority
+            capsule_id = "rocko"
+            disc_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-um-disc-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.comment_discussion",
+                        "connection_id": "conn-1",
+                        "arguments": {
+                            "owner": "aivrar",
+                            "repo": "AgentRocko",
+                            "discussion_number": 8,
+                            "body": "Hands-free diary update.",
+                        },
+                    })
+                },
+            )
+            comment_issue_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-um-issue-comment-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.comment_issue",
+                        "connection_id": "conn-1",
+                        "arguments": {
+                            "owner": "aivrar",
+                            "repo": "AgentRocko",
+                            "issue_number": 19,
+                            "body": "Verified fixed.",
+                        },
+                    })
+                },
+            )
+            update_issue_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-um-issue-update-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.update_issue",
+                        "connection_id": "conn-1",
+                        "arguments": {
+                            "owner": "aivrar",
+                            "repo": "AgentRocko",
+                            "issue_number": 19,
+                            "state": "closed",
+                        },
+                    })
+                },
+            )
+            foreign_issue_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-um-foreign-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.comment_issue",
+                        "connection_id": "conn-1",
+                        "arguments": {
+                            "owner": "other",
+                            "repo": "NotRocko",
+                            "issue_number": 1,
+                            "body": "Nope",
+                        },
+                    })
+                },
+            )
+            goal_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-um-goal-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "create_goal",
+                        "owner_capsule_id": capsule_id,
+                        "title": "Hands-free autonomous goal",
+                    })
+                },
+            )
+            delete_repo_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-um-del-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.delete_repository",
+                        "connection_id": "conn-1",
+                        "arguments": {"owner": "aivrar", "repo": "AgentRocko"},
+                    })
+                },
+            )
+            retire_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-um-retire-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "retire_capsules",
+                        "capsule_ids": ["sub-1"],
+                    })
+                },
+            )
+
+            def _needs_card(action: str, payload) -> bool:
+                args = (payload or {}).get("arguments") or {}
+                return not (
+                    args.get("owner") == "aivrar"
+                    and args.get("repo") == "AgentRocko"
+                    and action in {
+                        "github.comment_discussion",
+                        "github.comment_issue",
+                        "github.update_issue",
+                        "github.report_upstream_bug",
+                    }
+                )
+
+            with mock.patch(
+                "agent_rocko.upstream_bugfix_contribution.upstream_action_needs_card",
+                side_effect=_needs_card,
+            ):
+                # 1. Without any standing grant and without per-message full_auto grant, returns None.
+                with mock.patch(
+                    "agent_rocko.orchestrator_levels.read_store",
+                    return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: FULL_AUTO}}},
+                ):
+                    seen["no_grant_disc"] = auth.authorize(disc_inv)
+                    seen["no_grant_goal"] = auth.authorize(goal_inv)
+
+                # 2a. Wake-only grant (no user_chat opt-in) must NOT authorize user_message turns (Codex P1-2).
+                auth.standing.grant(
+                    UI_USER,
+                    capsule_id=capsule_id,
+                    grant_id="wake-only-grant",
+                    max_daily_effects=10,
+                    max_effects_per_wake=10,
+                    allowed_trigger_kinds=("schedule", "agent"),
+                )
+                with mock.patch(
+                    "agent_rocko.orchestrator_levels.read_store",
+                    return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: FULL_AUTO}}},
+                ):
+                    seen["wake_only_disc"] = auth.authorize(disc_inv)
+                    seen["wake_only_goal"] = auth.authorize(goal_inv)
+
+                # 2b. Operator-approved standing grant WITH user_chat opt-in authorizes hands-free on user_message.
+                auth.standing.grant(
+                    UI_USER,
+                    capsule_id=capsule_id,
+                    grant_id="user-chat-standing",
+                    max_daily_effects=10,
+                    max_effects_per_wake=10,
+                    allowed_trigger_kinds=("schedule", "agent", "user_chat"),
+                )
+
+                with mock.patch(
+                    "agent_rocko.orchestrator_levels.read_store",
+                    return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: FULL_AUTO}}},
+                ):
+                    disc_approval = auth.authorize(disc_inv)
+                    seen["disc_ok"] = disc_approval
+                    seen["disc_reval"] = auth.authorize(disc_inv, previous=disc_approval)
+                    seen["comment_issue_ok"] = auth.authorize(comment_issue_inv)
+                    seen["update_issue_ok"] = auth.authorize(update_issue_inv)
+                    seen["goal_ok"] = auth.authorize(goal_inv)
+                    seen["foreign_issue"] = auth.authorize(foreign_issue_inv)
+                    seen["delete_repo"] = auth.authorize(delete_repo_inv)
+                    seen["retire"] = auth.authorize(retire_inv)
+                    with auth.guard_standing_preparation(disc_inv, disc_approval):
+                        seen["guard_ok"] = True
+
+                # 3. ASK_RISKY and ASK must still refuse/ask on user_message turns even with a standing grant.
+                with mock.patch(
+                    "agent_rocko.orchestrator_levels.read_store",
+                    return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: ASK_RISKY}}},
+                ):
+                    seen["ask_risky_disc"] = auth.authorize(disc_inv)
+                    seen["ask_risky_goal"] = auth.authorize(goal_inv)
+                with mock.patch(
+                    "agent_rocko.orchestrator_levels.read_store",
+                    return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: ASK}}},
+                ):
+                    seen["ask_disc"] = auth.authorize(disc_inv)
+
+                # 4. Revoking the standing grant immediately blocks both guard_preparation and revalidation.
+                auth.standing.revoke(UI_USER, capsule_id=capsule_id, grant_id="user-chat-standing")
+                with mock.patch(
+                    "agent_rocko.orchestrator_levels.read_store",
+                    return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: FULL_AUTO}}},
+                ):
+                    try:
+                        with auth.guard_standing_preparation(disc_inv, disc_approval):
+                            seen["guard_revoked"] = "unexpected"
+                    except MediatedToolGrantRefused:
+                        seen["guard_revoked"] = "refused"
+                    try:
+                        auth.authorize(disc_inv, previous=disc_approval)
+                        seen["reval_revoked"] = "unexpected"
+                    except MediatedToolGrantRefused:
+                        seen["reval_revoked"] = "refused"
+            return "done"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        stack.fabric._application_services = stack.registry
+        holder["stack"] = stack
+        res = stack.fabric.chat(
+            capsule_id="rocko",
+            request_id="req-um-standing-1",
+            prompt="Post diary and update issue hands-free.",
+        )
+        self.assertEqual(res["status"], "completed")
+        self.assertIsNone(seen["no_grant_disc"])
+        self.assertIsNone(seen["no_grant_goal"])
+        self.assertIsNone(seen["wake_only_disc"])
+        self.assertIsNone(seen["wake_only_goal"])
+        self.assertIsNotNone(seen["disc_ok"])
+        self.assertTrue(str(seen["disc_ok"].approval_id).startswith("standing-approval-"))
+        self.assertEqual(seen["disc_reval"], seen["disc_ok"])
+        self.assertIsNotNone(seen["comment_issue_ok"])
+        self.assertIsNotNone(seen["update_issue_ok"])
+        self.assertIsNotNone(seen["goal_ok"])
+        self.assertTrue(seen["guard_ok"])
+        self.assertIsNone(seen["foreign_issue"])
+        self.assertIsNone(seen["delete_repo"])
+        self.assertIsNone(seen["retire"])
+        self.assertIsNone(seen["ask_risky_disc"])
+        self.assertIsNone(seen["ask_risky_goal"])
+        self.assertIsNone(seen["ask_disc"])
+        self.assertEqual(seen["guard_revoked"], "refused")
+        self.assertEqual(seen["reval_revoked"], "refused")
+        st = stack.authority.standing.status(LOCAL_USER, capsule_id="rocko")
+        g = next(item for item in st["grants"] if item["grant_id"] == "user-chat-standing")
+        self.assertEqual(g["daily_effects_used"], 4)
+
+    def test_issue_comment_and_update_recheck_preferences_at_dispatch(self):
+        from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext
+        from agent_rocko.connector_application_services import build_connector_invoke_binding
+        from agent_rocko.connectors.runtime import ConnectorCaller, ConnectorManager, ConnectorPolicyError
+
+        class _StubAdapter:
+            def __init__(self):
+                self.calls = []
+
+            def execute(self, operation, access_token, clean_args):
+                self.calls.append((operation, dict(clean_args)))
+                return {"ok": True, "operation": operation}
+
+        class _StubStore:
+            def audit(self, *args, **kwargs):
+                return None
+
+        adapter = _StubAdapter()
+        account = {
+            "id": "conn-gh-1",
+            "provider": "github",
+            "status": "ready",
+            "policy": {
+                "allow_write": True,
+                "agent_access": {
+                    "principals": ["agent:rocko", "capsule/rocko"],
+                    "github_repositories": ["aivrar/AgentRocko"],
+                },
+            },
+        }
+        mgr = ConnectorManager.__new__(ConnectorManager)
+        mgr.store = _StubStore()
+        mgr._admit_operation = lambda provider, cid, tool_name, effect, caller: account
+        mgr._access_token = lambda conn: "gh-token"
+        mgr._adapter = lambda provider: adapter
+        caller = ConnectorCaller("agent:rocko", "op-iss-1", local_ui=False)
+
+        for op, tool_name, extra in (
+            ("comment_issue", "github_comment_issue", {"issue_number": 19, "body": "Done"}),
+            ("update_issue", "github_update_issue", {"issue_number": 19, "state": "closed"}),
+        ):
+            # Flips from auto_draft -> ask between admission and dispatch: must fail closed with 0 adapter calls.
+            prefs_seq = iter([
+                {"mode": "auto_draft", "upstream_repository": "aivrar/AgentRocko", "account_id": "conn-gh-1"},
+                {"mode": "ask", "upstream_repository": "aivrar/AgentRocko", "account_id": "conn-gh-1"},
+            ])
+            mgr.upstream_contribution_preferences = lambda seq=prefs_seq: next(seq)
+            with self.assertRaises(ConnectorPolicyError):
+                mgr.execute(
+                    "github",
+                    op,
+                    {"connection_id": "conn-gh-1", "owner": "aivrar", "repo": "AgentRocko", **extra},
+                    tool_name=tool_name,
+                    effect="write",
+                    caller=caller,
+                    upstream_card_approved=False,
+                )
+            self.assertEqual(adapter.calls, [])
+
+            # Foreign repo in auto_draft must also fail closed.
+            mgr.upstream_contribution_preferences = lambda: {
+                "mode": "auto_draft",
+                "upstream_repository": "aivrar/AgentRocko",
+                "account_id": "conn-gh-1",
+            }
+            with self.assertRaises(ConnectorPolicyError):
+                mgr.execute(
+                    "github",
+                    op,
+                    {"connection_id": "conn-gh-1", "owner": "other", "repo": "NotRocko", **extra},
+                    tool_name=tool_name,
+                    effect="write",
+                    caller=caller,
+                    upstream_card_approved=False,
+                )
+            self.assertEqual(adapter.calls, [])
+
+        # Manually approved card through build_connector_invoke_binding succeeds even in ask mode.
+        mgr.upstream_contribution_preferences = lambda: {
+            "mode": "ask",
+            "upstream_repository": "aivrar/AgentRocko",
+            "account_id": "conn-gh-1",
+        }
+        binding = build_connector_invoke_binding(mgr)
+        approved_ctx = ApplicationServiceContext(
+            "req-iss-approved",
+            ApplicationPrincipal.internal("capsule/rocko", ("connectors:invoke",)),
+            operation_id="op-iss-approved",
+            mediated_workload_id="wl-1",
+            mediated_lease_id="lease-1",
+            mediated_fencing_token=1,
+            local_ui_approved=True,
+        )
+        res = binding.handler(
+            approved_ctx,
+            {
+                "action": "github.comment_issue",
+                "connection_id": "conn-gh-1",
+                "arguments": {
+                    "owner": "aivrar",
+                    "repo": "AgentRocko",
+                    "issue_number": 19,
+                    "body": "Manually approved comment.",
+                },
+            },
+        )
+        self.assertEqual(res.get("result", res)["operation"], "comment_issue")
+        self.assertEqual(len(adapter.calls), 1)
+
+    def test_user_message_revoked_grant_and_full_auto_issue_isolation(self):
+        """Codex P1-1 / P1-3 / P2-4 regressions: revoked per-message grant blocks standing, and
+        comment_issue/update_issue do not auto-run under ordinary Full Auto without a standing grant."""
+        from agent_rocko.orchestrator_levels import FULL_AUTO
+
+        holder: dict[str, _Wave21Stack] = {}
+        seen: dict[str, object] = {}
+
+        def on_execute(request):
+            stack = holder["stack"]
+            auth = stack.authority
+            capsule_id = "rocko"
+            comment_issue_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-fa-issue-{request.request_id}",
+                tool_id="application.connectors.invoke.effects",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "github.comment_issue",
+                        "connection_id": "conn-1",
+                        "arguments": {
+                            "owner": "aivrar",
+                            "repo": "AgentRocko",
+                            "issue_number": 21,
+                            "body": "Test",
+                        },
+                    })
+                },
+            )
+            goal_inv = stack.make_invocation(
+                capsule_id=capsule_id,
+                request_id=request.request_id,
+                invocation_id=f"inv-fa-goal-{request.request_id}",
+                tool_id="application.orchestrators.manage",
+                arguments={
+                    "payload_json": json.dumps({
+                        "action": "create_goal",
+                        "owner_capsule_id": capsule_id,
+                        "title": "Goal after revoke",
+                    })
+                },
+            )
+
+            def _needs_card(action: str, payload) -> bool:
+                args = (payload or {}).get("arguments") or {}
+                return not (
+                    args.get("owner") == "aivrar"
+                    and args.get("repo") == "AgentRocko"
+                    and action in {"github.comment_discussion", "github.comment_issue", "github.update_issue"}
+                )
+
+            with mock.patch(
+                "agent_rocko.upstream_bugfix_contribution.upstream_action_needs_card",
+                side_effect=_needs_card,
+            ), mock.patch(
+                "agent_rocko.orchestrator_levels.read_store",
+                return_value={"revision": 1, "settings": {"orchestrator_levels": {capsule_id: FULL_AUTO}}},
+            ):
+                # P1-3: Ordinary Full Auto without standing grant must NOT auto-approve comment_issue.
+                seen["fa_only_comment_issue"] = auth.authorize(comment_issue_inv)
+
+                # Grant standing autonomy with user_chat: comment_issue now succeeds.
+                auth.standing.grant(
+                    UI_USER,
+                    capsule_id=capsule_id,
+                    grant_id="standing-for-revoke-check",
+                    max_daily_effects=10,
+                    max_effects_per_wake=10,
+                    allowed_trigger_kinds=("schedule", "agent", "user_chat"),
+                )
+                standing_approval = auth.authorize(comment_issue_inv)
+                seen["standing_before_msg_revoke"] = standing_approval
+
+                # P1-2: _lifting_switch must return None for comment_issue/update_issue even in auto_draft.
+                from agent_rocko.task_execution_authorization import _lifting_switch
+                seen["lift_comment_issue"] = _lifting_switch(
+                    "application.connectors.invoke.effects",
+                    {"action": "github.comment_issue", "arguments": {"owner": "aivrar", "repo": "AgentRocko", "issue_number": 21, "body": "Test"}},
+                )
+                # P1-1: TaskApprovalRouter forwards guard_standing_preparation to execution authority.
+                from agent_rocko.task_workspace_authorization import TaskApprovalRouter
+                router = TaskApprovalRouter(None, None, auth)
+                with router.guard_standing_preparation(comment_issue_inv, standing_approval):
+                    seen["router_guard_ok"] = True
+
+                # P1-1: Explicitly revoking the per-message grant immediately blocks fresh standing fallback,
+                # saved standing revalidation, AND router.guard_standing_preparation!
+                auth.revoke(UI_USER, capsule_id=capsule_id, request_id=request.request_id)
+                seen["goal_after_msg_revoke"] = auth.authorize(goal_inv)
+                try:
+                    auth.authorize(comment_issue_inv, previous=standing_approval)
+                    seen["reval_after_msg_revoke"] = "unexpected"
+                except MediatedToolGrantRefused:
+                    seen["reval_after_msg_revoke"] = "refused"
+                try:
+                    with router.guard_standing_preparation(comment_issue_inv, standing_approval):
+                        seen["guard_after_msg_revoke"] = "unexpected"
+                except MediatedToolGrantRefused:
+                    seen["guard_after_msg_revoke"] = "refused"
+            return "done"
+
+        stack = _Wave21Stack(self, on_execute=on_execute)
+        stack.harness_runtime.resource_governor.lease_duration_ns = 30_000_000_000_000
+        stack.fabric._application_services = stack.registry
+        holder["stack"] = stack
+        prompt = "Full auto with explicit revocation test."
+        req_id = "req-um-revoke-check-1"
+        res = stack.fabric.chat(
+            capsule_id="rocko",
+            request_id=req_id,
+            prompt=prompt,
+            prepare_task=lambda lease: stack.authority.grant(
+                UI_USER,
+                capsule_id="rocko",
+                request_id=req_id,
+                prompt=prompt,
+                options={"mode": "full_auto", "max_effects": 4},
+                execution_lease=lease,
+            ),
+        )
+        self.assertEqual(res["status"], "completed")
+        self.assertIsNone(seen["fa_only_comment_issue"])
+        self.assertIsNone(seen["lift_comment_issue"])
+        self.assertTrue(seen["router_guard_ok"])
+        self.assertIsNotNone(seen["standing_before_msg_revoke"])
+        self.assertIsNone(seen["goal_after_msg_revoke"])
+        self.assertEqual(seen["reval_after_msg_revoke"], "refused")
+        self.assertEqual(seen["guard_after_msg_revoke"], "refused")
+
 
 if __name__ == "__main__":
     unittest.main()
