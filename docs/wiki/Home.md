@@ -22,7 +22,7 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 |---|---|---|
 | [Self-Check-and-Logs](Self-Check-and-Logs.md) | Configured and available models, backup order, CLI sign-ins, searching failure logs, strict UTF-8 / `allow_partial` log reads, which model actually ran, diagnosing a failed workflow | Proven |
 | [Tools-and-Memory](Tools-and-Memory.md) | Finding and loading tools, `capabilities.discover` mediated `authorized` flags, local source index (`implementation.read`), durable memory (`source` preservation), history `refresh`→`verify`, artifacts, observability, settings, workspaces, storage, pinned rules, approval boundaries | Proven |
-| [GitHub-Connector](GitHub-Connector.md) | Account lookup, repo reads, paging, scoped code search, PRs/workflows/security alerts, issues (`is_pull_request`), Discussions (`list_discussions`, `get_discussion`, `comment_discussion`), filing bug issues (`report_upstream_bug`), `auto_draft` vs `ask` approval boundaries | Reads and issue/discussion writes proven; upstream fix PRs not yet |
+| [GitHub-Connector](GitHub-Connector.md) | Account lookup, repo reads, paging, scoped code search, PRs/workflows/security alerts, issues (`is_pull_request`), Discussions (`list_discussions`, `get_discussion`, `comment_discussion`), filing bug issues (`report_upstream_bug`), opening `[ar-fix]` draft PRs (`contribute_upstream_fix`), `auto_draft` & Standing Autonomy approval boundaries | Proven (reads, issues, discussions, and `[ar-fix]` PRs `#29, #31, #33, #35, #37`) |
 | [Hardware-and-Components](Hardware-and-Components.md) | Read-only hardware and host checks, optional-component availability (including built-in dependency blockers), CLI versions and sign-ins | Proven (read-only) |
 | [Delegation-and-Review](Delegation-and-Review.md) | Creating helper agents from profiles, workflows, cross-provider independent review (Grok 4.6, Haiku, Codex GPT-6.2-Sol `approved` via explicit route), Grok-heavy coding / Opus-tough-only / Sol-review pool rule, automatic repair rounds, `capsule` compaction + `inbox` paging, Wave 19 directory/storage reads | Proven; fixed Codex reviewer slot not yet |
 | [Workspace-Tools](Workspace-Tools.md) | Canvas directory (actionable missing-field errors), Windows Live Browser status (`live_browser.status`), and Schedules/Goals directory (`snapshot` `view=directory`) | Read-only checks proven |
@@ -32,7 +32,7 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 
 ### Still to prove end-to-end
 
-- Effectful **Self-Repair** (`assess` → `propose` → `prepare_saved` → `qualify` → independent `review` → `application_update`) and offering an upstream fix PR (`github.contribute_upstream_fix`).
+- Effectful **Self-Repair** (`assess` → `propose` → `prepare_saved` → `qualify` → independent `review` → `application_update`).
 
 ## Where this wiki lives
 

@@ -18,6 +18,7 @@ pushes to an upstream branch or merges anything.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import os
@@ -31,7 +32,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .chat_secret_guard import detect_unvaulted_secret
+from .chat_secret_guard import detect_known_provider_secret, detect_unvaulted_secret, plausible_secret
 from .connectors.access_rules import valid_github_repository
 from .connectors.core import ConnectorError, ConnectorPolicyError
 
@@ -44,7 +45,8 @@ __all__ = [
     "bug_report_approval_preview",
     "build_upstream_bug_body", "build_upstream_bug_comment", "build_upstream_pr_body",
     "compute_bug_fingerprint", "compute_fix_fingerprint", "contribution_approval_preview",
-    "contribution_needs_card", "discussion_needs_card", "extract_workspace_allowlisted_changes", "find_duplicate_open_bug_issue",
+    "contribution_needs_card", "discussion_needs_card", "extract_patched_scan_regions",
+    "extract_workspace_allowlisted_changes", "find_duplicate_open_bug_issue",
     "find_duplicate_open_pr", "normalize_preference_changes", "preference_change_needs_card",
     "prepare_bug_report", "register_active_preferences_store", "scan_and_scrub_contribution",
     "scrub_local_paths", "upstream_action_needs_card", "validate_contribution_files",
@@ -578,6 +580,51 @@ _CREDENTIAL_PLACEHOLDER = re.compile(
     r"(?:your|example|dummy|sample|placeholder|replace[-_ ]?me|redacted)(?:[-_ ][a-z_ -]+)?|[x*]+",
     re.IGNORECASE,
 )
+_SOURCE_ASSIGNED_SECRET = re.compile(
+    r"(?<![A-Za-z0-9_])(?:[A-Za-z_][A-Za-z0-9_]*"
+    r"(?:token|secret|password|passwd|api_key|access_key|private_key|secret_key|auth_key|_pat)"
+    r"|token|secret|password|passwd|pat)(?![A-Za-z0-9_])"
+    r"[ \t]*[:=][ \t]*(?P<quote>[\"'`])(?P<value>[^\"'`\r\n]{16,})(?P=quote)",
+    re.IGNORECASE | re.ASCII,
+)
+_DOTTED_IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+\Z")
+_DIGEST_PREFIX = re.compile(r"[a-z][a-z0-9_.-]*:sha(?:256|384|512):\Z", re.IGNORECASE)
+
+
+def _detect_source_secret(text: str) -> str | None:
+    """Detect raw secrets inside source code without flagging ordinary expressions or storage-key IDs."""
+    label = detect_known_provider_secret(text)
+    if label:
+        return label
+    for match in _SOURCE_ASSIGNED_SECRET.finditer(text):
+        value = match.group("value").strip()
+        if not value or _CREDENTIAL_PLACEHOLDER.fullmatch(value):
+            continue
+        if "{" in value and "}" in value:
+            continue
+        if _DOTTED_IDENTIFIER.fullmatch(value) or _DIGEST_PREFIX.fullmatch(value):
+            continue
+        if plausible_secret(value):
+            return "credential assignment"
+    return None
+
+
+def extract_patched_scan_regions(original_text: str, patched_text: str, *, context_lines: int = 1) -> str:
+    """Return only changed regions (with surrounding context lines) for boundary-safe post-patch scanning."""
+    old_lines = original_text.splitlines(keepends=True)
+    new_lines = patched_text.splitlines(keepends=True)
+    spans: list[tuple[int, int]] = []
+    matcher = difflib.SequenceMatcher(a=old_lines, b=new_lines, autojunk=False)
+    for tag, _i1, _i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        start = max(0, j1 - context_lines)
+        end = min(len(new_lines), j2 + context_lines)
+        if spans and start <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], max(spans[-1][1], end))
+        else:
+            spans.append((start, end))
+    return "\n".join("".join(new_lines[start:end]) for start, end in spans)
 
 
 def _default_repo_roots() -> list[str]:
@@ -608,26 +655,28 @@ def scan_and_scrub_contribution(*, title: str, summary: str, files: list[Mapping
                                 root_cause: str = "", verification_summary: str = "", pr_body: str = "",
                                 repo_roots: Any = None) -> dict[str, str]:
     """Refuse on any secret (naming fields and rules only), then scrub local paths from the PR text."""
-    texts: list[tuple[str, str]] = [("title", title), ("summary", summary), ("root_cause", root_cause),
-                                    ("verification_summary", verification_summary), ("pr_body", pr_body)]
+    metadata_texts: list[tuple[str, str]] = [("title", title), ("summary", summary), ("root_cause", root_cause),
+                                             ("verification_summary", verification_summary), ("pr_body", pr_body)]
+    file_texts: list[tuple[str, str]] = []
     for index, row in enumerate(files, start=1):
         values = [row["path"], row.get("content") or ""]
         for edit in row.get("edits") or ():
             if isinstance(edit, Mapping):
                 values.extend((edit.get("find") or "", edit.get("replacement") or ""))
-        texts.extend((f"file #{index}", str(value)) for value in values)
+        file_texts.extend((f"file #{index}", str(value)) for value in values)
     found: list[str] = []
-    for where, text in texts:
-        if not text:
-            continue
-        label = detect_unvaulted_secret(text)
-        if label:
-            found.append(f"{where}: {label}")
-        if _PRIVATE_KEY.search(text):
-            found.append(f"{where}: PEM private key")
-        if any(not _CREDENTIAL_PLACEHOLDER.fullmatch(value.strip()) and value.strip()
-               for value in _QUOTED_CREDENTIAL.findall(text)):
-            found.append(f"{where}: quoted credential assignment")
+    for is_source, items in ((False, metadata_texts), (True, file_texts)):
+        for where, text in items:
+            if not text:
+                continue
+            label = _detect_source_secret(text) if is_source else detect_unvaulted_secret(text)
+            if label:
+                found.append(f"{where}: {label}")
+            if _PRIVATE_KEY.search(text):
+                found.append(f"{where}: PEM private key")
+            if any(not _CREDENTIAL_PLACEHOLDER.fullmatch(value.strip()) and value.strip()
+                   for value in _QUOTED_CREDENTIAL.findall(text)):
+                found.append(f"{where}: quoted credential assignment")
     if found:
         raise ConnectorPolicyError(
             "Possible secret found; nothing was sent. Remove it and try again ("

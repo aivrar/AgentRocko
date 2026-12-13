@@ -99,6 +99,35 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      - name: Enable Linux containment runtime (bubblewrap, nested userns & /usr Python)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap
+          sudo apparmor_parser -R /etc/apparmor.d/bwrap 2>/dev/null || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0 || true
+          # Self-build behavioral qualification requires the sandbox interpreter under /usr
+          # (bwrap --ro-bind /usr /usr is non-recursive, so copy the setup-python prefix into /usr/local/ci-python).
+          PY_PREFIX="$(python -c 'import sys; print(sys.base_prefix)')"
+          sudo rm -rf /usr/local/ci-python
+          sudo cp -a "$PY_PREFIX" /usr/local/ci-python
+          sudo chown -R "$(id -u):$(id -g)" /usr/local/ci-python
+          sudo chmod -R a+rX /usr/local/ci-python
+          shopt -s nullglob
+          for so in /usr/local/ci-python/lib/libpython*.so*; do
+            sudo ln -sf "$so" "/usr/lib/$(basename "$so")"
+          done
+          echo "/usr/local/ci-python/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=/usr/local/ci-python/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          /usr/bin/bwrap --unshare-all --die-with-parent --clearenv --cap-drop ALL \
+            --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --proc /proc --dev /dev \
+            -- /usr/local/ci-python/bin/python -I -B -c "import sys; print('BWRAP_PY_OK', sys.executable)"
+          /usr/bin/bwrap --unshare-user --unshare-pid --die-with-parent --bind / / --proc /proc --dev-bind /dev /dev \
+            -- /usr/bin/bwrap --unshare-user --unshare-pid --die-with-parent --ro-bind / / --proc /proc --dev-bind /dev /dev \
+            -- /usr/local/ci-python/bin/python -c "print('NESTED_BWRAP_OK')"
+
       - name: Install foundation and qualification tools
         run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
 
@@ -107,12 +136,6 @@ jobs:
       # packages such as torch stay out and their tests skip.
       - name: Install test-time optional packages
         run: python -m pip install --prefer-binary fastapi numpy pillow psutil python-multipart pytest-xdist requests scipy uvicorn websockets
-
-      - name: Enable Linux containment runtime (bubblewrap & unprivileged userns)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       # Deterministic round-robin split: every pytest-discoverable file under
       # tests/ (test_*.py, *_test.py), sorted by POSIX path, goes to shard
@@ -145,6 +168,7 @@ jobs:
               "tests/foundation/test_qwen_gptq_delivery.py",
               "tests/foundation/test_qwen_gptq_publication.py",
               "tests/foundation/test_shared_python_wheel_delivery.py",
+              "tests/foundation/test_speech_verification.py",
               "tests/foundation/test_speecht5_content.py",
               "tests/foundation/test_vme_fluidsynth_composition.py",
               "tests/foundation/test_vme_fluidsynth_native_pack.py",
