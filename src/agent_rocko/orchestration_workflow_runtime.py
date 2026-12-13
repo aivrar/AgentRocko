@@ -170,6 +170,7 @@ class _Job:
     owner_capsule_id: str | None = None
     lease_rejected: bool = False  # Its own thread ended on GlobalResourceLeaseRejected.
     lease_unavailable: bool = False  # Its own thread ended on HarnessExecutionLeaseUnavailable.
+    recheck_on_exit: bool = False  # Fresh intent can arrive after the driver's last read.
 
 
 class BoundedWorkflowRuntime:
@@ -389,6 +390,8 @@ class BoundedWorkflowRuntime:
                 return
             job = self._jobs.get(workflow_id)
             if job is not None and job.thread.is_alive():
+                if directory_head is None:
+                    job.recheck_on_exit = True
                 job.wake.set()
             elif self._state == "running":
                 if directory_head is None:
@@ -1330,6 +1333,8 @@ class BoundedWorkflowRuntime:
             # the series to wait for an unrelated directory scan.
             for key, job in dead:
                 self._job_exited(key, job)
+                if job.recheck_on_exit:
+                    self._enqueue(key)
                 self._settle_exited(key)
             # Pre-populate missing owners outside self._lock across the full pending queue.
             with self._lock:
