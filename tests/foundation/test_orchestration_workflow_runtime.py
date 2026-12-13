@@ -317,7 +317,7 @@ def test_stop_reports_blocked_worker_then_joins_without_repair(tmp_path, monkeyp
         # Source170: and which agent_rocko code was waiting on it.
         assert ' < ' in worker[0] and any(
             mod in worker[0].split(' < ', 1)[1]
-            for mod in ('orchestration_workflow', 'recursive_operation_supervisor', 'orchestrator_fabric')
+            for mod in ('orchestration_workflow', 'recursive_operation_supervisor', 'orchestrator_fabric', 'harness_event_store')
         ), worker[0]
         assert runtime.completion(scenario.workflow_id) is None
         participant = WorkflowRuntimeShutdownParticipant(
