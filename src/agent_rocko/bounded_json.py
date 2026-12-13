@@ -43,7 +43,10 @@ def loads_bounded_json(
         raise TypeError("durable JSON must be bytes or text")
     if len(encoded) > max_bytes:
         raise BoundedJsonError("durable JSON exceeds max_bytes")
-    return json.loads(decoded, object_pairs_hook=_unique_object)
+    try:
+        return json.loads(decoded, object_pairs_hook=_unique_object)
+    except RecursionError as exc:
+        raise BoundedJsonError("durable JSON exceeds decoder recursion limit") from exc
 
 
 def read_bounded_bytes(
