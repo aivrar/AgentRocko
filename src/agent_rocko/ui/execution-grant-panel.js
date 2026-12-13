@@ -60,7 +60,7 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
   }
   const enableStanding = hasStanding ? button('Enable standing autonomy (90 days)', async () => {
     if (busy || !isMounted()) return;
-    busy = true; update(); standingStatus.textContent = 'Enabling standing autonomy...';
+    busy = true; en = true; sErr = null; update(); standingStatus.textContent = 'Enabling standing autonomy...';
     try {
       await client.grantStandingAutonomy(handle, {
         maxDailyEffects: 100,
@@ -69,17 +69,17 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
         allowedTriggerKinds: ['schedule', 'agent', 'user_chat'],
         note: 'Operator-enabled standing autonomy for chat turns, scheduled wakes, and inter-agent wakes',
       });
-      busy = false; await load(null);
+      en = false; standingEpoch += 1; busy = false; await load(null);
     } catch (error) {
       if (isMounted()) {
-        standingStatus.textContent = `Standing autonomy failed: ${error.message}`;
+        standingStatus.textContent = sErr = `Standing autonomy failed: ${error.message}`;
         if (typeof standingToggleCallback === 'function') standingToggleCallback();
         panel.open = true;
       }
     }
-    finally { busy = false; if (isMounted()) update(); }
+    finally { busy = false; en = false; if (isMounted()) update(); }
   }) : null;
-  let activeStandingCount = 0;
+  let en = false, sErr = null, activeStandingCount = 0;
   let hasChatStanding = false;
   let standingState = 'unknown';
   let standingEpoch = 0;
@@ -130,9 +130,9 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       standingState = 'loaded';
       syncQuickStanding();
       if (active.length === 0) {
-        standingStatus.textContent = 'Standing autonomy (chat turns, scheduled & inter-agent wakes): off. Enabling grants 90 days of bounded hands-free actions for chat turns and wakes.';
+        if (!en && !sErr) standingStatus.textContent = 'Standing autonomy (chat turns, scheduled & inter-agent wakes): off. Enabling grants 90 days of bounded hands-free actions for chat turns and wakes.';
       } else {
-        standingStatus.textContent = hasChatStanding
+        if (!en && !sErr) standingStatus.textContent = hasChatStanding
           ? `Standing autonomy active (${active.length} grant${active.length === 1 ? '' : 's'}) — chat turns and scheduled wakes run bounded workflows, memory saves, and configured upstream GitHub updates without approval cards.`
           : `Standing autonomy active (${active.length} grant${active.length === 1 ? '' : 's'}) — scheduled & inter-agent wakes only (does not cover chat turns; enable a new grant to include chat turns).`;
         for (const grant of active) {
@@ -145,14 +145,14 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
           if (typeof client.revokeStandingAutonomy === 'function') {
             const revokeStanding = button('Revoke standing autonomy', async () => {
               if (busy || !isMounted()) return;
-              busy = true; update(); standingStatus.textContent = 'Revoking standing autonomy...';
+              busy = true; sErr = null; update(); standingStatus.textContent = 'Revoking standing autonomy...';
               try {
                 await client.revokeStandingAutonomy(handle, grant.grant_id);
                 busy = false; await load(null);
               } catch (error) { if (isMounted()) standingStatus.textContent = `Standing revocation unconfirmed: ${error.message}`; }
               finally { busy = false; if (isMounted()) update(); }
             });
-            row.append(revokeStanding); standingControls.push(revokeStanding);
+            revokeStanding.disabled = busy; row.append(revokeStanding); standingControls.push(revokeStanding);
           }
           standingList.append(row);
         }
@@ -163,7 +163,7 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
         activeStandingCount = 0;
         hasChatStanding = false;
         syncQuickStanding();
-        standingStatus.textContent = `Standing autonomy unavailable: ${error.message}`;
+        if (!en && !sErr) standingStatus.textContent = `Standing autonomy unavailable: ${error.message}`;
       }
     }
   }
