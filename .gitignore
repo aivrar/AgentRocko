@@ -93,10 +93,10 @@ id_ecdsa*
 credentials/
 secrets/
 
-# Per-user tool state under .claude (agents/, hooks/search_guard.py and settings.json stay tracked).
-# The same two lines also live in the global ignore and .git/info/exclude, which do not travel with the repo.
-/.claude/settings.local.json
-/.claude/scheduled_tasks.lock
+# Local Claude Code, ripgrep, and historical internal dev-session reports (local-only, not for public repo).
+/.claude/
+/.ignore
+/docs/reports/
 
 # Per-installation runtime state and caches on the Windows side. Not source; state/ holds credentials/ and databases.
 /state/
