@@ -606,7 +606,7 @@ class MailboxWakeDelivery:
                 ):
                     continue
                 next_at = self._next_eligible_at.get(capsule_id, 0.0)
-                if now < next_at and capsule_id not in self._resume_requested:
+                if now < next_at:
                     continue
                 worker = threading.Thread(
                     target=self._worker_entry,
@@ -1279,7 +1279,7 @@ class MailboxWakeDelivery:
                         members=members,
                         entries=wake["messages"],
                         cancellation=cancellation,
-                        resuming=True,
+                        resuming=False,
                     )
 
                 if status == "completed":
