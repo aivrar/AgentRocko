@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
 
 from agent_rocko.api_contracts import (
     MANIFEST_FILENAME,
@@ -42,67 +43,69 @@ def _context(principal_id: str, scopes: tuple[str, ...]) -> ApplicationServiceCo
     )
 
 
-def test_artifacts_read_capabilities_and_unsupported_action_parity(tmp_path: Path) -> None:
-    store = ProductArtifactStore(tmp_path / "artifacts")
-    registry = build_core_product_application_services(
-        lambda: {"ok": True}, artifact_store=store
-    )
-    ctx = _context("rocko", ("artifacts:read",))
+def test_artifacts_read_capabilities_and_unsupported_action_parity() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        store = ProductArtifactStore(Path(tmp_dir) / "artifacts")
+        registry = build_core_product_application_services(
+            lambda: {"ok": True}, artifact_store=store
+        )
+        ctx = _context("rocko", ("artifacts:read",))
 
-    caps = registry.invoke("artifacts.read", ctx, {"action": "capabilities"})
-    assert caps.ok and caps.status == 200
-    assert set(caps.result) == {"actions"}
-    assert tuple(caps.result["actions"]) == ARTIFACTS_READ_ACTIONS
+        caps = registry.invoke("artifacts.read", ctx, {"action": "capabilities"})
+        assert caps.ok and caps.status == 200
+        assert set(caps.result) == {"actions"}
+        assert tuple(caps.result["actions"]) == ARTIFACTS_READ_ACTIONS
 
-    extra = registry.invoke(
-        "artifacts.read", ctx, {"action": "capabilities", "unexpected": "x"}
-    )
-    assert extra.status == 400 and extra.error_code == "artifacts.invalid_request"
+        extra = registry.invoke(
+            "artifacts.read", ctx, {"action": "capabilities", "unexpected": "x"}
+        )
+        assert extra.status == 400 and extra.error_code == "artifacts.invalid_request"
 
-    bad = registry.invoke("artifacts.read", ctx, {"action": "not_an_artifact_action"})
-    assert bad.status == 400 and bad.error_code == "artifacts.action_unsupported"
-    expected_suffix = f"Supported actions: {', '.join(caps.result['actions'])}"
-    assert (bad.error_message or "").endswith(expected_suffix)
+        bad = registry.invoke("artifacts.read", ctx, {"action": "not_an_artifact_action"})
+        assert bad.status == 400 and bad.error_code == "artifacts.action_unsupported"
+        expected_suffix = f"Supported actions: {', '.join(caps.result['actions'])}"
+        assert (bad.error_message or "").endswith(expected_suffix)
 
-    no_scope = registry.invoke(
-        "artifacts.read", _context("rocko", ()), {"action": "capabilities"}
-    )
-    assert no_scope.status == 403 and no_scope.error_code == "capability.forbidden"
+        no_scope = registry.invoke(
+            "artifacts.read", _context("rocko", ()), {"action": "capabilities"}
+        )
+        assert no_scope.status == 403 and no_scope.error_code == "capability.forbidden"
 
 
-def test_settings_read_capabilities_and_authorization(tmp_path: Path) -> None:
-    authority = SettingsAuthority(tmp_path / "settings.sqlite3")
-    registry = build_application_service_registry(
-        build_settings_application_service_bindings(authority)
-    )
-    ctx = _context("user:user", ("settings:read",))
+def test_settings_read_capabilities_and_authorization() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        authority = SettingsAuthority(Path(tmp_dir) / "settings.sqlite3")
+        registry = build_application_service_registry(
+            build_settings_application_service_bindings(authority)
+        )
+        ctx = _context("user:user", ("settings:read",))
 
-    caps = registry.invoke("settings.read", ctx, {"action": "capabilities"})
-    assert caps.ok and caps.status == 200
-    assert set(caps.result) == {"actions"}
-    assert tuple(caps.result["actions"]) == SETTINGS_READ_ACTIONS == ("capabilities",)
+        caps = registry.invoke("settings.read", ctx, {"action": "capabilities"})
+        assert caps.ok and caps.status == 200
+        assert set(caps.result) == {"actions"}
+        assert tuple(caps.result["actions"]) == SETTINGS_READ_ACTIONS == ("capabilities",)
 
-    extra = registry.invoke(
-        "settings.read", ctx, {"action": "capabilities", "scopes": ["user:user"]}
-    )
-    assert extra.status == 400 and extra.error_code == "settings.invalid_request"
+        extra = registry.invoke(
+            "settings.read", ctx, {"action": "capabilities", "scopes": ["user:user"]}
+        )
+        assert extra.status == 400 and extra.error_code == "settings.invalid_request"
 
-    bad = registry.invoke("settings.read", ctx, {"action": "not_a_settings_action"})
-    assert bad.status == 400 and bad.error_code == "settings.invalid_request"
-    expected_suffix = f"Supported actions: {', '.join(caps.result['actions'])}"
-    assert (bad.error_message or "").endswith(expected_suffix)
+        bad = registry.invoke("settings.read", ctx, {"action": "not_a_settings_action"})
+        assert bad.status == 400 and bad.error_code == "settings.invalid_request"
+        expected_suffix = f"Supported actions: {', '.join(caps.result['actions'])}"
+        assert (bad.error_message or "").endswith(expected_suffix)
 
-    no_scope = registry.invoke(
-        "settings.read", _context("user:user", ()), {"action": "capabilities"}
-    )
-    assert no_scope.status == 403 and no_scope.error_code == "capability.forbidden"
+        no_scope = registry.invoke(
+            "settings.read", _context("user:user", ()), {"action": "capabilities"}
+        )
+        assert no_scope.status == 403 and no_scope.error_code == "capability.forbidden"
 
-    foreign_scope = registry.invoke(
-        "settings.read",
-        _context("capsule/other", ("settings:read",)),
-        {"view": "effective", "scopes": ["user:user"]},
-    )
-    assert foreign_scope.status == 403 and foreign_scope.error_code == "settings.scope_forbidden"
+        foreign_scope = registry.invoke(
+            "settings.read",
+            _context("capsule/other", ("settings:read",)),
+            {"view": "effective", "scopes": ["user:user"]},
+        )
+        assert foreign_scope.status == 403 and foreign_scope.error_code == "settings.scope_forbidden"
 
 
 def test_history_artifacts_settings_openapi_and_manifest_parity() -> None:

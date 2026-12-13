@@ -29,16 +29,16 @@ real = pytest.mark.skipif(not sys.platform.startswith('linux') or not Path('/usr
 
 def test_qualification_numbers_are_unchanged():
     # Source130 raised pids from 16; Burst3 raised aggregate bounds for 4-way sharded regression qualification.
-    assert gate.AGGREGATE_LIMITS == {'memory_bytes': 1024 * MIB, 'pids': 128, 'cpu_quota_us': 400000, 'cpu_period_us': 100000}
+    assert gate.AGGREGATE_LIMITS == {'memory_bytes': 1024 * MIB, 'pids': 256, 'cpu_quota_us': 400000, 'cpu_period_us': 100000}
     assert gate._AggregateContainment().limits == gate.AGGREGATE_LIMITS
     assert not gate._AggregateContainment().workspace
 
 
 def test_the_cleanup_bound_follows_the_run_and_stays_for_qualification(tmp_path):
-    (tmp_path / 'cgroup.procs').write_text(chr(10).join(str(n) for n in range(1, 201)), encoding='ascii')
+    (tmp_path / 'cgroup.procs').write_text(chr(10).join(str(n) for n in range(1, 301)), encoding='ascii')
     run_box = gate._AggregateContainment(gate.workspace_limits())
     run_box.leaves = [tmp_path]
-    assert len(run_box._members()) == 200
+    assert len(run_box._members()) == 300
     qualification = gate._AggregateContainment()
     qualification.leaves = [tmp_path]
     with pytest.raises(RuntimeError, match='cleanup bound'):

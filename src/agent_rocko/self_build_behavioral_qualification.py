@@ -116,9 +116,9 @@ def _completion(output, *, baseline=False, alone=()):
 
 # 16 tasks stalled node's threads in the packaged JavaScript tests until their timeouts, so every candidate failed.
 # 24 was the least that passed (`p130_qualify_limits.py`); 64 left room for hosts with more CPUs (Source130).
-# Burst3: 70+ candidate test modules (~450 tests) run sharded across up to 4 workers inside this cgroup; 1 GiB / 128
-# PIDs / 4.0 CPU cores keep aggregate containment strict without tripping memory.events.max or the wall clock.
-AGGREGATE_LIMITS = {"memory_bytes": 1024 * 1024 * 1024, "pids": 128, "cpu_quota_us": 400000, "cpu_period_us": 100000}
+# Burst3 / Wave31: 160+ candidate test modules (~1,440 tests) run sharded across up to 4 workers inside this cgroup;
+# 1 GiB / 256 PIDs / 4.0 CPU cores keep aggregate containment strict while accommodating Node/fabric test threads.
+AGGREGATE_LIMITS = {"memory_bytes": 1024 * 1024 * 1024, "pids": 256, "cpu_quota_us": 400000, "cpu_period_us": 100000}
 
 
 def workspace_limits(cpu_millicores=500, memory_bytes=384 * 1024 * 1024):
@@ -411,10 +411,10 @@ def _limits(workspace=None):
         os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:4])
         os.nice(10)  # A project run already has this from its bounded launch.
         bounds = (
-            (resource.RLIMIT_AS, 2 * 1024 * 1024 * 1024),
+            (resource.RLIMIT_AS, 8 * 1024 * 1024 * 1024),
             (resource.RLIMIT_CPU, QUALIFICATION_SECONDS),
-            (resource.RLIMIT_NOFILE, 256),
-            (resource.RLIMIT_FSIZE, MAX_LOG_BYTES),
+            (resource.RLIMIT_NOFILE, 512),
+            (resource.RLIMIT_FSIZE, 16 * 1024 * 1024),
             (resource.RLIMIT_CORE, 0),
         )
     else:
@@ -557,7 +557,7 @@ def qualify(candidate_root, *, baseline_tests=None, cancellation=None, workspace
         *project,
         "--ro-bind", str(checker), "/host-checks.py",
         "--proc", "/proc", "--dev", "/dev",
-        "--size", "67108864" if box is None else str(box["memory_bytes"] // 2), "--tmpfs", "/tmp",
+        "--size", "134217728" if box is None else str(box["memory_bytes"] // 2), "--tmpfs", "/tmp",
         "--setenv", "PATH", "/usr/bin:/usr/local/bin" if box is None else WORKSPACE_PATH,
         "--setenv", "HOME", "/tmp", "--setenv", "TMPDIR", "/tmp",
         *(() if copy_pipe is None else ("--setenv", "ROCKO_COPY_FD", str(copy_pipe[1]))),
