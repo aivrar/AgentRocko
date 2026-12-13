@@ -3535,10 +3535,10 @@ export class ConversationClient {
     // Its stale transcript must not restore a ready phase while POST is pending.
     if (active === null) this._pauseActivity(selected);
     // Nonlocal Stop also supersedes an earlier Refresh/reconciliation read.
-    if (active === null) selected.epoch += 1;
+    if (active === null) selected.epoch = (selected.epoch ?? 0) + 1;
     const stopEpoch = selected.epoch;
     // Late POST settlement owns nothing after dispose, settlement, new turn or epoch.
-    const owned = () => !selected.disposed && this._handles.get(selected.key) === selected &&
+    const owned = () => !selected.disposed && (!this._handles || this._handles.get(selected.key) === selected) &&
       selected.activeTurn === active && selected.epoch === stopEpoch && selected.phase === "cancelling";
     const yieldStop = () => {
       if (active === null) this._scheduleActivity(selected, selected.activityWatcher, 5000);
@@ -3628,8 +3628,10 @@ export class ConversationClient {
     }
     // _hydrateTail claims epoch+1 synchronously; a later claim or dispose owns state.
     const reconcileEpoch = selected.epoch + 1;
-    const lost = () => selected.disposed || this._handles.get(selected.key) !== selected ||
-      selected.epoch !== reconcileEpoch;
+    const lost = () => selected.disposed ||
+      (this._handles
+        ? (this._handles.get(selected.key) !== selected || selected.epoch !== reconcileEpoch)
+        : selected.epoch !== stopEpoch);
     try {
       await this._hydrateTail(selected, { reconcile: true });
       // A subscriber of the success publication may dispose or start a newer read.
