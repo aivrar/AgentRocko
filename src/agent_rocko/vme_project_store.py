@@ -39,7 +39,7 @@ MAX_VME_PROJECT_BYTES = 8 * 1024 * 1024
 MAX_VME_PROJECTS = 256
 VME_PROJECT_BACKUPS = 3
 VME_PROJECT_INVENTORY_SCHEMA = "agent-rocko.vme-project-inventory"
-VME_PROJECT_INVENTORY_VERSION = 1
+VME_PROJECT_INVENTORY_VERSION = 2
 MAX_VME_PROJECT_INVENTORY_BYTES = 1024 * 1024
 MAX_VME_PROJECT_INVENTORY_PAGE = 100
 MAX_VME_MEDIA_ITEMS = 10_000
@@ -899,6 +899,8 @@ def _validate_timeline(
                 )
         else:
             media_id = clip.get("media_id")
+            if "media_id" in clip and not isinstance(media_id, str):
+                raise ValueError(f"timeline.clips[{index}].media_id must be a string")
             placeholder = clip.get("placeholder")
             if media_id not in media and not (
                 isinstance(placeholder, Mapping)
@@ -1672,7 +1674,7 @@ class AgentRockoVmeProjectStore:
                 )
             except FileNotFoundError:
                 continue
-            except (OSError, ValueError) as error:
+            except (OSError, TypeError, ValueError) as error:
                 note_failure(
                     "vme.project_file_invalid",
                     "A saved video project file was unreadable or invalid, so an older backup copy is tried.",
@@ -1697,12 +1699,13 @@ class AgentRockoVmeProjectStore:
     def _atomic_write(self, path: Path, project: Mapping[str, Any]) -> bytes:
         raw = _json_bytes(project)
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for index in range(VME_PROJECT_BACKUPS, 1, -1):
-            prior = _backup_path(path, index - 1)
-            if prior.is_file() and not prior.is_symlink():
-                shutil.copy2(prior, _backup_path(path, index))
-        if path.is_file() and not path.is_symlink():
-            shutil.copy2(path, _backup_path(path, 1))
+        if path.exists() or path.is_symlink():
+            for index in range(VME_PROJECT_BACKUPS, 1, -1):
+                prior = _backup_path(path, index - 1)
+                if prior.is_file() and not prior.is_symlink():
+                    shutil.copy2(prior, _backup_path(path, index))
+            if path.is_file() and not path.is_symlink():
+                shutil.copy2(path, _backup_path(path, 1))
         descriptor, temporary_name = tempfile.mkstemp(
             prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
         )
@@ -1726,7 +1729,10 @@ class AgentRockoVmeProjectStore:
     def _ensure_current(self) -> None:
         self._ensure_roots()
         if not self.current_path.exists():
-            self._atomic_write(self.current_path, empty_vme_project())
+            try:
+                self._read_with_recovery(self.current_path)
+            except (FileNotFoundError, ValueError):
+                self._atomic_write(self.current_path, empty_vme_project())
 
     def _named_directory_names(self) -> list[str]:
         self._ensure_roots()
@@ -1770,7 +1776,7 @@ class AgentRockoVmeProjectStore:
             row = self._public_metadata(
                 name="current",
                 kind="current",
-                path=self.current_path,
+                path=self._selected_path(self.current_path, recovery["source"]),
                 project=current,
                 raw=raw,
             )
@@ -1785,7 +1791,7 @@ class AgentRockoVmeProjectStore:
                     row = self._public_metadata(
                         name=name,
                         kind="named",
-                        path=path,
+                        path=self._selected_path(path, recovery["source"]),
                         project=project,
                         raw=raw,
                     )
