@@ -4126,7 +4126,7 @@ def test_production_self_build_is_approved_qualified_and_reviewed_without_promot
             "approval_id": "approval-self-build",
         },
     )
-    assert prepared.status == 200
+    assert prepared.status == 200, prepared
     candidate_id = prepared.result["candidate_id"]
     assert prepared.result["source_repository_unchanged"] is True
     assert source_path.read_bytes() == source_before
