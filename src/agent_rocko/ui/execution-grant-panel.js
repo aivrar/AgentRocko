@@ -14,6 +14,7 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
   const button = (label, fn) => { const b = node('button', label); b.type = 'button'; b.className = 'button secondary'; b.addEventListener('click', fn); return b; };
   let busy = false, loaded = false, next = null;
   const controls = [];
+  const standingControls = [];
   const refresh = button('Refresh automatic permissions', () => load());
   const earlier = button('Earlier automatic permissions', () => load(next));
   earlier.hidden = true;
@@ -79,10 +80,12 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
     finally { busy = false; if (isMounted()) update(); }
   }) : null;
   let activeStandingCount = 0;
+  let standingState = 'unknown';
+  let standingEpoch = 0;
   let standingToggleCallback = null;
   const quickStanding = hasStanding ? button('Standing autonomy: check', async () => {
     if (busy || !isMounted()) return;
-    if (activeStandingCount > 0) {
+    if (standingState !== 'loaded' || activeStandingCount > 0) {
       if (typeof standingToggleCallback === 'function') standingToggleCallback();
       panel.open = true;
       await load(null);
@@ -95,19 +98,26 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
   }
   const syncQuickStanding = () => {
     if (!quickStanding) return;
+    if (standingState !== 'loaded') {
+      quickStanding.textContent = 'Standing autonomy: check';
+      return;
+    }
     quickStanding.textContent = activeStandingCount > 0
       ? `Standing autonomy: ON (${activeStandingCount})`
       : 'Enable standing autonomy (90d)';
   };
-  const update = () => { for (const b of [refresh, earlier, ...(enableStanding ? [enableStanding] : []), ...(quickStanding ? [quickStanding] : []), ...(toggleBrowser ? [toggleBrowser] : []), ...controls]) b.disabled = busy; };
+  const update = () => { for (const b of [refresh, earlier, ...(enableStanding ? [enableStanding] : []), ...(quickStanding ? [quickStanding] : []), ...(toggleBrowser ? [toggleBrowser] : []), ...controls, ...standingControls]) b.disabled = busy; };
   async function loadStanding() {
     if (!hasStanding || !isMounted()) return;
+    const myEpoch = ++standingEpoch;
     try {
       const result = await client.standingGrantStatus(handle, {includeInactive: false});
-      if (!isMounted()) return;
+      if (!isMounted() || myEpoch !== standingEpoch) return;
       standingList.replaceChildren();
+      standingControls.length = 0;
       const active = (result.grants || []).filter(g => g.status === 'active');
       activeStandingCount = active.length;
+      standingState = 'loaded';
       syncQuickStanding();
       if (active.length === 0) {
         standingStatus.textContent = 'Standing autonomy (chat turns, scheduled & inter-agent wakes): off. Enabling grants 90 days of bounded hands-free actions for chat turns and wakes.';
@@ -133,12 +143,19 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
               } catch (error) { if (isMounted()) standingStatus.textContent = `Standing revocation unconfirmed: ${error.message}`; }
               finally { busy = false; if (isMounted()) update(); }
             });
-            row.append(revokeStanding); controls.push(revokeStanding);
+            row.append(revokeStanding); standingControls.push(revokeStanding);
           }
           standingList.append(row);
         }
       }
-    } catch (error) { if (isMounted()) standingStatus.textContent = `Standing autonomy unavailable: ${error.message}`; }
+    } catch (error) {
+      if (isMounted() && myEpoch === standingEpoch) {
+        standingState = 'error';
+        activeStandingCount = 0;
+        syncQuickStanding();
+        standingStatus.textContent = `Standing autonomy unavailable: ${error.message}`;
+      }
+    }
   }
   async function load(before = null) {
     if (busy || !isMounted()) return;
@@ -166,12 +183,13 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
         }
         receipts.append(row);
       }
-      await loadStanding();
-      await loadUnrestrictedBrowser();
       loaded = true; next = result.next_before_sequence; earlier.hidden = next === null;
       status.textContent = 'Revocation stops future automatic actions. It does not undo completed work or cancel a job already running.';
     } catch (error) { if (isMounted()) status.textContent = `Automatic permissions unavailable: ${error.message}`; }
-    finally { busy = false; if (isMounted()) update(); }
+    try {
+      await loadStanding();
+      await loadUnrestrictedBrowser();
+    } finally { busy = false; if (isMounted()) update(); }
   }
   panel.addEventListener('toggle', () => { if (panel.open && !loaded) load(); });
   if (hasUnrestrictedBrowser) {

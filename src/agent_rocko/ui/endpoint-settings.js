@@ -375,11 +375,14 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       picker.disabled = !editable;
       const selectedKey = snapshot?.credentials?.find(row => row.credential_ref === credential.value);
       const mismatchedKey = Boolean(credential.value && (!selectedKey || !matchingCredential(selectedKey)));
-      save.disabled = !active || busy || Boolean(harnessPending) || !snapshot?.available || (!pending && (!dirty || mismatchedKey));
+      const pendingRemove = pending?.action === "endpoints.remove";
+      const pendingSave = Boolean(pending) && !pendingRemove;
+      save.disabled = !active || busy || Boolean(harnessPending) || !snapshot?.available || pendingRemove || (!pendingSave && (!dirty || mismatchedKey));
       save.title = mismatchedKey && !pending ? "Choose a matching API key, or No API key, before saving." : "";
-      save.textContent = busy && pending ? "Saving…" : pending ? "Check save" : "Save connection";
+      save.textContent = busy && pendingSave ? "Saving…" : pendingSave ? "Check save" : "Save connection";
       discoverOutput.disabled = !editable || mismatchedKey || !fields.endpoint.value || !fields.model.value;
-      remove.disabled = !editable || !picker.value || dirty;
+      remove.disabled = !active || busy || Boolean(harnessPending) || !snapshot?.available || pendingSave || (!pendingRemove && (!picker.value || dirty));
+      remove.textContent = busy && pendingRemove ? "Removing…" : pendingRemove ? "Check remove" : "Remove saved connection";
       refresh.disabled = !active || busy;
       for (const input of Object.values(keyFields)) input.disabled = !editable;
       keyPicker.disabled = !editable;
@@ -519,6 +522,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     }
     async function write(action) {
       if (!active || busy || harnessPending || !snapshot?.available) return;
+      if (pending && pending.action !== action) return;
       if (!pending) {
         if (action === "endpoints.remove" && (!picker.value || dirty)) return;
         const route = Object.fromEntries(Object.entries(fields).map(([key, control]) => [key, control.value]));
@@ -545,16 +549,17 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       }
       const current = ++epoch;
       let completionMessage = null;
-      busy = true; enable(); say("Saving connection settings…");
+      const removing = pending.action === "endpoints.remove";
+      busy = true; enable(); say(removing ? "Removing saved connection…" : "Saving connection settings…");
       try {
         const result = await request(pending, true);
         if (!active || current !== epoch) return;
-        if (result?.schema_version !== 1 || result.saved?.revision !== pending.expected_revision + 1) throw new Error("Save receipt is invalid.");
+        if (result?.schema_version !== 1 || result.saved?.revision !== pending.expected_revision + 1) throw new Error(removing ? "Remove receipt is invalid." : "Save receipt is invalid.");
         selectAfterRead = pending.action === "endpoints.update" ? pending.route.route_ref : "";
-        completionMessage = pending.action === "endpoints.remove" ? "Saved connection removed." : "Connection saved.";
+        completionMessage = removing ? "Saved connection removed." : "Connection saved.";
         completionMessage += result.source === "startup_override"
           ? " The startup override remains active."
-          : pending.action === "endpoints.remove" ? " A loaded connection remains available until restart."
+          : removing ? " A loaded connection remains available until restart."
             : result.primary_apply_reason ? " " + result.primary_apply_reason
             : result.apply_mode === "when_idle" ? " " + waitingForPrimary : result.apply_mode === "additive_live" ? " Available for future requests; running work keeps its connection." : " Changes apply on restart.";
         pending = null; dirty = false;
@@ -563,8 +568,8 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         if (current !== epoch) return;
         if (["models.endpoints.invalid_request", "models.endpoints.chat_window", "models.endpoints.conflict", "models.endpoints.cancelled", "models.endpoints.unavailable", "models.endpoints.local_ui_required"].includes(error.code)) {
           pending = null;
-          say(error.message || "Connection settings were not saved.");
-        } else say("Save outcome needs checking. Check save repeats the same request safely.");
+          say(error.message || (removing ? "Saved connection was not removed." : "Connection settings were not saved."));
+        } else say(removing ? "Remove outcome needs checking. Check remove repeats the same request safely." : "Save outcome needs checking. Check save repeats the same request safely.");
       } finally {
         if (current === epoch) {
           busy = false; enable();
