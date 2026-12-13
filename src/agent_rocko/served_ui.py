@@ -2455,7 +2455,7 @@ def make_server(
                         )
                     except _ArtifactRangeTooLarge:
                         return send_json_result(
-                            HTTPStatus.CONTENT_TOO_LARGE,
+                            HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                             "artifacts.range_too_large",
                             "Artifact range exceeds the native transfer limit",
                             "rejected",
@@ -3002,7 +3002,7 @@ def make_server(
         def do_GET(self) -> None:
             if not _request_target_within_limits(self.path):
                 return self._json(
-                    HTTPStatus.URI_TOO_LONG, {"error": "path too long"}
+                    HTTPStatus.REQUEST_URI_TOO_LONG, {"error": "path too long"}
                 )
             parsed_path = urlsplit(self.path)
             path = parsed_path.path
@@ -3157,7 +3157,7 @@ def make_server(
         def do_POST(self) -> None:
             if not _request_target_within_limits(self.path):
                 return self._json(
-                    HTTPStatus.URI_TOO_LONG, {"error": "path too long"}
+                    HTTPStatus.REQUEST_URI_TOO_LONG, {"error": "path too long"}
                 )
             parsed_path = urlsplit(self.path)
             path = parsed_path.path
@@ -3436,7 +3436,7 @@ def make_server(
         def do_PUT(self) -> None:
             if not _request_target_within_limits(self.path):
                 return self._json(
-                    HTTPStatus.URI_TOO_LONG, {"error": "path too long"}
+                    HTTPStatus.REQUEST_URI_TOO_LONG, {"error": "path too long"}
                 )
             parsed_path = urlsplit(self.path)
             path = parsed_path.path
@@ -3457,7 +3457,7 @@ def make_server(
         def do_DELETE(self) -> None:
             if not _request_target_within_limits(self.path):
                 return self._json(
-                    HTTPStatus.URI_TOO_LONG, {"error": "path too long"}
+                    HTTPStatus.REQUEST_URI_TOO_LONG, {"error": "path too long"}
                 )
             parsed_path = urlsplit(self.path)
             path = parsed_path.path
@@ -3480,7 +3480,7 @@ def make_server(
         def do_PATCH(self) -> None:
             if not _request_target_within_limits(self.path):
                 return self._json(
-                    HTTPStatus.URI_TOO_LONG, {"error": "path too long"}
+                    HTTPStatus.REQUEST_URI_TOO_LONG, {"error": "path too long"}
                 )
             parsed_path = urlsplit(self.path)
             if parsed_path.path.startswith("/v1/"):

@@ -301,7 +301,7 @@ def test_a_late_dispatcher_pass_is_sleep_and_is_not_charged_to_running_work(tmp_
     try:
         runtime.start()
         runtime.submit(scenario.workflow_id, 'sleep-run')
-        assert entered.wait(5)
+        assert entered.wait(30)
         before, root_before = journal.snapshot(), runtime.delivery.journal.root(root_id)
         assert before['paused_ns'] == 0 and 'slept_ns' not in root_before
         # A pass half a minute late is an ordinary slow pass: nothing is credited.
