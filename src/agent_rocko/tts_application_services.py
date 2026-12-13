@@ -1307,6 +1307,51 @@ def build_tts_application_service_bindings(
                 status=409,
             )
         resource_admitted = False
+        newly_admitted_command_lease = False
+        pre_dispatch_client = action in {"job_recover", "rerun_chunk"}
+
+        def settle_predispatch_failure(exc: ApplicationServiceError) -> None:
+            if exc.status not in {408, 503}:
+                return
+            try:
+                authority.transition(
+                    reservation, "rejected", failure_code=exc.code
+                )
+            except Exception as settle_error:
+                note_failure(
+                    "tts.predispatch_rejection_unsettled",
+                    "TTS pre-dispatch rejection could not be persisted; "
+                    "the original client error is preserved.",
+                    component="tts_application_services",
+                    code="tts.predispatch_rejection_unsettled",
+                    error=settle_error,
+                    correlation={"operation_id": operation_id},
+                )
+            if newly_admitted_command_lease:
+                try:
+                    resource_authority.release(
+                        operation_id,
+                        now_ns=max(time.time_ns(), 1),
+                        reason="tts_predispatch_rejected",
+                    )
+                except Exception as cleanup_error:
+                    note_failure(
+                        "tts.predispatch_lease_unreleased",
+                        "TTS pre-dispatch command lease could not be released; "
+                        "the original client error is preserved.",
+                        component="tts_application_services",
+                        code="tts.predispatch_lease_unreleased",
+                        error=cleanup_error,
+                        correlation={"operation_id": operation_id},
+                    )
+
+        if pre_dispatch_client:
+            # Replay already returned. 503/408 from client() is pre-dispatch.
+            try:
+                client(context)
+            except ApplicationServiceError as exc:
+                settle_predispatch_failure(exc)
+                raise
         resource_governed = capability_id == "tts.synthesize" and action in {
             "job_recover",
             "rerun_chunk",
@@ -1331,6 +1376,9 @@ def build_tts_application_service_bindings(
             try:
                 admit_tts_resources(operation_id)
                 resource_admitted = resource_authority is not None
+                newly_admitted_command_lease = (
+                    resource_admitted and prior_resources is None
+                )
                 if resource_admitted and resource_external_job_id is not None:
                     resource_authority.attach_external_job(
                         operation_id,
@@ -1376,6 +1424,10 @@ def build_tts_application_service_bindings(
                 raise
         try:
             result = dict(effect())
+        except ApplicationServiceError as exc:
+            if pre_dispatch_client:
+                settle_predispatch_failure(exc)
+            raise
         except TtsPrivateApiError as exc:
             authority.transition(
                 reservation,
