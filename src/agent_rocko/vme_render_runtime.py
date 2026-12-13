@@ -1741,6 +1741,77 @@ class VmeProjectRenderRuntime:
             self.artifacts.temporary_root / f"vme-render-{digest}.work",
         )
 
+    def _discard_cancelled_temporaries(self, operation_id: str) -> tuple[str, ...]:
+        """Remove a committed-cancelled operation's temporaries; log, never raise."""
+        output, work = self._temporary_paths(operation_id)
+        cleanup_failures: list[tuple[str, BaseException, str]] = []
+        try:
+            output.unlink(missing_ok=True)
+        except Exception as cleanup_error:
+            cleanup_failures.append(
+                (
+                    "temporary_output",
+                    cleanup_error,
+                    hashlib.sha256(str(output).encode("utf-8")).hexdigest(),
+                )
+            )
+        try:
+            work_metadata = work.lstat()
+        except FileNotFoundError:
+            work_metadata = None
+        except Exception as cleanup_error:
+            cleanup_failures.append(
+                (
+                    "work_directory",
+                    cleanup_error,
+                    hashlib.sha256(str(work).encode("utf-8")).hexdigest(),
+                )
+            )
+            work_metadata = None
+        if work_metadata is not None:
+            try:
+                if stat.S_ISDIR(work_metadata.st_mode) and not (
+                    hasattr(work, "is_junction") and work.is_junction()
+                ):
+                    shutil.rmtree(work)
+                elif stat.S_ISDIR(work_metadata.st_mode):
+                    work.rmdir()
+                else:
+                    work.unlink()
+            except Exception as cleanup_error:
+                cleanup_failures.append(
+                    (
+                        "work_directory",
+                        cleanup_error,
+                        hashlib.sha256(str(work).encode("utf-8")).hexdigest(),
+                    )
+                )
+        for cleanup_target, cleanup_error, target_sha256 in cleanup_failures:
+            if self.operation_log is None:
+                continue
+            try:
+                self.operation_log.emit(
+                    level="WARNING",
+                    event_type="vme.render.cleanup_failed",
+                    component="vme.render",
+                    message="VME render temporary-state cleanup after cancellation failed.",
+                    correlation={
+                        "operation_id": operation_id,
+                        "capability_id": "vme.render",
+                    },
+                    details={
+                        "cleanup_target": cleanup_target,
+                        "target_sha256": target_sha256,
+                        "error_type": type(cleanup_error).__name__,
+                        "trigger": "cancel",
+                    },
+                    outcome="cleanup_failed",
+                    durable=True,
+                )
+            except Exception:
+                continue
+        return tuple(target for target, _error, _sha in cleanup_failures)
+
     @staticmethod
     def _public_process(result: ResourceGovernedNativeProcessResult) -> dict[str, Any]:
         return {
@@ -2556,6 +2627,18 @@ class VmeProjectRenderRuntime:
         )
 
     def cancel(self, operation_id: str, owner_id: str) -> dict[str, Any]:
+        committed: list[str] = []
+        try:
+            return self._cancel_locked(operation_id, owner_id, committed)
+        finally:
+            if committed:
+                # Outside the condition: the committed cancelled revision fences out
+                # every later claim, so nothing can recreate these temporaries.
+                self._discard_cancelled_temporaries(operation_id)
+
+    def _cancel_locked(
+        self, operation_id: str, owner_id: str, committed: list[str]
+    ) -> dict[str, Any]:
         with self._condition:
             snapshot = self.operations.require_owned(operation_id, owner_id)
             if snapshot.document.get("state") in _TERMINAL_STATES:
@@ -2574,6 +2657,7 @@ class VmeProjectRenderRuntime:
                         else "vme.render.cancelled_before_start"
                     ),
                 )
+                committed.append(operation_id)
                 self._queued.pop(operation_id, None)
                 try:
                     self._queue.remove(queued_item)
@@ -2602,6 +2686,7 @@ class VmeProjectRenderRuntime:
                 "cancelled",
                 failure_code="vme.render.cancelled_while_inactive",
             )
+            committed.append(operation_id)
             self._condition.notify_all()
             return self.operations.project(cancelled)
 
@@ -3029,6 +3114,16 @@ class VmeProjectRenderRuntime:
             else:
                 worker.join(timeout=max(0.0, deadline - time.monotonic()))
         with self._condition:
+            # Request-thread work (encoder probes, direct renders) leaves _active in its
+            # own finally and notifies; wait for that drain on the shared deadline.
+            while self._active and "worker-self-join" not in transition_failures:
+                for cancellation in self._active.values():
+                    cancellation.set()
+                active_ids = tuple(sorted(set(active_ids) | set(self._active)))
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    break
+                self._condition.wait(timeout=remaining)
             queued_survivors = tuple(sorted(self._queued))
             active_survivors = tuple(sorted(self._active))
             worker_alive = bool(worker is not None and worker.is_alive())
