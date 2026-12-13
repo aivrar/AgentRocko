@@ -5442,27 +5442,31 @@ class OrchestratorFabric:
             )
             now_ns = max(time.time_ns(), snapshot.updated_at_ns + 1)
             if succeeded:
-                for state in ("verifying", "reviewing", "completed"):
-                    snapshot = authority.transition_workload(
-                        workload_id,
-                        state,
+                # Resumable from any intermediate state if a prior completion was interrupted mid-finalization.
+                order = ("running", "verifying", "reviewing", "completed")
+                if workload.state in order:
+                    for state in order[order.index(workload.state) + 1:]:
+                        snapshot = authority.transition_workload(
+                            workload_id,
+                            state,
+                            expected_operation_revision=snapshot.revision,
+                            expected_workload_attempt=workload.attempt,
+                            observed_at_ns=now_ns,
+                            command_id=f"chat-tools-{state}-{workload_id}",
+                        ).snapshot
+                        workload = next(
+                            item
+                            for item in snapshot.workloads
+                            if item.workload_id == workload_id
+                        )
+                        now_ns += 1
+                if snapshot.status == "active":
+                    authority.change_status(
+                        "completed",
                         expected_operation_revision=snapshot.revision,
-                        expected_workload_attempt=workload.attempt,
                         observed_at_ns=now_ns,
-                        command_id=f"chat-tools-{state}-{workload_id}",
-                    ).snapshot
-                    workload = next(
-                        item
-                        for item in snapshot.workloads
-                        if item.workload_id == workload_id
+                        command_id=f"chat-tools-complete-{workload_id}",
                     )
-                    now_ns += 1
-                authority.change_status(
-                    "completed",
-                    expected_operation_revision=snapshot.revision,
-                    observed_at_ns=now_ns,
-                    command_id=f"chat-tools-complete-{workload_id}",
-                )
             else:
                 if workload.state in {"running", "verifying", "reviewing"}:
                     snapshot = authority.transition_workload(

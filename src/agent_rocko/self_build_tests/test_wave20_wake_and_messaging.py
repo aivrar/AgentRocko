@@ -1471,6 +1471,97 @@ class Wave20LoopBounceAndLifecycleTests(unittest.TestCase):
         self.assertFalse(snap.thread_alive)
         self.assertEqual(snap.active_capsules, ())
 
+    def test_interrupted_h2_finalization_after_chat_complete_recovers_and_unblocks_next_mail(self):
+        stack = _Wave20Stack(
+            self,
+            min_wake_interval_seconds=0.0,
+            busy_retry_seconds=0.01,
+            failure_backoff_seconds=0.01,
+        )
+        stack.create_sub("sub-recover")
+        stack.fabric.enqueue_message(
+            message_id="recover-m1",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-recover",
+            message_type="assignment",
+            visibility="summary",
+            payload={"work": "first-task"},
+            deadline_at_ns=None,
+            command_id="cmd-recover-m1",
+        )
+        real_finish = stack.fabric._finish_chat_resource_operation
+        interrupted = {"done": False, "op_id": None, "lease_id": None}
+
+        def crash_mid_finalization(authority, *, workload_id, lease_id, fencing_token, succeeded, failure_reason=None):
+            if not interrupted["done"]:
+                interrupted["done"] = True
+                interrupted["op_id"] = authority.operation_id
+                interrupted["lease_id"] = lease_id
+                # Simulate a crash after partial transition ("verifying") before "completed" / H2 lease release.
+                snap = authority.snapshot()
+                workload = next(item for item in snap.workloads if item.workload_id == workload_id)
+                authority.transition_workload(
+                    workload_id,
+                    "verifying",
+                    expected_operation_revision=snap.revision,
+                    expected_workload_attempt=workload.attempt,
+                    observed_at_ns=max(time.time_ns(), snap.updated_at_ns + 1),
+                    command_id=f"chat-tools-verifying-{workload_id}",
+                )
+                raise RuntimeError("simulated process crash before H2 finalization completed")
+            return real_finish(
+                authority,
+                workload_id=workload_id,
+                lease_id=lease_id,
+                fencing_token=fencing_token,
+                succeeded=succeeded,
+                failure_reason=failure_reason,
+            )
+
+        with mock.patch.object(stack.fabric, "_finish_chat_resource_operation", side_effect=crash_mid_finalization):
+            first = stack.wake.run_once(capsule_id="sub-recover")["sub-recover"]
+        self.assertEqual(first["status"], "failed")
+        self.assertTrue(interrupted["done"])
+        calls_after_first = len(stack.executor.calls)
+        self.assertEqual(calls_after_first, 1)
+        # Confirm pre-recovery state: op still active in verifying, H2 lease still active, mail still delivered.
+        pre_snap = stack.fabric._operation_authority(interrupted["op_id"]).snapshot()
+        self.assertEqual(pre_snap.status, "active")
+        self.assertEqual(pre_snap.workloads[0].state, "verifying")
+        self.assertEqual(stack.broker.lease_view(interrupted["lease_id"]).status, "active")
+        self.assertEqual(stack.fabric.capsule("sub-recover")["mailbox"]["messages"][0]["state"], "delivered")
+
+        # Enqueue a second message while the first wake's finalization was interrupted.
+        stack.fabric.enqueue_message(
+            message_id="recover-m2",
+            sender_capsule_id="rocko",
+            recipient_capsule_id="sub-recover",
+            message_type="assignment",
+            visibility="summary",
+            payload={"work": "second-task"},
+            deadline_at_ns=None,
+            command_id="cmd-recover-m2",
+        )
+        # Pass 1: recovers the interrupted H2 finalization and acknowledges m1 with zero replayed model calls.
+        time.sleep(0.02)
+        pass1 = stack.wake.run_once(capsule_id="sub-recover")["sub-recover"]
+        self.assertEqual(pass1["status"], "completed")
+        self.assertTrue(pass1.get("recovered"))
+        self.assertEqual(pass1["acknowledged_count"], 1)
+        self.assertEqual(len(stack.executor.calls), calls_after_first)
+        post_snap = stack.fabric._operation_authority(interrupted["op_id"]).snapshot()
+        self.assertEqual(post_snap.status, "completed")
+        self.assertEqual(post_snap.workloads[0].state, "completed")
+        self.assertEqual(stack.broker.lease_view(interrupted["lease_id"]).status, "released")
+
+        # Pass 2: delivers and acknowledges m2 normally.
+        pass2 = stack.wake.run_once(capsule_id="sub-recover")["sub-recover"]
+        self.assertEqual(pass2["status"], "completed")
+        self.assertEqual(len(stack.executor.calls), calls_after_first + 1)
+        states = {m["message_id"]: m["state"] for m in stack.fabric.capsule("sub-recover")["mailbox"]["messages"]}
+        self.assertEqual(states["recover-m1"], "acknowledged")
+        self.assertEqual(states["recover-m2"], "acknowledged")
+
 
 if __name__ == "__main__":
     unittest.main()

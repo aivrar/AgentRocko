@@ -34,7 +34,11 @@ from .durable_agent_graph import (
     SCHEDULE_SENDER_PREFIX,
     SYSTEM_RESOURCE_BROKER_AGENT_ID,
 )
-from .harness_event_store import HarnessEvent, session_stream_id
+from .harness_event_store import (
+    HarnessEvent,
+    HarnessExecutionLeaseUnavailable,
+    session_stream_id,
+)
 from .mailbox_wake_notice import (
     DEFAULT_MAX_MESSAGE_HOPS,
     MAX_ALLOWED_MESSAGE_HOPS,
@@ -1064,6 +1068,81 @@ class MailboxWakeDelivery:
             and lease.status in {"released", "expired", "revoked"}
         )
 
+    def _recover_completed_turn_receipt(self, capsule: Any, request_id: str) -> bool:
+        """Resume interrupted H2 finalization after model.execution.completed under H1."""
+        if self.fabric.resource_broker is None:
+            return True
+        try:
+            session_lease = self.fabric.event_store.acquire_execution_lease(
+                session_stream_id(capsule.session)
+            )
+        except HarnessExecutionLeaseUnavailable:
+            return False
+        try:
+            if self._verify_completed_turn_receipt(capsule, request_id):
+                return True
+            if self._turn_status(capsule, request_id) != "completed":
+                return False
+            operation_id, workload_id, graph_id = self.fabric._chat_tool_operation_ids(
+                capsule.capsule_id, request_id
+            )
+            authority = self.fabric._operation_authority(operation_id)
+            snapshot = authority.snapshot()
+            if (
+                snapshot is None
+                or snapshot.operation_id != operation_id
+                or snapshot.owner_capsule_id != capsule.capsule_id
+                or snapshot.status not in {"active", "completed"}
+                or snapshot.graph.graph_id != graph_id
+                or len(snapshot.graph.items) != 1
+                or len(snapshot.workloads) != 1
+            ):
+                return False
+            workload = snapshot.workloads[0]
+            node = snapshot.graph.items[0]
+            resource_request = node.request
+            if (
+                workload.workload_id != workload_id
+                or workload.owner_capsule_id != capsule.capsule_id
+                or workload.state not in {"running", "verifying", "reviewing", "completed"}
+                or workload.attempt != 1
+                or workload.lease_id is None
+                or workload.fencing_token is None
+                or resource_request.request_id != f"resource/chat/{request_id}"
+                or resource_request.operation_id != operation_id
+                or resource_request.workload_id != workload_id
+                or resource_request.owner_instance_id != capsule.capsule_id
+                or resource_request.workload_kind != "chat"
+                or resource_request.admission_class.name not in {"batch", "interactive"}
+                or node.dependency_workload_ids
+                or node.acceptance_check_ids
+                or node.estimated_duration_ns != resource_request.lease_duration_ns
+            ):
+                return False
+            try:
+                lease = self.fabric.resource_broker.lease_view(workload.lease_id)
+            except KeyError:
+                return False
+            if (
+                lease.receipt.lease_id != workload.lease_id
+                or lease.receipt.fencing_token != workload.fencing_token
+                or lease.receipt.request.as_dict() != resource_request.as_dict()
+            ):
+                return False
+            try:
+                self.fabric._finish_chat_resource_operation(
+                    authority,
+                    workload_id=workload_id,
+                    lease_id=workload.lease_id,
+                    fencing_token=workload.fencing_token,
+                    succeeded=True,
+                )
+            except Exception:
+                return False
+            return self._verify_completed_turn_receipt(capsule, request_id)
+        finally:
+            session_lease.close()
+
     def _reconcile_head_nonwakeable(self, capsule: Any, mailbox: Any, now_ns: int) -> bool:
         """Settle expired head control messages or orphaned terminal head chat messages."""
         now_ms = now_ns // 1_000_000
@@ -1204,7 +1283,10 @@ class MailboxWakeDelivery:
                     )
 
                 if status == "completed":
-                    if not self._verify_completed_turn_receipt(capsule, request_id):
+                    if (
+                        not self._verify_completed_turn_receipt(capsule, request_id)
+                        and not self._recover_completed_turn_receipt(capsule, request_id)
+                    ):
                         with self._lock:
                             self._next_eligible_at[capsule.capsule_id] = self._monotonic() + self.busy_retry_seconds
                         return {"status": "deferred", "request_id": request_id, "reason": "incomplete_receipt"}
