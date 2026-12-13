@@ -72,7 +72,7 @@ SET_PREFERENCES_ACTION = "set_upstream_contribution_preferences"
 
 ALLOWED_PREFIXES = ("src/", "tests/", "packaging/", "config/product/", "contracts/", "native/")
 ALLOWED_ROOT_FILES = ("agent-rocko.sh", "pyproject.toml", "README.md", "CONTRIBUTING.md")
-MAX_FILE_BYTES = 256 * 1024
+MAX_FILE_BYTES = 512 * 1024
 MAX_FILES = 30
 MAX_EDITS_PER_FILE = 32
 MAX_TEXT = {"title": 200, "summary": 8000, "root_cause": 8000, "verification_summary": 8000}
@@ -548,7 +548,9 @@ def extract_workspace_allowlisted_changes(repo_root: str | Path, base_ref: str |
             with target.open("rb", buffering=0) as stream:
                 data = stream.read(MAX_FILE_BYTES + 1)
             if len(data) > MAX_FILE_BYTES or b"\0" in data:
-                raise UpstreamContributionError(f"{path} is binary or larger than the limit")
+                raise UpstreamContributionError(
+                    f"{path} is binary or larger than the {MAX_FILE_BYTES // 1024} KiB limit"
+                )
             try:
                 text = data.decode("utf-8")
             except UnicodeDecodeError:
