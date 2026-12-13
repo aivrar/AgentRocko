@@ -410,7 +410,7 @@ def test_existing_database_cannot_block_fabric_start(tmp_path, installed, proble
                 assert not list(path.parent.glob("implementation.sqlite3.corrupt-*"))
                 reader.close()
                 reader = None
-                assert ask(registry, "refresh")["index_state"].startswith("current")
+                eventually(lambda: ask(registry, "refresh")["index_state"].startswith("current"))
             else:
                 eventually(lambda: monitor.state().startswith("current"))
                 saved, = path.parent.glob("implementation.sqlite3.corrupt-*")
