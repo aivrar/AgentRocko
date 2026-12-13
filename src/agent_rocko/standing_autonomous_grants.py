@@ -841,6 +841,10 @@ class StandingAutonomousGrantAuthority:
                 raise MediatedToolGrantRefused("Execution grant expired")
         return owner, msg_event
 
+    def has_any_grants(self, owner: Any) -> bool:
+        """Fast cached check for whether this capsule has ever recorded a standing grant."""
+        return bool(self._read_capsule_standing_events(owner))
+
     def has_reservation(self, owner: Any, invocation_sha256: str) -> bool:
         """Check whether an exact invocation already holds a standing reservation on this owner capsule."""
         if not isinstance(invocation_sha256, str) or not invocation_sha256:
