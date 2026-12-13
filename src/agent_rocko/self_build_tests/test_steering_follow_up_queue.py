@@ -249,6 +249,41 @@ test("suspended owner does not dispatch and Stop/cancel recover cleanly", async 
   assert.equal(h.isolatedBuildDraft, 1);
   client.disposeAll();
 });
+
+test("orphaned queued follow-up recovers when parent never reaches transcript and whitespace draft does not swallow recovery", async () => {
+  const { client, srv, posts, gates, until } = createHarness();
+  const h = await client.open("main");
+  const owner = () => {};
+  const st = () => client.state(h);
+  client.subscribe(h, owner);
+  client.watchActivity(h);
+  await until(() => st().sendAllowed, "ready");
+
+  // 1. Whitespace-only composer draft must NOT swallow a recovered queued prompt.
+  void client.send(h, "parent-ws");
+  await until(() => posts.length === 1, "parent-ws POST");
+  const slotWs = await client.queueFollowUp(h, owner, "keep this steering prompt");
+  client.setDraft(h, "   \n\t ");
+  client.followUpAction(h, slotWs, "cancel");
+  assert.equal(st().followUp, null);
+  assert.equal(h.composerDraft, "keep this steering prompt");
+
+  // 2. If parent fails before creating any canonical row and refresh settles to ready, queued slot recovers cleanly.
+  client.setDraft(h, "");
+  const slotOrphan = await client.queueFollowUp(h, owner, "orphaned follow-up");
+  assert.equal(st().followUp.slotId, slotOrphan);
+  // Seed an older completed turn so refresh sees a ready transcript WITHOUT req-1 (parent).
+  srv.turns.push(row("req-older", 1, 500));
+  srv.seq = 2;
+  gates[0]();
+  await until(() => st().phase === "unresolved", "unresolved after missing parent");
+  assert.equal(st().followUp.state, "queued");
+  await client.refresh(h);
+  await until(() => st().phase === "ready" && st().followUp === null && st().sendAllowed, "orphaned slot recovered");
+  assert.equal(h.composerDraft, "orphaned follow-up");
+  assert.deepEqual(posts, ["req-1"]);
+  client.disposeAll();
+});
 """
 
 
