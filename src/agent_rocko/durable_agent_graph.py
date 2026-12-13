@@ -1652,6 +1652,32 @@ class DurableAgentGraphAuthority:
                             "schedule dispatch correlation lacks its prepared event"
                         )
                     prepared_payload = dict(prepared.payload)
+                stream_id = self.stream_id
+                claimed_specs = (
+                    HarnessEventSpec(
+                        event_type="agent_graph.schedule_advanced",
+                        payload=advance_payload,
+                        occurred_at_ns=observed_at_ns,
+                    ),
+                    HarnessEventSpec(
+                        event_type="schedule_dispatch.prepared",
+                        payload=prepared_payload,
+                        occurred_at_ns=observed_at_ns,
+                    ),
+                )
+
+                def _claimed_occurrence_events(connection):
+                    row = connection.execute(
+                        "SELECT sequence FROM harness_streams WHERE stream_id=?",
+                        (stream_id,),
+                    ).fetchone()
+                    sequence = 0 if row is None else int(row["sequence"])
+                    if sequence + 3 > MAX_AGENT_GRAPH_STREAM_EVENTS:
+                        raise DurableAgentGraphConflict(
+                            "Retained graph event capacity is exhausted; history remains readable. Back up and review storage."
+                        )
+                    return claimed_specs
+
                 events = self.event_store.append_command(
                     command_id=command_id,
                     command={
@@ -1659,23 +1685,12 @@ class DurableAgentGraphAuthority:
                         "advance": advance_payload,
                         "prepared": prepared_payload,
                     },
-                    stream_id=self.stream_id,
+                    stream_id=stream_id,
                     stream_kind="session",
                     session=self.session,
                     operation_id=None,
                     correlation_id=command_id,
-                    events=(
-                        HarnessEventSpec(
-                            event_type="agent_graph.schedule_advanced",
-                            payload=advance_payload,
-                            occurred_at_ns=observed_at_ns,
-                        ),
-                        HarnessEventSpec(
-                            event_type="schedule_dispatch.prepared",
-                            payload=prepared_payload,
-                            occurred_at_ns=observed_at_ns,
-                        ),
-                    ),
+                    events=_claimed_occurrence_events,
                 )
                 return DurableAgentGraphResult(self.snapshot(), events)
         except HarnessCommandConflictError as exc:
