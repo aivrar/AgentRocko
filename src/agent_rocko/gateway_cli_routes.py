@@ -1709,14 +1709,12 @@ class _CliExecutor:
                         if failure_note and access is None:
                             self.owner._last_call[access_key] = failure_note
                         elif access:
-                            self.owner._last_call.pop(access_key, None)
-                            if observed_access_key != access_key:
-                                self.owner._last_call.pop(observed_access_key, None)
-                        # The requested key drives admission, executor() and status; the answering model's key is a
-                        # separate observation only when its case-folded name differs.
-                        self.owner._record_access(access_key, access)
-                        if observed_access_key != access_key:
-                            self.owner._record_access(observed_access_key, access)
+                            if self.recheck:
+                                self.owner._last_call.pop(access_key, None)
+                            self.owner._last_call.pop(observed_access_key, None)
+                        self.owner._record_access(observed_access_key, access)
+                        if self.recheck and observed_access_key != access_key:
+                            self.owner._record_access(access_key, access)
                     self.owner._model_active[access_key] -= 1
                     if not self.owner._model_active[access_key]:
                         del self.owner._model_active[access_key]
