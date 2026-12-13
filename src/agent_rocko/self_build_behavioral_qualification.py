@@ -23,7 +23,7 @@ BASELINE_SECONDS = 90  # A baseline runs at most 32 named tests, inside self_bui
 WORKSPACE_PIDS = 512
 # Source254: the last folder holds a `python` link to the sandbox's interpreter, for images that ship only python3.
 WORKSPACE_ALIAS_DIR = "/run/agent-rocko/bin"
-WORKSPACE_PATH = "/usr/local/lib/agent-rocko/javascript/v24.21.0:/usr/bin:/usr/local/bin:" + WORKSPACE_ALIAS_DIR
+WORKSPACE_PATH = "/usr/bin:/usr/local/bin:/usr/local/lib/agent-rocko/javascript/v24.21.0:" + WORKSPACE_ALIAS_DIR
 EXPECTED_HOST_TESTS = 6
 PREFIX = "ROCKO_BEHAVIOR_RESULT="
 
