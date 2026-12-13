@@ -1743,12 +1743,23 @@ class TaskExecutionAuthorization:
             used = (sum(row.event_type == _RESERVE for row in rows)
                     + self.standing.turn_effect_count(capsule, value['request_id']))
             maximum = value['options']['max_effects']
-            state = ('revoked' if any(row.event_type == _REVOKE for row in rows)
-                     else 'expired' if now >= value['expires_at_ns']
+            expires_at_ns = value['expires_at_ns']
+            revoked = any(row.event_type == _REVOKE for row in rows)
+            if not revoked and value['options']['mode'] == 'full_auto':
+                inputs = [row for row in self.store.read_correlation(event.stream_id, value['request_id'])
+                          if row.event_type == 'chat.user.message']
+                if len(inputs) == 1:
+                    source = inputs[0]
+                    origin = {'kind': 'user_message', 'stream_id': source.stream_id, 'event_id': source.event_id,
+                              'event_hash': source.event_hash, 'capsule_id': capsule_id}
+                    # The original turn and its workflow continuation can have different deadlines.
+                    expires_at_ns = max(expires_at_ns, self.expiry_of(value, origin))
+            state = ('revoked' if revoked
+                     else 'expired' if now >= expires_at_ns
                      else 'guided' if value['options']['mode'] == 'approval_guided'
                      else 'exhausted' if used >= maximum else 'active')
             grants.append({'request_id': value['request_id'], 'state': state,
-                'max_effects': maximum, 'effects_used': used, 'expires_at_ms': value['expires_at_ns'] // 1_000_000,
+                'max_effects': maximum, 'effects_used': used, 'expires_at_ms': expires_at_ns // 1_000_000,
                 'allow_public_research': value['policy_version'] >= 35 and value['options'].get('allow_public_research') is True,
                 'browser_origins': value['options'].get('browser_origins', []),
                 'runs_without_asking': sorted(_running_switches(value))})
