@@ -143,6 +143,7 @@ jobs:
           sudo mkdir -p "$NODE_DIR"
           sudo install -m 0555 -o root -g root "$TMP_NODE/node-v24.21.0-linux-x64/bin/node" "$NODE_DIR/node"
           sudo install -m 0444 -o root -g root "$TMP_NODE/node-v24.21.0-linux-x64/LICENSE" "$NODE_DIR/LICENSE"
+          sudo ln -sf "$NODE_DIR/node" /usr/local/bin/node
           rm -rf "$TMP_NODE"
           /usr/bin/bwrap --unshare-all --die-with-parent --clearenv --cap-drop ALL \
             --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --proc /proc --dev /dev \
@@ -167,6 +168,18 @@ jobs:
           finally:
               agg.cleanup()
           print("CGROUP_QUALIFY_OK", agg.version)
+          PY
+
+      - name: Verify bwrap behavioral qualification (Python 3.14 shard 4 diagnostic)
+        if: matrix.python-version == '3.14' && matrix.shard == 4
+        run: |
+          python - <<'PY'
+          import json
+          from agent_rocko.self_build_behavioral_qualification import qualify
+          r = qualify(".")
+          print(json.dumps({k: v for k, v in r.items() if k != "log_tail"}, indent=2, default=str))
+          if r.get("outcome") != "passed":
+              print("LOG_TAIL:\n" + (r.get("log_tail") or "")[-3000:])
           PY
 
       # Test-time only: optional runtime packages the deterministic suite imports.
