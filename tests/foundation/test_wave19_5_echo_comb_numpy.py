@@ -7,10 +7,11 @@ import time
 import unittest
 
 _HAS_NUMPY = importlib.util.find_spec("numpy") is not None
-_HAS_SCIPY = _HAS_NUMPY and importlib.util.find_spec("scipy") is not None
+_HAS_SOUNDFILE = importlib.util.find_spec("soundfile") is not None
+_HAS_SCIPY = _HAS_NUMPY and _HAS_SOUNDFILE and importlib.util.find_spec("scipy") is not None
 
 
-@unittest.skipUnless(_HAS_SCIPY, "numpy and scipy are required for the lfilter reference")
+@unittest.skipUnless(_HAS_SCIPY, "numpy, scipy, and soundfile are required for the lfilter reference")
 class Area4aEchoCombTests(unittest.TestCase):
     def _reference(self, signal, delay, feedback):
         import numpy as np
