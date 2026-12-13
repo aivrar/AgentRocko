@@ -2755,13 +2755,28 @@ class GitHubAdapter(ProviderAdapter):
                     "commit_title": item.get("commit_title") or "",
                 })
             results: list[dict[str, Any]] = []
+            first_error: ConnectorError | None = None
             for child_args in prepared:
                 number = child_args["pull_number"]
                 try:
                     merged = self.execute(
                         "merge_pull_request", access_token, child_args,
                     )
+                except ConnectorAuthError as exc:
+                    if not any(item.get("merged") for item in results):
+                        raise
+                    if first_error is None:
+                        first_error = exc
+                    results.append({
+                        "pull_number": number,
+                        "merged": False,
+                        "error": str(exc),
+                    })
+                    if stop_on_error:
+                        break
                 except ConnectorError as exc:
+                    if first_error is None:
+                        first_error = exc
                     results.append({
                         "pull_number": number,
                         "merged": False,
@@ -2778,7 +2793,9 @@ class GitHubAdapter(ProviderAdapter):
                         "html_url": merged.get("html_url"),
                     })
             merged_count = sum(1 for item in results if item.get("merged"))
-            return _untrusted({
+            if merged_count == 0 and first_error is not None:
+                raise first_error
+            payload: dict[str, Any] = {
                 "owner": owner,
                 "repo": repo,
                 "requested_count": len(items),
@@ -2786,7 +2803,12 @@ class GitHubAdapter(ProviderAdapter):
                 "merged_count": merged_count,
                 "stopped_early": len(results) < len(items),
                 "results": results,
-            })
+            }
+            if merged_count < len(items):
+                payload["partial"] = True
+                if first_error is not None:
+                    payload["error"] = str(first_error)
+            return _untrusted(payload)
         raise ConnectorError(f"Unsupported GitHub operation: {operation}")
 
 
@@ -3180,8 +3202,10 @@ class TelegramBotAdapter(ProviderAdapter):
             raise ConnectorAuthError("Invalid Telegram bot token format")
         try:
             _, payload, _ = self.api.request("POST", f"{self.API}/bot{token}/{method}", json_body=body or {})
+        except ConnectorHTTPError as exc:
+            raise ConnectorHTTPError(exc.status, str(exc).replace(token, "[redacted]")) from None
         except ConnectorError as exc:
-            raise type(exc)(str(exc).replace(token, "[redacted]")) from exc
+            raise type(exc)(str(exc).replace(token, "[redacted]")) from None
         if payload.get("ok") is not True:
             raise ConnectorError(str(payload.get("description") or "Telegram request failed")[:500])
         result = payload.get("result")

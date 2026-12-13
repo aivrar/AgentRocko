@@ -758,3 +758,82 @@ def test_get_content_directory_pagination():
             github.execute("get_content", "token", {
                 "owner": "aivrar", "repo": "AgentRocko", "path": ".", "offset": bad_offset,
             })
+
+
+def test_telegram_http_error_preserves_status_and_redacts_token():
+    from agent_rocko.connectors.core import ConnectorHTTPError
+    from agent_rocko.connectors.providers import TelegramBotAdapter
+
+    token = "123456789:AAFakeTelegramBotToken_0123456789abcdef"
+
+    class _FailOpener:
+        def open(self, request, timeout=None):
+            raise ConnectorHTTPError(401, f"Unauthorized calling /bot{token}/getMe")
+
+    tg = TelegramBotAdapter(opener=_FailOpener())
+    with pytest.raises(ConnectorHTTPError) as exc_info:
+        tg.identity(token)
+    assert exc_info.value.status == 401
+    assert token not in str(exc_info.value)
+    assert "[redacted]" in str(exc_info.value)
+
+
+def test_merge_pull_requests_surfaces_auth_failure_all_failure_and_partial_merge():
+    from agent_rocko.connectors.core import ConnectorAuthError
+
+    sha1 = "1" * 40
+    sha2 = "2" * 40
+    pr1_base = {
+        "number": 1, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean",
+        "html_url": "https://github.com/octo/site/pull/1",
+        "head": {"sha": sha1},
+    }
+    pr2_base = {
+        "number": 2, "state": "open", "draft": False, "mergeable": True, "mergeable_state": "clean",
+        "html_url": "https://github.com/octo/site/pull/2",
+        "head": {"sha": sha2},
+    }
+    args = {
+        "owner": "octo", "repo": "site", "require_checks_passed": False,
+        "pull_requests": [
+            {"pull_number": 1, "expected_head_sha": sha1},
+            {"pull_number": 2, "expected_head_sha": sha2},
+        ],
+    }
+
+    checks_ok = {
+        ("GET", f"/repos/octo/site/commits/{sha1}/check-runs"): {"check_runs": []},
+        ("GET", f"/repos/octo/site/commits/{sha1}/status"): {"state": "success", "statuses": []},
+        ("GET", f"/repos/octo/site/commits/{sha2}/check-runs"): {"check_runs": []},
+        ("GET", f"/repos/octo/site/commits/{sha2}/status"): {"state": "success", "statuses": []},
+    }
+
+    # 1. Auth error before any merge must propagate ConnectorAuthError (allows token refresh/retry).
+    routes_auth = {("GET", "/repos/octo/site/pulls/1"): (401, {"message": "Bad credentials"})}
+    with pytest.raises(ConnectorAuthError):
+        run(routes_auth, "merge_pull_requests", args)
+
+    # 2. All PRs failing with non-auth error must raise ConnectorError (not return ok/0 merged).
+    routes_all_fail = {
+        **checks_ok,
+        ("GET", "/repos/octo/site/pulls/1"): pr1_base,
+        ("PUT", "/repos/octo/site/pulls/1/merge"): (405, {"message": "Pull Request is not mergeable"}),
+    }
+    with pytest.raises(ConnectorError, match="not mergeable"):
+        run(routes_all_fail, "merge_pull_requests", args)
+
+    # 3. Partial batch (PR #1 merges, PR #2 fails) marks partial=True with full per-PR results.
+    routes_partial = {
+        **checks_ok,
+        ("GET", "/repos/octo/site/pulls/1"): pr1_base,
+        ("PUT", "/repos/octo/site/pulls/1/merge"): {"merged": True, "sha": "a" * 40},
+        ("GET", "/repos/octo/site/pulls/2"): pr2_base,
+        ("PUT", "/repos/octo/site/pulls/2/merge"): (409, {"message": "Head branch was modified"}),
+    }
+    result, _ = run(routes_partial, "merge_pull_requests", args)
+    assert result["partial"] is True
+    assert result["merged_count"] == 1
+    assert result["requested_count"] == 2
+    assert result["results"][0]["merged"] is True
+    assert result["results"][1]["merged"] is False
+    assert "Head branch was modified" in result["error"]

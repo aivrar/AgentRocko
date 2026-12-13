@@ -130,3 +130,38 @@ test('standing autonomy can be enabled, inspected, and revoked in one click', as
     assert.equal(find(panel, 'Revoke standing autonomy'), undefined);
   } finally { globalThis.document = previous; }
 });
+
+test('clicking standing quick button before load or after status failure never silently creates a grant', async () => {
+  const previous = globalThis.document; globalThis.document = {createElement: tag => new Node(tag)};
+  let failStanding = true;
+  let failExecution = true;
+  let grantCalls = 0;
+  const client = {
+    async executionGrantStatus() {
+      if (failExecution) throw new Error('Execution grants down');
+      return {grants: [], next_before_sequence: null};
+    },
+    async standingGrantStatus() {
+      if (failStanding) throw new Error('Standing status unavailable');
+      return {capsule_id: 'rocko', grants: []};
+    },
+    async grantStandingAutonomy() { grantCalls++; return {capsule_id: 'rocko', grant_id: 'sg-bad'}; },
+  };
+  try {
+    const made = createExecutionGrantPanel({client, handle: 'rocko'});
+    let opened = false;
+    made.onOpenStanding(() => { opened = true; });
+    assert.equal(made.standingButton.textContent, 'Standing autonomy: check');
+    // Click before initial standing status load (and while both endpoints error): must open & inspect, never POST a grant.
+    await made.standingButton.listeners.click();
+    assert.equal(opened, true);
+    assert.equal(made.element.open, true);
+    assert.equal(grantCalls, 0);
+    assert.equal(made.standingButton.textContent, 'Standing autonomy: check');
+    // Even if executionGrantStatus still fails, once standingGrantStatus succeeds it loads and unlocks the label.
+    failStanding = false;
+    await made.standingButton.listeners.click();
+    assert.equal(grantCalls, 0);
+    assert.equal(made.standingButton.textContent, 'Enable standing autonomy (90d)');
+  } finally { globalThis.document = previous; }
+});

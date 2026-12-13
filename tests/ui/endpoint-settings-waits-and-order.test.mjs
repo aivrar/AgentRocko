@@ -197,3 +197,58 @@ test("333a: paid reviewer backups say they apply only under As today", async () 
   assert.match(t.panel.textContent, /Only with the backup order As today/);
   t.mount.dispose();
 });
+
+test("issue #25: failed remove keeps Check remove enabled and disables Save connection", async () => {
+  const value = initial();
+  value.saved.routes = [{ route_ref: "endpoint:deepseek", provider_id: "deepseek", endpoint: "https://api.deepseek.com/v1", model: "deepseek-chat",
+    privacy: "remote_allowed", context_tokens: 65536, capacity: 1, credential_ref: null, timeout_seconds: 120 }];
+  value.provider_limits = { deepseek: 2 };
+  const panel = new Element("main");
+  let identity = 0;
+  let removeAttempts = 0;
+  const actions = [];
+  const mount = createEndpointSettingsRenderer({
+    panel: () => panel,
+    documentRef: { createElement: tag => new Element(tag) },
+    makeIdentity: prefix => `${prefix}-${++identity}`,
+    applicationClient: { invoke: async (path, options) => {
+      if (path === "/resources?action=hardware") return null;
+      const body = structuredClone(options.body);
+      actions.push(body.action);
+      if (body.action === "endpoints.status") return structuredClone(value);
+      if (body.action === "load_presets") return { schema_version: 1, presets: [] };
+      if (body.action === "endpoints.remove") {
+        removeAttempts++;
+        if (removeAttempts === 1) throw new Error("Network drop");
+        value.saved.revision += 1;
+        value.saved.routes = [];
+        return { schema_version: 1, saved: structuredClone(value.saved), source: "saved", apply_mode: "restart" };
+      }
+      assert.fail(`unexpected effect ${body.action}`);
+    } }
+  })();
+  await settle();
+  const findBtn = text => all(panel).find(node => node.tagName === "BUTTON" && node.textContent === text);
+  const picker = all(panel).find(node => node.attributes["aria-label"] === "Saved connection");
+  picker.value = "endpoint:deepseek";
+  picker.dispatch("change");
+  await settle();
+  const removeBtn = findBtn("Remove saved connection");
+  const saveBtn = findBtn("Save connection");
+  assert.ok(removeBtn && !removeBtn.disabled);
+  removeBtn.click();
+  await settle();
+  // After ambiguous network failure on remove: Save must be disabled & NOT relabeled "Check save", Remove must be "Check remove".
+  assert.equal(saveBtn.disabled, true);
+  assert.equal(saveBtn.textContent, "Save connection");
+  assert.equal(removeBtn.disabled, false);
+  assert.equal(removeBtn.textContent, "Check remove");
+  assert.match(panel.textContent, /Remove outcome needs checking\. Check remove repeats the same request safely\./);
+  // Clicking Check remove safely replays the exact remove request and completes.
+  removeBtn.click();
+  await settle();
+  assert.equal(removeAttempts, 2);
+  assert.equal(removeBtn.textContent, "Remove saved connection");
+  assert.deepEqual(actions.filter(a => a === "endpoints.update"), []);
+  mount.dispose();
+});
