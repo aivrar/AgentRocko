@@ -9779,6 +9779,7 @@ class OrchestratorFabric:
             suspension_resolver=(None if self._nested_workflows is None else
                                  lambda state: self._nested_workflows.recover_suspension(operation_id, state)),
             workflow_id=_workflow_of(workflow_context),  # Slice 5 (b): its end row names the workflow.
+            serialize_same_owner_capsules=True,  # Issue #22: prevent same-capsule session lease collisions.
         ).run(
             run_id=run_id,
             max_workers=max_workers,

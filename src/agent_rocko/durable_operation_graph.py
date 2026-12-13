@@ -1008,6 +1008,7 @@ class DurableOperationGraphAuthority:
         now_ns: int,
         command_id: str,
         max_admissions: int = MAX_OPERATION_ADMISSIONS_PER_PASS,
+        serialize_owners: bool = False,
     ) -> DurableOperationAdmissionResult:
         if self.resource_broker is None:
             raise DurableOperationGraphConflict(
@@ -1040,6 +1041,15 @@ class DurableOperationGraphAuthority:
                 for item in snapshot.workloads
                 if item.state in _FAILED_WORKLOAD_STATES
             }
+            busy_owners = (
+                {
+                    item.owner_capsule_id
+                    for item in snapshot.workloads
+                    if item.state in _ACTIVE_WORKLOAD_STATES
+                }
+                if serialize_owners
+                else None
+            )
             admission = admit_ready_frontier(
                 self.resource_broker,
                 snapshot.graph,
@@ -1048,6 +1058,7 @@ class DurableOperationGraphAuthority:
                 failed_workload_ids=failed,
                 now_ns=now_ns,
                 max_admissions=max_admissions,
+                busy_owner_instances=busy_owners,
             )
             if not admission.admitted:
                 return DurableOperationAdmissionResult(snapshot, admission, ())

@@ -557,6 +557,7 @@ def admit_ready_frontier(
     pressure_state: str = "within_budget",
     recent_verified_rate_ppm: int = 1_000_000,
     recent_throughput_ratio_ppm: int = 1_000_000,
+    busy_owner_instances: Iterable[str] | None = None,
 ) -> GlobalFrontierAdmission:
     """Admit a bounded fair ready frontier; receipts may dispatch concurrently."""
 
@@ -595,6 +596,10 @@ def admit_ready_frontier(
         )
     admitted: list[GlobalResourceLeaseReceipt] = []
     backpressured: list[tuple[str, str]] = []
+    deferred_same_owner: list[str] = []
+    claimed_owners: set[str] | None = (
+        None if busy_owner_instances is None else set(busy_owner_instances)
+    )
     evaluated_count = 0
     # Capacity refusals seen in this pass: (admission class, vector, reason).
     # Admissions in one pass only consume headroom, so a later request of the
@@ -606,6 +611,9 @@ def admit_ready_frontier(
         if len(admitted) >= candidate_limit:
             break
         evaluated_count += 1
+        if claimed_owners is not None and item.request.owner_instance_id in claimed_owners:
+            deferred_same_owner.append(item.request.workload_id)
+            continue
         shortfall = _exhausted_headroom_reason(broker, item.request, exhausted)
         if shortfall is not None:
             backpressured.append((item.request.workload_id, shortfall))
@@ -615,6 +623,8 @@ def admit_ready_frontier(
             if outcome.receipt is None:
                 raise RuntimeError("admitted resource outcome omitted its receipt")
             admitted.append(outcome.receipt)
+            if claimed_owners is not None:
+                claimed_owners.add(item.request.owner_instance_id)
         else:
             reason = outcome.reason or "resource_rejected"
             backpressured.append((item.request.workload_id, reason))
@@ -632,8 +642,9 @@ def admit_ready_frontier(
         backpressured=tuple(backpressured),
         waiting_workload_ids=frontier.waiting_workload_ids,
         failed_dependency_workload_ids=frontier.failed_dependency_workload_ids,
-        unevaluated_ready_workload_ids=tuple(
-            item.request.workload_id for item in frontier.ready[evaluated_count:]
+        unevaluated_ready_workload_ids=(
+            *deferred_same_owner,
+            *(item.request.workload_id for item in frontier.ready[evaluated_count:]),
         ),
     )
 
