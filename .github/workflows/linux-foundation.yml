@@ -248,8 +248,8 @@ jobs:
             exit 1
           fi
           echo "Shard ${SHARD_INDEX}/${SHARD_TOTAL}: ${#shard_files[@]} of ${total_files} test files"
-          python -m compileall -q src tests
-          python -m pytest -n auto --dist loadfile -o "cache_dir=${RUNNER_TEMP:-/tmp}/pytest-cache-${SHARD_INDEX}" "${shard_files[@]}"
+          python -m compileall -q src tests packaging
+          PYTHONDONTWRITEBYTECODE=1 python -m pytest -n auto --dist loadfile -o "cache_dir=${RUNNER_TEMP:-/tmp}/pytest-cache-${SHARD_INDEX}" "${shard_files[@]}"
 
   self-build-tests:
     name: Full self-build tests (non-blocking)
