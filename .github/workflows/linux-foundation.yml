@@ -126,7 +126,7 @@ jobs:
           PY_PREFIX="$(python -c 'import sys; print(sys.base_prefix)')"
           sudo rm -rf /usr/local/ci-python
           sudo cp -a "$PY_PREFIX" /usr/local/ci-python
-          sudo /usr/local/ci-python/bin/python -c 'import pathlib, sys; p = pathlib.Path(f"/usr/local/ci-python/lib/python{sys.version_info.major}.{sys.version_info.minor}/site.py"); txt = p.read_text(encoding="utf-8"); old = "PREFIXES = [sys.prefix, sys.exec_prefix]"; assert old in txt; p.write_text(txt.replace(old, "PREFIXES = [sys.prefix, sys.exec_prefix, \"/usr/local/ci-python\"]", 1), encoding="utf-8")'
+          printf 'home = /usr/local/ci-python/bin\ninclude-system-site-packages = true\n' | sudo tee /usr/local/ci-python/pyvenv.cfg >/dev/null
           sudo chown -R "$(id -u):$(id -g)" /usr/local/ci-python
           sudo chmod -R a+rX /usr/local/ci-python
           shopt -s nullglob
