@@ -944,3 +944,28 @@ def test_unclean_browser_close_retains_fenced_h2_lease(tmp_path):
     assert runtime.availability()["orphaned_resource_count"] == 1
     with pytest.raises(Exception, match="survived bounded shutdown"):
         BrowserControlShutdownParticipant(runtime).stop()
+
+
+def test_invalid_preview_origins_rejected_without_unhandled_value_error(tmp_path):
+    from agent_rocko.application_services import ApplicationServiceError
+    from agent_rocko.browser_control import build_browser_control_application_service_binding
+    from agent_rocko.task_browser_permissions import permits
+
+    # 1. Authorization helper returns False instead of raising ValueError on malformed preview_origins.
+    for bad in (["ftp://example.com"], ["not-a-url"], "http://127.0.0.1:3000"):
+        assert permits(
+            None,
+            None,
+            {"action": "session.open", "preview_origins": bad},
+            {"browser_origins": ("http://127.0.0.1:3000",)},
+            frozenset(),
+        ) is False
+
+    # 2. Browser application service rejects malformed preview_origins with structured 4xx (not unhandled ValueError/500).
+    runtime = _runtime(tmp_path, _FakeFactory())
+    binding = build_browser_control_application_service_binding(runtime)
+    for bad in (["ftp://bad.example"], "http://127.0.0.1:3000"):
+        with pytest.raises(ApplicationServiceError) as exc_info:
+            binding.handler(_context(), {"action": "session.open", "preview_origins": bad})
+        assert 400 <= exc_info.value.status < 500
+    assert BrowserControlShutdownParticipant(runtime).stop()["clean"] is True

@@ -154,11 +154,17 @@ moving the review elsewhere.
 
 On 2026-12-11, Claude Opus 5.5 hit `provider_rate_limited` mid-turn. On the next turn, AR automatically selected Codex GPT-6.2-Sol (high, `openai.codex-cli`) from the master's `backup_order`. Sol then hit `context_budget_exhausted` on that attempt, and AR advanced to Grok 4.6.
 
-The pinned rule `rule-reviewer-when-sol-is-master` (rev 4) sets the active delegation pool:
-- **Master Orchestrator:** **GPT-6.3 Astra** (`gpt-6.3-astra`, `codex_cli`, `high`; `model-route:cli/codex-model-00fe3633a3b5916d9b083808`).
-- **Grok 4.6** (`grok-4.6`): default worker for routine coding and gopher tasks (`grok46-worker-1` / `grok46-source-worker-1`).
-- **Claude Opus 5.5**: reserved strictly for tougher coding tasks to conserve Claude usage limits.
-- **Codex GPT-6.2-Sol** (`gpt-6.2-sol`): designated independent reviewer via `reviewer-codex-sol-explicit-1` (no-tools excerpt review) or `reviewer-codex-sol-source-1` (live installed-source review), with Grok 4.6 as backup reviewer when independent and as reviewer for Codex/Astra-led work.
+The active delegation pool (`rule-reviewer-when-sol-is-master`):
+- **Master Orchestrator (`rocko`):** **GPT-6.3 Astra** (`gpt-6.3-astra`, `openai.codex-cli`, `high`).
+- **Sub-Orchestrators (`sub-orq-runtime`, `sub-orq-gpu-media`, `sub-orq-ui-ci`):** **AGY Neon High** (`gemini-4-neon-high`, `google.antigravity-cli`) — three domain leads running concurrently across runtime, connectors/GPU/media, and UI/CI.
+- **Investigator / Gopher Workers (`grok46-source-worker-1`):** **Grok 4.6** (`grok-4.6`) for read-only source audits, routine coding, and gopher tasks.
+- **Independent Reviewers (`reviewer-codex-sol-source-1`):** **Codex GPT-6.2-Sol** (`gpt-6.2-sol`) for live installed-source verification, with Grok 4.6 as backup reviewer when independent.
+- **Claude Opus 5.5:** reserved for complex multi-file coding tasks when needed.
+
+### Same-capsule workload serialization (proven live after `c2317bb`, Issue #22)
+
+When multiple ready workloads in a workflow target the same worker or reviewer capsule (for example, `investigate1..3` sharing `grok46-source-worker-1` or `review1..3` sharing `reviewer-codex-sol-source-1`), `OrchestratorFabric` now enables `serialize_same_owner_capsules=True` in `RecursiveOperationSupervisor` and `GlobalWorkScheduler` so at most one workload per capsule holds the session H1 execution lease at a time, while independent capsules still run in parallel.
+- **Proven live (`wf-neon-grok-shakeout-wave2b` on `7e648f34`):** 3/3 AGY Neon High leads ran concurrently, 3/3 Grok 4.6 investigations ran cleanly back-to-back on `grok46-source-worker-1`, and 3/3 Codex GPT-6.2-Sol reviews ran cleanly back-to-back on `reviewer-codex-sol-source-1` with **0 lease collisions** (`9/9` first-attempt execution), uncovering 8 independently confirmed bugs (tracked and fixed across Issues [#23](https://github.com/aivrar/AgentRocko/issues/23)–[#27](https://github.com/aivrar/AgentRocko/issues/27)).
 
 ### Live Master hot-swap between replies (proven after `15cce55`)
 

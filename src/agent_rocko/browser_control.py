@@ -3735,7 +3735,10 @@ def build_browser_control_application_service_binding(
                     raise BrowserControlInvalidRequest("device must be one reviewed preset")
                 origins = payload.get("preview_origins", ())
                 if "preview_origins" in payload:
-                    origins = normalize_preview_origins(origins)
+                    try:
+                        origins = normalize_preview_origins(origins)
+                    except ValueError as exc:
+                        raise BrowserControlInvalidRequest(str(exc)) from exc
                 session_policy = payload.get("policy")
                 if session_policy is not None and session_policy not in {"public", "private_exact", "unrestricted"}:
                     raise BrowserControlInvalidRequest("policy must be public, private_exact, or unrestricted")
