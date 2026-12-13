@@ -27,7 +27,7 @@ def _namespace_pids(identity):
         try:
             if str((path / 'ns/pid').readlink()) == identity:
                 result.append(int(path.name))
-        except FileNotFoundError:
+        except (FileNotFoundError, PermissionError):
             pass
     return result
 

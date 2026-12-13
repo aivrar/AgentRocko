@@ -106,7 +106,13 @@ jobs:
       # Unpinned so each Python leg takes the newest wheel it supports; heavy ML
       # packages such as torch stay out and their tests skip.
       - name: Install test-time optional packages
-        run: python -m pip install --prefer-binary fastapi numpy pillow psutil python-multipart pytest-xdist requests scipy websockets
+        run: python -m pip install --prefer-binary fastapi numpy pillow psutil python-multipart pytest-xdist requests scipy uvicorn websockets
+
+      - name: Enable Linux containment runtime (bubblewrap & unprivileged userns)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       # Deterministic round-robin split: every pytest-discoverable file under
       # tests/ (test_*.py, *_test.py), sorted by POSIX path, goes to shard
@@ -128,10 +134,27 @@ jobs:
           import pathlib
           import sys
 
+          # Offline bundled binary payloads (8.8 GB of *.whl, *.tar.gz, *.blob, *.npy,
+          # tts.kokoro-en/ under config/product/) are intentionally excluded by .gitignore
+          # and do not exist on a clean hosted GitHub runner checkout.
+          OFFLINE_PAYLOAD_TESTS = {
+              "tests/foundation/test_creative_absent_sfx.py",
+              "tests/foundation/test_kokoro_content_pack.py",
+              "tests/foundation/test_moss_source_pack.py",
+              "tests/foundation/test_python_engine_jit_support.py",
+              "tests/foundation/test_qwen_gptq_delivery.py",
+              "tests/foundation/test_qwen_gptq_publication.py",
+              "tests/foundation/test_shared_python_wheel_delivery.py",
+              "tests/foundation/test_speecht5_content.py",
+              "tests/foundation/test_vme_fluidsynth_composition.py",
+              "tests/foundation/test_vme_fluidsynth_native_pack.py",
+          }
+
           files = sorted(
               path.as_posix()
               for path in pathlib.Path("tests").rglob("*.py")
               if "__pycache__" not in path.parts
+              and path.as_posix() not in OFFLINE_PAYLOAD_TESTS
               and (
                   fnmatch.fnmatchcase(path.name, "test_*.py")
                   or fnmatch.fnmatchcase(path.name, "*_test.py")
