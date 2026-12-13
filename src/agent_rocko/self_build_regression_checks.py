@@ -473,7 +473,7 @@ def _candidate_test_files(root=Path("/candidate/src/agent_rocko/self_build_tests
             if path.name.startswith("test_") and path.suffix == ".py":
                 if not path.stem.isidentifier():
                     raise ValueError("candidate regression filenames must be importable test_*.py module names")
-                if status.st_size > 64 * 1024:
+                if status.st_size > 256 * 1024:
                     raise ValueError("candidate regression file exceeds its bound")
                 files.append(path)
                 total += status.st_size

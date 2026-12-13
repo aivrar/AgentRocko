@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
 
 from agent_rocko.api_contracts import (
     MANIFEST_FILENAME,
@@ -54,46 +55,48 @@ def _registry(tmp_path: Path, *, with_workspace: bool = False):
     return build_application_service_registry(bindings)
 
 
-def test_canvases_read_capabilities_and_unsupported_action_parity(tmp_path: Path) -> None:
-    registry = _registry(tmp_path)
-    ctx = _context("rocko", ("canvases:read",))
+def test_canvases_read_capabilities_and_unsupported_action_parity() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        registry = _registry(Path(tmp_dir))
+        ctx = _context("rocko", ("canvases:read",))
 
-    caps = registry.invoke("canvases.read", ctx, {"action": "capabilities"})
-    assert caps.ok and caps.status == 200
-    assert set(caps.result) == {"actions"}
-    assert tuple(caps.result["actions"]) == CANVAS_READ_ACTIONS
-    assert list(caps.result["actions"]) == sorted(caps.result["actions"])
-    assert "live_browser.status" in caps.result["actions"]
-    assert "capabilities" in caps.result["actions"]
-    assert {"manifest.compile", "manifest.preview"} <= set(caps.result["actions"])
+        caps = registry.invoke("canvases.read", ctx, {"action": "capabilities"})
+        assert caps.ok and caps.status == 200
+        assert set(caps.result) == {"actions"}
+        assert tuple(caps.result["actions"]) == CANVAS_READ_ACTIONS
+        assert list(caps.result["actions"]) == sorted(caps.result["actions"])
+        assert "live_browser.status" in caps.result["actions"]
+        assert "capabilities" in caps.result["actions"]
+        assert {"manifest.compile", "manifest.preview"} <= set(caps.result["actions"])
 
-    extra = registry.invoke(
-        "canvases.read", ctx, {"action": "capabilities", "unexpected": "x"}
-    )
-    assert extra.status == 400 and extra.error_code == "canvases.invalid_request"
+        extra = registry.invoke(
+            "canvases.read", ctx, {"action": "capabilities", "unexpected": "x"}
+        )
+        assert extra.status == 400 and extra.error_code == "canvases.invalid_request"
 
-    bad = registry.invoke("canvases.read", ctx, {"action": "not_a_canvas_action"})
-    assert bad.status == 400 and bad.error_code == "canvases.invalid_request"
-    expected_suffix = f"Use one of: {', '.join(caps.result['actions'])}"
-    assert (bad.error_message or "").endswith(expected_suffix)
+        bad = registry.invoke("canvases.read", ctx, {"action": "not_a_canvas_action"})
+        assert bad.status == 400 and bad.error_code == "canvases.invalid_request"
+        expected_suffix = f"Use one of: {', '.join(caps.result['actions'])}"
+        assert (bad.error_message or "").endswith(expected_suffix)
 
 
-def test_canvases_read_authorization_enforced(tmp_path: Path) -> None:
-    registry = _registry(tmp_path, with_workspace=True)
+def test_canvases_read_authorization_enforced() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        registry = _registry(Path(tmp_dir), with_workspace=True)
 
-    no_scope = registry.invoke(
-        "canvases.read",
-        _context("rocko", ()),
-        {"action": "capabilities"},
-    )
-    assert no_scope.status == 403 and no_scope.error_code == "capability.forbidden"
+        no_scope = registry.invoke(
+            "canvases.read",
+            _context("rocko", ()),
+            {"action": "capabilities"},
+        )
+        assert no_scope.status == 403 and no_scope.error_code == "capability.forbidden"
 
-    no_ws_scope = registry.invoke(
-        "canvases.read",
-        _context("rocko", ("canvases:read",)),
-        {"action": "inspect_workspace_file", "canvas_id": "canvas-1", "path": "note.txt"},
-    )
-    assert no_ws_scope.status == 403 and no_ws_scope.error_code == "canvases.forbidden"
+        no_ws_scope = registry.invoke(
+            "canvases.read",
+            _context("rocko", ("canvases:read",)),
+            {"action": "inspect_workspace_file", "canvas_id": "canvas-1", "path": "note.txt"},
+        )
+        assert no_ws_scope.status == 403 and no_ws_scope.error_code == "canvases.forbidden"
 
 
 def test_canvases_get_enum_and_examples_manifest_parity() -> None:
