@@ -4042,6 +4042,11 @@ def test_production_self_build_is_approved_qualified_and_reviewed_without_promot
     registry = build_application_service_registry(
         build_orchestrator_application_service_bindings(fabric)
     )
+    from dataclasses import replace as _replace
+    fabric.implementation_graph.policy = _replace(
+        fabric.implementation_graph.policy, max_refresh_seconds=600
+    )
+    fabric.reconcile_capabilities(registry)
     context = ApplicationServiceContext(
         "request-self-build",
         ApplicationPrincipal.internal("operator-one", ("self-build:manage",)),
