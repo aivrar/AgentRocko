@@ -153,6 +153,9 @@ def scenario(tmp_path, *, forge=False):
     runtime = BoundedWorkflowRuntime(controller)
     registry = build_application_service_registry(
         build_orchestrator_application_service_bindings(fabric, workflow_runtime=runtime))
+    from dataclasses import replace as _replace
+    fabric.implementation_graph.policy = _replace(
+        fabric.implementation_graph.policy, max_refresh_seconds=600)
     fabric.reconcile_capabilities(registry)
     for name, kind, role in [('candidate-author', 'sub_orchestrator', 'author'),
                              ('candidate-validator', 'worker', 'validator'),
