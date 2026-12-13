@@ -36,8 +36,10 @@ from .connectors.access_rules import valid_github_repository
 from .connectors.core import ConnectorError, ConnectorPolicyError
 
 __all__ = [
-    "AUTO_MODES", "BUG_FINGERPRINT_MARKER", "BUG_TITLE_PREFIX", "COMMENT_DISCUSSION_ACTION", "CONTRIBUTE_ACTION", "MODES", "PREFERENCES_FILE",
-    "READ_PREFERENCES_ACTION", "REPORT_BUG_ACTION", "SET_PREFERENCES_ACTION", "UpstreamContributionError",
+    "AUTO_MODES", "BUG_FINGERPRINT_MARKER", "BUG_TITLE_PREFIX", "COMMENT_DISCUSSION_ACTION",
+    "COMMENT_ISSUE_ACTION", "CONTRIBUTE_ACTION", "MODES", "PREFERENCES_FILE",
+    "READ_PREFERENCES_ACTION", "REPORT_BUG_ACTION", "SET_PREFERENCES_ACTION", "UPDATE_ISSUE_ACTION",
+    "UpstreamContributionError",
     "UpstreamContributionPreferencesStore", "active_preferences", "apply_contribution_edits",
     "bug_report_approval_preview",
     "build_upstream_bug_body", "build_upstream_bug_comment", "build_upstream_pr_body",
@@ -61,6 +63,8 @@ PREFERENCE_FIELDS = ("mode", "upstream_repository", "upstream_base_branch", "ded
 CONTRIBUTE_ACTION = "github.contribute_upstream_fix"
 REPORT_BUG_ACTION = "github.report_upstream_bug"
 COMMENT_DISCUSSION_ACTION = "github.comment_discussion"
+COMMENT_ISSUE_ACTION = "github.comment_issue"
+UPDATE_ISSUE_ACTION = "github.update_issue"
 READ_PREFERENCES_ACTION = "upstream_contribution_preferences"
 SET_PREFERENCES_ACTION = "set_upstream_contribution_preferences"
 
@@ -357,7 +361,7 @@ def upstream_action_needs_card(action: Any, payload: Any) -> bool:
     if action in {CONTRIBUTE_ACTION, REPORT_BUG_ACTION}:
         arguments = payload.get("arguments") if isinstance(payload, Mapping) else None
         return contribution_needs_card(preferences, arguments)
-    if action == COMMENT_DISCUSSION_ACTION:
+    if action in {COMMENT_DISCUSSION_ACTION, COMMENT_ISSUE_ACTION, UPDATE_ISSUE_ACTION}:
         arguments = payload.get("arguments") if isinstance(payload, Mapping) else None
         return discussion_needs_card(preferences, arguments)
     if action == SET_PREFERENCES_ACTION:
