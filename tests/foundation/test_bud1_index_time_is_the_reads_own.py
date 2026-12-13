@@ -30,7 +30,7 @@ from .test_idx2_index_reads_say_why import SLOW_ROW
 from .test_log_dashboard_lf1 import _node
 from .test_log_search_340a import _Context, _emit, _first_catch_up
 
-SLOW_ROWS = 300  # About 5 s of SQLite's own work: past QUERY_BUDGET_SECONDS, well inside the long deadlines here.
+SLOW_ROWS = 500  # About 8 s of SQLite's own work: past QUERY_BUDGET_SECONDS and SHORT_S, well inside LONG_S.
 LONG_S = 60  # A deadline the slow statement finishes well inside.
 SHORT_S = 4  # A deadline the slow statement outlasts, its query's own time still past the default 2 s.
 PAYLOAD = {"event_type": "cli_job.run_ended", "limit": 5}

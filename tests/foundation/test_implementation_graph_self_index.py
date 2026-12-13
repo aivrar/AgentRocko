@@ -410,7 +410,15 @@ def test_existing_database_cannot_block_fabric_start(tmp_path, installed, proble
                 assert not list(path.parent.glob("implementation.sqlite3.corrupt-*"))
                 reader.close()
                 reader = None
-                eventually(lambda: ask(registry, "refresh")["index_state"].startswith("current"))
+
+                def _refreshed():
+                    ctx = ApplicationServiceContext(
+                        "inspect", ApplicationPrincipal.internal("user", ("implementation:read",))
+                    )
+                    reply = registry.invoke("implementation.read", ctx, {"action": "refresh"})
+                    return reply.ok and reply.result["index_state"].startswith("current")
+
+                eventually(_refreshed)
             else:
                 eventually(lambda: monitor.state().startswith("current"))
                 saved, = path.parent.glob("implementation.sqlite3.corrupt-*")
