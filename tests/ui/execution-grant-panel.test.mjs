@@ -165,3 +165,61 @@ test('clicking standing quick button before load or after status failure never s
     assert.equal(made.standingButton.textContent, 'Enable standing autonomy (90d)');
   } finally { globalThis.document = previous; }
 });
+
+test('wakes-only standing grant labels add-chat, places standing controls at top, and focuses enable button', async () => {
+  const previous = globalThis.document;
+  let focused = null;
+  let scrolled = false;
+  globalThis.document = {
+    createElement: tag => {
+      const n = new Node(tag);
+      n.focus = () => { focused = n; };
+      n.scrollIntoView = () => { scrolled = true; };
+      return n;
+    },
+  };
+  let standingGrants = [{
+    grant_id: 'sg-wakes',
+    status: 'active',
+    allowed_trigger_kinds: ['schedule', 'agent'],
+    daily_effects_used: 4,
+    max_daily_effects: 100,
+    max_effects_per_wake: 24,
+    expires_at_ns: Date.UTC(2027, 2, 11) * 1e6,
+  }];
+  let grantCalls = 0;
+  const client = {
+    async executionGrantStatus() { return {grants: [{request_id: 'old-req', state: 'active', effects_used: 1, max_effects: 10}], next_before_sequence: null}; },
+    async standingGrantStatus() { return {capsule_id: 'rocko', grants: standingGrants}; },
+    async grantStandingAutonomy(_handle, opts) {
+      grantCalls++;
+      standingGrants = [...standingGrants, {
+        grant_id: 'sg-chat',
+        status: 'active',
+        allowed_trigger_kinds: opts.allowedTriggerKinds,
+        daily_effects_used: 0,
+        max_daily_effects: 100,
+        max_effects_per_wake: 24,
+        expires_at_ns: Date.UTC(2027, 2, 11) * 1e6,
+      }];
+      return {capsule_id: 'rocko', grant_id: 'sg-chat'};
+    },
+  };
+  try {
+    const made = createExecutionGrantPanel({client, handle: 'rocko'});
+    const panel = made.element;
+    await made.refreshStanding();
+    assert.equal(made.standingButton.textContent, 'Standing autonomy: wakes only (add chat)');
+    // Standing controls appear immediately after <summary> (index 1), above Refresh/receipts.
+    const enableBtn = find(panel, 'Enable standing autonomy (90 days)');
+    assert.ok(panel.children[1].children.includes(enableBtn));
+    await made.standingButton.listeners.click();
+    assert.equal(panel.open, true);
+    assert.equal(grantCalls, 0);
+    assert.equal(scrolled, true);
+    assert.equal(focused, enableBtn);
+    await enableBtn.listeners.click();
+    assert.equal(grantCalls, 1);
+    assert.equal(made.standingButton.textContent, 'Standing autonomy: ON (2)');
+  } finally { globalThis.document = previous; }
+});
