@@ -189,11 +189,15 @@ class SpeechWorkerLaunch:
         # A child can die before binding its ticket. The caller has separately
         # proved its exact Popen child and entire group gone before this method.
         view = self.broker.lease_view(self.receipt.lease_id)
-        if view.status == "active" and not self.broker.process_bindings(lease_id=self.receipt.lease_id):
+        if (view.status == "active" and view.receipt == self.receipt
+                and not self.broker.process_bindings(lease_id=self.receipt.lease_id)):
             _release(self.broker, view.receipt, "speech_child_stopped_before_binding")
-            remaining = [item for item in remaining if item != self.receipt.lease_id]
-        if remaining:
+        remaining = [i for i in remaining if self.broker.lease_view(i).status not in _TERMINAL]
+        if remaining or self.broker.lease_view(self.receipt.lease_id).status not in _TERMINAL:
             raise RuntimeError("Speech cleanup retains unconfirmed resource ownership")
+
+
+_TERMINAL = frozenset({"released", "expired", "revoked"})
 
 
 def recover_stopped_speech_resources(
@@ -211,9 +215,27 @@ def recover_stopped_speech_resources(
             continue
         if exclude_worker_ids and request.operation_id in exclude_worker_ids:
             continue
-        if not broker.recover_stopped_local_requests(receipt, now_ns=max(time.time_ns(), 1)):
+        recovered = False
+        for _ in range(2):
+            cur = broker.lease_view(receipt.lease_id)
+            if cur.status in _TERMINAL:
+                recovered = True
+                break
+            if cur.status == "active" and cur.receipt != receipt:
+                break
+            try:
+                recovered = broker.recover_stopped_local_requests(cur.receipt, now_ns=max(time.time_ns(), 1))
+                break
+            except GlobalResourceLeaseRejected:
+                latest = broker.lease_view(receipt.lease_id)
+                if latest.status in _TERMINAL:
+                    recovered = True
+                    break
+                if latest.status != "cleanup_required" or latest.receipt == cur.receipt:
+                    break
+        if not recovered:
             remaining.append(receipt.lease_id)
-    return remaining
+    return [i for i in remaining if broker.lease_view(i).status not in _TERMINAL]
 
 
 def model_memory_estimate(model: str, estimate_gib: float, *, whisper_size: str | None = None,
