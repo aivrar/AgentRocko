@@ -57,7 +57,12 @@ def _budget() -> ResourceBudget:
     )
 
 
-def _work(workload_id: str, dependencies: tuple[str, ...] = ()) -> GlobalScheduledWork:
+def _work(
+    workload_id: str,
+    dependencies: tuple[str, ...] = (),
+    *,
+    owner: str = "rocko",
+) -> GlobalScheduledWork:
     return GlobalScheduledWork(
         GlobalResourceRequest(
             schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
@@ -65,7 +70,7 @@ def _work(workload_id: str, dependencies: tuple[str, ...] = ()) -> GlobalSchedul
             operation_id="operation-1",
             workload_id=workload_id,
             workload_kind="model",
-            owner_instance_id="rocko",
+            owner_instance_id=owner,
             admission_class=AdmissionClass("batch"),
             requested=ResourceVector(200, 200_000, 1, 0, 0, {}),
             submitted_at_ns=100,
@@ -953,3 +958,104 @@ def test_owner_thread_start_failure_releases_execution_lock_without_dispatch(tmp
     assert supervisor.run(run_id="new-owner").status == "completed"
     assert calls == ["worker"]
     assert broker.snapshot()["active_count"] == 0
+
+
+def test_serialize_same_owner_capsules_avoids_session_lease_collisions_while_running_distinct_capsules_concurrently(
+    tmp_path: Path,
+):
+    """Issue #22: sibling workloads sharing one worker capsule serialize cleanly while distinct capsules still run in parallel."""
+    authority, broker = _authority(
+        tmp_path,
+        (
+            _work("investigate1", owner="grok-worker-1"),
+            _work("investigate2", owner="grok-worker-1"),
+            _work("investigate3", owner="grok-worker-1"),
+            _work("lead-other", owner="sub-orq-other"),
+            _work("review", ("investigate1", "investigate2", "investigate3", "lead-other"), owner="reviewer-1"),
+        ),
+    )
+    active_by_owner: dict[str, int] = {}
+    max_by_owner: dict[str, int] = {}
+    lock = threading.Lock()
+    parallel_barrier = threading.Barrier(2)
+    first_shared_seen = False
+
+    def run_shared(context):
+        nonlocal first_shared_seen
+        owner = context.workload.request.owner_instance_id
+        with lock:
+            active_by_owner[owner] = active_by_owner.get(owner, 0) + 1
+            max_by_owner[owner] = max(max_by_owner.get(owner, 0), active_by_owner[owner])
+            wait_parallel = not first_shared_seen
+            first_shared_seen = True
+        try:
+            if wait_parallel:
+                parallel_barrier.wait(timeout=5)
+            else:
+                import time
+                time.sleep(0.02)
+            return _passed(context.workload.request.workload_id)
+        finally:
+            with lock:
+                active_by_owner[owner] -= 1
+
+    def run_other(context):
+        parallel_barrier.wait(timeout=5)
+        return _passed(context.workload.request.workload_id)
+
+    def run_review(context):
+        return _passed(context.workload.request.workload_id)
+
+    result = RecursiveOperationSupervisor(
+        authority,
+        broker,
+        {
+            "investigate1": run_shared,
+            "investigate2": run_shared,
+            "investigate3": run_shared,
+            "lead-other": run_other,
+            "review": run_review,
+        },
+        clock_ns=_clock(),
+        serialize_same_owner_capsules=True,
+    ).run(run_id="issue-22-serialize-owners", max_workers=4, max_admissions_per_pass=4)
+
+    assert result.status == "completed"
+    assert max_by_owner["grok-worker-1"] == 1
+    assert set(result.executed_workload_ids) == {
+        "investigate1",
+        "investigate2",
+        "investigate3",
+        "lead-other",
+        "review",
+    }
+    assert broker.snapshot()["active_count"] == 0
+
+
+def test_failure_cause_classifies_execution_lease_unavailable_as_active_executor_conflict(tmp_path: Path):
+    """Issue #22: HarnessExecutionLeaseUnavailable must not be misclassified as session_policy_mismatch."""
+    from agent_rocko.harness_event_store import HarnessExecutionLeaseUnavailable
+    from agent_rocko.model_harness_runtime import ModelHarnessRuntimeError
+
+    authority, broker = _authority(tmp_path, (_work("investigate2"),))
+    emitted: list[dict] = []
+
+    def fail(_context):
+        inner = HarnessExecutionLeaseUnavailable("harness stream already has an active executor")
+        err = ModelHarnessRuntimeError("unable to ensure session policy")
+        raise err from inner
+
+    supervisor = RecursiveOperationSupervisor(authority, broker, {"investigate2": fail}, clock_ns=_clock())
+    orig_emit = supervisor._emit
+
+    def capture_emit(**kwargs):
+        emitted.append(kwargs)
+        return orig_emit(**kwargs)
+
+    supervisor._emit = capture_emit
+    result = supervisor.run(run_id="issue-22-cause-class")
+    assert result.status == "failed"
+    runtime_rows = [row for row in emitted if row.get("event_type") == "harness.supervisor.workload.runtime_error"]
+    assert len(runtime_rows) == 1
+    assert runtime_rows[0]["details"]["runtime_cause"] == "active_executor_conflict"
+    assert runtime_rows[0]["details"]["cause_type"] == "HarnessExecutionLeaseUnavailable"

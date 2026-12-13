@@ -444,6 +444,7 @@ class RecursiveOperationSupervisor:
         interrupted_resolver: Callable[[SupervisedWorkloadContext],
                                        tuple[str, Callable[[], bool]] | None] | None = None,
         workflow_id: str | None = None,
+        serialize_same_owner_capsules: bool = False,
     ) -> None:
         if not isinstance(operation_graph, DurableOperationGraphAuthority):
             raise TypeError("operation_graph must be a DurableOperationGraphAuthority")
@@ -485,6 +486,7 @@ class RecursiveOperationSupervisor:
         self.interrupted_resolver = interrupted_resolver
         # Slice 5 (b): the workflow this operation runs for, on every row of this supervisor (None outside one).
         self.workflow_id = workflow_id if isinstance(workflow_id, str) and 0 < len(workflow_id) <= 128 else None
+        self.serialize_same_owner_capsules = bool(serialize_same_owner_capsules)
         self._cancel_lock = threading.RLock()
         self._drain_finished = threading.Event()
         self._drain_finished.set()
@@ -589,7 +591,12 @@ class RecursiveOperationSupervisor:
             )
             text = str(outcome).lower()
             runtime_cause = (
-                "active_executor_conflict" if "active executor" in text or "active model executor" in text
+                "active_executor_conflict"
+                if (
+                    isinstance(inner, HarnessExecutionLeaseUnavailable)
+                    or "active executor" in text
+                    or "active model executor" in text
+                )
                 else "route_concurrency_or_capacity" if "capacity" in text or "concurrency" in text or "slot" in text or "busy" in text
                 else "session_policy_mismatch" if "policy" in text
                 else "payload_bound_exceeded" if "bound" in text or "exceeds" in text
@@ -1729,17 +1736,30 @@ class RecursiveOperationSupervisor:
                             continue
                         return result(terminal_status, pass_number)
 
+                    in_flight_capsules = {
+                        context.workload.request.owner_instance_id
+                        for context, _ in in_flight.values()
+                    }
                     admitted_states = [
                         item for item in snapshot.workloads if item.state == "admitted"
                     ]
+                    dispatchable_admitted = [
+                        item
+                        for item in admitted_states
+                        if not self.serialize_same_owner_capsules
+                        or item.owner_capsule_id not in in_flight_capsules
+                    ]
                     available_workers = max_workers - len(in_flight)
-                    if not admitted_states and available_workers > 0:
-                        admitted = self.operation_graph.admit_ready(
-                            expected_operation_revision=snapshot.revision,
-                            now_ns=self.clock_ns(),
-                            command_id=_command_id(run_id, snapshot.revision, pass_number, "admit"),
-                            max_admissions=min(max_admissions_per_pass, available_workers),
-                        )
+                    if not dispatchable_admitted and available_workers > 0:
+                        admit_kwargs: dict[str, object] = {
+                            "expected_operation_revision": snapshot.revision,
+                            "now_ns": self.clock_ns(),
+                            "command_id": _command_id(run_id, snapshot.revision, pass_number, "admit"),
+                            "max_admissions": min(max_admissions_per_pass, available_workers),
+                        }
+                        if self.serialize_same_owner_capsules:
+                            admit_kwargs["serialize_owners"] = True
+                        admitted = self.operation_graph.admit_ready(**admit_kwargs)
                         snapshot = admitted.snapshot
                         backpressured.update(
                             workload_id for workload_id, _reason in admitted.admission.backpressured
@@ -1755,14 +1775,28 @@ class RecursiveOperationSupervisor:
                         admitted_states = [
                             item for item in snapshot.workloads if item.state == "admitted"
                         ]
-                        if not admitted_states and not in_flight:
+                        dispatchable_admitted = [
+                            item
+                            for item in admitted_states
+                            if not self.serialize_same_owner_capsules
+                            or item.owner_capsule_id not in in_flight_capsules
+                        ]
+                        if not dispatchable_admitted and not in_flight:
                             waiting = any(item.state == "waiting_children" for item in snapshot.workloads)
                             runnable = bool(admitted.admission.backpressured or admitted.admission.unevaluated_ready_workload_ids)
                             return result("waiting_children" if waiting and not runnable else "blocked", pass_number)
 
-                    admitted_states = sorted(
-                        admitted_states, key=lambda item: item.workload_id
-                    )[:available_workers]
+                    selected_states: list[DurableWorkloadState] = []
+                    claimed_dispatch_capsules = set(in_flight_capsules)
+                    for state in sorted(dispatchable_admitted, key=lambda item: item.workload_id):
+                        if len(selected_states) >= available_workers:
+                            break
+                        if self.serialize_same_owner_capsules:
+                            if state.owner_capsule_id in claimed_dispatch_capsules:
+                                continue
+                            claimed_dispatch_capsules.add(state.owner_capsule_id)
+                        selected_states.append(state)
+                    admitted_states = selected_states
                     contexts: list[SupervisedWorkloadContext] = []
                     for state in admitted_states:
                         try:
