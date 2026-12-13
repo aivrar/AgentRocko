@@ -2624,18 +2624,23 @@ function createAllProjectsRenderer(deps, shared) {
   return function renderAllProjects() {
     const lifecycle = createLifecycle(deps.reportError);
     const local = { status: "loading", error: null, busy: false, createName: "", deleteKey: null, deleteConfirmation: "" };
+    let rid = 0;
+    const rst = () => { rid += 1; local.busy = false; };
 
     function run(context, operation, onSuccess = null) {
       if (local.busy) return;
+      const id = ++rid;
       local.busy = true;
       local.error = null;
       draw();
       lifecycle.run(context, operation, (value) => {
+        if (id !== rid) return;
         local.busy = false;
         shared.latestResult = value;
         onSuccess?.(value);
         draw();
       }, (error) => {
+        if (id !== rid) return;
         local.busy = false;
         local.error = error;
         draw();
@@ -2748,9 +2753,11 @@ function createAllProjectsRenderer(deps, shared) {
         stack.append(createDonorProjectImport({state:draft,busy:local.busy,
           onSelect:file=>run("Read project file",async()=>{
             if(file.size>4*1024*1024)throw new RangeError("Choose a project JSON file smaller than 4 MiB.");
-            draft.sourceText=await file.text();draft.fileName=file.name;draft.open=true;draft.review=null;draft.pending=null;
+            return file.text();
+          },s=>{
+            draft.sourceText=s;draft.fileName=file.name;draft.open=true;draft.review=null;draft.pending=null;
             draft.name=file.name.replace(/\.json$/iu,"").replace(/[^A-Za-z0-9._ -]/gu,"_").replace(/^[^A-Za-z0-9]+/u,"").slice(0,90)||"Imported project";
-            return {selected_file:file.name};
+            shared.latestResult={selected_file:file.name};
           }),
           onReview:()=>run("Review project import",signal=>deps.client.inspectDonorProject(draft.sourceText,{signal}),value=>{draft.review=value;}),
           onImport:()=>{
@@ -2828,9 +2835,9 @@ function createAllProjectsRenderer(deps, shared) {
 
     load();
     return {
-      dispose: () => lifecycle.dispose(),
-      suspend: () => lifecycle.suspend(),
-      resume: () => { lifecycle.resume(); load(); },
+      dispose: () => { rst(); lifecycle.dispose(); },
+      suspend: () => { rst(); lifecycle.suspend(); },
+      resume: () => { rst(); lifecycle.resume(); load(); },
       onProductState: null
     };
   };
@@ -3280,13 +3287,17 @@ function createVideoEditorRenderer(deps, shared) {
       },error=>{local.libraryError=error;draw();});
     }
 
+    let rid = 0, eid = 0;
+    const rst = () => { rid += 1; eid += 1; local.busy = false; local.encoderCheck = false; };
     function run(context, operation, onSuccess = null) {
       if (local.busy) return;
+      const id = ++rid;
       revisionWatch.stop();
       local.busy = true;
       local.error = null;
       draw();
       lifecycle.run(context, operation, (value) => {
+        if (id !== rid) return;
         local.busy = false;
         shared.latestResult = value;
         if (value.operation?.action === "render") {
@@ -3298,6 +3309,7 @@ function createVideoEditorRenderer(deps, shared) {
         draw();
         revisionWatch.start();
       }, (error) => {
+        if (id !== rid) return;
         local.busy = false;
         local.error = error;
         draw();
@@ -3332,6 +3344,7 @@ function createVideoEditorRenderer(deps, shared) {
 
     function load() {
       revisionWatch.stop();
+      rst();
       local.status = "loading";
       local.error = null;
       draw();
@@ -5618,11 +5631,14 @@ function createVideoEditorRenderer(deps, shared) {
           const check = button(local.encoderCheck ? "Checking encoders..." : "Check encoders", "button secondary");
           check.disabled = local.busy;
           check.addEventListener("click", () => {
+            if (local.busy) return;
+            const id = ++eid;
             local.encoderCheck = true;
             run("Encoder check", async (signal) => {
               try { return await deps.client.probeEncoders({ signal }); }
-              finally { local.encoderCheck = false; }
+              finally { if (eid === id) local.encoderCheck = false; }
             }, (result) => {
+              if (eid !== id) return;
               shared.renderCapabilities = { ...shared.renderCapabilities, runtime: { ...shared.renderCapabilities.runtime, encoding_capabilities: result } };
               shared.renderAnalysis = null;
             });
@@ -5630,7 +5646,7 @@ function createVideoEditorRenderer(deps, shared) {
           inspector.append(check);
           if (local.encoderCheck) {
             const stop = button("Stop check", "button secondary");
-            stop.addEventListener("click", () => { lifecycle.cancel(); local.encoderCheck = false; local.busy = false; draw(); });
+            stop.addEventListener("click", () => { rst(); lifecycle.cancel(); draw(); });
             inspector.append(stop);
           }
           const checked = shared.renderCapabilities.runtime?.encoding_capabilities;
@@ -5780,20 +5796,20 @@ function createVideoEditorRenderer(deps, shared) {
         setEditorFocus(false);
         shared.focusReentry = reentry;
         if (reentry) queueMicrotask(() => { shared.focusReentry = false; });
-        revisionWatch.stop(); local.productionWorkflowPanel?.dispose(); local.productionWorkflowPanel = null; local.speechBatchPanel?.dispose(); local.speechBatchPanel = null; local.jsonPanel?.dispose(); local.jsonPanel = null; cleanupMedia({ releaseIngressFile: true }); lifecycle.dispose();libraryLifecycle.dispose();
+        revisionWatch.stop(); local.productionWorkflowPanel?.dispose(); local.productionWorkflowPanel = null; local.speechBatchPanel?.dispose(); local.speechBatchPanel = null; local.jsonPanel?.dispose(); local.jsonPanel = null; cleanupMedia({ releaseIngressFile: true }); rst(); lifecycle.dispose();libraryLifecycle.dispose();
       },
       suspend: () => {
         revisionWatch.stop();
         local.speechBatchPanel?.dispose(); local.speechBatchPanel = null;
         local.productionWorkflowPanel?.dispose(); local.productionWorkflowPanel = null;
         local.jsonPanel?.dispose(); local.jsonPanel = null;
-        local.busy = false;
+        rst();
         cleanupMedia({ releaseIngressFile: true });
         lifecycle.suspend();
         libraryLifecycle.suspend();requestedLibraryArtifact=null;
       },
       resume: () => {
-        local.busy = false;
+        rst();
         lifecycle.resume();
         libraryLifecycle.resume();
         load();
