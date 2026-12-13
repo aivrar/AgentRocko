@@ -65,8 +65,8 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
         maxDailyEffects: 100,
         maxEffectsPerWake: 24,
         lifetimeSeconds: 90 * 86400,
-        allowedTriggerKinds: ['schedule', 'agent'],
-        note: 'Operator-enabled standing autonomy for scheduled and inter-agent wakes',
+        allowedTriggerKinds: ['schedule', 'agent', 'user_chat'],
+        note: 'Operator-enabled standing autonomy for chat turns, scheduled wakes, and inter-agent wakes',
       });
       busy = false; await load(null);
     } catch (error) {
@@ -90,6 +90,9 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
     }
     enableStanding.click();
   }) : null;
+  if (quickStanding) {
+    quickStanding.setAttribute('title', 'Grants 90 days of bounded hands-free actions for chat turns, scheduled wakes, and inter-agent wakes (revocable anytime).');
+  }
   const syncQuickStanding = () => {
     if (!quickStanding) return;
     quickStanding.textContent = activeStandingCount > 0
@@ -107,13 +110,19 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       activeStandingCount = active.length;
       syncQuickStanding();
       if (active.length === 0) {
-        standingStatus.textContent = 'Standing autonomy (scheduled & inter-agent wakes): off.';
+        standingStatus.textContent = 'Standing autonomy (chat turns, scheduled & inter-agent wakes): off. Enabling grants 90 days of bounded hands-free actions for chat turns and wakes.';
       } else {
-        standingStatus.textContent = `Standing autonomy active (${active.length} grant${active.length === 1 ? '' : 's'}) — scheduled wakes run workflows, memory saves, and configured upstream GitHub updates without approval cards.`;
+        const hasChatGrant = active.some(g => Array.isArray(g.allowed_trigger_kinds) && g.allowed_trigger_kinds.includes('user_chat'));
+        standingStatus.textContent = hasChatGrant
+          ? `Standing autonomy active (${active.length} grant${active.length === 1 ? '' : 's'}) — chat turns and scheduled wakes run bounded workflows, memory saves, and configured upstream GitHub updates without approval cards.`
+          : `Standing autonomy active (${active.length} grant${active.length === 1 ? '' : 's'}) — scheduled & inter-agent wakes only (does not cover chat turns; enable a new grant to include chat turns).`;
         for (const grant of active) {
           const row = node('div');
           const expires = grant.expires_at_ns ? new Date(Math.floor(grant.expires_at_ns / 1e6)).toISOString().slice(0, 10) : 'unknown';
-          row.append(node('p', `Standing grant ${grant.grant_id}: ${grant.daily_effects_used}/${grant.max_daily_effects} today (max ${grant.max_effects_per_wake}/wake), expires ${expires}.`));
+          const triggers = Array.isArray(grant.allowed_trigger_kinds) && grant.allowed_trigger_kinds.length > 0
+            ? ` [${grant.allowed_trigger_kinds.join(', ')}]`
+            : '';
+          row.append(node('p', `Standing grant ${grant.grant_id}${triggers}: ${grant.daily_effects_used}/${grant.max_daily_effects} today (max ${grant.max_effects_per_wake}/turn), expires ${expires}.`));
           if (typeof client.revokeStandingAutonomy === 'function') {
             const revokeStanding = button('Revoke standing autonomy', async () => {
               if (busy || !isMounted()) return;

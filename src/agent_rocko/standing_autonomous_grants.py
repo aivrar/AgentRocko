@@ -68,7 +68,7 @@ MAX_ALLOWLIST_ITEMS = 64
 LEASE_WAIT_SECONDS = 2.0
 LEASE_POLL_SECONDS = 0.01
 
-STANDING_TRIGGER_KINDS = frozenset({"schedule", "agent"})
+STANDING_TRIGGER_KINDS = frozenset({"schedule", "agent", "user_chat"})
 STANDING_ELIGIBLE_CAPSULE_KINDS = frozenset({"master_orchestrator", "sub_orchestrator"})
 STANDING_ELIGIBLE_CAPSULE_STATES = frozenset({"active", "waiting"})
 
@@ -118,11 +118,15 @@ STANDING_HUB_READ_ACTIONS = frozenset({
     "download_review",
     "url_review",
 })
+STANDING_UPSTREAM_ISSUE_ACTIONS = frozenset({
+    "github.comment_issue",
+    "github.update_issue",
+})
 STANDING_UPSTREAM_CONNECTOR_ACTIONS = frozenset({
     "github.contribute_upstream_fix",
     "github.report_upstream_bug",
     "github.comment_discussion",
-})
+}) | STANDING_UPSTREAM_ISSUE_ACTIONS
 STANDING_BROWSER_UNRESTRICTED_ACTIONS = frozenset({
     "session.open",
     "session.close",
@@ -794,6 +798,71 @@ class StandingAutonomousGrantAuthority:
         )
         return owner, wake_event, notice
 
+    def _validate_user_message_origin(
+        self,
+        origin: Mapping[str, Any],
+        *,
+        root: Mapping[str, Any] | None = None,
+    ) -> tuple[Any, Any]:
+        """Validate canonical user_message origin, active owner capsule, and non-cancelled/non-revoked turn."""
+        if origin.get("kind") != "user_message":
+            raise ValueError("Standing user-chat execution requires a user_message origin")
+        retained = getattr(self.fabric, "_retained_capsule", None)
+        owner = retained(origin["capsule_id"]) if callable(retained) else self.fabric._chat_capsule(origin["capsule_id"])
+        if (
+            owner.capsule_kind not in STANDING_ELIGIBLE_CAPSULE_KINDS
+            or owner.status not in STANDING_ELIGIBLE_CAPSULE_STATES
+        ):
+            raise MediatedToolGrantRefused("Standing autonomous grant owner capsule is no longer active")
+        msg_event = self.store.read_event(origin["stream_id"], origin["event_id"])
+        _require(
+            msg_event is not None
+            and msg_event.event_hash == origin["event_hash"]
+            and msg_event.event_type == "chat.user.message"
+            and msg_event.stream_id == session_stream_id(owner.session),
+            "Standing execution origin differs from canonical user input",
+        )
+        msg_corr = self.store.read_correlation(msg_event.stream_id, msg_event.correlation_id)
+        if any(
+            ev.event_type in {"chat.turn.cancelled", "model.execution.cancelled"}
+            for ev in msg_corr
+        ):
+            raise MediatedToolGrantRefused("User turn was cancelled")
+        # P1-1: Never override an explicitly revoked or expired per-message task.execution.granted grant.
+        from .task_execution_authorization import _REVOKE, grant_expiry
+
+        rows = self.task_authority._records(owner, msg_event.correlation_id)
+        if rows:
+            if any(row.event_type == _REVOKE for row in rows):
+                raise MediatedToolGrantRefused("Execution grant revoked")
+            now_ns = max(time.time_ns(), 1)
+            value = rows[0].payload
+            if not (int(value["granted_at_ns"]) <= now_ns < grant_expiry(value, root)):
+                raise MediatedToolGrantRefused("Execution grant expired")
+        return owner, msg_event
+
+    def has_reservation(self, owner: Any, invocation_sha256: str) -> bool:
+        """Check whether an exact invocation already holds a standing reservation on this owner capsule."""
+        if not isinstance(invocation_sha256, str) or not invocation_sha256:
+            return False
+        grants = self._read_capsule_standing_events(owner)
+        entry, row = self._find_existing_reservation(grants, invocation_sha256)
+        return entry is not None and row is not None
+
+    def turn_effect_count(self, owner: Any, turn_request_id: str) -> int:
+        """Count distinct standing reservations charged to one user_message turn across all grants."""
+        if not isinstance(turn_request_id, str) or not turn_request_id:
+            return 0
+        grants = self._read_capsule_standing_events(owner)
+        seen: set[str] = set()
+        for entry in grants.values():
+            for row in entry["reservations"]:
+                if row.payload.get("wake_request_id") == turn_request_id:
+                    digest = row.payload.get("invocation_sha256")
+                    if isinstance(digest, str) and digest:
+                        seen.add(digest)
+        return len(seen)
+
     def _grant_matches_wake(
         self,
         grant_payload: Mapping[str, Any],
@@ -920,8 +989,8 @@ class StandingAutonomousGrantAuthority:
                 )
             from .task_browser_permissions import permits_unrestricted
 
-            wake_req_id = origin.get("wake_request_id")
-            wake_id = origin.get("wake_id")
+            wake_req_id = origin.get("wake_request_id") or origin.get("request_id")
+            wake_id = origin.get("wake_id") or origin.get("event_id")
             wake_hashes = {
                 row.payload["invocation_sha256"]
                 for row in reservations
@@ -937,9 +1006,12 @@ class StandingAutonomousGrantAuthority:
             return True
 
         if invocation.tool_id == "application.connectors.invoke.effects":
-            from .task_execution_authorization import _upstream_auto_allowed
+            from .task_execution_authorization import _upstream_standing_auto_allowed
 
-            return _upstream_auto_allowed(invocation)
+            # P1-3: Existing wake-only grants without user_chat opt-in never gain new issue write actions.
+            if action in STANDING_UPSTREAM_ISSUE_ACTIONS and "user_chat" not in grant_payload.get("allowed_trigger_kinds", ()):
+                return False
+            return _upstream_standing_auto_allowed(invocation)
 
         if invocation.tool_id == _MEMORY_SAVE:
             return _permits_own_memory_save(payload, caller)
@@ -969,6 +1041,21 @@ class StandingAutonomousGrantAuthority:
                     )
                 except PermissionError:
                     return False
+                if origin.get("kind") == "user_message":
+                    from .task_message_permissions import permits as _permits_task_message
+
+                    try:
+                        runtime = self.task_authority.runtime
+                        message_root = runtime.delivery.journal.root(
+                            runtime.delivery.journal.root_id(dict(origin))
+                        )
+                        return bool(
+                            _permits_task_message(
+                                self.fabric, context, payload, origin, message_root
+                            )
+                        )
+                    except (KeyError, OSError, ValueError, RuntimeError, PermissionError):
+                        return False
                 return True
             if action == "message_transition":
                 return self._message_is_non_control(payload)
@@ -1057,7 +1144,7 @@ class StandingAutonomousGrantAuthority:
                 "capsule_id": owner.capsule_id,
                 "invocation_sha256": invocation_key,
                 "wake_request_id": wake_request_id,
-                "wake_id": origin["wake_id"],
+                "wake_id": origin.get("wake_id") or origin.get("event_id"),
                 "reserved_at_ns": reserved_at_ns,
             }
             self.store.append_command(
@@ -1241,6 +1328,178 @@ class StandingAutonomousGrantAuthority:
                 _require(approval == previous, "Saved approval differs from exact standing grant")
             return approval
 
+    def authorize_user_chat(
+        self,
+        *,
+        invocation: Any,
+        origin: Mapping[str, Any],
+        caller: str,
+        context: Any,
+        payload: Mapping[str, Any] | None,
+        public_search: bool,
+        previous: MediatedToolApproval | None,
+        root: Mapping[str, Any] | None = None,
+        lease_held: bool = False,
+    ) -> MediatedToolApproval | None:
+        """Authorize one tool effect on a user_message turn under an active operator-approved standing grant."""
+        from contextlib import nullcontext
+
+        if origin.get("kind") != "user_message":
+            _require(previous is None, "Standing execution approval lost its user request origin")
+            return None
+
+        try:
+            owner, msg_event = self._validate_user_message_origin(origin, root=root)
+        except MediatedToolGrantRefused:
+            if previous is None:
+                return None
+            raise
+
+        turn_request_id = origin.get("request_id") or msg_event.correlation_id
+        if not isinstance(turn_request_id, str) or not turn_request_id:
+            if previous is None:
+                return None
+            raise MediatedToolGrantRefused("Standing execution approval lacks a canonical turn request id")
+
+        standing_cm = nullcontext() if lease_held else self._acquire_lease(owner.capsule_id)
+        effect_cm = (
+            nullcontext()
+            if lease_held
+            else self.task_authority._effect_lease(
+                self.task_authority._correlation(owner.capsule_id, msg_event.correlation_id)
+            )
+        )
+        with standing_cm:
+            with effect_cm:
+                try:
+                    self._check_orchestrator_levels(
+                        caller=caller,
+                        owner_id=owner.capsule_id,
+                        for_coordination=False,
+                        allow_ask_risky=False,
+                    )
+                    owner, _msg_event = self._validate_user_message_origin(origin, root=root)
+                except MediatedToolGrantRefused:
+                    if previous is None:
+                        return None
+                    raise
+                grants = self._read_capsule_standing_events(owner)
+                now_ns = max(time.time_ns(), 1)
+                selected_entry = None
+                existing_reservation = None
+
+                if previous is not None:
+                    if previous.task_grant is None:
+                        return None
+                    for entry in grants.values():
+                        ev = entry["event"]
+                        ref = {"stream_id": ev.stream_id, "event_id": ev.event_id, "event_hash": ev.event_hash}
+                        if ref == previous.task_grant:
+                            selected_entry = entry
+                            break
+                    _require(selected_entry is not None, "Saved standing approval references an unknown grant")
+                    _refuse(selected_entry["revoked_event"] is None, "Standing autonomous grant revoked")
+                    gp = selected_entry["payload"]
+                    _refuse(int(gp["granted_at_ns"]) <= now_ns < int(gp["expires_at_ns"]), "Standing autonomous grant expired")
+                    _refuse(
+                        "user_chat" in gp.get("allowed_trigger_kinds", ())
+                        and self._grant_permits_action(
+                            gp,
+                            invocation=invocation,
+                            origin=origin,
+                            caller=caller,
+                            context=context,
+                            payload=payload,
+                            public_search=public_search,
+                            reservations=selected_entry["reservations"],
+                        ),
+                        "Action is outside this standing autonomous grant",
+                    )
+                    existing_reservation = next(
+                        (
+                            row
+                            for row in selected_entry["reservations"]
+                            if row.payload.get("invocation_sha256") == invocation.invocation_sha256
+                        ),
+                        None,
+                    )
+                else:
+                    prior_entry, prior_res = self._find_existing_reservation(grants, invocation.invocation_sha256)
+                    if prior_entry is not None:
+                        _refuse(prior_entry["revoked_event"] is None, "Standing autonomous grant revoked")
+                        gp = prior_entry["payload"]
+                        _refuse(
+                            int(gp["granted_at_ns"]) <= now_ns < int(gp["expires_at_ns"]),
+                            "Standing autonomous grant expired",
+                        )
+                        _refuse(
+                            "user_chat" in gp.get("allowed_trigger_kinds", ())
+                            and self._grant_permits_action(
+                                gp,
+                                invocation=invocation,
+                                origin=origin,
+                                caller=caller,
+                                context=context,
+                                payload=payload,
+                                public_search=public_search,
+                                reservations=prior_entry["reservations"],
+                            ),
+                            "Action is outside this standing autonomous grant",
+                        )
+                        selected_entry = prior_entry
+                        existing_reservation = prior_res
+                    else:
+                        for entry in sorted(
+                            grants.values(),
+                            key=lambda item: int(item["payload"]["granted_at_ns"]),
+                            reverse=True,
+                        ):
+                            if entry["revoked_event"] is not None:
+                                continue
+                            gp = entry["payload"]
+                            if not (int(gp["granted_at_ns"]) <= now_ns < int(gp["expires_at_ns"])):
+                                continue
+                            if "user_chat" not in gp.get("allowed_trigger_kinds", ()):
+                                continue
+                            if not self._grant_permits_action(
+                                gp,
+                                invocation=invocation,
+                                origin=origin,
+                                caller=caller,
+                                context=context,
+                                payload=payload,
+                                public_search=public_search,
+                                reservations=entry["reservations"],
+                            ):
+                                continue
+                            selected_entry = entry
+                            break
+                        if selected_entry is None:
+                            return None
+
+                gp = selected_entry["payload"]
+                reference, reserved_at_ns, approval_expires_at_ns = self._reserve_or_revalidate(
+                    owner=owner,
+                    origin=origin,
+                    wake_request_id=turn_request_id,
+                    selected_entry=selected_entry,
+                    existing_reservation=existing_reservation,
+                    invocation_key=invocation.invocation_sha256,
+                    now_ns=now_ns,
+                    require_existing=previous is not None,
+                )
+                approval = MediatedToolApproval(
+                    "standing-approval-" + _hash([reference, invocation.invocation_sha256]),
+                    invocation.invocation_sha256,
+                    gp["granted_by"],
+                    reserved_at_ns,
+                    approval_expires_at_ns,
+                    task_grant=reference,
+                )
+                if previous is not None:
+                    _require(approval == previous, "Saved approval differs from exact standing grant")
+                return approval
+
     @contextmanager
     def guard_preparation(self, invocation: Any, approval: MediatedToolApproval | None):
         """Hold the standing lease and re-check live grant/revocation/expiry across mediated_tool.prepared."""
@@ -1280,57 +1539,83 @@ class StandingAutonomousGrantAuthority:
             else self.task_authority.runtime.delivery.journal.root(lineage["root_id"])
         )
         origin = lineage["origin"] if root is None else root["origin"]
-        if origin.get("kind") != "mailbox_wake":
-            raise MediatedToolGrantRefused("Standing execution approval lost its mailbox wake origin")
+        origin_kind = origin.get("kind")
+        if origin_kind not in {"mailbox_wake", "user_message"}:
+            raise MediatedToolGrantRefused("Standing execution approval lost its authorized origin")
 
         owner_id = origin["capsule_id"]
         with self._acquire_lease(owner_id):
-            self._check_orchestrator_levels(caller=caller, owner_id=owner_id, for_coordination=False)
-            owner, _wake_event, _notice = self._validate_wake_origin(origin)
-            grants = self._read_capsule_standing_events(owner)
-            now_ns = max(time.time_ns(), 1)
-            selected_entry = None
-            for entry in grants.values():
-                ev = entry["event"]
-                ref = {"stream_id": ev.stream_id, "event_id": ev.event_id, "event_hash": ev.event_hash}
-                if ref == approval.task_grant:
-                    selected_entry = entry
-                    break
-            _require(selected_entry is not None, "Saved standing approval references an unknown grant")
-            _refuse(selected_entry["revoked_event"] is None, "Standing autonomous grant revoked")
-            gp = selected_entry["payload"]
-            _refuse(
-                int(gp["granted_at_ns"]) <= now_ns < int(gp["expires_at_ns"]),
-                "Standing autonomous grant expired",
-            )
-            existing_res = next(
-                (
-                    row
-                    for row in selected_entry["reservations"]
-                    if row.payload.get("invocation_sha256") == invocation.invocation_sha256
-                ),
-                None,
-            )
-            _require(existing_res is not None, "Saved standing approval lacks its reservation")
-            reserved_at_ns = int(existing_res.payload["reserved_at_ns"])
-            approval_expires_at_ns = min(
-                int(gp["expires_at_ns"]),
-                reserved_at_ns + ROLLING_DAY_SECONDS * 1_000_000_000,
-            )
-            _refuse(
-                reserved_at_ns <= now_ns < approval_expires_at_ns,
-                "Standing invocation approval expired",
-            )
-            expected = MediatedToolApproval(
-                "standing-approval-" + _hash([approval.task_grant, invocation.invocation_sha256]),
-                invocation.invocation_sha256,
-                gp["granted_by"],
-                reserved_at_ns,
-                approval_expires_at_ns,
-                task_grant=approval.task_grant,
-            )
-            _require(expected == approval, "Saved approval differs from exact standing grant")
-            yield
+            from contextlib import nullcontext
+
+            effect_cm = nullcontext()
+            if origin_kind == "user_message":
+                retained = getattr(self.fabric, "_retained_capsule", None)
+                prelim_owner = retained(owner_id) if callable(retained) else self.fabric._chat_capsule(owner_id)
+                prelim_msg = self.store.read_event(origin["stream_id"], origin["event_id"])
+                if prelim_msg is not None:
+                    effect_cm = self.task_authority._effect_lease(
+                        self.task_authority._correlation(prelim_owner.capsule_id, prelim_msg.correlation_id)
+                    )
+            with effect_cm:
+                self._check_orchestrator_levels(
+                    caller=caller,
+                    owner_id=owner_id,
+                    for_coordination=False,
+                    allow_ask_risky=(origin_kind == "mailbox_wake"),
+                )
+                if origin_kind == "mailbox_wake":
+                    owner, _wake_event, _notice = self._validate_wake_origin(origin)
+                else:
+                    owner, _msg_event = self._validate_user_message_origin(origin, root=root)
+                grants = self._read_capsule_standing_events(owner)
+                now_ns = max(time.time_ns(), 1)
+                selected_entry = None
+                for entry in grants.values():
+                    ev = entry["event"]
+                    ref = {"stream_id": ev.stream_id, "event_id": ev.event_id, "event_hash": ev.event_hash}
+                    if ref == approval.task_grant:
+                        selected_entry = entry
+                        break
+                _require(selected_entry is not None, "Saved standing approval references an unknown grant")
+                _refuse(selected_entry["revoked_event"] is None, "Standing autonomous grant revoked")
+                gp = selected_entry["payload"]
+                if origin_kind == "user_message":
+                    _refuse(
+                        "user_chat" in gp.get("allowed_trigger_kinds", ()),
+                        "Standing autonomous grant does not authorize user chat turns",
+                    )
+                _refuse(
+                    int(gp["granted_at_ns"]) <= now_ns < int(gp["expires_at_ns"]),
+                    "Standing autonomous grant expired",
+                )
+                existing_res = next(
+                    (
+                        row
+                        for row in selected_entry["reservations"]
+                        if row.payload.get("invocation_sha256") == invocation.invocation_sha256
+                    ),
+                    None,
+                )
+                _require(existing_res is not None, "Saved standing approval lacks its reservation")
+                reserved_at_ns = int(existing_res.payload["reserved_at_ns"])
+                approval_expires_at_ns = min(
+                    int(gp["expires_at_ns"]),
+                    reserved_at_ns + ROLLING_DAY_SECONDS * 1_000_000_000,
+                )
+                _refuse(
+                    reserved_at_ns <= now_ns < approval_expires_at_ns,
+                    "Standing invocation approval expired",
+                )
+                expected = MediatedToolApproval(
+                    "standing-approval-" + _hash([approval.task_grant, invocation.invocation_sha256]),
+                    invocation.invocation_sha256,
+                    gp["granted_by"],
+                    reserved_at_ns,
+                    approval_expires_at_ns,
+                    task_grant=approval.task_grant,
+                )
+                _require(expected == approval, "Saved approval differs from exact standing grant")
+                yield
 
     def _check_orchestrator_levels(
         self,
@@ -1338,6 +1623,7 @@ class StandingAutonomousGrantAuthority:
         caller: str,
         owner_id: str,
         for_coordination: bool,
+        allow_ask_risky: bool = True,
     ) -> None:
         from . import orchestrator_levels as _levels
 
@@ -1362,6 +1648,11 @@ class StandingAutonomousGrantAuthority:
                     if for_coordination
                     else "This orchestrator is on Ask before actions; standing autonomous execution requires approval"
                 )
+                if for_coordination:
+                    raise PermissionError(msg)
+                raise MediatedToolGrantRefused(msg)
+            if not allow_ask_risky and level == _levels.ASK_RISKY:
+                msg = "This orchestrator is on Ask only for risky actions; standing autonomous execution requires approval"
                 if for_coordination:
                     raise PermissionError(msg)
                 raise MediatedToolGrantRefused(msg)

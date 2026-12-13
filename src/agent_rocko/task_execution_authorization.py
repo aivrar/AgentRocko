@@ -493,7 +493,11 @@ _UPSTREAM_AUTO_ACTIONS = frozenset({
     'github.report_upstream_bug',
     'github.comment_discussion',
 })
-_UPSTREAM_CARD_ACTIONS = _UPSTREAM_AUTO_ACTIONS | frozenset({
+_STANDING_UPSTREAM_ISSUE_ACTIONS = frozenset({
+    'github.comment_issue',
+    'github.update_issue',
+})
+_UPSTREAM_CARD_ACTIONS = _UPSTREAM_AUTO_ACTIONS | _STANDING_UPSTREAM_ISSUE_ACTIONS | frozenset({
     'set_upstream_contribution_preferences',
 })
 
@@ -504,6 +508,17 @@ def _upstream_auto_allowed(invocation):
     payload = _card_only_payload(invocation)
     action = payload.get('action') if payload is not None else None
     if not isinstance(action, str) or action not in _UPSTREAM_AUTO_ACTIONS:
+        return False
+    from .upstream_bugfix_contribution import upstream_action_needs_card
+    return not upstream_action_needs_card(action, payload)
+
+
+def _upstream_standing_auto_allowed(invocation):
+    if invocation.tool_id not in _CARD_ONLY_ACTION_TOOLS:
+        return False
+    payload = _card_only_payload(invocation)
+    action = payload.get('action') if payload is not None else None
+    if not isinstance(action, str) or action not in (_UPSTREAM_AUTO_ACTIONS | _STANDING_UPSTREAM_ISSUE_ACTIONS):
         return False
     from .upstream_bugfix_contribution import upstream_action_needs_card
     return not upstream_action_needs_card(action, payload)
@@ -549,6 +564,8 @@ def _lifting_switch(tool_id, payload):
     action = payload.get('action') if isinstance(payload, Mapping) else None
     if _card_only_action(tool_id, action, payload) or tool_id in _CARD_ONLY:
         return None
+    if tool_id in _CARD_ONLY_ACTION_TOOLS and isinstance(action, str) and action in _STANDING_UPSTREAM_ISSUE_ACTIONS:
+        return None  # P1-2: comment_issue/update_issue require an explicit standing grant, never Full Auto Never asks.
     if isinstance(action, str) and (tool_id, action) in _FULL_AUTO_REFUSALS:
         return None  # Source207's redirects aren't stops: the covered way stays the way.
     if not isinstance(action, str):
@@ -1662,7 +1679,8 @@ class TaskExecutionAuthorization:
         for event in page[:16]:
             rows = self._records(capsule, event.payload['request_id'])
             value = rows[0].payload
-            used = sum(row.event_type == _RESERVE for row in rows)
+            used = (sum(row.event_type == _RESERVE for row in rows)
+                    + self.standing.turn_effect_count(capsule, value['request_id']))
             maximum = value['options']['max_effects']
             state = ('revoked' if any(row.event_type == _REVOKE for row in rows)
                      else 'expired' if now >= value['expires_at_ns']
@@ -2086,9 +2104,10 @@ class TaskExecutionAuthorization:
             and payload['action'] in STANDING_SAFE_ORCHESTRATOR_ACTIONS
         )
         upstream_auto = stop is not None and _upstream_auto_allowed(invocation)
+        upstream_standing_auto = stop is not None and _upstream_standing_auto_allowed(invocation)
         lift = None if stop is None else _lifting_switch(invocation.tool_id, _card_only_payload(invocation)
             if payload is None and invocation.tool_id in _CARD_ONLY_ACTION_TOOLS else payload)
-        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START and not standing_candidate and not upstream_auto:
+        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START and not standing_candidate and not upstream_standing_auto:
             _refuse(previous is None, stop)
             return None
         listed = not public_search and stop is None  # The call's own narrower checks apply.
@@ -2115,7 +2134,7 @@ class TaskExecutionAuthorization:
         root = None if 'origin' in lineage else self.runtime.delivery.journal.root(lineage['root_id'])
         origin = lineage['origin'] if root is None else root['origin']
         if origin.get('kind') == 'mailbox_wake':
-            upstream_standing = upstream_auto and level != _levels.ASK_RISKY
+            upstream_standing = upstream_standing_auto and level != _levels.ASK_RISKY
             if stop is not None and not standing_candidate and not upstream_standing:
                 _refuse(previous is None, stop)
                 return None
@@ -2133,192 +2152,254 @@ class TaskExecutionAuthorization:
                 public_search=public_search,
                 previous=previous,
             )
-        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START and not upstream_auto:
-            _refuse(previous is None, stop)
-            return None
         if origin.get('kind') != 'user_message':
             _require(previous is None, 'Execution approval lost its user request')
             return None
+
+        user_standing_eligible = (
+            level != _levels.ASK_RISKY
+            and (stop is None or standing_candidate or upstream_standing_auto)
+        )
+
+        def _try_user_standing(*, prior=None, lease_held=False):
+            if not user_standing_eligible:
+                if prior is not None:
+                    raise MediatedToolGrantRefused(stop or 'Action is outside this standing autonomous grant')
+                return None
+            standing_payload = (
+                _card_only_payload(invocation)
+                if payload is None and upstream_standing_auto
+                else payload
+            )
+            return self.standing.authorize_user_chat(
+                invocation=invocation,
+                origin=origin,
+                caller=caller,
+                context=context,
+                payload=standing_payload,
+                public_search=public_search,
+                previous=prior,
+                root=root,
+                lease_held=lease_held,
+            )
+
+        if previous is not None and str(previous.approval_id).startswith('standing-approval-'):
+            return _try_user_standing(prior=previous)
+
+        if stop is not None and lift not in FULL_AUTO_SWITCHES_AT_START and not upstream_standing_auto and not standing_candidate:
+            _refuse(previous is None, stop)
+            return None
+
         owner = self.fabric._chat_capsule(origin['capsule_id'])
         event = self.store.read_event(origin['stream_id'], origin['event_id'])
         _require(event is not None and event.event_hash == origin['event_hash'] and event.event_type == 'chat.user.message'
             and event.stream_id == session_stream_id(owner.session), 'Execution origin differs from canonical user input')
         correlation = self._correlation(owner.capsule_id, event.correlation_id)
-        with self._effect_lease(correlation):
-            rows = self._records(owner, event.correlation_id)
-            # perm-levels: on an automatic level a guided message's action limit bounds this orchestrator's work too.
-            if not rows or not (rows[0].payload['options']['mode'] == 'full_auto'
-                                or (level in _levels.AUTOMATIC and rows[0].payload['options']['max_effects'] > 0)):
-                _require(previous is None, 'Saved automatic approval has no full-auto grant')
-                return None
-            grant, now = rows[0], time.time_ns()
-            value = grant.payload
-            policy_actions = policy_actions_for_version(value['policy_version'])
-            # perm-levels: Ask only for risky actions keeps every stop asking.
-            running = frozenset() if level == _levels.ASK_RISKY else _running_switches(value)
-            if stop is not None:
-                permitted = (lift in running) or (
-                    upstream_auto and level != _levels.ASK_RISKY
-                    and (level == _levels.FULL_AUTO or value['options']['mode'] == 'full_auto')
-                )
-            elif public_search:
-                permitted = (value['policy_version'] >= (38 if invocation.tool_id == 'web.read_page' else 35)
-                    and value['options'].get('allow_public_research') is True
-                    # perm-levels: on Ask only for risky actions only research the person ticked counts, never one
-                    # the research switch filled in when the grant was made.
-                    and not (level == _levels.ASK_RISKY and 'research' in value.get('switches', ())))
-            else:
-                permitted = payload['action'] in policy_actions.get(invocation.tool_id, ())
-                if (invocation.tool_id == _WORKSPACE_MANAGE and payload['action'] in _COPY_IN_ACTIONS
-                        and os.environ.get(FULL_AUTO_COPY_IN_ENV) == '0'):
-                    permitted = False  # The user's switch is off: copying files in asks again.
-            if (listed and invocation.tool_id == 'application.models.fleet.effects'
-                    and payload['action'] in _CONNECTION_ACTIONS and value['policy_version'] >= 40):
-                reader = getattr(self.fabric, 'connection_setup_snapshot', None)
-                try:
-                    permitted = callable(reader) and _permits_connection(
-                        payload, reader(), previous=previous is not None,
-                        allow_default_privacy=value['policy_version'] >= 41,
-                        allow_context_growth=value['policy_version'] >= 44)
-                except (OSError, ValueError, RuntimeError) as noted:
-                    permitted = False
-                    if _check_not_done(noted):
-                        note_failure("task_authorization.connection_permit_unchecked",
-                                     "A connection-setup call's permit could not be checked; the grant did not permit it.",
-                                     component="task_execution_authorization", error=noted,
-                                     code="connection_permit_unchecked",
-                                     correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
-            browser_effect_checked = False
-            if (listed and invocation.tool_id == 'application.browser.control.effects'
-                    and payload['action'] != 'vision.describe' and value['policy_version'] >= 39):
-                from .task_browser_permissions import permits, permits_unrestricted
-                browser_effect_checked = True
-                reserved_hashes = {row.payload['invocation_sha256'] for row in rows[1:] if row.event_type == _RESERVE}
-                permitted = permits(self.fabric, context, payload, value['options'], reserved_hashes)
-                if not permitted and value['policy_version'] >= 85:
-                    permitted = permits_unrestricted(self.fabric, context, payload, reserved_hashes)
-            if (listed and invocation.tool_id.startswith('application.canvases.')
-                    and value['policy_version'] >= 48):
-                from .task_canvas_permissions import permits
-                try:
-                    permitted = permits(self.fabric, context, payload, origin)
-                except (KeyError, OSError, ValueError, RuntimeError) as noted:
-                    permitted = False
-                    if _check_not_done(noted):
-                        note_failure("task_authorization.canvas_permit_unchecked",
-                                     "A canvas call's permit could not be checked; the grant did not permit it.",
-                                     component="task_execution_authorization", error=noted,
-                                     code="canvas_permit_unchecked",
-                                     correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
-            if (listed and invocation.tool_id == 'application.orchestrators.manage'
-                    and payload['action'] == 'model_select' and value['policy_version'] >= 49):
-                from .model_route_switching import permits_task_selection
-                try:
-                    permitted = permits_task_selection(self.fabric, context, payload, origin)
-                except (KeyError, OSError, ValueError, RuntimeError, PermissionError) as noted:
-                    permitted = False
-                    if _check_not_done(noted):
-                        note_failure("task_authorization.model_select_permit_unchecked",
-                                     "A model selection call's permit could not be checked; the grant did not permit it.",
-                                     component="task_execution_authorization", error=noted,
-                                     code="model_select_permit_unchecked",
-                                     correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
-            if (listed and invocation.tool_id == 'application.orchestrators.manage'
-                    and payload['action'] == 'message' and value['policy_version'] >= 56):
-                from .task_message_permissions import permits
-                try:
-                    message_root = root
-                    if message_root is None:
-                        message_root = self.runtime.delivery.journal.root(
-                            self.runtime.delivery.journal.root_id(origin))
-                    permitted = permits(self.fabric, context, payload, origin, message_root)
-                except (KeyError, OSError, ValueError, RuntimeError, PermissionError) as noted:
-                    permitted = False
-                    if _check_not_done(noted):
-                        note_failure("task_authorization.message_permit_unchecked",
-                                     "A message call's permit could not be checked; the grant did not permit it.",
-                                     component="task_execution_authorization", error=noted,
-                                     code="message_permit_unchecked",
-                                     correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
-            skill_capture = (listed and payload['action'] == 'capture_skill_candidate'
-                and invocation.tool_id in {'application.orchestrators.manage', 'application.orchestrators.capture_skill_candidate'})
-            if skill_capture and value['policy_version'] >= 53:
-                from .workflow_skill_candidates import permits_task_capture
-                try:
-                    permitted = permits_task_capture(self.fabric, context, payload, origin)
-                except (KeyError, OSError, ValueError, RuntimeError, PermissionError) as noted:
-                    permitted = False
-                    if _check_not_done(noted):
-                        note_failure("task_authorization.skill_capture_permit_unchecked",
-                                     "A skill capture call's permit could not be checked; the grant did not permit it.",
-                                     component="task_execution_authorization", error=noted,
-                                     code="skill_capture_permit_unchecked",
-                                     correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
-            memory_lesson = (listed and value['policy_version'] >= 84 and payload['action'] == 'memory_save'
-                and invocation.tool_id in {'application.orchestrators.manage', _MEMORY_SAVE})
-            if memory_lesson:
-                permitted = permitted and _permits_own_memory_save(payload, caller)  # Wave 15
-            if (listed and invocation.tool_id == 'application.comfy.manage'
-                    and payload['action'] == 'model_bind' and value['policy_version'] >= 51):
-                preview = getattr(self.fabric, 'comfy_model_binding_preview', None)
-                permitted = permitted and callable(preview) and preview(payload) is True
-            if (not permitted and stop is None and _NEVER_ASKS in running
-                    and not browser_effect_checked
-                    and not self._changes_person_only(invocation, payload)):
-                permitted = True  # Source218: with every stop unlocked, a narrower check's card runs too.
-            if not permitted:
-                _refuse(previous is None, 'Action is outside this execution policy')
-                return None
-            _require(grant.sequence < event.sequence and value['prompt_sha256'] == hashlib.sha256(event.payload['content'].encode()).hexdigest(),
-                'Execution grant differs from original request')
-            _refuse(not any(row.event_type == _REVOKE for row in rows), 'Execution grant revoked')
-            _refuse(value['granted_at_ns'] <= now < grant_expiry(value, root), 'Execution grant expired')
-            reference = {key: getattr(grant, key) for key in ('stream_id', 'event_id', 'event_hash')}
-            approval = MediatedToolApproval('execution-approval-' + _hash([reference, invocation.invocation_sha256]),
-                invocation.invocation_sha256, value['granted_by'], value['granted_at_ns'], value['expires_at_ns'], task_grant=reference)
-            if previous is not None:
-                _require(approval == previous, 'Saved approval differs from exact execution grant')
-            reserved = [row for row in rows[1:] if row.event_type == _RESERVE]
-            if not any(row.payload['invocation_sha256'] == invocation.invocation_sha256 for row in reserved):
-                _require(previous is None, 'Saved execution approval lacks its reservation')
-                if public_search and value['policy_version'] >= 37 and len(reserved) >= value['options']['max_effects']:
-                    raise MediatedToolActionLimitReached(
-                        ('Automatic action limit reached. This page read was not approved or sent. '
-                         if invocation.tool_id == 'web.read_page' else
-                         'Automatic action limit reached. This search was not approved or sent. ') +
-                        'Use the saved results to answer; clearly report unsupported claims. '
-                        'Do not retry searches or create another workflow to bypass the shared limit.')
-                if len(reserved) >= value['options']['max_effects']:  # B2: typed, so the call is refused, not the turn.
-                    raise MediatedToolActionLimitReached(
-                        'Automatic action limit reached. This call was not approved or run. Finish with what you have, '
-                        'or ask the person for a new message with a larger action limit.')
-                connection_check = (listed and invocation.tool_id == 'application.models.fleet.effects'
-                    and payload['action'] == 'endpoints.check' and value['policy_version'] >= 40)
-                if connection_check and sum(row.payload.get('connection_check') is True for row in reserved) >= MAX_CHECKS:
-                    raise MediatedToolActionLimitReached('Connection check limit reached; use saved checks or request fresh user permission.')
-                comfy_bind = (listed and invocation.tool_id == 'application.comfy.manage'
-                    and payload['action'] == 'model_bind' and payload.get('dry_run', True) is False
-                    and value['policy_version'] >= 51)
-                if comfy_bind and sum(row.payload.get('comfy_model_bind') is True for row in reserved) >= 2:
-                    raise MediatedToolActionLimitReached('Automatic model binding limit reached; reuse saved bindings or request explicit approval.')
-                if skill_capture and sum(row.payload.get('skill_capture') is True for row in reserved) >= 1:
-                    raise MediatedToolActionLimitReached(
-                        'One automatic skill proposal is allowed per message; this one was not run and no approval '
-                        'card was made. Reuse the saved proposal, or capture another skill in a later message.')
-                if memory_lesson and sum(row.payload.get('memory_lesson_save') is True for row in reserved) >= 1:
-                    raise MediatedToolActionLimitReached(
-                        'One automatic memory lesson is allowed per message; this save was not run and no approval '
-                        'card was made. Keep the lesson already saved, or update that memory_id in a later message.')
-                reservation = {'invocation_sha256': invocation.invocation_sha256}
-                if skill_capture:
-                    reservation['skill_capture'] = True
+        turn_request_id = origin.get('request_id') or event.correlation_id
+        # Canonical lock order (standing_lease -> effect_lease) makes cross-ledger lookup, cap checks, and reservation atomic.
+        with self.standing._acquire_lease(owner.capsule_id):
+            with self._effect_lease(correlation):
+                # P2-5: Atomically reuse an existing standing reservation for this exact invocation before touching the per-message ledger.
+                if previous is None and self.standing.has_reservation(owner, invocation.invocation_sha256):
+                    return _try_user_standing(lease_held=True)
+                rows = self._records(owner, event.correlation_id)
+                standing_turn_used = self.standing.turn_effect_count(owner, turn_request_id)
+                if rows:
+                    grant, now = rows[0], time.time_ns()
+                    value = grant.payload
+                    msg_grant_revoked = any(row.event_type == _REVOKE for row in rows)
+                    msg_grant_expired = not (value['granted_at_ns'] <= now < grant_expiry(value, root))
+                    reserved = [row for row in rows[1:] if row.event_type == _RESERVE]
+                    already_reserved = any(row.payload['invocation_sha256'] == invocation.invocation_sha256 for row in reserved)
+                    combined_turn_used = len(reserved) + standing_turn_used
+                else:
+                    grant = now = value = None
+                    msg_grant_revoked = msg_grant_expired = False
+                    reserved = []
+                    already_reserved = False
+                    combined_turn_used = standing_turn_used
+                # perm-levels: on an automatic level a guided message's action limit bounds this orchestrator's work too.
+                if not rows or not (value['options']['mode'] == 'full_auto'
+                                    or (level in _levels.AUTOMATIC and value['options']['max_effects'] > 0)):
+                    _require(previous is None, 'Saved automatic approval has no full-auto grant')
+                    # P1-1 / P2-4: Never fall back after per-message grant revocation, expiry, or budget exhaustion.
+                    if msg_grant_revoked or msg_grant_expired:
+                        return None
+                    if rows and combined_turn_used >= value['options']['max_effects'] and not already_reserved:
+                        return None
+                    if not already_reserved:
+                        return _try_user_standing(lease_held=True)
+                    return None
+                policy_actions = policy_actions_for_version(value['policy_version'])
+                # perm-levels: Ask only for risky actions keeps every stop asking.
+                running = frozenset() if level == _levels.ASK_RISKY else _running_switches(value)
+                if stop is not None:
+                    permitted = (lift in running) or (
+                        upstream_auto and level != _levels.ASK_RISKY
+                        and (level == _levels.FULL_AUTO or value['options']['mode'] == 'full_auto')
+                    )
+                elif public_search:
+                    permitted = (value['policy_version'] >= (38 if invocation.tool_id == 'web.read_page' else 35)
+                        and value['options'].get('allow_public_research') is True
+                        # perm-levels: on Ask only for risky actions only research the person ticked counts, never one
+                        # the research switch filled in when the grant was made.
+                        and not (level == _levels.ASK_RISKY and 'research' in value.get('switches', ())))
+                else:
+                    permitted = payload['action'] in policy_actions.get(invocation.tool_id, ())
+                    if (invocation.tool_id == _WORKSPACE_MANAGE and payload['action'] in _COPY_IN_ACTIONS
+                            and os.environ.get(FULL_AUTO_COPY_IN_ENV) == '0'):
+                        permitted = False  # The user's switch is off: copying files in asks again.
+                if (listed and invocation.tool_id == 'application.models.fleet.effects'
+                        and payload['action'] in _CONNECTION_ACTIONS and value['policy_version'] >= 40):
+                    reader = getattr(self.fabric, 'connection_setup_snapshot', None)
+                    try:
+                        permitted = callable(reader) and _permits_connection(
+                            payload, reader(), previous=previous is not None,
+                            allow_default_privacy=value['policy_version'] >= 41,
+                            allow_context_growth=value['policy_version'] >= 44)
+                    except (OSError, ValueError, RuntimeError) as noted:
+                        permitted = False
+                        if _check_not_done(noted):
+                            note_failure("task_authorization.connection_permit_unchecked",
+                                         "A connection-setup call's permit could not be checked; the grant did not permit it.",
+                                         component="task_execution_authorization", error=noted,
+                                         code="connection_permit_unchecked",
+                                         correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
+                browser_effect_checked = False
+                if (listed and invocation.tool_id == 'application.browser.control.effects'
+                        and payload['action'] != 'vision.describe' and value['policy_version'] >= 39):
+                    from .task_browser_permissions import permits, permits_unrestricted
+                    browser_effect_checked = True
+                    reserved_hashes = {row.payload['invocation_sha256'] for row in rows[1:] if row.event_type == _RESERVE}
+                    permitted = permits(self.fabric, context, payload, value['options'], reserved_hashes)
+                    if not permitted and value['policy_version'] >= 85:
+                        permitted = permits_unrestricted(self.fabric, context, payload, reserved_hashes)
+                if (listed and invocation.tool_id.startswith('application.canvases.')
+                        and value['policy_version'] >= 48):
+                    from .task_canvas_permissions import permits
+                    try:
+                        permitted = permits(self.fabric, context, payload, origin)
+                    except (KeyError, OSError, ValueError, RuntimeError) as noted:
+                        permitted = False
+                        if _check_not_done(noted):
+                            note_failure("task_authorization.canvas_permit_unchecked",
+                                         "A canvas call's permit could not be checked; the grant did not permit it.",
+                                         component="task_execution_authorization", error=noted,
+                                         code="canvas_permit_unchecked",
+                                         correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
+                if (listed and invocation.tool_id == 'application.orchestrators.manage'
+                        and payload['action'] == 'model_select' and value['policy_version'] >= 49):
+                    from .model_route_switching import permits_task_selection
+                    try:
+                        permitted = permits_task_selection(self.fabric, context, payload, origin)
+                    except (KeyError, OSError, ValueError, RuntimeError, PermissionError) as noted:
+                        permitted = False
+                        if _check_not_done(noted):
+                            note_failure("task_authorization.model_select_permit_unchecked",
+                                         "A model selection call's permit could not be checked; the grant did not permit it.",
+                                         component="task_execution_authorization", error=noted,
+                                         code="model_select_permit_unchecked",
+                                         correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
+                if (listed and invocation.tool_id == 'application.orchestrators.manage'
+                        and payload['action'] == 'message' and value['policy_version'] >= 56):
+                    from .task_message_permissions import permits
+                    try:
+                        message_root = root
+                        if message_root is None:
+                            message_root = self.runtime.delivery.journal.root(
+                                self.runtime.delivery.journal.root_id(origin))
+                        permitted = permits(self.fabric, context, payload, origin, message_root)
+                    except (KeyError, OSError, ValueError, RuntimeError, PermissionError) as noted:
+                        permitted = False
+                        if _check_not_done(noted):
+                            note_failure("task_authorization.message_permit_unchecked",
+                                         "A message call's permit could not be checked; the grant did not permit it.",
+                                         component="task_execution_authorization", error=noted,
+                                         code="message_permit_unchecked",
+                                         correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
+                skill_capture = (listed and payload['action'] == 'capture_skill_candidate'
+                    and invocation.tool_id in {'application.orchestrators.manage', 'application.orchestrators.capture_skill_candidate'})
+                if skill_capture and value['policy_version'] >= 53:
+                    from .workflow_skill_candidates import permits_task_capture
+                    try:
+                        permitted = permits_task_capture(self.fabric, context, payload, origin)
+                    except (KeyError, OSError, ValueError, RuntimeError, PermissionError) as noted:
+                        permitted = False
+                        if _check_not_done(noted):
+                            note_failure("task_authorization.skill_capture_permit_unchecked",
+                                         "A skill capture call's permit could not be checked; the grant did not permit it.",
+                                         component="task_execution_authorization", error=noted,
+                                         code="skill_capture_permit_unchecked",
+                                         correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
+                memory_lesson = (listed and value['policy_version'] >= 84 and payload['action'] == 'memory_save'
+                    and invocation.tool_id in {'application.orchestrators.manage', _MEMORY_SAVE})
                 if memory_lesson:
-                    reservation['memory_lesson_save'] = True
-                if comfy_bind:
-                    reservation['comfy_model_bind'] = True
-                if connection_check:
-                    reservation['connection_check'] = True
-                self.store.append_command(command_id=correlation + '/' + invocation.invocation_sha256, command=reservation,
-                    stream_id=grant.stream_id, stream_kind='session', session=owner.session, operation_id=None,
-                    correlation_id=correlation, events=(HarnessEventSpec(_RESERVE, reservation),))
-            return approval
+                    permitted = permitted and _permits_own_memory_save(payload, caller)  # Wave 15
+                if (listed and invocation.tool_id == 'application.comfy.manage'
+                        and payload['action'] == 'model_bind' and value['policy_version'] >= 51):
+                    preview = getattr(self.fabric, 'comfy_model_binding_preview', None)
+                    permitted = permitted and callable(preview) and preview(payload) is True
+                if (not permitted and stop is None and _NEVER_ASKS in running
+                        and not browser_effect_checked
+                        and not self._changes_person_only(invocation, payload)):
+                    permitted = True  # Source218: with every stop unlocked, a narrower check's card runs too.
+                if not permitted:
+                    _refuse(previous is None, 'Action is outside this execution policy')
+                    # P1-1 / P2-4: Never fall back after per-message grant revocation, expiry, or combined budget exhaustion.
+                    if msg_grant_revoked or msg_grant_expired or combined_turn_used >= value['options']['max_effects']:
+                        return None
+                    if not already_reserved:
+                        return _try_user_standing(lease_held=True)
+                    return None
+                _require(grant.sequence < event.sequence and value['prompt_sha256'] == hashlib.sha256(event.payload['content'].encode()).hexdigest(),
+                    'Execution grant differs from original request')
+                _refuse(not msg_grant_revoked, 'Execution grant revoked')
+                _refuse(not msg_grant_expired, 'Execution grant expired')
+                reference = {key: getattr(grant, key) for key in ('stream_id', 'event_id', 'event_hash')}
+                approval = MediatedToolApproval('execution-approval-' + _hash([reference, invocation.invocation_sha256]),
+                    invocation.invocation_sha256, value['granted_by'], value['granted_at_ns'], value['expires_at_ns'], task_grant=reference)
+                if previous is not None:
+                    _require(approval == previous, 'Saved approval differs from exact execution grant')
+                if not already_reserved:
+                    _require(previous is None, 'Saved execution approval lacks its reservation')
+                    if public_search and value['policy_version'] >= 37 and combined_turn_used >= value['options']['max_effects']:
+                        raise MediatedToolActionLimitReached(
+                            ('Automatic action limit reached. This page read was not approved or sent. '
+                             if invocation.tool_id == 'web.read_page' else
+                             'Automatic action limit reached. This search was not approved or sent. ') +
+                            'Use the saved results to answer; clearly report unsupported claims. '
+                            'Do not retry searches or create another workflow to bypass the shared limit.')
+                    if combined_turn_used >= value['options']['max_effects']:  # B2 / P2-4: shared turn ceiling.
+                        raise MediatedToolActionLimitReached(
+                            'Automatic action limit reached. This call was not approved or run. Finish with what you have, '
+                            'or ask the person for a new message with a larger action limit.')
+                    connection_check = (listed and invocation.tool_id == 'application.models.fleet.effects'
+                        and payload['action'] == 'endpoints.check' and value['policy_version'] >= 40)
+                    if connection_check and sum(row.payload.get('connection_check') is True for row in reserved) >= MAX_CHECKS:
+                        raise MediatedToolActionLimitReached('Connection check limit reached; use saved checks or request fresh user permission.')
+                    comfy_bind = (listed and invocation.tool_id == 'application.comfy.manage'
+                        and payload['action'] == 'model_bind' and payload.get('dry_run', True) is False
+                        and value['policy_version'] >= 51)
+                    if comfy_bind and sum(row.payload.get('comfy_model_bind') is True for row in reserved) >= 2:
+                        raise MediatedToolActionLimitReached('Automatic model binding limit reached; reuse saved bindings or request explicit approval.')
+                    if skill_capture and sum(row.payload.get('skill_capture') is True for row in reserved) >= 1:
+                        raise MediatedToolActionLimitReached(
+                            'One automatic skill proposal is allowed per message; this one was not run and no approval '
+                            'card was made. Reuse the saved proposal, or capture another skill in a later message.')
+                    if memory_lesson and sum(row.payload.get('memory_lesson_save') is True for row in reserved) >= 1:
+                        raise MediatedToolActionLimitReached(
+                            'One automatic memory lesson is allowed per message; this save was not run and no approval '
+                            'card was made. Keep the lesson already saved, or update that memory_id in a later message.')
+                    reservation = {'invocation_sha256': invocation.invocation_sha256}
+                    if skill_capture:
+                        reservation['skill_capture'] = True
+                    if memory_lesson:
+                        reservation['memory_lesson_save'] = True
+                    if comfy_bind:
+                        reservation['comfy_model_bind'] = True
+                    if connection_check:
+                        reservation['connection_check'] = True
+                    self.store.append_command(command_id=correlation + '/' + invocation.invocation_sha256, command=reservation,
+                        stream_id=grant.stream_id, stream_kind='session', session=owner.session, operation_id=None,
+                        correlation_id=correlation, events=(HarnessEventSpec(_RESERVE, reservation),))
+                return approval
