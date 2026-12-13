@@ -1443,8 +1443,12 @@ class LogIndex:
             free = db.execute("PRAGMA freelist_count").fetchone()[0]
             left = free
             if free >= VACUUM_MIN_FREE_PAGES:  # w5: fewer free pages are left for SQLite to use again.
-                # Fetched: the pragma frees one page per row it returns; execute() alone stepped it once (one page).
-                db.execute(f"PRAGMA incremental_vacuum({int(asked)})").fetchall()
+                # Fetched: the pragma frees one page per row it returns; execute() alone stepped it once (one page),
+                # and Python 3.11 sqlite3 fetchall() stops after one step on 0-column PRAGMAs (gh-106447).
+                if not db.in_transaction:
+                    db.executescript(f"PRAGMA incremental_vacuum({int(asked)});")
+                else:
+                    db.execute(f"PRAGMA incremental_vacuum({int(asked)})").fetchall()
                 left = db.execute("PRAGMA freelist_count").fetchone()[0]
             took = time.monotonic() - began
             self._work(took, work)

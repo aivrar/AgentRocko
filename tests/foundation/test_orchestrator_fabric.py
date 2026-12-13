@@ -4145,7 +4145,26 @@ def test_production_self_build_is_approved_qualified_and_reviewed_without_promot
         {"action": "qualify", "candidate_id": candidate_id},
     )
     assert qualified.status == 200
-    assert qualified.result["qualification_outcome"]["accepted"] is True
+    outcome = qualified.result["qualification_outcome"]
+    if outcome["accepted"] is not True:
+        diagnostics = {
+            "check_results": outcome.get("check_results"),
+            "native_failures": [
+                {
+                    "returncode": row.get("returncode"),
+                    "status": row.get("status"),
+                    "log_tail": (
+                        Path(row["log_path"]).read_text(encoding="utf-8", errors="replace")[-3000:]
+                        if row.get("log_path") and Path(row["log_path"]).is_file()
+                        else ""
+                    ),
+                }
+                for row in (outcome.get("native_results") or ())
+                if row.get("returncode") != 0 or row.get("status") != "completed"
+            ],
+        }
+        raise AssertionError(f"qualification not accepted: {json.dumps(diagnostics, indent=2)}")
+    assert outcome["accepted"] is True
     assert {item["check_id"] for item in qualified.result["qualification_outcome"]["check_results"]} == {
         "check-product-contract", "check-python-static", "check-harness-behavior",
     }
