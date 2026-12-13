@@ -8,11 +8,14 @@ inline.sqlite3 with its -wal and -shm is one unit. Copy the artifact root only w
 """
 from __future__ import annotations
 
+from contextlib import closing
+import errno
 import hashlib
 import os
 from pathlib import Path
 import sqlite3
 import stat
+import tempfile
 import threading
 import time
 
@@ -21,7 +24,7 @@ try:
 except ImportError:  # Windows has no per-process file size limit
     resource = None
 
-from .harness_event_store import WAL_SIZE_LIMIT_BYTES, _wal_checkpoint_pages
+from .harness_event_store import WAL_SIZE_LIMIT_BYTES, _try_lock_descriptor, _wal_checkpoint_pages
 
 INLINE_DATABASE = "inline.sqlite3"
 INLINE_LIMIT_BYTES = 12 * 1024  # the schema's own bound; the store chooses rows at or below its INLINE_MAX_BYTES
@@ -247,14 +250,77 @@ class InlineArtifactTable:
         return max(wal_bytes, main_bytes) < limit // 2
 
     def _writer(self):
-        if self._writer_db is not None:
-            return self._writer_db
-        if self.path.is_symlink() or (self.path.exists() and not stat.S_ISREG(self.path.lstat().st_mode)):
-            raise ValueError("inline artifact database must be a regular file")
-        db = sqlite3.connect(self.path, timeout=_LOCK_TIMEOUT_SECONDS, isolation_level=None, check_same_thread=False)
+        if self._writer_db is None:
+            if self._existing() is None:
+                self._initialize()
+            self._writer_db = self._open_writer(self.path)
+        return self._writer_db
+
+    def _initialize(self) -> None:
+        if os.name == "nt":
+            self._publish_new()  # Windows rename refuses an existing destination.
+            return
+
+        # Keep the lock inode stable across waiters. Closing the descriptor releases the lock.
+        lock = self.path.with_name(f".{self.path.name}.init.lock")
+        descriptor = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise ValueError("inline artifact initialization lock must be a regular file")
+            deadline = time.monotonic() + _LOCK_TIMEOUT_SECONDS
+            while not _try_lock_descriptor(descriptor):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("timed out waiting for inline artifact database initialization")
+                time.sleep(min(0.01, remaining))
+            if self._existing() is None:
+                self._publish_new()
+        finally:
+            os.close(descriptor)
+
+    def _publish_new(self) -> None:
+        descriptor, name = tempfile.mkstemp(dir=self.root, prefix=f".{self.path.name}.init-")
+        temporary = Path(name)
+        sidecars = tuple(Path(f"{temporary}{suffix}") for suffix in ("-wal", "-shm", "-journal"))
+        try:
+            os.close(descriptor)
+            with closing(self._open_writer(temporary)) as db:
+                if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() != (0, 0, 0):
+                    raise ValueError("inline artifact initialization could not checkpoint its schema")
+            if any(path.exists() for path in sidecars):
+                raise ValueError("inline artifact initialization left SQLite sidecars")
+            with temporary.open("r+b") as stream:
+                os.fsync(stream.fileno())
+            try:
+                if os.name == "nt":
+                    os.rename(temporary, self.path)
+                else:
+                    os.link(temporary, self.path)
+            except OSError as error:
+                if self._existing() is not None:
+                    return
+                if os.name == "nt" or error.errno not in (
+                    errno.EACCES, errno.EMLINK, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.EXDEV
+                ):
+                    raise
+                # The POSIX initializer holds the same lock for link and replace.
+                os.replace(temporary, self.path)
+            if os.name != "nt":
+                directory = os.open(self.root, os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+        finally:
+            for path in (*sidecars, temporary):
+                path.unlink(missing_ok=True)
+
+    def _open_writer(self, path: Path):
+        db = sqlite3.connect(f"{path.absolute().as_uri()}?mode=rw", uri=True, timeout=_LOCK_TIMEOUT_SECONDS,
+                             isolation_level=None, check_same_thread=False)
         try:
             if os.name != "nt":
-                os.chmod(self.path, 0o600)
+                os.chmod(path, 0o600)
             db.execute("PRAGMA page_size=4096")  # takes effect only when the file is new
             # Before the first table, so deleting rows later returns space with PRAGMA incremental_vacuum; changing
             # it on an existing database needs a full VACUUM.
@@ -286,7 +352,6 @@ class InlineArtifactTable:
         except BaseException:
             db.close()
             raise
-        self._writer_db = db
         return db
 
     def put(self, digest: str, content: bytes, *, ledger) -> bool:
