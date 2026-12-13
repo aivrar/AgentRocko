@@ -134,6 +134,16 @@ jobs:
           done
           echo "/usr/local/ci-python/bin" >> "$GITHUB_PATH"
           echo "LD_LIBRARY_PATH=/usr/local/ci-python/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          # Install the pinned Node v24.21.0 runtime checked by javascript_runtime.verify_javascript_runtime() inside bwrap.
+          NODE_DIR="/usr/local/lib/agent-rocko/javascript/v24.21.0"
+          TMP_NODE="$(mktemp -d)"
+          curl -fsSL "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz" -o "$TMP_NODE/node.tar.xz"
+          echo "fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6  $TMP_NODE/node.tar.xz" | sha256sum -c -
+          tar -xJf "$TMP_NODE/node.tar.xz" -C "$TMP_NODE" "node-v24.21.0-linux-x64/bin/node" "node-v24.21.0-linux-x64/LICENSE"
+          sudo mkdir -p "$NODE_DIR"
+          sudo install -m 0555 -o root -g root "$TMP_NODE/node-v24.21.0-linux-x64/bin/node" "$NODE_DIR/node"
+          sudo install -m 0444 -o root -g root "$TMP_NODE/node-v24.21.0-linux-x64/LICENSE" "$NODE_DIR/LICENSE"
+          rm -rf "$TMP_NODE"
           /usr/bin/bwrap --unshare-all --die-with-parent --clearenv --cap-drop ALL \
             --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --proc /proc --dev /dev \
             -- /usr/local/ci-python/bin/python -I -B -c "import sys; print('BWRAP_PY_OK', sys.executable)"
@@ -146,7 +156,9 @@ jobs:
           python -m pip install --upgrade pip && python -m pip install -e ".[test]"
           python - <<'PY'
           import subprocess, sys
+          from agent_rocko.javascript_runtime import verify_javascript_runtime
           from agent_rocko.self_build_behavioral_qualification import _AggregateContainment
+          print("JS_RUNTIME_OK", verify_javascript_runtime())
           agg = _AggregateContainment()
           agg.setup()
           try:
@@ -161,7 +173,7 @@ jobs:
       # Unpinned so each Python leg takes the newest wheel it supports; heavy ML
       # packages such as torch stay out and their tests skip.
       - name: Install test-time optional packages
-        run: python -m pip install --prefer-binary fastapi numpy pillow psutil python-multipart pytest-xdist requests scipy uvicorn websockets
+        run: python -m pip install --prefer-binary fastapi numpy pillow psutil python-multipart pytest-xdist requests scipy soundfile uvicorn websockets
 
       # Deterministic round-robin split: every pytest-discoverable file under
       # tests/ (test_*.py, *_test.py), sorted by POSIX path, goes to shard
