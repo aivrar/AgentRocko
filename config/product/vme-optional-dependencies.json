@@ -47,8 +47,8 @@
         },
         {
           "path": "src/agent_rocko/vme_render_runtime.py",
-          "bytes": 142231,
-          "sha256": "3abb750dbd15dd28ea38f45c13bbdd5dd150ad18bf4dd8dfd11a7df567179817",
+          "bytes": 146425,
+          "sha256": "c252c778160f31c414a9658f0ddb15e6b2dae694adfe36d869c9b2c9358fe49b",
           "role": "AR-owned executable identity and readiness probe boundary"
         },
         {
@@ -265,8 +265,8 @@
         },
         {
           "path": "src/agent_rocko/tts_application_services.py",
-          "bytes": 162265,
-          "sha256": "2a71fd77640e076e04a4f52560c4642769a646af62b7a2af2b29fc92b429aeb2",
+          "bytes": 164642,
+          "sha256": "8dde3fa5765f8cd4cd5b574bc3b2d93f927e4d5fffab5ed5e3dedc146d2de446",
           "role": "Existing shared AR transcription application capability"
         },
         {
