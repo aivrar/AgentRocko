@@ -489,25 +489,40 @@ class DurableScheduleDispatcher:
             "failure_code": failure_code,
             "terminal_at_ns": self.clock_ns(),
         }
-        events = self.agent_graph.event_store.append_command(
-            command_id=_terminal_command_id(prepared.correlation_id, status),
-            command={
-                "event_type": f"schedule_dispatch.{status}",
-                "payload": payload,
-            },
-            stream_id=self.agent_graph.stream_id,
-            stream_kind="session",
-            session=self.agent_graph.session,
-            operation_id=None,
-            correlation_id=prepared.correlation_id,
-            events=(
-                HarnessEventSpec(
-                    event_type=f"schedule_dispatch.{status}",
-                    payload=payload,
-                    occurred_at_ns=payload["terminal_at_ns"],
-                ),
-            ),
+        from .durable_agent_graph import DurableAgentGraphConflict, MAX_AGENT_GRAPH_STREAM_EVENTS
+        stream_id = self.agent_graph.stream_id
+        terminal_spec = HarnessEventSpec(
+            event_type=f"schedule_dispatch.{status}",
+            payload=payload,
+            occurred_at_ns=payload["terminal_at_ns"],
         )
+
+        def _bounded_terminal_events(connection):
+            row = connection.execute(
+                "SELECT sequence FROM harness_streams WHERE stream_id=?",
+                (stream_id,),
+            ).fetchone()
+            sequence = 0 if row is None else int(row["sequence"])
+            if sequence >= MAX_AGENT_GRAPH_STREAM_EVENTS:
+                raise DurableAgentGraphConflict(
+                    "Retained graph event capacity is exhausted; history remains readable. Back up and review storage."
+                )
+            return (terminal_spec,)
+
+        with self.agent_graph._mutation_lease():
+            events = self.agent_graph.event_store.append_command(
+                command_id=_terminal_command_id(prepared.correlation_id, status),
+                command={
+                    "event_type": f"schedule_dispatch.{status}",
+                    "payload": payload,
+                },
+                stream_id=stream_id,
+                stream_kind="session",
+                session=self.agent_graph.session,
+                operation_id=None,
+                correlation_id=prepared.correlation_id,
+                events=_bounded_terminal_events,
+            )
         receipt = self._receipt((prepared, events[0]), replayed=False)
         if receipt is None:
             raise DurableScheduleDispatchIntegrityError(
