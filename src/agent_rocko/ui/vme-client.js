@@ -396,12 +396,12 @@ export function validateVMEProject(value, name = "VME project") {
       : (Object.hasOwn(clip, "start") ? clip.start : 0);
     finiteNumber(inTime, `${clipName}.in_time`, 0, 86_400);
     const outTime = Object.hasOwn(clip, "out_time") ? clip.out_time : clip.end;
-    if (outTime !== undefined) {
+    if (outTime != null) {
       finiteNumber(outTime, `${clipName}.out_time`, 0, 86_400);
       if (outTime <= inTime) invalid(`${clipName}.out_time must exceed in_time`);
     }
-    if (clip.duration !== undefined) finiteNumber(clip.duration, `${clipName}.duration`, 0.001, 86_400);
-    if (outTime === undefined && clip.duration === undefined) invalid(`${clipName} needs out_time or duration`);
+    if (clip.duration != null) finiteNumber(clip.duration, `${clipName}.duration`, 0.001, 86_400);
+    if (outTime == null && clip.duration == null) invalid(`${clipName} needs out_time or duration`);
     if (clip.type === "text") {
       if (typeof clip.text !== "string" || clip.text.length < 1 || clip.text.length > 4000) invalid(`${clipName}.text must be a nonempty string of length 1..4000`);
       // Allow only normal whitespace (TAB, LF, CR) and printable characters; reject other C0/C1 controls
