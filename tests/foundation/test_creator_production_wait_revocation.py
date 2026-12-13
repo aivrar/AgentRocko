@@ -1,6 +1,7 @@
 """Revoking a delegated read during a bounded wait cannot disclose its result."""
 from dataclasses import replace
 import threading
+import time
 
 import pytest
 
@@ -30,7 +31,12 @@ def test_delegated_wait_rechecks_real_permission_after_the_worker_finishes(tmp_p
             runtime.binding(fabric=fabric).handler(observer, dict(action='status',
                 production_id='production-one', wait_seconds=3, summary=True))
         assert error.value.status == 404
-        assert runtime.status('production-one', owner.principal.principal_id)['state'] == 'awaiting_review'
+        deadline = time.monotonic() + 3.0
+        status = runtime.status('production-one', owner.principal.principal_id)
+        while status['state'] == 'running' and time.monotonic() < deadline:
+            time.sleep(0.02)
+            status = runtime.status('production-one', owner.principal.principal_id)
+        assert status['state'] == 'awaiting_review'
         assert len(provider.jobs) == 2 and not render.calls
     finally:
         if timer is not None:

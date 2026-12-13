@@ -1173,3 +1173,50 @@ def test_discussion_comment_auto_posts_in_full_auto_without_never_asks(tmp_path,
         assert turn["status"] == "waiting_approval", turn
         assert github.calls == []
 
+
+def test_source_secret_scan_allows_normal_code_and_blocks_real_secrets_and_boundary_splits():
+    # Normal Python/JS code expressions and storage-key identifiers must not false-positive.
+    benign_code = "\n".join([
+        'token = self.token_path.read_text(encoding="utf-8").strip()',
+        'token = hashlib.sha256(identifier.encode("utf-8")).hexdigest()',
+        'token = f"AR_AUX_TEXT_{index:05d}"',
+        'const key = JSON.stringify([1, capsule.capsuleId, capsule.sessionId]);',
+        'const STORAGE_KEY = "ar.agent-visits.v1";',
+        'change_token = "model-routes:sha256:" + digest',
+    ]) + "\n"
+    plan = upstream.prepare_contribution(
+        fix_args(files=[{"path": "src/agent_rocko/example.py", "content": benign_code}]),
+        prefs(),
+    )
+    assert plan["paths"] == ["src/agent_rocko/example.py"]
+
+    # Hardcoded secret literals in source code are still refused.
+    for leaked in (
+        'GITHUB_TOKEN = "Zq9Wx8Ec7Rv6Tb5Yn4Um"\n',
+        f'TOKEN_VALUE = "{GH_TOKEN}"\n',
+        '{"api_key": "Zq9Wx8Ec7Rv6Tb5Yn4Um"}\n',
+        "-----BEGIN PRIVATE KEY-----\n",
+    ):
+        with pytest.raises(ConnectorPolicyError):
+            upstream.prepare_contribution(
+                fix_args(files=[{"path": "src/agent_rocko/leak.py", "content": leaked}]),
+                prefs(),
+            )
+
+    # Patch-region scanning ignores untouched pre-existing lines while catching boundary-split secrets.
+    original = 'old_path = "/root/preexisting"\nline_a = "ghp_"\nline_b = "ok"\n'
+    safe_patched = original.replace('line_b = "ok"', 'line_b = "fixed"')
+    safe_region = upstream.extract_patched_scan_regions(original, safe_patched)
+    assert "/root/preexisting" not in safe_region
+    upstream.scan_and_scrub_contribution(
+        title="Safe patch", summary="", files=[{"path": "src/agent_rocko/a.py", "content": safe_region}],
+    )
+
+    split_patched = original.replace('line_a = "ghp_"', f'line_a = "{GH_TOKEN}"')
+    split_region = upstream.extract_patched_scan_regions(original, split_patched)
+    with pytest.raises(ConnectorPolicyError, match="GitHub token"):
+        upstream.scan_and_scrub_contribution(
+            title="Split secret", summary="", files=[{"path": "src/agent_rocko/a.py", "content": split_region}],
+        )
+
+
