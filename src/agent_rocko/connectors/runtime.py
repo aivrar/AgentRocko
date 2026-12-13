@@ -41,6 +41,18 @@ from .access_rules import (
 
 log = logging.getLogger("bridge.connectors")
 
+_DEVICE_POLL_MAX_BACKOFF = 300.0
+
+
+def _is_transient_timeout(exc: ConnectorError) -> bool:
+    """Only the generic open/body-read wrappers around a timeout (core.py:509, 517)."""
+    if type(exc) is not ConnectorError:
+        return False
+    cause = exc.__cause__
+    return isinstance(cause, TimeoutError) or isinstance(
+        getattr(cause, "reason", None), TimeoutError)
+
+
 @dataclass
 class PendingFlow:
     id: str
@@ -677,13 +689,19 @@ class ConnectorManager:
             try:
                 payload = adapter.poll_device_flow(registration["client_id"], flow.device_code)
             except ConnectorError as exc:
-                self._fail_flow(flow_id, str(exc))
-                return
+                if not _is_transient_timeout(exc):
+                    self._fail_flow(flow_id, str(exc))
+                    return
+                # Back off and retry; expires_at and the pre-poll check still bound the flow.
+                interval = max(interval, min(interval * 2.0, _DEVICE_POLL_MAX_BACKOFF))
+                log.warning("GitHub device poll timed out; retrying in %.0fs", interval)
+                continue
             error = str(payload.get("error") or "")
             if error == "authorization_pending":
                 continue
             if error == "slow_down":
-                interval = min(30.0, interval + 5.0)
+                # RFC 8628 3.5: add 5s to the current delay; never cap or reduce it.
+                interval += 5.0
                 continue
             if error:
                 self._fail_flow(flow_id, str(payload.get("error_description") or error))
