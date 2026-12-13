@@ -402,7 +402,7 @@ def test_allowlist_accepts_reviewed_source_paths():
     {"path": "docs/notes.md", "content": "x"}, {"path": "secrets.json", "content": "x"},
     {"path": "src/x.py", "content": "a\x00b"}, {"path": "src/x.py", "content": "\x01\x02binary"},
     {"path": "src/x.py", "content": "\ud800"}, {"path": "src/x.py", "content": b"bytes"},
-    {"path": "src/x.py", "content": "x" * (256 * 1024 + 1)}, {"path": "src/x.py", "action": "rename"},
+    {"path": "src/x.py", "content": "x" * (512 * 1024 + 1)}, {"path": "src/x.py", "action": "rename"},
     {"path": "src/x.py", "action": "delete", "content": "x"}, {"path": "src/x.py", "content": "x", "mode": "755"},
 ])
 def test_allowlist_blocks_unsafe_paths_and_content(row):
