@@ -825,7 +825,7 @@ class BranchHistoryRevision(_Fabric, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        for name in ('r-sub', 'q-sub', 'q2-sub', 'pv-sub'):
+        for name in ('r-sub', 'q-sub', 'q2-sub', 'pv-sub', 'scan-sub'):
             cls._make(name, 'rocko', 'sub_orchestrator')
 
     def test_a_proof_raced_by_a_disposal_while_its_connection_opens_is_a_clean_false(self):
@@ -843,6 +843,32 @@ class BranchHistoryRevision(_Fabric, unittest.TestCase):
         with mock.patch.object(branch, '_new_connection', side_effect=dispose_first):
             self.assertFalse(self.store.save_verified_prefix(stream, head[0], head[1], revision))
         self.assertEqual(disposed, [True])
+
+    def test_multi_store_scans_skip_branch_purged_mid_scan(self):
+        self.append('rocko', 'Core words.', tag='core-scan')
+        self.append('scan-sub', 'Branch words.', tag='branch-scan')
+        core_stream = session_stream_id(self.session('rocko'))
+        branch_stream = session_stream_id(self.session('scan-sub'))
+        branch = self.store._open_branch('scan-sub')
+        real_all_stores = self.store._all_stores
+        # Purge the branch, then simulate a concurrent scan that already held its handle from _all_stores().
+        self.assertTrue(self.store.purge_branch('scan-sub')['db_removed'])
+        with mock.patch.object(self.store, '_all_stores', return_value=(*real_all_stores(), branch)):
+            streams = self.store.enumerate_streams()
+            self.assertIn(core_stream, {item.stream_id for item in streams})
+            creations = self.store.enumerate_workflow_creations(session=self.session('rocko'))
+            self.assertIsInstance(creations, tuple)
+            self.assertIsNone(self.store.read_command_range('nonexistent-command-id'))
+            from types import SimpleNamespace
+            route = SimpleNamespace(provider_id='openai', model='gpt', endpoint_origin='https://api.openai.com')
+            self.assertFalse(self.store.has_paused_chat_on(route))
+        times = self.store.newest_event_times((core_stream, branch_stream), ('chat.user.message',))
+        self.assertIn(core_stream, times)
+        self.assertNotIn(branch_stream, times)
+        self.assertEqual(
+            self.store.routing_scan_records((branch_stream,), self.store.context_history_revision()),
+            {},
+        )
 
     def test_proofs_check_the_tombstone_before_the_branch_and_inside_its_write(self):
         # During a failed unlink the routes stay; a fresh instance still gets a clean refusal, not an open error.

@@ -2184,7 +2184,17 @@ class HarnessEventStore:
 
     def has_paused_chat_on(self, route) -> bool:
         """A pause survives server restarts. Its terminal receipt releases the old primary."""
-        return any(store._has_paused_chat_on_here(route) for store in self._all_stores())
+        for index, store in enumerate(self._all_stores()):
+            if index == 0:
+                if store._has_paused_chat_on_here(route):
+                    return True
+                continue
+            try:
+                if store._has_paused_chat_on_here(route):
+                    return True
+            except HarnessBranchPurgedError:
+                continue
+        return False
 
     def _has_paused_chat_on_here(self, route) -> bool:
         with closing(self._connect()) as db:
@@ -3095,7 +3105,13 @@ class HarnessEventStore:
             return self._enumerate_streams_here(**arguments)
         merged: dict[str, HarnessStreamDescriptor] = {}
         for index, store in enumerate(stores):
-            page = self._enumerate_streams_here(**arguments) if index == 0 else store.enumerate_streams(**arguments)
+            if index == 0:
+                page = self._enumerate_streams_here(**arguments)
+            else:
+                try:
+                    page = store.enumerate_streams(**arguments)
+                except HarnessBranchPurgedError:
+                    continue
             for descriptor in page:
                 merged.setdefault(descriptor.stream_id, descriptor)
         return tuple(merged[key] for key in sorted(merged))[:limit]
@@ -3275,9 +3291,13 @@ class HarnessEventStore:
         if len(stores) > 1:
             merged: dict[str, tuple[HarnessStreamDescriptor, int]] = {}
             for index, store in enumerate(stores):
-                page = (self._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
-                        if index == 0 else store.enumerate_workflow_creations(session=session, before=before,
-                                                                               limit=limit))
+                if index == 0:
+                    page = self._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
+                else:
+                    try:
+                        page = store.enumerate_workflow_creations(session=session, before=before, limit=limit)
+                    except HarnessBranchPurgedError:
+                        continue
                 for descriptor, created_at_ns in page:
                     merged.setdefault(descriptor.stream_id, (descriptor, created_at_ns))
             ordered = sorted(merged.values(), key=lambda item: (item[1], item[0].stream_id), reverse=True)
@@ -3606,8 +3626,14 @@ class HarnessEventStore:
         Wave 18: the core file is asked first, then each branch file."""
         stores = self._all_stores()
         if len(stores) > 1:
-            for store in stores:
-                found = store._read_command_range_here(command_id)
+            for index, store in enumerate(stores):
+                if index == 0:
+                    found = store._read_command_range_here(command_id)
+                else:
+                    try:
+                        found = store._read_command_range_here(command_id)
+                    except HarnessBranchPurgedError:
+                        continue
                 if found is not None:
                     return found
             return None
@@ -3992,14 +4018,27 @@ class HarnessEventStore:
         if self._routes_present():
             groups: dict[int, tuple[HarnessEventStore, list[str]]] = {}
             for item in streams:
-                store = self._store_for_stream(item, sync=False)
+                try:
+                    store = self._store_for_stream(item, sync=False)
+                except HarnessBranchPurgedError:
+                    continue
                 groups.setdefault(id(store), (store, []))[1].append(item)
-            if len(groups) > 1 or (groups and next(iter(groups.values()))[0] is not self):
+            if not groups:
+                return {}
+            if len(groups) > 1 or next(iter(groups.values()))[0] is not self:
                 found: dict[str, tuple] = {}
                 for store, members in groups.values():
-                    routed = self._routed_revision(store, revision)
-                    if routed is not None:
-                        found.update(store.routing_scan_records(members, routed))
+                    if store is self:
+                        routed = self._routed_revision(store, revision)
+                        if routed is not None:
+                            found.update(store.routing_scan_records(members, routed))
+                        continue
+                    try:
+                        routed = self._routed_revision(store, revision)
+                        if routed is not None:
+                            found.update(store.routing_scan_records(members, routed))
+                    except HarnessBranchPurgedError:
+                        continue
                 return found
         token = json.dumps(list(revision), separators=(",", ":"))
         found: dict[str, tuple] = {}
@@ -4174,12 +4213,23 @@ class HarnessEventStore:
         if self._routes_present():
             groups: dict[int, tuple[HarnessEventStore, list[str]]] = {}
             for item in streams:
-                store = self._store_for_stream(item, sync=False)
+                try:
+                    store = self._store_for_stream(item, sync=False)
+                except HarnessBranchPurgedError:
+                    continue
                 groups.setdefault(id(store), (store, []))[1].append(item)
-            if len(groups) > 1 or (groups and next(iter(groups.values()))[0] is not self):
+            if not groups:
+                return {}
+            if len(groups) > 1 or next(iter(groups.values()))[0] is not self:
                 merged: dict[str, int] = {}
                 for store, members in groups.values():
-                    merged.update(store.newest_event_times(members, kinds))
+                    if store is self:
+                        merged.update(store.newest_event_times(members, kinds))
+                        continue
+                    try:
+                        merged.update(store.newest_event_times(members, kinds))
+                    except HarnessBranchPurgedError:
+                        continue
                 return merged
         picks = ", ".join("(SELECT occurred_at_ns FROM harness_events WHERE stream_id=wanted.stream_id "
                           "AND event_type=? ORDER BY sequence DESC LIMIT 1)" for _ in kinds)
