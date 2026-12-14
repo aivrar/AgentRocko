@@ -29,7 +29,11 @@ from .global_resource_contracts import (
 )
 from .model_provider import CancellationSignal
 from .log_failure_note import note_failure
-from .process_identity import observe_process_identity, process_group_execution_absent
+from .process_identity import (
+    observe_process_identity,
+    process_group_execution_absent,
+    signal_owned_child_group,
+)
 from .resource_governed_execution import _retry_resource_cleanup
 from .runtime_limits import bounded_native_cpu_launch
 
@@ -180,23 +184,35 @@ def _environment(overrides: Mapping[str, str] | None) -> dict[str, str]:
 
 
 def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
+    if os.name == "posix":
+        if process.returncode is not None:
+            return
+        observation = observe_process_identity(
+            process.pid, observed_at_ns=max(1, time.time_ns())
+        )
+        start_token = observation.process_start_token
+        if start_token is None:
+            raise RuntimeError("native process identity could not be observed for cleanup")
+        try:
+            signal_owned_child_group(process, start_token, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        # Keep the original leader waitable while the group drains. Reaping
+        # it at TERM would prevent an identity-safe KILL of remaining members.
+        deadline = time.monotonic() + 3
+        while not process_group_execution_absent(process.pid):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                try:
+                    signal_owned_child_group(process, start_token, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                break
+            time.sleep(min(0.05, remaining))
+        process.wait(timeout=5)
+        return
     if process.poll() is not None:
         return
-    if os.name == "posix":
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except (OSError, ProcessLookupError):
-            process.terminate()
-        try:
-            process.wait(timeout=3)
-            return
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (OSError, ProcessLookupError):
-                process.kill()
-            process.wait(timeout=5)
-            return
     subprocess.run(
         ["taskkill", "/PID", str(process.pid), "/T", "/F"],
         check=False,
