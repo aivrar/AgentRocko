@@ -516,6 +516,14 @@ class PinnedHttpsWebTransport:
                             "web response body exceeds its target bound"
                         )
                     chunks.append(chunk)
+                if (
+                    length_header is not None
+                    and not response.chunked
+                    and body_bytes != declared_length
+                ):
+                    raise MediatedWebRequestError(
+                        "web response body does not match Content-Length"
+                    )
                 return MediatedWebTransportResponse(
                     200,
                     current,
