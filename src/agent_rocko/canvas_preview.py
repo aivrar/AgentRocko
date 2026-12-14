@@ -423,10 +423,18 @@ class CanvasPreviewRuntime:
     def _reap(self):
         while not self._stop.wait(5):
             with self._lock:
-                expired = [p for p in self._sessions.values() if p.expires <= time.monotonic()]
-            for item in expired:
+                candidates = tuple(self._sessions.values())
+            for item in candidates:
                 try:
-                    self._close(item)
+                    if item.expires <= time.monotonic():
+                        self._close(item)
+                    elif item.stage == 'ready' and item.lock.acquire(blocking=False):
+                        try:
+                            if (item.stage == 'ready' and item.session_id
+                                    and not self._browser_alive(item.context, item)):
+                                self._close(item)
+                        finally:
+                            item.lock.release()
                 except Exception:
                     pass  # Retain it for shutdown retry; never claim clean.
 
