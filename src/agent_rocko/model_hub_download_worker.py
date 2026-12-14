@@ -233,6 +233,7 @@ def _download_once(
         status = int(getattr(response, "status", response.getcode()))
     mode = "ab" if append else "wb"
     total = offset if append else 0
+    response_length = getattr(response, "length", None)
     last_progress = 0.0
     # Only retire this worker's written partial-file ranges. Dirty pages must
     # reach disk before DONTNEED can release them; never drop the global cache.
@@ -270,6 +271,11 @@ def _download_once(
                 release_consumed_read_cache(stream.fileno(), cache_start, total - cache_start)
     finally:
         response.close()
+    received = total - offset
+    if response_length is not None and received != response_length:
+        raise OSError(
+            f"incomplete response: expected {response_length} response bytes, received {received}"
+        )
     if expected_size is not None and total != expected_size:
         raise OSError(
             f"incomplete response: expected {expected_size} bytes, received {total}"
