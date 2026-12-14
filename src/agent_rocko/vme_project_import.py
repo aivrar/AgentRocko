@@ -109,6 +109,8 @@ def inspect_donor_project(source_text, media_map, artifacts):
             "Donor Speech/AI settings remain in the archived JSON; choose AR engines and models separately."
         )
     tracks = project["timeline"].get("tracks", [])
+    if clips and "tracks" not in timeline:
+        tracks = []
     if not isinstance(tracks, list):
         raise ValueError("Donor tracks must be an array")
     track_map = {row.get("track"): row for row in tracks if isinstance(row, dict)}
