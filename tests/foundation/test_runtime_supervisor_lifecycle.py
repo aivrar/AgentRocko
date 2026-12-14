@@ -79,6 +79,11 @@ def _runtime(tmp_path, monkeypatch):
         build_id="build-test",
         instance_id="distro-runtime-lifecycle-test",
     )
+    ports: list[int] = []
+    while len(ports) < 3:
+        candidate = _port()
+        if candidate not in ports:
+            ports.append(candidate)
     runtime = AgentRockoRuntimeSupervisor(
         source_root=_source(tmp_path),
         python_executable=sys.executable,
@@ -86,9 +91,9 @@ def _runtime(tmp_path, monkeypatch):
         cache_root=tmp_path / "cache",
         run_root=tmp_path / "run",
         log_root=tmp_path / "logs",
-        public_port=_port(),
-        tts_port=_port(),
-        minimax_port=_port(),
+        public_port=ports[0],
+        tts_port=ports[1],
+        minimax_port=ports[2],
         startup_timeout=10,
         containment=containment,
         worker_lifecycle=lifecycle,
