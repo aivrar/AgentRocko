@@ -45,7 +45,7 @@ def build_hosted_media_application_service_binding(runtime):
                 return {"operation": runtime.submit(thaw_json_value(payload["request"]), owner_id=owner,
                     idempotency_key=normalize_product_idempotency_key(payload["idempotency_key"]))}
             ident = payload["operation_id"]
-            job = runtime.entry(ident) if action == "remove" else runtime.status(ident)
+            job = runtime.entry(ident) if action in {"remove", "resume"} else runtime.status(ident)
             if job["owner_id"] != owner and not manage_all:
                 raise KeyError(ident)
             if action == "remove":
