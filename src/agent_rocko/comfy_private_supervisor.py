@@ -789,7 +789,18 @@ class ComfyPrivateSupervisor:
                 "loaded",
                 "busy",
             }:
-                return self._instance()
+                current = self.lifecycle.get(self.worker_id)
+                if (
+                    current is not None
+                    and current.generation == self._snapshot.generation
+                    and current.state in {"ready", "loaded", "busy"}
+                    and self.lifecycle.exact_process_is_live(current)
+                    and self._ready()
+                ):
+                    return self._instance()
+                raise ComfySupervisorError(
+                    "ComfyUI is already registered but unavailable. Stop it before starting it again."
+                )
             self._prepare_roots()
             definition = comfyui_worker_definition(
                 self.configuration.instance_id,
