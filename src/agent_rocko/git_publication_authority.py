@@ -521,6 +521,7 @@ class ReviewedGitPublicationAuthority:
             "created_at_ns": created_at_ns,
             "publication_performed": False,
         }
+        result = self._safe_draft(draft)
         raw = _canonical_bytes(draft)
         connection = self._connect()
         created = False
@@ -530,7 +531,7 @@ class ReviewedGitPublicationAuthority:
                 "SELECT * FROM git_publication_drafts WHERE draft_id=?", (draft_id,)
             ).fetchone()
             if existing is not None:
-                draft = self._decode(existing, "draft")
+                result = self._safe_draft(self._decode(existing, "draft"))
             else:
                 revision = self._next_revision(connection)
                 connection.execute(
@@ -547,7 +548,6 @@ class ReviewedGitPublicationAuthority:
             raise
         finally:
             connection.close()
-        result = self._safe_draft(draft)
         result["created"] = created
         self._emit("publication.plan.prepared", actor, {"draft_id": draft_id, "created": created})
         return result
