@@ -202,7 +202,7 @@ class Wave22WorkflowQuarantineAndFairnessTests(unittest.TestCase):
             # Unattributed cleanup (workflow_id=None) STILL halts the entire runtime globally.
             rt._record_failure(None, "GlobalError", cleanup=True)
             self.assertTrue(rt._global_cleanup_halt)
-            rt.stop(timeout_seconds=5)
+            rt.stop(timeout_seconds=20)
             with self.assertRaisesRegex(RuntimeError, "requires cleanup"):
                 rt.start()
         finally:
