@@ -1723,6 +1723,8 @@ class ProductArtifactStore:
                                 raise ProductArtifactCancellationError(
                                     "artifact import was cancelled"
                                 )
+                            # Swap reservation for manifest usage under the same write lock.
+                            staging.retire_under_guard()
                             connection.execute("COMMIT")
                             return accepted, inserted
                         except BaseException:

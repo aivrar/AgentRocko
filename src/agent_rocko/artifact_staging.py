@@ -116,14 +116,18 @@ class ImportStaging:
             # Keep creation/cleanup serialized across the Windows close/unlink
             # interval. Other imports never share this random ownership name.
             with _guard(self.store):
-                self.path.unlink(missing_ok=True)
-                os.close(self.owner_fd)
-                self.owner_fd = None
-                self.owner.unlink(missing_ok=True)
+                self.retire_under_guard()
         finally:
             if self.owner_fd is not None:
                 os.close(self.owner_fd)
                 self.owner_fd = None
+
+    def retire_under_guard(self):
+        """Retire closed output while holding the manifest write transaction."""
+        self.path.unlink(missing_ok=True)
+        os.close(self.owner_fd)
+        self.owner_fd = None
+        self.owner.unlink(missing_ok=True)
 
 
 @contextmanager
