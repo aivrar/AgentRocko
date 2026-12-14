@@ -490,7 +490,17 @@ class ApplicationSourceUpdates:
             if current is not None and current['request_id'] == request_id:
                 return self.status()
             if current is not None and (current['state'] not in TERMINAL or not current.get('notice_settled', True)):
-                raise ValueError('Another application update or its continuation is outstanding')
+                origin_cancelled = False
+                # Older rows could leave the continuation unsettled after an origin cancellation.
+                if (current['state'] == 'cancelled' and not current.get('cancel_notice')
+                        and current['origin'] is not None
+                        and not (host / 'results' / (current['request_id'] + '.guard')).exists()):
+                    _, event = self._origin(current)
+                    events = self.fabric.event_store.read_correlation(event.stream_id, event.correlation_id)
+                    origin_cancelled = any(e.event_type in {'model.execution.cancelled', 'chat.turn.cancelled'}
+                                           for e in events)
+                if not origin_cancelled:
+                    raise ValueError('Another application update or its continuation is outstanding')
             for path in (host / 'pending.guard', host / 'active.guard', host.parent / 'pending.guard'):
                 if path.exists():
                     raise ValueError('A native replacement is already outstanding')
@@ -552,7 +562,7 @@ class ApplicationSourceUpdates:
             _, event = self._origin(row)
             events = self.fabric.event_store.read_correlation(event.stream_id, event.correlation_id)
             if any(e.event_type in {'model.execution.cancelled', 'chat.turn.cancelled'} for e in events):
-                row['state'] = 'cancelled'
+                row.update(state='cancelled', notice_settled=True)
                 self._save(row)
                 registry.end_application_maintenance()
                 self._holder = None
