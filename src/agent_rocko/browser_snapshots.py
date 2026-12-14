@@ -16,7 +16,10 @@ def _owner(principal: str) -> str:
 
 
 def _url(value):
-    parts = urlsplit(str(value or ""))
+    try:
+        parts = urlsplit(str(value or ""))
+    except ValueError:
+        return ""
     if parts.scheme not in {"http", "https"} or parts.username or parts.password:
         return ""
     return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
