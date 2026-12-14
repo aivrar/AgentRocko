@@ -1067,8 +1067,14 @@ class VmeProjectRenderRuntime:
             return
         state = snapshot.document.get("state")
         if state in _TERMINAL_STATES:
-            # An earlier process may have stopped between the terminal commit and the release.
+            # A prior process may have stopped after committing the terminal state.
             self._release_input_references(snapshot)
+            if (
+                isinstance(operation_id, str)
+                and operation_id
+                and snapshot.document_id == self.operations._document_id(operation_id)
+            ):
+                self._discard_terminal_temporaries(operation_id, trigger="restart")
             return
         phase = snapshot.document.get("execution_phase")
         if phase == "recovery_required":
@@ -1741,8 +1747,10 @@ class VmeProjectRenderRuntime:
             self.artifacts.temporary_root / f"vme-render-{digest}.work",
         )
 
-    def _discard_cancelled_temporaries(self, operation_id: str) -> tuple[str, ...]:
-        """Remove a committed-cancelled operation's temporaries; log, never raise."""
+    def _discard_terminal_temporaries(
+        self, operation_id: str, *, trigger: str
+    ) -> tuple[str, ...]:
+        """Remove a committed terminal operation's temporaries and log failures."""
         output, work = self._temporary_paths(operation_id)
         cleanup_failures: list[tuple[str, BaseException, str]] = []
         try:
@@ -1794,7 +1802,7 @@ class VmeProjectRenderRuntime:
                     level="WARNING",
                     event_type="vme.render.cleanup_failed",
                     component="vme.render",
-                    message="VME render temporary-state cleanup after cancellation failed.",
+                    message="VME render terminal temporary-state cleanup failed.",
                     correlation={
                         "operation_id": operation_id,
                         "capability_id": "vme.render",
@@ -1803,7 +1811,7 @@ class VmeProjectRenderRuntime:
                         "cleanup_target": cleanup_target,
                         "target_sha256": target_sha256,
                         "error_type": type(cleanup_error).__name__,
-                        "trigger": "cancel",
+                        "trigger": trigger,
                     },
                     outcome="cleanup_failed",
                     durable=True,
@@ -2634,7 +2642,7 @@ class VmeProjectRenderRuntime:
             if committed:
                 # Outside the condition: the committed cancelled revision fences out
                 # every later claim, so nothing can recreate these temporaries.
-                self._discard_cancelled_temporaries(operation_id)
+                self._discard_terminal_temporaries(operation_id, trigger="cancel")
 
     def _cancel_locked(
         self, operation_id: str, owner_id: str, committed: list[str]
