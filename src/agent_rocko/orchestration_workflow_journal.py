@@ -665,7 +665,7 @@ class WorkflowJournal:
 
     def finish(self, status, reason, *, command_id):
         self._result(status, reason)
-        with self._mutation():
+        with self._mutation_soon():
             state = self.snapshot()
             if state['desired_control'] == 'cancelled':
                 return state
