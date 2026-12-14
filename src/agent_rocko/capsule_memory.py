@@ -48,6 +48,10 @@ class MemoryCapacityError(RuntimeError):
     """The bounded memory store cannot admit another revision."""
 
 
+class MemoryRevisionSizeError(ValueError):
+    """The serialized memory revision exceeds the per-revision byte limit."""
+
+
 def _text(value, name, maximum, *, empty=False):
     if (not isinstance(value, str) or (not empty and not value.strip())
             or "\x00" in value or len(value.encode("utf-8")) > maximum):
@@ -413,7 +417,7 @@ class CapsuleMemoryStore:
         archived = document["archived"]
         encoded = _encoded(document)
         if len(encoded) > 24576:
-            raise ValueError("Memory revision exceeds its byte limit")
+            raise MemoryRevisionSizeError("Memory revision exceeds its byte limit")
         capacity = connection.execute("SELECT * FROM capacity WHERE singleton=1").fetchone()
         from .memory_maintenance import check_capacity
         check_capacity(connection, self, len(encoded))
