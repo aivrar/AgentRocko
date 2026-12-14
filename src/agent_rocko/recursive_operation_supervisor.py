@@ -1797,35 +1797,35 @@ class RecursiveOperationSupervisor:
                             claimed_dispatch_capsules.add(state.owner_capsule_id)
                         selected_states.append(state)
                     admitted_states = selected_states
-                    contexts: list[SupervisedWorkloadContext] = []
                     for state in admitted_states:
                         try:
                             receipt = self._receipt(state)
                         except Exception:
                             cleanup_errors.add(state.workload_id)
                             return result("cleanup_failed", pass_number)
-                        snapshot = self._transition(
-                            snapshot,
-                            self._state(snapshot, state.workload_id),
-                            "running",
-                            run_id=run_id,
-                            pass_number=pass_number,
-                            stage="running",
-                        )
+                        try:
+                            snapshot = self._transition(
+                                snapshot,
+                                self._state(snapshot, state.workload_id),
+                                "running",
+                                run_id=run_id,
+                                pass_number=pass_number,
+                                stage="running",
+                            )
+                        except DurableOperationGraphConflict:
+                            if self._snapshot().revision == snapshot.revision:
+                                raise
+                            break
                         started_at = self.clock_ns()
                         admission_waits[state.workload_id] = round(
                             max(0, started_at - ready_since.pop(state.workload_id, started_at)) / 1e9, 3)
-                        contexts.append(
-                            SupervisedWorkloadContext(
-                                operation_id=snapshot.operation_id,
-                                workload=self._planned(snapshot, state.workload_id),
-                                attempt=state.attempt,
-                                receipt=receipt,
-                                steering=snapshot.steering,
-                            )
+                        context = SupervisedWorkloadContext(
+                            operation_id=snapshot.operation_id,
+                            workload=self._planned(snapshot, state.workload_id),
+                            attempt=state.attempt,
+                            receipt=receipt,
+                            steering=snapshot.steering,
                         )
-
-                    for context in contexts:
                         future = pool.submit(_with_admission_wait(
                             execute_owned, admission_waits.pop(context.workload.request.workload_id, None)), context)
                         in_flight[future] = (context, pass_number)
