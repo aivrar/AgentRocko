@@ -39,7 +39,7 @@ import os
 from .gateway_cli_routes import PREFIX, PROVIDERS
 from .log_failure_note import note_failure
 from .model_route_cooling import left as cooling_left
-from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, select_model_route
+from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, MAX_CANDIDATES, select_model_route
 
 SPREAD_ENV = 'AR_HARNESS_SPREAD_CLI_WORK'
 SAVE_FOR_LAST_ENV = 'AR_HARNESS_CLI_SAVE_FOR_LAST'
@@ -209,14 +209,19 @@ def choose(*, role, routes, statuses, capsules, runtime, parent_capsule_id=None,
     # Source276: the floor a route needs to carry on, not the default's window (Source225's "an equal login holds what
     # the default holds" is false once the default reports 1M). A new agent packs to the route it gets.
     floor = MINIMUM_CONTEXT_TOKENS
-    free = eligible = set()
-    if refs:
-        picked = select_model_route({'candidate_route_refs': refs, 'role': role,
+    free, eligible = set(), set()
+    for start in range(0, len(refs), MAX_CANDIDATES):
+        batch = refs[start:start + MAX_CANDIDATES]
+        batch_refs = set(batch)
+        picked = select_model_route({'candidate_route_refs': batch, 'role': role,
                                      'minimum_context_tokens': floor, 'privacy': 'remote_allowed'},
-                                    routes=routes, statuses=statuses)
-        eligible = {row['route_ref'] for row in picked['candidates'] if row['eligible']}
-        free = {ref for ref in eligible if 'queued_invocation_count' not in next(
-            row for row in picked['candidates'] if row['route_ref'] == ref)}
+                                    routes=[row for row in routes if row['route_ref'] in batch_refs],
+                                    statuses=[row for row in statuses if row['route_ref'] in batch_refs])
+        for row in picked['candidates']:
+            if row['eligible']:
+                eligible.add(row['route_ref'])
+                if 'queued_invocation_count' not in row:
+                    free.add(row['route_ref'])
     choice = near_limit_choice() if near is None else near  # B1: read once for this agent, and named on its row.
     facts.update(near_limit_choice=choice)
     warned = {p for p, _ in options if _near_limit(p, choice)} if choice != 'ignore' else set()  # Review F11
