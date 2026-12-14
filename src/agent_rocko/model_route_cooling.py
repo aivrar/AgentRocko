@@ -711,6 +711,7 @@ def note_job(provider_id, outcome, *, started_at=None, network_up=None, model=No
     - (review F3) a stop for a model that could not be reached (_JOB_CONNECTION_STOPS): counted only when
       `network_up()` answers True. Down, not known, or nobody to ask: nothing.
     - two unconfirmed Antigravity signed-out strikes within the repeat window mark the login out.
+    - a model access refusal or unavailable model: no login strike.
     - every other code: as note_call takes that code from a call.
     A job that never ran has no outcome and never gets here. It can't fail a job."""
     try:
@@ -720,6 +721,9 @@ def note_job(provider_id, outcome, *, started_at=None, network_up=None, model=No
         code = getattr(outcome, "code", None)
         if (not isinstance(code, str) or getattr(outcome, "cancel_reason", None) is not None
                 or getattr(outcome, "stopped_by", None) in _JOB_OWN_STOPS):
+            return
+        if code == "provider_failed" and getattr(outcome, "stopped_by", None) in (
+                "model_access_refused", "model_unavailable"):
             return
         if code == "provider_rate_limited":
             with _counting([_failure_facts(time.time(), code, None)]):
