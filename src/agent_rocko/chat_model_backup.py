@@ -461,10 +461,13 @@ class ChatModelBackups:
         target = None
         best_rank = None
         refused = []
+        def priority(row):
+            return (context_bucket(row), 0 if entries is None else tier(row))
+
         by_ref_ranked = {row['route_ref']: (idx, row) for idx, row in enumerate(ranked)}
         for start in range(0, len(ranked), 16):
             chunk = ranked[start:start + 16]
-            if best_rank is not None and context_bucket(chunk[0]) > best_rank[0]:
+            if best_rank is not None and priority(chunk[0]) > best_rank[:2]:
                 break
             selection = select_model_route({'candidate_route_refs': [row['route_ref'] for row in chunk], 'role': role,
                 'minimum_context_tokens': floor, 'privacy': 'local_only' if private else 'remote_allowed'},
@@ -481,16 +484,19 @@ class ChatModelBackups:
                         refused.append({'route_ref': cand['route_ref'], 'needed_tokens': minimum,
                             'context_tokens': cand['context_tokens'],
                             'line': context_line(minimum, {**cand, 'model': models.get(cand['route_ref'])})})
-            chosen = selection['selected_route_ref']
-            if chosen is not None:
-                pos, row = by_ref_ranked[chosen]
-                cand_row = next(c for c in selection['candidates'] if c['route_ref'] == chosen)
-                queued = cand_row.get('queued_invocation_count')
-                rank = (context_bucket(row), 0 if queued is None else 1, 0 if queued is None else queued, pos)
+            if entries is None:
+                candidates = (cand for cand in selection['candidates']
+                              if cand['route_ref'] == selection['selected_route_ref'])
+            else:
+                candidates = (cand for cand in selection['candidates'] if not cand['reasons'])
+            for cand in candidates:
+                pos, row = by_ref_ranked[cand['route_ref']]
+                queued = cand.get('queued_invocation_count')
+                rank = (*priority(row), 0 if queued is None else 1, 0 if queued is None else queued, pos)
                 if best_rank is None or rank < best_rank:
                     best_rank, target = rank, row
-                if best_rank[1] == 0:
-                    break
+            if best_rank is not None and best_rank[2] == 0:
+                break
         if isinstance(facts, dict) and ranked:
             facts['context_refused'] = refused
         if waits is not None and (target is None or tier(target) > waits[0]):
