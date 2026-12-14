@@ -1274,12 +1274,16 @@ class SelfBuildWorkspaceAssembler:
         if hasher.hexdigest() != digest:
             raise SelfBuildWorkspaceIntegrityError("candidate copy hash mismatch")
 
-    @classmethod
     def _copy_snapshot(
-        cls, source_root: Path, target_root: Path, snapshot: SelfBuildTreeSnapshot
+        self, source_root: Path, target_root: Path, snapshot: SelfBuildTreeSnapshot
     ) -> None:
         items: list[tuple[Path, Path, str]] = []
-        parents: set[Path] = set()
+        # The manifest records files only, but inventory requires declared directories.
+        parents = {
+            _inside(target_root, source_path)
+            for source_path in self.policy.source_paths
+            if _inside(source_root, source_path).is_dir()
+        }
         for relative, _, digest in snapshot.files:
             source = _inside(source_root, relative)
             target = _inside(target_root, relative)
@@ -1291,11 +1295,11 @@ class SelfBuildWorkspaceAssembler:
             with concurrent.futures.ThreadPoolExecutor(
                 max_workers=4, thread_name_prefix="ar-self-build-copy"
             ) as pool:
-                for _ in pool.map(cls._copy_and_verify_one, items):
+                for _ in pool.map(self._copy_and_verify_one, items):
                     pass
         else:
             for item in items:
-                cls._copy_and_verify_one(item)
+                self._copy_and_verify_one(item)
 
     def copy_snapshot(
         self,
@@ -1554,12 +1558,6 @@ class SelfBuildWorkspaceAssembler:
                         )
                         try:
                             self._copy_snapshot(workspace, sealed_temp, candidate_tree)
-                            for source_path in self.policy.source_paths:
-                                src_entry = _inside(workspace, source_path)
-                                if src_entry.is_dir():
-                                    _inside(sealed_temp, source_path).mkdir(
-                                        parents=True, exist_ok=True
-                                    )
                             if self._inventory(sealed_temp) != candidate_tree:
                                 raise SelfBuildWorkspaceIntegrityError(
                                     "copied sealed build differs from candidate tree"
