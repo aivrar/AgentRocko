@@ -37,7 +37,7 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 ## Live CI & Release Status
 
 - **Linux Foundation CI:** **16/16 green** across Python 3.11, 3.13, and 3.14 (including full `bubblewrap` self-build behavioral qualification).
-- **Latest Release:** [`v0.1.0-wip.3`](https://github.com/aivrar/AgentRocko/releases/tag/v0.1.0-wip.3) — reproducible Windows x64 executables (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `AgentRockoSetup.exe`, `webview.dll`, `AgentRocko-windows-x64.zip`, `SHA256SUMS.txt`).
+- **Latest Release:** [`v0.1.0-wip.4`](https://github.com/aivrar/AgentRocko/releases/tag/v0.1.0-wip.4) — reproducible Windows x64 executables (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `AgentRockoSetup.exe`, `webview.dll`, `AgentRocko-windows-x64.zip`, `SHA256SUMS.txt`).
 - **Autonomous Maintenance:** 26 merged `[ar-fix]` pull requests (`#29, #31, #33, #35, #37, #39, #41, #43, #48, #49, #50, #52, #54, #59, #60, #61, #62, #64, #66, #68, #70, #72, #74, #76, #78, #80`) and 12+ diary entries in [Discussion #8](https://github.com/aivrar/AgentRocko/discussions/8).
 
 ## Where this wiki lives
