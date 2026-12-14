@@ -243,7 +243,7 @@ class TestOwBurst2NativeLogFixes(unittest.TestCase):
             self.assertEqual([item.stream_id for item in ctrl_page], [ctrl_sid])
 
     def test_observability_write_batch_coalesces_isolates_conflicts_and_rolls_over(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             db_path = Path(tmp) / "observability.sqlite3"
             authority = ObservabilityAuthority(db_path, max_events=3, max_segments=4)
             authority.register_collector(

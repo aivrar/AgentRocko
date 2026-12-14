@@ -207,8 +207,12 @@ def test_staged_candidate_checks_and_review_use_durable_handoff(tmp_path, monkey
 
         monkeypatch.setattr(RecursiveOperationSupervisor, '_release', interrupt_after_saved_author)
     if not forge:
-        with pytest.raises(Interrupted):
-            env.controller.run(workflow_id=env.workflow_id, run_id='staged-run')
+        try:
+            early = env.controller.run(workflow_id=env.workflow_id, run_id='staged-run')
+        except Interrupted:
+            pass
+        else:
+            pytest.fail(f"expected Interrupted after author save; got {json.dumps(early)}")
         assert interrupted and len(env.author.requests) == 5
         assert not env.validator.requests and not env.reviewer.requests
         _clear(env.broker)
