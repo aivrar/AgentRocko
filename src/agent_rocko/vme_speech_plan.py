@@ -95,7 +95,11 @@ def speech_batch_plan(project, payload):
             continue
         track = placement[key]
         if track is None:
-            track = next((key for key, row in sorted(tracks.items()) if row["type"] == kind), None)
+            track = next(
+                (key for key, row in sorted(tracks.items())
+                 if row["type"] == kind and not row.get("locked", False)),
+                None,
+            )
             if track is None:
                 track = next((key for key in range(201) if key not in tracks), None)
         _integer(track, key, 0, 200)
