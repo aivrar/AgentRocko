@@ -650,7 +650,7 @@ def compile_finished_media_arguments(
     if "width" in video:
         width, height = video["width"], video["height"]
         if video["fit"] == "stretch":
-            video_filters.append(f"scale={width}:{height}")
+            video_filters.extend((f"scale={width}:{height}", "setsar=1"))
         elif video["fit"] == "contain":
             video_filters.extend(
                 (
