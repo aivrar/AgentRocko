@@ -183,14 +183,17 @@ def _expanded_input_groups(
                             break
                     if template_spec is None:
                         continue
-                    candidates = sorted(
-                        {
-                            item.split(".", 1)[1]
-                            for item in names
-                            if item.startswith(name + ".") and "." in item
-                        }
-                    )
-                    for child in candidates:
+                    candidates = {
+                        item.split(".", 1)[1]
+                        for item in names
+                        if item.startswith(name + ".") and "." in item
+                    }
+                    if group == "required" or candidates:
+                        required = allowed[:minimum] if allowed else [
+                            f"{prefix_text}{index}" for index in range(min(minimum, maximum))
+                        ]
+                        candidates.update(required)
+                    for child in sorted(candidates):
                         valid = child in allowed
                         if not valid and prefix_text and child.startswith(prefix_text):
                             suffix = child[len(prefix_text) :]
