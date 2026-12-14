@@ -1286,7 +1286,7 @@ def _inside_a_root(path: Path, roots) -> bool:
     return str(path) == os.path.normpath(path) and any(Path(root) in path.parents for root in roots)
 
 
-def login_back_after_restart(provider: str, job_root: Path, login_roots: tuple = ()) -> str | None:
+def login_back_after_restart(provider: str | None, job_root: Path, login_roots: tuple = ()) -> str | None:
     """Source319a (the user's decision B): a job on a copied login (any CLI with LOGIN_LIVE false) may have refreshed
     its copy before AR's process ended under it. Before the run's private folder is removed, the copy goes back over
     the real login when, by metadata alone, the copy is a regular file whose key differs from the one saved at the
@@ -1295,13 +1295,14 @@ def login_back_after_restart(provider: str, job_root: Path, login_roots: tuple =
     copied, never read into AR, never logged. In every other case nothing is copied.
     The saved path is a second lock, not the first (a job cannot write its run's records): it must also sit inside
     this installation's own CLI homes (`login_roots`: installation_login_roots), or nothing is copied.
+    When provider is None, use the provider from this run's host-written login-copy record.
     Returns the word a job's end records ("copied_back", "unchanged", "conflict_kept_real", "missing"), or
     "record_unreadable" or "failed"; None when there is nothing to look at: a live login, or a run with no saved keys
     (started before this build), whose folder goes unread as before. Never raises.
     Source323a (A3): the login's lock is asked for once and never waited for (the caller holds its area's lock, and a
     job on this login can hold the login for an hour). A busy lock is "failed": not done yet, tried again later."""
     try:
-        if LOGIN_LIVE.get(provider) is not False:
+        if provider is not None and LOGIN_LIVE.get(provider) is not False:
             return None
         record = Path(job_root) / "records" / LOGIN_COPY_RECORD
         try:
@@ -1316,6 +1317,11 @@ def login_back_after_restart(provider: str, job_root: Path, login_roots: tuple =
             keys = [tuple(saved["real_key"]), tuple(saved["copy_key"])]
         except (ValueError, KeyError, TypeError):
             return "record_unreadable"
+        if provider is None:
+            recorded_provider = saved.get("provider")
+            if not isinstance(recorded_provider, str) or LOGIN_LIVE.get(recorded_provider) is not False:
+                return "record_unreadable"
+            provider = recorded_provider
         inside = Path(LOGIN_FILES[provider].split("/", 1)[1])  # As run_cli_job places it under the login's folder.
         if (saved.get("provider") != provider
                 or login_file.parts[-len(inside.parts):] != inside.parts
