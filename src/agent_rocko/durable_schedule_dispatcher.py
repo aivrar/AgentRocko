@@ -12,7 +12,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from .agent_graph_contracts import AGENT_GRAPH_SCHEMA_VERSION, AgentSchedule
-from .durable_agent_graph import DurableAgentGraphAuthority
+from .durable_agent_graph import (
+    GRAPH_REVISION_MISMATCH,
+    DurableAgentGraphAuthority,
+    DurableAgentGraphConflict,
+)
 from .harness_event_store import (
     HarnessEvent,
     HarnessEventSpec,
@@ -489,7 +493,7 @@ class DurableScheduleDispatcher:
             "failure_code": failure_code,
             "terminal_at_ns": self.clock_ns(),
         }
-        from .durable_agent_graph import DurableAgentGraphConflict, MAX_AGENT_GRAPH_STREAM_EVENTS
+        from .durable_agent_graph import MAX_AGENT_GRAPH_STREAM_EVENTS
         stream_id = self.agent_graph.stream_id
         terminal_spec = HarnessEventSpec(
             event_type=f"schedule_dispatch.{status}",
@@ -570,14 +574,19 @@ class DurableScheduleDispatcher:
                 if reservation is None:
                     return None  # Owner fenced or archived: nothing is claimed, so no occurrence is consumed.
                 scope.enter_context(reservation)
-            claimed = self.agent_graph.claim_schedule_dispatch(
-                current_schedule.schedule_id,
-                dispatch_id,
-                expected_graph_revision=current.revision,
-                expected_schedule_revision=current_schedule.revision,
-                observed_at_ns=now_ns,
-                command_id=dispatch_id,
-            )
+            try:
+                claimed = self.agent_graph.claim_schedule_dispatch(
+                    current_schedule.schedule_id,
+                    dispatch_id,
+                    expected_graph_revision=current.revision,
+                    expected_schedule_revision=current_schedule.revision,
+                    observed_at_ns=now_ns,
+                    command_id=dispatch_id,
+                )
+            except DurableAgentGraphConflict as error:
+                if str(error) == GRAPH_REVISION_MISMATCH:
+                    return None  # Retry this occurrence on a later pass.
+                raise
             prepared = next(
                 event
                 for event in claimed.events
