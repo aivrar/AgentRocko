@@ -817,13 +817,13 @@ class DurableOperationGraphAuthority:
                 return event
         return None
 
-    def _commit_locked(
+    def _append_command_locked(
         self,
         *,
         command_id: str,
         event_type: str,
         payload: Mapping[str, Any],
-    ) -> DurableOperationGraphResult:
+    ) -> tuple[HarnessEvent, ...]:
         full_payload = {
             "schema_version": DURABLE_OPERATION_GRAPH_SCHEMA_VERSION,
             "operation_id": self.operation_id,
@@ -854,12 +854,15 @@ class DurableOperationGraphAuthority:
             )
         except HarnessCommandConflictError as exc:
             raise DurableOperationGraphConflict(str(exc)) from exc
+        return events
+
+    def _snapshot_after_append(self) -> DurableOperationGraphSnapshot:
         accepted = self.snapshot()
         if accepted is None:
             raise DurableOperationGraphIntegrityError(
                 "accepted command did not reconstruct operation state"
             )
-        return DurableOperationGraphResult(accepted, events)
+        return accepted
 
     def _commit(
         self,
@@ -869,11 +872,12 @@ class DurableOperationGraphAuthority:
         payload: Mapping[str, Any],
     ) -> DurableOperationGraphResult:
         with self.event_store.acquire_execution_lease(self.stream_id):
-            return self._commit_locked(
+            events = self._append_command_locked(
                 command_id=command_id,
                 event_type=event_type,
                 payload=payload,
             )
+            return DurableOperationGraphResult(self._snapshot_after_append(), events)
 
     def create(
         self,
@@ -1063,7 +1067,7 @@ class DurableOperationGraphAuthority:
             if not admission.admitted:
                 return DurableOperationAdmissionResult(snapshot, admission, ())
             try:
-                result = self._commit_locked(
+                events = self._append_command_locked(
                     command_id=command_id,
                     event_type="operation_graph.frontier_admitted",
                     payload={
@@ -1095,9 +1099,9 @@ class DurableOperationGraphAuthority:
                     ) from error
                 raise
             return DurableOperationAdmissionResult(
-                result.snapshot,
+                self._snapshot_after_append(),
                 admission,
-                result.events,
+                events,
             )
 
     def transition_workload(
