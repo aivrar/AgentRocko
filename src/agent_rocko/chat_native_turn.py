@@ -441,8 +441,7 @@ def _look_at_earlier_turns(area: Path, cli, current: Path) -> None:
         return
     for folder in earlier:
         try:
-            login = login_back_after_restart(cli.adapter.provider_name, folder,
-                                             installation_login_roots(Path(cli.owner.root)))
+            login = login_back_after_restart(None, folder, installation_login_roots(Path(cli.owner.root)))
             for name in PRIVATE_FOLDERS:
                 if name == "home" and login == "failed":
                     continue  # Its refreshed login copy has not gone back yet.
