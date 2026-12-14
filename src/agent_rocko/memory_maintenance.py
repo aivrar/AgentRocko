@@ -10,7 +10,7 @@ import json
 import time
 
 from .capsule_memory import (_id, _integer, _text, _encoded, _digest,
-    MemoryConflict, MemoryCapacityError, MAX_REVISIONS)
+    MemoryConflict, MemoryCapacityError, MemoryRevisionSizeError, MAX_REVISIONS)
 from .memory_cleanup import cleanup_archive
 
 DEFAULT_POLICY = dict(enabled=False, attention='expired', max_confidence=None, interval_seconds=3600, batch_size=4)
@@ -242,7 +242,7 @@ def run_due(*, store, now_ms, check):
                 return dict(capsule_id=record['capsule_id'],**result)
             except BaseException:
                 connection.rollback();raise
-    except (PermissionError,MemoryCapacityError,MemoryConflict) as error:
+    except (PermissionError, MemoryCapacityError, MemoryConflict, MemoryRevisionSizeError) as error:
         # Keep failed attempts visible and back off without blocking other schedules.
         if record is None:raise
         result=dict(status='blocked',reason=type(error).__name__,records=[],more_pending=False)
