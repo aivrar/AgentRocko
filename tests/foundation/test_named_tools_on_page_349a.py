@@ -9,6 +9,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -101,6 +102,8 @@ def test_a_saved_v42_run_gets_the_old_page_byte_for_byte(tmp_path):
 
 
 def test_a_saved_v42_run_keeps_its_version_through_the_real_loop(tmp_path, monkeypatch):
+    # Pin host wall-clock day so the trailing "UTC date at this step: YYYY-MM-DD" stays deterministic across UTC midnights.
+    monkeypatch.setattr(time, "time_ns", lambda: 1_797_163_200_000_000_000)
     policy = replace(default_harness_routing_policy(), version="2.148.0")
     runner, provider, request = setup(tmp_path, prompt=SAID, registry=catalog(SAVED_DISCOVERY), policy=policy)
     assert tool_discovery_version_for_binding(runner.routing_binding) == SAVED_DISCOVERY
