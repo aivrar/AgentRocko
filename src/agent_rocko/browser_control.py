@@ -2659,6 +2659,13 @@ class BrowserControlRuntime:
                     level="WARNING",
                 )
 
+    def _retire_session(self, session: _BrowserSession) -> None:
+        # Keep the worker and lease visible to shutdown until cleanup finishes.
+        with self._lock:
+            if self._sessions.get(session.session_id) is session:
+                self._orphans[session.session_id] = session
+                self._sessions.pop(session.session_id)
+
     def _sweep_expired(self) -> None:
         now = time.monotonic_ns()
         with self._lock:
@@ -2667,13 +2674,13 @@ class BrowserControlRuntime:
                 for session in self._sessions.values()
                 if now - session.last_used_ns >= self.session_ttl_ns
             )
-            for session in expired:
-                self._sessions.pop(session.session_id, None)
             retryable_orphans = tuple(
                 session
                 for session in self._orphans.values()
                 if session.thread is None or not session.thread.is_alive()
             )
+            for session in expired:
+                self._retire_session(session)
         for session in expired:
             self._signal_stop(
                 session,
@@ -2967,7 +2974,7 @@ class BrowserControlRuntime:
             if session.owner_id != owner_id:
                 raise BrowserControlForbidden("browser session belongs to another principal")
             if session.unrestricted_policy is not None and not self._unrestricted_enabled():
-                self._sessions.pop(session_id, None)
+                self._retire_session(session)
                 revoked = session
             else:
                 revoked = None
@@ -3021,8 +3028,7 @@ class BrowserControlRuntime:
         self, context: ApplicationServiceContext, session_id: str
     ) -> dict[str, Any]:
         session = self._owned_session(context, session_id)
-        with self._lock:
-            self._sessions.pop(session_id, None)
+        self._retire_session(session)
         clean = self._stop_record(
             session,
             reason="browser_session_closed",
@@ -3065,8 +3071,7 @@ class BrowserControlRuntime:
         try:
             self._renew_session_resource(session)
         except BrowserControlUnavailable:
-            with self._lock:
-                self._sessions.pop(session_id, None)
+            self._retire_session(session)
             self._stop_record(
                 session,
                 reason="browser_resource_renewal_failed",
@@ -3081,16 +3086,14 @@ class BrowserControlRuntime:
         deadline = time.monotonic() + timeout_seconds
         while True:
             if context.cancelled():
-                with self._lock:
-                    self._sessions.pop(session_id, None)
+                self._retire_session(session)
                 self._stop_record(
                     session,
                     reason="browser_operation_cancelled",
                 )
                 raise BrowserControlCancelled("browser operation was cancelled")
             if context.deadline_expired():
-                with self._lock:
-                    self._sessions.pop(session_id, None)
+                self._retire_session(session)
                 self._stop_record(
                     session,
                     reason="browser_request_deadline_expired",
@@ -3098,8 +3101,7 @@ class BrowserControlRuntime:
                 raise BrowserControlTimeout("browser request deadline expired")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                with self._lock:
-                    self._sessions.pop(session_id, None)
+                self._retire_session(session)
                 self._stop_record(
                     session,
                     reason="browser_operation_timed_out",
@@ -3505,6 +3507,7 @@ class BrowserControlRuntime:
                     )
                 }.values()
             )
+            self._orphans.update((session.session_id, session) for session in records)
             self._sessions.clear()
             self._captured_images.clear()
             self._reservations.clear()
