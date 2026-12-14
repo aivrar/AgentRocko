@@ -226,7 +226,7 @@ function walk(root, visit) {
 function flush(rounds = 8) {
   let chain = Promise.resolve();
   for (let i = 0; i < rounds; i += 1) chain = chain.then(() => new Promise((resolve) => setImmediate(resolve)));
-  return chain;
+  return chain.then(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
 function deferred() {
@@ -295,7 +295,8 @@ async function mountChat() {
     applicationClient,
     orchestratorClient: { async resolveCapsule() { return CAPSULE; } },
     setTimeoutImpl: (fn, ms) => {
-      const timer = setTimeout(() => { timers.delete(timer); fn(); }, Math.min(ms, 5));
+      const delay = ms <= 0 ? 0 : ms;
+      const timer = setTimeout(() => { timers.delete(timer); fn(); }, delay);
       timers.add(timer);
       return timer;
     },
