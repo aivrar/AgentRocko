@@ -123,7 +123,7 @@ def _rebuild_code(error: BaseException) -> str:
 
 INDEX_FOLDER = "index"
 INDEX_NAME = "log-index.sqlite3"
-INDEX_SCHEMA = "lf1.2:" + _failure_rules_id()  # lf1: failure columns; the rules' identity (340a.2 before).
+INDEX_SCHEMA = "lf1.3:" + _failure_rules_id()  # Rebuild indexes whose live-file cursors may have crossed a rotation.
 FAILURE_GROUPS = 40  # lf1: a failure count by kind, code, event type or component names at most this many.
 # The stores this index covers, by folder under the log root ("" is the root itself). Others are not covered yet.
 STORE_FOLDERS = {"main": "", "reads": "reads"}
@@ -973,7 +973,11 @@ class LogIndex:
         with open_for_read(path) as raw:
             stream = gzip.GzipFile(fileobj=raw, mode="rb") if path.name.endswith(".gz") else raw
             with stream:
-                first = stream.readline(128 * 1024)
+                return LogIndex._first_line_identity(stream)
+
+    @staticmethod
+    def _first_line_identity(stream) -> str | None:
+        first = stream.readline(128 * 1024)
         if not first.endswith(b"\n"):
             return None
         return hashlib.sha256(first).hexdigest()[:32]
@@ -1063,6 +1067,10 @@ class LogIndex:
         with open_for_read(path) as raw:
             stream = gzip.GzipFile(fileobj=raw, mode="rb") if path.name.endswith(".gz") else raw
             with stream:
+                if path.name == _LIVE and self._first_line_identity(stream) != identity:
+                    # Rotation can replace the live path between identity lookup and this open.
+                    # The store treats a vanished generation as unread and keeps its indexed files.
+                    raise FileNotFoundError(errno.ENOENT, "live log changed after identity lookup", str(path))
                 if stream is raw:
                     stream.seek(offset)
                 else:
