@@ -174,8 +174,8 @@ COMPONENT_TYPED_REQUESTS.update({
             "timeout_seconds": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 7200,
-                "description": "Optional overall job timeout in seconds (1..7200). Omit to use the default (1800s for compiling or Python/Strata pack builds, 300s for prebuilt native assets).",
+                "maximum": 10800,
+                "description": "Optional overall job timeout in seconds. The reviewed recipe determines the limit. BeeLlama source builds allow up to 10800 seconds. Omit to use the default for the reviewed release.",
             },
             "prepared_review_sha256": _text("Optional 64-hex prepared_review_sha256 from stage-1 review_required status.", 64),
             "license_acceptances": {
