@@ -767,6 +767,15 @@ class PublishedSkillRouteAuthority:
             review_encoded = _canonical_json(review)
             review_digest = hashlib.sha256(review_encoded).hexdigest()
             if approved:
+                static_assignments = load_published_skill_route_manifest().assignments
+                if any(
+                    assignment.assignment_id == static.assignment_id
+                    or assignment.phase == static.phase
+                    for static in static_assignments
+                ):
+                    raise PublishedSkillRouteConflict(
+                        "published skill route conflicts with a configured static assignment"
+                    )
                 phase_owner = connection.execute(
                     "SELECT assignment_id FROM active_routes WHERE phase=?",
                     (assignment.phase,),
@@ -844,8 +853,13 @@ class PublishedSkillRouteAuthority:
 
     def effective_manifest(self) -> PublishedSkillRouteManifest:
         rows = self._verified_active_rows()
+        static_assignments = load_published_skill_route_manifest().assignments if rows else ()
+        static_ids = {assignment.assignment_id for assignment in static_assignments}
+        static_phases = {assignment.phase for assignment in static_assignments}
         assignments: list[PublishedSkillRouteAssignment] = []
         for row in rows:
+            if row["assignment_id"] in static_ids or row["phase"] in static_phases:
+                continue
             value = _decode_record(
                 bytes(row["assignment_json"]), "published skill route assignment"
             )
