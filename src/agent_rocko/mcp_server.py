@@ -477,10 +477,8 @@ class AgentRockoMcpServer:
         )
         _validate_meta(fields)
         version = fields["protocolVersion"]
-        if not isinstance(version, str) or not version:
-            raise ValueError("protocol version must be a nonempty string")
         if version not in MCP_PROTOCOL_VERSIONS:
-            version = MCP_PROTOCOL_VERSIONS[0]
+            raise ValueError("unsupported protocol version")
         if not isinstance(fields["capabilities"], Mapping):
             raise ValueError("client capabilities must be an object")
         client = _strict_object(
