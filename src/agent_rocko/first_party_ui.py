@@ -657,7 +657,10 @@ class FirstPartyUiSessionAuthority:
                 or not hmac.compare_digest(expected_csrf, csrf_token)
             ):
                 self._reject("ui.csrf_required", "CSRF validation failed", 403)
-            if not chat_turn and record.active_requests - record.chat_turns >= self.limits.max_concurrent_requests:
+            shutdown_control = method == "POST" and path == "/api/v1/system/shutdown"
+            # Give Stop one extra slot when ordinary requests fill the session.
+            concurrent_limit = self.limits.max_concurrent_requests + int(shutdown_control)
+            if not chat_turn and record.active_requests - record.chat_turns >= concurrent_limit:
                 self._reject(
                     "ui.concurrent_limit", "Concurrent UI request limit reached", 429
                 )
@@ -668,7 +671,6 @@ class FirstPartyUiSessionAuthority:
                 record.upload_requests_used = 0
                 record.upload_bytes_used = 0
             upload = method == "POST" and path == FIRST_PARTY_UI_MEDIA_UPLOAD_PATH
-            shutdown_control = method == "POST" and path == "/api/v1/system/shutdown"
             if shutdown_control:
                 # Navigation must not consume Stop's bounded control allowance.
                 if request_bytes > MAX_FIRST_PARTY_UI_SHUTDOWN_BYTES:
