@@ -389,6 +389,7 @@ class TtsPrivateApiClient:
                     status=response.status,
                 )
             declared = response.getheader("Content-Length")
+            declared_size: int | None = None
             if declared is not None:
                 try:
                     declared_size = int(declared, 10)
@@ -412,6 +413,11 @@ class TtsPrivateApiClient:
                 if destination.write(chunk) != len(chunk):
                     raise TtsPrivateApiError("TTS artifact destination accepted a short write")
                 digest.update(chunk)
+            if declared_size is not None and size != declared_size:
+                raise TtsPrivateApiError(
+                    "TTS artifact Content-Length does not match the received size",
+                    status=502,
+                )
             media_type = (
                 response.getheader("Content-Type", "application/octet-stream")
                 .split(";", 1)[0]
