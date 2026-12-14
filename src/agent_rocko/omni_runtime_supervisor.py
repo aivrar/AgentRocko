@@ -32,6 +32,7 @@ from agent_rocko.global_resource_contracts import (
 )
 from agent_rocko.private_worker_lifecycle import (
     DEFAULT_PRIVATE_WORKER_HEARTBEAT_SECONDS,
+    PrivateWorkerError,
     PrivateWorkerHeartbeat,
     PrivateWorkerLifecycleAuthority,
     PrivateWorkerSnapshot,
@@ -782,7 +783,17 @@ class MiniMaxMusic3Supervisor:
         heartbeat = self._heartbeat
         self._heartbeat = None
         if heartbeat is not None:
-            heartbeat.stop()
+            try:
+                heartbeat.stop()
+            except PrivateWorkerError as error:
+                # The heartbeat stop event is already set. Continue exact worker cleanup.
+                note_failure(
+                    "omni.minimax_heartbeat_stop_delayed",
+                    "The MiniMax heartbeat did not stop before worker cleanup.",
+                    component="omni_runtime_supervisor",
+                    error=error,
+                    code="omni.minimax_heartbeat_stop_delayed",
+                )
         process = self._process
 
         def graceful_stop() -> Mapping[str, Any]:
