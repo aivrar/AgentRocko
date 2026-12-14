@@ -702,13 +702,15 @@ class RuntimeUpdateJobs:
                     return
 
     def _make_room(self):
-        """A full history never stops an update: the oldest finished check or CLI record goes.
+        """Evict the oldest finished check or CLI record with no pending chat notice.
 
         Deferred records stay, because they hold a prepared review someone may still approve.
         Native records stay for the user, because removing one can drop prepared downloads.
         No cache collection runs here: this is inside submit's lock, under the client's 15 s
         limit, and a large delete on a slow disk must not time out a switch back.
         """
+        from .runtime_update_delivery import _has_matching_refusal
+
         # CLI25: a damaged or malformed record is never evicted here: it is noted, skipped and left as saved.
         rows = []
         for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
@@ -720,7 +722,11 @@ class RuntimeUpdateJobs:
             if problem is not None:
                 self._note_unreadable(checked.document_id, problem)
                 continue
-            if row.document['state'] in TERMINAL - {'deferred'} and row.document['request']['action'] in ROOM_ACTIONS:
+            doc = row.document
+            if doc['state'] in TERMINAL - {'deferred'} and doc['request']['action'] in ROOM_ACTIONS:
+                if (doc.get('chat_delivery_origin') and not doc.get('chat_delivery_receipt')
+                        and not _has_matching_refusal(doc)):
+                    continue
                 rows.append(row)
         rows.sort(key=lambda row: row.document['created_at_ns'])
         for row in rows:
