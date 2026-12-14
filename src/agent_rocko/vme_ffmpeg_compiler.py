@@ -3236,18 +3236,6 @@ def compile_vme_ffmpeg_plan(
                     "start": starts[index],
                     "end": layer_end,
                     "blend": blend,
-                    "keyed": any(
-                        isinstance(effect, Mapping)
-                        and effect.get("enabled", True) is not False
-                        and str(effect.get("type", "") or "").lower() == "key_color"
-                        for effect in [*(clip.get("track_effects") or []), *(clip.get("effects") or [])]
-                    ),
-                    "opacity": _bounded(
-                        clip.get("track_opacity", clip.get("opacity", 1.0)),
-                        1.0,
-                        0.0,
-                        1.0,
-                    ),
                     "sequence": index,
                 }
             )
@@ -3349,21 +3337,12 @@ def compile_vme_ffmpeg_plan(
         visual_layers.append(
             {
                 "label": f"[vx{transition_index}]",
-                "keyed": keyed_transition,
                 "track": int(row["track"]),
                 "start": float(row["start"]),
                 "end": float(row["boundary"]),
                 "blend": str(
                     outgoing_clip.get("blend_mode", "normal") or "normal"
                 ).lower(),
-                "opacity": _bounded(
-                    outgoing_clip.get(
-                        "track_opacity", outgoing_clip.get("opacity", 1.0)
-                    ),
-                    1.0,
-                    0.0,
-                    1.0,
-                ),
                 "sequence": len(clips) + transition_index,
             }
         )
@@ -3403,9 +3382,8 @@ def compile_vme_ffmpeg_plan(
                 f"{previous}{layer['label']}overlay=x=0:y=0:eof_action=pass:"
                 f"enable='{enable}'{next_label}"
             )
-        elif layer.get("keyed"):
-            # FFmpeg's blend ignores the keyed foreground alpha. Blend the
-            # colors, then use the original key/opacity alpha as the mask.
+        else:
+            # Apply the foreground alpha after calculating the blend color.
             parts.extend((
                 f"{previous}split=2[bgblend{stage}][bgoverlay{stage}]",
                 f"{layer['label']}split=2[fgblend{stage}][fgmask{stage}]",
@@ -3419,12 +3397,6 @@ def compile_vme_ffmpeg_plan(
                 f"[bgoverlay{stage}][masked{stage}]"
                 f"overlay=x=0:y=0:eof_action=pass:enable='{enable}'{next_label}",
             ))
-        else:
-            parts.append(
-                f"{previous}{layer['label']}blend=all_mode={layer['blend']}:"
-                f"all_opacity={layer['opacity']:.6f}:shortest=0:repeatlast=0:"
-                f"enable='{enable}'{next_label}"
-            )
         previous = next_label
 
     text_count = 0
