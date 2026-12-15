@@ -32,6 +32,7 @@ from .mediated_tool_contracts import (
 
 
 EXECUTION_SOURCE_VERSION = "1.0.0"
+UNARCHIVED_RESULT_NOTICE = {"notice": "The result could not be kept for paging."}
 EXECUTION_EVENT_TYPES = frozenset({
     "mediated_tool.prepared", "mediated_tool.succeeded", "mediated_tool.failed",
     "mediated_tool.indeterminate", "orchestrator.workload.output_recorded",
@@ -432,7 +433,7 @@ class ExecutionSourceReader:
                 artifact = None
             elif "result_overflow" in event.payload:
                 # Older or undelivered exchange: its terminal artifact is a private pre-truncation head.
-                inline = canonical_bytes({"notice": "The result could not be kept for paging."})
+                inline = canonical_bytes(UNARCHIVED_RESULT_NOTICE)
                 artifact = None
         _identifier(owner)
         metadata = {
