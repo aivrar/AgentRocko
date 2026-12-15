@@ -317,7 +317,8 @@ def main():
                 return 1
         account = client.account().account
         if account is None or account.model_dump(mode="json", by_alias=True).get("type") != "chatgpt":
-            emit("turn.failed", error={"message": "Sign in with ChatGPT in Agent Rocko."})
+            emit("turn.failed", error={"code": "authentication_error",
+                                       "message": "Sign in with ChatGPT in Agent Rocko."})
             return 1
         if args.login:
             return 0
