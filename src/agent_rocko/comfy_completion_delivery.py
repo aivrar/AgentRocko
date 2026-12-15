@@ -286,6 +286,7 @@ class ComfyCompletionDelivery:
                         continue
                     revision = getattr(row, 'revision', None)
                     if ('chat_delivery_origin' in row.document.get('donor_provenance', {})
+                            and row.document_id not in self._pending
                             and not _has_matching_refusal(row.document)
                             and (revision is None or self._settled.get(row.document_id) != revision)):
                         self._admit_locked(row.document_id)
