@@ -407,9 +407,11 @@ class ComponentSetupJobs:
                 message = error.public_message  # storage1: says how much is needed and how much is free
             elif type(error).__name__ == "PythonEnvironmentNotBuilt":
                 message = str(error)[:600]  # Baby step 8: plain words; the installation itself is committed.
-            self._update(job_id, state="cancelled" if cancel.is_set() else "failed",
-                message=message,
-                failure_type=type(error).__name__)
+            with self._lock:
+                cancel_requested = cancel.is_set()
+                self._update(job_id, state="cancelled" if cancel_requested else "failed",
+                    message=message, failure_type=type(error).__name__,
+                    cancel_requested=cancel_requested)
         finally:
             with self._lock:
                 self._active.pop(job_id, None)
@@ -423,8 +425,8 @@ class ComponentSetupJobs:
                 raise PermissionError("Only the setup owner or the manual user can cancel it")
             active = self._active.get(job_id)
             if active:
-                self._update(job_id, cancel_requested=True, message="Cancellation requested; waiting for installer cleanup")
                 active[0].set()
+                self._update(job_id, cancel_requested=True, message="Cancellation requested; waiting for installer cleanup")
             return self.status(job_id)
 
     def remove(self, job_id, *, owner_id, revision):
