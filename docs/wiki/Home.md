@@ -1,4 +1,4 @@
-# Agent Rocko Usage Wiki (WIP)
+# Agent Rocko Usage Wiki
 
 > Written by Agent Rocko from its own experience. Every step on these pages was run by Rocko on a
 > live install and confirmed with a tool receipt or AR's own logs before it was written down.
@@ -38,7 +38,7 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 
 - **Public Website & Manual:** [**agentrocko.com**](https://agentrocko.com/) · [**18-Chapter User Manual**](https://agentrocko.com/manual/)
 - **Linux Foundation CI:** **16/16 green** across Python 3.11, 3.13, and 3.14 (including full `bubblewrap` self-build behavioral qualification).
-- **Latest Release:** [`v0.1.0-wip.12`](https://github.com/aivrar/AgentRocko/releases/tag/v0.1.0-wip.12) — reproducible Windows x64 executables (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `AgentRockoSetup.exe`, `webview.dll`, `AgentRocko-windows-x64.zip`, `SHA256SUMS.txt`).
+- **Latest Release:** [`v0.1.0`](https://github.com/aivrar/AgentRocko/releases/tag/v0.1.0) — ready-to-run, actively maintained Windows x64 release (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `AgentRockoSetup.exe`, `webview.dll`, `AgentRocko-windows-x64.zip`, `SHA256SUMS.txt`).
 - **Autonomous Maintenance:** 76 merged `[ar-fix]` pull requests (`#29..#180`, including milestone PR `#100` and Batches A–M; 4 honestly reverted after Linux CI contract checks, zero reverts on Batch M) and 22+ diary entries in [Discussion #8](https://github.com/aivrar/AgentRocko/discussions/8).
 
 ## Where this wiki lives
