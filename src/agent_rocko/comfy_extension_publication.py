@@ -253,31 +253,33 @@ class ComfyExtensionPublication:
         """Restore the pre-publication state without deleting either source."""
         plan = journal['plan']
         write_record(self.root, 'pending.json', {'transaction_id': journal['transaction_id']})
-        folder = self._folder(journal['transaction_id'])
-        target = self.inventory.root/plan['target_name']
-        previous = folder/'previous'
-        old_target = self.inventory.root/plan['old_name'] if plan['old_name'] else None
-        current = _snapshot(target, lambda: None)
-        backup = _snapshot(previous, lambda: None)
-        # Before any rename, the old package can still occupy the target name.
-        unchanged = old_target == target and current == plan['old'] and backup is None
-        if current is not None and not unchanged:
-            if current != plan['new']:
-                raise ComfyExtensionError('Publication target changed; preserve it for manual recovery')
-            if (folder/'rejected').exists():
-                raise ComfyExtensionError('Publication recovery already holds a rejected tree; inspect it')
-            os.rename(target, folder/'rejected')
-            _fsync_directory(self.inventory.root)
-            _fsync_directory(folder)
-        if backup is not None:
-            if backup != plan['old'] or old_target is None or old_target.exists():
-                raise ComfyExtensionError('Previous extension identity changed; preserve it for manual recovery')
-            os.rename(previous, old_target)
-            _fsync_directory(self.inventory.root)
-            _fsync_directory(folder)
-        elif old_target is not None and _snapshot(old_target, lambda: None) != plan['old']:
-            raise ComfyExtensionError('Previous extension is unavailable; publication recovery is incomplete')
-        self._set_installed(plan['name'], plan['previous_component'])
+        # Staging never changes the live package or its installed receipt.
+        if journal['phase'] != 'staging':
+            folder = self._folder(journal['transaction_id'])
+            target = self.inventory.root/plan['target_name']
+            previous = folder/'previous'
+            old_target = self.inventory.root/plan['old_name'] if plan['old_name'] else None
+            current = _snapshot(target, lambda: None)
+            backup = _snapshot(previous, lambda: None)
+            # Before any rename, the old package can still occupy the target name.
+            unchanged = old_target == target and current == plan['old'] and backup is None
+            if current is not None and not unchanged:
+                if current != plan['new']:
+                    raise ComfyExtensionError('Publication target changed; preserve it for manual recovery')
+                if (folder/'rejected').exists():
+                    raise ComfyExtensionError('Publication recovery already holds a rejected tree; inspect it')
+                os.rename(target, folder/'rejected')
+                _fsync_directory(self.inventory.root)
+                _fsync_directory(folder)
+            if backup is not None:
+                if backup != plan['old'] or old_target is None or old_target.exists():
+                    raise ComfyExtensionError('Previous extension identity changed; preserve it for manual recovery')
+                os.rename(previous, old_target)
+                _fsync_directory(self.inventory.root)
+                _fsync_directory(folder)
+            elif old_target is not None and _snapshot(old_target, lambda: None) != plan['old']:
+                raise ComfyExtensionError('Previous extension is unavailable; publication recovery is incomplete')
+            self._set_installed(plan['name'], plan['previous_component'])
         journal = self._save(journal, 'recovered')
         self.pending.unlink(missing_ok=True)
         _fsync_directory(self.root)
