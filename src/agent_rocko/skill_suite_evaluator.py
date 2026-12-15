@@ -111,7 +111,7 @@ def _value_ok(value: Any, kind: str) -> bool:
 def grade_strict_json(text: str, fields: Sequence[Sequence[str]]) -> bool:
     try:
         data = json.loads(
-            text.strip(),
+            text,
             parse_constant=_reject_constant,
             object_pairs_hook=_reject_duplicate_keys,
         )
