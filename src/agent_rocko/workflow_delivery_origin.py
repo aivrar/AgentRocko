@@ -139,10 +139,22 @@ def resolve_workflow_continuation(runtime, context, *, owner_capsule_id, command
             return {"root_id": notice.as_dict()["stage"]["root_id"]}
         workflow_id = content["completion"]["workflow_id"]
         notice = runtime.completion_notice(workflow_id)
-        if (notice is None or notice.request_id != request_id
-                or notice.content != source.payload["content"]):
+        if notice is None or notice.request_id != request_id:
             raise PermissionError("workflow origin notification provenance mismatch")
-        if notice.as_dict()["completion"]["status"] == "cancelled":
+        current = notice.as_dict()
+        if notice.content != source.payload["content"]:
+            from .orchestration_workflow import JOB_REPORT_UNAVAILABLE
+            from .workflow_completion_notice import _canonical
+
+            # A transient job-report read failure can change this optional field mid-turn.
+            unavailable = {"schema_version": 1, "unavailable": {"line": JOB_REPORT_UNAVAILABLE}}
+            if (
+                _canonical(content) != source.payload["content"]
+                or unavailable not in (content.get("job_report"), current.get("job_report"))
+                or _canonical({**content, "job_report": None}) != _canonical({**current, "job_report": None})
+            ):
+                raise PermissionError("workflow origin notification provenance mismatch")
+        if current["completion"]["status"] == "cancelled":
             raise PermissionError("a cancelled workflow cannot launch automatic follow-up work")
     else:
         if user_turn_only:
