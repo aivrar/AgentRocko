@@ -64,7 +64,8 @@ def _run_alone(names, root=None, ran=None):
         command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--only", name]
         try:
             done = subprocess.run(command + ([] if root is None else [str(root)]), stdin=subprocess.DEVNULL,
-                                  capture_output=True, text=True, timeout=left, cwd=tempfile.gettempdir())
+                                  capture_output=True, text=True, errors="replace", timeout=left,
+                                  cwd=tempfile.gettempdir())
             output, code = done.stdout, done.returncode
             sys.stderr.write(done.stderr[-20000:])
         except subprocess.TimeoutExpired:
@@ -206,6 +207,7 @@ def _run_together(root=Path("/candidate/src/agent_rocko/self_build_tests"), *, e
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                errors="replace",
                 cwd=tempfile.gettempdir(),
                 pass_fds=(reply_fd,),
             )
