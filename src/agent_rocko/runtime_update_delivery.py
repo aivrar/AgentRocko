@@ -4,6 +4,7 @@ from collections.abc import Mapping
 import hashlib
 import json
 import re
+import time
 
 from .contract_spine.json_value import thaw_json_value
 from .harness_event_store import HarnessEventSpec, HarnessExecutionLeaseUnavailable, session_stream_id
@@ -157,10 +158,22 @@ class RuntimeUpdateDelivery:
             key = (row.document_schema, row.document_id)
             if (not doc.get('chat_delivery_origin') or _has_matching_refusal(doc)
                     or self._seen.get(key) == row.revision
-                    or self._given_up.get(key) == row.revision
-                    or doc['state'] not in _STATES):
+                    or self._given_up.get(key) == row.revision):
                 continue
             try:
+                if doc['state'] not in _STATES:
+                    if controller is not self.jobs:
+                        continue
+                    status = controller.status(row.document_id)
+                    if (status['active'] or status['revision'] != row.revision
+                            or status['state'] not in _STATES):
+                        continue
+                    saved = thaw_json_value(doc)
+                    saved.update(state=status['state'], result=status['result'],
+                                 message=status['message'], updated_at_ns=time.time_ns())
+                    digest = hashlib.sha256(f'{row.document_id}:{row.revision}'.encode()).hexdigest()
+                    row = controller.store.save(row.document_id, saved, expected_revision=row.revision,
+                                                command_id='runtime-notice-recover-' + digest)
                 if self._deliver(controller, row):
                     self._seen[key] = row.revision
                     if len(self._seen) > 64:
