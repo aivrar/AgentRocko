@@ -120,7 +120,7 @@ def recall_conversation(fabric, capsule, prompt, snapshot, check):
                 'truncated': len(content) > 768}
         candidate = {**value, 'schema_version': 3, 'history': [*hits, item]}
         if len(json.dumps(candidate, ensure_ascii=False, separators=(',', ':')).encode()) > 4096:
-            break
+            continue
         hits.append(item)
         seen.add(hit.sequence)
         if len(hits) == _EXCERPTS:
