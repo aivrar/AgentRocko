@@ -430,6 +430,7 @@ def _write(authority, fabric, experiment_id, relative, *, principal_id, expected
     with _execution(fabric, experiment_id):
         root = bound_workspace_root(authority, binding)
         path, relative = _path(root, relative)
+        image = image or (raw is None and relative.lower().endswith(IMAGE_SUFFIXES))
         current, metadata = _read(path, image)
         digest = None if raw is None else hashlib.sha256(raw).hexdigest()
         result = {
