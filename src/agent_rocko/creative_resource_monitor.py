@@ -112,7 +112,7 @@ class CreativeResourceLifecycleMonitor:
         self._state_lock = threading.Lock()
         self._cycle_lock = threading.Lock()
         self._thread: threading.Thread | None = None
-        self._tts_cursor: str | None = None
+        self._tts_cursor: int | None = None
         self._comfy_cursor: str | None = None
 
     def _log(
@@ -192,23 +192,34 @@ class CreativeResourceLifecycleMonitor:
                 "cycle_complete": False,
             }
 
-        page = self.authority.active_record_page(
+        page = self.authority.active_record_page_checked(
             capability_id="tts.synthesize",
-            after_operation_id=self._tts_cursor,
+            after_rowid=self._tts_cursor,
             limit=self.page_size,
         )
         reconciled = 0
         released = 0
         retained = 0
         scanned = 0
-        last_operation_id: str | None = None
+        last_rowid: int | None = None
         stop_requested = False
-        for record in page:
+        for check in page:
             if self._stop_event.is_set():
                 stop_requested = True
                 break
             scanned += 1
-            last_operation_id = record.operation_id
+            last_rowid = check.rowid
+            record = check.record
+            if record is None:
+                retained += 1
+                self._log(
+                    "creative.resource_monitor.tts_retained",
+                    "retained",
+                    {"error_type": type(check.error).__name__},
+                    operation_id=check.operation_id,
+                    level="WARNING",
+                )
+                continue
             if record.status != "active" or record.external_job_id is None:
                 retained += 1
                 continue
@@ -264,11 +275,10 @@ class CreativeResourceLifecycleMonitor:
                     level="WARNING",
                 )
         cycle_complete = not stop_requested and len(page) < self.page_size
-        self._tts_cursor = (
-            None
-            if cycle_complete
-            else last_operation_id or self._tts_cursor
-        )
+        if cycle_complete:
+            self._tts_cursor = None
+        elif last_rowid is not None:
+            self._tts_cursor = last_rowid
         return {
             "enabled": True,
             "runtime_ready": True,
