@@ -83,7 +83,10 @@ class LoopbackRelay:
             while not self.stop_requested.is_set() and time.monotonic() < deadline:
                 for key, mask in self.selector.select(0.1):
                     if key.fileobj is self.listener:
-                        incoming, address = self.listener.accept()
+                        try:
+                            incoming, address = self.listener.accept()
+                        except (BlockingIOError, ConnectionAbortedError, ConnectionResetError):
+                            continue
                         if address[0] != self.peer or len(self.connections) >= 2 * self.limit:
                             incoming.close()
                             continue
