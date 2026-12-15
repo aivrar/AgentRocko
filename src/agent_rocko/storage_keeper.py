@@ -235,12 +235,11 @@ class StorageKeeper:
             except OSError as error:  # The pass still runs; its account is tried again at the end.
                 self.service._note("record", error)
             for step in STEPS:
-                cut = self._why_not_go_on()
+                view, cut = self._category(step, totals)
                 if cut is not None:
                     stopped = cut == "ar_stopping"
                     unreadable = cut == "settings_unreadable"
                     break
-                view = self._category(step, totals)
                 if view is None:
                     stopped = True
                     break
@@ -281,17 +280,20 @@ class StorageKeeper:
                   "categories_done": done})
 
     def _category(self, step, totals):
-        """One step through the service runner; waits while a page or Rocko run holds it. None when stopped."""
-        while not self._stopping.is_set():
+        """Return (view, cut reason), checking the settings before every attempt to take the runner."""
+        while True:
+            cut = self._why_not_go_on()
+            if cut is not None:
+                return None, cut
             try:
-                return self.service.keeper_category(step, totals, self.category_seconds, self._should_stop)
+                view = self.service.keeper_category(step, totals, self.category_seconds, self._should_stop)
+                return view, None
             except StorageBusy:
                 self._sleep(BUSY_LOOK_SECONDS)
             except ApplicationServiceError as error:
                 if error.code == "storage.stopping":
-                    return None  # AR is stopping: the service takes no new run.
+                    return None, None  # AR is stopping: the service takes no new run.
                 raise
-        return None
 
     # --- what the page shows ------------------------------------------------------------------------------------------
 
