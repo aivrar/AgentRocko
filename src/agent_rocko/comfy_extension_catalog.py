@@ -74,6 +74,15 @@ def _text(value, maximum):
     return value[:maximum] if isinstance(value, str) else ''
 
 
+def _utf16_prefix(value, maximum):
+    units = 0
+    for index, character in enumerate(value):
+        units += 2 if ord(character) > 0xFFFF else 1
+        if units > maximum:
+            return value[:index]
+    return value
+
+
 def _repository(value):
     if not isinstance(value, str):
         return None
@@ -228,8 +237,15 @@ class ComfyExtensionCatalog:
             'catalog_revision': value['revision'], 'query': query, 'node_class': node_class,
             'stale': stale, 'warning': warning, 'total_matches': len(matches),
             'skipped_entries': value['skipped_entries'], 'source_sha256': dict(value['source_sha256']),
-            'entries': [{**row, 'provided_nodes': list(row['provided_nodes'][:50]),
-                         'declared_node_match': node_class is not None,
-                         'installation_available': False} for row in matches[:limit]],
+            'entries': [
+                {**row,
+                 'title': _utf16_prefix(row['title'], 240),
+                 'description': _utf16_prefix(row['description'], 600),
+                 'provided_nodes': [name for name in row['provided_nodes'][:50]
+                                    if _utf16_prefix(name, 240) == name],
+                 'declared_node_match': node_class is not None,
+                 'installation_available': False}
+                for row in matches[:limit]
+            ],
             'has_more': len(matches) > limit, 'effects': {'installs_code': False, 'changes_dependencies': False},
         }
