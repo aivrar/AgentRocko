@@ -104,7 +104,11 @@ def _reservations(store):
                     raise  # A live writer's incomplete reservation is unsafe.
             continue  # Disk usage already includes abandoned written bytes.
         reserved[category] += row['reserved_bytes']
-        unwritten += row['reserved_bytes'] - written
+        remaining = row['reserved_bytes'] - written
+        if remaining:
+            with _locked_owner(store.temporary_root, name) as abandoned:
+                if abandoned is None:
+                    unwritten += remaining
     return reserved, unwritten, unknown
 
 
