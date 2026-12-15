@@ -14,6 +14,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path, PureWindowsPath
+from queue import Empty, SimpleQueue
 import re
 import subprocess
 import sys
@@ -626,6 +627,7 @@ class WindowsLiveBrowserController:
         self._profile_dir = profile_dir or _default_profile_dir()
         self._lock = threading.RLock()
         self._proc: subprocess.Popen | None = None
+        self._stdout_lines: SimpleQueue[str] = SimpleQueue()
         self._seq = 0
 
     def available(self) -> bool:
@@ -655,15 +657,31 @@ class WindowsLiveBrowserController:
             text=True,
             bufsize=1,
         )
+        stdout = self._proc.stdout
+        assert stdout is not None
+        lines: SimpleQueue[str] = SimpleQueue()
+        self._stdout_lines = lines
+
+        def read_stdout() -> None:
+            try:
+                with stdout:
+                    for line in iter(stdout.readline, ""):
+                        lines.put(line)
+            except (OSError, UnicodeError):
+                pass
+            finally:
+                lines.put("")
+
         # Wait briefly for ready event
         deadline = time.monotonic() + 20.0
-        while time.monotonic() < deadline:
-            if self._proc.poll() is not None:
-                self._proc = None
-                raise RuntimeError("Windows Live Browser host exited before ready")
-            line = self._proc.stdout.readline() if self._proc.stdout else ""
+        threading.Thread(target=read_stdout, name="ar-live-browser-stdout", daemon=True).start()
+        while True:
+            line = self._read_host_line(deadline)
+            if line is None:
+                break
             if not line:
-                continue
+                self._terminate_proc()
+                raise RuntimeError("Windows Live Browser host exited before ready")
             try:
                 ev = json.loads(line)
             except ValueError:
@@ -696,6 +714,19 @@ class WindowsLiveBrowserController:
             except Exception:
                 pass
 
+    def _read_host_line(self, deadline: float) -> str | None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        try:
+            line = self._stdout_lines.get(timeout=remaining)
+        except Empty:
+            return None
+        if not line:
+            # Keep EOF visible to subsequent commands on the same host.
+            self._stdout_lines.put(line)
+        return line
+
     def _call(self, payload: dict) -> dict:
         assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
         self._seq += 1
@@ -703,8 +734,10 @@ class WindowsLiveBrowserController:
         self._proc.stdin.write(json.dumps({"id": req_id, **payload}) + "\n")
         self._proc.stdin.flush()
         deadline = time.monotonic() + 25.0
-        while time.monotonic() < deadline:
-            line = self._proc.stdout.readline()
+        while True:
+            line = self._read_host_line(deadline)
+            if line is None:
+                break
             if not line:
                 raise RuntimeError("Windows Live Browser closed unexpectedly")
             try:
