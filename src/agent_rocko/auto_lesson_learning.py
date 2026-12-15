@@ -66,8 +66,8 @@ def _rows(memory_store, sql, parameters, check):
         return connection.execute(sql, parameters).fetchall()
 
 
-def _active_auto_lessons(memory_store, capsule_id, check):
-    """Unarchived auto-lessons the cap may archive: tagged, not read-only and not pinned."""
+def _active_auto_lessons(memory_store, capsule_id, check, *, include_pinned=False):
+    """Unarchived, writable auto-lessons. Pinned lessons are included only for roll-up."""
     rows = _rows(memory_store, "SELECT memory_id,revision,tags,attributes FROM records "
                  "WHERE capsule_id=? AND archived=0 AND instr(' '||tags||' ',?)>0",
                  (capsule_id, f" {AUTO_LESSON_TAG} "), check)
@@ -81,7 +81,7 @@ def _active_auto_lessons(memory_store, capsule_id, check):
             continue  # Unreadable metadata is never archived automatically.
         if not isinstance(attributes, dict) or attributes.get("read_only") is True:
             continue
-        if attributes.get("recall_mode") == "pinned":
+        if not include_pinned and attributes.get("recall_mode") == "pinned":
             continue
         expires = attributes.get("valid_to_ms")
         lessons.append({"memory_id": row["memory_id"], "revision": row["revision"],
@@ -307,7 +307,7 @@ def rollup_retired_lessons(memory_store, *, source_capsule_ids, target_capsule_i
         sources = sources[:MAX_ROLLUP_SOURCE_CAPSULES]
         candidates = []
         for capsule_id in sources:
-            for lesson in _active_auto_lessons(memory_store, capsule_id, check):
+            for lesson in _active_auto_lessons(memory_store, capsule_id, check, include_pinned=True):
                 if lesson["valid_to_ms"] is not None and lesson["valid_to_ms"] <= now_ms:
                     continue
                 try:
