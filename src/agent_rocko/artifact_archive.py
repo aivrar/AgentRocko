@@ -114,7 +114,8 @@ def export_media_bundle(
                 # Media is already compressed; store it. Deflate small text/data.
                 info.compress_type = (zipfile.ZIP_STORED if verified.media_type.lower().startswith(_MEDIA_FAMILIES)
                                       else zipfile.ZIP_DEFLATED)
-                with archive.open(info, "w", force_zip64=verified.size_bytes >= 2 ** 31 - 1) as output:
+                info.file_size = verified.size_bytes
+                with archive.open(info, "w") as output:
                     for chunk in store.iter_verified_range(verified, cancel_check=cancel_check):
                         output.write(chunk)
                 members.append({"name": member_name, "artifact_id": verified.artifact_id, "sha256": verified.sha256,
