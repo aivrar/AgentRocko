@@ -227,10 +227,18 @@ def observation_evidence(fabric, receipt, *, observed_outputs=None, include_exec
             _require(hashlib.sha256(raw).hexdigest() == artifact.sha256)
             result = json.loads(raw)
             if skill is not None:
-                _require(type(result) is dict and result.get('capability_id') == 'orchestrators.read'
-                         and result.get('ok') is True)
                 observation['result_artifact_sha256'] = artifact.sha256
                 observation['action'] = skill
+                # The mediator records a completed call even when it refuses the reply for size.
+                if (type(result) is dict and set(result) == {'ok', 'status', 'error'}
+                        and result['ok'] is False and result['status'] == 413
+                        and type(result['error']) is dict
+                        and result['error'].get('code') == 'tool.response_too_large'):
+                    observation['projection'] = 'result_too_large'
+                    value['observations'].append(observation)
+                    continue
+                _require(type(result) is dict and result.get('capability_id') == 'orchestrators.read'
+                         and result.get('ok') is True)
                 try:
                     _skill(skill, result.get('result'))
                 except _UnsupportedShape:
