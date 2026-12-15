@@ -356,10 +356,11 @@ def _validate_ownership(
 
 def _path_in_scope(watched: str, owned: str) -> bool:
     """True when ``watched`` equals ``owned`` or lives under its directory."""
-    if watched == owned:
-        return True
-    prefix = owned if owned.endswith("/") else owned + "/"
-    return watched.startswith(prefix)
+    normalized_watched = _normalize_path(watched)
+    normalized_owned = _normalize_path(owned)
+    if normalized_watched is None or normalized_owned is None:
+        return False
+    return normalized_watched == normalized_owned or normalized_watched.startswith(normalized_owned + "/")
 
 
 def _normalize_path(value: str) -> str | None:
