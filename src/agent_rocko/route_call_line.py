@@ -19,7 +19,7 @@ from contextlib import contextmanager
 
 from .model_cancellation import raise_model_cancellation
 from .step_lease import current as current_step_lease
-from .model_provider import ModelRouteBusy
+from .model_provider import ModelProviderError, ModelRouteBusy
 
 _TICK_SECONDS = 0.25  # Only a fallback; a release or a departure wakes the line at once.
 _CALL_CLASS = contextvars.ContextVar("route_call_class", default=("batch", None))
@@ -165,6 +165,11 @@ class RouteCallLine:
                             raise
                         if on_wait is not None:
                             on_wait(error)
+                    except ModelProviderError as error:
+                        # Another call can start a cooldown between ready() and slot admission.
+                        if (stopping or left or error.status_code != 429
+                                or cooldown_left is None or not cooldown_left()):
+                            raise
                 waited = True
                 if resume_clock is None and hold_clock is not None:
                     resume_clock = hold_clock()
