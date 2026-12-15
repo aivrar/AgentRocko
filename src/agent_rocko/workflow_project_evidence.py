@@ -148,23 +148,29 @@ def capture(controller, *, owner, requested, context):
         raise PermissionError('Project evidence calling resource lease changed')
     store = controller.fabric.event_store
     stream = operation_stream_id(authority.session, context.operation_id)
-    page = store.read_stream_events_by_type(stream, 'mediated_tool.prepared', limit=64, newest=True)
-    for event in reversed(page):
-        inv = event.payload.get('invocation', {})
-        if (inv.get('tool_id') != 'application.vme.projects.observe'
-                or inv.get('workload_id') != workload.workload_id
-                or inv.get('workload_attempt') != workload.attempt
-                or inv.get('lease_id') != workload.lease_id
-                or inv.get('fencing_token') != workload.fencing_token):
-            continue
-        args = json.loads(inv['arguments']['payload_json'])
-        if args.get('action') != 'load' or args.get('project') != requested['project']:
-            continue
-        events = store.read_correlation(stream, event.correlation_id)
-        terminals = [e for e in events if e.event_type in {'mediated_tool.succeeded', 'mediated_tool.failed', 'mediated_tool.indeterminate'}]
-        if len(terminals) != 1 or terminals[0].event_type != 'mediated_tool.succeeded':
-            raise ValueError('The selected native project read did not succeed; load it again')
-        return _derive(controller, owner, requested, event, terminals[0])[0]
+    before_sequence = None
+    while True:
+        page = store.read_stream_events_by_type(
+            stream, 'mediated_tool.prepared', before_sequence=before_sequence, limit=64, newest=True)
+        for event in reversed(page):
+            inv = event.payload.get('invocation', {})
+            if (inv.get('tool_id') != 'application.vme.projects.observe'
+                    or inv.get('workload_id') != workload.workload_id
+                    or inv.get('workload_attempt') != workload.attempt
+                    or inv.get('lease_id') != workload.lease_id
+                    or inv.get('fencing_token') != workload.fencing_token):
+                continue
+            args = json.loads(inv['arguments']['payload_json'])
+            if args.get('action') != 'load' or args.get('project') != requested['project']:
+                continue
+            events = store.read_correlation(stream, event.correlation_id)
+            terminals = [e for e in events if e.event_type in {'mediated_tool.succeeded', 'mediated_tool.failed', 'mediated_tool.indeterminate'}]
+            if len(terminals) != 1 or terminals[0].event_type != 'mediated_tool.succeeded':
+                raise ValueError('The selected native project read did not succeed; load it again')
+            return _derive(controller, owner, requested, event, terminals[0])[0]
+        if len(page) < 64:
+            break
+        before_sequence = page[0].sequence
     raise ValueError('No successful selected project load in this calling task; load it first')
 
 
