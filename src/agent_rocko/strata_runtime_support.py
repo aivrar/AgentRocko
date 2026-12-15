@@ -100,15 +100,8 @@ def prepare(native, companion, draft, native_name, cache, source_identity, draft
             if target.is_symlink() or marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 1024**2:
                 raise ValueError("Strata prepared cache has no valid completion record")
             saved = json.loads(marker.read_bytes())
-            files = manifest(target,inputs)
-            if saved != {'identity': ownership, 'files': files}:
-                # Earlier launchers could add this exact file after publication.
-                legacy_path = 'pack/expert-profile-40x256.bin'
-                profile = _neutral_expert_profile_bytes()
-                if files.get(legacy_path) == {'bytes': len(profile), 'sha256': hashlib.sha256(profile).hexdigest()}:
-                    del files[legacy_path]
-                if saved != {'identity': ownership, 'files': files}:
-                    raise ValueError("Strata prepared cache failed verification; release its owned cache before retrying")
+            if saved != {'identity': ownership, 'files': manifest(target,inputs)}:
+                raise ValueError("Strata prepared cache failed verification; release its owned cache before retrying")
             if {key:identity(path) for key,path in sources.items()} != inputs:
                 raise ValueError("Strata source changed during cache verification")
             print('AR Strata: verified prepared model reused',flush=True)
@@ -193,19 +186,23 @@ def _use_q4_lite(args, prepared, root):
     return False
 
 
-def _neutral_expert_profile_bytes(*, n_layer=40, n_expert=256):
-    """Serialize a neutral STRP expert profile for Qwen4's 40x256 shape."""
+def _ensure_neutral_expert_profile(pack_dir, *, n_layer=40, n_expert=256):
+    """Write a neutral STRP expert profile for non-48x512 shapes (e.g. Qwen4 40x256)."""
     import struct
-    ranked = [(layer, e) for e in range(n_expert) for layer in range(n_layer)]
-    table = [[-1] * n_expert for _ in range(n_layer)]
-    for slot, (layer, e) in enumerate(ranked):
-        table[layer][e] = slot
-    profile = bytearray(b'STRP' + struct.pack('<5I', 1, n_layer, n_expert, len(ranked), len(ranked)))
-    for layer, e in ranked:
-        profile.extend(struct.pack('<HH', layer, e))
-    for layer in range(n_layer):
-        profile.extend(struct.pack('<%di' % n_expert, *table[layer]))
-    return bytes(profile)
+    out = Path(pack_dir) / f'expert-profile-{n_layer}x{n_expert}.bin'
+    if not out.is_file():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        ranked = [(layer, e) for e in range(n_expert) for layer in range(n_layer)]
+        table = [[-1] * n_expert for _ in range(n_layer)]
+        for slot, (layer, e) in enumerate(ranked):
+            table[layer][e] = slot
+        with out.open('wb') as handle:
+            handle.write(b'STRP' + struct.pack('<5I', 1, n_layer, n_expert, len(ranked), len(ranked)))
+            for layer, e in ranked:
+                handle.write(struct.pack('<HH', layer, e))
+            for layer in range(n_layer):
+                handle.write(struct.pack('<%di' % n_expert, *table[layer]))
+    return out
 
 
 def _find_ple_gguf(primary_gguf):
@@ -226,7 +223,7 @@ def _find_ple_gguf(primary_gguf):
     return shard2 if shard2.is_file() else primary
 
 
-def engine_arguments(args, prepared, source, *, state, total_vram_mib, q4_lite=False):
+def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
     # Strata sizes its expert cache from the whole visible GPU. Leave at least
     # the unreserved portion, rather than silently consuming other allocations.
     reserve=max(args.gpu_reserve_mib,total_vram_mib-args.vram_budget_mib)
@@ -238,12 +235,8 @@ def engine_arguments(args, prepared, source, *, state, total_vram_mib, q4_lite=F
     active_native=trunk_native if (q4_lite and trunk_native.is_file()) else native
     ple_gguf=_find_ple_gguf(native)
     if q4_lite:
-        expert_profile = source/'data/expert-profile-40x256.bin'
-        if not expert_profile.is_file():
-            expert_profile = state/'expert-profile-40x256.bin'
-            temporary_profile = state/'expert-profile-40x256.writing'
-            temporary_profile.write_bytes(_neutral_expert_profile_bytes())
-            os.replace(temporary_profile, expert_profile)
+        candidate_profile = source/'data/expert-profile-40x256.bin'
+        expert_profile = candidate_profile if candidate_profile.is_file() else _ensure_neutral_expert_profile(prepared/'pack', n_layer=40, n_expert=256)
     else:
         expert_profile = source/'data/expert-profile.bin'
     values=['--pack',str(prepared/'pack'),'--native',str(active_native)]
@@ -319,9 +312,9 @@ def main():
     prepared=prepare(Path(args.native),Path(args.companion),Path(args.draft) if args.draft else None,
         args.native_name,Path(args.prepared_cache),args.source_identity,args.draft_identity,source)
     q4_lite=_use_q4_lite(args,prepared,root)
+    arguments=engine_arguments(args,prepared,source,total_vram_mib=total,q4_lite=q4_lite)
     state=Path(args.state);state.mkdir(parents=True,exist_ok=True)
     if state.is_symlink():raise ValueError('Strata state must not be a symlink')
-    arguments=engine_arguments(args,prepared,source,state=state,total_vram_mib=total,q4_lite=q4_lite)
     # Reopen our inherited AR log, not an independent unbounded native log.
     # The worker owns this append-only regular file and its existing rotation.
     # Upstream also reads its startup tail through this same proc descriptor.
