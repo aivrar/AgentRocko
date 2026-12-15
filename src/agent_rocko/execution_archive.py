@@ -14,6 +14,7 @@ from typing import Any
 from .execution_archive_sources import (
     EXECUTION_EVENT_TYPES,
     EXECUTION_SOURCE_VERSION,
+    UNARCHIVED_RESULT_NOTICE,
     ExecutionArchiveBudgetExhausted,
     ExecutionArchiveIntegrityError,
     ExecutionSourceReader,
@@ -440,11 +441,23 @@ class ExecutionArchiveIndex:
 
     @staticmethod
     def _verify_projection(row: sqlite3.Row, metadata: dict[str, Any]) -> None:
-        if row["metadata_json"] != canonical_bytes(metadata).decode("utf-8") or any(
-            row[key] != metadata[key] for key in ("record_id", "capsule_id", "stream_id", "sequence",
-                                                 "operation_id", "workload_id", "tool_id", "selector", "status")
-        ):
+        if any(row[key] != metadata[key] for key in (
+            "record_id", "capsule_id", "stream_id", "sequence", "operation_id",
+            "workload_id", "tool_id", "selector", "status",
+        )):
             raise ExecutionArchiveIntegrityError("Execution projection differs from canonical evidence")
+        indexed = row["metadata_json"]
+        if indexed == canonical_bytes(metadata).decode("utf-8"):
+            return
+        if metadata["selector"] == "result" and metadata["representation"] == "canonical_json":
+            # A delivery can be recorded after refresh indexed the terminal's notice.
+            pending = dict(metadata, content_sha256=digest(UNARCHIVED_RESULT_NOTICE),
+                           size_bytes=len(canonical_bytes(UNARCHIVED_RESULT_NOTICE)))
+            del pending["receipt_sha256"]
+            pending["receipt_sha256"] = digest(pending)
+            if indexed == canonical_bytes(pending).decode("utf-8"):
+                return
+        raise ExecutionArchiveIntegrityError("Execution projection differs from canonical evidence")
 
     def recall(self, record_id: str, *, authority: Callable[[], HistoricalRecallAuthority],
                offset: int = 0, limit: int = 4096,
