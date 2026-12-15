@@ -81,7 +81,7 @@ def _extract_single_json_object(content):
     return stripped
 
 
-def _candidate_id(content, *, combined=False, allow_qualified=False, allow_note=False):
+def _candidate_id(content, *, combined=False, allow_qualified=False, allow_note=True):
     if type(content) is not str or len(content.encode('utf-8')) > 4096:
         raise CandidateHandoffError('candidate handoff must be bounded JSON with candidate_id')
     def unique(pairs):
