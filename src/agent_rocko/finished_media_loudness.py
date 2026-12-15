@@ -23,8 +23,10 @@ def read_normalization_statistics(path: str | Path) -> dict[str, float] | None:
     if len(matches) != 1:
         raise ValueError('Loudness calibration did not return exactly one report')
     report = json.loads(matches[0])
-    ranges = {'input_i': (-99, 0), 'input_tp': (-99, 99), 'input_lra': (0, 99),
-              'input_thresh': (-99, 0)}
+    # Native loudness readings can be positive after a gain transform even
+    # though loudnorm's measured_I and measured_thresh options stop at zero.
+    ranges = {'input_i': (-99, 99), 'input_tp': (-99, 99), 'input_lra': (0, 99),
+              'input_thresh': (-99, 99)}
     result = {}
     for field, (low, high) in ranges.items():
         value = report.get(field)
@@ -44,6 +46,10 @@ def read_normalization_statistics(path: str | Path) -> dict[str, float] | None:
     offset = report.get('target_offset')
     if not isinstance(offset, str) or not math.isfinite(float(offset)) or not -99 <= float(offset) <= 99:
         raise ValueError('Loudness calibration returned an invalid target_offset')
+    if result['input_i'] > 0 or result['input_thresh'] > 0:
+        # These readings require dynamic normalization. The runtime still
+        # measures the encoded output against the requested targets.
+        return None
     result['target_offset'] = float(offset)
     return result
 
