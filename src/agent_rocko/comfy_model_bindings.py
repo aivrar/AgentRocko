@@ -168,8 +168,9 @@ class ComfyModelBindings:
         source = dict(source)
         identity, name, target = self._target(category, source)
         local = self.hub.resolve_downloaded_file(source, verify=not dry_run, check_active=check_active)
+        local_stat = local.stat()
         entry = {"binding_id": identity, "category": category, "name": name,
-                 "source": dict(source), "size_bytes": local.stat().st_size}
+                 "source": dict(source), "size_bytes": local_stat.st_size}
         result = {"binding": entry, "status": "planned" if dry_run else "bound",
                   "verified": not dry_run, "single_copy": True, "loads_weights": False, "downloads": False}
         if dry_run:
@@ -199,12 +200,14 @@ class ComfyModelBindings:
                 raise ComfyModelBindingError('This Comfy model name exists in more than one managed root')
             _directory(target.parent)
             check_active()
+            created_link = False
             if target.exists() or target.is_symlink():
                 if target.resolve() != target or not stat.S_ISREG(target.lstat().st_mode) or not target.samefile(local):
                     raise ComfyModelBindingError("Comfy model target already contains different content")
             else:
                 try:
                     os.link(local, target, follow_symlinks=False)
+                    created_link = True
                 except OSError as exc:
                     if exc.errno != errno.EXDEV or 'storage' in entry:
                         raise ComfyModelBindingError('The managed Comfy model link could not be created') from exc
@@ -220,20 +223,29 @@ class ComfyModelBindings:
                     else:
                         try:
                             os.link(local, target, follow_symlinks=False)
+                            created_link = True
                         except OSError as pin_error:
                             raise ComfyModelBindingError('The model volume cannot retain this Comfy model without copying it') from pin_error
-            if receipt.is_symlink():
-                raise ComfyModelBindingError("Comfy model receipt must not be a symlink")
-            # A failed receipt write leaves the exact immutable link recoverable
-            # by the same request; never overwrite or delete an unrelated target.
             temporary = None
             try:
+                if receipt.is_symlink():
+                    raise ComfyModelBindingError("Comfy model receipt must not be a symlink")
                 with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.receipts, delete=False) as stream:
                     temporary = Path(stream.name)
                     json.dump(entry, stream, sort_keys=True)
                     stream.flush()
                     os.fsync(stream.fileno())
                 os.replace(temporary, receipt)
+            except Exception as exc:
+                if created_link:
+                    try:
+                        if target.resolve() == target and os.path.samestat(target.lstat(), local_stat):
+                            target.unlink()
+                    except FileNotFoundError:
+                        pass
+                    except OSError as cleanup_error:
+                        exc.add_note(f"Could not roll back the new Comfy model link: {cleanup_error}")
+                raise
             finally:
                 if temporary is not None:
                     temporary.unlink(missing_ok=True)
