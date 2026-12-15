@@ -27,6 +27,9 @@ def network_addresses():
     addresses = set()
     try:
         addresses.update(r[4][0] for r in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
+    except (OSError, ValueError):
+        pass
+    try:
         if sys.platform == "linux":
             response = subprocess.run(["ip", "-j", "-4", "address", "show"], capture_output=True, timeout=3, check=True)
             if len(response.stdout) > 128 * 1024:
