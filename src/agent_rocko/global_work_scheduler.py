@@ -569,8 +569,9 @@ def admit_ready_frontier(
         maximum=MAX_FRONTIER_ADMISSIONS,
     )
     active_state = _id_set(active_workload_ids, "active_workload_id")
+    normalized = graph if isinstance(graph, GlobalWorkGraph) else GlobalWorkGraph.from_dict(graph)
     frontier = project_ready_frontier(
-        graph,
+        normalized,
         completed_workload_ids=completed_workload_ids,
         active_workload_ids=active_state,
         failed_workload_ids=failed_workload_ids,
@@ -634,14 +635,32 @@ def admit_ready_frontier(
                     item.request.requested.as_dict(),
                     reason,
                 ))
+    waiting = set(frontier.waiting_workload_ids)
+    dependency_failed = set(frontier.failed_dependency_workload_ids)
+    if dependency_failed and waiting:
+        # Follow dependency failures through pending workloads for this admission.
+        dependents: dict[str, list[str]] = {}
+        for item in normalized.items:
+            workload_id = item.request.workload_id
+            if workload_id in waiting:
+                for dependency in item.dependency_workload_ids:
+                    dependents.setdefault(dependency, []).append(workload_id)
+        blocked_queue = deque(dependency_failed)
+        while blocked_queue:
+            for workload_id in dependents.pop(blocked_queue.popleft(), []):
+                if workload_id in waiting:
+                    waiting.remove(workload_id)
+                    dependency_failed.add(workload_id)
+                    blocked_queue.append(workload_id)
+
     return GlobalFrontierAdmission(
         graph_id=frontier.graph_id,
         graph_revision=frontier.graph_revision,
         evaluated_at_ns=frontier.evaluated_at_ns,
         admitted=tuple(admitted),
         backpressured=tuple(backpressured),
-        waiting_workload_ids=frontier.waiting_workload_ids,
-        failed_dependency_workload_ids=frontier.failed_dependency_workload_ids,
+        waiting_workload_ids=tuple(sorted(waiting)),
+        failed_dependency_workload_ids=tuple(sorted(dependency_failed)),
         unevaluated_ready_workload_ids=(
             *deferred_same_owner,
             *(item.request.workload_id for item in frontier.ready[evaluated_count:]),
