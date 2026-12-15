@@ -115,17 +115,17 @@ class VmeMediaUploadStore:
     @staticmethod
     def _owned(connection: sqlite3.Connection, upload_id: str, owner_id: str) -> sqlite3.Row:
         row = connection.execute("SELECT * FROM uploads WHERE upload_id=?", (upload_id,)).fetchone()
-        if row is None or row["owner_id"] != owner_id:
+        if row is None or row["owner_id"] != owner_id or row["state"] == "expired":
             raise VmeMediaUploadError("vme.upload_not_found", "Upload was not found", status=404)
         return row
 
-    def _prune(self, connection: sqlite3.Connection, now: int) -> None:
-        old = connection.execute(
-            "SELECT upload_id FROM uploads WHERE updated_at_ns<?", (now - UPLOAD_TTL_NS,)
+    def _prune(self, connection: sqlite3.Connection) -> None:
+        expired = connection.execute(
+            "SELECT upload_id FROM uploads WHERE state='expired'"
         ).fetchall()
-        for row in old:
+        for row in expired:
             self._part(str(row["upload_id"])).unlink(missing_ok=True)
-        connection.execute("DELETE FROM uploads WHERE updated_at_ns<?", (now - UPLOAD_TTL_NS,))
+        connection.execute("DELETE FROM uploads WHERE state='expired'")
 
     def begin(self, owner_id: str, upload_id: str, media_type: str, size_bytes: int) -> dict[str, object]:
         self._identity(upload_id)
@@ -134,9 +134,15 @@ class VmeMediaUploadStore:
         if type(size_bytes) is not int or not 1 <= size_bytes <= MAX_UPLOAD_BYTES:
             raise VmeMediaUploadError("vme.upload_size_invalid", "Media exceeds the 8 GiB upload limit", status=413)
         with self._lock, self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
             now = time.time_ns()
-            self._prune(connection, now)
+            # Commit expiration before deleting files so failed admission cannot
+            # restore active progress for a file that has already been removed.
+            connection.execute(
+                "UPDATE uploads SET state='expired' WHERE updated_at_ns<? AND state!='expired'",
+                (now - UPLOAD_TTL_NS,),
+            )
+            connection.execute("BEGIN IMMEDIATE")
+            self._prune(connection)
             existing = connection.execute("SELECT * FROM uploads WHERE upload_id=?", (upload_id,)).fetchone()
             if existing is not None:
                 if (existing["owner_id"], existing["media_type"], existing["size_bytes"]) != (
