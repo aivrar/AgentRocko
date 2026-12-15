@@ -343,8 +343,8 @@ class VmeSpeechBatchRuntime:
                 stop.wait(.75)
             output = self._call(context, {"action": "output_import", "operation_id": operation_id})
             audio_id = output["artifact"]["artifact_id"]
-            self._retain(batch.document["batch_id"], audio_id)
             result = {"audio_artifact_id": audio_id, "duration_seconds": self._duration(audio_id, context), "sidecars": {}}
+            self._retain(batch.document["batch_id"], audio_id)
             item = self._save(item, result=result)
         if batch.document["plan"]["placement"]["captions"]:
             command_id = operation_id + "-captions"
