@@ -172,6 +172,10 @@ class JobProxy:
             self._sockets.clear()
         for sock in sockets:
             try:
+                sock.shutdown(socket.SHUT_RDWR)  # Wake a relay blocked on socket I/O in another thread.
+            except OSError:
+                pass
+            try:
                 sock.close()
             except OSError:
                 pass
