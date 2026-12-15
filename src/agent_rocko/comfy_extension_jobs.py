@@ -291,7 +291,8 @@ class ComfyExtensionJobs:
             document = self._update(operation_id, state='preparing', message='Downloading and checking source; no code is installed or executed')
             folder = self._folder(operation_id)
             folder.mkdir(mode=0o700)
-            write_record(folder, 'request.json', {'operation_id': operation_id, **document['request']})
+            worker_request = {key: document['request'][key] for key in ('repository', 'ref', 'extras')}
+            write_record(folder, 'request.json', {'operation_id': operation_id, **worker_request})
             identity = 'comfy-extension/'+operation_id
             request = GlobalResourceRequest(GLOBAL_RESOURCE_SCHEMA_VERSION, identity, operation_id, identity,
                 'omni', self.owner_instance_id, AdmissionClass('batch'),
