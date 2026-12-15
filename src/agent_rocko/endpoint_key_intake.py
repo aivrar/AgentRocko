@@ -63,7 +63,7 @@ def import_chat_keys(manager, context, prompt):
             raise ValueError('API keys file exceeds 48 KiB')
         source = data.decode('utf-8-sig')
     variables, assignments = {}, {}
-    for match in re.finditer(r'(?m)^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*([^\r\n]+)', source):
+    for match in re.finditer(r'(?m)^[^\S\r\n]*(?:export[^\S\r\n]+)?([A-Z][A-Z0-9_]*)[^\S\r\n]*=[^\S\r\n]*([^\r\n]+)', source):
         variables[match[1]] = match[2].strip().strip('"\'')
         assignments.setdefault(match[1], []).append(variables[match[1]])
     endpoint_match, custom_found = _custom_secrets(source)
@@ -139,7 +139,7 @@ def import_chat_keys(manager, context, prompt):
             raise ApplicationServiceError('models.endpoints.cancelled', 'Key intake cancelled.', status=409)
         if prior is None:
             manager.credentials.save(row['provider_id'], reference.split(':',1)[1], secret, base_url=row['endpoint'], expected_version=None, before_commit=check_active)
-        cleaned = re.sub(r'(?m)^\s*(?:export\s+)?' + re.escape(row['key_variable']) + r'\s*=\s*[^\r\n]+',
+        cleaned = re.sub(r'(?m)^[^\S\r\n]*(?:export[^\S\r\n]+)?' + re.escape(row['key_variable']) + r'[^\S\r\n]*=[^\S\r\n]*[^\r\n]+',
                          row['provider_id'] + ' saved credential: ' + reference, cleaned)
         cleaned = re.sub(r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*' + re.escape(secret),
                          row['provider_id'] + ' saved credential: ' + reference, cleaned)
