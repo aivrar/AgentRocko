@@ -332,7 +332,8 @@ class TranscriptionOperations:
             settled = self._settle(snapshot, "completed", result=result)
         except Exception as exc:
             ambiguous = submitted and (not isinstance(exc, TtsPrivateApiError) or exc.ambiguous
-                                       or exc.status is None or exc.status >= 500)
+                                       or exc.status is None or 200 <= exc.status < 300
+                                       or exc.status >= 500)
             self._settle(snapshot, "indeterminate" if ambiguous else "rejected",
                 failure_code="tts.private_outcome_unknown" if ambiguous else "tts.private_rejected")
             raise
