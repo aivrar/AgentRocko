@@ -62,7 +62,9 @@ def _js_repr(value: Any) -> str:
 
 
 def _gherkin_quote(value: Any) -> str:
-    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    escaped = escaped.replace("\r", "\\r").replace("\n", "\\n")
+    return '"' + escaped + '"'
 
 
 def _target_description(args: Mapping[str, Any]) -> str:
