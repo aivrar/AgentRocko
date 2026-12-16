@@ -516,7 +516,7 @@ def learned_step_allowance(*, route: str, model: str | None, role: str, kind: st
     if record is None or not record.path.exists():
         return None
     try:
-        db = sqlite3.connect(f"file:{record.path}?mode=ro", uri=True, timeout=BUSY_TIMEOUT_SECONDS)
+        db = sqlite3.connect(record.path.absolute().as_uri() + "?mode=ro", uri=True, timeout=BUSY_TIMEOUT_SECONDS)
         try:
             rows = db.execute(
                 "SELECT seconds FROM step WHERE route = ? AND model = ? AND role = ? AND kind = ? "
@@ -637,7 +637,7 @@ def watch_samples(*, route: str, model: str | None, kind: str, effort: str, role
             pending, rows = handed_over(), []
             if record.path.exists():
                 ends = time.monotonic() + READ_DEADLINE_SECONDS
-                db = sqlite3.connect(f"file:{record.path}?mode=ro", uri=True, timeout=READ_WAIT_SECONDS)
+                db = sqlite3.connect(record.path.absolute().as_uri() + "?mode=ro", uri=True, timeout=READ_WAIT_SECONDS)
                 try:
                     db.set_progress_handler(lambda: time.monotonic() > ends, READ_CHECK_STEPS)
                     if set(WATCH_COLUMNS) <= _columns(db):  # A file made before them holds none of this key.
@@ -693,7 +693,7 @@ def _job_samples(route: str, model: str | None, kind: str) -> list[tuple[float, 
     if record is None or not record.path.exists():
         return []
     try:
-        db = sqlite3.connect(f"file:{record.path}?mode=ro", uri=True, timeout=BUSY_TIMEOUT_SECONDS)
+        db = sqlite3.connect(record.path.absolute().as_uri() + "?mode=ro", uri=True, timeout=BUSY_TIMEOUT_SECONDS)
         try:
             return record._samples(db, "route = ? AND model = ? AND kind = ?",
                                    (str(route), str(model or "configured-default"), kind))
