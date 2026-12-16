@@ -166,16 +166,23 @@ def _source_context(fabric, source, config, budget):
         omitted = False
     else:
         # Sparse reads avoid loading tool results, the policy catalog, or lifetime history.
+        from .context_history_window import new_chat_floor_mark
+
+        mark = new_chat_floor_mark(store, stream, before_sequence=point + 1)
+        floor = mark.payload["through_sequence"] if mark is not None else 0
         rows = []
         omitted = False
         for event_type in ("chat.user.message", "chat.assistant.message"):
             page = store.read_stream_events_by_type(stream, event_type,
                                                    before_sequence=point + 1, newest=True, limit=33)
+            page = tuple(event for event in page if event.sequence > floor)
             omitted |= len(page) == 33
             rows.extend(sorted(page, key=lambda event: event.sequence)[-32:])
         rows.sort(key=lambda event: event.sequence)
         inherited = store.read_stream_events_by_type(stream, IMPORTED_EVENT,
                                                      before_sequence=point + 1, newest=True, limit=1)
+        if inherited and inherited[0].sequence <= floor:
+            inherited = ()
         if inherited:
             prior = json.loads(inherited[0].payload["content"])
             messages.extend(prior["messages"])
