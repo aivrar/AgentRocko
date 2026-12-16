@@ -158,6 +158,9 @@ def _http_call(url: str, *, method: str = "GET", token: str = "", body: bytes | 
         raw = resp.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise ValueError("Media item exceeds size limit")
+        # A bounded HTTPResponse.read can return partial bytes on EOF.
+        if resp.length:
+            raise RuntimeError("Media response ended before its declared Content-Length")
         ctype = str(resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         return raw, ctype
 
