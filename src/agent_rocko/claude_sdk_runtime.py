@@ -96,13 +96,13 @@ class ClaudeSdkRuntimeStore:
         if (not isinstance(value, dict) or set(value) != {"schema_version", "current", "previous"}
                 or type(value["schema_version"]) is not int or value["schema_version"] != 1):
             raise ValueError("invalid SDK release record")
-        for index, entry in enumerate((value["current"], value["previous"])):
-            if index == 1 and entry is None:
-                continue
-            self.paths(entry)
+        self.paths(value["current"])
+        if value["previous"] is not None:
+            # Rollback qualifies the retained files when they are selected.
+            self.paths(value["previous"], require_files=False)
         return value
 
-    def paths(self, entry):
+    def paths(self, entry, *, require_files=True):
         if (not isinstance(entry, dict) or set(entry) - {"installed_at_ns"} != {
                 "directory", "sdk_version", "cli_version", "cli_path", "cli_bytes", "cli_sha256"}
                 or ("installed_at_ns" in entry and (type(entry["installed_at_ns"]) is not int or entry["installed_at_ns"] <= 0))
@@ -129,9 +129,9 @@ class ClaudeSdkRuntimeStore:
         python = tree / "bin/python"
         # venv's interpreter links to AR's fixed Linux Python; it is not a
         # Windows executable and is never selected through ambient PATH.
-        if (not tree.is_dir() or cli.is_symlink() or not cli.is_file()
-                or cli.stat().st_size != entry["cli_bytes"] or not python.is_file()
-                or (tree / "bin").is_symlink()):
+        if (cli.is_symlink() or (tree / "bin").is_symlink()
+                or (require_files and (not tree.is_dir() or not cli.is_file()
+                                       or cli.stat().st_size != entry["cli_bytes"] or not python.is_file()))):
             raise ValueError("SDK release files are unavailable")
         return python, cli
 
