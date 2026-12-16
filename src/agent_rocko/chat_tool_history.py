@@ -179,8 +179,7 @@ def project_tool_history(context, events, *, mode, lookup, cap, target, checkpoi
                     suffix = "\n" + line
                     size = len(json.dumps(suffix, ensure_ascii=False).encode("utf-8")) - 2
                     if size + used > room or len(messages[pos].content) + len(suffix) > MAX_MODEL_MESSAGE_CHARS:
-                        slots = 0
-                        break
+                        continue
                     attach(pos, suffix)
                     slots -= 1
                     if not slots or used >= room:
