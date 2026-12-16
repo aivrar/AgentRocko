@@ -139,13 +139,17 @@ def _is_graph_edge(value: Any) -> bool:
     )
 
 
-def _compatible_scalar(existing: Any, replacement: Any, *, field: str) -> str:
+def _compatible_scalar(
+    existing: Any, replacement: Any, *, field: str, allow_fractional: bool
+) -> str:
     if _is_graph_edge(existing):
         raise ComfyWorkflowParameterError(
             f"{field} is a graph edge and cannot be parameterized"
         )
     existing_kind = _scalar_kind(existing, field=f"{field} existing value")
     replacement_kind = _scalar_kind(replacement, field=f"{field} value")
+    if allow_fractional and existing_kind == "integer":
+        existing_kind = "number"
     compatible = existing_kind == replacement_kind or (
         existing_kind == "number" and replacement_kind == "integer"
     )
@@ -281,6 +285,10 @@ def _resolve_bindings(
             existing,
             value,
             field=f"bindings[{index}]",
+            allow_fractional=(
+                input_name in {"cfg", "denoise"}
+                and workflow[node_id]["class_type"] == "KSampler"
+            ),
         )
         targets.add(target)
         resolved.append(
