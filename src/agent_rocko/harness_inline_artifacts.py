@@ -370,9 +370,8 @@ class InlineArtifactTable:
         ledger_bytes = ledger.reserved_bytes()
         with self._write_lock:
             db = self._writer()
-            if not self._fits_file_limit(db, len(content)):
-                return False
-            db.execute("BEGIN IMMEDIATE")
+            fits_file_limit = self._fits_file_limit(db, len(content))
+            db.execute("BEGIN IMMEDIATE" if fits_file_limit else "BEGIN")
             try:
                 held = db.execute("SELECT size,data FROM inline_blobs WHERE digest=?", (digest,)).fetchone()
                 if held is not None:
@@ -380,6 +379,9 @@ class InlineArtifactTable:
                         raise ValueError("existing artifact content failed integrity verification")
                     db.execute("ROLLBACK")
                     return True
+                if not fits_file_limit:
+                    db.execute("ROLLBACK")
+                    return False
                 total = db.execute("SELECT bytes FROM inline_totals WHERE singleton=1").fetchone()[0]
                 # Overshoot bound: the ledger total can miss file reservations committed since it was read, at most
                 # one in-flight file (2 MiB or less) per concurrent file writer. Never unbounded.
