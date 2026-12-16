@@ -237,7 +237,7 @@ def _codex_windows(result):
         if (type(used) not in (int, float) or used < 0 or (minutes is not None and type(minutes) is not int)
                 or (resets is not None and type(resets) is not int)):
             return None
-        found.append(_facts(used, minutes, resets, name))
+        found.append(_facts(used, minutes, _when(resets), name))
     return found
 
 
