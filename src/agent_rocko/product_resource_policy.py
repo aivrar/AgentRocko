@@ -90,6 +90,53 @@ def _read_limit(path: Path, *, strict: bool) -> str | None:
     return value or None
 
 
+def _cgroup_v2_process_limit(
+    proc_root: Path = Path("/proc"), *, strict: bool,
+) -> int | None:
+    from .linux_allocation_limits import _absolute, _membership, _read, _unescape
+
+    member = _membership(proc_root)
+    if member is None:
+        return None
+
+    mounts = []
+    for row in _read(proc_root / "self/mountinfo", 131072).splitlines():
+        mount_record, separator, filesystem = row.partition(" - ")
+        if not separator or not filesystem.startswith("cgroup2 "):
+            continue
+        fields = mount_record.split()
+        if len(fields) < 6:
+            raise ProductResourcePolicyError("Invalid cgroup mount record")
+        mount_root, mount_point = (_absolute(_unescape(fields[i])) for i in (3, 4))
+        if member.is_relative_to(mount_root):
+            mounts.append((mount_root, mount_point))
+    if not mounts:
+        raise ProductResourcePolicyError("Applicable cgroup mount is unavailable")
+
+    mount_root, mount_point = min(mounts, key=lambda entry: len(entry[0].parts))
+    mount = Path(str(mount_point))
+    relative = member.relative_to(mount_root)
+    if len(relative.parts) > 63:
+        raise ProductResourcePolicyError("cgroup ancestry exceeds its bound")
+    leaf = mount.joinpath(*relative.parts)
+    limit = None
+    for current in (leaf, *leaf.parents):
+        if not current.is_dir():
+            raise ProductResourcePolicyError("Applicable cgroup disappeared")
+        value = _read_limit(current / "pids.max", strict=strict)
+        if value not in {None, "max"}:
+            try:
+                maximum = int(value)
+            except ValueError as error:
+                raise ProductResourcePolicyError("cgroup pids.max is invalid") from error
+            limit = maximum if limit is None else min(limit, maximum)
+        if current == mount:
+            break
+    if _membership(proc_root) != member:
+        raise ProductResourcePolicyError("cgroup membership changed during observation")
+    return limit
+
+
 def observe_product_host_capacity(
     *,
     cgroup_root: str | Path = "/sys/fs/cgroup",
@@ -143,6 +190,10 @@ def observe_product_host_capacity(
             process_slots = min(process_slots, int(pids_max))
         except ValueError as error:
             raise ProductResourcePolicyError("cgroup pids.max is invalid") from error
+    if root == Path("/sys/fs/cgroup") and sys.platform.startswith("linux"):
+        effective_pids = _cgroup_v2_process_limit(strict=strict_limits)
+        if effective_pids is not None:
+            process_slots = min(process_slots, effective_pids)
     try:
         import resource
     except ImportError:  # pragma: no cover - policy is generated inside Linux
