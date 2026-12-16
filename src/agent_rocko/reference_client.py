@@ -480,7 +480,15 @@ class AgentRockoClient:
             if (
                 isinstance(next_cursor, bool)
                 or not isinstance(next_cursor, int)
-                or next_cursor < cursor
+                or (
+                    next_cursor < cursor
+                    and not (
+                        next_cursor == 0
+                        and isinstance(replacement, Mapping)
+                        and selected_generation is not None
+                        and next_generation != selected_generation
+                    )
+                )
                 or not isinstance(next_generation, str)
             ):
                 raise AgentRockoClientError("operation reconnect cursor is malformed")
