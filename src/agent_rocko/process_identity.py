@@ -266,7 +266,7 @@ def _linux_process_identity(pid: int, observed_at_ns: int, *, require_live: bool
     try:
         with stat_path.open("rb") as stream:
             raw = stream.read(MAX_PROCESS_STAT_BYTES + 1)
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return ProcessIdentityObservation(
             pid=pid,
             state="absent",
