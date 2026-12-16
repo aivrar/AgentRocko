@@ -35,7 +35,8 @@ def _real(path: Path) -> os.stat_result:
 
 
 def _name(value: str) -> str:
-    if (not isinstance(value, str) or not value or len(value.encode("utf-8")) > 200
+    if (not isinstance(value, str) or not value
+            or len(value.removesuffix(".disabled").encode("utf-8")) > 200
             or value in {".", "..", "__pycache__"} or value.startswith(".")
             or any(c in value for c in '/\\:<>|?*"')
             or any(ord(c) < 32 for c in value) or value.endswith((" ", "."))):
