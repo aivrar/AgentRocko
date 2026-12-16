@@ -225,10 +225,13 @@ def clone_via_cache(project: Path, copy: Path, root, *, git) -> str:
             return "fell_back_busy"
         try:
             wanted = _head(git, project)
+            # A link (or a file) in the cache's place is no cache: it is removed below (the link itself), and built anew.
+            built = not _real_folder(cache) or not (cache / "HEAD").is_file()
+            if not built and (cache / "shallow").is_file():
+                # A normal fetch leaves shallow boundaries in place after the project is unshallowed.
+                built = git(project, "rev-parse", "--is-shallow-repository").strip() == b"false"
         except _FAILED:
-            return "fell_back_check"  # No commit to start from (or the project can't be read): today's clone says.
-        # A link (or a file) in the cache's place is no cache: it is removed below (the link itself), and built anew.
-        built = not _real_folder(cache) or not (cache / "HEAD").is_file()
+            return "fell_back_check"  # The project cannot provide the Git state needed for the cache.
         try:
             need = _object_bytes(git, project if built else cache)
         except _FAILED:
