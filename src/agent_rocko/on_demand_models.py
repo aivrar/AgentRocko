@@ -427,6 +427,9 @@ class OnDemandModels:
                 'Loading '+record['name'] if status=='running' else 'Model loaded',
                 details={'stage':'model_load','route_ref':ref}),sequence=stage_events))
         with self._lock:
+            if ref not in self._routes and (self._stop.is_set() or not any(
+                    saved == record for saved in self.snapshot()['setups'])):
+                raise ModelProviderError('route_missing', 'On-demand setup stopped or changed; refresh the selection')
             state = self._routes.setdefault(ref, {'lock': threading.RLock(), 'active': 0, 'last': time.monotonic(), 'record': record})
         with self._request_lock(state, kwargs.get('cancellation')):
             if self._stop.is_set() or not any(r == record for r in self.snapshot()['setups']):
