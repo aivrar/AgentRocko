@@ -169,6 +169,7 @@ def serve_acp_json_lines(
             or not 0 < drain_timeout_seconds <= 30):
         raise ValueError("ACP drain timeout is outside its bound")
     worker = None
+    prompt_returned = threading.Event()
     failures = []
     incoming = queue.Queue(maxsize=1)
     stopped = threading.Event()
@@ -211,6 +212,11 @@ def serve_acp_json_lines(
             return server.handle_json(payload)
         if not isinstance(request, dict) or request.get("method") not in ("session/prompt", "session/load"):
             return server.handle_json(payload)
+        if worker is not None and prompt_returned.is_set():
+            worker.join(drain_timeout_seconds)
+            check_failure()
+            if worker.is_alive():
+                raise ProtocolStdioError("ACP prompt response did not finish writing")
         if worker is not None and worker.is_alive():
             rpc_id = request.get("id")
             if (type(rpc_id) is int or isinstance(rpc_id, str) and 0 < len(rpc_id) <= 256):
@@ -221,10 +227,13 @@ def serve_acp_json_lines(
         if request.get("method") == "session/load":
             return server.handle_json(payload)
         ready = threading.Event()
+        prompt_returned.clear()
 
         def run_prompt():
             try:
                 response = server.handle_json(payload, on_prompt_ready=ready.set)
+                # Publish completion before the peer can read the terminal reply.
+                prompt_returned.set()
                 if response is not None:
                     writer.write(response)
             except Exception as exc:
