@@ -132,8 +132,13 @@ def execute(root, document, *, transport=http, monotonic=time.monotonic, sleep=t
                 try:
                     response = call("GET", "/videos/" + remote)
                     failures = 0
-                except http.HostedMediaHTTPError as error:
-                    if not error.retryable or failures >= 3:
+                except (http.HostedMediaHTTPError, OSError) as error:
+                    if (
+                        isinstance(error, InterruptedError)
+                        or (isinstance(error, http.HostedMediaHTTPError) and not error.retryable)
+                        or failures >= 3
+                        or monotonic() >= deadline
+                    ):
                         raise
                     failures += 1
                     phase("polling", polling_retry=failures)
