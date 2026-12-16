@@ -20,8 +20,7 @@ from pathlib import Path
 
 LIMITS_FILE = ("gateway", "route-limits.json")
 LOCK_FILE = ("gateway", "route-limits.lock")
-MAX_ENTRIES = 64  # The oldest observation goes first. An unchanged report is never rewritten, so a login whose
-                  # report never changes ages and may be dropped; its next call simply reports it again.
+MAX_ENTRIES = 64  # Eviction uses the latest observation time for reported limits.
 MAX_WINDOW_TOKENS = 2_097_152
 DEFAULT_BYTES_PER_TOKEN = 3
 RATE_SCALE = 20
@@ -375,7 +374,7 @@ def record_model(state_root, key, observed_model, observed_at_ns=None):
 
 
 def record_report(state_root, key, *, observed_model, context_window, max_output_tokens, observed_at_ns=None):
-    """Keep a report; True when it changed what is known (and was written). An older report never replaces a newer."""
+    """Keep the latest report and return True only when the known limits or answering model changed."""
     if state_root is None:
         return False
     entry = {"context_window": context_window, "max_output_tokens": max_output_tokens,
@@ -398,13 +397,17 @@ def record_report(state_root, key, *, observed_model, context_window, max_output
     with _writer(state_root, fcntl):
         entries = dict(_load(path))
         old = entries.get(key)
-        if old is not None and old["source"] == "reported" and (old["observed_at_ns"] > entry["observed_at_ns"] or all(
-                old[name] == entry[name] for name in ("context_window", "max_output_tokens", "observed_model"))):
-            return False
+        changed = True
+        if old is not None and old["source"] == "reported":
+            if old["observed_at_ns"] > entry["observed_at_ns"]:
+                return False
+            changed = any(old[name] != entry[name] for name in ("context_window", "max_output_tokens", "observed_model"))
+            if not changed and old["observed_at_ns"] == entry["observed_at_ns"]:
+                return False
         entries[key] = entry
         while len(entries) > MAX_ENTRIES:
             del entries[_oldest_limit(entries)]
         write_document(path, {"schema_version": 1, "entries": entries})
         with _CACHE_LOCK:
             _CACHE.pop(path, None)
-    return True
+    return changed
