@@ -8,7 +8,11 @@ import time
 from collections.abc import Mapping
 
 from .endpoint_model_pool import POOL_ROLES
-from .inference_fleet_status import InferenceFleetStatusError, _model_route_statuses
+from .inference_fleet_status import (
+    MAX_FLEET_STATUS_MODEL_ROUTES,
+    InferenceFleetStatusError,
+    _model_route_statuses,
+)
 from .log_failure_note import note_failure
 
 
@@ -109,7 +113,7 @@ def select_model_route(
     criteria = normalize_selection(selection)
     prefer_above = _valid_context(prefer_context_above)
     def index(rows):
-        if not isinstance(rows, (list, tuple)) or len(rows) > 128:
+        if not isinstance(rows, (list, tuple)) or len(rows) > MAX_FLEET_STATUS_MODEL_ROUTES:
             raise ValueError("Route selection inventory exceeded its bound")
         result = {}
         for row in rows:
