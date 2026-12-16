@@ -676,12 +676,25 @@ class AgentRockoHeadlessApi:
                 after_sequence=fields["after_sequence"],
                 limit=limit,
             )
+            # MCP carries the result as structured data and as escaped JSON text.
+            # Leave room for both copies and for the response metadata.
+            remaining_bytes = MAX_HEADLESS_RESPONSE_BYTES // 4
+            events = []
+            next_sequence = page.after_sequence
+            for item in page.events:
+                event = item.as_dict()
+                event_bytes = len(_canonical_json(event, maximum=MAX_HEADLESS_RESPONSE_BYTES)) + 1
+                if event_bytes > remaining_bytes:
+                    break
+                events.append(event)
+                remaining_bytes -= event_bytes
+                next_sequence = item.sequence
             return {
                 "stream_id": page.stream_id,
                 "after_sequence": page.after_sequence,
-                "events": [item.as_dict() for item in page.events],
-                "next_sequence": page.next_sequence,
-                "has_more": page.has_more,
+                "events": events,
+                "next_sequence": next_sequence,
+                "has_more": next_sequence < page.stream_sequence,
                 "stream_sequence": page.stream_sequence,
                 "stream_head_hash": page.stream_head_hash,
             }
