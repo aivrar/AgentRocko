@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import threading
@@ -166,8 +167,6 @@ class BoundedSubprocessLogFile:
             if not self.path.exists() or self.path.stat().st_size <= self.max_file_bytes:
                 return False
             self._retain_and_truncate()
-            with self._lock:
-                self._last_error = None
             return True
         except OSError as error:
             with self._lock:
@@ -202,29 +201,38 @@ class BoundedSubprocessLogFile:
         size = self.path.stat().st_size
         start = max(0, size - self.max_file_bytes)
         temporary = self._temporary_path
-        with self.path.open("rb") as source, temporary.open("wb") as target:
-            source.seek(start)
-            remaining = self.max_file_bytes
-            while remaining:
-                chunk = source.read(min(64 * 1024, remaining))
-                if not chunk:
-                    break
-                target.write(chunk)
-                remaining -= len(chunk)
-            target.flush()
-            os.fsync(target.fileno())
-        archives = self._archive_paths()
-        archives[-1].unlink(missing_ok=True)
-        for index in range(len(archives) - 1, 0, -1):
-            prior = archives[index - 1]
-            if prior.exists():
-                os.replace(prior, archives[index])
-        os.replace(temporary, archives[0])
+        archive_error = None
+        try:
+            with self.path.open("rb") as source, temporary.open("wb") as target:
+                source.seek(start)
+                remaining = self.max_file_bytes
+                while remaining:
+                    chunk = source.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        break
+                    target.write(chunk)
+                    remaining -= len(chunk)
+                target.flush()
+                os.fsync(target.fileno())
+        except OSError as error:
+            if error.errno not in (errno.ENOSPC, errno.EDQUOT):
+                raise
+            temporary.unlink(missing_ok=True)
+            archive_error = f"{type(error).__name__}: log archive skipped: {str(error)[:512]}"
+        else:
+            archives = self._archive_paths()
+            archives[-1].unlink(missing_ok=True)
+            for index in range(len(archives) - 1, 0, -1):
+                prior = archives[index - 1]
+                if prior.exists():
+                    os.replace(prior, archives[index])
+            os.replace(temporary, archives[0])
         with self.path.open("r+b", buffering=0) as output:
             output.truncate(0)
             os.fsync(output.fileno())
         with self._lock:
             self._rotations += 1
+            self._last_error = archive_error
 
     def _run(self) -> None:
         while not self._stop.wait(self.check_interval_seconds):
