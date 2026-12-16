@@ -143,9 +143,16 @@ def inspect_dependencies(root, *, extras=(), lookup=metadata.distribution,
     project_file = root / 'pyproject.toml'
     if project_file.exists() or project_file.is_symlink():
         try:
-            project = tomllib.loads(read(project_file)).get('project', {})
+            pyproject = tomllib.loads(read(project_file))
         except tomllib.TOMLDecodeError as exc:
             raise ComfyExtensionError('Extension pyproject.toml is invalid') from exc
+        project = pyproject.get('project', {})
+        if 'project' not in pyproject:
+            tool = pyproject.get('tool')
+            poetry = tool.get('poetry') if isinstance(tool, dict) else None
+            if isinstance(poetry, dict) and poetry.get('dependencies'):
+                problem('unsupported_poetry_dependencies', 'pyproject.toml:tool.poetry.dependencies',
+                        'Poetry dependency declarations require qualification')
         if not isinstance(project, dict):
             raise ComfyExtensionError('Extension project declarations are invalid')
         dynamic = project.get('dynamic', [])
