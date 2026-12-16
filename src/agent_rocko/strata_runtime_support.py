@@ -14,6 +14,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 
 VERSION = "0.1.44.1.ar2"
 MAX_PREPARED_BYTES = 32 * 1024**3
@@ -223,7 +224,7 @@ def _find_ple_gguf(primary_gguf):
     return shard2 if shard2.is_file() else primary
 
 
-def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
+def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False, state: Path | None = None):
     # Strata sizes its expert cache from the whole visible GPU. Leave at least
     # the unreserved portion, rather than silently consuming other allocations.
     reserve=max(args.gpu_reserve_mib,total_vram_mib-args.vram_budget_mib)
@@ -236,7 +237,17 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False):
     ple_gguf=_find_ple_gguf(native)
     if q4_lite:
         candidate_profile = source/'data/expert-profile-40x256.bin'
-        expert_profile = candidate_profile if candidate_profile.is_file() else _ensure_neutral_expert_profile(prepared/'pack', n_layer=40, n_expert=256)
+        if candidate_profile.is_file():
+            expert_profile = candidate_profile
+        elif state is None:
+            expert_profile = _ensure_neutral_expert_profile(prepared/'pack', n_layer=40, n_expert=256)
+        else:
+            expert_profile = state/candidate_profile.name
+            if not expert_profile.is_file():
+                state.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=state) as profile_stage:
+                    generated_profile = _ensure_neutral_expert_profile(profile_stage, n_layer=40, n_expert=256)
+                    os.replace(generated_profile, expert_profile)
     else:
         expert_profile = source/'data/expert-profile.bin'
     values=['--pack',str(prepared/'pack'),'--native',str(active_native)]
@@ -312,9 +323,9 @@ def main():
     prepared=prepare(Path(args.native),Path(args.companion),Path(args.draft) if args.draft else None,
         args.native_name,Path(args.prepared_cache),args.source_identity,args.draft_identity,source)
     q4_lite=_use_q4_lite(args,prepared,root)
-    arguments=engine_arguments(args,prepared,source,total_vram_mib=total,q4_lite=q4_lite)
     state=Path(args.state);state.mkdir(parents=True,exist_ok=True)
     if state.is_symlink():raise ValueError('Strata state must not be a symlink')
+    arguments=engine_arguments(args,prepared,source,total_vram_mib=total,q4_lite=q4_lite,state=state)
     # Reopen our inherited AR log, not an independent unbounded native log.
     # The worker owns this append-only regular file and its existing rotation.
     # Upstream also reads its startup tail through this same proc descriptor.
