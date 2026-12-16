@@ -184,6 +184,12 @@ def run_repository_operation(
                 tuple(inspection_paths), inspection
             ),
         )
+    elif resume_after_restart and tuple(inspection_paths) == ("src",):
+        inspection_paths = (
+            next(iter(state.path.assignment.claims.values())).owned_paths
+            if state.worker is not None
+            else state.path.inspection_paths
+        )
 
     if driver.state.worker is None:
         normalized_operation = _identity(
