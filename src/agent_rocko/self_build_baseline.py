@@ -98,16 +98,23 @@ def _comparison_tree(owner, plan, build, target):
     if not 1 <= len(tests) <= 32:
         raise ValueError('baseline requires 1..32 changed direct regression modules')
     identities = []
+    test_paths = {change.path for change in tests}
     total = 0
-    for change in tests:
-        raw = owner.assembler.read_candidate_file(build, change.path)
-        total += len(raw)
-        if len(raw) > 64 * 1024 or total > 512 * 1024:
-            raise ValueError('baseline regression files exceed qualification bounds')
+    for change in plan.changes:
+        if Path(change.path).parent.as_posix() != TEST_DIRECTORY:
+            continue
         path = target / change.path
+        if change.action == 'delete':
+            path.unlink()
+            continue
+        raw = owner.assembler.read_candidate_file(build, change.path)
+        if change.path in test_paths:
+            total += len(raw)
+            if len(raw) > 64 * 1024 or total > 512 * 1024:
+                raise ValueError('baseline regression files exceed qualification bounds')
+            identities.append(dict(path=change.path, sha256=change.after_sha256))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
-        identities.append(dict(path=change.path, sha256=change.after_sha256))
     return identities, owner.assembler.inspect_tree(target)
 
 
