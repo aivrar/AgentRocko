@@ -358,7 +358,13 @@ def launch_magnitude(args, root, environment):
         except (urllib.error.URLError, TimeoutError, OSError):
             pass
         while True:
-            result = http("/api/v1/instances")
+            try:
+                result = http("/api/v1/instances")
+            except OSError as error:
+                if stopping or (isinstance(error, urllib.error.HTTPError) and error.code < 500):
+                    raise
+                pause("model loading")
+                continue
             instances = result.get("instances", [])
             if len(instances) > 1:
                 raise RuntimeError("Magnitude returned unexpected extra instances")
