@@ -419,6 +419,8 @@ class JobDocumentOperationSource:
         )
         projected = []
         for change in changes:
+            if change.revision > snapshot.event_cursor:
+                break
             if change.action == "create":
                 phase = "submit"
             elif change.action == "recover":
