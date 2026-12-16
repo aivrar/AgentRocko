@@ -300,7 +300,8 @@ def analyze_omni_placement(
             for item in remaining:
                 if sum(budgets[str(chosen["id"])] for chosen in selected) >= estimated_vram_mb:
                     break
-                selected.append(item)
+                if budgets[str(item["id"])] > 0:
+                    selected.append(item)
 
     if placement_family == "dedicated_single_device" and mode != "single":
         blockers.append("dedicated audio workers require single placement mode")
