@@ -192,7 +192,7 @@ def extract(component: str, version: str, archive: Path, tree: Path) -> list[dic
                 if normalized != "antigravity":
                     raise ValueError("Antigravity archive contains unexpected members")
                 with source.extractfile(member) as data:
-                    save(data, "bin/agy", 0o755, member.size, archive_name=member.name)
+                    save(data, "bin/agy", 0o755, member.size, archive_name=normalized)
         if seen != {"bin/agy"}:
             raise ValueError("Antigravity package lacks its executable layout")
     else:
