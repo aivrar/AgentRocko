@@ -297,8 +297,10 @@ def note_balance(provider_id, reading, *, _on_published=None):
         if row is None:
             return
         with _lock:
-            _balances[provider_id] = row
-            _stage([(provider_id, row)])
+            held = _balances.get(provider_id)
+            if held is None or _newest(row) >= _newest(held):
+                _balances[provider_id] = row
+                _stage([(provider_id, row)])
         if _on_published is not None:
             _on_published()
         _save()
