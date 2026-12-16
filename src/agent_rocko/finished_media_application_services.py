@@ -229,8 +229,6 @@ def build_finished_media_application_service_bindings(
                     delivered = 1
             else:
                 for sequence, event in enumerate(page.events, 1):
-                    if context.cancelled() or context.deadline_expired():
-                        break
                     if not emit(
                         ApplicationServiceStreamEvent(
                             sequence, "media.finish.event", event.as_dict()
