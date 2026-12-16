@@ -4,6 +4,7 @@ import threading
 import time
 
 from .component_packs import MappingPackArtifactProvider, QualifiedComponentPackManager, component_pack_artifact_stores
+from .component_transaction import ComponentExecutionLockBusy
 from .job_document_store import DurableJobDocumentStore
 from .native_cli_runtime import write_document
 from .native_component_usage import NativeComponentInUse
@@ -120,7 +121,7 @@ def install_current_python(value, *, manager, resource, parent_receipt, jobs_roo
             try:
                 scopes.activate(scope, expected_revision=review["selection_revision"])
                 phase = "updated"
-            except NativeComponentInUse:
+            except (NativeComponentInUse, ComponentExecutionLockBusy):
                 phase = "deferred"
     progress(phase=phase, message="Prepared dependencies require exact license review" if phase == "review_required"
         else "Verified runtime is waiting for idle activation" if phase == "deferred" else "Current isolated runtime is selected")

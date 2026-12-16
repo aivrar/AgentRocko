@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .job_document_store import DurableJobDocumentStore
-from .component_transaction import remove_managed_directory
+from .component_transaction import ComponentExecutionLockBusy, remove_managed_directory
 from .native_cli_runtime import write_document
 from .native_component_usage import NativeComponentInUse
 from .native_release_preparation import NativeReleasePreparer
@@ -160,7 +160,7 @@ def install_current_native(value, *, manager, resource, parent_receipt, parent_p
     else:
         try:
             scopes.activate(scope_id, expected_revision=review["selection_revision"])
-        except NativeComponentInUse:
+        except (NativeComponentInUse, ComponentExecutionLockBusy):
             phase = "deferred"
     source = review["preparation"]["release"]
     progress(phase=phase, message="Verified release is ready; activation is waiting for active routes" if phase == "deferred" else "Current optional release is installed and selected")
