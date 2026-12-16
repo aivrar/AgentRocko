@@ -657,6 +657,14 @@ class LearnedArtifactAuthority:
             if record.status != "qualified":
                 raise LearnedArtifactError("only a qualified candidate can enter canary")
             self.require_evaluation_gate_binding(artifact_id)
+            candidate = record.candidate
+            active = connection.execute(
+                "SELECT artifact_id FROM learned_active_artifacts WHERE "
+                "artifact_type=? AND scope_id=?",
+                (candidate.artifact_type, candidate.scope_id),
+            ).fetchone()
+            if active is None or active["artifact_id"] != record.prior_active_artifact_id:
+                raise LearnedArtifactError("candidate baseline is no longer active")
             connection.execute(
                 "UPDATE learned_artifacts SET status='canary',revision=revision+1 "
                 "WHERE artifact_id=? AND revision=?",
