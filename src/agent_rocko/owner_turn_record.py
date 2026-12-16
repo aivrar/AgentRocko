@@ -19,6 +19,12 @@ from .workspace_task_tools import WORKSPACE_EFFECT_TOOLS
 
 _CREATE = "application.orchestrators.create_workflow"
 _RUN = "application.orchestrators.run_workflow"
+_PENDING_DISPATCH = {
+    "queued": "queued for dispatch",
+    "queued_for_restart": "queued for dispatch after restart",
+    "scheduled": "scheduled for a future start",
+    "waiting_message": "waiting for its trigger message",
+}
 _START_CHANGE = "application.orchestrators.start_change"
 _TESTS = "application.workspaces.run_tests"
 _MANAGE = "application.workspaces.manage"
@@ -194,6 +200,7 @@ class TurnRecord:
                                 "improving, and was handed back with what is left")
         self.created = []
         self.started = []
+        self.pending_runs = {}
         self.changes = 0
         self.test_runs = 0
         self.build_steps = 0
@@ -263,6 +270,12 @@ class TurnRecord:
                         rows.append(arguments["project"])
         elif (tool_id in (_CREATE, _RUN) and isinstance(workflow_id, str)
               and body.get("status") != "suggested"):  # Source309b
+            if tool_id == _RUN:
+                dispatch = body.get("dispatch")
+                state = dispatch.get("state") if isinstance(dispatch, Mapping) else None
+                if isinstance(state, str) and state in _PENDING_DISPATCH:
+                    self.pending_runs[workflow_id] = state
+                    return
             rows = self.created if tool_id == _CREATE else self.started
             if workflow_id not in rows:
                 rows.append(workflow_id)
@@ -291,8 +304,8 @@ class TurnRecord:
 
     @property
     def did_work(self):
-        return bool(self.update or self.accepted_as or self.patch or self.created or self.started or self.changes
-                    or self.test_runs or self.build_steps or self.write_backs or self.artifacts
+        return bool(self.update or self.accepted_as or self.patch or self.created or self.started or self.pending_runs
+                    or self.changes or self.test_runs or self.build_steps or self.write_backs or self.artifacts
                     or self.queued_update)
 
     def called(self, effect):
@@ -335,7 +348,10 @@ class TurnRecord:
             parts.append(f"saved {len(self.artifacts) - 5} more files, in the Media Library")
         if self.started:
             parts.append("started workflow " + ", ".join(f"`{name}`" for name in self.started))
-        waiting = [name for name in self.created if name not in self.started]
+        pending = {name: state for name, state in self.pending_runs.items() if name not in self.started}
+        for name, state in pending.items():
+            parts.append(f"workflow `{name}` was {_PENDING_DISPATCH[state]}")
+        waiting = [name for name in self.created if name not in self.started and name not in pending]
         if waiting:
             parts.append("created but did not start workflow " + ", ".join(f"`{name}`" for name in waiting))
         if self.changes:
@@ -393,8 +409,8 @@ def unbacked_claim(text, record, work_state):
             return True
         nothing_running = activity.get("state") == "available" and not activity.get("workflows")
         # CLI52: an update this turn queued backs "queued"; a named workflow above still has to exist.
-        return (nothing_running and not record.started and not getattr(record, "queued_update", None)
-                and _CLAIM.search(text) is not None)
+        return (nothing_running and not record.started and not getattr(record, "pending_runs", None)
+                and not getattr(record, "queued_update", None) and _CLAIM.search(text) is not None)
     except Exception:
         return False
 
