@@ -775,7 +775,8 @@ class AgentRockoAcpServer:
             },
             outcome="completed",
         )
-        return {"stopReason": "end_turn"}
+        stop_reason = "max_tokens" if getattr(outcome.result, "finish_reason", None) == "length" else "end_turn"
+        return {"stopReason": stop_reason}
 
     def close(self) -> None:
         """Fence late admission and cancel this connection's active work."""
