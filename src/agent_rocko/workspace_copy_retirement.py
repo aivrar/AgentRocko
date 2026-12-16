@@ -491,7 +491,7 @@ def retire_idle_copies(fabric, *, now_ns=None, cancel_check=None, wait=None, fir
     from .workspace_session_release import _descendants
     authority = fabric.workspace_experiments
     result = {'days': None, 'retired': 0, 'finished': 0, 'in_use': 0, 'kept': 0, 'failed': 0, 'freed_bytes': 0,
-              'kept_reasons': {}}
+              'removed': 0, 'kept_reasons': {}}
     if authority is None:
         return result
     days = result['days'] = copy_days(authority)
@@ -508,8 +508,11 @@ def retire_idle_copies(fabric, *, now_ns=None, cancel_check=None, wait=None, fir
             freed = _remove_now(fabric, result, owner, experiment_id, record, cancel_check, native_runner)
         if freed is not None:
             result['finished'] += 1
+            result['removed'] += 1
             result['freed_bytes'] += freed
-    if days == 0:
+            if first_only:
+                break
+    if days == 0 or (first_only and result['removed']):
         _row(fabric, 'INFO', 'workspace.copy_retirement.pass', 'The project copy clearing pass finished.', result,
              'completed')
         return result
@@ -548,7 +551,9 @@ def retire_idle_copies(fabric, *, now_ns=None, cancel_check=None, wait=None, fir
             freed = _remove_now(fabric, result, record['capsule_id'], experiment_id, record, cancel_check,
                                 native_runner)
         result['retired'] += 1
-        result['freed_bytes'] += freed or 0
+        if freed is not None:
+            result['removed'] += 1
+            result['freed_bytes'] += freed
         _row(fabric, 'INFO', 'workspace.copy_retirement.retired',
              'A project copy unused past the setting was cleared; its conversation stays.',
              {'capsule_id': record['capsule_id'], 'experiment_id': experiment_id, 'idle_days': days,
@@ -557,7 +562,7 @@ def retire_idle_copies(fabric, *, now_ns=None, cancel_check=None, wait=None, fir
               **{key: record[key] for key in ('patch_files', 'files_saved', 'files_bytes', 'links', 'ignored',
                                               'deleted_not_carried', 'skipped_folders', 'nothing_beyond_checkpoint')},
               'patch_kept': record['patch_sha256'] is not None}, 'retired')
-        if first_only:
+        if first_only and freed is not None:
             break
     result['caches_cleared'] = _clear_job_copy_caches(authority, days, now_ns)
     _row(fabric, 'INFO', 'workspace.copy_retirement.pass', 'The project copy clearing pass finished.', result,
@@ -577,8 +582,9 @@ def _clear_job_copy_caches(authority, days, now_ns):
 
 def make_room(fabric, *, cancel_check=None, now_ns=None, native_runner=None):
     """At the copy limit: retire the oldest eligible copy now, so the creation that asked goes on. True if one went."""
-    return retire_idle_copies(fabric, now_ns=now_ns, cancel_check=cancel_check, first_only=True,
-                              native_runner=native_runner)['retired'] > 0
+    result = retire_idle_copies(fabric, now_ns=now_ns, cancel_check=cancel_check, first_only=True,
+                                native_runner=native_runner)
+    return result['removed'] > 0
 
 
 class CopyRetirement:
