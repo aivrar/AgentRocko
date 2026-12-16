@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 import re
 from collections.abc import Mapping
@@ -29,7 +30,7 @@ from .canvas_preview import publish_preview
 from .browser_control import BrowserControlError, _map_error
 from .workspace_experiments import WorkspaceExperimentAuthority, WorkspaceExperimentConflict, WorkspaceExperimentCancellationError, _identifier
 from .workspace_artifact_handoff import owned_copy_workspace
-from .product_artifacts import ProductArtifactError, ProductArtifactCancellationError
+from .product_artifacts import ProductArtifactConflict, ProductArtifactError, ProductArtifactCancellationError
 
 
 def _require_fields(
@@ -333,13 +334,21 @@ def build_canvas_application_service_bindings(
                     str(payload["url"]),
                     token=str(payload.get("token") or ""),
                 )
-                manifest = authority.artifact_store.put_bytes(
-                    raw_bytes,
-                    media_type=media_type,
-                    producer="agent-rocko.local-media",
-                    provenance={"source": "local-media-api"},
-                    metadata={"title": str(payload.get("title") or "Media")[:160]},
-                )
+                store = authority.artifact_store
+                try:
+                    manifest = store.put_bytes(
+                        raw_bytes,
+                        media_type=media_type,
+                        producer="agent-rocko.local-media",
+                        provenance={"source": "local-media-api"},
+                        metadata={"title": str(payload.get("title") or "Media")[:160]},
+                    )
+                except ProductArtifactConflict:
+                    artifact_id = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+                    existing = store.get(artifact_id)
+                    if existing is None or existing.media_type != media_type:
+                        raise
+                    manifest = store.verify(artifact_id, cancel_check=None)
                 return {
                     "artifact_id": manifest.artifact_id,
                     "media_type": manifest.media_type,
