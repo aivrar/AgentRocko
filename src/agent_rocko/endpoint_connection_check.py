@@ -132,7 +132,7 @@ def _check(manager, scope, provider_id, endpoint, credential_ref, privacy, model
         if scope.deadline_expired():
             result.update(diagnosis='timeout', next_step='The bounded model-discovery check ended; no inference was verified.')
             return result
-        if status in (401, 403, 429) or scope.is_set() or not model_ids:
+        if status in (401, 429) or scope.is_set() or not model_ids:
             category, note = _diagnosis(error.code, status)
             result.update(diagnosis=category, next_step=note)
             return result
