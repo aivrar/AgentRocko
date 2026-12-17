@@ -201,6 +201,32 @@ def _select_feed_components(source, metadata, assets, *, fetcher, feed_reader):
             tail = raw_url.rsplit('/', 1)[-1] if isinstance(raw_url, str) else ''
             if pkg.get('variant') == 'cuda13' or re.fullmatch(_Q4_LITE_NAME, tail) is not None:
                 q4_lite_rows.append(pkg)
+    if len(q4_lite_rows) > 1:
+        matched_control = [pkg for pkg in q4_lite_rows if pkg.get('version') == control_version]
+        if len(matched_control) == 1:
+            q4_lite_rows = matched_control
+        else:
+            def _ver_key(ver):
+                return tuple(int(part) for part in ver.split('.'))
+            ctrl_key = _ver_key(control_version)
+            compatible = [
+                pkg for pkg in q4_lite_rows
+                if isinstance(pkg.get('version'), str)
+                and re.fullmatch(_VERSION, pkg['version']) is not None
+                and (
+                    pkg.get('min_runtime') is None
+                    or (
+                        isinstance(pkg.get('min_runtime'), str)
+                        and re.fullmatch(_VERSION, pkg['min_runtime']) is not None
+                        and _ver_key(pkg['min_runtime']) <= ctrl_key
+                    )
+                )
+            ]
+            if compatible:
+                best_ver = max(_ver_key(pkg['version']) for pkg in compatible)
+                best_rows = [pkg for pkg in compatible if _ver_key(pkg['version']) == best_ver]
+                if len(best_rows) == 1:
+                    q4_lite_rows = best_rows
     if len(q4_lite_rows) == 1:
         engine_pkg = q4_lite_rows[0]
         engine_pattern = _Q4_LITE_NAME
@@ -257,16 +283,20 @@ def component_review(release, *, architecture, fetcher=None, feed_reader=None):
     active_fetcher = fetcher or BoundedNativeCliUpdateFetcher()
     metadata, assets = _fetch_release_metadata(
         active_fetcher, source['upstream_ref'], require_stable=source['channel'] == 'stable')
-    engines, controls = [], []
+    engines, q4_lites, controls = [], [], []
     for name in assets:
         match = re.fullmatch(_ENGINE_NAME, name)
         if match is not None:
             engines.append((match[1], name))
+        match = re.fullmatch(_Q4_LITE_NAME, name)
+        if match is not None:
+            q4_lites.append((match[1], name))
         match = re.fullmatch(_CONTROL_NAME, name)
         if match is not None:
             controls.append((match[1], name))
-    if len(engines) == 1 and len(controls) == 1:
-        version, engine_name = engines[0]
+    selected_engines = q4_lites if len(q4_lites) == 1 and len(engines) <= 1 else engines
+    if len(selected_engines) == 1 and len(controls) == 1:
+        version, engine_name = selected_engines[0]
         control_version, control_name = controls[0]
         def asset(name):
             row = assets[name]
