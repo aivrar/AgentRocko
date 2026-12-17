@@ -501,7 +501,7 @@ class CreatorProductionRuntime:
                 'change_token': review['change_token'], 'state': rendered['state']})
         # An adopted job already exists under its exact owner. Never recreate
         # it when its record disappears or its outcome cannot be confirmed.
-        if row.document['receipts'].get('adopted_render') and rendered is None:
+        if rendered is None and not self._owns_render(row, self._render_ids(row)[-1]):
             raise ApplicationServiceError('production.render_paused',
                 'The adopted render is unavailable. Recover its original ID before resuming.', status=409)
         if (attempts and rendered is not None
