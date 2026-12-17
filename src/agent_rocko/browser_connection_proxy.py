@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
-import select
 import selectors
 import socket
 import struct
@@ -154,7 +153,9 @@ class BrowserConnectionProxy:
                 # Leave new connections queued in the listen backlog instead of
                 # accepting and closing them; refuse one only after a bounded wait.
                 try:
-                    pending, _, _ = select.select([self._listener], [], [], 0.05)
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(self._listener, selectors.EVENT_READ)
+                        pending = selector.select(0.05)
                 except (OSError, ValueError):
                     break
                 if not pending:
