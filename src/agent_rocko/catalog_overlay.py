@@ -57,6 +57,10 @@ def catalog_overlay_base(catalog, component_request, receipt):
     validate_overlay_receipt(receipt)
     overlay_require(overlay_fingerprint(catalog) == receipt['target_catalog_fingerprint'],
         'live catalog does not match receipt')
+    if (receipt['base_catalog_fingerprint'] != receipt['target_catalog_fingerprint']
+            and receipt['target_catalog_fingerprint'] == component_request['catalog_fingerprint']
+            and (receipt['added_preset_ids'] or receipt['added_pack_ids'])):
+        return copy.deepcopy(catalog)
     overlay_require(receipt['base_catalog_fingerprint'] == component_request['catalog_fingerprint'],
         'receipt is not anchored to this immutable build')
     added = set(receipt['added_component_ids'])
