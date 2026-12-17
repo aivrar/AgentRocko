@@ -83,6 +83,10 @@ def test_strata_compile_uses_admitted_limits_and_external_model_cache(tmp_path):
     assert launch.environment['STRATA_ROUTE_TAIL_SKIP']=='0'
     assert launch.environment['STRATA_UNBUFFERED_LOAD']=='1'
     assert '--ple-io' not in argv  # Existing default packs need no new flag.
+    assert '--parallel' not in argv
+    parallel=replace(config,capacity=4)
+    parallel_launch=compile_inference_engine_launch(parallel,runtime,model,cache_root=_cache(tmp_path,'parallel'))
+    assert parallel_launch.argv[parallel_launch.argv.index('--parallel')+1]=='4'
     cached=replace(config,engine_options=replace(config.engine_options,ple_io='mmap'))
     other=compile_inference_engine_launch(cached,runtime,model,cache_root=_cache(tmp_path,'cached'))
     assert other.argv[other.argv.index('--ple-io')+1]=='mmap'
@@ -141,14 +145,14 @@ def test_load_budget_preflight_preserves_broker_and_accounts_for_reserved_headro
     assert broker.snapshot()==before
 
 
-@pytest.mark.parametrize('change', ['missing_companion','wrong_revision','swapped','multiple_sequences','multiple_gpu','missing_draft','wrong_draft_type'])
+@pytest.mark.parametrize('change', ['missing_companion','wrong_revision','swapped','too_many_sequences','multiple_gpu','missing_draft','wrong_draft_type'])
 def test_strata_invalid_combinations_fail_before_spawn(change):
     config=strata_config()
     with pytest.raises((InferenceModelContractError,TypeError)):
         if change=='missing_companion':replace(config,companion_model_binding=None)
         elif change=='wrong_revision':replace(config,companion_model_binding=replace(config.companion_model_binding,revision='2'*40))
         elif change=='swapped':replace(config,model_binding=config.companion_model_binding,companion_model_binding=config.model_binding)
-        elif change=='multiple_sequences':replace(config,capacity=2)
+        elif change=='too_many_sequences':replace(config,capacity=9)
         elif change=='multiple_gpu':
             second='GPU-another-device';replace(config,gpu_uuids=(*config.gpu_uuids,second),resource_request=replace(config.resource_request,
                 vram_bytes_by_device={**config.resource_request.vram_bytes_by_device,second:8*1024**3}))
