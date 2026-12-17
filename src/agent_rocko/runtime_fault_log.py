@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import tempfile
@@ -62,27 +63,34 @@ class RuntimeFaultLog:
             previous = os.fstat(self.stream.fileno())
             size = previous.st_size
             if size:
-                self.stream.seek(max(0, size - MAX_ARCHIVED_TRACE_BYTES))
-                tail = self.stream.read(MAX_ARCHIVED_TRACE_BYTES)
-                temporary_fd, temporary_name = tempfile.mkstemp(prefix=".fault-", dir=directory)
-                temporary = Path(temporary_name)
                 try:
-                    with os.fdopen(temporary_fd, "wb") as saved:
-                        saved.write(tail)
-                        saved.flush()
-                        os.utime(saved.fileno(), ns=(previous.st_atime_ns, previous.st_mtime_ns))
-                        os.fsync(saved.fileno())
-                    for index in range(ARCHIVED_TRACE_COUNT - 1, 0, -1):
-                        if archives[index - 1].exists():
-                            os.replace(archives[index - 1], archives[index])
-                    os.replace(temporary, archives[0])
-                    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    self.stream.seek(max(0, size - MAX_ARCHIVED_TRACE_BYTES))
+                    tail = self.stream.read(MAX_ARCHIVED_TRACE_BYTES)
+                    temporary_fd, temporary_name = tempfile.mkstemp(prefix=".fault-", dir=directory)
+                    temporary = Path(temporary_name)
                     try:
-                        os.fsync(directory_fd)
+                        with os.fdopen(temporary_fd, "wb") as saved:
+                            saved.write(tail)
+                            saved.flush()
+                            os.utime(saved.fileno(), ns=(previous.st_atime_ns, previous.st_mtime_ns))
+                            os.fsync(saved.fileno())
+                        for index in range(ARCHIVED_TRACE_COUNT - 1, 0, -1):
+                            if archives[index - 1].exists():
+                                os.replace(archives[index - 1], archives[index])
+                        os.replace(temporary, archives[0])
+                        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                        try:
+                            os.fsync(directory_fd)
+                        finally:
+                            os.close(directory_fd)
                     finally:
-                        os.close(directory_fd)
-                finally:
-                    temporary.unlink(missing_ok=True)
+                        temporary.unlink(missing_ok=True)
+                except OSError as error:
+                    if error.errno not in (errno.ENOSPC, errno.EDQUOT):
+                        raise
+                    # Retry rotation on the next start and append any new fault output.
+                    self.stream.seek(0, os.SEEK_END)
+                    return
             self.stream.truncate(0)
             self.stream.seek(0)
         except BaseException:
