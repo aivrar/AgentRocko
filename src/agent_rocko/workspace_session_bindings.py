@@ -40,7 +40,7 @@ def _project_matches(fabric, text, *, principal_id):
     words = _words(text)
     if not words:
         return [], []
-    listed = own_projects(fabric, principal_id=principal_id)['projects']
+    listed = _owned_project_rows(fabric, principal_id=principal_id)
     return [row for row in listed if words <= _words(f"{row['name']} {row['owner_capsule_id']}")], listed
 
 
@@ -212,11 +212,7 @@ def project_agents(fabric, experiment_id, *, principal_id):
                    "set to the owner's capsule_id and capability_ids from the owner's list."}
 
 
-def own_projects(fabric, *, principal_id):
-    """The projects this caller made, newest first. A new chat knows a project by name and needs its ID.
-
-    It shows only rows the caller created and holds no file content, and it grants nothing.
-    """
+def _owned_project_rows(fabric, *, principal_id):
     if fabric.workspace_experiments is None:
         raise WorkspaceExperimentConflict('Session workspace authority is unavailable')
     connection = fabric.workspace_experiments._connect()
@@ -231,13 +227,23 @@ def own_projects(fabric, *, principal_id):
     found = sorted(((capsules[row['capsule_id']], row['experiment_id'], _cleared(row['release_json']))
                     for row in rows if row['capsule_id'] in capsules),
                    key=lambda item: (-item[0].created_at_ns, item[0].capsule_id))
-    return {'projects': [{'experiment_id': project, 'owner_capsule_id': owner.capsule_id, 'name': owner.name,
-                          'status': owner.status, 'created_at_ns': str(owner.created_at_ns),
-                          **({'copy_cleared': cleared} if cleared else {})}
-                         for owner, project, cleared in found[:MAX_PROJECT_AGENTS]],
+    return [{'experiment_id': project, 'owner_capsule_id': owner.capsule_id, 'name': owner.name,
+             'status': owner.status, 'created_at_ns': str(owner.created_at_ns),
+             **({'copy_cleared': cleared} if cleared else {})}
+            for owner, project, cleared in found]
+
+
+def own_projects(fabric, *, principal_id):
+    """The projects this caller made, newest first. A new chat knows a project by name and needs its ID.
+
+    It shows only rows the caller created and holds no file content, and it grants nothing.
+    """
+    found = _owned_project_rows(fabric, principal_id=principal_id)
+    listed = found[:MAX_PROJECT_AGENTS]
+    return {'projects': listed,
             'more_projects': len(found) > MAX_PROJECT_AGENTS,
             'use': 'Read project_agents with an experiment_id here for its team, and workflows for its recent work.'
-                   + (' ' + CLEARED_USE if any(cleared for _, _, cleared in found[:MAX_PROJECT_AGENTS]) else '')}
+                   + (' ' + CLEARED_USE if any('copy_cleared' in project for project in listed) else '')}
 
 
 def _capsule_workspace_binding(fabric, capsule_id):
