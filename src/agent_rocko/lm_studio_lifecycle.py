@@ -242,6 +242,8 @@ class LMStudioLifecycle:
             self._mutation.release()
 
     def _save(self, record):
+        if record["state"] != "uncertain":
+            record.pop("reconcile_recheck", None)
         record["updated_at_ns"] = time.time_ns()
         encoded = _json(record)
         if len(encoded.encode()) > 256 * 1024:
@@ -806,7 +808,8 @@ class LMStudioLifecycle:
     @staticmethod
     def _public(record):
         import copy
-        value = copy.deepcopy({k: v for k, v in record.items() if k not in {"receipt", "resource_request"}})
+        value = copy.deepcopy({k: v for k, v in record.items()
+                               if k not in {"receipt", "resource_request", "reconcile_recheck"}})
         # Routine lifecycle results need placement/context, not the model's
         # full Jinja instructions repeated once per historical load. Preserve
         # the durable original; explicit SDK inspect still returns its content.
@@ -1000,7 +1003,13 @@ class LMStudioLifecycle:
                             fencing_token=receipt.fencing_token, owner_instance_id=receipt.request.owner_instance_id,
                             now_ns=time.time_ns(), lease_duration_ns=900 * 10**9)
                         record["receipt"] = renewed.as_dict()
-                    self._inspect_owned(record, cancellation=self._stop)
+                    snapshot = self._inspect_owned(record, cancellation=self._stop)
+                    if record.get("reconcile_recheck") and receipt is not None and not self._stop.is_set():
+                        previous = record["snapshot"]
+                        if any(snapshot.get(key) != previous.get(key)
+                               for key in ("modelKey", "context_length", "load_config")):
+                            raise RuntimeError("Owned instance load readback changed")
+                        record["state"] = "ready"
                     if record["state"] == "ready":
                         record.update(error=None, error_message=None)
                 except LookupError as noted:
@@ -1027,6 +1036,8 @@ class LMStudioLifecycle:
                                      "A check of an owned LM Studio model failed; the model is marked uncertain and its route is unpublished.",
                                      component="lmstudio.lifecycle", error=exc, code="owned_instance_check_failed",
                                      correlation={"instance_id": item.get("instance_id")})
+                    if record["state"] == "ready":
+                        record["reconcile_recheck"] = True
                     _uncertain(record, _failure(exc), operation="reconcile")
                 self._save(record)
             return self.status()
