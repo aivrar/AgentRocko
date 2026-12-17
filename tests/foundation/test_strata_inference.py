@@ -195,6 +195,13 @@ def test_strata_runtime_support_uses_split_qwen4_trunk_and_ranks_on_unified_stra
     assert argv[argv.index('--native-dense-gguf')+1]==str(trunk)
     assert argv[argv.index('--expert-profile')+1]==str(ranks)
     assert argv[argv.index('--ple-gguf')+1].endswith('00002-of-00002.gguf')
+    assert argv[argv.index('--spec')+1]=='2'
+    assert argv[argv.index('--prefill')+1]=='4096'
+    assert argv[argv.index('--kv-resident')+1]=='32768'
+    root=tmp_path/'root'
+    (root/'native').mkdir(parents=True)
+    (root/'native/engine-component.json').write_text(json.dumps({'id':'strata-q4-lite','shape':'q4_lite'}),encoding='utf-8')
+    assert support._use_q4_lite(args,prepared,root) is True
 
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='strata_runtime_support uses Linux fcntl locks')

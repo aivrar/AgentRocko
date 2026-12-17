@@ -173,18 +173,32 @@ def prepare(native, companion, draft, native_name, cache, source_identity, draft
                 shutil.rmtree(stage, ignore_errors=True)
 
 
+def _has_q4_lite_runtime(root):
+    if (root / 'native/strata-q4-lite').is_file():
+        return True
+    manifest_path = root / 'native/engine-component.json'
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            if manifest.get('id') == 'strata-q4-lite' or manifest.get('shape') == 'q4_lite':
+                return True
+        except (OSError, ValueError):
+            pass
+    return False
+
+
 def _use_q4_lite(args, prepared, root):
     shape = getattr(args, 'engine_shape', 'auto')
     if shape == 'engine':
         return False
-    q4_bin = root / 'native/strata-q4-lite'
+    has_q4 = _has_q4_lite_runtime(root)
     if shape == 'q4_lite':
-        if not q4_bin.is_file():
+        if not has_q4:
             raise ValueError("Strata q4_lite shape engine is not installed in this runtime")
         return True
-    if not q4_bin.is_file():
+    if not has_q4:
         return False
-    if 'qwen4' in args.native_name.lower():
+    if 'qwen4' in args.native_name.lower() or (prepared / 'trunk/model-trunk40.gguf').is_file():
         return True
     index_path = prepared / 'pack/index.txt'
     if index_path.is_file():
@@ -264,18 +278,20 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False, s
     else:
         expert_profile = source/'data/expert-profile.bin'
     values=['--pack',str(prepared/'pack'),'--native',str(active_native)]
-    if q4_lite or is_qwen4_trunk:
+    is_qwen4 = q4_lite or is_qwen4_trunk
+    if is_qwen4:
         values+=['--native-dense-gguf',str(active_native)]
-    spec_tokens=max(2,int(args.speculation)) if q4_lite else int(args.speculation)
+    spec_tokens=max(2,int(args.speculation)) if is_qwen4 else int(args.speculation)
+    prefill_value=str(args.prefill) if args.prefill else ('4096' if is_qwen4 else 'auto')
     values+=[
         '--ple-gguf',str(ple_gguf),
-        '--ple-io',getattr(args,'ple_io','mmap' if q4_lite else 'direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
-        '--expert-cache','auto','--vram-reserve-mib',str(reserve),'--prefill',str(args.prefill) if args.prefill else 'auto',
+        '--ple-io',getattr(args,'ple_io','mmap' if is_qwen4 else 'direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
+        '--expert-cache','auto','--vram-reserve-mib',str(reserve),'--prefill',prefill_value,
         '--spec',str(spec_tokens),'--kv','int8','--max-context',str(args.context),'--prompt-cache','1',
         '--pool-workers',str(max(0,args.threads-1))]
     if expert_profile is not None:
         values+=['--expert-profile',str(expert_profile)]
-    if q4_lite:
+    if is_qwen4:
         values+=['--kv-resident',str(min(32768,args.context))]
     if args.draft:values+=['--mtp',str(prepared/'mtp'),'--spec-min-p','0.5']
     return values
@@ -345,7 +361,7 @@ def main():
     if not stat.S_ISREG(os.fstat(2).st_mode) or not fcntl.fcntl(2,fcntl.F_GETFL)&os.O_APPEND:
         raise ValueError('Strata native diagnostics require the AR-owned append log')
     native_log='/proc/self/fd/2'
-    native_exe = 'native/strata-q4-lite' if (q4_lite and args.native_name.lower().endswith('.strata')) else 'native/strata'
+    native_exe = 'native/strata-q4-lite' if (q4_lite and (root/'native/strata-q4-lite').is_file() and args.native_name.lower().endswith('.strata')) else 'native/strata'
     config={'exe':str(root/native_exe),'args':arguments,'cwd':str(source),
         'tokenizer':str(prepared/'pack/tokenizer'),'parallel':args.parallel,'model_name':args.model_id,
         'log':native_log,'host':'127.0.0.1','open_browser':False,'reasoning_effort':args.reasoning_effort,
