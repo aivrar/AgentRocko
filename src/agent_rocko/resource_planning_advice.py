@@ -6,20 +6,24 @@ def reservation_accounting(provider):
         return {"state": "unavailable"}
     snapshot = provider.snapshot()
     budget = snapshot["budget"]
+    requests = [lease["receipt"]["request"] for lease in snapshot["active_leases"]]
     rows = []
     for name in ("ram_bytes", "cpu_millicores"):
         total = budget["total"][name]
         interactive = budget["interactive_reserve"][name]
         recovery = budget["recovery_reserve"][name]
-        requests = [lease["receipt"]["request"] for lease in snapshot["active_leases"]]
-        batch_used = sum(request["requested"][name] for request in requests
-                         if request["admission_class"]["name"] == "batch")
-        all_used = sum(request["requested"][name] for request in requests)
+        held = {"batch": 0, "interactive": 0, "recovery": 0}
+        for request in requests:
+            held[request["admission_class"]["name"]] += request["requested"][name]
+        all_used = sum(held.values())
         limit = max(0, total - interactive - recovery)
+        remaining = max(0, total - all_used
+                        - max(0, interactive - held["interactive"])
+                        - max(0, recovery - held["recovery"]))
         rows.append(dict(resource=name, configured_total=total,
                          interactive_reserve=interactive, recovery_reserve=recovery,
-                         batch_limit=limit, batch_reserved=batch_used, all_reserved=all_used,
-                         batch_remaining=max(0, limit-batch_used)))
+                         batch_limit=limit, batch_reserved=held["batch"], all_reserved=all_used,
+                         batch_remaining=remaining))
     return {"state": "available", "advisory_only": True, "revision": snapshot["revision"],
             "dimensions": rows,
             "meaning": "Reservations are scheduling ceilings, not measured allocation. New work must fit both remaining batch budget and fresh physical/commit headroom. Do not subtract these reserves from live headroom again."}
