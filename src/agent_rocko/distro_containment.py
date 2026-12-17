@@ -1081,7 +1081,7 @@ class DistroProcessContainment:
                 for item in results
             ):
                 continue
-            state = self._identity_state(record, observed_at_ns=max(time.time_ns(), 1))
+            state = final_states[(record.pid, record.process_start_token)]
             if state == "reused":
                 status = "identity_reused"
                 reason = "pid_now_identifies_another_process"
