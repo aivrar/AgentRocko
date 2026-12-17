@@ -105,3 +105,35 @@ def test_gpu_and_host_budgets_reach_engine_without_claiming_whole_device(launche
     assert cached[cached.index('--ple-io')+1]=='mmap'
     args.vram_budget_mib=1024
     with pytest.raises(ValueError,match='insufficient'):launcher.engine_arguments(args,tmp_path,tmp_path,total_vram_mib=24*1024)
+
+
+def test_qwen4_trunk_uses_split_gguf_and_qwen4_strp_ranks_on_unified_strata(launcher,tmp_path):
+    prepared=tmp_path/'prepared'
+    (prepared/'inputs').mkdir(parents=True)
+    (prepared/'trunk').mkdir(parents=True)
+    (prepared/'inputs/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf').write_bytes(b'GGUF')
+    (prepared/'inputs/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf').write_bytes(b'per_layer_token_embd.weight')
+    trunk=prepared/'trunk/model-trunk40.gguf'
+    trunk.write_bytes(b'GGUF-TRUNK')
+    source=tmp_path/'source'
+    (source/'data').mkdir(parents=True)
+    ranks=source/'data/qwen4_strp_ranks.bin'
+    ranks.write_bytes(b'STRP')
+    args=Namespace(gpu_reserve_mib=2048,vram_budget_mib=22*1024,ram_budget_mib=10*1024,
+        native_name='Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf',prefill=0,speculation=0,
+        context=65536,threads=4,draft=None,ple_io='mmap')
+    argv=launcher.engine_arguments(args,prepared,source,total_vram_mib=24*1024,q4_lite=False)
+    assert argv[argv.index('--native')+1]==str(trunk)
+    assert argv[argv.index('--native-dense-gguf')+1]==str(trunk)
+    assert argv[argv.index('--expert-profile')+1]==str(ranks)
+    assert argv[argv.index('--ple-gguf')+1].endswith('00002-of-00002.gguf')
+
+
+def test_stage_cleanup_removes_children_before_owner_marker(launcher,preparation):
+    arguments,_,_=preparation
+    def interrupted_run(cmd,**_kwargs):
+        raise KeyboardInterrupt('stop mid-prepare')
+    with pytest.raises(KeyboardInterrupt):
+        launcher.prepare(*arguments,run=interrupted_run)
+    cache=arguments[4]
+    assert list(cache.glob('*.preparing'))==[]
