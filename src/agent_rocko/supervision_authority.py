@@ -516,6 +516,8 @@ def observe_readiness(
 
     # Build new state (immutable copy)
     new_targets = dict(state.targets)
+    if current_lifecycle == "starting" and observed_state == "ready":
+        new_targets[target_id] = "ready"
     new_readiness = dict(state.readiness_map)
     new_readiness[target_id] = observed_state
 
@@ -670,14 +672,18 @@ def recover_authority_state(
             readiness = observation.state
             lifecycle = (readiness if readiness in LIFECYCLE_STATES
                          else "degraded")
-            if (persisted.targets[target_id] != lifecycle or
-                    persisted.readiness_map[target_id] != readiness):
+            persisted_lifecycle = persisted.targets[target_id]
+            persisted_readiness = persisted.readiness_map[target_id]
+            # Older checkpoints could record ready without promoting starting.
+            if persisted_lifecycle == "starting" and persisted_readiness == "ready":
+                persisted_lifecycle = "ready"
+            if persisted_lifecycle != lifecycle or persisted_readiness != readiness:
                 # Reconciliation is atomic: contradicting exact-identity
                 # evidence invalidates every recovery candidate accumulated
                 # before it, so no partial authority survives.
                 return _accept(conservative)
-            recovered_targets[target_id] = persisted.targets[target_id]
-            recovered_readiness[target_id] = persisted.readiness_map[target_id]
+            recovered_targets[target_id] = persisted_lifecycle
+            recovered_readiness[target_id] = persisted_readiness
         recovered = SupervisionAuthorityState(
             targets={**conservative.targets, **recovered_targets},
             readiness_map={**conservative.readiness_map, **recovered_readiness},
