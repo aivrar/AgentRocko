@@ -1977,7 +1977,8 @@ def compile_inference_engine_launch(
             argv.extend(("--ple-io", options.ple_io))
         if model.draft is not None:
             argv.extend(("--draft", str(model.draft.private_path), "--draft-identity", model.draft.content_identity_sha256))
-        environment.update(STRATA_ROUTE_TAIL_SKIP="0", STRATA_UNBUFFERED_LOAD="1",
+        environment.update(STRATA_ROUTE_TAIL_SKIP="0",
+                           STRATA_UNBUFFERED_LOAD="0" if options.ple_io == "mmap" else "1",
                            STRATA_RESIDENT_PIN="0", STRATA_DROP_CACHE_ON_EXIT="1")
     elif configuration.engine == "ninfer":
         options = configuration.engine_options
