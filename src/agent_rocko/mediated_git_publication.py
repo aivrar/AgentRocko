@@ -1152,7 +1152,13 @@ class MediatedGitPublicationRunner:
                 "--check",
             )
             evidence.append(item)
-            arguments = ["commit", "--no-verify", "-m", plan.commit_subject]
+            arguments = [
+                "commit",
+                "--no-verify",
+                "--cleanup=verbatim",
+                "-m",
+                plan.commit_subject,
+            ]
             if plan.commit_body:
                 arguments.extend(("-m", plan.commit_body))
             _, item = self._git(
