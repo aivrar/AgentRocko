@@ -370,7 +370,8 @@ def main():
         config['arch']='qwen4exp_q4_lite'
     temporary=state/'strata-config.writing';destination=state/'strata-config.json'
     temporary.write_text(json.dumps(config),encoding='utf-8');os.replace(temporary,destination)
-    os.environ.update(LD_LIBRARY_PATH=str(root/'native/lib'),STRATA_ROUTE_TAIL_SKIP='0',STRATA_UNBUFFERED_LOAD='1',
+    os.environ.update(LD_LIBRARY_PATH=str(root/'native/lib'),STRATA_ROUTE_TAIL_SKIP='0',
+        STRATA_UNBUFFERED_LOAD='0' if args.ple_io=='mmap' else '1',
         STRATA_RESIDENT_PIN='0',STRATA_DROP_CACHE_ON_EXIT='1',STRATA_ENGINE_READY_S=str(ENGINE_READY_SECONDS),VLLM_PLUGINS='')
     sys.path.insert(0,str(source))
     # AR owns cancellation and the whole process group once preparation ends.

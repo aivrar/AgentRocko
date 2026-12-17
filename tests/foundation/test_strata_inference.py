@@ -81,10 +81,12 @@ def test_strata_compile_uses_admitted_limits_and_external_model_cache(tmp_path):
     assert '/vllm/huggingface/agent-rocko-prepared/strata' in argv[argv.index('--prepared-cache')+1].replace('\\','/')
     assert launch.environment['STRATA_RESIDENT_PIN']=='0'
     assert launch.environment['STRATA_ROUTE_TAIL_SKIP']=='0'
+    assert launch.environment['STRATA_UNBUFFERED_LOAD']=='1'
     assert '--ple-io' not in argv  # Existing default packs need no new flag.
     cached=replace(config,engine_options=replace(config.engine_options,ple_io='mmap'))
     other=compile_inference_engine_launch(cached,runtime,model,cache_root=_cache(tmp_path,'cached'))
     assert other.argv[other.argv.index('--ple-io')+1]=='mmap'
+    assert other.environment['STRATA_UNBUFFERED_LOAD']=='0'
     assert 'ple_io' not in StrataEngineOptions().as_dict()
     assert StrataEngineOptions.from_dict(cached.engine_options.as_dict()).ple_io=='mmap'
     with pytest.raises(InferenceModelContractError):StrataEngineOptions(ple_io='ram')
