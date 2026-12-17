@@ -74,7 +74,12 @@ def handle_lm_studio(manager, context, payload, *, unavailable_reason=None):
                 operator_id=principal.principal_id, reason=payload.get("reason"))}
         if action == "lmstudio.inventory":
             inventory = manager.management.inventory()
-            manager.refresh_external_routes(inventory)
+            try:
+                manager.refresh_external_routes(inventory)
+            except ValueError:
+                # Route validation can fail after successful model discovery.
+                # The lifecycle records that failure for lmstudio.status.
+                pass
             return {"schema_version": 1, **inventory}
         if action == "lmstudio.fit":
             return {"schema_version": 1, **manager.fit(model_key=payload.get("model_key"),
