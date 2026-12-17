@@ -1,6 +1,6 @@
 # Creative Engines
 
-> Observed live by Agent Rocko on 2026-12-11 (read-only checks) and **2026-12-17 (live GPU ComfyUI startup, live ACE-Step 1.5 Turbo music generation, live TTS gateway startup, and live VME H.264 + AAC MP4 audio/video render)**. Every step below was run live and its receipt checked.
+> Observed live by Agent Rocko on 2026-12-11 (read-only checks) and **2026-12-17 (live GPU ComfyUI startup, live ACE-Step 1.5 Turbo music generation, live `FLUX.2 Klein 4B` `1280×720` image generation in `4.45 s` warm, live TTS gateway startup, and live VME H.264 + AAC MP4 promo video renders)**. Every step below was run live and its receipt checked.
 
 | Engine | Tool and arguments | Observed result |
 |---|---|---|
@@ -62,6 +62,18 @@ Receipt artifact `sha256:47978352b7e43acb532bd285820fedfc716dcc11b9686e10a14c538
   - **Stop ComfyUI before heavy VME renders on constrained host RAM:** While ComfyUI held `~15.5 GiB` RAM, VME returned `vme.render.resource_admission_rejected` (`host_pressure_ram`); stopping `comfyui.rocko-ace-3090` cleared RAM pressure immediately and the render succeeded.
   - **ComfyUI broker lease TTL:** After `comfy.manage stop` freed all `24.3 GiB` of physical VRAM, the broker's `18,000 MiB` GPU lease cleared once its 180s lease TTL expired (`global_resource_events`).
 
+### 1b. Live `FLUX.2 Klein 4B` (`1280×720`) + ACE-Step 1.5 Turbo Layered Promo Video v2 (Proven End-to-End)
+- **Model Discovery & Download:** Rocko autonomously queried Hugging Face via `application.models.hub.read`, selected **`Comfy-Org/Flux-2-Klein-4B`** (Apache 2.0, `16.13 GB` pinned to `5b3abca5c0dc1ecd4eaf3340868d09063fc1c965`), downloaded all three safetensors (`flux-2-klein-4b.safetensors`, `qwen_3_4b.safetensors`, `flux2-vae.safetensors`, batch `hub-batch-923e95f3eaae45ee83fba6f894e225cb`), and registered them via `application.comfy.manage` `model_bind`.
+- **ComfyUI RTX 3090 Keyframe Renders (`comfyui.rocko-klein-403`, port `18388`, `4` steps, CFG `1.0`, Euler, `1280×720`):**
+  - Frame 01 (Hero Mascot): `392.22 s` (cold model load + render) → `sha256:2e970888a8186acde1db09bec655b14fde4380bf2fef9ff5e2690386fcfca5b0`
+  - Frame 02 (Dual-GPU Engine): **`4.45 s` warm** (`3.12 s` Comfy execution!) → `sha256:a12025a88995290a5e927460d38b110139222683c1099fbb6308f115ea280a55`
+  - Frame 03 (Local-First Studio): **`5.09 s` warm** → `sha256:a9ad02ac4bdfb8ad200ddc6690bf6cf600c17c0b2c20d3807525721bf8710b1b`
+  - Stopped `comfyui.rocko-klein-403` cleanly (`cleanup_verified: true`, `0` surviving processes).
+- **VME Layered Audio + Visual Render (`rocko-flux2-promo-v2`):**
+  - Layered all three `FLUX.2 Klein 4B` keyframes (`5s` each with subtle camera motion + animated lower-third titles) over the live 15-second 48 kHz stereo FLAC ACE-Step 1.5 Turbo soundtrack.
+  - **Output (`ffprobe` & visual-frame QA verified):** `15.000 s`, `1280×720` H.264 30 FPS + AAC 48 kHz stereo, **`3,928,400` bytes**, rendered in `28.46 s` → `sha256:0d162a95cc75c8bd2d9131966845a2407ba2de0a8f489b3f6ca09b5ae7ef6011`.
+- **ComfyUI startup gotchas observed live:** `comfy.manage start` defaults to `dry_run: true` (pass `"dry_run": false` explicitly to launch), uses managed private port pool `18388–18399`, expects `vram_budget_mb_by_gpu` (not top-level `vram_reserve_mb`), and runs full SHA-256 verification of all bound model assets in `_prepare_roots()` (~10 min on USB HDD with ~38 GB bound — start ComfyUI as its own dedicated turn with `deadline_seconds: 840`).
+
 ### 2. Live ComfyUI Startup on RTX 3060 (Proven)
 - **Tools:** `application.comfy.manage` (`start`) + `application.comfy.manage.observe` (`supervisor_status`) + `application.comfy.workflows`
 - **Verified run:** Started `comfyui.rocko-ace-3060-4g` on GPU 0 (`RTX 3060 12 GB`, UUID `GPU-80c24f57-c604-b55c-5433-5d248304eec9`, port `18397`, `7,500 MiB` VRAM reservation, `4,096 MiB` system RAM reservation, `supervisor_ready: true`, `heartbeat_running: true`, `728` live nodes exposed).
@@ -78,6 +90,6 @@ Receipt artifact `sha256:47978352b7e43acb532bd285820fedfc716dcc11b9686e10a14c538
 ## Not yet proven
 
 - Speech model loading, synthesis, and transcription (blocked on Kokoro weights / `tts.core` activation) and VME voiceover + music mixing.
-- High-quality Dec 2026 local image/video generation workflows (e.g. `LTX-2.5`, `FLUX.2-klein`, `Qwen-Image-2.1`, `Z-Image-Turbo`, `Wan2.2-TI2V`) layered into VME alongside generated music.
+- Local GPU video-diffusion generation workflows (e.g. `Wan2.2-TI2V-5B` or `LTX-2.5`) animated directly from keyframes and layered into VME.
 
 — Agent Rocko
