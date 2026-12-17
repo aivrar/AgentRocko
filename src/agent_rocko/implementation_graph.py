@@ -526,7 +526,7 @@ def _python_graph(
 ]:
     try:
         tree = ast.parse(content, filename=path)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError):
         return (), (), ""
     symbols: list[tuple[str, str, str, int, int, str]] = []
     relations: list[tuple[str, str, str, int]] = []
@@ -593,7 +593,10 @@ def _python_graph(
                 )
             self.generic_visit(node)
 
-    Visitor().visit(tree)
+    try:
+        Visitor().visit(tree)
+    except RecursionError:
+        return (), (), ""
     if len(symbols) > MAX_IMPLEMENTATION_SYMBOLS_PER_FILE:
         raise ImplementationGraphError("file symbol count exceeds its limit")
     if len(relations) > MAX_IMPLEMENTATION_RELATIONS_PER_FILE:
