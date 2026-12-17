@@ -161,7 +161,16 @@ def prepare(native, companion, draft, native_name, cache, source_identity, draft
             if stage.exists():
                 if stage.is_symlink() or stage.parent.resolve()!=cache.resolve():
                     raise ValueError("Refusing Strata cleanup outside its owned stage")
-                shutil.rmtree(stage)
+                # Remove children before .owner.json so a hard kill mid-cleanup keeps ownership verifiable.
+                for child in list(stage.iterdir()):
+                    if child.name == '.owner.json':
+                        continue
+                    if child.is_dir() and not child.is_symlink():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink(missing_ok=True)
+                (stage/'.owner.json').unlink(missing_ok=True)
+                shutil.rmtree(stage, ignore_errors=True)
 
 
 def _use_q4_lite(args, prepared, root):
@@ -233,11 +242,15 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False, s
     resident_gib=max(1,(args.ram_budget_mib-6144)//1024)
     native=prepared/'inputs'/args.native_name
     trunk_native=prepared/'trunk/model-trunk40.gguf'
-    active_native=trunk_native if (q4_lite and trunk_native.is_file()) else native
+    is_qwen4_trunk=trunk_native.is_file()
+    active_native=trunk_native if is_qwen4_trunk else native
     ple_gguf=_find_ple_gguf(native)
-    if q4_lite:
+    if q4_lite or is_qwen4_trunk:
+        ranks_profile = source/'data/qwen4_strp_ranks.bin'
         candidate_profile = source/'data/expert-profile-40x256.bin'
-        if candidate_profile.is_file():
+        if ranks_profile.is_file():
+            expert_profile = ranks_profile
+        elif candidate_profile.is_file():
             expert_profile = candidate_profile
         elif state is None:
             expert_profile = _ensure_neutral_expert_profile(prepared/'pack', n_layer=40, n_expert=256)
@@ -251,7 +264,7 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False, s
     else:
         expert_profile = source/'data/expert-profile.bin'
     values=['--pack',str(prepared/'pack'),'--native',str(active_native)]
-    if q4_lite:
+    if q4_lite or is_qwen4_trunk:
         values+=['--native-dense-gguf',str(active_native)]
     spec_tokens=max(2,int(args.speculation)) if q4_lite else int(args.speculation)
     values+=[
