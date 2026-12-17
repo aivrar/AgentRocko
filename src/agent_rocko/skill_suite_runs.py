@@ -13,8 +13,10 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -46,6 +48,8 @@ _RUN_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 _RUN_KEYS = frozenset({"schema_version", "suite_id", "run_id", "artifact_id", "model_route_ref", "content_sha256",
                        "gate", "baseline", "candidate", "created_at_ns"})
+_IN_PROGRESS: set[tuple[Path, str]] = set()
+_IN_PROGRESS_LOCK = threading.Lock()
 
 
 class SkillSuiteRunError(RuntimeError):
@@ -304,6 +308,20 @@ class SkillSuiteRunStore:
         return run, saved is not None
 
 
+@contextmanager
+def _claim_run(database_path: Path, run_id: str) -> Iterator[None]:
+    key = database_path.resolve(), run_id
+    with _IN_PROGRESS_LOCK:
+        if key in _IN_PROGRESS:
+            raise SkillSuiteRunError("This skill suite run is in progress; retry with the same run_id after it finishes")
+        _IN_PROGRESS.add(key)
+    try:
+        yield
+    finally:
+        with _IN_PROGRESS_LOCK:
+            _IN_PROGRESS.remove(key)
+
+
 def _summary(run: SkillSuiteRun, *, replayed: bool, model_calls: int) -> dict[str, Any]:
     pairs = list(zip(run.baseline, run.candidate))
     return {"schema_version": 1, "run_id": run.run_id, "suite_id": STRICT_JSON_SUITE_ID,
@@ -359,33 +377,34 @@ def evaluate_candidate(packages: Any, resolver: Any, *, capsule_id: Any, artifac
     _binding.require_independent(reviewer_id, proposer_id=candidate.proposer_id,
                                  importer_id=_binding.importer_of(packages, content))
     store = SkillSuiteRunStore(learned.root)
-    saved = store.load(request["run_id"])
-    if saved is not None:
-        if (saved.artifact_id, saved.model_route_ref, saved.content_sha256) != (
-                candidate.artifact_id, request["model_route_ref"], candidate.content_sha256):
-            raise SkillSuiteRunError("run_id was already used for a different skill suite run")
-        if nominee is not None and saved.gate.reviewer_id != nominee:
-            raise SkillSuiteRunError("run_id was already used with a different reviewer; use a new run_id")
-        if not _binding.is_independent_reviewer_id(saved.gate.reviewer_id):  # C5: legacy runs signed by user/rocko never replay
-            raise PermissionError("This saved run names a reviewer who cannot sign a skill review; evaluate again "
-                                  "under a new run_id and nominate an independent " + _binding.NOMINEE_FIELD)
-        return _summary(saved, replayed=True, model_calls=0)
-    if record.status != "shadow":
-        raise ValueError("Only a shadow skill candidate can be evaluated")
-    created_at_ns = max(int(clock_ns()), 1)
-    gate = build_gate(candidate, run_id=request["run_id"], reviewer_id=reviewer_id, created_at_ns=created_at_ns)
-    # One exact resolution of the supplied route: no fallback, and its error is the caller's answer.
-    executor = resolver.resolve(request["model_route_ref"], capsule_id=request["capsule_id"],
-                                dispatch_id=request["run_id"])
-    if not callable(getattr(executor, "execute", None)):
-        raise ValueError("The selected model route has no executor; no model was called")
-    runner = ExecutorRunner(executor, request["run_id"], cancellation=cancellation)
-    baseline, results = run_paired_suite(gate, STRICT_JSON_CASES, runner, skill_text=skill_text,
-                                         clock_ns=lambda: max(int(clock_ns()), 1))
-    run = SkillSuiteRun(request["run_id"], candidate.artifact_id, request["model_route_ref"],
-                        candidate.content_sha256, gate, baseline, results, created_at_ns)
-    store.insert(run)
-    saved = store.load(run.run_id)
-    if saved != run:
-        raise SkillSuiteRunError("saved skill suite run differs from the run just made")
-    return _summary(saved, replayed=False, model_calls=runner.calls)
+    with _claim_run(store.database_path, request["run_id"]):
+        saved = store.load(request["run_id"])
+        if saved is not None:
+            if (saved.artifact_id, saved.model_route_ref, saved.content_sha256) != (
+                    candidate.artifact_id, request["model_route_ref"], candidate.content_sha256):
+                raise SkillSuiteRunError("run_id was already used for a different skill suite run")
+            if nominee is not None and saved.gate.reviewer_id != nominee:
+                raise SkillSuiteRunError("run_id was already used with a different reviewer; use a new run_id")
+            if not _binding.is_independent_reviewer_id(saved.gate.reviewer_id):  # C5: legacy runs signed by user/rocko never replay
+                raise PermissionError("This saved run names a reviewer who cannot sign a skill review; evaluate again "
+                                      "under a new run_id and nominate an independent " + _binding.NOMINEE_FIELD)
+            return _summary(saved, replayed=True, model_calls=0)
+        if record.status != "shadow":
+            raise ValueError("Only a shadow skill candidate can be evaluated")
+        created_at_ns = max(int(clock_ns()), 1)
+        gate = build_gate(candidate, run_id=request["run_id"], reviewer_id=reviewer_id, created_at_ns=created_at_ns)
+        # One exact resolution of the supplied route: no fallback, and its error is the caller's answer.
+        executor = resolver.resolve(request["model_route_ref"], capsule_id=request["capsule_id"],
+                                    dispatch_id=request["run_id"])
+        if not callable(getattr(executor, "execute", None)):
+            raise ValueError("The selected model route has no executor; no model was called")
+        runner = ExecutorRunner(executor, request["run_id"], cancellation=cancellation)
+        baseline, results = run_paired_suite(gate, STRICT_JSON_CASES, runner, skill_text=skill_text,
+                                             clock_ns=lambda: max(int(clock_ns()), 1))
+        run = SkillSuiteRun(request["run_id"], candidate.artifact_id, request["model_route_ref"],
+                            candidate.content_sha256, gate, baseline, results, created_at_ns)
+        store.insert(run)
+        saved = store.load(run.run_id)
+        if saved != run:
+            raise SkillSuiteRunError("saved skill suite run differs from the run just made")
+        return _summary(saved, replayed=False, model_calls=runner.calls)
