@@ -148,6 +148,8 @@ class WorkflowInbox:
                     return None
                 selected = dict(index=index, message=message.as_dict(),
                     message_sha256=hashlib.sha256(_json(message.as_dict())).hexdigest(), selected_at_ns=time.time_ns())
+                if message.deadline_at_ms is not None and selected["selected_at_ns"] >= message.deadline_at_ms * 1_000_000:
+                    return None
                 state = journal.select_inbox(selected)
             selected = state["inbox_inputs"][index - 1]
             # Graph CAS conflicts remain retryable without recapturing input.
