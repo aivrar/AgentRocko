@@ -8,6 +8,7 @@ the checker or influence it through a dependency environment.
 from __future__ import annotations
 
 import argparse
+from fnmatch import fnmatchcase
 import hashlib
 import json
 import stat
@@ -218,7 +219,13 @@ def _check_regression_package_data(root: Path, pyproject: dict) -> None:
                 if (not isinstance(pattern, str) or not pattern or "\\" in pattern
                         or Path(pattern).is_absolute() or ".." in Path(pattern).parts):
                     raise ValueError("package-data pattern must stay inside its package")
-                matches.update(path for path in directory.glob(pattern) if path in helpers)
+                if field == "exclude-package-data":
+                    matches.update(
+                        path for path in helpers
+                        if fnmatchcase(path.relative_to(directory).as_posix(), pattern)
+                    )
+                else:
+                    matches.update(path for path in directory.glob(pattern) if path in helpers)
         selected[field] = matches
     missing = helpers - (selected["package-data"] - selected["exclude-package-data"])
     if missing:
