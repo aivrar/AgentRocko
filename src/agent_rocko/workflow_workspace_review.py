@@ -223,11 +223,11 @@ def validate_approval(fabric, config, spec, *, operation_id, attempt, request_id
     experiment = task['options']['experiment_id']
     reads = _reads(fabric, operation_id=operation_id, workload_id=spec['workload_id'],
                    attempt=attempt, request_id=request_id)
-    from .workspace_file_edits import read_file
+    from .workflow_workspace_scopes import read_scope_file_metadata
     reviewer_evidence, worker_cache = None, {}
     for path in paths:
-        current = read_file(fabric.workspace_experiments, fabric, experiment, path,
-            principal_id='capsule/' + spec['capsule_id'], start_line=1, line_count=1)
+        current = read_scope_file_metadata(fabric, experiment, path,
+            principal_id='capsule/' + spec['capsule_id'])
         if not current['exists']:
             absent = any(r.get('experiment_id') == experiment and r.get('path') == path
                 and r.get('exists') is False and r.get('sha256') is None
