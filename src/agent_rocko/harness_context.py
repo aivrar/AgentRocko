@@ -204,6 +204,16 @@ def project_harness_context(
     if any(not isinstance(event, HarnessEvent) for event in ordered):
         raise TypeError("events must contain HarnessEvent values")
 
+    # Keep each stream in append order when wall-clock timestamps tie or go backwards.
+    by_stream: dict[str, list[HarnessEvent]] = {}
+    for event in ordered:
+        by_stream.setdefault(event.stream_id, []).append(event)
+    by_sequence = {
+        stream_id: iter(sorted(stream_events, key=lambda event: event.sequence))
+        for stream_id, stream_events in by_stream.items()
+    }
+    ordered = tuple(next(by_sequence[event.stream_id]) for event in ordered)
+
     candidates: list[tuple[HarnessEvent, ModelMessage, int]] = []
     source_heads: dict[str, str] = {}
     for event in ordered:
