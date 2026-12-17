@@ -118,8 +118,14 @@ def compile_plan(document, schema, *, preview=False, previous=None, domain="brow
         if previous is not None and not isinstance(previous, Mapping):
             raise ValueError("Previous plan must be an object")
         prior = _bounded_json(previous) if previous is not None else None
-        before = [] if prior is None else json.dumps(json.loads(prior), sort_keys=True, indent=2, ensure_ascii=False).splitlines(True)
-        after = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False).splitlines(True)
+        before = [] if prior is None else [
+            line + "\n"
+            for line in json.dumps(json.loads(prior), sort_keys=True, indent=2, ensure_ascii=False).split("\n")
+        ]
+        after = [
+            line + "\n"
+            for line in json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False).split("\n")
+        ]
         diff = "".join(difflib.unified_diff(before, after, fromfile="previous", tofile="proposed", n=2))
         if len(diff.encode("utf-8")) > MAX_BYTES:
             raise ValueError("Plan preview exceeds 256 KiB")
