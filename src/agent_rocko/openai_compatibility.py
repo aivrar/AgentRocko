@@ -26,6 +26,7 @@ from .application_services import (
     ApplicationServiceStreamEvent,
 )
 from .bounded_json import BoundedJsonError, loads_bounded_json
+from .contract_spine.json_value import thaw_json_value
 from .model_tool_contracts import (
     MAX_MODEL_TOOL_CALLS,
     ModelToolCall,
@@ -1171,7 +1172,7 @@ def _openai_tool_calls(
                 "model_response_invalid", "Model tool arguments are invalid", status=502
             )
         encoded_arguments = json.dumps(
-            dict(arguments),
+            thaw_json_value(arguments),
             ensure_ascii=True,
             allow_nan=False,
             sort_keys=True,
