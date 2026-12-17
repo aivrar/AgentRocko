@@ -92,7 +92,11 @@ def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: 
                     if selected:
                         for suffix in ("", ".crdownload"):
                             path = Path(directory) / (selected + suffix)
-                            if path.exists() and path.stat().st_size > max_bytes:
+                            try:
+                                size = path.stat().st_size
+                            except FileNotFoundError:
+                                continue
+                            if size > max_bytes:
                                 failure = "Download exceeds the selected size limit"
                                 cancel(selected)
                                 break
