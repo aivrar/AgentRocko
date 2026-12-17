@@ -362,7 +362,17 @@ class AgentRockoRuntimeSupervisor:
             except (OSError, RuntimeError, urllib.error.URLError):
                 return False
             return True
-        if worker.definition.capability_id == "comfy.workflows":
+        if (
+            worker.definition.readiness_kind == "http"
+            and worker.definition.host == "127.0.0.1"
+            and isinstance(worker.definition.port, int)
+            and worker.definition.port > 0
+            and worker.definition.readiness_target.startswith("/")
+            and (
+                worker.definition.capability_id in {"comfy.workflows", "models.inference"}
+                or worker.definition.capability_id.startswith("omni.")
+            )
+        ):
             try:
                 with urllib.request.urlopen(
                     "http://"
