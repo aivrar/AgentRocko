@@ -291,7 +291,7 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False, s
         '--pool-workers',str(max(0,args.threads-1))]
     if expert_profile is not None:
         values+=['--expert-profile',str(expert_profile)]
-    if is_qwen4:
+    if is_qwen4 and args.context > 32768 and getattr(args, 'parallel', 1) == 1:
         values+=['--kv-resident',str(min(32768,args.context))]
     if args.draft:values+=['--mtp',str(prepared/'mtp'),'--spec-min-p','0.5']
     return values
