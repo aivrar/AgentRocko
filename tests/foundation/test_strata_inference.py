@@ -2,6 +2,7 @@
 from dataclasses import replace
 import hashlib
 import json
+import sys
 
 import pytest
 
@@ -168,3 +169,48 @@ def test_existing_configurations_keep_exact_serialization():
     assert 'companion_model_binding' not in serialized
     assert 'draft_model_binding' not in serialized
     assert InferenceModelLaunchConfiguration.from_dict(json.loads(json.dumps(serialized)))==legacy
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='strata_runtime_support imports fcntl on Linux')
+def test_strata_runtime_support_uses_split_qwen4_trunk_and_ranks_on_unified_strata(tmp_path):
+    from argparse import Namespace
+    import agent_rocko.strata_runtime_support as support
+
+    prepared=tmp_path/'prepared'
+    (prepared/'inputs').mkdir(parents=True)
+    (prepared/'trunk').mkdir(parents=True)
+    (prepared/'inputs/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf').write_bytes(b'GGUF')
+    (prepared/'inputs/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf').write_bytes(b'per_layer_token_embd.weight')
+    trunk=prepared/'trunk/model-trunk40.gguf'
+    trunk.write_bytes(b'GGUF-TRUNK')
+    source=tmp_path/'source'
+    (source/'data').mkdir(parents=True)
+    ranks=source/'data/qwen4_strp_ranks.bin'
+    ranks.write_bytes(b'STRP')
+    args=Namespace(gpu_reserve_mib=2048,vram_budget_mib=22*1024,ram_budget_mib=10*1024,
+        native_name='Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf',prefill=0,speculation=0,
+        context=65536,threads=4,draft=None,ple_io='mmap')
+    argv=support.engine_arguments(args,prepared,source,total_vram_mib=24*1024,q4_lite=False)
+    assert argv[argv.index('--native')+1]==str(trunk)
+    assert argv[argv.index('--native-dense-gguf')+1]==str(trunk)
+    assert argv[argv.index('--expert-profile')+1]==str(ranks)
+    assert argv[argv.index('--ple-gguf')+1].endswith('00002-of-00002.gguf')
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='strata_runtime_support uses Linux fcntl locks')
+def test_strata_runtime_support_cleans_stage_children_before_owner_marker(tmp_path):
+    import agent_rocko.strata_runtime_support as support
+
+    source=tmp_path/'source'
+    (source/'tools').mkdir(parents=True)
+    (source/'data').mkdir(parents=True)
+    for rel in ('tools/iq_pack.py','tools/mtp_rt.py','data/draft_vocab.bin'):
+        (source/rel).write_bytes(b'x')
+    n1=tmp_path/'m-00001-of-00002.gguf'; n1.write_bytes(b'1')
+    n2=tmp_path/'m-00002-of-00002.gguf'; n2.write_bytes(b'2')
+    cache=tmp_path/'cache'
+    def interrupted_run(*_a, **_k):
+        raise KeyboardInterrupt('stop mid-prepare')
+    with pytest.raises(KeyboardInterrupt):
+        support.prepare(n1,n2,None,n1.name,cache,'a'*64,None,source,run=interrupted_run)
+    assert list(cache.glob('*.preparing'))==[]
