@@ -339,7 +339,7 @@ def component_inputs(review, directory, *, downloader, cancelled, deadline, prog
     control,engine=roots['control'],roots['engine']
     # The publisher's MTP helper uses the gguf-py revision declared in setup.py.
     # Read that declaration as data; never execute the upstream setup program.
-    setup=read_bounded_bytes(control/'setup.py',max_bytes=1024**2).decode('utf-8')
+    setup=read_bounded_bytes(control/'setup.py',max_bytes=4*1024**2).decode('utf-8')
     pins=re.findall(r'^LLAMA_CPP_COMMIT\s*=\s*["\']([0-9a-f]{40})["\']\s*$',setup,re.MULTILINE)
     if len(pins)!=1:
         raise ValueError('Strata control does not declare one exact gguf-py source revision')
