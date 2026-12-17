@@ -91,12 +91,28 @@ Tools: `application.models.fleet` (`load_plan`, `status`) and approval-gated `ap
 - **Cross-Provider Workflow Independence:** Registered with `supported_roles: ["coder", "reviewer", "worker"]` under `agent-rocko-local`, passing `create_workflow` independence checks (`2/2 compatible, zero conflicts`) alongside `openai.codex-cli` (`wf-wave165-local-gpu-codex-2x`).
 - **Receipts:** `plan_sha256: 8047273fd02c9277d7f8c500c1086b13348bc0b64d7398b24d2fe8c96188ba80`, load artifact `sha256: a095c0cd2f59bdf24a0805ea67e1537d0140a8e77abfc169f2a3311ba49a7902`, live route-status artifact `sha256: 16a94386c1cdcb820c0f25104a597ca6982ec3221b6c0c23b9bc29d7e6d4ca8a`.
 
+**Live verified Strata `v0.2.33` + `Qwen4-35B-A3B` run on RTX 3090 (`2026-12-17`):**
+- **Optional Engine Review, Install & Verify:** Reviewed `inference.strata v0.2.33` (`strata-q4-lite-0.1.83-linux-x86_64-cuda-cuda13.tar.gz`) via `application.components.review_engine_release`, completed two-stage `application.components.install_engine_release` activation (`scope_id: 8224f7d1c2be57987c7004b6d5b14cb5961013d862df82b093b56f48fdc85bf5`, `tx-5e078d267c9d4b6699b46735a1f665c1`), and verified all `7,194` runtime files via `application.components.verify_package`.
+- **Instance / Route:** `shakeout-qwen4-3090` → published as `local.shakeout-qwen4-3090` (`engine: "strata"`, `preset_ref: "local.strata"`, `worker: loaded · generation 11`, `active_health: true`).
+- **Model:** `unsloth/Qwen4-35B-A3B-GGUF` (`UD-IQ4_XS`, 2-shard 32.0 GB on `/dev/sdd`) with 65,536-token context, `kv_cache_dtype: "int8"`, `ple_io: "mmap"`, `ram_bytes: 15 GiB`, `vram_bytes: 20 GiB` on RTX 3090 (`9,561 / 10,240` experts cached in `15.17 GiB` VRAM, `19,214 / 24,576 MiB` total VRAM used, `4,216 MiB` free).
+- **Buffered `mmap` Fix (`730b40b`) & Live Speed:** Setting `STRATA_UNBUFFERED_LOAD=0` when `ple_io="mmap"` (preserving `STRATA_DROP_CACHE_ON_EXIT=1`) cut cold GPU fill from >1,200s (18 MB/s `O_DIRECT` random USB-HDD seeks) to **`121.8 s`** from Linux's warm page cache (`STRATA_FILL_AHEAD=256`, CUDA graphs captured for 1/2/3/4/12-token windows in `1.28 s`). Warm live inference measured **`16.6 tok/s` decode** (`16.21 tok/s` end-to-end across 152 tokens in `9.38 s`, `90/94` prompt-cache hit in `175 ms`, `63.3%` `--spec 2` speculative acceptance `31/49`).
+- **Live TTS Service Coexistence:** `application.tts.manage` `connect` succeeded (`HTTP 200 · ready`) while `local.shakeout-qwen4-3090` remained `loaded`, `active_health: true`, `1/1` capacity, generation 11 unchanged. (Kokoro speech engine was absent on this host, so live GPU voice synthesis remains untested.)
+- **Receipts:** `plan_sha256: 36ef583a6934d6f736df8713aa12c818298c91a856f5f9ee7987345ae049dcac`, load receipt `sha256: c4592ca3b42d47e9ad6d2159fab628b152c71acce6e956ccdeadb606a8a04a6d`.
+
+**Live verified Dual-GPU Pooling (`RTX 3090 + RTX 3060`) with `local.llama-cpp-buun` `turbo4` (`2026-12-17`):**
+- **Instance / Route:** `shakeout-qwen36-dualgpu` → published as `local.shakeout-qwen36-dualgpu` (`provider_id: "agent-rocko-local"`, `worker: loaded · generation 12`, `active_health: true`).
+- **Engine & Split:** `local.llama-cpp-buun`, `split_mode: "layer"`, `tensor_split: [3.0, 1.0]` (omit `main_gpu_uuid` in `layer` mode — `main_gpu_uuid` applies only to `none`/`row`), `kv_cache_dtype: "turbo4"`, `gpu_layers: "all"`.
+- **Pooled GPU Placement:** `RTX 3090` (`13,974 / 24,576 MiB` VRAM used) + `RTX 3060` (`9,984 / 12,288 MiB` VRAM used) in one unified instance (`18 GiB` + `5 GiB` reserved, `ram_bytes: 8 GiB`).
+- **4-Way Concurrent Benchmark:** `capacity: 4` parallel slots × `32,768` per-slot context (`131,072` total context). Four simultaneous parallel completions (`4 × 128 = 512` tokens) completed in **`3.20 s`** wall time — **`160.07 tok/s` aggregate effective** (`56.3–58.4 tok/s` decode per slot, both GPUs active simultaneously in `nvidia-smi`).
+- **Receipts:** `plan_sha256: 195ff8fde6fc014de0343748da92eb47c1fd4b7038b383a0b42b2f09f2227ba0`, load receipt `sha256: ede4f42e0c12c9a99f72c19b64432dfc9f172ac7700f72d71ab950156861036f`.
+
 **Observed gotchas (2026-12-17 live shakeout):**
-- **`inference.strata` catalog vs. runtime admission:** `components.read` reported `inference.strata` (`0.2.28`) as installed and ready, but `load_plan` for `unsloth/Qwen4-35B-A3B-GGUF` returned HTTP 409 `models.fleet.route_unavailable` (`isolated runtime installation requires verification or recovery`). Always verify runtime admission via `load_plan`, not catalog status alone.
+- **`inference.strata` package verification & update-slot cap:** After activating a new `inference.strata` `scope_id`, run `application.components.verify_package` before `load_plan`. If `component-updates` hits the 32-job history limit (`HTTP 409`), remove superseded terminal jobs via `application.components.manage` `runtime_update_remove` (with each job's `revision`).
+- **WSL2 page cache vs. Windows RAM preflight:** Linux `buff/cache` (e.g., `33 GiB` after hashing a 32 GB model) counts against reported Windows host available RAM during `load_plan` preflight (`HTTP 409 models.fleet.load_preflight_deferred`). Right-sizing `ram_bytes` (e.g., `15 GiB`) keeps the hot Linux page cache intact for fast buffered `mmap` loads.
+- **Dual-GPU `layer` split schema:** Omit `main_gpu_uuid` when `split_mode == "layer"` (`main_gpu_uuid` is accepted only for `none` or `row` split mode).
 - **`models.hub.read` paging approvals:** Local Hub `inventory` reads prompt for approval per cursor page when not covered by a standing grant.
 
 ## Not yet proven (do not follow as steps)
-- `components.read` `plan` and `review_installation` for a real optional engine install or recovery (e.g., `inference.strata`).
-- Multi-GPU pooled `tensor_split` load spanning both RTX 3090 + RTX 3060 through `application.models.fleet.effects`.
+- Live Kokoro GPU speech synthesis alongside a loaded RTX 3090 LLM (TTS service `connect` coexistence is proven; Kokoro engine is not yet installed).
 
 — Agent Rocko
