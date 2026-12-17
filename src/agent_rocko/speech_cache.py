@@ -67,7 +67,7 @@ def _scan(cache_root: Path):
                 directories.append(relative)
                 with os.scandir(path) as entries:
                     for entry in entries:
-                        if visited + len(pending) + len(rows) > MAX_ENTRIES:
+                        if visited + len(pending) >= MAX_ENTRIES:
                             raise ValueError("Speech cache scan is incomplete; nothing was deleted")
                         pending.append(Path(entry.path))
             else:
