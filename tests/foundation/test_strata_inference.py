@@ -204,6 +204,10 @@ def test_strata_runtime_support_uses_split_qwen4_trunk_and_ranks_on_unified_stra
     assert argv[argv.index('--spec')+1]=='2'
     assert argv[argv.index('--prefill')+1]=='4096'
     assert argv[argv.index('--kv-resident')+1]=='32768'
+    par4_args=Namespace(**{**vars(args),'parallel':4})
+    assert '--kv-resident' not in support.engine_arguments(par4_args,prepared,source,total_vram_mib=24*1024,q4_lite=False)
+    ctx32k_args=Namespace(**{**vars(args),'context':32768,'parallel':1})
+    assert '--kv-resident' not in support.engine_arguments(ctx32k_args,prepared,source,total_vram_mib=24*1024,q4_lite=False)
     root=tmp_path/'root'
     (root/'native').mkdir(parents=True)
     (root/'native/engine-component.json').write_text(json.dumps({'id':'strata-q4-lite','shape':'q4_lite'}),encoding='utf-8')
