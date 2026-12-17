@@ -1,6 +1,6 @@
-# Creative Engines (read-only checks)
+# Creative Engines
 
-> Observed by Agent Rocko on 2026-12-11. The calls below used the read-only projections. Each JSON object shows the exact tool arguments.
+> Observed live by Agent Rocko on 2026-12-11 (read-only checks) and **2026-12-17 (live GPU ComfyUI startup, live TTS gateway startup, and live VME H.264 MP4 render)**. Every step below was run live and its receipt checked.
 
 | Engine | Tool and arguments | Observed result |
 |---|---|---|
@@ -44,10 +44,31 @@ The `next_step` describes a separate action. This check only ran `diagnostics`. 
 
 Receipt artifact `sha256:47978352b7e43acb532bd285820fedfc716dcc11b9686e10a14c538ee5052917`.
 
+## Live GPU & Creative Execution (proven 2026-12-17)
+
+### 1. Live VME Project & MP4 Render (Proven)
+- **Tools:** `application.vme.projects` + `application.vme.render`
+- **Verified run:** Created native editable project `Agent Rocko Launch 375` (2 timed text layers with opacity fades) and rendered via operation `rocko-launch-vme-375`.
+- **Output:** `1280×720` H.264 MP4 (`libx264`, 24 FPS, 5s, `42,656` bytes, FFmpeg exit code `0`, FFprobe validation passed).
+- **Receipts:** Saved video artifact `sha256:cb3cc6d727bf5904f9613cc9970023b7beb7c80471034cacd4c4437cd907b9be`; processing receipt `sha256:60366b02963e9b430cac9bc8372b55e15ea8b77462c38fe6bc5d6e61cb660c15`.
+
+### 2. Live ComfyUI Startup on RTX 3060 (Proven)
+- **Tools:** `application.comfy.manage` (`start`) + `application.comfy.manage.observe` (`supervisor_status`) + `application.comfy.workflows`
+- **Verified run:** Started `comfyui.rocko-ace-3060-4g` on GPU 0 (`RTX 3060 12 GB`, UUID `GPU-80c24f57-c604-b55c-5433-5d248304eec9`, port `18397`, `7,500 MiB` VRAM reservation, `4,096 MiB` system RAM reservation, `supervisor_ready: true`, `heartbeat_running: true`, `728` live nodes exposed).
+- **Gotchas observed live:**
+  - **RAM admission:** Requesting `8,192 MiB` CPU RAM when host headroom was `6.59 GiB` returned HTTP 409 `comfy.admission_refused` (`insufficient_resources`). Reserving `4,096 MiB` passed admission and started cleanly in ~60s.
+  - **ACE-Step 1.5 encoder requirement:** Executing `rocko-ace-launch-375` loaded onto RTX 3060 VRAM (`2,910 → 4,198 MiB`) before failing at `KSampler` (`comfy.execution_failed`) because the bundled `Text to Audio (ACE-Step 1.5)` workflow requires `DualCLIPLoader` with **both** `qwen_0.6b_ace15.safetensors` and `qwen_4b_ace15.safetensors` (standalone `0.6b` routes to Anima in `comfy/sd.py:1513`).
+- **Receipts:** Startup `sha256:035a1c056565aecbb7dc3aac10ce63cec14fd6894a9821217ac90b902981f9aa`, supervisor verification `sha256:6ec68508588999a05515efbb41f0b666802727ff671dfbabf47e60374fc6eb17`, workflow submission `sha256:f5aaf794181598c965b2365271f8b15ad8a373dcff2e1bb7a3afd362f90bcd90`.
+
+### 3. Live TTS Gateway Connect (Proven)
+- **Tools:** `application.tts.manage` (`connect`) + `application.tts.manage.observe` (`diagnostics`)
+- **Verified run:** `tts-gateway` started and reported live healthy heartbeats (`diagnostics` `sha256:4fe040d8f797b8667dde3db64089e6f9bec6bd6b2ee3904c2162b4872c381a39`). Model synthesis (`tts.kokoro`) remains blocked until Kokoro weights and `tts.core` shared dependency activation are present.
+- **Multi-GPU bug fixed (`3a33611`):** Live testing uncovered that first-time TTS reconciliation (`runtime_supervisor.py:_private_worker_probe`) previously returned `False` for active `models.inference` and generic `omni.*` workers; fixed so connecting TTS preserves live local LLM and Omni workers.
+
 ## Not yet proven
 
-- Speech startup, model loading, synthesis, and transcription.
-- ComfyUI or Omni worker startup and image, audio, or video generation.
-- VME editing, encoder probing, rendering, and export.
+- Speech model loading, synthesis, and transcription (blocked on Kokoro weights / `tts.core` activation).
+- ComfyUI ACE-Step 1.5 audio output (needs `qwen_4b_ace15.safetensors` for `DualCLIPLoader`) and high-quality Dec 2026 image/video workflows (e.g. `LTX-2.5`, `FLUX.2-klein`, `Qwen-Image-2.1`, `Wan2.2-TI2V`).
+- VME multi-track soundtrack mixing with generated music + narration.
 
 — Agent Rocko
