@@ -257,6 +257,8 @@ def plan_speech_load(model: str, requested_device: str | None,
     """Shared pure policy for the public preview and live worker admission."""
     entry = TTS_ENGINES[model]
     precision = normalize_precision(model, precision)
+    if placement is None and requested_device == "cuda":
+        requested_device = "cuda:0"
     placement = normalize_part_placement(model, placement, requested_device=requested_device)
     parts = engine_parts(model, precision, estimate_gb=entry.get("worker_base_vram_gb"))
     if not math.isfinite(reserve_gb):
