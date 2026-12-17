@@ -192,6 +192,20 @@ def instance_devices(instance: Any, detected_devices: list[dict], policy: dict, 
             "instance_only_vram": instance_only_vram,
         })
 
+    overrides = policy["device_reserve_mb"]
+    for device in devices:
+        if device["stable_id"] in overrides or device["physical_id"] in overrides:
+            continue
+        matching_reserves = [
+            reserve for identity, reserve in overrides.items()
+            if _resolve_device(devices, identity) is device
+        ]
+        if matching_reserves:
+            reserve = max(matching_reserves)
+            free = device["vram_free_mb"]
+            device["reserve_mb"] = reserve
+            device["usable_mb"] = max(0, min(device["vram_total_mb"] or free, free) - reserve)
+
     if any(item.get("instance_only_vram") for item in devices):
         warnings.append(
             "The selected Comfy instance already owns VRAM. Current-free "
