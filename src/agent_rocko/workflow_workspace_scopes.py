@@ -163,6 +163,14 @@ def narrow_assignment(task, paths):
     return {**task, 'options': {**task['options'], 'editable_paths': list(paths)}}
 
 
+def read_scope_file_metadata(fabric, experiment_id, path, *, principal_id):
+    from .workspace_file_edits import MAX_EDIT_BYTES, read_file
+
+    # A page past EOF returns the hash and line count without selecting source text.
+    return read_file(fabric.workspace_experiments, fabric, experiment_id, path,
+        principal_id=principal_id, start_line=MAX_EDIT_BYTES + 1, line_count=1)
+
+
 def sizing_preview(fabric, config, spec):
     """Read bounded source metadata through the worker's existing permission."""
     paths = config['policy'].get('file_scopes', {}).get(spec['workload_id'])
@@ -170,12 +178,10 @@ def sizing_preview(fabric, config, spec):
         return None
     task = fabric.task_workspace_authority.assignment_context(
         spec['capsule_id'], config.get('original_request'))
-    from .workspace_file_edits import read_file
     files = []
     for path in paths:
-        value = read_file(fabric.workspace_experiments, fabric,
-            task['options']['experiment_id'], path,
-            principal_id='capsule/' + spec['capsule_id'], start_line=1, line_count=1)
+        value = read_scope_file_metadata(fabric, task['options']['experiment_id'], path,
+            principal_id='capsule/' + spec['capsule_id'])
         files.append({key: value[key] for key in
                       ('path', 'exists', 'size_bytes', 'sha256', 'total_lines')
                       if key in value})
