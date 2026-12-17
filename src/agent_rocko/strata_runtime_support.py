@@ -365,7 +365,7 @@ def main():
     config={'exe':str(root/native_exe),'args':arguments,'cwd':str(source),
         'tokenizer':str(prepared/'pack/tokenizer'),'parallel':args.parallel,'model_name':args.model_id,
         'log':native_log,'host':'127.0.0.1','open_browser':False,'reasoning_effort':args.reasoning_effort,
-        'reasoning_budget_tokens':args.reasoning_budget,'engine_silence_s':90,'engine_ready_s':ENGINE_READY_SECONDS}
+        'reasoning_budget_tokens':args.reasoning_budget,'engine_silence_s':300,'engine_ready_s':ENGINE_READY_SECONDS}
     if q4_lite and native_exe.endswith('strata-q4-lite'):
         config['arch']='qwen4exp_q4_lite'
     temporary=state/'strata-config.writing';destination=state/'strata-config.json'

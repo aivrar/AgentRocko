@@ -270,7 +270,7 @@ def test_actual_adapter_preserves_bounded_native_startup_diagnostics_and_aligned
         assert not captured
     else:
         adapter.main();cfg=captured[0]
-        assert cfg['engine_ready_s']==1500 and cfg['engine_silence_s']==90
+        assert cfg['engine_ready_s']==1500 and cfg['engine_silence_s']==300
         assert cfg['log']=='/proc/self/fd/2' and not cfg['open_browser']
 
 

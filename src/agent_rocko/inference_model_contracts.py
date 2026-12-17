@@ -1235,8 +1235,8 @@ class InferenceModelLaunchConfiguration:
             raise InferenceModelContractError("native inference engines require at least two process slots for supervised startup")
         if self.engine == "strata" and self.context_tokens > 262144:
             raise InferenceModelContractError("Strata context cannot exceed the model's native 262144-token window")
-        if self.engine == "strata" and self.capacity != 1:
-            raise InferenceModelContractError("Strata currently supports one managed sequence per instance")
+        if self.engine == "strata" and not 1 <= self.capacity <= 8:
+            raise InferenceModelContractError("Strata supports between 1 and 8 managed sequences per instance")
         if isinstance(self.engine_options, NinferEngineOptions):
             if self.context_tokens < 2048:
                 raise InferenceModelContractError("NInfer requires at least 2048 context tokens")
@@ -1973,6 +1973,8 @@ def compile_inference_engine_launch(
                 "--threads", str(cpu_threads), "--gpu-reserve-mib", str(options.gpu_reserve_mib),
                 "--prefill", str(options.prefill_tokens), "--speculation", str(options.speculation_tokens),
                 "--reasoning-effort", options.reasoning_effort, "--reasoning-budget", str(options.reasoning_budget)]
+        if configuration.capacity > 1:
+            argv.extend(("--parallel", str(configuration.capacity)))
         if options.ple_io != "direct":
             argv.extend(("--ple-io", options.ple_io))
         if model.draft is not None:
