@@ -2048,6 +2048,8 @@ class OpenAICompatibleModelAdapter:
                 raise ModelProviderError("invalid_response", "provider stream returned invalid JSON") from exc
             if not isinstance(payload, Mapping):
                 raise ModelProviderError("invalid_response", "provider stream event must be an object")
+            if payload.get("error") is not None:
+                raise ModelProviderError("upstream_stream_error", "provider reported an error during the response stream")
             candidate_model = payload.get("model")
             if candidate_model is not None:
                 if not isinstance(candidate_model, str) or not candidate_model or len(candidate_model) > 512:
