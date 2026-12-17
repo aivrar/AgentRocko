@@ -35,7 +35,7 @@ def _option(raw: Any) -> dict[str, Any]:
     confirmed = raw.get("confirmed") if isinstance(raw, dict) else None
     if chosen not in ("on", "off") or confirmed not in _CONFIRMED:
         chosen, confirmed = "off", "off"
-    return {"chosen": chosen, "confirmed": confirmed, "on": confirmed == "ready"}
+    return {"chosen": chosen, "confirmed": confirmed, "on": chosen == "on" and confirmed == "ready"}
 
 
 def status(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
