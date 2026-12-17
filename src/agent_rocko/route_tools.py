@@ -211,7 +211,7 @@ def keep_endpoint_flags(state_root, provider_id, endpoint, flags, *, complete):
                 continue
             reason = "advertised_yes" if flag else "advertised_no"
             old = entries.get(key)
-            if old is not None and old.get("reason") == reason:
+            if old is not None and old.get("reason") == reason and old["observed_at_ns"] == now:
                 continue
             entries[key] = {"agent_tools": _KEPT[reason], "reason": reason, "group": group,
                             "observed_at_ns": now, "source": "tools"}
