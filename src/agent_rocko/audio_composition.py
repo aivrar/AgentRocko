@@ -50,7 +50,14 @@ def composition_duration(composition, sources):
     total = 0.0
     for segment in composition['segments']:
         source = sources[segment['artifact_id']]
-        duration = _number(source['duration_seconds'], 'probed duration', 0.000001, 604800)
+        streams = source.get('probe', {}).get('streams', ())
+        audio_duration = next(
+            (stream['duration_seconds'] for stream in streams if stream['codec_type'] == 'audio'), None
+        )
+        duration = _number(
+            source['duration_seconds'] if audio_duration is None else audio_duration,
+            'probed duration', 0.000001, 604800,
+        )
         end = segment['end_seconds'] if segment['end_seconds'] is not None else duration
         if end > duration + 0.01 or end - segment['start_seconds'] <= composition['crossfade_seconds']:
             raise ValueError('composition trim exceeds the source or is too short for the crossfade')
@@ -80,7 +87,7 @@ def compile_audio_composition(plan, executable, output_path, sources):
         trim = f"atrim=start={segment['start_seconds']:.6f}"
         if segment['end_seconds'] is not None:
             trim += f":end={segment['end_seconds']:.6f}"
-        filters.append(f"[{index}:a:0]{trim},asetpts=PTS-STARTPTS,aresample={rate},"
+        filters.append(f"[{index}:a:0]asetpts=PTS-STARTPTS,{trim},asetpts=PTS-STARTPTS,aresample={rate},"
             f"aformat=sample_fmts=fltp:channel_layouts={'mono' if channels == 1 else 'stereo'},volume={segment['gain_db']:.6f}dB[seg{index}]")
     current = 'seg0'
     fade = plan.composition['crossfade_seconds']
