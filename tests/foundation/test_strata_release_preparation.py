@@ -654,4 +654,74 @@ def test_strata_feed_prefers_q4_lite_shape_engine_and_probes_both_binaries(tmp_p
     assert [str(rt / 'strata/native/strata-q4-lite'), '--version'] in probed
 
 
+def test_strata_v0233_prefers_q4_lite_when_both_assets_or_multiple_feed_rows_exist():
+    source = {
+        'schema_version': 1, 'component_id': 'inference.strata', 'channel': 'explicit', 'version': 'v0.2.33',
+        'revision': 'a' * 40, 'upstream_ref': 'v0.2.33',
+        'source_url': 'https://github.com/Niko1221/Strata/archive/' + 'a' * 40 + '.tar.gz',
+        'checked_at_ns': 1, 'metadata_sha256': 'b' * 64,
+    }
+    source['resolution_sha256'] = _digest(source)
+    base_dl = 'https://github.com/Niko1221/Strata/releases/download/v0.2.33/'
+    q4_name = 'strata-q4-lite-0.1.83-linux-x86_64-cuda-cuda13.tar.gz'
+    eng_name = 'strata-engine-0.1.83-linux-x86_64-cuda-cuda13.tar.gz'
+    ctrl_name = 'strata-control-0.1.83-linux-x86_64.tar.gz'
+    metadata = {
+        'tag_name': 'v0.2.33', 'draft': False, 'prerelease': False,
+        'assets': [
+            {'name': eng_name, 'browser_download_url': base_dl + eng_name, 'size': 637608286, 'digest': 'sha256:' + '1' * 64},
+            {'name': q4_name, 'browser_download_url': base_dl + q4_name, 'size': 555937360, 'digest': 'sha256:' + '2' * 64},
+            {'name': ctrl_name, 'browser_download_url': base_dl + ctrl_name, 'size': 96812207, 'digest': 'sha256:' + '3' * 64},
+        ],
+    }
+    class DirectFetcher:
+        def fetch(self, *a, **k):
+            return json.dumps(metadata).encode()
+    direct_review = component_review(source, architecture='x86_64', fetcher=DirectFetcher())
+    assert direct_review['asset']['url'].endswith(q4_name)
+    assert direct_review['component_version'] == '0.1.83'
+    assert validate_component_review(direct_review) == direct_review
+
+    # Also verify strata-feed.json with legacy 0.1.79 + current 0.1.83 q4_lite rows selects 0.1.83.
+    import hashlib
+    feed_bytes = json.dumps({
+        'schema_version': 1,
+        'control': {'version': '0.1.83', 'packages': [
+            {'platform': 'linux-x86_64', 'version': '0.1.83', 'url': ctrl_name, 'sha256': '3' * 64, 'size': 96812207},
+        ]},
+        'engine': {'packages': [
+            {'platform': 'linux-x86_64', 'backend': 'cuda', 'variant': 'cuda13', 'version': '0.1.83',
+             'url': eng_name, 'sha256': '1' * 64, 'size': 637608286},
+        ]},
+        'shape_engines': {'packages': [
+            {'platform': 'linux-x86_64', 'backend': 'cuda', 'variant': 'cuda13', 'shape': 'q4_lite', 'version': '0.1.79',
+             'min_runtime': None, 'url': 'https://github.com/Niko1221/Strata/releases/download/v0.2.30/strata-q4-lite-0.1.79-linux-x86_64-cuda-cuda13.tar.gz',
+             'sha256': '9' * 64, 'size': 779599156},
+            {'platform': 'linux-x86_64', 'backend': 'cuda', 'variant': 'cuda13', 'shape': 'q4_lite', 'version': '0.1.83',
+             'min_runtime': '0.1.81', 'url': q4_name, 'sha256': '2' * 64, 'size': 555937360},
+        ]},
+    }).encode()
+    feed_meta = {
+        'tag_name': 'v0.2.33', 'draft': False, 'prerelease': False,
+        'assets': [
+            {'name': 'strata-feed.json', 'browser_download_url': base_dl + 'strata-feed.json', 'size': len(feed_bytes), 'digest': 'sha256:' + hashlib.sha256(feed_bytes).hexdigest()},
+            {'name': q4_name, 'browser_download_url': base_dl + q4_name, 'size': 555937360, 'digest': 'sha256:' + '2' * 64},
+            {'name': ctrl_name, 'browser_download_url': base_dl + ctrl_name, 'size': 96812207, 'digest': 'sha256:' + '3' * 64},
+        ],
+    }
+    class FeedFetcher:
+        def fetch(self, *a, **k):
+            return json.dumps(feed_meta).encode()
+    from agent_rocko.strata_release_preparation import _select_feed_components
+    eng_v, ctrl_v, eng_asset, ctrl_asset = _select_feed_components(
+        source, feed_meta, {a['name']: a for a in feed_meta['assets']},
+        fetcher=FeedFetcher(), feed_reader=lambda url: feed_bytes,
+    )
+    assert eng_v == '0.1.83'
+    assert ctrl_v == '0.1.83'
+    assert eng_asset['url'].endswith(q4_name)
+    assert ctrl_asset['url'].endswith(ctrl_name)
+
+
+
 
