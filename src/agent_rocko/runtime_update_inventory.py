@@ -11,6 +11,7 @@ import time
 from packaging.version import InvalidVersion
 
 from .bounded_json import read_bounded_json, loads_bounded_json
+from .job_document_store import JobDocumentError
 from .native_cli_runtime import write_document
 from .claude_sdk_runtime import CodexSdkRuntimeStore, latest_compatible_version, stable_sdk_version
 from .native_cli_startup import ACCOUNT_SOURCES
@@ -98,11 +99,19 @@ class RuntimeUpdateInventory:
         return (self.state.observe() if self.optional_releases is None else
                 self.optional_releases.read_view(self.state)[1])['components']
 
+    def _selected_for_observation(self, component):
+        if self.optional_releases is None:
+            return None
+        try:
+            return self.optional_releases.selected(component)
+        except (JobDocumentError, ValueError, KeyError, TypeError, OSError):
+            # The read view records unreadable selections and uses the base state.
+            return None
+
     def _comfy_packages(self):
-        if self.optional_releases is not None:
-            selected = self.optional_releases.selected('omni.comfyui')
-            if selected is not None:
-                return selected['prepared']['lock'].get('isolated_runtime', {}).get('packages', {})
+        selected = self._selected_for_observation('omni.comfyui')
+        if selected is not None:
+            return selected['prepared']['lock'].get('isolated_runtime', {}).get('packages', {})
         return {}
 
     @staticmethod
@@ -251,7 +260,7 @@ class RuntimeUpdateInventory:
                 continue
             entry = state.get(item['id'], {})
             target = item['target']
-            selected = None if self.optional_releases is None else self.optional_releases.selected(item['id'])
+            selected = self._selected_for_observation(item['id'])
             update = bool(selected is None and entry.get('installed_version') and (
                 entry.get('installed_version') != target['version'] or entry.get('installed_ref') != target['ref']))
             rows.append({'id': item['id'], 'name': item['display_name'],
