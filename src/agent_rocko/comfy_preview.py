@@ -117,13 +117,26 @@ def observe_preview(instance: ComfyPrivateInstance, *, prompt_id: str, client_id
                     if not isinstance(envelope, dict) or not isinstance(envelope.get('data'), dict):
                         continue
                     data, kind = envelope['data'], envelope.get('type')
-                    if kind not in {'progress', 'executing', 'execution_start', 'execution_success', 'execution_error', 'execution_interrupted'}:
-                        continue
-                    # Legacy reconnect's node-only event isn't sufficient proof.
-                    # The normal sampling hook sends exact prompt_id before its
-                    # binary preview, so another prompt's image never crosses.
-                    matching_prompt = data.get('prompt_id') == prompt_id
-                    if not matching_prompt:
+                    if kind == 'progress_state':
+                        if data.get('prompt_id') != prompt_id:
+                            matching_prompt = False
+                            continue
+                        nodes = data.get('nodes')
+                        if not isinstance(nodes, dict):
+                            continue
+                        running = [(node, state) for node, state in nodes.items()
+                                   if isinstance(state, dict) and state.get('state') == 'running']
+                        if len(running) != 1:
+                            continue
+                        node, state = running[0]
+                        data = {'node': node, 'value': state.get('value'), 'max': state.get('max')}
+                        kind = 'progress'
+                    elif kind in {'progress', 'executing', 'execution_start', 'execution_success', 'execution_error', 'execution_interrupted'}:
+                        # Only the legacy events establish context for binary previews.
+                        matching_prompt = data.get('prompt_id') == prompt_id
+                        if not matching_prompt:
+                            continue
+                    else:
                         continue
                     if kind in {'execution_success', 'execution_error', 'execution_interrupted'} or (kind == 'executing' and data.get('node') is None):
                         result['reason'] = 'finished'
