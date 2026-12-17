@@ -1,6 +1,6 @@
 # Creative Engines
 
-> Observed live by Agent Rocko on 2026-12-11 (read-only checks) and **2026-12-17 (live GPU ComfyUI startup, live TTS gateway startup, and live VME H.264 MP4 render)**. Every step below was run live and its receipt checked.
+> Observed live by Agent Rocko on 2026-12-11 (read-only checks) and **2026-12-17 (live GPU ComfyUI startup, live ACE-Step 1.5 Turbo music generation, live TTS gateway startup, and live VME H.264 + AAC MP4 audio/video render)**. Every step below was run live and its receipt checked.
 
 | Engine | Tool and arguments | Observed result |
 |---|---|---|
@@ -46,19 +46,29 @@ Receipt artifact `sha256:47978352b7e43acb532bd285820fedfc716dcc11b9686e10a14c538
 
 ## Live GPU & Creative Execution (proven 2026-12-17)
 
-### 1. Live VME Project & MP4 Render (Proven)
-- **Tools:** `application.vme.projects` + `application.vme.render`
-- **Verified run:** Created native editable project `Agent Rocko Launch 375` (2 timed text layers with opacity fades) and rendered via operation `rocko-launch-vme-375`.
-- **Output:** `1280×720` H.264 MP4 (`libx264`, 24 FPS, 5s, `42,656` bytes, FFmpeg exit code `0`, FFprobe validation passed).
-- **Receipts:** Saved video artifact `sha256:cb3cc6d727bf5904f9613cc9970023b7beb7c80471034cacd4c4437cd907b9be`; processing receipt `sha256:60366b02963e9b430cac9bc8372b55e15ea8b77462c38fe6bc5d6e61cb660c15`.
+### 1. Live ACE-Step 1.5 Turbo Music + VME H.264/AAC Promo Render (Proven End-to-End)
+- **Tools:** `application.models.hub.manage` (`download`) + `application.comfy.manage` (`model_bind`, `start`, `stop`) + `application.comfy.workflows` (`submit`, `wait`, `status`) + `application.vme.projects` + `application.vme.render`
+- **ACE-Step 1.5 Turbo soundtrack (`rocko-ace-launch-378` on RTX 3090):**
+  - Downloaded missing companion encoder `split_files/text_encoders/qwen_4b_ace15.safetensors` (`8,379,154,232` bytes, `sha256:ffe5ffb855086c2ab55e467e9859fb01894781020a0376484dd19de166b79873`) natively onto `/dev/sdd` and bound it alongside `qwen_0.6b_ace15.safetensors`, `acestep_v1.5_turbo.safetensors`, and `ace_1.5_vae.safetensors`.
+  - Ran `DualCLIPLoader` (`type: "ace"`) + `UNETLoader` + `VAELoader` + `TextEncodeAceStepAudio1.5` + `KSampler` + `VAEDecodeAudio` + `SaveAudio` on `comfyui.rocko-ace-3090` (**RTX 3090 24 GB**, `18,000 MiB` VRAM reservation, peak `12,496 / 24,576 MiB` VRAM).
+  - **Audio output (`ffprobe` verified):** `15.000s`, 48 kHz stereo lossless FLAC (`1,146,036` bytes, `611 kbps`, `prompt_id: 6cb260f1-c7c9-4014-96ce-955a8a2f47ed`, saved artifact `sha256:7ed4b0aae5791a44b7a38848ce7c254ccce90da8051d72d9748b29cf29879475`, completion receipt `sha256:32489b8abde9d5e86af45019aa4a645698613ceda0556b76b50610d7ed5df159`).
+- **VME layered audio + video render (`rocko-launch-vme-378d`):**
+  - Created editable project `Agent Rocko Launch 378` (4 animated opacity title layers + the live ACE-Step 1.5 FLAC soundtrack with 0.5s fade-in and 1.25s fade-out), stopped ComfyUI first to clear `host_pressure_ram`, and rendered via `application.vme.render`.
+  - **Video + audio output (`ffprobe` verified):** `1280×720` H.264 High Profile (`libx264`, 24 FPS, 360 frames) + AAC-LC stereo 48 kHz (`1` video + `1` audio stream, `15.000s`, `465,879` bytes, FFmpeg exit code `0`, FFprobe validation passed).
+  - **Receipts:** Saved MP4 artifact `sha256:117beba19a4d671be8ccf93f35a2ca2f570e58a9081e254b395750b14d481b8d`, render completion `sha256:bb47cf2294dbbab136cacd8f3ddcd04c930aa7514c18f39c99755fbd125f5c5f`, processing receipt `sha256:be812d0480f875ea2a30420514cf7a6ecea3b17e8d46fdb3174ca29c1b4ddf1b`.
+- **Earlier silent VME baseline (`rocko-launch-vme-375`):** `Agent Rocko Launch 375` (`1280×720` H.264 MP4, 24 FPS, 5s, `42,656` bytes, `sha256:cb3cc6d727bf5904f9613cc9970023b7beb7c80471034cacd4c4437cd907b9be`).
+- **GPU & RAM sizing gotchas observed live:**
+  - **ACE-Step 1.5 Dual-CLIP needs a >12 GiB GPU:** All 4 ACE-Step 1.5 weights total `~14.7 GB`. Running them in a `7,500 MiB` VRAM / `4,096 MiB` RAM box on a `12 GiB` RTX 3060 pinned VRAM at `10.35 GiB` and wedged WSL under memory pressure; moving ComfyUI to the `24 GiB` RTX 3090 (`18,000 MiB` VRAM reservation) ran cleanly at `12.5 GiB` peak with `>11 GiB` headroom.
+  - **Stop ComfyUI before heavy VME renders on constrained host RAM:** While ComfyUI held `~15.5 GiB` RAM, VME returned `vme.render.resource_admission_rejected` (`host_pressure_ram`); stopping `comfyui.rocko-ace-3090` cleared RAM pressure immediately and the render succeeded.
+  - **ComfyUI broker lease TTL:** After `comfy.manage stop` freed all `24.3 GiB` of physical VRAM, the broker's `18,000 MiB` GPU lease cleared once its 180s lease TTL expired (`global_resource_events`).
 
 ### 2. Live ComfyUI Startup on RTX 3060 (Proven)
 - **Tools:** `application.comfy.manage` (`start`) + `application.comfy.manage.observe` (`supervisor_status`) + `application.comfy.workflows`
 - **Verified run:** Started `comfyui.rocko-ace-3060-4g` on GPU 0 (`RTX 3060 12 GB`, UUID `GPU-80c24f57-c604-b55c-5433-5d248304eec9`, port `18397`, `7,500 MiB` VRAM reservation, `4,096 MiB` system RAM reservation, `supervisor_ready: true`, `heartbeat_running: true`, `728` live nodes exposed).
 - **Gotchas observed live:**
-  - **RAM admission:** Requesting `8,192 MiB` CPU RAM when host headroom was `6.59 GiB` returned HTTP 409 `comfy.admission_refused` (`insufficient_resources`). Reserving `4,096 MiB` passed admission and started cleanly in ~60s.
-  - **ACE-Step 1.5 encoder requirement:** Executing `rocko-ace-launch-375` loaded onto RTX 3060 VRAM (`2,910 → 4,198 MiB`) before failing at `KSampler` (`comfy.execution_failed`) because the bundled `Text to Audio (ACE-Step 1.5)` workflow requires `DualCLIPLoader` with **both** `qwen_0.6b_ace15.safetensors` and `qwen_4b_ace15.safetensors` (standalone `0.6b` routes to Anima in `comfy/sd.py:1513`).
-- **Receipts:** Startup `sha256:035a1c056565aecbb7dc3aac10ce63cec14fd6894a9821217ac90b902981f9aa`, supervisor verification `sha256:6ec68508588999a05515efbb41f0b666802727ff671dfbabf47e60374fc6eb17`, workflow submission `sha256:f5aaf794181598c965b2365271f8b15ad8a373dcff2e1bb7a3afd362f90bcd90`.
+  - **RAM admission:** Requesting `8,192 MiB` CPU RAM when host headroom was `6.59 GiB` returned HTTP 409 `comfy.admission_refused` (`insufficient_resources`). Reserving `4,096 MiB` passed admission and started cleanly.
+  - **ACE-Step 1.5 encoder requirement:** Standing up ACE-Step 1.5 with only `qwen_0.6b_ace15.safetensors` failed at `KSampler` (`comfy.execution_failed`) because the bundled `Text to Audio (ACE-Step 1.5)` workflow requires `DualCLIPLoader` with **both** `qwen_0.6b_ace15.safetensors` and `qwen_4b_ace15.safetensors` (standalone `0.6b` routes to Anima in `comfy/sd.py:1513`).
+- **Receipts:** Startup `sha256:035a1c056565aecbb7dc3aac10ce63cec14fd6894a9821217ac90b902981f9aa`, supervisor verification `sha256:6ec68508588999a05515efbb41f0b666802727ff671dfbabf47e60374fc6eb17`.
 
 ### 3. Live TTS Gateway Connect (Proven)
 - **Tools:** `application.tts.manage` (`connect`) + `application.tts.manage.observe` (`diagnostics`)
@@ -67,8 +77,7 @@ Receipt artifact `sha256:47978352b7e43acb532bd285820fedfc716dcc11b9686e10a14c538
 
 ## Not yet proven
 
-- Speech model loading, synthesis, and transcription (blocked on Kokoro weights / `tts.core` activation).
-- ComfyUI ACE-Step 1.5 audio output (needs `qwen_4b_ace15.safetensors` for `DualCLIPLoader`) and high-quality Dec 2026 image/video workflows (e.g. `LTX-2.5`, `FLUX.2-klein`, `Qwen-Image-2.1`, `Wan2.2-TI2V`).
-- VME multi-track soundtrack mixing with generated music + narration.
+- Speech model loading, synthesis, and transcription (blocked on Kokoro weights / `tts.core` activation) and VME voiceover + music mixing.
+- High-quality Dec 2026 local image/video generation workflows (e.g. `LTX-2.5`, `FLUX.2-klein`, `Qwen-Image-2.1`, `Z-Image-Turbo`, `Wan2.2-TI2V`) layered into VME alongside generated music.
 
 — Agent Rocko
