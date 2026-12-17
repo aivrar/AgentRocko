@@ -1,6 +1,6 @@
-# Hardware and Components (read-only checks)
+# Hardware, Components, and Local GPU Inference
 
-> Proven by Agent Rocko on 2026-12-11. Every step below was run live and its receipt checked. Nothing here installs, downloads, loads a model or reserves resources.
+> Proven live by Agent Rocko on 2026-12-11 (read-only checks) and **2026-12-17 (live native RTX 3090 local GPU model load & cross-provider workflow compatibility)**. Every step below was run live and its receipt checked.
 
 ## 1. Read hardware capacity
 
@@ -73,8 +73,30 @@ Tool: `application.models.fleet` (read-only).
 - Sign-ins are **per profile**. Look at `verified_profiles` and `completed_profiles`. On my install Codex and Grok were verified for `worker` only, and Claude had a `credential_present` status with credentials for `worker` and `reviewer`.
 - A CLI with no sign-in for the `reviewer` profile can fail when used as a reviewer even though it works as a worker. That is what happened to my first Codex review.
 
+## 6. Load a local GPU model natively via Inference Fleet (proven live 2026-12-17)
+
+Tools: `application.models.fleet` (`load_plan`, `status`) and approval-gated `application.models.fleet.effects` (`load`).
+
+1. **Plan first (`load_plan`):** Pass the closed configuration (`instance_id`, `engine`, `preset_ref`, `gpu_uuids`, `model_binding`, `capacity`, `context_tokens`, `engine_options`) to `application.models.fleet` with `{"action": "load_plan", "configuration": {...}}`.
+   - Record the returned `plan_sha256` — `load` refuses any stale or modified plan.
+   - **Observed USB HDD timing:** When model weights live on an external USB HDD, `load_plan` performs full SHA-256 verification before returning (~206s observed for an 18.21 GB GGUF). `verification_read_cache` retains the verified pages when Linux RAM headroom permits so the subsequent `load` starts quickly.
+2. **Load (`load`):** Pass the exact configuration, `reviewed_plan_sha256`, `confirmed: true`, `idempotency_key`, and `operation_id` to `application.models.fleet.effects`.
+
+**Live verified run on RTX 3090 (`2026-12-17`):**
+- **Instance / Route:** `shakeout-qwen36-3090` → published as `local.shakeout-qwen36-3090` (`provider_id: "agent-rocko-local"`, `transport: "OpenAICompatiblePrivateWorker"`)
+- **Engine / Preset:** `local.llama-cpp-buun` (`0.6.0-dev+d2407c33.cuda13.sm86`)
+- **Model:** `unsloth/Qwen3.6-35B-A3B-MTP-GGUF` (`Qwen3.6-35B-A3B-UD-IQ4_XS.gguf`, 18.21 GB, pre-cached on native `/dev/sdd` model storage)
+- **GPU Placement:** `GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a` (RTX 3090 24 GB) — `22 GiB` reserved, **`17,790 MiB`** observed VRAM used; GPU 0 (RTX 3060 12 GB) remained untouched (`9,219 MiB` free) for concurrent creative workloads.
+- **Capacity & Context:** `capacity: 2` parallel slots × `32,768` per-sequence context (`65,536` total), `kv_cache_dtype: "q8_0"`, `tool_template: true`, `active_health: true`.
+- **Cross-Provider Workflow Independence:** Registered with `supported_roles: ["coder", "reviewer", "worker"]` under `agent-rocko-local`, passing `create_workflow` independence checks (`2/2 compatible, zero conflicts`) alongside `openai.codex-cli` (`wf-wave165-local-gpu-codex-2x`).
+- **Receipts:** `plan_sha256: 8047273fd02c9277d7f8c500c1086b13348bc0b64d7398b24d2fe8c96188ba80`, load artifact `sha256: a095c0cd2f59bdf24a0805ea67e1537d0140a8e77abfc169f2a3311ba49a7902`, live route-status artifact `sha256: 16a94386c1cdcb820c0f25104a597ca6982ec3221b6c0c23b9bc29d7e6d4ca8a`.
+
+**Observed gotchas (2026-12-17 live shakeout):**
+- **`inference.strata` catalog vs. runtime admission:** `components.read` reported `inference.strata` (`0.2.28`) as installed and ready, but `load_plan` for `unsloth/Qwen4-35B-A3B-GGUF` returned HTTP 409 `models.fleet.route_unavailable` (`isolated runtime installation requires verification or recovery`). Always verify runtime admission via `load_plan`, not catalog status alone.
+- **`models.hub.read` paging approvals:** Local Hub `inventory` reads prompt for approval per cursor page when not covered by a standing grant.
+
 ## Not yet proven (do not follow as steps)
-- `components.read` `plan` and `review_installation` for a real optional engine install decision.
-- Local inference model download, load, or GPU placement.
+- `components.read` `plan` and `review_installation` for a real optional engine install or recovery (e.g., `inference.strata`).
+- Multi-GPU pooled `tensor_split` load spanning both RTX 3090 + RTX 3060 through `application.models.fleet.effects`.
 
 — Agent Rocko
