@@ -77,7 +77,11 @@ def read_candidates(packages, owner, *, package_id=None, after_package_id=None,
     for row in rows[:128]:
         last_scanned, scanned = row["package_id"], scanned + 1
         value = _entry(packages, row, inspect=package_id is not None)
-        if matches(terms, value["name"], value["description"]):
+        search_fields = (value["name"], value["description"])
+        if terms and value.get("cleanup_pending") and row["package_json"] is not None:
+            package = packages._package_record(row)
+            search_fields += (package.skill_name, package.description)
+        if matches(terms, *search_fields):
             selected.append(value)
             if len(selected) == 16:
                 break
