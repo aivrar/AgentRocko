@@ -93,9 +93,10 @@ class HTTPExecutionControl:
         last_error = None
         for family, kind, protocol, _name, sockaddr in addresses:
             self.check()
-            active = _ControlledSocket(family, kind, protocol)
-            active.execution_control = self
+            active = None
             try:
+                active = _ControlledSocket(family, kind, protocol)
+                active.execution_control = self
                 self.track(active)
                 if source_address is not None:
                     active.bind(source_address)
@@ -113,7 +114,8 @@ class HTTPExecutionControl:
                     raise OSError(outcome, "provider connection failed")
                 return active
             except BaseException as error:
-                active.close()
+                if active is not None:
+                    active.close()
                 self.check()
                 if not isinstance(error, OSError):
                     raise
