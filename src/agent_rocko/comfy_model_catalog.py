@@ -6,7 +6,9 @@ import json
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
-from .comfy_extension_catalog import ComfyCatalogError, ComfyExtensionCatalog, MAX_ENTRIES, _decode, _text
+from .comfy_extension_catalog import (
+    ComfyCatalogError, ComfyExtensionCatalog, MAX_ENTRIES, _decode, _text, _utf16_prefix,
+)
 from .comfy_model_bindings import COMFY_MODEL_CATEGORIES, COMFY_MODEL_EXTENSIONS
 from .comfy_templates import model_source_hint
 from .model_hub import _filename
@@ -85,8 +87,12 @@ class ComfyModelCatalog(ComfyExtensionCatalog):
             if (category is None or row['category'] == category) and any(needle in row[key].casefold() for key in ('name','filename','description','base','save_path')):
                 matches.append(row)
         matches.sort(key=lambda row:(row['name'].casefold(),row['catalog_key']))
-        page = [{**row, 'review_source':dict(row['review_source']) if row['review_source'] else None}
-                for row in matches[offset:offset+limit]]
+        page = [
+            {**row, 'name': _utf16_prefix(row['name'], 240),
+             'description': _utf16_prefix(row['description'], 600),
+             'review_source': dict(row['review_source']) if row['review_source'] else None}
+            for row in matches[offset:offset+limit]
+        ]
         return {'query':query,'category':category,'catalog_revision':value['revision'],'source_sha256':dict(value['source_sha256']),
                 'stale':stale,'warning':warning,'skipped_entries':value['skipped_entries'],
                 'total_matches':len(matches),'entries':page,'offset':offset,'has_more':offset+len(page)<len(matches),
