@@ -363,7 +363,12 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
     # task state. Carry still-valid exact quotes, favoring constraints/open work.
     # The existing twelve-entry and byte limits remain; no extra model call.
     pool = {row['event_id']: row for row in previous or ()}
-    pool.update({row['event_id']: row for row in selected})
+    for row in selected:
+        existing = pool.get(row['event_id'])
+        if (existing is not None and 'kind' in existing and 'kind' not in row
+                and existing['quote'] == row['quote']):
+            row = {**row, 'kind': existing['kind']}
+        pool[row['event_id']] = row
     selected = []
     for row in sorted(pool.values(), key=lambda row: (
             TASK_KINDS.index(row.get('kind', 'fact')),
