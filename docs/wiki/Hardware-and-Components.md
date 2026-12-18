@@ -124,11 +124,15 @@ Tools: `application.models.fleet` (`load_plan`, `status`) and approval-gated `ap
 
 **Live verified `Qwen4-35B-A3B` on 12 GiB RTX 3060 (`local.strata`) & 4-Engine RTX 3060 Matrix (`2026-12-18`):**
 - **`Qwen4-35B-A3B` on Single 12 GiB RTX 3060 (`local.strata`, `--ple-io ram`, `2 × 32K = 65,536` tokens):** `shakeout-qwen4-3060` (`plan_sha256: 3ef1532e5344c6f5ca65c5012f8102781ca88886f3d614faf24393e1a4331dc0`, generation `4`) automatically enabled `ADAPT_FETCH` (`<=16 GiB` mode) and ran natively inside Agent Rocko using **`10,066 / 12,288 MiB` VRAM** (`2,050 MiB` free; RTX 3090 completely idle at `6 MiB`) + `12.00 GiB` resident RAM experts + `10.73 GiB` `--ple-io ram`, hitting **`40.4 tok/s` warm decode (`81.2%` GPU expert cache hit rate)**, completing a 2-way parallel benchmark, and unloading cleanly (`RELEASE_ST: 200`).
-- **4-Engine RTX 3060 KV-Compression Matrix (`Qwen3-4B-Instruct-2507-Q4_K_M`, `4 × 32K = 131K`):**
-  - `local.llama-cpp-buun` (`turbo4/turbo4`): `10,107 MiB` VRAM, `1,838 tok/s` prefill / `64.8 tok/s` single-slot decode (`~140 tok/s` 4-way, `Wave 181` 4-way workflow verified).
+- **7-Engine RTX 3060 Matrix (`Qwen3-4B-Instruct-2507-Q4_K_M`, `4 × 32K = 131K`):**
+  - `local.ik-llama` (`q4_0/q4_0`, `plan_sha256: d61f7460...`, gen `2`): `10,579 MiB` VRAM, loaded in `37.6 s`, **`138.46 tok/s` 4-way aggregate** (`0.39 s` wall), clean `RELEASE_ST=200`.
+  - `local.llama-cpp-expert-cache` (`q4_0/q4_0`, `cpu_expert_cache: 32`, `plan_sha256: e3abfaf5...`, gen `3`): `10,707 MiB` VRAM, loaded in `36.8 s`, **`120.0 tok/s` 4-way aggregate** (`0.50 s` wall), clean `RELEASE_ST=200`.
+  - `local.llama-cpp-prism` (`q4_0/q4_0`, `plan_sha256: e61092ce...`, gen `1`): `10,426 MiB` VRAM, loaded in `43.8 s`, **`105.26 tok/s` 4-way aggregate** (`0.57 s` wall), clean `RELEASE_ST=200`.
+  - `local.llama-cpp-buun` (`turbo4/turbo4`): **`10,107 MiB` VRAM** (leanest), `1,838 tok/s` prefill / `64.8 tok/s` single-slot decode (`89%` LCP prefix reuse, `Wave 181` 4-way workflow verified).
   - `local.beellama` (`kvarn5/kvarn4`, `kv_tail_tokens: 1024`, `plan_sha256: e2759d02...`): `11,219 MiB` VRAM, `50.91 tok/s` 4-way aggregate (`1.1 s` wall), clean `RELEASE_ST=200`.
   - `local.llama-cpp-rotor` (`planar4/planar4`, `plan_sha256: e797c31e...`): `11,425 MiB` VRAM, loaded in `35.9 s`, `5.39 tok/s` 4-way aggregate (`71.24 s` for 384 tokens), clean `RELEASE_ST=200`.
   - `local.llamampere` (`sjkvarn4/sjkvarn4`, `kv_tail_tokens: 1024`): cleanly failed closed (`409`, zero leaks) with exact hardware constraint `SJ-KVaRN cache requires 256-channel K/V heads (layer 0 has 128/128)` — use `q8_0` on 128-dim models or reserve `sjkvarn4` for 256-dim models.
+- **Live VME Video Editor & Built-In `tts.core` Coexistence (`2026-12-18`):** `POST /vme/render` `probe_encoders` verified **`libx264` CPU + dual-GPU `h264_nvenc` on both RTX 3060 and RTX 3090** (`available: true`); `POST /tts/actions` `connect` returned `HTTP 200 · status: ready`; and live VME render `vme-shakeout-378-1797624020` (`"Agent Rocko Launch 378"`, `15.0 s`, `2,407`-char compiled FFmpeg filter graph, `libx264` + `aac`, `5.9 s` contained encode) completed (`returncode: 0`, 2 content-addressed output artifacts) while 6-slot `Qwen4-35B-A3B` sat live on RTX 3090.
 
 **Live verified Dual-GPU Pooling (`RTX 3090 + RTX 3060`) with `local.llama-cpp-buun` `turbo4` (`2026-12-17`):**
 - **Instance / Route:** `shakeout-qwen36-dualgpu` → published as `local.shakeout-qwen36-dualgpu` (`provider_id: "agent-rocko-local"`, `worker: loaded · generation 12`, `active_health: true`).
