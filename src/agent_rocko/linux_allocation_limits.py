@@ -4,6 +4,9 @@ import os
 import re
 
 
+_MAX_MOUNTINFO_CHARS = 4 * 1024 * 1024
+
+
 def _read(path, limit=16384, *, optional=False):
     try:
         with path.open(encoding="utf-8", errors="surrogateescape") as stream:
@@ -58,7 +61,7 @@ def _legacy_memberships(proc_root):
 
 def _legacy_limits(proc_root, memberships, cpu):
     memory, checked = [], 0
-    mount_rows = _read(proc_root/'self/mountinfo', 131072).splitlines()
+    mount_rows = _read(proc_root/'self/mountinfo', _MAX_MOUNTINFO_CHARS).splitlines()
     for controller, member in sorted(memberships.items()):
         mounts = []
         for line in mount_rows:
@@ -144,7 +147,7 @@ def effective_allocation_limits(proc_root=Path('/proc')):
                 "memory_limit_bytes": min((row[0] for row in memory), default=None),
                 "memory_available_bytes": min((row[1] for row in memory), default=None)}
     mounts = []
-    for line in _read(proc_root/'self/mountinfo', 131072).splitlines():
+    for line in _read(proc_root/'self/mountinfo', _MAX_MOUNTINFO_CHARS).splitlines():
         parts = line.split(' - ', 1)
         if len(parts) != 2 or parts[1].split()[0] != 'cgroup2':
             continue
