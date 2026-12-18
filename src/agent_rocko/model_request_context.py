@@ -459,7 +459,7 @@ def learn_refusal(route: ModelRoute, request: ModelRequest, status, body, *, pro
         return "context_window_bound"
     if status == 413:
         return None
-    key = (route.provider_id, route.endpoint_origin)
+    key = (route.provider_id, route.endpoint, route.model)
     if status in (400, 422) and request.stream:
         usage_refused = _STREAM_USAGE_REFUSED.search(body)
         stream_refused = _STREAM_REFUSED.search(body)
@@ -521,7 +521,7 @@ def encode_http_model_request(route: ModelRoute, request: ModelRequest, *, image
     if request.require_json_object and not (request.tools and (
             route.provider_id == "lmstudio"
             or (route.provider_id == "agent-rocko-local" and route.privacy == "local_only")
-            or (route.provider_id, route.endpoint_origin) in _NO_JSON_WITH_TOOLS)):
+            or (route.provider_id, route.endpoint, route.model) in _NO_JSON_WITH_TOOLS)):
         # Local response grammars can conflict with the tool-call grammar.
         # Tool turns retain their tool protocol without a response grammar;
         # require_json_object remains set and final output is validated by the
