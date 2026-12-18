@@ -59,15 +59,16 @@ class OptionalComfyRuntime:
                 "runtime_identity_sha256": self.identity} for root in roots]
 
     def acquire(self):
-        # Save each exact owner before writing any holds or spawning a worker.
-        write_document(self.path, {"schema_version": 1, "configuration_sha256": self.configuration_sha256,
-            "scope_id": self.scope_id, "claims": self.claims})
         def verify():
             selected = self.scopes.selected("omni.comfyui")
             if (None if selected is None else selected["scope_id"]) != self.scope_id:
                 raise ValueError("Comfy release changed before worker startup; try again")
             if self.scope_id is not None:
                 self.scopes._verify(self.scope_id)
+            # The first claim's selection fence is held. Save every owner before
+            # the first hold is written so exact stop can still recover them.
+            write_document(self.path, {"schema_version": 1, "configuration_sha256": self.configuration_sha256,
+                "scope_id": self.scope_id, "claims": self.claims})
             return self.identity
         # The first hold prevents selection changes. Its payload verification is
         # reused for the remaining holds, whose own fences exclude mutation.
