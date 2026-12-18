@@ -729,7 +729,19 @@ class ProductUpdateProjection:
         *,
         expensive_work_confirmed: bool,
     ) -> dict[str, Any]:
-        state = self.state.observe()
+        return self._plan_for_state(
+            selected_components,
+            self.state.observe(),
+            expensive_work_confirmed=expensive_work_confirmed,
+        )
+
+    def _plan_for_state(
+        self,
+        selected_components: Sequence[str],
+        state: Mapping[str, Any],
+        *,
+        expensive_work_confirmed: bool,
+    ) -> dict[str, Any]:
         plan = self.planner.plan(
             selected_components,
             state=state,
@@ -749,7 +761,7 @@ class ProductUpdateProjection:
             for component_id, item in state["components"].items()
             if item["status"] in {"installed", "update_available", "failed"}
         )
-        return self.plan(selected, expensive_work_confirmed=False)
+        return self._plan_for_state(selected, state, expensive_work_confirmed=False)
 
 
 def _sanitize_diagnostic(value: Any, *, depth: int = 0) -> Any:
