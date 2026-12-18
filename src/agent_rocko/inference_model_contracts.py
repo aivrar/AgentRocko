@@ -1981,6 +1981,7 @@ def compile_inference_engine_launch(
             argv.extend(("--draft", str(model.draft.private_path), "--draft-identity", model.draft.content_identity_sha256))
         environment.update(STRATA_ROUTE_TAIL_SKIP="0",
                            STRATA_UNBUFFERED_LOAD="0" if options.ple_io in {"mmap", "ram"} else "1",
+                           STRATA_EVICT_VRAM_PAGE_CACHE="1",
                            STRATA_RESIDENT_PIN="0", STRATA_DROP_CACHE_ON_EXIT="1")
     elif configuration.engine == "ninfer":
         options = configuration.engine_options

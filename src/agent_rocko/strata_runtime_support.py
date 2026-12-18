@@ -288,7 +288,7 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False, s
         '--ple-io',getattr(args,'ple_io','mmap' if is_qwen4 else 'direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
         '--expert-cache','auto','--vram-reserve-mib',str(reserve),'--prefill',prefill_value,
         '--spec',str(spec_tokens),'--kv','int8','--max-context',str(args.context),'--prompt-cache','1',
-        '--pool-workers',str(max(0,args.threads-1))]
+        '--conversation-cache-mib','512','--pool-workers',str(max(0,args.threads-1))]
     if expert_profile is not None:
         values+=['--expert-profile',str(expert_profile)]
     if is_qwen4 and args.context > 32768 and getattr(args, 'parallel', 1) == 1:
@@ -372,6 +372,7 @@ def main():
     temporary.write_text(json.dumps(config),encoding='utf-8');os.replace(temporary,destination)
     os.environ.update(LD_LIBRARY_PATH=str(root/'native/lib'),STRATA_ROUTE_TAIL_SKIP='0',
         STRATA_UNBUFFERED_LOAD='0' if args.ple_io in ('mmap','ram') else '1',
+        STRATA_EVICT_VRAM_PAGE_CACHE='1',
         STRATA_RESIDENT_PIN='0',STRATA_DROP_CACHE_ON_EXIT='1',STRATA_ENGINE_READY_S=str(ENGINE_READY_SECONDS),VLLM_PLUGINS='')
     sys.path.insert(0,str(source))
     # AR owns cancellation and the whole process group once preparation ends.
