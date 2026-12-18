@@ -188,13 +188,13 @@ def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
     for directory, names, files in os.walk(root, followlinks=False):
         for name in sorted([*names, *files]):
             _check_verification(cancellation_requested, deadline)
-            entries += 1
-            if entries > spec["max_expanded_files"]:
-                raise ComponentDriverError("isolated runtime expanded tree exceeds its reviewed bounds")
             path = Path(directory) / name
             relative = path.relative_to(root).as_posix()
             if relative == "runtime-manifest.json":
                 continue
+            entries += 1
+            if entries > spec["max_expanded_files"]:
+                raise ComponentDriverError("isolated runtime expanded tree exceeds its reviewed bounds")
             metadata = path.lstat()
             mode = metadata.st_mode
             if stat.S_ISLNK(mode):
