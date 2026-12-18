@@ -82,6 +82,7 @@ def test_strata_compile_uses_admitted_limits_and_external_model_cache(tmp_path):
     assert launch.environment['STRATA_RESIDENT_PIN']=='0'
     assert launch.environment['STRATA_ROUTE_TAIL_SKIP']=='0'
     assert launch.environment['STRATA_UNBUFFERED_LOAD']=='1'
+    assert launch.environment['STRATA_EVICT_VRAM_PAGE_CACHE']=='1'
     assert '--ple-io' not in argv  # Existing default packs need no new flag.
     assert '--parallel' not in argv
     parallel=replace(config,capacity=4)
@@ -209,6 +210,7 @@ def test_strata_runtime_support_uses_split_qwen4_trunk_and_ranks_on_unified_stra
     assert argv[argv.index('--ple-gguf')+1].endswith('00002-of-00002.gguf')
     assert argv[argv.index('--spec')+1]=='2'
     assert argv[argv.index('--prefill')+1]=='4096'
+    assert argv[argv.index('--conversation-cache-mib')+1]=='512'
     assert argv[argv.index('--kv-resident')+1]=='32768'
     par4_args=Namespace(**{**vars(args),'parallel':4})
     assert '--kv-resident' not in support.engine_arguments(par4_args,prepared,source,total_vram_mib=24*1024,q4_lite=False)
