@@ -390,8 +390,11 @@ _DEFAULT_FIRST_CHAT_STARTERS = [
 def _validate_chat_starters(value: list[str]) -> None:
     if len(value) > 8:
         raise ValueError("First chat starters must contain between zero and eight messages")
-    if any(not 1 <= len(text) <= 32 or text != text.strip() or not text.isprintable() for text in value):
-        raise ValueError("Each starter must be 1 to 32 printable characters with no surrounding whitespace")
+    for text in value:
+        # Nonbreaking spaces are ordinary spacing in localized text.
+        printable = text.replace("\u00a0", " ").replace("\u202f", " ")
+        if not 1 <= len(text) <= 32 or text != text.strip() or not printable.isprintable():
+            raise ValueError("Each starter must be 1 to 32 printable characters with no surrounding whitespace")
 
 
 INITIAL_SETTING_DEFINITIONS = (
