@@ -81,6 +81,7 @@ class RenderCompletionDelivery:
         self._pending = {}
         self._cursor = None
         self._restored = False
+        self._rescan_requested = False
         self.failures = deque(maxlen=16)
         self._damaged_noted = set()  # Damaged records already noted by this scanner: one note each.
 
@@ -112,7 +113,7 @@ class RenderCompletionDelivery:
             if len(self._pending) < 128:
                 self._pending[operation_id] = None
             else:
-                self._restored, self._cursor = False, None
+                self._rescan_requested = True
         self.workflow.delivery.wake()
 
     def _notice(self, row):
@@ -205,6 +206,10 @@ class RenderCompletionDelivery:
         if not self._scan_lock.acquire(blocking=False):
             return False
         try:
+            with self._lock:
+                if self._rescan_requested:
+                    self._restored, self._cursor = False, None
+                    self._rescan_requested = False
             if not self._restored:
                 page = self.render.operations.store.enumerate_current_checked(after_document_id=self._cursor,
                     document_schema="creator.vme-render.operation", limit=8)
@@ -250,7 +255,8 @@ class RenderCompletionDelivery:
                     self._pending.pop(operation_id, None)
                     if not done:
                         self._pending[operation_id] = None  # Fair rotation after errors/running jobs.
-            return not self._restored
+            with self._lock:
+                return self._rescan_requested or not self._restored
         except Exception as error:
             self.failures.append(("scan", type(error).__name__))
             return False
