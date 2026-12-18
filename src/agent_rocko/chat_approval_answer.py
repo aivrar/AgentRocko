@@ -288,6 +288,7 @@ class ApprovalAnswerSweep:
         self._monotonic = monotonic
         self._seeded = False
         self._seed_done: set[str] = set()  # Chats the seed read in full.
+        self._seed_deferred: set[str] = set()  # Failed chats to retry after this pass.
         self._left_tally: dict | None = None  # STEP1-D (F14): the seeding's tally, across its scans.
         self._lock = threading.Lock()
         self._resuming: dict[tuple[str, str], threading.Thread] = {}
@@ -314,8 +315,8 @@ class ApprovalAnswerSweep:
         return False
 
     def _seed(self) -> None:
-        """Fix round 1 (4): done only when every chat was read; a failed read is tried again on the next scan. At most
-        SEED_PER_SCAN chats are read per scan. A capsule with no session is no chat: nothing to read."""
+        """Read at most SEED_PER_SCAN chats per scan and retry failed chats after each pass.
+        Seeding finishes once every chat has been read. Capsules without sessions are skipped."""
         fabric = self.fabric
         try:
             capsules = fabric.agent_graph.snapshot().capsules
@@ -340,7 +341,7 @@ class ApprovalAnswerSweep:
         """True when this scan stopped at SEED_PER_SCAN with chats left for the next scan."""
         fabric = self.fabric
         for capsule in capsules:
-            if capsule.capsule_id in self._seed_done:
+            if capsule.capsule_id in self._seed_done or capsule.capsule_id in self._seed_deferred:
                 continue
             if read >= SEED_PER_SCAN:
                 return True
@@ -351,16 +352,18 @@ class ApprovalAnswerSweep:
             try:
                 for request_id in _waiting_turns(fabric, capsule):
                     note_waiting(fabric, capsule.capsule_id, request_id)
+                settle_left_cards(fabric, capsule, tally)
             except Exception as noted:
+                self._seed_deferred.add(capsule.capsule_id)
                 note_failure("chat_approval_answer.seed_turns_failed",
-                             "A chat's waiting turns could not be read for the start sweep; the sweep stops for this scan and tries again on the next.",
+                             "A chat's turns could not be read for the start sweep. It will be retried after this pass.",
                              component="chat_approval_answer", error=noted, code="seed_turns_unreadable",
                              correlation={"capsule_id": getattr(capsule, "capsule_id", None)})
-                return False  # Read again on the next scan.
+                continue
             tally["chats"] += 1
-            settle_left_cards(fabric, capsule, tally)  # 5b fix round (2); never raises.
             self._seed_done.add(capsule.capsule_id)
-        self._seeded = True
+        self._seeded = not self._seed_deferred
+        self._seed_deferred.clear()
         return False
 
     def _limit_minutes(self) -> int:
