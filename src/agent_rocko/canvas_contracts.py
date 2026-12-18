@@ -314,13 +314,7 @@ class CanvasNode:
         if isinstance(value, cls):
             return value
         fields = _strict(value, "Canvas node", tuple(cls.__dataclass_fields__))
-        return cls(
-            **{
-                **fields,
-                "provenance_labels": tuple(fields["provenance_labels"]),
-                "permission_labels": tuple(fields["permission_labels"]),
-            }
-        )
+        return cls(**fields)
 
 
 @dataclass(frozen=True)
