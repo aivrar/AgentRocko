@@ -16,7 +16,7 @@ from .mediated_tool_contracts import (
     MediatedToolHandler,
 )
 from .mediated_tool_registry import MediatedToolRegistry
-from .operation_debug_log import OperationDebugLog
+from .operation_debug_log import OperationDebugLog, OperationDebugLogError
 
 
 MEDIATED_BACKEND_SCHEMA_VERSION = "1.0.0"
@@ -294,17 +294,21 @@ class MediatedBackendToolCatalog:
                     },
                 )
                 raise
-            self._emit(
-                context,
-                binding,
-                event_type="harness.backend_tool.completed",
-                message="Completed an exact host-injected backend tool.",
-                outcome="completed",
-                details={
-                    "tool_id": binding.definition.tool_id,
-                    "result_sha256": result_sha256,
-                },
-            )
+            try:
+                self._emit(
+                    context,
+                    binding,
+                    event_type="harness.backend_tool.completed",
+                    message="Completed an exact host-injected backend tool.",
+                    outcome="completed",
+                    details={
+                        "tool_id": binding.definition.tool_id,
+                        "result_sha256": result_sha256,
+                    },
+                )
+            except (OSError, OperationDebugLogError):
+                # The log counted the write failure. Return the completed result for its durable receipt.
+                pass
             return result
 
         return execute
