@@ -223,6 +223,7 @@ def _tidy_object(arguments: Mapping[str, Any], properties: Mapping[str, Any], *,
             and isinstance(value, Mapping)
             and name == "payload"
             and kind == "object"
+            and prop_schema.get("additionalProperties") is True
         ):
             # OW1: generic application-service payload objects carry open schemas
             # whose nested fields like workloads/changes/policy are frequently stringified.
