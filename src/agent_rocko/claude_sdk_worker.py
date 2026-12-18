@@ -989,7 +989,9 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
     elif terminal.is_error and getattr(terminal, "api_error_status", None) == 429:
         job_line(event="failure", kind="rate_limit", **_LIMIT_REFUSED)  # Review F1: the result says rate limit.
     elif terminal.is_error or terminal.subtype != "success":
-        job_line(event="failure", kind="unknown", **_typed_facts(terminal))
+        kind = {401: "authentication_failed", 402: "billing_error", 403: "authentication_failed"}.get(
+            facts.get("api_error_status"), "unknown")
+        job_line(event="failure", kind=kind, **facts)
     text = terminal.result if isinstance(terminal.result, str) else ""
     _say_result(text)
     usage = terminal.usage if isinstance(terminal.usage, dict) else {}
