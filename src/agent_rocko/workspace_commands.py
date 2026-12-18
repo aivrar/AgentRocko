@@ -317,7 +317,11 @@ def _row_result(fabric, row):
         "state": state,
         "command": command,
         "record_sha256": _record_sha(row),
-        "message": "An interrupted run is not repeated automatically; use a new run ID to try again.",
+        "message": (
+            "This run is still active. Check test_result again with the same run ID."
+            if state == "running"
+            else "An interrupted run is not repeated automatically; use a new run ID to try again."
+        ),
     }
 
 
