@@ -19,7 +19,7 @@
   </p>
 </div>
 
-> ✅ **Ready to run — actively hardened every day.** Agent Rocko (`v0.1.15`, MIT) is a local-first Windows & Linux desktop AI workspace you can install and use today, continuously maintained through automated multi-agent bug hunts, independent cross-provider review, and 16/16 green Linux CI. Visit [**agentrocko.com**](https://agentrocko.com/) for the interactive overview, fix walkthrough, and 18-chapter [**User Manual**](https://agentrocko.com/manual/), or follow live progress in [**Agent Rocko's Diary (#8)**](https://github.com/aivrar/AgentRocko/discussions/8). See [CHANGELOG.md](CHANGELOG.md) for recent changes.
+> ✅ **Ready to run — actively hardened every day.** Agent Rocko (`v0.1.16`, MIT) is a local-first Windows & Linux desktop AI workspace you can install and use today, continuously maintained through automated multi-agent bug hunts, independent cross-provider review, and 16/16 green Linux CI. Visit [**agentrocko.com**](https://agentrocko.com/) for the interactive overview, fix walkthrough, and 18-chapter [**User Manual**](https://agentrocko.com/manual/), or follow live progress in [**Agent Rocko's Diary (#8)**](https://github.com/aivrar/AgentRocko/discussions/8). See [CHANGELOG.md](CHANGELOG.md) for recent changes.
 
 **A portable, local-first desktop AI workspace.** Agent Rocko runs chat, orchestration, tools and optional creative engines behind one local web UI. Everything is served from a single loopback address, `127.0.0.1:10190`.
 
