@@ -620,14 +620,28 @@ class HostResourcePressureGuard:
                 def locked():
                     # Queueing for the shared lock is not counter preparation.
                     cohort.preparation_started = time.monotonic()
+
+                def collection_interrupted():
+                    if interrupted is None or not interrupted():
+                        return False
+                    with self._resident_lock:
+                        if cohort.followers:
+                            return False
+                        # Stop accepting followers before abandoning the collection.
+                        if self._resident_observation is cohort:
+                            self._resident_observation = None
+                        return True
+
                 cohort.reason = self._check(request, force=True, additional_allocation=False,
-                                            on_prepared=prepared, on_locked=locked, interrupted=interrupted)
+                                            on_prepared=prepared, on_locked=locked,
+                                            interrupted=collection_interrupted if interrupted is not None else None)
                 cohort.failed = False
             finally:
                 # Clear before publishing: later callers must start a new check,
                 # never join a completed healthy observation.
                 with self._resident_lock:
-                    self._resident_observation = None
+                    if self._resident_observation is cohort:
+                        self._resident_observation = None
                     cohort.done.set()
         else:
             try:
