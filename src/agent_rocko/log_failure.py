@@ -7,8 +7,9 @@ the page and Rocko's log query read one shape for every failure.
 
 - kind: one of FAILURE_KINDS.
 - code: the row's own fixed reason code (CODE_KEYS, in order), else the error class, else "unstated".
-- words: the row's own plain words (WORDS_KEYS, an error block's message, a failure_detail's message, else the row's
-  message), or None.
+- words: the caller's declared words, the first usable value from WORDS_KEYS, the message from the selected error block
+  (or failure_detail when there is no usable block), the first usable value from FALLBACK_WORDS_KEYS, or the row's
+  message, in that order. If none is usable, the value is None.
 - facts: typed values only, when the row has them: http_status, returncode, signal, limit, stopped_by, attempts.
 
 A row is a failure when its outcome is in FAILURE_OUTCOMES, its level is in FAILURE_LEVELS, its top-level details
@@ -73,6 +74,8 @@ ERROR_BLOCK_KEYS = ("exception", "primary_failure")
 DETAIL_JSON_KEYS = ("failure_detail",)
 # Keys that hold the row's own plain words for the failure.
 WORDS_KEYS = ("error_message", "exception_message", "failure_message", "sdk_reason", "detail")
+# Keys whose diagnostics are used when the ordinary words and error message are absent.
+FALLBACK_WORDS_KEYS = ("worker_error_tail",)
 # Keys of a connection-failure kind (cli_job_watch's closed set), and what each means here.
 FAILURE_KIND_KEYS = ("failure_kind",)
 FAILURE_KIND_KINDS = {
@@ -174,8 +177,9 @@ MAX_WORDS_CHARS = 400
 MAX_DETAIL_JSON_CHARS = 16384
 _SEARCH_DEPTH = 3
 _SEARCH_ITEMS = 32
-_WANTED = frozenset(CODE_KEYS + CLASS_KEYS + ERROR_BLOCK_KEYS + DETAIL_JSON_KEYS + WORDS_KEYS + FAILURE_KIND_KEYS
-                    + HTTP_STATUS_KEYS + RETURNCODE_KEYS + SIGNAL_KEYS + LIMIT_KEYS + STOPPED_BY_KEYS + ATTEMPTS_KEYS)
+_WANTED = frozenset(CODE_KEYS + CLASS_KEYS + ERROR_BLOCK_KEYS + DETAIL_JSON_KEYS + WORDS_KEYS + FALLBACK_WORDS_KEYS
+                    + FAILURE_KIND_KEYS + HTTP_STATUS_KEYS + RETURNCODE_KEYS + SIGNAL_KEYS + LIMIT_KEYS
+                    + STOPPED_BY_KEYS + ATTEMPTS_KEYS)
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:\-]{0,127}")
 _CLASS = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,127}")
 _SIGNAL_NAME = re.compile(r"SIG[A-Z0-9]{2,10}")
@@ -372,7 +376,8 @@ def failure_of(row) -> dict | None:
     error_class = (_class_value(declared.get("error_class")) or _first(index, CLASS_KEYS, _class_value)
                    or _class_value(error.get("type")))
     words = (_words_value(declared.get("words")) or _first(index, WORDS_KEYS, _words_value)
-             or _words_value(error.get("message")) or _words_value(row.get("message")))
+             or _words_value(error.get("message")) or _first(index, FALLBACK_WORDS_KEYS, _words_value)
+             or _words_value(row.get("message")))
     failure_kind = _first(index, FAILURE_KIND_KEYS, lambda value: value if value in FAILURE_KIND_KINDS else None)
 
     kind = declared.get("kind") if declared.get("kind") not in (None, "unknown") else None
