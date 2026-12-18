@@ -968,7 +968,7 @@ class StrataEngineOptions:
     ple_io: str = "direct"
 
     def __post_init__(self):
-        _choice(self.ple_io, frozenset({"direct", "mmap"}), "engine_options.ple_io")
+        _choice(self.ple_io, frozenset({"direct", "mmap", "ram"}), "engine_options.ple_io")
         _choice(self.kv_cache_dtype, frozenset({"int8"}), "engine_options.kv_cache_dtype")
         _integer(self.gpu_reserve_mib, "engine_options.gpu_reserve_mib", minimum=512, maximum=131072)
         _integer(self.prefill_tokens, "engine_options.prefill_tokens", minimum=0, maximum=8192)
@@ -1980,7 +1980,7 @@ def compile_inference_engine_launch(
         if model.draft is not None:
             argv.extend(("--draft", str(model.draft.private_path), "--draft-identity", model.draft.content_identity_sha256))
         environment.update(STRATA_ROUTE_TAIL_SKIP="0",
-                           STRATA_UNBUFFERED_LOAD="0" if options.ple_io == "mmap" else "1",
+                           STRATA_UNBUFFERED_LOAD="0" if options.ple_io in {"mmap", "ram"} else "1",
                            STRATA_RESIDENT_PIN="0", STRATA_DROP_CACHE_ON_EXIT="1")
     elif configuration.engine == "ninfer":
         options = configuration.engine_options

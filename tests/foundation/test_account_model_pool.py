@@ -595,3 +595,12 @@ def test_pool_names_each_models_efforts_and_refuses_an_unlisted_one(tmp_path, mo
     owner._signature = None
     owner.configure_setting({"route_id": ids["gpt-6-luna"], "changes": {"reasoning_effort": "ultra"}})
     assert codex()["gpt-6-luna"]["reasoning_effort"] == "ultra"
+
+
+def test_recommended_models_tolerates_missing_reasoning_efforts():
+    from agent_rocko.account_model_pool import recommended_models
+    models = [
+        {"model": "codex-alpha", "display_name": "Codex Alpha"},
+        {"model": "codex-beta", "display_name": "Codex Beta", "reasoning_efforts": ["high"]},
+    ]
+    assert recommended_models("codex_cli", models) == {"codex-beta"}
