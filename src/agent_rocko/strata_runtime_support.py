@@ -332,7 +332,7 @@ def main():
     for name in ('port','context','ram-budget-mib','vram-budget-mib','threads','gpu-reserve-mib','prefill','speculation','reasoning-budget'):
         parser.add_argument('--'+name,required=True,type=int)
     parser.add_argument('--reasoning-effort',choices=('none','low','medium','high'),required=True)
-    parser.add_argument('--ple-io',choices=('direct','mmap'),default='direct')
+    parser.add_argument('--ple-io',choices=('direct','mmap','ram'),default='direct')
     parser.add_argument('--engine-shape',choices=('auto','engine','q4_lite'),default='auto')
     parser.add_argument('--parallel',type=int,default=1)
     parser.add_argument('--draft');parser.add_argument('--draft-identity')
@@ -371,7 +371,7 @@ def main():
     temporary=state/'strata-config.writing';destination=state/'strata-config.json'
     temporary.write_text(json.dumps(config),encoding='utf-8');os.replace(temporary,destination)
     os.environ.update(LD_LIBRARY_PATH=str(root/'native/lib'),STRATA_ROUTE_TAIL_SKIP='0',
-        STRATA_UNBUFFERED_LOAD='0' if args.ple_io=='mmap' else '1',
+        STRATA_UNBUFFERED_LOAD='0' if args.ple_io in ('mmap','ram') else '1',
         STRATA_RESIDENT_PIN='0',STRATA_DROP_CACHE_ON_EXIT='1',STRATA_ENGINE_READY_S=str(ENGINE_READY_SECONDS),VLLM_PLUGINS='')
     sys.path.insert(0,str(source))
     # AR owns cancellation and the whole process group once preparation ends.
