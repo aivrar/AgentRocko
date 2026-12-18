@@ -38,6 +38,10 @@ class DonorSourceArchiveError(RuntimeError):
     """A donor archive or its provenance manifest failed closed."""
 
 
+class _InvalidArchivePayloadFilter(DonorSourceArchiveError, ValueError):
+    """A caller supplied a malformed archive payload filter."""
+
+
 def _safe_id(value: Any, field: str) -> str:
     if not isinstance(value, str) or _ID.fullmatch(value) is None:
         raise DonorSourceArchiveError(f"{field} is not a safe identifier")
@@ -390,7 +394,10 @@ class DonorSourceArchive:
         limit: int = 64,
     ) -> dict[str, Any]:
         if payload_id is not None:
-            _safe_id(payload_id, "payload_id")
+            try:
+                _safe_id(payload_id, "payload_id")
+            except DonorSourceArchiveError as error:
+                raise _InvalidArchivePayloadFilter(str(error)) from error
             if payload_id not in self.payload_map:
                 raise KeyError(payload_id)
         if extension is not None and extension not in _ALLOWED_EXTENSIONS:
