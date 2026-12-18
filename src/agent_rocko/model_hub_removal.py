@@ -87,9 +87,10 @@ class HubModelRemoval:
             if self.on_demand._owner(actor) != "user" and self.on_demand._owner(owner) != self.on_demand._owner(actor):
                 blockers.append(f"Ask the owner of {label} to remove it first.")
 
+        retained_by_other_downloads = files[0].binding["kind"] == "product_artifact" and bool(files[0].aliases)
         for owner in self.fleet.saved_load_preset_owners():
             for row in self.fleet.load_presets(principal_id=owner)["presets"]:
-                if uses(row["configuration"]):
+                if uses(row["configuration"]) and not retained_by_other_downloads:
                     name = row["name"]
                     check_owner(owner, name)
                     add("local setup", name, [owner, name, row["configuration_sha256"]],
@@ -109,6 +110,8 @@ class HubModelRemoval:
             if (status["active_requests"] or status["state"] in {"loading", "ready", "stopping"}
                     or (status.get("instance_id") and status["state"] == "unavailable")):
                 blockers.append(f"On-demand setup {name} is in use. Stop its jobs and unload it first.")
+            if retained_by_other_downloads:
+                continue
             check_owner(row["principal"], name)
             add("on-demand setup", name, [row["route_ref"], row["reviewed_sha256"]],
                 partial(self.on_demand.remove, principal=actor, route_ref=row["route_ref"],
@@ -118,7 +121,7 @@ class HubModelRemoval:
         settings = self.endpoints.harness_settings.snapshot()
         selected = settings["settings"]
         clear = {}
-        if uses(selected.get("primary_local_setup") or {}):
+        if uses(selected.get("primary_local_setup") or {}) and not retained_by_other_downloads:
             clear["primary_local_setup"] = None
 
         # Endpoint records contain no setup or file identity.
