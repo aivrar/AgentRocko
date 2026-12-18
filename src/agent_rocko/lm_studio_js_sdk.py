@@ -156,9 +156,12 @@ class LMStudioJavaScriptSDK:
                 try:
                     event = events.get(timeout=min(0.1, max(0.001, deadline - time.monotonic())))
                 except queue.Empty:
-                    if eof.is_set():
-                        raise lost_result()
-                    continue
+                    if not eof.is_set():
+                        continue
+                    try:
+                        event = events.get_nowait()
+                    except queue.Empty:
+                        raise lost_result() from None
                 if event is None:
                     raise lost_result()
                 kind = event.get("event")
