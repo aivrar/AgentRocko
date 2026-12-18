@@ -474,7 +474,7 @@ class SpeechWorkerResources:
                 # so ASR does not turn a safe capacity refusal into an unknown
                 # inference outcome. Ownership is rechecked before reporting it.
                 self._check_allocations()
-                reason = str(error)
+                reason = str(error).removeprefix("Speech is waiting for resources: ")
                 if self._retired or self._models:
                     reason += '. Stop this idle worker to release its loaded or retained cache memory.'
                 raise SpeechEffectDeferred(self.worker_id, reason) from error
