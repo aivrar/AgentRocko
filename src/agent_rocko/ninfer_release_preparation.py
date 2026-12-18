@@ -194,9 +194,13 @@ class NinferReleasePreparer:
         directory=Path(directory).absolute()
         if directory.exists() or directory.is_symlink() or any(p.is_symlink() for p in directory.parents):
             raise ValueError('NInfer preparation needs fresh owned staging')
-        support_archive(library_support()[0],cancellation.is_set)  # Refuse absent local prerequisites before the publisher download.
-        if shutil.disk_usage(next(p for p in directory.parents if p.exists())).free<value['asset']['bytes']+3*MAX_EXPANDED:
+        parent=next(p for p in directory.parents if p.exists())
+        required_space=value['asset']['bytes']+3*MAX_EXPANDED
+        if shutil.disk_usage(parent).free<required_space:
             raise RuntimeError('Insufficient disk headroom for reviewed NInfer staging; nothing was downloaded')
+        support_archive(library_support()[0],cancellation.is_set)  # Refuse absent prerequisites before the publisher download.
+        if shutil.disk_usage(parent).free<required_space:
+            raise RuntimeError('Insufficient disk headroom for reviewed NInfer staging after checking support; the publisher archive was not downloaded')
         directory.mkdir(parents=True,mode=0o700)
         deadline=time.monotonic()+timeout_seconds;cancelled=cancellation.is_set
         asset=value['asset'];source=value['release'];input_path=directory/'publisher.tar.gz'
