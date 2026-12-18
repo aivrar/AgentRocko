@@ -610,8 +610,12 @@ class LMStudioLifecycle:
                         or not isinstance(snapshot.get("modelKey"), str)
                         or has_engine_overrides(snapshot.get("load_config", {}))):
                     continue
+                try:
+                    request_context_tokens(snapshot)
+                except ValueError:
+                    # An unsupported per-prediction window only disqualifies this instance.
+                    continue
                 capacity = confirmed_capacity(snapshot.get("load_config", {}), snapshot)
-                request_context_tokens(snapshot)
                 rows[instance] = {"instance_id": instance, "state": "ready", "snapshot": snapshot,
                                   "inference_capacity": capacity, "external": True}
             with self._state:
