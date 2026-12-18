@@ -774,16 +774,24 @@ class QualifiedNativeArchiveInstallDriver(ManagedTreeInstallDriver):
         self.qualified_source_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if self.qualified_source.is_symlink():
             raise QualifiedNativeComponentError("qualified source cannot be a symlink")
-        if self.qualified_source.exists():
+        source_exists = self.qualified_source.exists()
+        if source_exists:
             if not self.qualified_source.is_dir():
                 raise QualifiedNativeComponentError("qualified source must be a directory")
-            self._verify_locked_tree(self.qualified_source)
-            return
+            try:
+                self._verify_locked_tree(self.qualified_source)
+            except QualifiedNativeComponentError:
+                # Rebuild the extracted cache from the verified archive.
+                pass
+            else:
+                return
         temporary = Path(
             tempfile.mkdtemp(prefix=".native-source-", dir=self.qualified_source_root)
         )
         try:
             self._extract_qualified_source(temporary)
+            if source_exists:
+                remove_managed_directory(self.qualified_source, self.qualified_source_root)
             os.replace(temporary, self.qualified_source)
         finally:
             if temporary.exists() or temporary.is_symlink():
