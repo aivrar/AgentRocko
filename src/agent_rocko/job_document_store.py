@@ -993,11 +993,12 @@ class DurableJobDocumentStore:
                     raise JobDocumentIntegrityError(
                         "accepted job document row is missing"
                     )
+                snapshot = self._snapshot_from_row(accepted_row)
                 if before_commit is not None:
                     before_commit()
                 connection.execute("COMMIT")
                 _ = value
-                return self._snapshot_from_row(accepted_row)
+                return snapshot
             except BaseException:
                 if connection.in_transaction:
                     connection.execute("ROLLBACK")
