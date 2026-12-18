@@ -18,6 +18,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 
 OFFLINE_ENVIRONMENT = {
     'PYTHONPATH': '', 'PYTHONNOUSERSITE': '1', 'PYTHONDONTWRITEBYTECODE': '1',
@@ -99,8 +100,8 @@ def publish_support(directory, payload, expected_sha256):
                 or target.stat().st_mode & 0o222):
             raise ValueError('Qwen36 run support copy failed verification')
         return target
-    temporary = directory/(expected_sha256+'.writing')
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=expected_sha256+'.', suffix='.writing', dir=directory)
+    temporary = Path(temporary_name)
     try:
         with os.fdopen(descriptor, 'wb') as stream:
             stream.write(payload)
