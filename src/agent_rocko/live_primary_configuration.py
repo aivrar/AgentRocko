@@ -58,7 +58,8 @@ def legacy_effort_unchanged(root, start, executor):
         return False
     try:
         store = HarnessSettingsStore(root).store
-        row = store.load(DOCUMENT_ID)
+        revision = getattr(executor, "primary_settings_revision", None)
+        row = store.load(DOCUMENT_ID, revision=revision) if revision is not None else store.load(DOCUMENT_ID)
         selected = row.document.get("cli", {}).get("worker", {})
         while True:
             worker = row.document.get("cli", {}).get("worker", {})
@@ -97,6 +98,10 @@ class LivePrimary:
             env.get("AR_HARNESS_PRIMARY_ROUTE_REF"),
             applied_revision=applied_rev,
         )
+        if (applied_rev is not None and applied_rev >= 1
+                and "AR_HARNESS_WORKER_TRANSPORT" in manager.loaded_settings.get("applied_keys", ())
+                and getattr(self.runtime.worker, "harness_profile", None)):
+            self.runtime.worker.primary_settings_revision = applied_rev
 
     def follow(self):
         m = self.manager
@@ -216,9 +221,11 @@ class LivePrimary:
         self.harness.worker_capacity = int(exported.get("AR_HARNESS_WORKER_DECLARED_CAPACITY", 1))
         if pool := getattr(self.runtime, "account_pool", None):
             pool.bind_primary(worker)
-        self.runtime.worker = worker
         snap_rev = snapshot.get("revision") if isinstance(snapshot, dict) else None
         applied_rev = snap_rev if (isinstance(snap_rev, int) and not isinstance(snap_rev, bool)) else None
+        if cli and applied_rev is not None and applied_rev >= 1 and getattr(worker, "harness_profile", None):
+            worker.primary_settings_revision = applied_rev
+        self.runtime.worker = worker
         return PrimaryState(
             worker,
             exported.get("AR_HARNESS_WORKER_TRANSPORT"),
