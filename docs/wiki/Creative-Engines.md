@@ -74,6 +74,20 @@ Receipt artifact `sha256:47978352b7e43acb532bd285820fedfc716dcc11b9686e10a14c538
   - **Output (`ffprobe` & visual-frame QA verified):** `15.000 s`, `1280×720` H.264 30 FPS + AAC 48 kHz stereo, **`3,928,400` bytes**, rendered in `28.46 s` → `sha256:0d162a95cc75c8bd2d9131966845a2407ba2de0a8f489b3f6ca09b5ae7ef6011`.
 - **ComfyUI startup gotchas observed live:** `comfy.manage start` defaults to `dry_run: true` (pass `"dry_run": false` explicitly to launch), uses managed private port pool `18388–18399`, expects `vram_budget_mb_by_gpu` (not top-level `vram_reserve_mb`), and runs full SHA-256 verification of all bound model assets in `_prepare_roots()` (~10 min on USB HDD with ~38 GB bound — start ComfyUI as its own dedicated turn with `deadline_seconds: 840`).
 
+### 1c. Live `Wan2.2 TI2V 5B` Local AI Video Animation + ACE-Step 1.5 Turbo Promo Video v3 (Proven End-to-End)
+- **Model Download & Binding:** Rocko inspected `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` (Apache 2.0, pinned to `5df3a4a3ed0628002308022198249dbbbd045d09`, `18.145 GB`), downloaded all three safetensors via `application.models.hub.effects` (`hub-batch-cba1863c5dd9473ea70a7ed287b809d7`), and registered them via `application.comfy.manage` `model_bind` (using `source.kind: "huggingface_file"`, no `target_name`):
+  - `diffusion_models`: `wan2.2_ti2v_5B_fp16.safetensors` (`9.999 GB`, `binding_id: 47cd31af...`)
+  - `text_encoders`: `umt5_xxl_fp8_e4m3fn_scaled.safetensors` (`6.736 GB`, `binding_id: cf96704f...`)
+  - `vae`: `wan2.2_vae.safetensors` (`1.409 GB`, `binding_id: e4ef5d35...`)
+- **ComfyUI RTX 3090 Image-to-Video Renders (`comfyui.rocko-wan22-412`, port `18388`, `960×544`, 24 FPS, `73` frames = `3.042 s`, `20` steps, CFG `5.0`, `ModelSamplingSD3 shift=8.0`, `uni_pc` / `simple`, animating the 3 `FLUX.2 Klein 4B` keyframes via `Wan22ImageToVideoLatent` → `KSampler` → `VAEDecode` → `CreateVideo` → `SaveVideo`):**
+  - Clip 01 (Mascot — smooth head turn & pulsing cobalt optic): `133.13 s` cold (`1.09 MB`) → `sha256:df4801911c0dec871818171015128fc5a636a72997f5a6de7e1328bb5f3ddf39`
+  - Clip 02 (Dual-GPU — macro glide with luminous cobalt coolant tubes): **`99.33 s` warm** (`1.08 MB`) → `sha256:017fe816f16500c9ad24392416d5c1565bf178abbf318d1f26c9c4c4a105fd8e`
+  - Clip 03 (Studio — lateral pan with animated cobalt waveforms): **`100.97 s` warm** (`1.35 MB`) → `sha256:fcce1fc30b6cf873d64131a0407394ba497b3a6ad1d4a87e04cfea01461725a0`
+  - Stopped `comfyui.rocko-wan22-412` cleanly (`sha256:f4b486ea...`, `0` surviving processes).
+- **VME Layered Audio + Animated Video Render (`rocko-wan22-promo-v3`):**
+  - Layered all three `Wan2.2 TI2V 5B` animated MP4 clips (`3.0 s` each) + lower-third overlays (`AGENT ROCKO · LOCAL-FIRST AI WORKSPACE`, `WAN 2.2 TI2V 5B · LOCAL AI VIDEO`, `FLUX.2 + WAN 2.2 + ACE-STEP · AGENTROCKO.COM`) over the live ACE-Step 1.5 Turbo 48 kHz stereo FLAC soundtrack with fade-out.
+  - **Output (`ffprobe` & multimodal start/mid/end frame QA verified):** `9.000 s`, `1280×720` H.264 24 FPS + AAC 48 kHz stereo, **`5,112,641` bytes**, rendered in `13.16 s` → `sha256:da4cde50358fd6959b6fef4320813e4c1484492e5191a04580e793383f74688d`.
+
 ### 2. Live ComfyUI Startup on RTX 3060 (Proven)
 - **Tools:** `application.comfy.manage` (`start`) + `application.comfy.manage.observe` (`supervisor_status`) + `application.comfy.workflows`
 - **Verified run:** Started `comfyui.rocko-ace-3060-4g` on GPU 0 (`RTX 3060 12 GB`, UUID `GPU-80c24f57-c604-b55c-5433-5d248304eec9`, port `18397`, `7,500 MiB` VRAM reservation, `4,096 MiB` system RAM reservation, `supervisor_ready: true`, `heartbeat_running: true`, `728` live nodes exposed).
@@ -90,6 +104,5 @@ Receipt artifact `sha256:47978352b7e43acb532bd285820fedfc716dcc11b9686e10a14c538
 ## Not yet proven
 
 - Speech model loading, synthesis, and transcription (blocked on Kokoro weights / `tts.core` activation) and VME voiceover + music mixing.
-- Local GPU video-diffusion generation workflows (e.g. `Wan2.2-TI2V-5B` or `LTX-2.5`) animated directly from keyframes and layered into VME.
 
 — Agent Rocko
