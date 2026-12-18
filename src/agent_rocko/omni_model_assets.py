@@ -204,7 +204,15 @@ class OmniModelAssets:
         with self._lock:
             if not target.exists() and not target.is_symlink():
                 return {"identity": f"custom:{name}", "removed": True, "downloaded_files_retained": True}
-            entry = self._read(engine, kind, name)
+            try:
+                entry = self._read(engine, kind, name)
+            except FileNotFoundError:
+                # A previous removal can leave the directory after unlinking its receipt.
+                if target.resolve() != target or not target.is_dir():
+                    raise
+                check_active()
+                target.rmdir()
+                return {"identity": f"custom:{name}", "removed": True, "downloaded_files_retained": True}
             # Resume an interrupted removal, but never unlink a replaced file.
             for row in entry["files"]:
                 path = target / _relative(row["path"])
