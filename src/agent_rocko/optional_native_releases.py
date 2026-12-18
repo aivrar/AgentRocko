@@ -113,13 +113,14 @@ class OptionalNativeReleases:
             body = self.read(reference, owner_id=owner_id)
         return self._view(reference, body)
 
-    def _read_saved(self, reference, *, owner_id):
+    def _read_saved(self, reference, *, owner_id, allow_removed=False):
         match = _REF.fullmatch(reference) if isinstance(reference, str) else None
         if match is None:
             raise ValueError("Optional installation needs its saved exact review reference")
-        row = self.store.load("optional-review-" + match[1])
+        row = self.store.load("optional-review-" + match[1], include_deleted=allow_removed)
         body = thaw_json_value(row.document)
-        if (row.deleted or row.revision != 1 or row.document_schema != _REVIEW_SCHEMA or row.document_schema_version != 1
+        if (row.revision != (2 if row.deleted else 1)
+                or row.document_schema != _REVIEW_SCHEMA or row.document_schema_version != 1
                 or not isinstance(body, dict) or set(body) != {"schema_version", "owner_id", "operation_id", "preparation", "selection_revision"}
                 or type(body["schema_version"]) is not int or body["schema_version"] != 1
                 or _digest([body["owner_id"], body["operation_id"]]) != match[1] or type(body["selection_revision"]) is not int
@@ -129,7 +130,7 @@ class OptionalNativeReleases:
             raise PermissionError("Optional release review belongs to another request owner")
         if not isinstance(body["preparation"], dict) or body["preparation"].get("architecture") != self.architecture:
             raise ValueError("Saved optional review targets a different architecture")
-        return body
+        return None if row.deleted else body
 
     def read(self, reference, *, owner_id):
         body = self._read_saved(reference, owner_id=owner_id)
@@ -229,7 +230,9 @@ class OptionalNativeReleases:
     def prepared_for_cleanup(self, reference, *, owner_id):
         # Cleanup checks the immutable saved provenance, not whether an old
         # recipe is still executable. This never authorizes installation.
-        review = self._read_saved(reference, owner_id=owner_id)
+        review = self._read_saved(reference, owner_id=owner_id, allow_removed=True)
+        if review is None:
+            return None
         scope = self._retained_prepared_for_review(reference, review)
         return None if scope is _REMOVED else scope  # Source350: a removed release leaves nothing to clean up.
 
@@ -283,7 +286,8 @@ class OptionalNativeReleases:
 
 
     def remove_review(self, reference, *, owner_id):
-        self._read_saved(reference, owner_id=owner_id)
+        if self._read_saved(reference, owner_id=owner_id, allow_removed=True) is None:
+            return
         suffix = _REF.fullmatch(reference)[1]
         for document_id in ("optional-pack-review-" + suffix, "optional-prepared-" + suffix, "optional-review-" + suffix):
             try:
