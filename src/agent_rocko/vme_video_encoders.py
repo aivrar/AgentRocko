@@ -72,7 +72,10 @@ def encoding_controls(output):
 def select_encoding(output, capabilities: Mapping | None):
     acceleration, encoder, device, legacy_index, fallback = encoding_controls(output)
     def cpu(reason=None):
-        if capabilities is not None and capabilities.get("cpu", {}).get("available") is False:
+        cpu_probe = {} if capabilities is None else capabilities.get("cpu", {})
+        # A rejected resource request never ran FFmpeg and says nothing about encoder health.
+        admission_rejected = "process" in cpu_probe and cpu_probe["process"] is None
+        if cpu_probe.get("available") is False and not admission_rejected:
             raise ValueError("The CPU encoder failed its last check; inspect FFmpeg and check encoders again")
         return VideoEncoding(fallback_reason=reason)
     if acceleration == "cpu" or encoder == "libx264":
