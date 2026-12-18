@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import urllib.error
+from http.client import IncompleteRead
 import urllib.request
 from collections.abc import Mapping
 from typing import Any, Protocol
@@ -113,9 +114,17 @@ class BoundedNativeCliUpdateFetcher:
                     if response.status != 200:
                         raise NativeCliUpdateError("CLI update authority returned non-200")
                     raw_length = response.headers.get("Content-Length")
-                    if raw_length is not None and int(raw_length) > MAX_UPDATE_RESPONSE_BYTES:
+                    length = None if raw_length is None else int(raw_length)
+                    if length is not None and length < 0:
+                        raise ValueError("CLI update response has a negative Content-Length")
+                    if length is not None and length > MAX_UPDATE_RESPONSE_BYTES:
                         raise NativeCliUpdateError("CLI update response exceeds its byte bound")
-                    payload = response.read(MAX_UPDATE_RESPONSE_BYTES + 1)
+                    try:
+                        payload = response.read(MAX_UPDATE_RESPONSE_BYTES + 1)
+                    except IncompleteRead as error:
+                        raise ConnectionError("CLI update response body ended early") from error
+                    if not response.chunked and length is not None and len(payload) != length:
+                        raise ConnectionError("CLI update response body ended early")
         except (OSError, ValueError, urllib.error.URLError, HTTPExecutionStopped) as error:
             raise NativeCliUpdateError("CLI update authority could not be read") from error
         if not payload or len(payload) > MAX_UPDATE_RESPONSE_BYTES:
