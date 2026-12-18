@@ -14,7 +14,7 @@ from .execution_archive_sources import (
 )
 
 _WRITES = frozenset('application.workspaces.' + action for action in (
-    'write_file', 'create_file', 'replace_text', 'append_text',
+    'write_file', 'create_file', 'delete_file', 'replace_text', 'append_text',
 ))
 _ACTIONS = frozenset((
     'experiment_file_write', 'experiment_file_replace', 'experiment_file_append',
