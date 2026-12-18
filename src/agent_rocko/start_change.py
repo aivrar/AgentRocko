@@ -543,7 +543,8 @@ def _check(arguments):
         _require(set(arguments['editable_paths']) - set(keep),
                  'editable_paths must include a file the editor writes besides the generate keep_paths')
         command = {key: _plain(generate[key]) for key in ('runtime', 'arguments', 'timeout_seconds')}
-        commands += [] if command in commands else [command]
+        if command != _plain(test):
+            commands.append(command)
     if test:
         # Source263: refused here, before anything is made. Source329a (fix 2, R3): by the test stage's own
         # validation, on the stage exactly as the workflow step gets it, so whatever that step would refuse (the
