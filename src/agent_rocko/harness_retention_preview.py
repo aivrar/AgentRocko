@@ -196,12 +196,19 @@ def _tokens(path: Path, relative: str, out: set, budget, known) -> int:
         while True:
             budget()
             chunk = handle.read(CHUNK)
-            if not chunk:
-                break
             read += len(chunk)
             data = tail + chunk
-            out.update(token for token in (m.group().decode() for m in DIGEST.finditer(data)) if token in known)
-            tail = data[-63:]
+            # Without the preceding byte, a match at the start of this buffer is ambiguous.
+            start = int(read > len(data))
+            for match in DIGEST.finditer(data, start):
+                if chunk and match.end() == len(data):
+                    break  # Wait for the following byte or EOF.
+                token = match.group().decode()
+                if token in known:
+                    out.add(token)
+            if not chunk:
+                break
+            tail = data[-65:]  # One digest and its preceding byte.
         if hasattr(os, "posix_fadvise"):  # A one-off scan; leave the page cache to the running app.
             os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
     return read
