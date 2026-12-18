@@ -258,12 +258,13 @@ def test_actual_adapter_preserves_bounded_native_startup_diagnostics_and_aligned
     monkeypatch.setattr(adapter.signal,'signal',lambda *a:None)
     monkeypatch.setattr(adapter,'hardware',lambda *a:24576)
     monkeypatch.setattr(adapter,'prepare',lambda *a,**k:tmp_path/'prepared')
-    for name in ['LD_LIBRARY_PATH','STRATA_ROUTE_TAIL_SKIP','STRATA_UNBUFFERED_LOAD','STRATA_RESIDENT_PIN','STRATA_DROP_CACHE_ON_EXIT','STRATA_ENGINE_READY_S','VLLM_PLUGINS']:
+    for name in ['LD_LIBRARY_PATH','STRATA_ROUTE_TAIL_SKIP','STRATA_UNBUFFERED_LOAD','STRATA_EVICT_VRAM_PAGE_CACHE','STRATA_RESIDENT_PIN','STRATA_DROP_CACHE_ON_EXIT','STRATA_ENGINE_READY_S','VLLM_PLUGINS']:
         monkeypatch.setenv(name,adapter.os.environ.get(name,'fixture-before'))
     captured=[]
     def serve(*a,**k):
         captured.append(json.loads((state/'strata-config.json').read_text()))
         assert adapter.os.environ['STRATA_ENGINE_READY_S']=='1500'
+        assert adapter.os.environ['STRATA_EVICT_VRAM_PAGE_CACHE']=='1'
     monkeypatch.setattr(adapter.runpy,'run_path',serve)
     if log_kind!='append':
         with pytest.raises(ValueError,match='AR-owned append log'):adapter.main()
