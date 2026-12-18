@@ -46,7 +46,7 @@ def recommended_models(transport, models):
         return marked
     efforts = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
     def capability(row):
-        return max((i for i, level in enumerate(efforts, 1) if level in row["reasoning_efforts"]), default=0)
+        return max((i for i, level in enumerate(efforts, 1) if level in (row.get("reasoning_efforts") or ())), default=0)
     peak = max(map(capability, general))
     best = [r for r in general if capability(r) == peak]
     # A known lighter sibling gives a family comparison. Equally capable general editions give none.

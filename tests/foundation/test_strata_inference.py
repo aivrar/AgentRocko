@@ -93,14 +93,19 @@ def test_strata_compile_uses_admitted_limits_and_external_model_cache(tmp_path):
     assert other.environment['STRATA_UNBUFFERED_LOAD']=='0'
     assert 'ple_io' not in StrataEngineOptions().as_dict()
     assert StrataEngineOptions.from_dict(cached.engine_options.as_dict()).ple_io=='mmap'
-    with pytest.raises(InferenceModelContractError):StrataEngineOptions(ple_io='ram')
+    ram_ple=replace(config,engine_options=replace(config.engine_options,ple_io='ram'))
+    ram_launch=compile_inference_engine_launch(ram_ple,runtime,model,cache_root=_cache(tmp_path,'ram'))
+    assert ram_launch.argv[ram_launch.argv.index('--ple-io')+1]=='ram'
+    assert ram_launch.environment['STRATA_UNBUFFERED_LOAD']=='0'
+    assert StrataEngineOptions.from_dict(ram_ple.engine_options.as_dict()).ple_io=='ram'
+    with pytest.raises(InferenceModelContractError):StrataEngineOptions(ple_io='invalid')
 
 
 def test_strata_health_waits_for_loaded_and_context_matches_served_model(monkeypatch):
     from agent_rocko.inference_model_worker import InferencePrivateClient, InferenceModelWorkerSupervisor, InferenceModelWorkerProtocolError
     client=InferencePrivateClient(port=18500,served_model_id='model',specialized_health='strata')
     health={'status':'ok','loaded':False,'model':'model','max_context':16384}
-    monkeypatch.setattr(client,'_get_json',lambda path,**kw: health if path=='/health' else {'data':[{'id':'model'}]})
+    monkeypatch.setattr(client,'_get_json',lambda path,**kw: health if path=='/health' else ({'total_slots':4} if path=='/props' else {'data':[{'id':'model'}]}))
     with pytest.raises(InferenceModelWorkerProtocolError):client.models()
     health['loaded']=True
     assert client.models()['model_ids']==('model',)
@@ -109,6 +114,7 @@ def test_strata_health_waits_for_loaded_and_context_matches_served_model(monkeyp
     rows=[];owner._context_row_generation=None;owner._emit=lambda **row:rows.append(row)  # red1: ctxfit1 row
     owner._read_context(1)
     assert owner.context_status(generation=1)['request_context_tokens']==16384
+    assert owner.context_status(generation=1)['runtime_capacity']==4
     assert [(r['event_type'],r['details']['request_context_tokens'],r['details']['generation']) for r in rows]==[('inference.worker.context_read',16384,1)]
     health['model']='another'
     with pytest.raises(InferenceModelWorkerProtocolError):owner._read_context(2)
