@@ -352,7 +352,6 @@ class ApprovalAnswerSweep:
             try:
                 for request_id in _waiting_turns(fabric, capsule):
                     note_waiting(fabric, capsule.capsule_id, request_id)
-                settle_left_cards(fabric, capsule, tally)
             except Exception as noted:
                 self._seed_deferred.add(capsule.capsule_id)
                 note_failure("chat_approval_answer.seed_turns_failed",
@@ -361,6 +360,7 @@ class ApprovalAnswerSweep:
                              correlation={"capsule_id": getattr(capsule, "capsule_id", None)})
                 continue
             tally["chats"] += 1
+            settle_left_cards(fabric, capsule, tally)
             self._seed_done.add(capsule.capsule_id)
         self._seeded = not self._seed_deferred
         self._seed_deferred.clear()

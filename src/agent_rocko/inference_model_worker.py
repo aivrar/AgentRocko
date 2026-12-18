@@ -656,8 +656,17 @@ class InferenceModelWorkerSupervisor:
             if (health.get("loaded") is not True or health.get("model") != self.configuration.served_model_id
                     or type(context) is not int or context < 512):
                 raise InferenceModelWorkerProtocolError("Strata runtime context readback is invalid")
-            observed = {"runtime_slot_context_tokens": context, "runtime_capacity": 1,
-                        "runtime_total_token_pool": context}
+            slots = health.get("total_slots") or health.get("parallel_slots")
+            if type(slots) is not int or slots < 1:
+                try:
+                    props = self._client._get_json("/props", timeout_seconds=5.0)
+                    slots = props.get("total_slots")
+                except Exception:
+                    slots = None
+            if type(slots) is not int or not 1 <= slots <= 8:
+                slots = 1
+            observed = {"runtime_slot_context_tokens": context, "runtime_capacity": slots,
+                        "runtime_total_token_pool": context * slots}
             source = "runtime_health"
         elif self.configuration.engine == "sglang":
             observed = self._client.sglang_context(capacity=self.configuration.capacity)
