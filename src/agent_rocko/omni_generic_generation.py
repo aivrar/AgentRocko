@@ -790,7 +790,10 @@ def _validate_scalar(name: str, rule: GenericOmniFieldRule, value: Any) -> Any:
     if rule.kind == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise TypeError(f"{field_name} must be a number")
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError as exc:
+            raise ValueError(f"{field_name} must be finite") from exc
         if not math.isfinite(number):
             raise ValueError(f"{field_name} must be finite")
         if rule.minimum is not None and number < rule.minimum:
