@@ -306,7 +306,7 @@ class EndpointConfigurationManager:
                 raise ValueError("Live endpoint activation requires the exact serving resolver")
             self._live_route_resolver = resolver
 
-    def _follow_provider_limits(self, settings, context):
+    def _follow_provider_limits(self, context):
         """Hot-add brand-new provider slot budgets into the live H2 broker so new remote HTTPS routes need no restart."""
         if (self.override_path or self.resource_broker is None or not self.resource_config_path
                 or not hasattr(self.resource_broker, "add_provider_slots")
@@ -315,14 +315,15 @@ class EndpointConfigurationManager:
         from .harness_settings_live import start_override
         if start_override("provider_limits", "AR_HARNESS_POOL_PROVIDER_SLOTS", self.startup_environment):
             return
-        desired = settings.get("provider_limits") or {}
-        additions = {
-            provider: slots for provider, slots in desired.items()
-            if provider not in self.provider_limits and type(slots) is int and slots >= 1
-        }
-        if not additions:
-            return
         try:
+            # An exact retry may return a receipt for a superseded revision.
+            desired = self.harness_settings.snapshot()["settings"]["provider_limits"]
+            additions = {
+                provider: slots for provider, slots in desired.items()
+                if provider not in self.provider_limits and type(slots) is int and slots >= 1
+            }
+            if not additions:
+                return
             added = self.resource_broker.add_provider_slots(self.resource_config_path, additions)
         except Exception as error:
             note_failure("models.endpoints.live_provider_limits_failed",
@@ -751,7 +752,7 @@ def _handle_endpoint_configuration(manager, context, payload):
                 command_id=payload["command_id"], actor_id=context.principal.principal_id, before_commit=validate_settings)
             if manager.live_primary is not None:
                 manager.live_primary.follow()
-            manager._follow_provider_limits(receipt["settings"], context)
+            manager._follow_provider_limits(context)
             # The fields this save changed that still wait for a restart; every other field applies now
             # (harness_settings_live). Compared with the revision it replaced, so an exact replay answers the same.
             try:
