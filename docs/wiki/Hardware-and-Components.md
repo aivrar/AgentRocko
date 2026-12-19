@@ -141,6 +141,24 @@ Tools: `application.models.fleet` (`load_plan`, `status`) and approval-gated `ap
 - **4-Way Concurrent Benchmark:** `capacity: 4` parallel slots × `32,768` per-slot context (`131,072` total context). Four simultaneous parallel completions (`4 × 128 = 512` tokens) completed in **`3.20 s`** wall time — **`160.07 tok/s` aggregate effective** (`56.3–58.4 tok/s` decode per slot, both GPUs active simultaneously in `nvidia-smi`).
 - **Receipts:** `plan_sha256: 195ff8fde6fc014de0343748da92eb47c1fd4b7038b383a0b42b2f09f2227ba0`, load receipt `sha256: ede4f42e0c12c9a99f72c19b64432dfc9f172ac7700f72d71ab950156861036f`.
 
+**Live verified `Meta Muse-Glimmer-1.5-30B-UD-Q4_K_XL` (`llama.cpp b13368`) vs. `Qwen4-35B-A3B-UD-IQ4_XS` (`Strata`) on RTX 3090, Local Sub-Orchestrator & Dual-GPU Local-to-Local Cross-Model Review (`2026-12-19`):**
+- **Engine & Model Acquisition:** Acquired `unsloth/Muse-Glimmer-1.5-30B-GGUF` (`Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf`, `14.61 GiB`, SHA-256 `638bff03...`) natively onto `/dev/sdd` via AR Model Hub, and natively installed official `inference.llama-cpp.stock-cuda v1.2.0` (`b13368`, CUDA 12.8) in `3m26s` after confirming older `llama.cpp` forks lacked the `'inkling2'` pre-tokenizer.
+- **Head-to-Head Live RTX 3090 Benchmark Table (100% Native Inside AR):**
+
+| Metric | `Meta Muse-Glimmer-1.5-30B-UD-Q4_K_XL` (`llama.cpp b13368`) | `Qwen4-35B-A3B-UD-IQ4_XS` (`Strata v0.2.33`) |
+|---|---|---|
+| **RTX 3090 VRAM** | **`15.36 GiB`** (`8.96 GiB` free!) | `19.38 GiB` (`4.29 GiB` free) + `15.6 GiB` RAM |
+| **Parallel Slots × Context** | `4 × 32K = 131,072` (`q4_0/q4_0` KV) | `6 × 32K = 196,608` (`int8` KV, `--ple-io ram`) |
+| **Warm Load Time** | **`15.8 s`** | `~122–299 s` |
+| **4-Way / 6-Way Aggregate Decode** | `112.47 tok/s` (`44.85 tok/s` 1-slot) | **`147.40 tok/s`** (`156.5 tok/s` 1-slot warm) |
+| **Prompt Prefill** | `831.8 tok/s` | **`2,382.5 tok/s`** (warm PLE) |
+| **KV Prefix Cache Hit Rate (real multi-turn)** | **`57.6%`** | `0.3%` |
+| **8-Wave Real Code Review Hit Rate (`Waves 193–200`, 32 files)** | **8 certified real bugs + 1 approved (`28.1%`)** | **42+ certified real bugs (`Waves 171–192`)** |
+| **Prompting Tip** | Prefix prompts with `Reasoning strength: 8.` + crisp direct rules (overrides template's `xhigh` default -> `10.1 s` turns) | Use `--ple-io ram` + `STRATA_EVICT_VRAM_PAGE_CACHE=1` |
+
+- **Live Local Sub-Orchestrator (`local-suborq-muse15-v2`, `$0` cloud orchestration tokens):** Pinned a wide `sub_orchestrator` (`can_create_children: true`, `max_descendant_depth: 1`, `capability_ids: []`) to `local.muse15-stock-4x32k` (`supported_roles: ["coder", "orchestrator", "planner", "reviewer", "worker"]`). Across 3 live turns it obeyed read-only boundaries with zero fabrication, ran `workload_context` → `create_workflow` → `run_workflow` for **`wf-suborq-muse15-test-2x`** (`workflow-0b61cb944006044e9fc9ce454d48aab2-r0`, with Codex `Sol 6.2` configured strictly as `failure_recovery` backup), dispatched 2 parallel local workers (`sub-muse15-w1`, `sub-muse15-w2`, yielding certified fix `#282` `runtime_limits.py`), and produced an accurate multi-tool post-mortem + live GPU VRAM brief in Turn 3.
+- **Live Simultaneous Dual-GPU Local-to-Local Cross-Model Review (`wf-wave201-local-first-4x`, `$0` cloud tokens on routine work):** Ran **`local.muse15-stock-4x32k`** (`4 × 32K`, `15,364 MiB` on RTX 3090) and **`local.shakeout-qwen4-3060`** (`2 × 32K`, `8,257–8,795 MiB` on RTX 3060, `WIN_FREE_GB=14.9 GiB` after cache drop) simultaneously (`6 × 32K = 196,608` local token pool). AR's cross-model independence gate accepted `local-muse15-worker-1..4` (RTX 3090) + `reviewer-local-qwen4-1` (RTX 3060) with Codex `Sol 6.2` configured strictly in `policy.failure_recovery.fallback_capsules`. All 4 Muse 1.5 authors finished cleanly (`4/4` verified flat JSON, `read_to_eof: true`) and `Qwen4-35B-A3B` on RTX 3060 executed real native reviewer tool calls (`application_implementation_read_review-observe`, warming to `100%` page-cache decode hits / `13.6 tok/s` / `52 s` per 14.6K-token review turn).
+
 **Observed gotchas (2026-12-17 live shakeout):**
 - **`inference.strata` package verification & update-slot cap:** After activating a new `inference.strata` `scope_id`, run `application.components.verify_package` before `load_plan`. If `component-updates` hits the 32-job history limit (`HTTP 409`), remove superseded terminal jobs via `application.components.manage` `runtime_update_remove` (with each job's `revision`).
 - **WSL2 page cache vs. Windows RAM preflight:** Linux `buff/cache` (e.g., `33 GiB` after hashing a 32 GB model) counts against reported Windows host available RAM during `load_plan` preflight (`HTTP 409 models.fleet.load_preflight_deferred`). Right-sizing `ram_bytes` (e.g., `15 GiB`) keeps the hot Linux page cache intact for fast buffered `mmap` loads.
