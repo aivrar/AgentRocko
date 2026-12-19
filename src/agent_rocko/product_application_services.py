@@ -996,7 +996,7 @@ def build_core_product_application_services(
                 ) from None
 
         def read_artifact_content(
-            _context: ApplicationServiceContext,
+            context: ApplicationServiceContext,
             payload: Mapping[str, Any],
         ) -> Mapping[str, Any]:
             if set(payload) - {"artifact_id", "start", "end_exclusive"}:
@@ -1032,17 +1032,31 @@ def build_core_product_application_services(
                         "Artifact range exceeds the public transfer limit",
                         status=413,
                     )
+                def cancellation_requested() -> bool:
+                    return context.cancelled() or context.deadline_expired()
+
                 content = b"".join(
                     artifact_store.iter_range(
                         artifact_id,
                         start=start,
                         end_exclusive=end_exclusive,
+                        cancel_check=cancellation_requested,
                     )
                 )
+                if cancellation_requested():
+                    raise ProductArtifactCancellationError("artifact range delivery was cancelled")
             except ApplicationServiceError:
                 raise
             except KeyError:
                 raise missing_artifact_error(artifact_store, artifact_id) from None
+            except ProductArtifactCancellationError:
+                if context.cancelled() or not context.deadline_expired():
+                    raise ApplicationServiceError(
+                        "capability.cancelled", "Capability request was cancelled", status=409
+                    ) from None
+                raise ApplicationServiceError(
+                    "capability.deadline_exceeded", "Capability deadline expired", status=408
+                ) from None
             except (TypeError, ValueError):
                 raise ApplicationServiceError(
                     "artifacts.range_unsatisfiable",
