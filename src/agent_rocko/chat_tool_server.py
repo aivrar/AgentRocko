@@ -923,9 +923,10 @@ class ChatToolServer:
                                               words="The turn's AR tool call limit was reached; the call did not run"))
                 self._record(kind, row)
             except Exception:
-                return
-            if kind == ROW:
-                self._ended_row = ended_entry(ROW, row)  # STEP1-D (F2, F9): written, so the CLI's row may read it.
+                pass  # A log failure does not suppress the live activity update below.
+            else:
+                if kind == ROW:
+                    self._ended_row = ended_entry(ROW, row)  # STEP1-D (F2, F9): written, so the CLI's row may read it.
         if kind == ROW and invocation_id is not None:
             self._activity(invocation_id, _ACTIVITY_STATUS.get(outcome, "failed"), tool_id)
 
