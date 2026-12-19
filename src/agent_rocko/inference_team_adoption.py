@@ -1191,6 +1191,8 @@ class InferenceTeamAdoptionAuthority:
             else:
                 drift = self._capsule_drift(spec, current)
                 state = current.get("status", "unknown")
+                if record["state"] == "active" and state in _TERMINAL_CAPSULE_STATES:
+                    drift.append("status")
             current_harness_routing = inference_team_harness_binding(
                 spec["role_kind"],
                 spec["capability_ids"],
