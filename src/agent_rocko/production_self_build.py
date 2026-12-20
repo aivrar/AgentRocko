@@ -734,6 +734,15 @@ class ProductionSelfBuildAuthority:
         changes, content_by_path = preparer._changes(arguments["changes"])
         self._require_regression_rows(changes, content_by_path)
 
+    def _validate_plan_and_regression(self, preparer, arguments):
+        try:
+            preparer.validate_plan_arguments(arguments)
+        except ValueError as exc:
+            if str(exc).startswith("candidate change is outside declared source scope:"):
+                self._require_executable_regression(preparer, arguments)
+            raise
+        self._require_executable_regression(preparer, arguments)
+
     def _delivered_config(self) -> frozenset:
         """way2-2 (order A): the config/ paths a candidate's install delivers, from the installed source's own updater
         (packaging/linux/update_application_source.py, EDITABLE_CONFIG): imported, never a copied list. Read only when
@@ -917,8 +926,7 @@ class ProductionSelfBuildAuthority:
                 ).hexdigest()
         # Validate all hashes, actions, paths, uniqueness, and the fixed independent
         # check DAG without assembling or writing a candidate.
-        preparer.validate_plan_arguments(arguments)
-        self._require_executable_regression(preparer, arguments)
+        self._validate_plan_and_regression(preparer, arguments)
         timestamp = max(time.time_ns(), 1) if proposed_at_ns is None else proposed_at_ns
         if isinstance(timestamp, bool) or not isinstance(timestamp, int) or timestamp < 1:
             raise ValueError("proposed_at_ns must be positive")
@@ -1112,8 +1120,7 @@ class ProductionSelfBuildAuthority:
                     "replayed": True,
                 }
             self.require_current_gap(normalized["gap_assessment_sha256"])
-            preparer.validate_plan_arguments(arguments)
-            self._require_executable_regression(preparer, arguments)
+            self._validate_plan_and_regression(preparer, arguments)
             resource_request = GlobalResourceRequest(
                 GLOBAL_RESOURCE_SCHEMA_VERSION,
                 "self-build-prepare-" + request_sha256[:40],
