@@ -663,6 +663,13 @@ class QualifiedNativeArtifactAcquirer:
                         temporary.unlink()
                     except FileNotFoundError:
                         pass
+                    except OSError as error:
+                        if primary_error is None:
+                            primary_error = error
+                        elif hasattr(primary_error, "add_note"):
+                            primary_error.add_note(
+                                f"artifact staging cleanup also failed: {type(error).__name__}"
+                            )
                 cleanup_error: BaseException | None = None
                 now_ns = max(int(self.clock_ns()), started_at_ns)
                 if activity_bound:
