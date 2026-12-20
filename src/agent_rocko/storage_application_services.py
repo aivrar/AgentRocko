@@ -332,8 +332,10 @@ class StorageService:
             self._bad_record(name)
             return None
         with self._lock:
-            running = (self._running is not None and self._running["action"] == "apply") or (
-                record.get("requested_by") == "keeper" and self.keeper_pass_running)
+            if record.get("requested_by") == "keeper":
+                running = self.keeper_pass_running
+            else:
+                running = self._running is not None and self._running["action"] == "apply"
         if record.get("state") == "running" and not running:
             record = {**record, "state": "ended", "cut_short": True, "cut_reason": "ar_stopped"}
         return {"readable": True, **record}
