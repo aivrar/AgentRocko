@@ -228,7 +228,7 @@ _VALUE_FLAGS = {'python': 'WX', 'bash': 'oO'}
 _VALUE_OPTIONS = {'python': frozenset({'--check-hash-based-pycs'}), 'bash': frozenset({'--rcfile', '--init-file'})}
 
 
-def generate_programs(command):
+def generate_programs(command, *, include_modules=True):
     """Source329a (fix 2, R2): the copy-relative file the generate command's runtime is handed to run: python's
     script or -m module, bash's script. Only what is certain: nothing inside a -c text is read (a reader of a bash text
     took a here-document's line for a program and refused a good command), and a file the command only reads or
@@ -249,6 +249,8 @@ def generate_programs(command):
                 if flag == 'c' or (runtime == 'bash' and flag == 's'):
                     return set()  # A -c text (or bash's standard input) is run: no file is handed to the runtime.
                 if runtime == 'python' and flag == 'm':
+                    if not include_modules:
+                        return set()
                     module = (flags[at + 1:] or next(words, '')).replace('.', '/')
                     return {module + '.py', module + '/__main__.py'} if module else set()
                 if flag in _VALUE_FLAGS.get(runtime, ''):
@@ -752,6 +754,9 @@ def runs_kept_test(command, kept):
     rewrote. True when the command names a file in `kept` (there at the start, unchanged now), or a directory ('.' for
     all) holding a kept .py file whose name matches the command's file pattern, or starts with test when it has none."""
     import fnmatch
+    # A script passed directly to the runtime is one argument even if its path contains spaces.
+    if command.get('runtime') in _VALUE_FLAGS and generate_programs(command, include_modules=False) & kept:
+        return True
     words = _command_words(command)
     patterns = [word.rsplit('/', 1)[-1] for word in words if any(mark in word for mark in '*?[')]
     for word in words:
