@@ -110,7 +110,11 @@ def main() -> int:
                     if remaining <= 0:
                         raise ValueError("JavaScript runtime download exceeded its bound")
                     if raw_sock is not None and hasattr(raw_sock, "settimeout"):
-                        raw_sock.settimeout(min(30.0, remaining))
+                        try:
+                            if not hasattr(raw_sock, "fileno") or raw_sock.fileno() >= 0:
+                                raw_sock.settimeout(min(30.0, remaining))
+                        except OSError:
+                            pass
                     chunk = response.read(256 * 1024)
                     if time.monotonic() > deadline:
                         raise ValueError("JavaScript runtime download exceeded its bound")
