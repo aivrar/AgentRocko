@@ -98,6 +98,7 @@ def validate_workspace_task(value, *, open=False):
     clean = []
     for command in commands:
         if (not isinstance(command, Mapping) or set(command) != {'runtime', 'arguments', 'timeout_seconds'}
+                or not isinstance(command['runtime'], str)
                 or command['runtime'] not in {'python', 'bash'} or type(command['timeout_seconds']) is not int
                 or not 1 <= command['timeout_seconds'] <= MAX_RUN_SECONDS):
             raise ValueError(f'Use exact Python or Bash commands with a timeout from 1 to {MAX_RUN_SECONDS} seconds')
