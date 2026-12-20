@@ -177,7 +177,10 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
     previous = memory_rows(parent.summary) if parent is not None else None
     narrative = (memory_payload(parent.summary).get('prior_narrative')
                  if previous is not None else parent.summary if parent is not None else None)
-    if narrative == AUTOMATIC_CHECKPOINT_NOTICE:
+    if isinstance(narrative, str) and (
+        narrative == AUTOMATIC_CHECKPOINT_NOTICE
+        or narrative.startswith(AUTOMATIC_CHECKPOINT_NOTICE + "\n")
+    ):
         narrative = None  # The automatic notice records no conversation facts.
     if previous is not None:
         verify_rows(previous, by_id)

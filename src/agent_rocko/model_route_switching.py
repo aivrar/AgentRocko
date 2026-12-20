@@ -362,7 +362,13 @@ def may_move_team_member(fabric, caller, capsule_id, route_ref):
         return False
     capsule = fabric._retained_capsule(capsule_id)
     role = 'reviewer' if capsule.capsule_kind == 'reviewer' else 'worker'
-    current = _route(fabric, capsule.model_route_ref or 'model-route:' + role)
+    current_ref = capsule.model_route_ref or 'model-route:' + role
+    current = _route(fabric, current_ref)
+    if current is None:
+        alias = getattr(fabric.model_route_execution_resolver, 'selection_alias', None)
+        aliased = alias(current_ref) if callable(alias) else None
+        if aliased:
+            current = _route(fabric, aliased)
     return current is not None and (current.get('privacy') != 'local_only' or target.get('privacy') == 'local_only')
 
 

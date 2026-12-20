@@ -238,10 +238,9 @@ def _live():
                 _note(error, "store")
             return value
         with _lock:
-            if _root == root:
+            if _root == root and generation == _generation:  # No save meanwhile: this read is current.
                 _last_good = value
                 _failing = False
-            if generation == _generation:  # No save meanwhile: this read is current.
                 _cached = (generation, now + CACHE_SECONDS, value)
                 return value
     return value  # Saves kept overtaking: the newest read, which began after an earlier save had returned.

@@ -227,13 +227,6 @@ def apply_session_event(
             issues=(str(exc),),
         )
 
-    if action == "fail" and normalized_state.status in {"ended", "failed"}:
-        return None, _error(
-            state=normalized_state,
-            code=_INVALID_STATE_ERROR,
-            issues=(f"status={normalized_state.status}", "terminal_state_immutable"),
-        )
-
     next_status = TRANSITION_SUCCESSOR.get(action, {}).get(normalized_state.status)
     if next_status is None:
         return None, _error(
@@ -244,6 +237,13 @@ def apply_session_event(
                 f"action={action}",
                 "transition_not_allowed",
             ),
+        )
+
+    if action == "fail" and normalized_state.status in {"ended", "failed"}:
+        return None, _error(
+            state=normalized_state,
+            code=_INVALID_STATE_ERROR,
+            issues=(f"status={normalized_state.status}", "terminal_state_immutable"),
         )
 
     next_state = ConversationAuthorityState(

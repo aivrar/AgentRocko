@@ -355,8 +355,6 @@ def failure_of(row) -> dict | None:
         status = _int_value(100, 599)(details.get("status"))
     returncode = _first(index, RETURNCODE_KEYS, _int_value(-255, 255))
     signal = _first(index, SIGNAL_KEYS, _signal_value)
-    if signal is None and returncode is not None and returncode < 0:
-        signal = -returncode
     for name, value in (("http_status", status), ("returncode", returncode), ("signal", signal),
                         ("limit", _first(index, LIMIT_KEYS, _code_value)),
                         ("stopped_by", _first(index, STOPPED_BY_KEYS, _code_value)),
@@ -368,6 +366,8 @@ def failure_of(row) -> dict | None:
             value = _FACT_CHECKS[name](declared["facts"].get(name))
             if value is not None:
                 facts[name] = value
+    if "signal" not in facts and isinstance(facts.get("returncode"), int) and facts["returncode"] < 0:
+        facts["signal"] = -facts["returncode"]
     status, returncode, signal = facts.get("http_status"), facts.get("returncode"), facts.get("signal")
 
     code = _code_value(declared.get("code")) or _first(index, CODE_KEYS, _code_value)

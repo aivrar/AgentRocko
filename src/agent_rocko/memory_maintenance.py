@@ -177,11 +177,16 @@ def save_policy(*, store, capsule_id, policy, expected_revision, command_id, act
             connection.rollback();raise
 
 
-def _finish(connection, record, now_ms, result):
+def _finish(connection, record, now_ms, result, *, expected_due_ms=None):
     raw=_encoded(dict(policy_revision=record['revision'],observed_at_ms=now_ms,**result))
     if len(raw)>8192:raise ValueError('Cleanup result exceeds its bound')
-    connection.execute('UPDATE cleanup_policies SET next_due_ms=?,last_run=?,last_run_sha256=? WHERE capsule_id=? AND revision=?',
-        (now_ms+record['policy']['interval_seconds']*1000,raw,_digest(raw),record['capsule_id'],record['revision']))
+    if expected_due_ms is None:
+        cur=connection.execute('UPDATE cleanup_policies SET next_due_ms=?,last_run=?,last_run_sha256=? WHERE capsule_id=? AND revision=?',
+            (now_ms+record['policy']['interval_seconds']*1000,raw,_digest(raw),record['capsule_id'],record['revision']))
+    else:
+        cur=connection.execute('UPDATE cleanup_policies SET next_due_ms=?,last_run=?,last_run_sha256=? WHERE capsule_id=? AND revision=? AND next_due_ms=?',
+            (now_ms+record['policy']['interval_seconds']*1000,raw,_digest(raw),record['capsule_id'],record['revision'],expected_due_ms))
+    return cur.rowcount > 0
 
 
 def _retain_run(connection, store, record, now_ms, due_ms, result):
@@ -203,6 +208,7 @@ def run_due(*, store, now_ms, check):
     _integer(now_ms,'now_ms',0,253402300799999)
     if not store.database_path.exists():return None
     record=None
+    due_ms=None
     try:
         with store._connect() as connection:
             # Skip the writer lock unless the indexed read finds work due.
@@ -213,6 +219,7 @@ def run_due(*, store, now_ms, check):
                 state,record=_current(connection,due['capsule_id'])
                 if state is None or state['next_due_ms'] is None or state['next_due_ms']>now_ms:
                     connection.rollback();return None
+                due_ms=state['next_due_ms']
                 verify=lambda:check(record['actor'],record['capsule_id'])
                 verify();policy=record['policy']
                 predicate={'expired':"json_extract(attributes,'$.valid_to_ms')<=?",
@@ -249,7 +256,10 @@ def run_due(*, store, now_ms, check):
         with store._connect() as connection:
             connection.execute('BEGIN IMMEDIATE')
             try:
-                _finish(connection,record,now_ms,result);connection.commit()
+                updated=_finish(connection,record,now_ms,result,expected_due_ms=due_ms)
+                connection.commit()
             except BaseException:
                 connection.rollback();raise
+        if not updated:
+            return None
         return dict(capsule_id=record['capsule_id'],**result)

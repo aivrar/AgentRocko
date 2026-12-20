@@ -322,7 +322,7 @@ class DurableOperationGraphSnapshot:
             for item in self.workloads
         )
         by_workload = {item.request.workload_id: item for item in self.graph.items}
-        if set(by_workload) != {item.workload_id for item in workloads}:
+        if len(workloads) != len(by_workload) or set(by_workload) != {item.workload_id for item in workloads}:
             raise ValueError("workloads must exactly match graph items")
         for state in workloads:
             if state.owner_capsule_id != by_workload[state.workload_id].request.owner_instance_id:

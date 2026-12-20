@@ -14,6 +14,7 @@ from .global_work_scheduler import (
     GLOBAL_WORK_GRAPH_SCHEMA_VERSION,
     GlobalScheduledWork,
     GlobalWorkGraph,
+    MAX_WORK_ESTIMATED_DURATION_NS,
 )
 from .mediated_tool_contracts import MEDIATED_TOOL_SCHEMA_VERSION
 from .self_build_qualification import SelfBuildQualificationSpec
@@ -127,10 +128,15 @@ class IndependentMediatedSelfBuildPlanCompiler:
         if durations and set(durations) != set(requests):
             raise ValueError("estimated durations must cover exactly the template checks")
         if any(
-            isinstance(value, bool) or not isinstance(value, int) or value < 1
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or value < 1
+            or value > MAX_WORK_ESTIMATED_DURATION_NS
             for value in durations.values()
         ):
-            raise ValueError("estimated qualification durations must be positive integers")
+            raise ValueError(
+                f"estimated qualification durations must be integers between 1 and {MAX_WORK_ESTIMATED_DURATION_NS}"
+            )
         object.__setattr__(self, "qualification_templates", MappingProxyType(templates))
         object.__setattr__(
             self,

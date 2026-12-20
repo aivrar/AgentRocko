@@ -603,13 +603,13 @@ class LearnedArtifactAuthority:
                 evidence_sha256=outcome_sha256,
                 observed_at_ns=observed_at_ns,
             )
+            updated = self._record(self._row(connection, artifact_id))
             connection.commit()
         except BaseException:
             connection.rollback()
             raise
         finally:
             connection.close()
-        updated = self.state(artifact_id)
         self._emit(
             "learning.artifact.qualified",
             "Qualified a learned artifact through the frozen held-out gate.",

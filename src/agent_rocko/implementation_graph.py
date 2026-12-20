@@ -1510,7 +1510,7 @@ class ImplementationGraphIndex:
             return True
         return any(is_text and path not in seen for path, (_, is_text) in previous.items())
 
-    def metadata_changed(self):
+    def metadata_changed(self, *, stopping=None):
         """Confirm a coarse notification against eligible source before scheduling any rehash."""
         connection = self._connect()
         try:
@@ -1522,7 +1522,7 @@ class ImplementationGraphIndex:
                         connection.execute("SELECT path,stamp,is_text FROM implementation_inputs")}
             watch = self._new_watch()
             try:
-                changed = self._inputs_changed(previous, time.monotonic(), None, watch)
+                changed = self._inputs_changed(previous, time.monotonic(), stopping, watch)
             except (SourceTreeChanged, FileNotFoundError, NotADirectoryError):
                 changed = True
             if changed:

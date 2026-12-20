@@ -312,7 +312,8 @@ class CallWatch:
         if self.last_event_at is not None:
             self.longest_gap = max(self.longest_gap, now - self.last_event_at)
         self.last_event_at = now
-        self.first_event_at = self.first_event_at or now
+        if self.first_event_at is None:
+            self.first_event_at = now
         if state != self.state:
             self.state = state
             if self.on_state is not None:
@@ -320,7 +321,8 @@ class CallWatch:
 
     def alive(self) -> None:
         """A keep-alive: the connection is up. It starts the call but proves no progress."""
-        self.connected_at = self.connected_at or self._clock()
+        if self.connected_at is None:
+            self.connected_at = self._clock()
 
     def thinking(self) -> None:
         # A thought after text still proves life, but the call stays in writing.
@@ -330,7 +332,8 @@ class CallWatch:
 
     def writing(self) -> None:
         self._move("writing")
-        self.first_text_at = self.first_text_at or self.last_event_at
+        if self.first_text_at is None:
+            self.first_text_at = self.last_event_at
 
     @property
     def has_text(self) -> bool:

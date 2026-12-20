@@ -416,8 +416,9 @@ def exit_diagnostics(
                 head, tail = raw[:half], raw[-half:]
                 head_lines, tail_lines = head.split(b"\n"), tail.split(b"\n")
                 metadata["incomplete_tail_omitted"] = bool(head_lines.pop())
-                # The tail starts in an unknown record; never parse that fragment.
-                tail_lines.pop(0)
+                if raw[-half - 1 : -half] != b"\n":
+                    # The tail starts mid-record; never parse that fragment.
+                    tail_lines.pop(0)
                 lines = head_lines + tail_lines
                 metadata["unrecognized"] = True
             lines = [line for line in lines if line.strip()]

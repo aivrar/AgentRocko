@@ -307,7 +307,13 @@ class FollowUpSuggestions:
             return None
         state = self.runtime.controller._journal(workflow_id)._read()
         marked = None if state is None else state['config'].get('follow_up', {}).get('suggestion_id')
-        return workflow_id if marked == value['suggestion_id'] else None
+        if marked != value['suggestion_id']:
+            return None
+        if value['tool_id'] == START_CHANGE:
+            expected_run = workflow_id + '-run'
+            if not any(row.get('run_id') == expected_run for row in state.get('run_requests') or ()):
+                return None
+        return workflow_id
 
     @contextmanager
     def lock(self, suggestion_id):
