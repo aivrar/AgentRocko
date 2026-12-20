@@ -711,7 +711,8 @@ class HarnessRequiredToolSourceLibrary:
             "registration_gates": dict(sorted(gates.items())),
             "registration_surfaces": dict(sorted(surfaces.items())),
             "non_execution_mentions": [
-                dict(item) for item in self.non_execution_mentions
+                {**item, "tool_ids": list(item["tool_ids"])}
+                for item in self.non_execution_mentions
             ],
             "adaptation_state_counts": {
                 "preserved_pending_adaptation": len(self.target_tool_ids),
