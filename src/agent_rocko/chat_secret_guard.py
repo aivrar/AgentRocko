@@ -104,16 +104,15 @@ def _plausible_value(value: str) -> bool:
             and any("A" <= char <= "Z" for char in value) and _entropy(value) >= 3.8)
 
 
-def _credential_value(raw: str, *, comma_delimited: bool = False) -> tuple[str, bool] | None:
+def _credential_value(raw: str) -> tuple[str, bool] | None:
     # Keep the closing brace of a shell expansion until after checking it.
     end = len(raw.rstrip(_PUNCTUATION))
     starts_with_quote = end > 0 and raw[0] in "\"'`"
     closed_quote = starts_with_quote and end > 1 and raw[end - 1] == raw[0]
-    quoted = starts_with_quote and (closed_quote or comma_delimited)
-    value = raw[1:end - int(closed_quote)] if quoted else raw
+    value = raw[1:end - 1] if closed_quote else (raw[1:] if starts_with_quote else raw)
     if _SHELL_REFERENCE.fullmatch(value.rstrip(_SHELL_PUNCTUATION)):
         return None
-    return value.rstrip(_PUNCTUATION), quoted
+    return value.rstrip(_PUNCTUATION), starts_with_quote
 
 
 def detect_known_provider_secret(text: str) -> str | None:
@@ -173,7 +172,7 @@ def detect_unvaulted_secret(prompt: str, reviewed_sha256: tuple[str, ...] = ()) 
                         or prompt.startswith(("[token vaulted securely]", "[token removed]"), next_start)):
                     end = comma.start()
                     break
-            candidate = _credential_value(raw[:end], comma_delimited=end < len(raw))
+            candidate = _credential_value(raw[:end])
             if candidate is None:
                 continue
             value, quoted = candidate

@@ -2,11 +2,13 @@
 export function chatCanvasGeometry(available, preferred = 440) {
   const width = Math.max(0, Number(available) || 0);
   const maximum = Math.max(340, Math.min(800, width - 490));
+  const numeric = preferred === null || preferred === "" ? NaN : Number(preferred);
+  const requested = Number.isFinite(numeric) ? numeric : 440;
   return {
     split: width >= 850,
     minimum: 340,
     maximum,
-    width: Math.round(Math.min(maximum, Math.max(340, Number(preferred) || 440)))
+    width: Math.round(Math.min(maximum, Math.max(340, requested)))
   };
 }
 

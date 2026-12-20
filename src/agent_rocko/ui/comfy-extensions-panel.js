@@ -14,7 +14,7 @@ export function createComfyExtensionsPanel(client) {
   const list = el('div', '', 'work-stack'); root.append(inspect, status, list);
   let busy = false, active = true, controller = null, generation = 0;
   const controls = new Set([inspect]);
-  async function run(message, operation, done) {
+  async function run(message, operation, done, onError = null) {
     if (!active || busy) return;
     busy = true; status.textContent = message; status.className = 'creator-field-help';
     for (const node of controls) node.disabled = true;
@@ -23,7 +23,10 @@ export function createComfyExtensionsPanel(client) {
       const result = await operation(controller.signal);
       if (active && generation === current) done(result);
     } catch (error) {
-      if (active && generation === current) { status.textContent = error.message || String(error); status.className = 'inline-error'; }
+      if (active && generation === current) {
+        if (onError) await onError(error, controller.signal);
+        if (active && generation === current) { status.textContent = error.message || String(error); status.className = 'inline-error'; }
+      }
     } finally {
       if (generation === current) { busy = false; controller = null; for (const node of controls) node.disabled = false; }
     }
@@ -47,6 +50,15 @@ export function createComfyExtensionsPanel(client) {
             draw({extensions: operation === 'remove' ? kept(value.extensions) : operation === 'restore' ? [...value.extensions, entry] : value.extensions,
               removed_extensions: operation === 'remove' ? [...removed, entry] : kept(removed)});
             status.textContent = operation === 'purge' ? 'Extension files deleted.' : operation === 'remove' ? 'Extension removed. You can restore it below.' : 'Extension restored. Start Comfy when ready.';
+          }, async (_error, signal) => {
+            if (apply) { controls.delete(apply); apply = null; }
+            result.replaceChildren();
+            if (typeof client.extensions === 'function') {
+              try {
+                const fresh = await client.extensions({signal});
+                if (!signal.aborted && active) draw(fresh);
+              } catch (_) {}
+            }
           }));
           status.textContent = 'Review complete. Confirm the change below.';
         });

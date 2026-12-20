@@ -195,26 +195,37 @@ class ProviderCredentialAuthority:
             if not create:
                 return None
             value = os.urandom(32)
-            try:
-                fd = os.open(
-                    self.key_path,
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                    0o600,
-                )
-            except FileExistsError:
-                return self._key(create=False)
+            temporary = self.root / f".provider-vault.key.{uuid.uuid4().hex}.tmp"
+            fd = os.open(
+                temporary,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+            )
             try:
                 with os.fdopen(fd, "wb", closefd=True) as stream:
                     stream.write(value)
                     stream.flush()
                     os.fsync(stream.fileno())
-            except BaseException:
+                _harden(temporary, 0o600)
                 try:
-                    self.key_path.unlink()
-                except OSError:
+                    os.link(temporary, self.key_path)
+                except FileExistsError:
+                    return self._key(create=False)
+                _harden(self.key_path, 0o600)
+                if hasattr(os, "O_DIRECTORY"):
+                    try:
+                        dir_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+                        try:
+                            os.fsync(dir_fd)
+                        finally:
+                            os.close(dir_fd)
+                    except OSError:
+                        pass
+            finally:
+                try:
+                    temporary.unlink()
+                except FileNotFoundError:
                     pass
-                raise
-            _harden(self.key_path, 0o600)
         if len(value) != 32:
             raise ProviderCredentialIntegrityError(
                 "provider credential key has an invalid size"
