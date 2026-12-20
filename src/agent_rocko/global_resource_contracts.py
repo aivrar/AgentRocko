@@ -536,6 +536,9 @@ class GlobalResourceRequest:
             expected=_REQUEST_FIELDS,
             optional=_REQUEST_OPTIONAL_FIELDS,
         )
+        workspace_ids = fields.get("exclusive_workspace_ids", ())
+        if not isinstance(workspace_ids, (list, tuple)):
+            raise TypeError("exclusive_workspace_ids must be an array")
         return cls(
             schema_version=fields["schema_version"],
             request_id=fields["request_id"],
@@ -563,9 +566,7 @@ class GlobalResourceRequest:
             provider_cost_microunits_budget_by_provider=dict(
                 fields.get("provider_cost_microunits_budget_by_provider", {})
             ),
-            exclusive_workspace_ids=tuple(
-                fields.get("exclusive_workspace_ids", ())
-            ),
+            exclusive_workspace_ids=tuple(workspace_ids),
         )
 
     @classmethod
