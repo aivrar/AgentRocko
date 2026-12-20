@@ -234,7 +234,7 @@ def _normalized_plan(payload: Mapping[str, Any], *, allow_fluidsynth: bool = Fal
     if (
         isinstance(duration, bool)
         or not isinstance(duration, (int, float))
-        or not 1.0 <= float(duration) <= VME_AUDIO_MAX_DURATION_SECONDS
+        or not 1.0 <= duration <= VME_AUDIO_MAX_DURATION_SECONDS
     ):
         raise ApplicationServiceError(
             "vme.audio.invalid_request", "request.duration_s must be between 1 and 600"
@@ -258,7 +258,7 @@ def _normalized_plan(payload: Mapping[str, Any], *, allow_fluidsynth: bool = Fal
     if (
         isinstance(tempo, bool)
         or not isinstance(tempo, (int, float))
-        or not 20.0 <= float(tempo) <= 320.0
+        or not 20.0 <= tempo <= 320.0
     ):
         raise ApplicationServiceError(
             "vme.audio.invalid_request", "request.tempo must be between 20 and 320"
