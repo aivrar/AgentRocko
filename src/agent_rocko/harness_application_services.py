@@ -664,17 +664,18 @@ def build_harness_application_service_bindings(
         events = result.get("events", [])
         delivered = 0
         if isinstance(events, list):
-            for delivered, event in enumerate(events, 1):
+            for event in events:
                 if context.cancelled() or context.deadline_expired():
                     break
                 if not emit(
                     ApplicationServiceStreamEvent(
-                        delivered,
+                        delivered + 1,
                         "harness.operation.event",
                         event if isinstance(event, Mapping) else {"value": event},
                     )
                 ):
                     break
+                delivered += 1
         return {**dict(result), "delivered_events": delivered}
 
     def inference_call(
