@@ -80,13 +80,18 @@ def _clean_balance_row(row):
 
 def clean_limit(value):
     """Claude's rate-limit facts in their typed form, or None. Read from the worker's output, so nothing else passes."""
-    if not isinstance(value, dict) or value.get("status") not in _LIMIT_STATUS:
+    if not isinstance(value, dict):
         return None
-    facts = {"status": value["status"]}
-    if value.get("rate_limit_type") in _LIMIT_WORDS:
-        facts["rate_limit_type"] = value["rate_limit_type"]
-    if value.get("overage_status") in _LIMIT_STATUS:
-        facts["overage_status"] = value["overage_status"]
+    status = value.get("status")
+    if not isinstance(status, str) or status not in _LIMIT_STATUS:
+        return None
+    facts = {"status": status}
+    rate_limit_type = value.get("rate_limit_type")
+    if isinstance(rate_limit_type, str) and rate_limit_type in _LIMIT_WORDS:
+        facts["rate_limit_type"] = rate_limit_type
+    overage_status = value.get("overage_status")
+    if isinstance(overage_status, str) and overage_status in _LIMIT_STATUS:
+        facts["overage_status"] = overage_status
     resets = value.get("resets_at")
     if type(resets) in (int, float) and resets > 1e12:
         resets = resets / 1000  # Milliseconds, if a later CLI sends them so.

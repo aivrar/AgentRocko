@@ -209,6 +209,12 @@ def activate_candidate(
     if rejection is not None:
         return rejection
     if qualification.status == "active":
+        if prior_active_candidate_id != qualification.prior_active_candidate_id:
+            return CandidateQualificationUpdate(
+                CANDIDATE_REJECTED,
+                qualification,
+                "prior_active_candidate_id_mismatch",
+            )
         return CandidateQualificationUpdate(
             CANDIDATE_DUPLICATE, qualification, "candidate_already_active"
         )

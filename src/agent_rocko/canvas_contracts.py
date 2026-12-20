@@ -365,6 +365,10 @@ class CanvasGroup:
             raise ValueError("Canvas group schema_version is unsupported")
         canvas_identifier(self.group_id, "group_id")
         _text(self.label, "label", MAX_CANVAS_LABEL_BYTES)
+        if isinstance(self.node_ids, (str, bytes, bytearray)) or not isinstance(
+            self.node_ids, Sequence
+        ):
+            raise TypeError("node_ids must be a sequence")
         node_ids = tuple(
             sorted(canvas_identifier(item, "node_id") for item in self.node_ids)
         )
@@ -390,7 +394,7 @@ class CanvasGroup:
         if isinstance(value, cls):
             return value
         fields = _strict(value, "Canvas group", tuple(cls.__dataclass_fields__))
-        return cls(**{**fields, "node_ids": tuple(fields["node_ids"])})
+        return cls(**fields)
 
 
 @dataclass(frozen=True)
@@ -604,10 +608,13 @@ class CanvasEvent:
         if self.lifecycle not in CANVAS_LIFECYCLES:
             raise ValueError("Canvas event lifecycle is unsupported")
         for field in ("changed_node_ids", "changed_edge_ids", "changed_group_ids"):
+            raw_ids = getattr(self, field)
+            if isinstance(raw_ids, (str, bytes, bytearray)) or not isinstance(
+                raw_ids, Sequence
+            ):
+                raise TypeError(f"{field} must be a sequence")
             values = tuple(
-                sorted(
-                    canvas_identifier(item, field[:-1]) for item in getattr(self, field)
-                )
+                sorted(canvas_identifier(item, field[:-1]) for item in raw_ids)
             )
             if len(values) > MAX_CANVAS_COMMAND_CHANGES or len(set(values)) != len(
                 values
@@ -638,14 +645,7 @@ class CanvasEvent:
         if isinstance(value, cls):
             return value
         fields = _strict(value, "Canvas event", tuple(cls.__dataclass_fields__))
-        return cls(
-            **{
-                **fields,
-                "changed_node_ids": tuple(fields["changed_node_ids"]),
-                "changed_edge_ids": tuple(fields["changed_edge_ids"]),
-                "changed_group_ids": tuple(fields["changed_group_ids"]),
-            }
-        )
+        return cls(**fields)
 
 
 @dataclass(frozen=True)

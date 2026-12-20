@@ -342,7 +342,7 @@ class ArtifactCurationBatch:
         return hashlib.sha256(
             _canonical_json(
                 {"action": action, **self.as_dict()},
-                maximum=MAX_ARTIFACT_CURATION_COMMAND_BYTES,
+                maximum=MAX_ARTIFACT_CURATION_COMMAND_BYTES + 64,
             )
         ).hexdigest()
 

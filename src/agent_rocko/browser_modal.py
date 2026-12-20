@@ -89,7 +89,7 @@ def chromium_snapshot(page, script, options):
 # Find only an existing semantic key; never expose a new control or mutate DOM.
 _PROGRAMMATIC_TARGET_JS = r"""
 ({key}, activeModal = null) => {
-    const root = document.documentElement;
+    const root = document.body || document.documentElement;
     if (!root) return 'target_unavailable';
     let walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     const stack = [];

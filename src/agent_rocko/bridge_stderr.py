@@ -19,7 +19,7 @@ def stderr_summary(data: bytes) -> dict:
     lines = complete.decode("utf-8", "replace").splitlines()
     exceptions, frames, symbols = [], [], []
     for line in lines:
-        match = re.match(r"^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Exit|Interrupt|Warning))(?=:|$)", line)
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Exit|Interrupt|Warning)|(?:Error|Exception|Exit|Interrupt|Warning))(?=:|$)", line)
         if match and match[1] not in exceptions:
             exceptions.append(match[1])
         frame = re.fullmatch(r'\s*File "([^"]+)", line ([0-9]{1,9})(?:, in .*)?', line)
@@ -53,11 +53,15 @@ class BridgeStderr:
     def __init__(self, path):
         os.mkfifo(path, 0o600)
         self._fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
-        self._tail = b""
-        self._lock = threading.Lock()
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, daemon=True, name="bridge-stderr")
-        self._thread.start()
+        try:
+            self._tail = b""
+            self._lock = threading.Lock()
+            self._stop = threading.Event()
+            self._thread = threading.Thread(target=self._run, daemon=True, name="bridge-stderr")
+            self._thread.start()
+        except Exception:
+            os.close(self._fd)
+            raise
 
     def _drain(self):
         # Bound work per lock acquisition even if the child floods the pipe.
