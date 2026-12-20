@@ -44,7 +44,7 @@ def read(path):
 def validate(value):
     require(isinstance(value, dict) and set(value) == {'schema', 'volume_id', 'filesystem_uuid', 'roots'},
             'Invalid model-volume configuration')
-    require(value['schema'] == 1 and re.fullmatch('[0-9a-f]{32}', value['volume_id']), 'Invalid volume identity')
+    require(type(value['schema']) is int and value['schema'] == 1 and re.fullmatch('[0-9a-f]{32}', value['volume_id']), 'Invalid volume identity')
     require(re.fullmatch('[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', value['filesystem_uuid']),
             'Invalid filesystem identity')
     roots = value['roots']
@@ -58,13 +58,17 @@ def mount_root(config):
     return Path('/mnt/wsl') / ('agent-rocko-models-' + config['volume_id'])
 
 
+def _raise_walk_error(error):
+    raise error
+
+
 def empty_stores(targets=TARGETS):
     for value in targets.values():
         path = plain(value)
         require(not os.path.ismount(path), 'Existing model store is mounted')
         if path.exists():
             require(path.is_dir(), 'Model store is not a directory')
-            for directory, directories, files in os.walk(path):
+            for directory, directories, files in os.walk(path, onerror=_raise_walk_error):
                 require(Path(directory).stat().st_dev == path.stat().st_dev, 'Nested model mount requires explicit migration')
                 require(not files and not any((Path(directory) / name).is_symlink() for name in directories),
                         'Model migration required before external storage activation')

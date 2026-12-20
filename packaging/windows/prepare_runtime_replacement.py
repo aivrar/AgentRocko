@@ -228,8 +228,11 @@ def prepare(installation: Path, build: Path, *, sizes: Sizes, require_stopped: C
     if rootfs.is_symlink() or not rootfs.is_file():
         raise Refused("The build folder has no linux\\rootfs.tar.gz.")
     candidate_build_id = f"build-{_sha256(rootfs)}"
-    manifest = json.loads((build / "artifact-manifest.json").read_text(encoding="utf-8"))
-    if f"build-{str(manifest.get('rootfs_sha256', '')).lower()}" != candidate_build_id:
+    try:
+        manifest = json.loads((build / "artifact-manifest.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise Refused("The build's artifact-manifest.json is missing or unreadable; the build is not finished.") from None
+    if not isinstance(manifest, dict) or f"build-{str(manifest.get('rootfs_sha256', '')).lower()}" != candidate_build_id:
         raise Refused("The build's artifact-manifest.json does not name its rootfs; the build is not finished.")
     if candidate_build_id == active:
         raise Refused("This installation already runs that build.")

@@ -940,6 +940,8 @@ print('catalog validated')
     def prepare(self, candidate, destination, *, plan=None):
         candidate, destination = plain(candidate), plain(destination)
         plan = self.plan(candidate) if plan is None else plan
+        manifest = encoded(plan)
+        require(len(manifest) <= 8 * 1024 * 1024, 'Source update manifest exceeds the bounded JSON metadata size')
         require(not destination.exists(), 'Source update destination must be new')
         destination.mkdir(parents=True)
         for row in plan['changes']:
@@ -947,8 +949,8 @@ print('catalog validated')
                 data = (candidate / row['path']).read_bytes()
                 require(hashlib.sha256(data).hexdigest() == row['after'], 'Source changed during preparation')
                 atomic(destination / 'files' / row['path'], data)
-        atomic(destination / 'manifest.json', encoded(plan))
-        return hashlib.sha256(encoded(plan)).hexdigest()
+        atomic(destination / 'manifest.json', manifest)
+        return hashlib.sha256(manifest).hexdigest()
 
     @staticmethod
     def _startup_outcome(prior, request_root):

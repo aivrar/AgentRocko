@@ -200,6 +200,13 @@ def main() -> int:
         raise RuntimeError("qualification state root must be fresh")
     if state_root.parent != (ROOT / "build/qualification").resolve(strict=True):
         raise RuntimeError("qualification state root must be directly under build/qualification")
+    output_path = args.output.resolve(strict=False)
+    for forbidden_root in (state_root, previous, candidate):
+        try:
+            output_path.relative_to(forbidden_root)
+        except ValueError:
+            continue
+        raise RuntimeError("qualification output path must be outside state_root and input generations")
     install = state_root / "installed"
     install.mkdir(parents=True)
 

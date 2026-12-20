@@ -54,7 +54,11 @@ def main() -> int:
             request, receipt, evidence, published_at_ns=time.time_ns(), local_candidate_root=candidate,
         )
         path = publish_first_use_qualification(candidate, sidecar)
-    inventory = publish_copy_inventory(candidate, sidecar)
+    try:
+        inventory = publish_copy_inventory(candidate, sidecar)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
     print(json.dumps({"copy_inventory": str(inventory) if inventory else None, "sidecar": str(path), "sidecar_sha256": sidecar["sidecar_sha256"],
                       "candidate_build_id": receipt["candidate_build_id"], "image_modified": False,
                       "component_state_projected": False}, sort_keys=True))

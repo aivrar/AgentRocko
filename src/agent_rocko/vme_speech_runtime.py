@@ -24,6 +24,7 @@ from .global_resource_contracts import GLOBAL_RESOURCE_SCHEMA_VERSION, GlobalRes
 from .log_failure_note import note_failure
 from .resource_contracts import AdmissionClass, ResourceVector
 from .vme_speech_plan import canonical, fingerprint, speech_batch_plan, placement_command
+from .job_document_store import JobDocumentConflict
 from .vme_project_store import VmeProjectConflictError
 
 
@@ -121,10 +122,14 @@ class VmeSpeechBatchRuntime:
         request_hash = fingerprint({k: v for k, v in payload.items() if k != "action"})
         with self._lock:
             try:
-                prior = self._load(batch_id, owner)
+                prior = self.store.load("speech-batch:" + batch_id, include_deleted=True)
             except KeyError:
                 prior = None
             if prior is not None:
+                if prior.deleted:
+                    raise ApplicationServiceError("vme.speech_conflict", "Batch ID was already used", status=409)
+                if prior.document_schema != BATCH_SCHEMA or prior.document["owner_id"] != owner:
+                    raise ApplicationServiceError("vme.speech_not_found", "Speech batch was not found", status=404)
                 if prior.document["request_sha256"] != request_hash:
                     raise ApplicationServiceError("vme.speech_conflict", "Batch ID was used for different inputs", status=409)
                 return self.status(batch_id, owner)
@@ -256,8 +261,13 @@ class VmeSpeechBatchRuntime:
             batch = self._load(batch_id, owner)
             if self._active == batch_id or confirmation != "forget:"+batch_id:
                 raise ValueError("Stop the batch before forgetting its record, with exact confirmation")
-            items = [self._item(batch, index) for index in range(len(batch.document["plan"]["items"]))]
-            for index, item in enumerate(items):
+            items = []
+            for index in range(len(batch.document["plan"]["items"])):
+                try:
+                    items.append((index, self.store.load(batch.document_id + f":item:{index}")))
+                except KeyError:
+                    continue
+            for index, item in items:
                 if item.document["state"] == "running":
                     operation_id = self._operation(batch_id, index, item.document["attempt"])
                     status = self._call(context, {"action": "status", "operation_id": operation_id})
@@ -265,7 +275,7 @@ class VmeSpeechBatchRuntime:
                         raise ValueError("A Speech job is still active or uncertain; stop or recover it before forgetting this record")
             # Project revisions retain placed audio independently. Forgetting
             # releases this batch's pins but never deletes media or TTS jobs.
-            for item in items:
+            for _, item in items:
                 result = item.document["result"]
                 if result is None:
                     continue
@@ -477,6 +487,8 @@ class VmeSpeechBatchRuntime:
                 return self.list_batches(owner) if action == "list" else self.status(payload.get("batch_id"), owner)
             except VmeProjectConflictError as exc:
                 raise ApplicationServiceError("vme.project_conflict", "Project changed; reload it before continuing", status=409) from exc
+            except JobDocumentConflict as exc:
+                raise ApplicationServiceError("vme.speech_conflict", "Batch ID was already used", status=409) from exc
             except KeyError as exc:
                 raise ApplicationServiceError("vme.speech_not_found", "Speech batch or required project field was not found", status=404) from exc
             except ValueError as exc:

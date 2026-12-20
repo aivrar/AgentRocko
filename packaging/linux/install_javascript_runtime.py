@@ -38,11 +38,14 @@ def install(archive: Path, destination: Path = NODE_ROOT) -> str:
         if destination.exists() or destination.is_symlink():
             verify_javascript_runtime(destination)
             return "verified_existing"
-        descriptor = os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, "O_NONBLOCK", 0)
+        descriptor = os.open(archive, flags)
         with os.fdopen(descriptor, "rb") as source:
             metadata = os.fstat(source.fileno())
             if not stat.S_ISREG(metadata.st_mode) or not 0 < metadata.st_size <= MAX_ARCHIVE_BYTES:
                 raise ValueError("JavaScript runtime archive is missing or exceeds its bound")
+            if hasattr(os, "O_NONBLOCK") and hasattr(fcntl, "F_GETFL"):
+                fcntl.fcntl(source.fileno(), fcntl.F_SETFL, fcntl.fcntl(source.fileno(), fcntl.F_GETFL) & ~os.O_NONBLOCK)
             digest = hashlib.sha256()
             length = 0
             while chunk := source.read(256 * 1024):
@@ -98,11 +101,23 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="node-download-", dir=args.archive.parent) as temporary:
             download = Path(temporary) / NODE_ARCHIVE
             started = time.monotonic()
+            deadline = started + 120
             with urllib.request.urlopen(NODE_ARCHIVE_URL, timeout=30) as response, download.open("xb") as output:
                 total = 0
-                while chunk := response.read(256 * 1024):
+                raw_sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise ValueError("JavaScript runtime download exceeded its bound")
+                    if raw_sock is not None and hasattr(raw_sock, "settimeout"):
+                        raw_sock.settimeout(min(30.0, remaining))
+                    chunk = response.read(256 * 1024)
+                    if time.monotonic() > deadline:
+                        raise ValueError("JavaScript runtime download exceeded its bound")
+                    if not chunk:
+                        break
                     total += len(chunk)
-                    if total > MAX_ARCHIVE_BYTES or time.monotonic() - started > 120:
+                    if total > MAX_ARCHIVE_BYTES:
                         raise ValueError("JavaScript runtime download exceeded its bound")
                     output.write(chunk)
             print("JavaScript test runtime: " + install(download))

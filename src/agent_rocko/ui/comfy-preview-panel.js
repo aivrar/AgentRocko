@@ -26,15 +26,16 @@ export function createComfyPreviewPanel(client) {
       const result = await client.preview(selected.operation_id, {generation: selected.generation, signal: request.signal});
       if (request.signal.aborted || expected !== revision || !available()) return;
       failures = 0;
-      if (result.reason === 'finished') {
-        status.textContent = 'Sampling ended. Refresh status to collect the final outputs.';
+      if (result.reason === 'finished' && result.state !== 'pending') {
+        status.textContent = 'Sampling ended. Refresh status to inspect the final result.';
         scheduler.suspend();
         return;
       }
       if (result.progress_fraction !== null) {
         progress.hidden = false; progress.value = result.progress_fraction;
       } else { progress.hidden = true; progress.removeAttribute('value'); }
-      status.textContent = result.reason === 'busy' ? 'Another viewer is reading this run. Waiting…'
+      status.textContent = result.state === 'pending' ? 'Waiting for sampling to start…'
+        : result.reason === 'busy' ? 'Another viewer is reading this run. Waiting…'
         : result.reason === 'disconnected' ? 'Preview connection closed. Reconnecting while this panel is open…'
         : `Watching${result.node_id ? ` node ${result.node_id}` : ''}${result.progress_fraction !== null ? ` · ${Math.round(result.progress_fraction * 100)}%` : ''}.`;
       if (result.image) {

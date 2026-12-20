@@ -248,7 +248,7 @@ pub enum Mount {
 /// WSL's own error codes for a disk that is already attached. They are printed untranslated (`Error code:
 /// Wsl/Service/AttachDisk/WSL_E_USER_VHD_ALREADY_ATTACHED`), as UTF-8 or as UTF-16.
 fn already_attached(output: &[u8]) -> bool {
-    ["WSL_E_USER_VHD_ALREADY_ATTACHED", "WSL_E_DISK_ALREADY_ATTACHED"].iter().any(|code| {
+    ["WSL_E_USER_VHD_ALREADY_ATTACHED", "WSL_E_DISK_ALREADY_ATTACHED", "WSL_E_DISK_ALREADY_MOUNTED"].iter().any(|code| {
         let wide: Vec<u8> = code.encode_utf16().flat_map(u16::to_le_bytes).collect();
         output.windows(code.len()).any(|part| part == code.as_bytes())
             || output.windows(wide.len()).any(|part| part == wide.as_slice())
@@ -392,6 +392,9 @@ mod tests {
         let already = stand_in(&root, "Error code: Wsl/Service/AttachDisk/WSL_E_USER_VHD_ALREADY_ATTACHED", 1);
         assert_eq!(already.run(&config(&root), Some(&sid())), (0, "attached"));
         assert_eq!(already.mount(&root.join("storage/models.vhdx"), "x"), Mount::Already);
+        let mounted = stand_in(&root, "Error code: Wsl/Service/AttachDisk/WSL_E_DISK_ALREADY_MOUNTED", 1);
+        assert_eq!(mounted.run(&config(&root), Some(&sid())), (0, "attached"));
+        assert_eq!(mounted.mount(&root.join("storage/models.vhdx"), "x"), Mount::Already);
         assert_eq!(stand_in(&root, "Error code: Wsl/Service/AttachDisk/E_ACCESSDENIED", 5)
             .run(&config(&root), Some(&sid())), (13, "mount-failed"));
     }
