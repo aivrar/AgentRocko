@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from importlib.metadata import PackageNotFoundError, files
 from pathlib import Path
 from sysconfig import get_path
@@ -657,7 +658,10 @@ class InferenceTeamSpecCatalog:
         public_presets = {item["preset_id"]: item for item in fleet["presets"]}
         routes = _normalize_routes(model_routes)
         specs: list[dict[str, Any]] = []
-        for spec in sorted(self.catalog["team_specs"], key=lambda item: item["team_spec_id"]):
+        for catalog_spec in sorted(
+            self.catalog["team_specs"], key=lambda item: item["team_spec_id"]
+        ):
+            spec = deepcopy(catalog_spec)
             public_roles = []
             all_roles_have_qualified_candidate = True
             for role in spec["roles"]:
@@ -1067,7 +1071,7 @@ class InferenceTeamSpecCatalog:
             ],
             "default_max_parallel_tasks": spec["default_max_parallel_tasks"],
             "roles": roles,
-            "edges": list(spec["edges"]),
+            "edges": deepcopy(spec["edges"]),
             "actions": actions,
             "component_plan": component_plan,
             "resource_preview": resource_preview,
