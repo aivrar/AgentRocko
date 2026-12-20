@@ -444,17 +444,21 @@ def _run_uv(command: list[str], env: Mapping[str, str], log_path: Path, *,
                 ready, _, _ = select_module.select([stream], [], [], 0.5)
                 if ready:
                     data = os.read(stream, 65536)
-                    if not data:
-                        break
-                    log.write(data)
-                    log.flush()
-                    last = clock()
-                    pending += data
-                    *lines, pending = pending.split(b"\n")
-                    for line in lines:
-                        if progress is not None and line.strip():
-                            text = line.decode("utf-8", "replace").strip()
-                            progress({"line": text, **uv_fact(text), "seconds": round(clock() - started, 1)})
+                    if data:
+                        log.write(data)
+                        log.flush()
+                        last = clock()
+                        pending += data
+                        *lines, pending = pending.split(b"\n")
+                        for line in lines:
+                            if progress is not None and line.strip():
+                                text = line.decode("utf-8", "replace").strip()
+                                progress({"line": text, **uv_fact(text), "seconds": round(clock() - started, 1)})
+                    else:
+                        try:
+                            return process.wait(timeout=0.5)
+                        except subprocess.TimeoutExpired:
+                            pass
                 if cancelled is not None and cancelled():
                     raise EnvironmentError_("the environment build was cancelled", "cancelled")
                 now_moved = _process_bytes(process.pid)
@@ -463,7 +467,6 @@ def _run_uv(command: list[str], env: Mapping[str, str], log_path: Path, *,
                 if clock() - last > stall_seconds:
                     raise EnvironmentError_(f"uv made no progress for {int(stall_seconds // 60)} minutes and was "
                                             "stopped; see uv.log", "uv_stalled")
-            return process.wait()
         except BaseException:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
