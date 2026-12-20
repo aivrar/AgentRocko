@@ -89,6 +89,7 @@ _HELD_WORDS = {"rate_limited": "rate limited until", "repeated_failures": "resti
                "not_available": "out (the provider says this account cannot make calls) until",
                "unreliable": "left after failing more than working until"}
 _OUT_REASONS = frozenset({"account", "limit", "balance", "not_available"})
+_WAIT_REASONS = frozenset({"rate_limited", "limit"})
 _lock = threading.RLock()
 _io_lock = threading.Lock()  # W19.5: one writer at a time; taken before the file lock, never while _lock is held.
 _rows = {}  # key -> mark. A login's key is its provider_id; a model's key is _model_key(...) (F2).
@@ -445,7 +446,7 @@ def _mark(provider_id, state, reason, seconds=None, *, grow=None, until=None, mo
             row["strikes"] = prior
         if live and type(held.get("wait_until")) in (int, float):  # Source333a: a renewed mark keeps its wait.
             row["wait_until"] = held["wait_until"]
-            if type(held.get("wait_for")) is list:  # Second review B4: and the one call it is for.
+            if type(held.get("wait_for")) is list and row["reason"] in _WAIT_REASONS:  # Second review B4: and the one call it is for.
                 row["wait_for"] = list(held["wait_for"])
         rows[key] = row
         return dict(row)
@@ -797,6 +798,8 @@ def note_wait(provider_id, model, until, origin=None, *, owner):
 
     def change(rows):
         keys = [key for key in rows if _matches(key, provider_id, model, origin) and rows[key]["until"] > now]
+        if not keys or any(rows[key]["reason"] not in _WAIT_REASONS for key in keys):
+            return 0
         for key in keys:
             rows[key]["wait_until"], rows[key]["wait_for"] = float(until), list(owner)
         return len(keys)
@@ -821,8 +824,11 @@ def wait_limit(provider_id, model=None, origin=None, owner=None):
     _refresh()
     now = time.time()
     with _lock:
-        found = [row["wait_until"] for key, row in _rows.items()
-                 if _matches(key, provider_id, model, origin) and row["until"] > now and "wait_until" in row
+        live = [row for key, row in _rows.items()
+                if _matches(key, provider_id, model, origin) and row["until"] > now]
+        if owner is not None and any(row["reason"] not in _WAIT_REASONS for row in live):
+            return None
+        found = [row["wait_until"] for row in live if "wait_until" in row
                  and (owner is None or row.get("wait_for") == list(owner))]
     return max(found) if found else None
 

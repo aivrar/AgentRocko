@@ -107,13 +107,20 @@ export function createExecutionHistoryPanel({ applicationClient, capsuleId = nul
     if (filters.operation) params.set("operation_id", filters.operation);
     if (filters.query) params.set("query", filters.query);
     if (cursor) params.set("cursor", cursor);
+    const searchPath = `/history?${params}`;
+    if (searchPath.length > 4096) {
+      cancel();
+      error = "Search query is too long for a saved-work request. Shorten the query and try again.";
+      draw();
+      return;
+    }
     return run(async (signal) => {
       if (refresh) {
         const refreshParams = new URLSearchParams({ action: "refresh_execution" });
         if (filters.operation) refreshParams.set("operation_id", filters.operation);
         await applicationClient.invoke(`/history?${refreshParams}`, { signal });
       }
-      return validateExecutionPage(await applicationClient.invoke(`/history?${params}`, { signal }), currentScope);
+      return validateExecutionPage(await applicationClient.invoke(searchPath, { signal }), currentScope);
     }, (value) => { page = value; });
   };
 

@@ -137,8 +137,22 @@ pub fn recovery_evidence(state: &Path, archive: &Path) -> Result<Vec<u8>> {
     }
 }
 
+pub fn clear_if_present(state: &Path) -> Result<()> {
+    let path = state.join("first-import.guard");
+    if !path.exists() && !path.is_symlink() {
+        return Ok(());
+    }
+    managed_child(state, &path)?;
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 pub fn validate_recovery(config: &WslDistroConfig, state: &Path, root: &Path, evidence: &[u8]) -> Result<()> {
-    validate_evidence(config, state, root, "", evidence)
+    validate_evidence(config, state, root, "", evidence)?;
+    clear_if_present(state)
 }
 
 fn validate_evidence(config: &WslDistroConfig, state: &Path, root: &Path, build: &str, evidence: &[u8]) -> Result<()> {
@@ -212,12 +226,29 @@ pub fn discard_with(state: &Path, root: &Path, registered: impl FnOnce() -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{clear_if_present, parse, pending};
     #[test]
     fn first_import_receipt_is_bounded_to_an_owned_generation() {
         let good = "AGENT_ROCKO_FIRST_IMPORT\t1\nbuild_id\tbuild-abc\ndistro_name\tlinbox-Agent_Rocko_Tester\ngeneration\tgeneration-123\n";
         assert!(parse(good.as_bytes()).is_ok());
         for bad in [good.replace("generation-123","../other"),good.replace("generation-123","generation-"),good.replace("linbox-Agent_Rocko_Tester","Ubuntu"),format!("{good}extra\tbad\n")] { assert!(parse(bad.as_bytes()).is_err()); }
+    }
+
+    #[test]
+    fn clear_if_present_removes_stale_receipt_after_recovery() -> super::Result<()> {
+        let state = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("first-import-clear-{}-{}", std::process::id(), super::super::now_ns()?));
+        std::fs::create_dir_all(&state)?;
+        assert!(!pending(&state));
+        clear_if_present(&state)?;
+        let guard = state.join("first-import.guard");
+        std::fs::write(&guard, b"AGENT_ROCKO_FIRST_IMPORT\t1\nbuild_id\tbuild-abc\ndistro_name\tlinbox-Agent_Rocko\ngeneration\tgeneration-123\n")?;
+        assert!(pending(&state));
+        clear_if_present(&state)?;
+        assert!(!pending(&state));
+        let _ = std::fs::remove_dir_all(&state);
+        Ok(())
     }
 
     #[test]

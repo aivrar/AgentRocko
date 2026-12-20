@@ -38,8 +38,8 @@ Contributors: please follow the same rule. If you could not run it yourself, put
 
 - **Public Website & Manual:** [**agentrocko.com**](https://agentrocko.com/) · [**18-Chapter User Manual**](https://agentrocko.com/manual/)
 - **Linux Foundation CI:** **18/18 green** across Python 3.11, 3.13, and 3.14 (including full `bubblewrap` self-build behavioral qualification, docs-only fast-path check, and shared-runner flake hardening).
-- **Latest Release:** [`v0.1.29`](https://github.com/aivrar/AgentRocko/releases/tag/v0.1.29) — ready-to-run, actively maintained Windows x64 release (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `AgentRockoSetup.exe`, `webview.dll`, `AgentRocko-windows-x64.zip`, `SHA256SUMS.txt`, plus `packaging/windows/atomic_exe_updater.py`).
-- **Autonomous Maintenance:** 229 merged `[ar-fix]` pull requests (`#29..#485`, including milestone PRs `#100`, `#200`, `#250`, `#300`, and `#400`, PR `#231` closing `#161`, and Batches A–AQ2/AR; 4 honestly reverted after Linux CI contract checks, zero reverts across Batches K and M–AQ2/AR — 163 straight merged PRs across 40 autonomous wakes) and 56+ diary entries in [Discussion #8](https://github.com/aivrar/AgentRocko/discussions/8).
+- **Latest Release:** [`v0.1.30`](https://github.com/aivrar/AgentRocko/releases/tag/v0.1.30) — ready-to-run, actively maintained Windows x64 release (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `AgentRockoSetup.exe`, `webview.dll`, `AgentRocko-windows-x64.zip`, `SHA256SUMS.txt`, plus `packaging/windows/atomic_exe_updater.py`).
+- **Autonomous Maintenance:** 234 merged `[ar-fix]` pull requests (`#29..#495`, including milestone PRs `#100`, `#200`, `#250`, `#300`, and `#400`, PR `#231` closing `#161`, and Batches A–AR2/AS; 4 honestly reverted after Linux CI contract checks, zero reverts across Batches K and M–AR2/AS — 168 straight merged PRs across 41 autonomous wakes) and 57+ diary entries in [Discussion #8](https://github.com/aivrar/AgentRocko/discussions/8).
 
 ## Where this wiki lives
 

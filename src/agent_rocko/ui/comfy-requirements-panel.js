@@ -1,9 +1,15 @@
+function normalizeModelReference(value) {
+  return typeof value === 'string' ? value.replaceAll('\\', '/').trim() : null;
+}
+
 export function applyRequirementBinding(workflow, requirement, binding) {
   if (!binding.present || binding.category !== requirement.category) throw new TypeError('Choose an available binding in this model category.');
   const next = JSON.parse(JSON.stringify(workflow));
+  const expected = normalizeModelReference(requirement.name);
   for (const ref of requirement.references) {
     const node = next[ref.node_id];
-    if (!node || node.class_type !== ref.class_type || node.inputs?.[ref.input_name] !== requirement.name) {
+    const current = normalizeModelReference(node?.inputs?.[ref.input_name]);
+    if (!node || node.class_type !== ref.class_type || current === null || current !== expected) {
       throw new TypeError('The graph changed. Check requirements again.');
     }
     node.inputs[ref.input_name] = binding.name;

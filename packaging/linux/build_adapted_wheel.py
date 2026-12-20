@@ -19,9 +19,13 @@ from __future__ import annotations
 
 import argparse
 import base64
+import csv
 import hashlib
+import io
 import json
+import os
 import re
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -70,18 +74,31 @@ def build(spec: dict, source_root: Path, out_dir: Path) -> Path:
     adaptation = {"version": version, **spec["adaptation"]}
     entries[f"{dist_info}/AGENT_ROCKO_ADAPTATION.json"] = (json.dumps(adaptation, indent=2) + "\n").encode()
     record_name = f"{dist_info}/RECORD"
-    record = [f"{path},{_record_hash(data)},{len(data)}" for path, data in sorted(entries.items())]
-    record.append(f"{record_name},,")
-    entries[record_name] = ("\n".join(record) + "\n").encode()
+    record_buf = io.StringIO()
+    writer = csv.writer(record_buf, lineterminator="\n")
+    for path, data in sorted(entries.items()):
+        writer.writerow([path, _record_hash(data), str(len(data))])
+    writer.writerow([record_name, "", ""])
+    entries[record_name] = record_buf.getvalue().encode("utf-8")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     wheel = out_dir / f"{distribution}-{version}-py3-none-any.whl"
-    with zipfile.ZipFile(wheel, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(entries):
-            info = zipfile.ZipInfo(path, date_time=_EPOCH)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            archive.writestr(info, entries[path])
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{wheel.name}.", suffix=".tmp", dir=out_dir)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for path in sorted(entries):
+                    info = zipfile.ZipInfo(path, date_time=_EPOCH)
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    info.external_attr = 0o644 << 16
+                    archive.writestr(info, entries[path])
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp_path, wheel)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return wheel
 
 
