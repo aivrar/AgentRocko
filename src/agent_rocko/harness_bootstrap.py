@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 from dataclasses import dataclass
@@ -492,7 +493,6 @@ def _adapter(
     )
     role_timeout = environ.get(f"{prefix}_TIMEOUT_SECONDS", "").strip()
     if role_timeout:
-        import math
         seconds = float(role_timeout)
         if not math.isfinite(seconds) or not 0.1 <= seconds <= 3600:
             raise ValueError(f"{prefix}_TIMEOUT_SECONDS must be between 0.1 and 3600")
@@ -675,6 +675,8 @@ def model_harness_from_environment(
         )
     except ValueError as exc:
         raise ValueError("AR_HARNESS_MODEL_TIMEOUT_SECONDS must be numeric") from exc
+    if not math.isfinite(timeout_seconds):
+        raise ValueError("AR_HARNESS_MODEL_TIMEOUT_SECONDS must be finite")
 
     default_state_root = _default_runtime_root("state", "/var/lib/agent-rocko")
     default_log_root = _default_runtime_root("logs", "/var/log/agent-rocko")
