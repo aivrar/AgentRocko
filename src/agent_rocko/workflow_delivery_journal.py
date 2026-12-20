@@ -609,6 +609,8 @@ class WorkflowDeliveryJournal:
                            if deferrals is None else deferrals,
                            next_attempt_at_ns=next_attempt_at_ns)
             self._validate_delivery(payload)
+            _require(previous is None or payload["deferrals"] >= previous["deferrals"],
+                     "delivery retry count decreased")
             if previous is not None and all(payload[key] == previous[key]
                                              for key in payload if key != "revision"):
                 return previous
