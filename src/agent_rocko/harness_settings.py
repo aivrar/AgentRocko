@@ -867,7 +867,7 @@ def startup_environment(snapshot, environment, *, endpoint_routes=()):
             prefix = f"AR_HARNESS_{role.upper()}_"
             if role == "reviewer" and not any(key.startswith(prefix) for key in effective):
                 continue
-            if effective.get(prefix + "TRANSPORT", "openai_compatible") == "openai_compatible" and not effective.get(prefix + "ENDPOINT", "").strip():
+            if effective.get(prefix + "TRANSPORT", "openai_compatible").lower() == "openai_compatible" and not effective.get(prefix + "ENDPOINT", "").strip():
                 raise ValueError("Choose a primary connection; each explicitly configured API role needs an endpoint")
     changes[STATUS_ENV] = json.dumps({"revision": snapshot["revision"], "sha256": snapshot["sha256"], "overridden": overridden, "applied_keys": sorted(changes)}, separators=(",", ":"))
     return changes
