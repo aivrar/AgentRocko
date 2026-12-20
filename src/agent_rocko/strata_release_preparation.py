@@ -422,11 +422,18 @@ def component_inputs(review, directory, *, downloader, cancelled, deadline, prog
         if (engine/'publisher-BUILD.json').is_file():
             declared.add('publisher-BUILD.json')
         manifest=json.loads(read_bounded_bytes(engine/'engine-component.json',max_bytes=1024**2))
-    packages=bundle['installed']
+    from packaging.utils import canonicalize_name
+
     from .python_release_preparation import registry_requirements
-    requirements=registry_requirements(''.join(name+'=='+version+'\n' for name,version in sorted(packages.items())))
+    packages = {}
+    for publisher_name, pin in bundle['installed'].items():
+        name = canonicalize_name(publisher_name, validate=True)
+        if name in packages and packages[name] != pin:
+            raise ValueError('Strata control component has conflicting dependency pins for ' + name)
+        packages[name] = pin
+    requirements = registry_requirements(''.join(name + '==' + pin + '\n' for name, pin in sorted(packages.items())))
     if 'jsonschema' not in packages:
-        requirements+='jsonschema==4.26.0\n'
+        requirements += 'jsonschema==4.26.0\n'
     inputs=directory/'inputs'
     python_tar=inputs/'python.tar.gz'
     support=inputs/'source-support.tar.gz'
