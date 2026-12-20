@@ -459,7 +459,8 @@ class JobWatch:
     def retry(self, kind: str = "other", http_status: int | None = None, code: str | None = None) -> None:
         """A transport retry inside the CLI: shown and counted, never progress. failfact1: with what the CLI said of
         it, as a kind of FAILURE_KINDS and an HTTP status (or None); slice 5 (a): and its own label (or None)."""
-        self._attempt(kind, http_status, code)
+        if self.pending is None:
+            self._attempt(kind, http_status, code)
         self.retries_in_row += 1
         self.retries_total += 1
         self.note = f"model connection retry {self.retries_in_row}"
