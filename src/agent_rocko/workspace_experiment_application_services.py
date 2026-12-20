@@ -655,10 +655,18 @@ def build_workspace_experiment_application_service_bindings(
                 raise ValueError("workspace manage action is unsupported")
             actor = context.principal.principal_id
             if fabric is not None and actor.startswith('capsule/'):
-                caller_root = fabric.capsule_workspace_root(actor.removeprefix('capsule/'))
+                caller_id = actor.removeprefix('capsule/')
+                caller_root = fabric.capsule_workspace_root(caller_id)
                 if caller_root != authority.workspace_root:
                     from .workspace_materialization import experiment_root
-                    if (action not in {IMAGE_ACTION, 'experiment_run', 'experiment_run_remove', 'experiment_file_write', 'experiment_file_replace', 'experiment_file_append'}
+                    from .workspace_session_bindings import capsule_workspace_reference
+                    unbound_external = (
+                        (action == FOLDER_ALLOW_ACTION or (action == 'checkpoint_capture' and 'root' in payload))
+                        and capsule_workspace_reference(fabric, caller_id) is None
+                        and fabric._retained_capsule(caller_id).capsule_kind in {'master', 'sub_orchestrator'}
+                    )
+                    if not unbound_external and (
+                            action not in {IMAGE_ACTION, 'experiment_run', 'experiment_run_remove', 'experiment_file_write', 'experiment_file_replace', 'experiment_file_append'}
                             or caller_root != experiment_root(authority, payload.get('experiment_id'))):
                         raise PermissionError('This conversation can work only in its own workspace copy; source management is separate')
             if action == 'experiment_file_write':

@@ -3013,8 +3013,10 @@ class ComfyWorkflowRuntime:
         empty = {"operation_id": operation_id, "generation": current.generation,
                  "state": document["state"], "reason": "finished", "node_id": None,
                  "progress_fraction": None, "image": None}
-        if document["state"] in _TERMINAL_STATES or not document["prompt_id"]:
+        if document["state"] in _TERMINAL_STATES:
             return empty
+        if not document["prompt_id"]:
+            return {**empty, "reason": "no_frame"}
         instance = self._recorded_instance(document)
         if instance.generation != document["worker_generation"]:
             raise ComfyWorkflowConflict("The owning ComfyUI process generation changed")

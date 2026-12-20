@@ -24,6 +24,10 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _reject_constant(token: str) -> Any:
+    raise BoundedJsonError(f"non-standard JSON constant: {token}")
+
+
 def loads_bounded_json(
     value: bytes | str,
     *,
@@ -44,7 +48,11 @@ def loads_bounded_json(
     if len(encoded) > max_bytes:
         raise BoundedJsonError("durable JSON exceeds max_bytes")
     try:
-        return json.loads(decoded, object_pairs_hook=_unique_object)
+        return json.loads(
+            decoded,
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+        )
     except RecursionError as exc:
         raise BoundedJsonError("durable JSON exceeds decoder recursion limit") from exc
 

@@ -93,9 +93,13 @@ def validate_job_identity(value: Any) -> tuple[str, ...]:
 
 
 def _validate_job_id(value: Any) -> tuple[str, ...]:
-    if isinstance(value, str) and bool(value):
-        return ()
-    return ("$.job_id: must be a nonempty string",)
+    if not isinstance(value, str) or not value:
+        return ("$.job_id: must be a nonempty string",)
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return ("$.job_id: must be valid UTF-8 text",)
+    return ()
 
 
 __all__ = [

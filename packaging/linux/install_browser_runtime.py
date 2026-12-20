@@ -34,14 +34,22 @@ def install(source: Path, destination: Path) -> dict[str, str]:
     lock_path = source / LOCK_NAME
     if lock_path.is_symlink() or not lock_path.is_file() or lock_path.stat().st_size > 4096:
         raise RuntimeError("browser payload lock is unavailable")
-    lock = json.loads(lock_path.read_bytes())
-    if (lock.get("schema_version") != 1 or lock.get("browser") != "chromium-headless-shell"
+    try:
+        lock = json.loads(lock_path.read_bytes())
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("browser payload lock is unavailable") from exc
+    if not isinstance(lock, dict):
+        raise RuntimeError("browser payload lock is unavailable")
+    if (type(lock.get("schema_version")) is not int or lock.get("schema_version") != 1
+            or lock.get("browser") != "chromium-headless-shell"
             or lock.get("playwright_version") != "1.60.0" or lock.get("revision") != "1223"
             or lock.get("archive") != "chromium-headless-shell-1223.tar.gz"
             or lock.get("executable_relative_path") != f"{ROOT_NAME}/chrome-headless-shell-linux64/chrome-headless-shell"):
         raise RuntimeError("browser payload lock differs from the qualified selection")
     archive = source / lock["archive"]
-    if (archive.is_symlink() or not archive.is_file() or archive.stat().st_size != lock.get("archive_bytes")
+    if (archive.is_symlink() or not archive.is_file()
+            or type(lock.get("archive_bytes")) is not int
+            or archive.stat().st_size != lock.get("archive_bytes")
             or archive.stat().st_size > MAX_ARCHIVE_BYTES or not re.fullmatch(r"[0-9a-f]{64}", str(lock.get("archive_sha256")))
             or _sha256(archive) != lock["archive_sha256"]):
         raise RuntimeError("browser payload archive differs from its exact lock")
@@ -58,7 +66,7 @@ def install(source: Path, destination: Path) -> dict[str, str]:
             seen: set[str] = set()
             for member in members:
                 path = PurePosixPath(member.name)
-                if (path.is_absolute() or path.parts[0] != ROOT_NAME or ".." in path.parts
+                if (path.is_absolute() or not path.parts or path.parts[0] != ROOT_NAME or ".." in path.parts
                         or member.name in seen or not (member.isdir() or member.isfile())):
                     raise RuntimeError("browser payload has an unsafe archive entry")
                 seen.add(member.name)

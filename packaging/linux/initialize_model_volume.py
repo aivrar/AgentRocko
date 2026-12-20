@@ -55,10 +55,17 @@ def initialize(before, size, config, run=subprocess.run, *, storage=volume):
     root.mkdir(parents=True, exist_ok=True)
     storage.require(not any(root.iterdir()) and not os.path.ismount(root), 'Volume mount location is occupied')
     run(['mount', '-t', 'ext4', device, str(root)], check=True, timeout=20)
-    for key in config['roots']:
-        (root / key).mkdir()
-    storage.write_config(config, root / getattr(storage, 'MARKER', '.agent-rocko-models.json'))
-    storage.verify_volume(config, root, run=run)
+    try:
+        for key in config['roots']:
+            (root / key).mkdir()
+        storage.write_config(config, root / getattr(storage, 'MARKER', '.agent-rocko-models.json'))
+        storage.verify_volume(config, root, run=run)
+    except BaseException:
+        try:
+            run(['umount', str(root)], check=False, timeout=20)
+        except Exception:
+            pass
+        raise
     return {'initialized': True, 'volume_id': config['volume_id'], 'filesystem_uuid': config['filesystem_uuid']}
 
 

@@ -169,7 +169,7 @@ def guardian_observation(executable):
     result = subprocess.run([str(executable), "--guardian-status"], capture_output=True,
                             text=True, timeout=15, check=True)
     value = json.loads(result.stdout)
-    require(value.get("guardian_id") == "agent-rocko.windows-guardian/1", "Unknown guardian identity")
+    require(isinstance(value, dict) and value.get("guardian_id") == "agent-rocko.windows-guardian/1", "Unknown guardian identity")
     require(value.get("active_build_id") is not None, "Missing active runtime identity")
     for key in ("pending_replacement", "recovery_required", "safe_mode"):
         require(value.get(key) is False, f"Guardian has unresolved {key}")
@@ -222,9 +222,12 @@ def update(root, candidate, prior_sha256, candidate_sha256, qualification, quali
     require(prior_sha256 != candidate_sha256, "Guardian versions must differ")
     require(digest(candidate) == candidate_sha256, "Candidate binary digest differs")
     proof = read_json(qualification, qualification_sha256)
-    require(proof.get("status") == "passed" and proof.get("guardian", {}).get("sha256") == candidate_sha256,
+    guardian = proof.get("guardian") if isinstance(proof, dict) else None
+    require(isinstance(proof, dict) and proof.get("status") == "passed"
+            and isinstance(guardian, dict) and guardian.get("sha256") == candidate_sha256,
             "Passing native qualification does not bind the candidate")
-    require(proof["guardian"].get("bytes") == candidate.stat().st_size, "Qualified binary size differs")
+    require(type(guardian.get("bytes")) is int and guardian.get("bytes") == candidate.stat().st_size,
+            "Qualified binary size differs")
     with installation_mutex(root):
         require_stopped_processes(root)
         require(not (state / "pending.guard").exists()
@@ -241,7 +244,7 @@ def update(root, candidate, prior_sha256, candidate_sha256, qualification, quali
         backup = plain(journal_root / "prior.exe")
         if journal_path.exists():
             journal = read_json(journal_path)
-            require(journal.get("intent") == intent, "Interrupted update intent differs")
+            require(isinstance(journal, dict) and journal.get("intent") == intent, "Interrupted update intent differs")
             require(journal.get("phase") in ("prepared", "completed"), "Previous update was rolled back")
         else:
             require(digest(installed) == prior_sha256 and not backup.exists(), "Installed prior binary differs")
