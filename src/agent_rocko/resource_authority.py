@@ -122,13 +122,23 @@ def reserve(
         else ReservationRequest.from_dict(request)
     )
 
-    if normalized_request.request_id in normalized_state.reservations:
+    existing_record = normalized_state.reservations.get(normalized_request.request_id)
+    if existing_record is None:
+        existing_record = next(
+            (
+                record
+                for record in normalized_state.reservations.values()
+                if record.request_id == normalized_request.request_id
+            ),
+            None,
+        )
+    if existing_record is not None:
         return (
             _reject(
                 normalized_request.request_id,
                 normalized_request.admission_class,
                 "duplicate_request_id",
-                reservation_id=normalized_request.request_id,
+                reservation_id=existing_record.record_id,
             ),
             normalized_state,
         )
