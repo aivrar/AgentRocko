@@ -824,11 +824,13 @@ class NativeComponentReleaser:
                     for directory in (work, self.work_root, self.install_root):
                         _fsync_directory(directory)
                     os.replace(target, target_backup)
+                    _fsync_directory(work)
                     _fsync_directory(target.parent)
                     journal["target_moved"] = True
                     self._save(journal, "prepared")
                     if source.exists():
                         os.replace(source, source_backup)
+                        _fsync_directory(work)
                         _fsync_directory(source.parent)
                         journal["source_moved"] = True
                         self._save(journal, "prepared")
