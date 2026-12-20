@@ -139,7 +139,6 @@ CI runs `.github/workflows/linux-foundation.yml` on Linux with Python 3.11, 3.13
 | [`packaging/`](packaging/) | Portable build, Linux rootfs and lock files, and Windows packaging |
 | [`tests/`](tests/) | `foundation/`, `packaging/`, `contract_spine/` (pytest), `ui/` (`node --test`), and `browser/` (manual Playwright qualification scripts) |
 | [`docs/`](docs/) | Architecture decisions, foundation notes, qualification records, historical reports, and the usage wiki (`docs/wiki/`) |
-| [`website/`](website/) | The user manual sources and a separate static product website |
 | `agent-rocko.sh` | Linux launcher for the portable folder |
 
 ## Documentation
@@ -149,7 +148,7 @@ CI runs `.github/workflows/linux-foundation.yml` on Linux with Python 3.11, 3.13
 - [CHANGELOG.md](CHANGELOG.md): release notes and unreleased changes.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute, either from inside AR or with a manual GitHub fork and PR.
 - [SECURITY.md](SECURITY.md): supported versions and how to report a vulnerability privately.
-- [User manual](website/manual/book/README.md) (development edition; it may lag the source). New readers can begin at [Start here](website/manual/book/start-here.md).
+- [User manual](https://agentrocko.com/manual/) on the product website (new readers can begin at [Start here](https://agentrocko.com/manual/start-here/)).
 - Architecture decision records: [`docs/decisions/`](docs/decisions/). Useful starting points:
   - [ADR 0010: product identity and ingress](docs/decisions/0010-agent-rocko-product-identity-linux-distro-and-ingress.md)
   - [ADR 0028: application services](docs/decisions/0028-frontend-neutral-application-services-and-capability-catalog.md)

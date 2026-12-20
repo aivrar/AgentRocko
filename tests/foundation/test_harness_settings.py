@@ -420,9 +420,9 @@ def test_safety_self_install_is_a_saved_switch_that_waits_for_the_user_by_defaul
 
 
 @pytest.mark.parametrize("folder,ok", [
-    ("E:\\work\\repo", True), ("e:\\My Projects\\game", True), ("D:\\Users\\chris\\code\\app", True),
-    ("E:\\", False), ("C:\\Users", False), ("C:\\Users\\chris", False),
-    ("C:\\Users\\chris\\AppData\\Local\\x", False), ("C:\\Windows\\Temp", False),
+    ("E:\\work\\repo", True), ("e:\\My Projects\\game", True), ("D:\\Users\\user\\code\\app", True),
+    ("E:\\", False), ("C:\\Users", False), ("C:\\Users\\user", False),
+    ("C:\\Users\\user\\AppData\\Local\\x", False), ("C:\\Windows\\Temp", False),
     ("C:\\Program Files\\App", False), ("E:\\work\\.ssh", False), ("E:\\repo\\.git", False),
     ("E:\\a\\..\\b", False), ("work\\repo", False), ("/mnt/e/work", False), ("E:/work/repo", False),
     ("E:\\work\\repo\\", False), ("E:\\work\\name.", False)])

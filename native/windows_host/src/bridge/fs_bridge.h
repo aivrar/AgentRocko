@@ -4,7 +4,7 @@
 #include "../linux/backend.h"
 
 /* Convert a Windows path to a Linux path visible inside the backend.
- * e.g. "C:\Users\chris\file.txt" -> "/mnt/c/Users/chris/file.txt" (WSL2)
+ * e.g. "C:\Users\user\file.txt" -> "/mnt/c/Users/user/file.txt" (WSL2)
  * Returns heap-allocated string. Caller frees. Returns NULL on failure. */
 char *fs_win_to_linux(linux_backend_t *backend, const char *win_path);
 
