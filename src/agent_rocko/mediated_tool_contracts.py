@@ -323,7 +323,7 @@ def _freeze_json(value: Any) -> Any:
         return MappingProxyType(
             {str(key): _freeze_json(item) for key, item in value.items()}
         )
-    if isinstance(value, list):
+    if isinstance(value, (tuple, list)):
         return tuple(_freeze_json(item) for item in value)
     return value
 
