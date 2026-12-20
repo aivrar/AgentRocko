@@ -26,7 +26,7 @@ def category_for(media_type, producer):
         return 'exports'
     if producer == 'browser.control':
         return 'browser'
-    family = media_type.split('/', 1)[0]
+    family = media_type.split('/', 1)[0].lower()
     return family if family in {'image', 'audio', 'video'} else 'other'
 
 

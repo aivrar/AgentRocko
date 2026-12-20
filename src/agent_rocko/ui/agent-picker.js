@@ -105,7 +105,8 @@ export function configureAgentPicker({choices,select,items,masterId,selectedId,l
     if(event.key==='Escape') {event.preventDefault();event.stopPropagation();details.open=false;viewState.open=false;summary.focus();}
   });
   select.addEventListener('change',()=>{close();onSelect(select.value);});
-  if(items.length>10)choices.append(details);
+  const defaultVisible=agentPickerRows(items,{masterId,selectedId,visits,label}).reduce((n,g)=>n+g.items.length,0);
+  if(items.length>10||defaultVisible<items.length)choices.append(details);
   draw();
   return details;
 }

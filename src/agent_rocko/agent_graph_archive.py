@@ -67,29 +67,46 @@ class AgentGraphArchive:
             raise TypeError('archive activity check must be callable')
         if check_active is not None:
             check_active()
-        pages, pending, total = [], bytearray(), 0
+        def iter_pages():
+            pending = bytearray()
+            for chunk in snapshot.iter_json():
+                if check_active is not None:
+                    check_active()
+                pending.extend(chunk)
+                while len(pending) >= MAX_HARNESS_ARTIFACT_BYTES:
+                    yield bytes(pending[:MAX_HARNESS_ARTIFACT_BYTES])
+                    del pending[:MAX_HARNESS_ARTIFACT_BYTES]
+            if pending:
+                yield bytes(pending)
+
+        planned_pages, total = [], 0
         digest = hashlib.sha256()
-        for chunk in snapshot.iter_json():
-            if check_active is not None:
-                check_active()
-            total += len(chunk)
+        for page_bytes in iter_pages():
+            total += len(page_bytes)
             if total > budget:
                 raise ValueError('graph archive exceeds its byte budget')
-            pending.extend(chunk)
-            digest.update(chunk)
-            while len(pending) >= MAX_HARNESS_ARTIFACT_BYTES:
-                pages.append(self.artifacts.put_bytes(
-                    bytes(pending[:MAX_HARNESS_ARTIFACT_BYTES]), media_type=PAGE_MEDIA_TYPE))
-                del pending[:MAX_HARNESS_ARTIFACT_BYTES]
-        if pending:
-            pages.append(self.artifacts.put_bytes(bytes(pending), media_type=PAGE_MEDIA_TYPE))
+            digest.update(page_bytes)
+            page_sha = hashlib.sha256(page_bytes).hexdigest()
+            planned_pages.append(ImmutableHarnessArtifact(
+                artifact_id='sha256:' + page_sha,
+                sha256=page_sha,
+                size_bytes=len(page_bytes),
+                media_type=PAGE_MEDIA_TYPE,
+                relative_path=f'blobs/sha256/{page_sha[:2]}/{page_sha}',
+            ).as_dict())
         document = dict(schema_version=1, graph_id=snapshot.graph_id,
             revision=snapshot.revision, last_event_hash=snapshot.last_event_hash,
             graph_sha256=digest.hexdigest(), snapshot_bytes=total,
-            pages=[page.as_dict() for page in pages])
+            pages=planned_pages)
         manifest = _json(document)
         if total + len(manifest) > budget:
             raise ValueError('graph archive exceeds its byte budget')
+        if check_active is not None:
+            check_active()
+        pages = [self.artifacts.put_bytes(page_bytes, media_type=PAGE_MEDIA_TYPE)
+                 for page_bytes in iter_pages()]
+        if [page.as_dict() for page in pages] != planned_pages:
+            raise ValueError('graph archive snapshot changed during save')
         if check_active is not None:
             check_active()
         return self.artifacts.put_bytes(manifest, media_type=ARCHIVE_MEDIA_TYPE)

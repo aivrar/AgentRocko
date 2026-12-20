@@ -23,6 +23,7 @@ from .comfy_extensions import ComfyExtensionError, ComfyExtensionInventory, _nam
 from .component_transaction import component_execution_lock, _fsync_directory
 
 MAX_TRANSACTIONS = 16
+MAX_JOURNAL_BYTES = 64 * 1024
 
 
 def _digest(value):
@@ -76,7 +77,7 @@ class ComfyExtensionPublication:
         self._folder(transaction_id)
         path = self.transactions/(transaction_id+'.json')
         _real(path)
-        journal = read_bounded_json(path, max_bytes=64*1024)
+        journal = read_bounded_json(path, max_bytes=MAX_JOURNAL_BYTES)
         if journal.get('transaction_id') != transaction_id or journal.get('schema_version') != 1:
             raise ComfyExtensionError('Extension publication receipt identity differs')
         plan = journal['plan']
@@ -90,6 +91,9 @@ class ComfyExtensionPublication:
 
     def _save(self, journal, phase):
         journal = {**journal, 'phase': phase, 'updated_at_ns': time.time_ns()}
+        encoded = json.dumps(journal, allow_nan=False, separators=(',', ':')).encode('utf-8')
+        if len(encoded) > MAX_JOURNAL_BYTES:
+            raise ComfyExtensionError('Extension publication receipt exceeds the 64 KiB journal bound')
         write_record(self.transactions, journal['transaction_id']+'.json', journal)
         return journal
 

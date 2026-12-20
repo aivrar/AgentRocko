@@ -187,8 +187,6 @@ class ComfyModelBindings:
                 entry = previous
                 result['binding'] = entry
                 _, _, target = self._target(category, source, entry=entry)
-            if not receipt.exists() and sum(1 for _ in self.receipts.glob("*.json")) >= MAX_MODEL_BINDINGS:
-                raise ComfyModelBindingError("Comfy model binding limit reached")
             state_target = self.models / category / name
             pin_target = self._pin_models(self.pin_owner) / category / name
             if not receipt.exists() and not state_target.exists() and pin_target.exists():
@@ -198,6 +196,17 @@ class ComfyModelBindings:
             if any(candidate != target and (candidate.exists() or candidate.is_symlink())
                    for candidate in (state_target, pin_target)):
                 raise ComfyModelBindingError('This Comfy model name exists in more than one managed root')
+            recovering_link = (
+                not receipt.exists()
+                and target.exists()
+                and not target.is_symlink()
+                and target.resolve() == target
+                and stat.S_ISREG(target.lstat().st_mode)
+                and target.samefile(local)
+            )
+            if (not receipt.exists() and not recovering_link
+                    and sum(1 for _ in self.receipts.glob("*.json")) >= MAX_MODEL_BINDINGS):
+                raise ComfyModelBindingError("Comfy model binding limit reached")
             _directory(target.parent)
             check_active()
             created_link = False

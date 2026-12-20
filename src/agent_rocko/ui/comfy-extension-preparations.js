@@ -24,7 +24,7 @@ export function createComfyExtensionPreparations(client) {
   const list = el('div', '', 'work-stack'); root.append(fields, nodeOptions, actions, status, list);
   const history = createExtensionPublicationHistory(client); root.append(history.element);
   let installers = [];
-  let active = true, busy = false, generation = 0, controller = null, timer = null, submitted = null;
+  let active = true, busy = false, generation = 0, controller = null, timer = null, submitted = null, lastValue = null;
   const controls = new Set([prepare, refresh, repository, ref, extras, expectedNodes, packageName]);
   const stopTimer = () => {if (timer !== null) clearTimeout(timer); timer = null;};
   function schedule(value) {
@@ -46,6 +46,7 @@ export function createComfyExtensionPreparations(client) {
     }
   }
   function draw(value) {
+    lastValue = value;
     if (installers.some(panel => panel.busy())) {schedule(value); status.textContent = 'An extension review or change is still running.'; return;}
     installers.forEach(panel => panel.dispose()); installers = [];
     list.replaceChildren(); controls.clear(); [prepare, refresh, repository, ref, extras, expectedNodes, packageName].forEach(node => controls.add(node));
@@ -66,6 +67,7 @@ export function createComfyExtensionPreparations(client) {
             for (const issue of result.dependencies.blockers.slice(0, 20)) report.append(el('p', `${issue.source}: ${issue.detail}`, 'inline-error'));
             for (const warning of result.dependencies.warnings) report.append(el('p', warning, 'creator-field-help'));
             status.textContent = 'Source receipt inspected.';
+            if (lastValue) schedule(lastValue);
           }));
         let confirmed = false;
         const discard = button('Discard preparation', () => {

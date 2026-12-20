@@ -33,11 +33,22 @@ def installed_stack_identity(source_root, system):
         except importlib.metadata.PackageNotFoundError:
             continue
         version = str(dist.version)
-        record = dist.read_text("RECORD") or ""
-        if len(version) > 128 or len(record.encode()) > 8 * 1024 * 1024:
+        if len(version) > 128:
             raise ValueError("Installed Comfy package identity exceeds its bound")
+        dist_path = getattr(dist, "_path", None)
+        record_file = (dist_path / "RECORD") if hasattr(dist_path, "__truediv__") else None
+        if record_file is not None and record_file.exists():
+            try:
+                record_bytes = read_bounded_bytes(record_file, max_bytes=8 * 1024 * 1024)
+            except (OSError, ValueError) as exc:
+                raise ValueError("Installed Comfy package identity exceeds its bound") from exc
+        else:
+            record = dist.read_text("RECORD") or ""
+            record_bytes = record.encode()
+            if len(record_bytes) > 8 * 1024 * 1024:
+                raise ValueError("Installed Comfy package identity exceeds its bound")
         packages[name] = dict(
-            version=version, record_sha256=hashlib.sha256(record.encode()).hexdigest()
+            version=version, record_sha256=hashlib.sha256(record_bytes).hexdigest()
         )
     required = ("comfyui-frontend-package", "comfyui-workflow-templates")
     if any(name not in packages for name in required):
@@ -203,9 +214,25 @@ def export_on_browser_driver(driver, *, endpoint, document, object_info, timeout
                 return
             if response.status != 200 or not url.path.endswith((".js", ".css", ".html")):
                 return
+            if len(assets) >= 512:
+                raise BrowserControlInvalidRequest(
+                    "Native frontend resources exceed the export bound"
+                )
+            raw_headers = getattr(response, "headers", None)
+            if isinstance(raw_headers, dict):
+                raw_len = raw_headers.get("content-length") or raw_headers.get("Content-Length")
+                if raw_len is not None:
+                    try:
+                        declared_len = int(str(raw_len).strip())
+                    except ValueError:
+                        declared_len = -1
+                    if declared_len < 0 or asset_bytes + declared_len > 64 * 1024 * 1024:
+                        raise BrowserControlInvalidRequest(
+                            "Native frontend resources exceed the export bound"
+                        )
             content = response.body()
             asset_bytes += len(content)
-            if len(assets) >= 512 or asset_bytes > 64 * 1024 * 1024:
+            if asset_bytes > 64 * 1024 * 1024:
                 raise BrowserControlInvalidRequest(
                     "Native frontend resources exceed the export bound"
                 )
