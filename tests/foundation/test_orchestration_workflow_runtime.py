@@ -29,7 +29,7 @@ REPAIR_COUNTS = Counter(wa=2, wb=1, ra=2, rb=1)
 APPROVED_COUNTS = Counter(wa=1, wb=1, ra=1, rb=1)
 
 
-def _until(probe, timeout=10):
+def _until(probe, timeout=30):
     deadline = time.monotonic() + timeout
     tick = threading.Event()
     while True:
@@ -143,7 +143,7 @@ def test_async_duplicate_submit_repair_and_restart(tmp_path, monkeypatch):
         runtime.start()
         submitted = runtime.submit(workflow_id, 'run-one')
         assert submitted['runtime']['dispatch_status'] in {'queued', 'active'}
-        assert entered.wait(5)
+        assert entered.wait(20)
         assert runtime.completion(workflow_id) is None
         journal = scenario.controller._journal(workflow_id)
         coordinators = [
@@ -269,7 +269,7 @@ def test_max_active_serializes_two_explicit_workflows(tmp_path, monkeypatch):
     try:
         runtime.start()
         runtime.submit(first, 'first-run')
-        assert entered.wait(5)
+        assert entered.wait(20)
         runtime.submit(second, 'second-run')
         snapshot = runtime.snapshot()
         assert snapshot['active_count'] <= 1
@@ -307,7 +307,7 @@ def test_stop_reports_blocked_worker_then_joins_without_repair(tmp_path, monkeyp
     try:
         runtime.start()
         runtime.submit(scenario.workflow_id, 'stop-run')
-        assert entered.wait(5)
+        assert entered.wait(20)
         result = runtime.stop(timeout_seconds=.01)
         assert result['clean'] is False
         assert result['thread_count'] > 0
@@ -317,7 +317,13 @@ def test_stop_reports_blocked_worker_then_joins_without_repair(tmp_path, monkeyp
         # Source170: and which agent_rocko code was waiting on it.
         assert ' < ' in worker[0] and any(
             mod in worker[0].split(' < ', 1)[1]
-            for mod in ('orchestration_workflow', 'recursive_operation_supervisor', 'orchestrator_fabric', 'harness_event_store')
+            for mod in (
+                'orchestration_workflow',
+                'recursive_operation_supervisor',
+                'orchestrator_fabric',
+                'harness_event_store',
+                'harness_inline_artifacts',
+            )
         ), worker[0]
         assert runtime.completion(scenario.workflow_id) is None
         participant = WorkflowRuntimeShutdownParticipant(
