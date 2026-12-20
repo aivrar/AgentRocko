@@ -10,7 +10,7 @@
   },
   "completed_at_ns": 1788087549703649400,
   "final_listener_closed": true,
-  "fresh_state_root": "C:\\Users\\chris\\AppData\\Local\\Temp\\agent-rocko-conversation-work-qualification-gs5timfr",
+  "fresh_state_root": "C:\\Users\\<user>\\AppData\\Local\\Temp\\agent-rocko-conversation-work-qualification-gs5timfr",
   "phase_one": {
     "cancelled_turn": {
       "canonical_status": "cancelled",
