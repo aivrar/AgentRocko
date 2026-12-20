@@ -1604,9 +1604,13 @@ class ComfyPrivateApiClient:
         try:
             with self._open_request(request) as response:
                 declared = response.headers.get("Content-Length")
+                expected_bytes: int | None = None
                 if declared is not None:
                     try:
-                        if int(declared) > maximum:
+                        expected_bytes = int(declared)
+                        if expected_bytes < 0:
+                            raise ValueError("negative Content-Length")
+                        if expected_bytes > maximum:
                             raise ComfyApiRequestError(
                                 "Comfy output exceeds its byte limit"
                             )
@@ -1655,6 +1659,10 @@ class ComfyPrivateApiClient:
             raise ComfyApiRequestError(f"Comfy output is unreachable: {exc}") from exc
         if size < 1:
             raise ComfyApiRequestError("Comfy output is empty")
+        if expected_bytes is not None and size != expected_bytes:
+            raise ComfyApiRequestError(
+                "Comfy output was truncated before its declared Content-Length"
+            )
         try:
             _verify_media_signature(bytes(prefix), media_type)
         except ValueError as exc:

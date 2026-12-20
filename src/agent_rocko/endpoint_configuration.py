@@ -132,10 +132,14 @@ def normalize_endpoint_configurations(configurations, *, keep_null_output=False)
     return result
 
 
-def _encode(value):
+_MAX_ENDPOINT_COMMAND_BYTES = MAX_ENDPOINT_CONFIG_BYTES + 1024
+_MAX_ENDPOINT_RECEIPT_BYTES = MAX_ENDPOINT_CONFIG_BYTES + 1024
+
+
+def _encode(value, *, max_bytes=MAX_ENDPOINT_CONFIG_BYTES):
     data = json.dumps(value, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=False, allow_nan=False).encode("utf-8")
-    if len(data) > MAX_ENDPOINT_CONFIG_BYTES:
+    if len(data) > max_bytes:
         raise ValueError("Endpoint configuration exceeds 128 KiB")
     return data
 
@@ -273,7 +277,8 @@ class EndpointConfigurationStore:
             if not isinstance(identity, str) or _IDENTITY.fullmatch(identity) is None:
                 raise ValueError("Endpoint settings command and actor IDs must be bounded identifiers")
         command_hash = _digest(_encode({"action": action, "value": value, "expected_revision": expected_revision,
-                                       "command_id": command_id, "actor_id": actor_id}))
+                                       "command_id": command_id, "actor_id": actor_id},
+                                       max_bytes=_MAX_ENDPOINT_COMMAND_BYTES))
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             current = self._snapshot(db)
@@ -282,10 +287,10 @@ class EndpointConfigurationStore:
                 if saved["command_sha256"] != command_hash:
                     raise EndpointConfigurationConflict("Endpoint settings command was already used for a different request")
                 raw = saved["response_json"]
-                if not isinstance(raw, bytes) or len(raw) > MAX_ENDPOINT_CONFIG_BYTES or _digest(raw) != saved["response_sha256"]:
+                if not isinstance(raw, bytes) or len(raw) > _MAX_ENDPOINT_RECEIPT_BYTES or _digest(raw) != saved["response_sha256"]:
                     raise EndpointConfigurationIntegrityError("Endpoint settings receipt failed integrity validation")
                 try:
-                    response = loads_bounded_json(raw, max_bytes=MAX_ENDPOINT_CONFIG_BYTES)
+                    response = loads_bounded_json(raw, max_bytes=_MAX_ENDPOINT_RECEIPT_BYTES)
                     if not isinstance(response, dict):
                         raise ValueError("receipt must be an object")
                     routes = normalize_endpoint_configurations(response.get("routes"))
@@ -321,7 +326,7 @@ class EndpointConfigurationStore:
             data = _encode(routes)
             revision = expected_revision + 1
             response = {"schema_version": 1, "revision": revision, "routes": routes, "routes_sha256": _digest(data)}
-            encoded_response = _encode(response)
+            encoded_response = _encode(response, max_bytes=_MAX_ENDPOINT_RECEIPT_BYTES)
             db.execute("UPDATE endpoint_configuration SET revision=?, routes_json=?, routes_sha256=? WHERE singleton=1",
                        (revision, data, _digest(data)))
             db.execute("INSERT INTO endpoint_commands VALUES (?,?,?,?)",

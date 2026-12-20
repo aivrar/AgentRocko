@@ -194,7 +194,9 @@ class ComfyBridge:
                 or snapshot.document_schema_version != 1):
             raise ValueError("Callback parent is not a Comfy operation")
         parent = snapshot.document
-        node = parent.get("donor_provenance", {}).get("bridge_nodes", {}).get(node_id)
+        provenance = parent.get("donor_provenance")
+        bridge_nodes = provenance.get("bridge_nodes") if isinstance(provenance, Mapping) else None
+        node = bridge_nodes.get(node_id) if isinstance(bridge_nodes, Mapping) else None
         if (parent.get("instance_id") != instance_id
                 or parent.get("worker_generation") != generation
                 or not isinstance(node, Mapping)):

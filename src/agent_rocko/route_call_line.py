@@ -64,6 +64,7 @@ class RouteCallLine:
     def __init__(self):
         self._changed = threading.Condition()
         self._waiting = {}
+        self._deferred = {}
         self._after_protected = {}
         self._changes = 0
         self._arrivals = itertools.count()
@@ -75,14 +76,33 @@ class RouteCallLine:
     def released(self):
         """A slot came free. Waking is optional; a waiter would still see it on its next tick."""
         with self._changed:
+            self._deferred.clear()
             self._changes += 1
             self._changed.notify_all()
 
     def _next(self, key):
         line = self._waiting[key]
-        if line[0][0] >= 0 and self._after_protected.get(key) and line[-1][0] == 1:
-            return next(ticket for ticket in line if ticket[0] == 1)
-        return line[0]
+        deferred = self._deferred.get(key)
+        eligible = [t for t in line if not deferred or t not in deferred]
+        if not eligible:
+            if deferred:
+                deferred.clear()
+            eligible = line
+        if eligible[0][0] >= 0 and self._after_protected.get(key) and eligible[-1][0] == 1:
+            return next(ticket for ticket in eligible if ticket[0] == 1)
+        return eligible[0]
+
+    def _defer(self, key, ticket):
+        """Yield head-of-line only for caller-specific blocks (cooldown or per-model slot cap)."""
+        with self._changed:
+            line = self._waiting.get(key)
+            if not line or ticket not in line:
+                return
+            deferred = self._deferred.setdefault(key, set())
+            deferred.add(ticket)
+            if any(other not in deferred for other in line):
+                self._changes += 1
+                self._changed.notify_all()
 
     def attempt(self, key=None, *, call, busy, cancellation=None, stop=None, ready=None, cooldown_left=None,
                 call_timeout_seconds=None, master=False, on_wait=None):
@@ -124,8 +144,12 @@ class RouteCallLine:
                 left = True
                 line = self._waiting[key]
                 line.remove(ticket)
+                deferred = self._deferred.get(key)
+                if deferred is not None:
+                    deferred.discard(ticket)
                 if not line:
                     del self._waiting[key]
+                    self._deferred.pop(key, None)
                 self._changes += 1
                 self._changed.notify_all()
 
@@ -157,19 +181,25 @@ class RouteCallLine:
                 with self._changed:
                     seen = self._changes
                     turn = self._next(key) == ticket
-                if stopping or (turn and (ready is None or ready())):
-                    try:
-                        return call(entered)
-                    except busy as error:
-                        if stopping or left:
-                            raise
-                        if on_wait is not None:
-                            on_wait(error)
-                    except ModelProviderError as error:
-                        # Another call can start a cooldown between ready() and slot admission.
-                        if (stopping or left or error.status_code != 429
-                                or cooldown_left is None or not cooldown_left()):
-                            raise
+                if stopping or turn:
+                    if not stopping and ready is not None and not ready():
+                        self._defer(key, ticket)
+                    else:
+                        try:
+                            return call(entered)
+                        except busy as error:
+                            if stopping or left:
+                                raise
+                            if on_wait is not None:
+                                on_wait(error)
+                            if getattr(error, "defer_only_self", False):
+                                self._defer(key, ticket)
+                        except ModelProviderError as error:
+                            # Another call can start a cooldown between ready() and slot admission.
+                            if (stopping or left or error.status_code != 429
+                                    or cooldown_left is None or not cooldown_left()):
+                                raise
+                            self._defer(key, ticket)
                 waited = True
                 if resume_clock is None and hold_clock is not None:
                     resume_clock = hold_clock()

@@ -1636,7 +1636,9 @@ class _CliExecutor:
                 occupied = (self.owner._model_active.get(access_key, 0) if using_reservation
                             else self.owner._occupied_model_slots(access_key, slot))
                 if occupied >= details["model_slots"]:
-                    raise ModelRouteBusy("This model is at its per-model slot limit")
+                    busy_error = ModelRouteBusy("This model is at its per-model slot limit")
+                    busy_error.defer_only_self = True
+                    raise busy_error
             if refresh:
                 self.owner._waits.pop(wait_id, None)
             if master:

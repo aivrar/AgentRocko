@@ -348,9 +348,9 @@ impl Status {
                         TranslateMessage(&raw const event);
                         DispatchMessageW(&raw const event);
                     }
+                    worker_cancelled.store(true, Ordering::Release);
                     KillTimer(window, 1);
                     DestroyWindow(window);
-                    worker_cancelled.store(true, Ordering::Release);
                 }
             })
             .map_err(|error| error.raw_os_error().and_then(|code| u32::try_from(code).ok()).unwrap_or(u32::MAX))?;
@@ -404,6 +404,9 @@ impl Status {
 
     /// Replaces the line under the title, e.g. why the last start stopped.
     pub fn note(&self, text: String) {
+        if self.cancelled.load(Ordering::Acquire) {
+            return;
+        }
         if let Ok(mut note) = self.note.lock() {
             *note = Some(text);
         }
@@ -413,9 +416,13 @@ impl Status {
         }
     }
 
-    /// The window that owns a Windows permission prompt.
-    pub const fn handle(&self) -> usize {
-        self.window
+    /// The window that owns a Windows permission prompt, or 0 once closed.
+    pub fn handle(&self) -> usize {
+        if self.cancelled.load(Ordering::Acquire) {
+            0
+        } else {
+            self.window
+        }
     }
 
     /// Shows the window and asks Windows to put it in front; Windows may refuse

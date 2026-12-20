@@ -329,7 +329,12 @@ def validate_control_workspace_snapshot(value: Any) -> tuple[str, ...]:
             else:
                 keys[key] = index
         if not entry_issues:
-            total_bytes += encoded_json_size(payload)
+            canonical = (
+                entry.as_dict()
+                if isinstance(entry, ControlWorkspaceEntry)
+                else ControlWorkspaceEntry.from_dict(entry).as_dict()
+            )
+            total_bytes += encoded_json_size(canonical)
     if total_bytes > MAX_CONTROL_WORKSPACE_BYTES:
         issues.append(
             f"$.entries: encoded size exceeds {MAX_CONTROL_WORKSPACE_BYTES} bytes"

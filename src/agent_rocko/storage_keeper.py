@@ -184,7 +184,11 @@ class StorageKeeper:
             return "not_due"
         if not self._idle():
             return "stopped"
-        self._pass("disk_low" if low and now < self.next_due else "schedule")
+        if not self._pass("disk_low" if low and now < self.next_due else "schedule"):
+            now = self.clock()
+            if now >= self.next_due:
+                self.next_due = now + self.interval
+            return "unreadable"
         if self._stopping.is_set():
             return "stopped"
         if self._work_started:
@@ -219,7 +223,7 @@ class StorageKeeper:
     def _pass(self, trigger):
         settings = self._keep_settings()
         if not settings.get("readable"):
-            return  # Changed since the look: nothing is done, and nothing is recorded as done.
+            return False  # Changed since the look: nothing is done, and nothing is recorded as done.
         low, free_before = self._low(settings)
         record = {"schema_version": 1, "state": "running", "requested_by": "keeper", "plan_id": None,
                   "started_at_ms": _now_ms(), "categories": list(CATEGORIES), "trigger": trigger,
@@ -278,6 +282,8 @@ class StorageKeeper:
                  {"trigger": trigger, "freed_bytes": end["freed_bytes"], "disk_low": low,
                   "still_low": end["still_low"], "cut_short": end["cut_short"], "cut_reason": end["cut_reason"],
                   "categories_done": done})
+
+        return True
 
     def _category(self, step, totals):
         """Return (view, cut reason), checking the settings before every attempt to take the runner."""

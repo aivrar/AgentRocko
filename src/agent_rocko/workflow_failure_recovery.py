@@ -473,7 +473,7 @@ class WorkflowFailureRecovery:
         for reviewer in specs:
             if reviewer['role'] != 'reviewer':
                 continue
-            for wid in reviewer['depends_on']:
+            for wid in reviewed_authors(reviewer['depends_on'], by_id):
                 peer = by_id[wid]
                 for cid in backups.get(wid, []):
                     candidate = identity(cid, peer['role'])

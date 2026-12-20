@@ -58,8 +58,10 @@ def normalize_startup_options(value):
         elif selected is not None:
             if (isinstance(selected, bool) or not isinstance(selected, (int, float))
                     or not math.isfinite(selected) or not spec["min"] <= selected <= spec["max"]
-                    or (kind == "integer" and not isinstance(selected, int))):
+                    or (kind == "integer" and isinstance(selected, float) and not selected.is_integer())):
                 raise ValueError(f"{key} must be a finite {kind} within {spec['min']}..{spec['max']}")
+            if kind == "integer":
+                selected = int(selected)
         elif spec["default"] is not None:
             raise ValueError(f"{key} does not accept null")
         # Keep explicit choices, including false and zero, for review/round-trip.

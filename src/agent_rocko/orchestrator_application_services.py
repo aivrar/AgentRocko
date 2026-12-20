@@ -1080,15 +1080,17 @@ def build_orchestrator_application_service_bindings(
                     from .bounded_json import loads_bounded_json
                     workloads = loads_bounded_json(workloads, max_bytes=64 * 1024)
                 specs = list(fabric._normalize_workload_specs(_json_value(workloads)))
-                policy = None
+                raw_policy = None
+                normalized_policy = None
                 if "policy" in payload:
                     from .orchestration_workflow_plan import normalize_policy
-                    policy = payload["policy"]
-                    if isinstance(policy, str):
+                    raw_policy = payload["policy"]
+                    if isinstance(raw_policy, str):
                         from .bounded_json import loads_bounded_json
-                        policy = loads_bounded_json(policy, max_bytes=64 * 1024)
-                    policy = normalize_policy(_json_value(policy))
-                backups = ((policy or {}).get("failure_recovery") or {}).get("fallback_capsules", {})
+                        raw_policy = loads_bounded_json(raw_policy, max_bytes=64 * 1024)
+                    raw_policy = _json_value(raw_policy)
+                    normalized_policy = normalize_policy(raw_policy)
+                backups = ((normalized_policy or {}).get("failure_recovery") or {}).get("fallback_capsules", {})
                 for capsule_id in {owner, *(spec["capsule_id"] for spec in specs),
                                    *(cid for candidates in backups.values() for cid in candidates)}:
                     try:
@@ -1124,7 +1126,7 @@ def build_orchestrator_application_service_bindings(
                         # means no private request/grant overhead is attached.
                         pass
                 preview = workflow_controller.preview_context(owner_capsule_id=owner, workloads=specs,
-                    policy=policy, revision_source=revision_source, _continuation=continuation,
+                    policy=raw_policy, revision_source=revision_source, _continuation=continuation,
                     project_evidence=_project_selection(payload), _project_evidence_context=context)
                 if 'project_evidence' in preview:
                     preview['project_evidence_creation'] = {

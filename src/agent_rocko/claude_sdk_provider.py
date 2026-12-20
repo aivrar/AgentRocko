@@ -133,6 +133,8 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
                     "Claude runtime is unavailable or updating; check Runtime updates.") from error
             bound.executable = str(python)
             bound.sdk_cli_path = str(cli)
+            if prepare := getattr(self, "prepare_profile", None):
+                prepare()
             return bound._execute_pinned(request, cancellation=cancellation,
                 on_stream_event=on_stream_event, process_observer=process_observer,
                 cpu_millicores=cpu_millicores, operation_id=operation_id)

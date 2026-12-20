@@ -140,9 +140,15 @@ def _validate_nonempty_string(value: Any, field: str) -> tuple[str, ...]:
 
 
 def _validate_pid(value: Any) -> tuple[str, ...]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return ("$.pid: must be an integer",)
-    if value < 1:
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            return ("$.pid: must be an integer",)
+        normalized = int(value)
+    else:
+        normalized = value
+    if normalized < 1:
         return ("$.pid: must be greater than 0",)
     return ()
 
@@ -182,6 +188,8 @@ class ProcessTarget:
 
         if self.schema_version == PROCESS_TARGET_SCHEMA_VERSION:
             object.__setattr__(self, "schema_version", int(self.schema_version))
+        if isinstance(self.pid, float):
+            object.__setattr__(self, "pid", int(self.pid))
 
     def as_dict(self) -> dict[str, Any]:
         return {
