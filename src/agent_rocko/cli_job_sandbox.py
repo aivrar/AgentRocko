@@ -122,7 +122,8 @@ class ToolDiscoveryRefused(SandboxUnavailable):
     def __init__(self, check, elapsed_ms, returncode, stage, proxy=None, evidence=None):
         reason = self.reasons[check]
         if check == "startup_stalled":
-            reason += " after " + (evidence or {}).get("startup_stage", "sandbox launch")
+            startup_stage = (evidence or {}).get("startup_stage")
+            reason += " after " + ("sandbox launch" if startup_stage is None else startup_stage)
         elif check in ("discovery_timeout", "list_delivery_timeout"):
             reason += f" within {(evidence or {}).get('discovery_wait_seconds', 20)} seconds"
             reason += " of vendor start" if (evidence or {}).get("discovery_from_vendor", True) else " of launch"
