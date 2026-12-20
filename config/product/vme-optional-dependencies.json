@@ -104,8 +104,8 @@
         },
         {
           "path": "src/agent_rocko/vme_audio_generation.py",
-          "bytes": 58731,
-          "sha256": "89814be074596bd6e584ed3fd1ea00ce9c77b2785128dd840ec22898de1b0364",
+          "bytes": 58717,
+          "sha256": "c2e12cb73927860ca87765673ea8cc6f052edcb0aae071146a7acc434b6f9ed2",
           "role": "AR-owned VME audio application and fail-closed backend boundary"
         }
       ]
