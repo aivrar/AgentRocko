@@ -328,11 +328,14 @@ def _preflight_control_receipt_database(
             raise ControlReceiptIntegrityError(
                 "control receipt store schema is incompatible"
             )
-        # table_xinfo, unlike table_info, also lists generated and hidden
-        # columns, so the complete ordered column list is compared.
+        # table_xinfo also lists generated and hidden columns. Its pk field
+        # identifies the columns that must uniquely bind a command.
         columns = connection.execute("PRAGMA table_xinfo(control_receipts)").fetchall()
-        if tuple(row[1] for row in columns) != _CONTROL_RECEIPT_COLUMNS or any(
-            row[6] != 0 for row in columns
+        key_columns = tuple(row[1] for row in columns if row[5])
+        if (
+            tuple(row[1] for row in columns) != _CONTROL_RECEIPT_COLUMNS
+            or any(row[6] != 0 for row in columns)
+            or key_columns != _CONTROL_RECEIPT_COLUMNS[:3]
         ):
             raise ControlReceiptIntegrityError(
                 "control receipt store schema is incompatible"
