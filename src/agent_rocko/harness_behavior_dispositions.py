@@ -523,6 +523,12 @@ class HarnessBehaviorDispositionLedger:
             raise HarnessBehaviorDispositionError(
                 f"{field} does not identify one exact retained source entry"
             )
+        behavior_entry = self.behavior_library.entry_map.get(record_id)
+        expected_kind = "tool" if behavior_entry is None else behavior_entry.kind
+        if kind != expected_kind:
+            raise HarnessBehaviorDispositionError(
+                f"{field}.kind differs from the exact retained inventory"
+            )
         source = self._parse_source(item.get("source"), f"{field}.source")
         if source != expected[record_id]:
             raise HarnessBehaviorDispositionError(
