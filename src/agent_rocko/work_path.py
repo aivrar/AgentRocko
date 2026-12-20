@@ -886,9 +886,11 @@ class FrozenWorkPath:
         # Accept inspection paths from multiple historical key names.
         raw_inspection = payload.get("inspection_paths")
         if raw_inspection is None:
-            raw_inspection = payload.get("inspect", {}).get("paths")
+            inspect_payload = payload.get("inspect")
+            if isinstance(inspect_payload, Mapping):
+                raw_inspection = inspect_payload.get("paths")
             if raw_inspection is None:
-                raw_inspection = payload.get("inspect")
+                raw_inspection = inspect_payload
         if raw_inspection is None:
             for key in _INSPECTION_PATH_ALIASES:
                 candidate = payload.get(key)
