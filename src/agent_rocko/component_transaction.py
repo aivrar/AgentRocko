@@ -980,6 +980,8 @@ class ComponentTransactionExecutor:
             if receipt is None:
                 failures.append(f"missing receipt for {step['id']}")
                 continue
+            if step["status"] == "cleaned":
+                continue
             try:
                 driver = self._receipt_driver(journal, step)
                 if driver is None:
