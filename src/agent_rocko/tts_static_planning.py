@@ -703,7 +703,8 @@ def validate_vibevoice_reference_artifact_ids(
 def validate_vibevoice_speaker_bounds(text: str, reference_count: int) -> None:
     if reference_count < 1:
         return
-    for match in re.finditer(r"\bSpeaker\s+(\d+)\s*:", text, re.IGNORECASE):
+    source = unicodedata.normalize("NFKC", text)
+    for match in re.finditer(r"\bSpeaker\s+(\d+)\s*:", source, re.IGNORECASE):
         speaker = int(match.group(1))
         if not 1 <= speaker <= reference_count:
             raise TtsStaticPlanningError(
