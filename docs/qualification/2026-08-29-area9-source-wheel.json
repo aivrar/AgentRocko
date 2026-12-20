@@ -4,7 +4,7 @@
   "status": "passed",
   "source": {
     "development_python": {
-      "executable": "C:\\Users\\chris\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "executable": "C:\\Users\\<user>\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
       "version": "3.13.11"
     },
     "full_suite": {

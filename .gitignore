@@ -135,9 +135,8 @@ secrets/
 *.pth
 *.ckpt
 
-# website: rejected concept art and copy-review screenshots (binary, not part of the shipped site)
-/website/branding/
-/website/manual/website-copy-review/
+# Product website & deployment configs are managed privately outside this public repo
+/website/
 
 # Lock files of operation logs, not dependency locks (Cargo.lock and the *.lock requirement files stay tracked)
 /docs/qualification/*/operations.lock
