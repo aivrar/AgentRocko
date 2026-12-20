@@ -312,10 +312,14 @@ class LoginWait:
 
     def over(self):
         """The wait ended for its login or its time (logged once), or False while it still holds."""
-        from .model_route_cooling import left
+        from .model_route_cooling import held_reason, left
         if left(self.provider_id, self.model) <= 0:
             self.end("login_back")
             return "login_back"
+        why = held_reason(self.provider_id, self.model)
+        if why is not None and why not in WAIT_REASONS:
+            self.end(why)
+            return why
         if time.time() >= self.until:
             self.end("wait_over")
             return "wait_over"

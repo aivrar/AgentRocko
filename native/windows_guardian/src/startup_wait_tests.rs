@@ -415,6 +415,31 @@ fn a_stopping_word_asks_no_wsl_question_and_holds_after_ready() -> Result<()> {
 }
 
 #[test]
+fn a_start_the_user_stopped_skips_wsl_progress_probe() -> Result<()> {
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    let first = state()?;
+    let mut first_child = child(60)?;
+    let probe_launches = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&probe_launches);
+    let mut watch = Watch::with_probe(
+        &first,
+        Some(Box::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Command::new("cmd.exe")
+        })),
+        limits(600, 30_000),
+    );
+    let mut probe = Counting { said: Word::Stopping, asked: 0, running: Some(false), delay: Duration::ZERO };
+    let outcome = watch_readiness(&mut first_child, &active()?, &first, &mut None, "launch-test", &mut watch, &mut probe)?;
+    let _ = first_child.kill();
+    let _ = first_child.wait();
+    assert!(matches!(outcome, ReadinessOutcome::UserStopped));
+    assert_eq!(probe.asked, 0);
+    assert_eq!(probe_launches.load(Ordering::SeqCst), 0, "stopping marker must prevent WSL progress probe launches");
+    Ok(())
+}
+
+#[test]
 fn a_start_the_user_stopped_ends_as_the_user_stop_with_no_wsl_question() -> Result<()> {
     let first = state()?;
     let mut first_child = child(60)?;

@@ -81,7 +81,11 @@ pub fn attach_with(state_root: &Path, disk: &str, elevator: &mut dyn Elevator, c
         }
         if !again {
             let _ = append_event(state_root, EVENT, "closed", &[("disk", disk.to_owned()), ("round", round.to_string())]);
-            return Err(cancelled(format!("{why} Agent Rocko was closed at the user's choice; start it again to retry.")));
+            let message = format!("{why} Agent Rocko was closed at the user's choice; start it again to retry.");
+            if outcome == "unfinished" {
+                return Err(super::GuardianError(message, super::ErrorKind::Unconfirmed));
+            }
+            return Err(cancelled(message));
         }
         round += 1;
         let _ = append_event(state_root, EVENT, "asked-again", &[("disk", disk.to_owned()), ("round", round.to_string())]);
@@ -525,6 +529,22 @@ mod tests {
             assert_eq!(log.matches("\"outcome\":\"closed\"").count(), 1, "{log}");
             assert!(!log.contains("asked-again"), "{log}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn closing_while_helper_is_still_working_returns_unconfirmed() -> super::Result<()> {
+        let state1 = state()?;
+        let mut elevator = Script { answers: vec![Asked::Unfinished], asked: 0 };
+        let mut choices = Choices { again: vec![false], shown: Vec::new() };
+        let error = attach_with(&state1, "model", &mut elevator, &mut choices).unwrap_err();
+        assert_eq!(error.1, super::super::ErrorKind::Unconfirmed);
+
+        let state2 = state()?;
+        let mut elevator2 = Script { answers: vec![Asked::Cancelled], asked: 0 };
+        let mut choices2 = Choices { again: vec![false], shown: Vec::new() };
+        let error2 = attach_with(&state2, "model", &mut elevator2, &mut choices2).unwrap_err();
+        assert_eq!(error2.1, super::super::ErrorKind::Cancelled);
         Ok(())
     }
 

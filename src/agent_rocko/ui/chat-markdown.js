@@ -126,7 +126,7 @@ export function renderChatMarkdown(target, value) {
     const body = [];
     let end = index + 2;
     while (end < lines.length && lines[end].trim() !== "" && lines[end].includes("|") &&
-      !fence(lines[end]) && !heading(lines[end])) { body.push(lines[end]); end += 1; }
+      !fence(lines[end]) && !heading(lines[end]) && !bullet(lines[end]) && !numbered(lines[end])) { body.push(lines[end]); end += 1; }
     if (body.length > MAX_TABLE_ROWS) return false;
     const wrapper = node("div");
     wrapper.className = "chat-markdown-table";

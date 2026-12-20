@@ -2460,7 +2460,9 @@ fn watch_readiness(
         }
         // Reached only with the child alive: nothing samples a finished start.
         let now = Instant::now();
-        watch.poll(now);
+        if checker.word(instance) != backend_check::Word::Stopping {
+            watch.poll(now);
+        }
         // Checked only while the start is quiet, and once at the launch for the baseline.
         if now >= next_check && (seen.baseline.is_none() || watch.quiet_for(now) >= every) {
             next_check = now + every;

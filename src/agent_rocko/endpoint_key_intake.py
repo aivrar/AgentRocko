@@ -79,10 +79,20 @@ def import_chat_keys(manager, context, prompt):
             raise ValueError('Multiple different API keys found; send one custom endpoint key at a time')
     selected, unavailable = [], []
     for row in hosted_providers():
-        secret = variables.get(row['key_variable'])
-        if not secret and not file_match:
-            match = re.search(r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*([^\s`"\']+)', prompt)
-            secret = None if match is None else match[1]
+        provider_values = [v for v in assignments.get(row['key_variable'], ()) if v]
+        if not file_match:
+            provider_values.extend(
+                m[1] for m in re.finditer(
+                    r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*([^\s`"\']+)',
+                    prompt,
+                )
+            )
+        distinct = list(dict.fromkeys(provider_values))
+        if len(distinct) > 1:
+            raise ValueError(
+                f"Multiple different {row['provider_id']} API keys found; send one key per provider at a time"
+            )
+        secret = distinct[0] if distinct else None
         if secret and not row['available']:
             if not file_match:
                 raise ValueError('GitHub Models has retired; its key cannot enable inference')

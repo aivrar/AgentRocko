@@ -57,13 +57,17 @@ export function renderComfyPlacement({policy, devices = [], deviceNames = [], pl
   reserve.addEventListener("change", () => { if (reserve.value !== "" && reserve.checkValidity()) change({reserve_mb: Number(reserve.value)}); else reserve.reportValidity(); });
   const flag = (label, value, update) => { const field = el("label", label), box = el("input"); box.type = "checkbox"; box.checked = value; box.disabled = busy; box.setAttribute("aria-label", label); box.addEventListener("change", () => update(box.checked)); field.prepend(box); panel.append(field); };
   flag("Use every eligible GPU", policy.require_all, require_all => change({require_all}));
-  flag("Allow running parts on the CPU", policy.allow_cpu, allow_cpu => change({allow_cpu}));
+  flag("Allow running parts on the CPU", policy.allow_cpu, allow_cpu => {
+    if (allow_cpu) return change({allow_cpu});
+    const overrides = Object.fromEntries(Object.entries(policy.overrides).filter(([, target]) => target !== "cpu"));
+    change({allow_cpu, overrides});
+  });
   panel.append(el("p", "Eligible GPUs: leave all unchecked to use the worker's full pool."));
   for (const id of known) {
     flag(display(id), policy.eligible_devices.includes(id), checked => change({eligible_devices: checked ? [...policy.eligible_devices, id] : policy.eligible_devices.filter(value => value !== id)}));
     const control = input(`Headroom override ${display(id)} (MiB)`, el("input")); control.title=`GPU ID: ${id}`;control.type = "number"; control.min = "0"; control.max = "262144"; control.placeholder = "Use default"; control.value = policy.device_reserve_mb[id] === undefined ? "" : String(policy.device_reserve_mb[id]);
     control.addEventListener("change", () => {
-      if (control.value && !control.checkValidity()) return control.reportValidity();
+      if (!control.checkValidity()) return control.reportValidity();
       const next = {...policy.device_reserve_mb}; if (control.value === "") delete next[id]; else next[id] = Number(control.value);
       change({device_reserve_mb: next});
     });
