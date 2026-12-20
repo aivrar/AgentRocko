@@ -526,10 +526,13 @@ class RemoteIngressAuthority:
                 if row is None:
                     raise KeyError("remote ingress credential was not found")
                 if row["revoked_at_ns"] is None:
-                    if revoked_at_ns < int(row["issued_at_ns"]):
-                        raise ValueError(
-                            "credential revocation cannot precede issue time"
-                        )
+                    issued_at_ns = int(row["issued_at_ns"])
+                    if revoked_at_ns < issued_at_ns:
+                        if now_ns is not None:
+                            raise ValueError(
+                                "credential revocation cannot precede issue time"
+                            )
+                        revoked_at_ns = issued_at_ns
                     connection.execute(
                         "UPDATE credential SET revoked_at_ns = ? WHERE credential_id = ?",
                         (revoked_at_ns, credential_id),
