@@ -891,22 +891,23 @@ class RepositoryVerticalSliceOperation:
         encoded = json.dumps(
             self.state.to_dict(), ensure_ascii=False, separators=(",", ":")
         ).encode("utf-8")
-        with NamedTemporaryFile(
-            mode="wb",
-            dir=self.checkpoint_path.parent,
-            prefix=f".{self.checkpoint_path.name}.",
-            delete=False,
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
+        temporary: Path | None = None
         try:
+            with NamedTemporaryFile(
+                mode="wb",
+                dir=self.checkpoint_path.parent,
+                prefix=f".{self.checkpoint_path.name}.",
+                delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
             os.replace(temporary, self.checkpoint_path)
             _fsync_directory(self.checkpoint_path.parent)
         finally:
-            if temporary.exists():
-                temporary.unlink()
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
 
 __all__ = [
