@@ -766,6 +766,13 @@ class MediatedSelfBuildCandidatePreparer:
             if (change.action in {"replace", "delete"}
                     and base_hashes.get(change.path) != change.before_sha256):
                 raise ValueError(f"candidate before hash differs: {change.path}")
+            if (
+                change.action == "add"
+                and not self.assembler._change_is_in_source_scope(change.path)
+            ):
+                raise ValueError(
+                    f"candidate change is outside declared source scope: {change.path}"
+                )
         qualification_plan = self._qualification_plan(
             arguments["qualification_checks"]
         )
