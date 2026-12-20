@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import tempfile
 import time
 from collections.abc import Mapping
@@ -14,10 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .global_resource_broker import GlobalResourceBrokerError
 from .global_work_scheduler import GlobalWorkGraph, admit_ready_frontier
 from .log_failure_note import note_failure
 from .operation_debug_log import OperationDebugLog
 from .model_provider import CancellationSignal
+from .resource_governed_execution import _retry_resource_cleanup
 from .resource_governed_native_process import (
     ResourceGovernedNativeProcessResult,
     ResourceGovernedNativeProcessRunner,
@@ -449,9 +452,34 @@ class SelfBuildQualificationExecutor:
         cwd = (
             build_root if spec.cwd_relative is None else build_root / spec.cwd_relative
         )
-        resolved = cwd.resolve(strict=True)
-        if resolved != build_root and build_root not in resolved.parents:
-            raise SelfBuildQualificationError("qualification cwd escaped candidate")
+        try:
+            resolved = cwd.resolve(strict=True)
+            if resolved != build_root and build_root not in resolved.parents:
+                raise SelfBuildQualificationError("qualification cwd escaped candidate")
+        except Exception:
+            # The runner has not taken ownership of this admitted lease yet.
+            try:
+                _retry_resource_cleanup(
+                    self.runner.broker.release,
+                    lease_id=receipt.lease_id,
+                    fencing_token=receipt.fencing_token,
+                    owner_instance_id=receipt.request.owner_instance_id,
+                    operation_id=receipt.request.operation_id,
+                    now_ns=self.runner.clock_ns(),
+                    reason="qualification_cwd_preflight_failed",
+                )
+            except (GlobalResourceBrokerError, sqlite3.Error) as error:
+                note_failure(
+                    "self_build.qualification.lease_release_failed",
+                    "Could not release the qualification lease after cwd validation failed.",
+                    component="self_build_qualification",
+                    error=error,
+                    code="self_build.qualification.lease_release_failed",
+                    kind="resource",
+                    log=self.operation_log,
+                    correlation={"operation_id": receipt.request.operation_id},
+                )
+            raise
         return self.runner.run_admitted(
             receipt,
             (str(self.executables[spec.executable_id]), *spec.arguments),
