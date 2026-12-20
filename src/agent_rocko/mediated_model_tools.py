@@ -411,7 +411,8 @@ class _TaskBudget:
         if parent is None or parent <= self._parent_start_ns:
             return False
         grown, self._parent_start_ns = parent - self._parent_start_ns, parent
-        moved = self.lease.cover(self.deadline_ns + grown) - self.deadline_ns
+        effective = self.deadline_ns + self._held_ns
+        moved = self.lease.cover(effective + grown) - effective
         if moved <= 0:
             return False
         self.deadline_ns += moved

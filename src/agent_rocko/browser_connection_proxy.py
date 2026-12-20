@@ -207,10 +207,13 @@ class BrowserConnectionProxy:
         for address in ips:
             if not self._current(generation) or time.monotonic() >= deadline:
                 break
-            upstream = socket.socket(
-                socket.AF_INET6 if address.version == 6 else socket.AF_INET,
-                socket.SOCK_STREAM,
-            )
+            try:
+                upstream = socket.socket(
+                    socket.AF_INET6 if address.version == 6 else socket.AF_INET,
+                    socket.SOCK_STREAM,
+                )
+            except OSError:
+                continue
             with self._lock:
                 if self._stopped.is_set() or generation != self._generation:
                     upstream.close()

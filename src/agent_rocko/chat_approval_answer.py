@@ -407,8 +407,9 @@ class ApprovalAnswerSweep:
             return
         if window["expired"]:
             # Never past the turn's own budget: the existing settlement closes it, with its own row.
-            fabric._settle_expired_chat_approval(capsule, request_id)
-            self._forget(key)
+            settled = fabric._settle_expired_chat_approval(capsule, request_id)
+            if not (isinstance(settled, dict) and settled.get("close_deferred") and not settled.get("turn_closed")):
+                self._forget(key)
             return
         pending = control.pending()
         if pending:
@@ -457,7 +458,13 @@ class ApprovalAnswerSweep:
             worker = threading.Thread(target=self._run_resume, args=(key, payload, window), name="ar-approval-resume",
                                       daemon=True)
             self._resuming[key] = worker
-        worker.start()
+        try:
+            worker.start()
+        except Exception:
+            with self._lock:
+                if self._resuming.get(key) is worker:
+                    self._resuming.pop(key, None)
+            raise
 
     def _run_resume(self, key, payload, window):
         from .application_services import ApplicationPrincipal, ApplicationServiceContext

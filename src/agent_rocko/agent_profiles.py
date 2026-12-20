@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 import re
 from collections.abc import Mapping
 
@@ -90,6 +91,20 @@ def profile_tool_payload(arguments):
     return value
 
 
+_PROFILE_WRITE_LOCKS_GUARD = threading.Lock()
+_PROFILE_WRITE_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _profile_write_lock(store_path) -> threading.Lock:
+    key = str(store_path)
+    with _PROFILE_WRITE_LOCKS_GUARD:
+        lock = _PROFILE_WRITE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _PROFILE_WRITE_LOCKS[key] = lock
+        return lock
+
+
 class AgentProfiles:
     def __init__(self, path, *, operator_capsule_id=None):
         self.store = DurableJobDocumentStore(path)
@@ -127,25 +142,32 @@ class AgentProfiles:
         normalized = validate_profiles_request(dict(profiles=profiles, default_profile_id=default_profile_id,
             expected_revision=expected_revision, command_id=command_id, preserve_existing=preserve_existing))
         ident = self._owner(principal)
-        if preserve_existing:
-            current = self.read(principal)
-            # On an older revision the store must decide exact-command replay
-            # versus conflict. A new write still uses its original CAS below.
-            if current['revision'] == expected_revision:
-                prior_ids = {row['profile_id'] for row in current['profiles']}
-                if not prior_ids <= {row['profile_id'] for row in normalized}:
-                    raise ValueError('Agent profile saves cannot remove existing profiles; '
-                        'preserve the current catalog. To remove profiles, save the catalog without them with '
-                        'preserve_existing false (application.orchestrators.manage action profiles_save)')
-        # Namespace command IDs by authenticated owner; one principal cannot
-        # replay or conflict with another principal's command receipt.
-        command = hashlib.sha256((ident + ":" + identifier(command_id, "command_id")).encode()).hexdigest()
+        # Namespace command IDs by authenticated owner and preservation mode so
+        # flipping preserve_existing cannot replay an earlier save receipt.
+        mode_tag = "preserve" if preserve_existing else "replace"
+        command = hashlib.sha256((ident + ":" + mode_tag + ":" + identifier(command_id, "command_id")).encode()).hexdigest()
         doc = {"schema_version": 1, "profiles": normalized, "default_profile_id": default_profile_id}
-        if expected_revision == 0:
-            snapshot = self.store.create(ident, doc, document_schema="agent.creation-profiles",
-                document_schema_version=1, command_id=command)
-        else:
-            snapshot = self.store.save(ident, doc, expected_revision=expected_revision, command_id=command)
+        with _profile_write_lock(getattr(self.store, "database_path", id(self.store))):
+            if preserve_existing:
+                current = self.read(principal)
+                if current['revision'] < expected_revision:
+                    raise JobDocumentConflict(
+                        "Agent profile revision mismatch",
+                        current_revision=current['revision'],
+                    )
+                # On an older revision the store decides exact-command replay
+                # versus conflict; any matched replay already passed preservation.
+                if current['revision'] == expected_revision:
+                    prior_ids = {row['profile_id'] for row in current['profiles']}
+                    if not prior_ids <= {row['profile_id'] for row in normalized}:
+                        raise ValueError('Agent profile saves cannot remove existing profiles; '
+                            'preserve the current catalog. To remove profiles, save the catalog without them with '
+                            'preserve_existing false (application.orchestrators.manage action profiles_save)')
+            if expected_revision == 0:
+                snapshot = self.store.create(ident, doc, document_schema="agent.creation-profiles",
+                    document_schema_version=1, command_id=command)
+            else:
+                snapshot = self.store.save(ident, doc, expected_revision=expected_revision, command_id=command)
         return {**thaw_json_value(snapshot.document), "revision": snapshot.revision}
 
 

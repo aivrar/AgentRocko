@@ -53,8 +53,29 @@ pub fn stage(state: &Path, journal: &ActivationJournal, archive: &Path, persiste
     atomic_write(&path, rows.as_bytes())
 }
 
+fn validate_if_present(root: &Path, path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || meta.file_attributes() & 0x400 != 0 {
+                return Err(fail("Linked Linux recovery path"));
+            }
+            plain(root, path)?;
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn read(state: &Path, journal: &ActivationJournal, path: &Path, verify: bool) -> Result<Option<Backup>> {
-    if !path.exists() && !path.is_symlink() { return Ok(None); }
+    let previous = path.with_file_name(format!(
+        ".{}.previous",
+        path.file_name().and_then(|v| v.to_str()).ok_or_else(|| fail("Invalid Linux recovery path"))?
+    ));
+    let has_live = validate_if_present(state, path)?;
+    let has_previous = validate_if_present(state, &previous)?;
+    if !has_live && !has_previous { return Ok(None); }
+    if has_previous { super::recover_atomic_file(path)?; }
     plain(state, path)?;
     let raw = read_bounded(path, 4096)?;
     let text = std::str::from_utf8(&raw).map_err(|_| fail("Invalid Linux recovery encoding"))?;
@@ -210,6 +231,16 @@ mod tests {
         fs::remove_file(&archive)?;
         discard(&state, &journal)?;
         assert!(!persistent.exists());
+        // A crash between atomic_write's rename to .previous and moving the new receipt into place still recovers.
+        fs::write(&archive, b"old live source")?; fs::write(&persistent, b"persistent state")?;
+        stage(&state, &journal, &archive, &persistent)?;
+        let live_path = receipt(&state, &journal)?;
+        fs::rename(&live_path, journal.backup_root.join(".wsl-live.guard.previous"))?;
+        let recovered = load(&state, &journal)?.ok_or_else(|| fail("missing .previous recovery backup"))?;
+        assert_eq!(recovered.archive, archive);
+        assert!(live_path.exists());
+        discard(&state, &journal)?;
+        assert!(load(&state, &journal)?.is_none());
         fs::remove_dir_all(&state)?;
         Ok(())
     }

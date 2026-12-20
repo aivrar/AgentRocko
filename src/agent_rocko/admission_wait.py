@@ -28,6 +28,8 @@ def _next_release(broker: Any, seen: int, cancellation: CancellationSignal) -> i
         if cancellation.is_set():
             raise_model_cancellation(cancellation)
         current = broker.wait_for_release(seen, _TICK_SECONDS)
+        if cancellation.is_set():
+            raise_model_cancellation(cancellation)
         if current != seen or time.monotonic() >= retry_at:
             return current
 

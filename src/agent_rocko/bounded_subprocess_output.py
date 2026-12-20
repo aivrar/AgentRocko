@@ -162,13 +162,13 @@ class BoundedSubprocessLogFile:
     def check_now(self) -> bool:
         """Apply one size check; return whether the file was rotated."""
 
-        self._prepare_path()
         try:
+            self._prepare_path()
             if not self.path.exists() or self.path.stat().st_size <= self.max_file_bytes:
                 return False
             self._retain_and_truncate()
             return True
-        except OSError as error:
+        except (OSError, BoundedSubprocessOutputError) as error:
             with self._lock:
                 self._last_error = f"{type(error).__name__}: {str(error)[:512]}"
             return False

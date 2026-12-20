@@ -97,6 +97,16 @@ def _js_locator(args: Mapping[str, Any]) -> str:
     return expr
 
 
+def _upload_files(args: Mapping[str, Any]) -> list[str]:
+    raw = args.get("files")
+    if raw is None:
+        return []
+    if isinstance(raw, (str, bytes, bytearray)):
+        text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else raw
+        return [text] if text else []
+    return [str(name) for name in raw]
+
+
 def _python_lines(records: Sequence[Mapping[str, Any]]) -> list[str]:
     lines: list[str] = []
     for record in records:
@@ -119,7 +129,7 @@ def _python_lines(records: Sequence[Mapping[str, Any]]) -> list[str]:
         elif action in {"click", "check", "uncheck", "hover"}:
             lines.append(f"    {locator}.{action}()")
         elif action == "upload":
-            names = [str(name) for name in args.get("files") or ()]
+            names = _upload_files(args)
             lines.append(f"    {locator}.set_input_files({names!r})  # files exported from AR artifacts")
         else:
             lines.append(f"    # {action}: {dict(args)!r}")
@@ -148,7 +158,7 @@ def _js_lines(records: Sequence[Mapping[str, Any]]) -> list[str]:
         elif action in {"click", "check", "uncheck", "hover"}:
             lines.append(f"  await {locator}.{action}();")
         elif action == "upload":
-            names = json.dumps([str(name) for name in args.get("files") or ()])
+            names = json.dumps(_upload_files(args))
             lines.append(f"  await {locator}.setInputFiles({names}); // files exported from AR artifacts")
         else:
             lines.append(f"  // {action}: {json.dumps(dict(args), sort_keys=True)}")
@@ -174,7 +184,7 @@ def _gherkin_lines(records: Sequence[Mapping[str, Any]]) -> list[str]:
         elif action == "screenshot":
             lines.append(f"  When I take a screenshot named {_gherkin_quote(args.get('path', 'screenshot'))}")
         elif action == "upload":
-            names = ", ".join(str(name) for name in args.get("files") or ())
+            names = ", ".join(_upload_files(args))
             lines.append(f"  When I upload {_gherkin_quote(names)} to {target}")
         else:
             lines.append(f"  # {action}: {json.dumps(dict(args), sort_keys=True)}")

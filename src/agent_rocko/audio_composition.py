@@ -59,9 +59,10 @@ def composition_duration(composition, sources):
             'probed duration', 0.000001, 604800,
         )
         end = segment['end_seconds'] if segment['end_seconds'] is not None else duration
-        if end > duration + 0.01 or end - segment['start_seconds'] <= composition['crossfade_seconds']:
+        if (segment['start_seconds'] >= duration or end > duration + 0.01
+                or min(end, duration) - segment['start_seconds'] <= composition['crossfade_seconds']):
             raise ValueError('composition trim exceeds the source or is too short for the crossfade')
-        total += end - segment['start_seconds']
+        total += min(end, duration) - segment['start_seconds']
     total -= composition['crossfade_seconds'] * (len(composition['segments']) - 1)
     if total > 604800:
         raise ValueError('composition output exceeds seven days')
