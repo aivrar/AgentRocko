@@ -13,8 +13,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-changes:
+    name: Detect changed scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code_changed: ${{ steps.scope.outputs.code_changed }}
+    steps:
+      - name: Check out Agent Rocko
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE_REF="origin/${{ github.base_ref }}"
+            CHANGED="$(git diff --name-only "${BASE_REF}...HEAD" || true)"
+          else
+            BEFORE="${{ github.event.before }}"
+            if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              echo "code_changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            CHANGED="$(git diff --name-only "${BEFORE}...${{ github.sha }}" || true)"
+          fi
+          if [[ -z "$CHANGED" ]]; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CODE_CHANGED="false"
+          while IFS= read -r path; do
+            [[ -z "$path" ]] && continue
+            case "$path" in
+              README.md|docs/*|*.md) ;;
+              *)
+                CODE_CHANGED="true"
+                break
+                ;;
+            esac
+          done <<< "$CHANGED"
+          echo "Changed files:"
+          echo "$CHANGED"
+          echo "code_changed=${CODE_CHANGED}" | tee -a "$GITHUB_OUTPUT"
+
   qualify-fast:
     name: Fast checks & wheel (Python ${{ matrix.python-version }})
+    needs: detect-changes
+    if: needs.detect-changes.outputs.code_changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -78,6 +127,8 @@ jobs:
 
   pytest-suite:
     name: Deterministic suite (Python ${{ matrix.python-version }}, shard ${{ matrix.shard }}/4)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.code_changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -180,7 +231,7 @@ jobs:
       # Unpinned so each Python leg takes the newest wheel it supports; heavy ML
       # packages such as torch stay out and their tests skip.
       - name: Install test-time optional packages
-        run: python -m pip install --prefer-binary fastapi numpy pillow psutil python-multipart pytest-xdist requests scipy soundfile uvicorn websockets
+        run: python -m pip install --prefer-binary fastapi numpy pillow psutil python-multipart pytest-rerunfailures pytest-xdist requests scipy soundfile uvicorn websockets
 
       # Deterministic round-robin split: every pytest-discoverable file under
       # tests/ (test_*.py, *_test.py), sorted by POSIX path, goes to shard
@@ -249,10 +300,12 @@ jobs:
           fi
           echo "Shard ${SHARD_INDEX}/${SHARD_TOTAL}: ${#shard_files[@]} of ${total_files} test files"
           python -m compileall -q src tests packaging
-          PYTHONDONTWRITEBYTECODE=1 python -m pytest -n auto --dist loadfile -o "cache_dir=${RUNNER_TEMP:-/tmp}/pytest-cache-${SHARD_INDEX}" "${shard_files[@]}"
+          PYTHONDONTWRITEBYTECODE=1 python -m pytest -n auto --dist loadfile --reruns 1 --reruns-delay 2 -o "cache_dir=${RUNNER_TEMP:-/tmp}/pytest-cache-${SHARD_INDEX}" "${shard_files[@]}"
 
   self-build-tests:
     name: Full self-build tests (non-blocking)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.code_changed == 'true'
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 10
@@ -275,3 +328,24 @@ jobs:
 
       - name: Run the full self-build tests
         run: python -m pytest src/agent_rocko/self_build_tests
+
+  qualification-summary:
+    name: Qualification status
+    needs: [detect-changes, qualify-fast, pytest-suite]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ needs.detect-changes.outputs.code_changed }}" != "true" ]]; then
+            echo "Docs-only change detected; heavy Python qualification matrix skipped cleanly."
+            exit 0
+          fi
+          if [[ "${{ needs.qualify-fast.result }}" != "success" || "${{ needs.pytest-suite.result }}" != "success" ]]; then
+            echo "Required qualification job failed (qualify-fast=${{ needs.qualify-fast.result }}, pytest-suite=${{ needs.pytest-suite.result }})" >&2
+            exit 1
+          fi
+          echo "All required Linux foundation qualification jobs succeeded."

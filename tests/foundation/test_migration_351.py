@@ -1,6 +1,7 @@
 """Source351: runtime-disk migration on stand-ins (no mount). Every tree here is under the test's own tmp folder; the
 storage object is a stand-in (verify_volume returns a tmp folder, bind records its call); quiesce is AR's real one
 against a stand-in state. Nothing reads or writes /var/lib, /var/cache, /run or any path AR uses."""
+import gc
 import hashlib
 import importlib.util
 import json
@@ -160,6 +161,7 @@ def test_one_entry_costs_less_memory_than_the_bound_assumes(tmp_path):
     quiet = m.Progress(out=lambda text: None)
     peaks = []
     for _run in ('fresh', 'resume'):
+        gc.collect()
         tracemalloc.start()
         tracemalloc.reset_peak()
         baseline = tracemalloc.get_traced_memory()[0]
