@@ -784,28 +784,6 @@ class SettingsAuthority:
             else positive_integer(observed_at_ns, "observed_at_ns")
         )
         normalized_changes = normalize_changes(changes)
-        prepared: list[
-            tuple[SettingChange, SettingDefinition, bytes | None, str | None]
-        ] = []
-        for change in normalized_changes:
-            definition = self.definitions.get(change.key)
-            if definition is None:
-                raise ValueError(f"unknown setting key: {change.key}")
-            if definition.sensitivity == "secret":
-                raise SettingsSecretRejected(
-                    f"{change.key} belongs in the secret authority, not Settings"
-                )
-            if scope.kind not in definition.allowed_scopes:
-                raise ValueError(f"{change.key} is not allowed in {scope.kind} scope")
-            if change.operation == "set":
-                normalized_value = definition.validate_value(change.value)
-                raw = canonical_json(normalized_value)
-                prepared.append(
-                    (change, definition, raw, hashlib.sha256(raw).hexdigest())
-                )
-            else:
-                prepared.append((change, definition, None, None))
-
         command = {
             "action": action,
             "scope": scope.as_dict(),
@@ -831,6 +809,28 @@ class SettingsAuthority:
                     if replay is not None:
                         connection.execute("COMMIT")
                         return replay
+                prepared: list[
+                    tuple[SettingChange, SettingDefinition, bytes | None, str | None]
+                ] = []
+                for change in normalized_changes:
+                    definition = self.definitions.get(change.key)
+                    if definition is None:
+                        raise ValueError(f"unknown setting key: {change.key}")
+                    if definition.sensitivity == "secret":
+                        raise SettingsSecretRejected(
+                            f"{change.key} belongs in the secret authority, not Settings"
+                        )
+                    if scope.kind not in definition.allowed_scopes:
+                        raise ValueError(f"{change.key} is not allowed in {scope.kind} scope")
+                    if change.operation == "set":
+                        normalized_value = definition.validate_value(change.value)
+                        raw = canonical_json(normalized_value)
+                        prepared.append(
+                            (change, definition, raw, hashlib.sha256(raw).hexdigest())
+                        )
+                    else:
+                        prepared.append((change, definition, None, None))
+
                 current_revision = self._scope_revision(connection, scope)
                 if current_revision != expected_revision:
                     raise SettingsConflict(
