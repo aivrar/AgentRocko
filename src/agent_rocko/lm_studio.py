@@ -276,8 +276,8 @@ class LMStudioManagement:
                 raise RuntimeError("LM Studio management was cancelled")
             if time.monotonic() >= deadline:
                 raise TimeoutError("LM Studio management exceeded its deadline")
-        check()
         try:
+            check()
             resolve = getattr(self.transport, "endpoint_with_control", None)
             endpoint = (resolve(check_active=check, deadline=deadline) if callable(resolve) else self.api_endpoint)
             check()
