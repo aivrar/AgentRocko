@@ -573,9 +573,29 @@ def build_workspace_experiment_application_service_bindings(
                 if action == 'experiment':
                     return receipt
                 branch = WorkspaceExperimentAuthority(authority.database_path,
-                    workspace_root=experiment_root(authority,ident),artifact_store=authority.artifact_store)
-                return {'experiment_id':ident, 'comparison':branch.compare_checkpoint(
-                    receipt['checkpoint_id'],cancel_check=context.cancelled)}
+                    workspace_root=experiment_root(authority, ident), artifact_store=authority.artifact_store)
+                checkpoint_id = receipt['checkpoint_id']
+                if receipt.get('file_modes') != 'owner_read_write_preserve_execute':
+                    comparison = branch.compare_checkpoint(checkpoint_id, cancel_check=context.cancelled)
+                else:
+                    from .workspace_experiments import _agent_capture
+
+                    checkpoint = branch.get_snapshot(checkpoint_id)
+                    if checkpoint['snapshot_kind'] != 'checkpoint':
+                        raise ValueError('comparison source must be a checkpoint')
+                    # Compare permissions against the mode used to restore the copy.
+                    baseline = [
+                        {**row, 'mode': 0o666 if os.name == 'nt' else 0o600 | (row['mode'] & 0o111)}
+                        for row in checkpoint['files']
+                    ]
+                    files, _ = branch._scan(
+                        tuple(checkpoint['selected_paths']), store_artifacts=False, owner_id=None,
+                        cancel_check=context.cancelled, agent=_agent_capture(checkpoint['created_by']),
+                        compare=bool(baseline),
+                    )
+                    branch.require_deleted_means_gone(baseline, files)
+                    comparison = branch._comparison({**checkpoint, 'files': baseline}, files, observed_snapshot_id=None)
+                return {'experiment_id': ident, 'comparison': comparison}
             if action == "list":
                 if not set(payload) <= {"action", "after_snapshot_id", "limit"}:
                     raise ValueError("request fields are invalid")
