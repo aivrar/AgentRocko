@@ -46,6 +46,7 @@ export function createArtifactBudgetPanel(element, application) {
       if (write) {
         const policy = {categories: {}};
         for (const [key, input] of fields) {
+          if (input.validity && input.validity.badInput) throw new Error("Use positive limits, blank for no cap, and a nonnegative free-space reserve.");
           const amount = input.value.trim() === "" ? null : Math.round(Number(input.value) * 1073741824);
           if ((key === "minimum_free_bytes" && amount === null) || (amount !== null && (!Number.isSafeInteger(amount) || amount < 0 || (key !== "minimum_free_bytes" && amount === 0)))) throw new Error("Use positive limits, blank for no cap, and a nonnegative free-space reserve.");
           if (["total_bytes", "minimum_free_bytes"].includes(key)) policy[key] = amount;

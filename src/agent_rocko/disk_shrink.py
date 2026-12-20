@@ -162,7 +162,13 @@ def write_request(line: str, environ: Mapping[str, str] | None = None) -> None:
             raise ValueError("Another shrink request is still waiting for the Windows guardian; ask again after it has "
                              "taken it (it does at its next check or when Agent Rocko closes)")
 
-    guardian_options.leave(folder, REQUEST, line, check=check_waiting)
+    try:
+        guardian_options.leave(folder, REQUEST, line, check=check_waiting)
+    except OSError as error:
+        raise ValueError(
+            "Could not save the shrink request for the Windows guardian. "
+            "Check free disk space and permissions in the Agent Rocko folder."
+        ) from error
 
 
 # --- what the guardian reported and what is measured here -----------------------------------------------------------

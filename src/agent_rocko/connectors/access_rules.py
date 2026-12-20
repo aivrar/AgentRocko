@@ -106,7 +106,12 @@ def normalize_access_rules(value: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def require_account_access(connection: Mapping[str, Any], caller: ConnectorCaller) -> dict[str, Any]:
-    rules = normalize_access_rules(connection.get('policy', {}).get('agent_access', {}))
+    if not isinstance(connection, Mapping):
+        raise ConnectorPolicyError('Account connection record must be an object')
+    policy = connection.get('policy', {})
+    if not isinstance(policy, Mapping):
+        raise ConnectorPolicyError('Account access policy must be an object')
+    rules = normalize_access_rules(policy.get('agent_access', {}))
     if not isinstance(caller, ConnectorCaller):
         raise ConnectorPolicyError('A trusted account caller is required')
     if caller.local_ui:

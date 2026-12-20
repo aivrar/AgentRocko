@@ -105,7 +105,7 @@ def _check_cancel(cancel_check: Callable[[], bool] | None) -> None:
         raise ComfyWorkflowParameterCancelled("workflow materialization was cancelled")
 
 
-def _scalar_kind(value: Any, *, field: str) -> str:
+def _scalar_kind(value: Any, *, field: str, check_size: bool = True) -> str:
     if value is None:
         kind = "null"
     elif isinstance(value, bool):
@@ -120,11 +120,12 @@ def _scalar_kind(value: Any, *, field: str) -> str:
         kind = "string"
     else:
         raise ComfyWorkflowParameterError(f"{field} must be a JSON scalar")
-    _canonical_bytes(
-        value,
-        maximum=MAX_COMFY_WORKFLOW_PARAMETER_VALUE_BYTES,
-        label=field,
-    )
+    if check_size:
+        _canonical_bytes(
+            value,
+            maximum=MAX_COMFY_WORKFLOW_PARAMETER_VALUE_BYTES,
+            label=field,
+        )
     return kind
 
 
@@ -146,7 +147,7 @@ def _compatible_scalar(
         raise ComfyWorkflowParameterError(
             f"{field} is a graph edge and cannot be parameterized"
         )
-    existing_kind = _scalar_kind(existing, field=f"{field} existing value")
+    existing_kind = _scalar_kind(existing, field=f"{field} existing value", check_size=False)
     replacement_kind = _scalar_kind(replacement, field=f"{field} value")
     if allow_fractional and existing_kind == "integer":
         existing_kind = "number"

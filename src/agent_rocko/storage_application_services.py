@@ -598,9 +598,10 @@ class StorageService:
         def work():
             value = self.engine.plan(self.state_root, categories, None, artifact_store=self.artifact_store,
                                      owner_state=self.owner_state, deadline_seconds=deadline_seconds, clock=clock)
+            truncated = bool(value.get("truncated"))
             view = {"categories": categories, "planned": value["total_count"], "planned_bytes": value["total_bytes"],
                     "settings_unreadable": value["settings_unreadable"], "applied": False, "freed_bytes": 0,
-                    "stopped": stopped()}
+                    "stopped": stopped() or truncated}
             if value["settings_unreadable"] or not value["total_count"] or stopped():
                 return view
             result = self.engine.apply(self.state_root, value, value["review_sha256"],
@@ -608,7 +609,7 @@ class StorageService:
                                        log=self.log, deadline_seconds=deadline_seconds, stop_check=stopped,
                                        totals=totals)
             return {**view, "applied": True, "freed_bytes": result["freed_bytes"],
-                    "stopped": bool(result.get("stopped"))}
+                    "stopped": bool(result.get("stopped")) or truncated}
         run, thread = self._start("keeper", work)
         stop_seen = None
         while thread.is_alive():

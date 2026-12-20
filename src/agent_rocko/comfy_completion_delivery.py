@@ -181,9 +181,20 @@ class ComfyCompletionDelivery:
             if not isinstance(outputs, (tuple, list)):
                 raise ValueError('Comfy completion output receipts are missing')
             for output in outputs:
-                manifest = self.comfy.artifact_store.get(output['artifact_id'])
-                if (manifest is None or manifest.sha256 != output['sha256']
-                        or manifest.size_bytes != output['size_bytes'] or not same_verified_media_type(manifest.media_type, output['media_type'])):
+                if not isinstance(output, Mapping):
+                    raise ValueError('Comfy completion output receipt is malformed')
+                artifact_id = output.get('artifact_id')
+                sha256 = output.get('sha256')
+                size_bytes = output.get('size_bytes')
+                media_type = output.get('media_type')
+                if (not isinstance(artifact_id, str) or not artifact_id
+                        or not isinstance(sha256, str)
+                        or type(size_bytes) is not int
+                        or not isinstance(media_type, str)):
+                    raise ValueError('Comfy completion output receipt is malformed')
+                manifest = self.comfy.artifact_store.get(artifact_id)
+                if (manifest is None or manifest.sha256 != sha256
+                        or manifest.size_bytes != size_bytes or not same_verified_media_type(manifest.media_type, media_type)):
                     raise ValueError('Comfy completion output differs from its artifact')
                 if manifest.artifact_id not in ids:
                     ids.append(manifest.artifact_id)

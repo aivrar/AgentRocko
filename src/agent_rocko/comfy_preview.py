@@ -126,6 +126,10 @@ def observe_preview(instance: ComfyPrivateInstance, *, prompt_id: str, client_id
                             continue
                         running = [(node, state) for node, state in nodes.items()
                                    if isinstance(state, dict) and state.get('state') == 'running']
+                        if len(running) == 0:
+                            result['node_id'] = None
+                            result['progress_fraction'] = None
+                            continue
                         if len(running) != 1:
                             continue
                         node, state = running[0]

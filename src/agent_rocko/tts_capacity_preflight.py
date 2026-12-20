@@ -29,6 +29,14 @@ def review_tts_capacity(
     """Review a load without starting a gateway, worker, or CUDA context."""
     if model not in TTS_MODEL_VRAM_ESTIMATE_GB:
         raise ValueError("Unknown speech model")
+    if isinstance(requested_device, str):
+        normalized_device = requested_device.strip().lower()
+        if normalized_device in ("", "auto"):
+            requested_device = None
+        elif normalized_device == "cuda":
+            requested_device = "cuda:0"
+        else:
+            requested_device = normalized_device
     precision = normalize_precision(model, precision)
     placement = normalize_part_placement(model, placement, requested_device=requested_device)
 

@@ -190,7 +190,12 @@ class ConnectionSnapshot:
 
 def validate_connection_snapshot(value: Any) -> tuple[str, ...]:
     if isinstance(value, ConnectionSnapshot):
-        fields: Mapping[str, Any] = value.as_dict()
+        fields: Mapping[str, Any] = {
+            "schema_version": value.schema_version,
+            "session": value.session,
+            "cursor": value.cursor,
+            "state": value.state,
+        }
     else:
         fields, issues = _exact_fields(value, _SNAPSHOT_FIELDS, "connection snapshot")
         if fields is None:
@@ -267,7 +272,14 @@ class ConnectionEvent:
 
 def validate_connection_event(value: Any) -> tuple[str, ...]:
     if isinstance(value, ConnectionEvent):
-        fields: Mapping[str, Any] = value.as_dict()
+        fields: Mapping[str, Any] = {
+            "schema_version": value.schema_version,
+            "session": value.session,
+            "cursor": value.cursor,
+            "event_type": value.event_type,
+            "changes": value.changes,
+            "removed_keys": value.removed_keys,
+        }
     else:
         fields, issues = _exact_fields(value, _EVENT_FIELDS, "connection event")
         if fields is None:

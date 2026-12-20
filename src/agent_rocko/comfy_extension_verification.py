@@ -6,12 +6,38 @@ does not claim that every node executes correctly or load any model weights.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 import time
 
 from .comfy_api import ComfyPrivateApiClient, ComfyPrivateInstance
 from .comfy_extensions import ComfyExtensionError, ComfyExtensionInventory
 from .comfy_workflow_runtime import MAX_COMFY_DISCOVERY_RESULTS
 from .component_transaction import component_execution_lock
+
+
+MAX_VERIFICATION_JOURNAL_BYTES = 64 * 1024 - 64
+
+
+def _assert_latest_completed(publication, name, transaction_id, published_at):
+    transactions = getattr(publication, 'transactions', None)
+    if transactions is None or not transactions.is_dir():
+        return
+    for entry in transactions.glob('*.json'):
+        other_id = entry.stem
+        if other_id == transaction_id:
+            continue
+        try:
+            other = publication._load(other_id)
+        except Exception:
+            continue
+        if other.get('phase') != 'completed':
+            continue
+        other_plan = other.get('plan')
+        if not isinstance(other_plan, Mapping) or other_plan.get('name') != name:
+            continue
+        other_published = other.get('published_at_ns', other.get('updated_at_ns', 0))
+        if isinstance(other_published, int) and other_published >= published_at:
+            raise ComfyExtensionError('Only the current completed installation can be verified')
 
 
 def node_names(value):
@@ -34,6 +60,7 @@ def verify_extension_nodes(directory, operation_id, transaction_id, instance_id,
         raise ComfyExtensionError('Only the current completed installation can be verified')
     plan = journal['plan']
     published_at = journal.get('published_at_ns', journal['updated_at_ns'])
+    _assert_latest_completed(publication, plan['name'], transaction_id, published_at)
 
     def observe_worker():
         check_active()
@@ -95,7 +122,19 @@ def verify_extension_nodes(directory, operation_id, transaction_id, instance_id,
             current_journal = publication._load(transaction_id)
             if current_journal['phase'] != 'completed' or publication._installed(plan['name']) != component:
                 raise ComfyExtensionError('The extension changed during verification')
+            _assert_latest_completed(publication, plan['name'], transaction_id, published_at)
             current_journal['published_at_ns'] = published_at
             current_journal['verification'] = result
+            candidate_size = len(
+                json.dumps(
+                    {**current_journal, 'phase': 'completed', 'updated_at_ns': time.time_ns()},
+                    indent=2,
+                    sort_keys=True,
+                ).encode('utf-8')
+            )
+            if candidate_size > MAX_VERIFICATION_JOURNAL_BYTES:
+                raise ComfyExtensionError(
+                    'The verification receipt exceeds the publication journal size limit; verify fewer node class names'
+                )
             publication._save(current_journal, 'completed')
         return result

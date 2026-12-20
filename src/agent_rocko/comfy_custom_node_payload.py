@@ -265,11 +265,21 @@ def qualified_comfy_custom_node_directory(
     for the bundled checkout must never activate nodes in an arbitrary override,
     while AR's own verified isolated ``omni.comfyui`` runtime explicitly opts in.
     """
-    product_root = Path(source_root).resolve(strict=True)
-    if not allow_managed_runtime and (
-        Path(comfy_root).resolve(strict=True) != product_root / "engines/comfy/upstream"
-    ):
-        return None
+    try:
+        product_root = Path(source_root).resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise ComfyCustomNodePayloadError(
+            f"Comfy source root is missing: {source_root}"
+        ) from exc
+    if not allow_managed_runtime:
+        try:
+            resolved_comfy = Path(comfy_root).resolve(strict=True)
+        except FileNotFoundError as exc:
+            raise ComfyCustomNodePayloadError(
+                f"Comfy checkout root is missing: {comfy_root}"
+            ) from exc
+        if resolved_comfy != product_root / "engines/comfy/upstream":
+            return None
     evidence = verify_comfy_custom_node_payload(
         manifest_path=product_root / COMFY_CUSTOM_NODE_PAYLOAD_MANIFEST,
         source_root=product_root,

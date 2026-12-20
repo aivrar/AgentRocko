@@ -451,7 +451,7 @@ impl Seam for Real {
         let (subkey, wide_name) = (wide(OsStr::new(RUN_KEY)), wide(OsStr::new(name)));
         // SAFETY: both names are NUL-terminated for the call.
         let status = unsafe { RegDeleteKeyValueW(key(), subkey.as_ptr(), wide_name.as_ptr()) };
-        status == 0 || self.run_value(name).is_none()
+        delete_run_status_confirmed_absent(status)
     }
 
     fn startup_turned_off(&mut self, name: &str) -> bool {
@@ -544,5 +544,26 @@ impl Seam for Real {
 
     fn now_ns(&mut self) -> u128 {
         super::now_ns().unwrap_or_default()
+    }
+}
+
+/// Only `ERROR_SUCCESS` (0), `ERROR_FILE_NOT_FOUND` (2), and `ERROR_PATH_NOT_FOUND` (3)
+/// prove the startup value is absent; access or policy failures must return false.
+const fn delete_run_status_confirmed_absent(status: i32) -> bool {
+    matches!(status, 0 | 2 | 3)
+}
+
+#[cfg(test)]
+mod delete_run_tests {
+    use super::delete_run_status_confirmed_absent;
+
+    #[test]
+    fn confirms_only_success_or_not_found() {
+        assert!(delete_run_status_confirmed_absent(0));
+        assert!(delete_run_status_confirmed_absent(2));
+        assert!(delete_run_status_confirmed_absent(3));
+        assert!(!delete_run_status_confirmed_absent(5));
+        assert!(!delete_run_status_confirmed_absent(1630));
+        assert!(!delete_run_status_confirmed_absent(-1));
     }
 }
