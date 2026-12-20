@@ -141,6 +141,14 @@ def test_a_value_is_kept_whole_or_named_never_cut_or_copied(tmp_path):
 
 # --- Searched only when named; otherwise exactly as before -------------------------------------------------------------
 
+def _strip_timing_ms(value):
+    if isinstance(value, dict):
+        return {k: _strip_timing_ms(v) for k, v in value.items() if not k.endswith("_ms")}
+    if isinstance(value, list):
+        return [_strip_timing_ms(item) for item in value]
+    return value
+
+
 @pytest.mark.parametrize("payload", [{}, {"limit": 1}, {"stores": ["main", "reads"]}, {"action": "event_types"},
                                      {"task_id": "wf-main"}, {"since_ns": BASE + 20}, {"stores": ["reads"]},
                                      {"stores": ["reads"], "action": "event_types"}])
@@ -150,7 +158,9 @@ def test_a_search_that_does_not_name_the_guardian_is_answered_as_before(tmp_path
     without = _handler(tmp_path / "b", None)(_Context(), dict(payload))
     assert "guardian" not in json.dumps(with_file["searched"])
     assert with_file["searched"]["index"]["state"] == "off"  # Fix G4: what _index_ready says (no index here).
-    assert json.dumps(with_file, sort_keys=True) == json.dumps(without, sort_keys=True)
+    assert json.dumps(_strip_timing_ms(with_file), sort_keys=True) == json.dumps(
+        _strip_timing_ms(without), sort_keys=True
+    )
 
 
 def test_the_guardian_answers_beside_main_and_both_page_by_time(sample):
