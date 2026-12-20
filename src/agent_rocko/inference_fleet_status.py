@@ -1076,9 +1076,24 @@ def _fleet_status_summary(full: Mapping[str, Any]) -> dict[str, Any]:
         for name, rows in lists.items():
             result[name] = rows[:limit]
             result[name + "_more"] = max(0, len(rows) - limit)
-        if limit == 0 or _encoded_size(result) <= FLEET_STATUS_SUMMARY_BYTES:
+        if _encoded_size(result) <= FLEET_STATUS_SUMMARY_BYTES:
             return result
+        if limit == 0:
+            break
         limit //= 2
+
+    coordinates = scheduler.get("source_coordinates", [])
+    shown = len(coordinates)
+    while shown:
+        shown //= 2
+        result["global_scheduler_waiting"] = {
+            **scheduler,
+            "source_coordinates": coordinates[:shown],
+            "source_coordinates_omitted": len(coordinates) - shown,
+        }
+        if _encoded_size(result) <= FLEET_STATUS_SUMMARY_BYTES:
+            break
+    return result
 
 
 def fleet_status_view(full: Mapping[str, Any], payload: Mapping[str, Any], *, default_view: str) -> dict[str, Any]:
