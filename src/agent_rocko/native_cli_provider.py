@@ -1416,9 +1416,12 @@ def _normalized_native_tool_response(
             elif isinstance(exc, UnicodeError):
                 detail = "arguments contain invalid text"
             elif isinstance(exc, BoundedJsonError):
-                detail = ("arguments exceed their byte limit"
-                          if str(exc) == "durable JSON exceeds max_bytes"
-                          else "arguments contain ambiguous JSON")
+                if str(exc) == "durable JSON exceeds max_bytes":
+                    detail = "arguments exceed their byte limit"
+                elif str(exc).startswith("non-standard JSON constant:"):
+                    detail = "arguments must be finite JSON"
+                else:
+                    detail = "arguments contain ambiguous JSON"
             else:
                 detail = {
                     "tool call_id must be a bounded opaque identifier": "call ID is invalid",
