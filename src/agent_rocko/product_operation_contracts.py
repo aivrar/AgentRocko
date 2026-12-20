@@ -533,13 +533,11 @@ class ProductEventPage:
         }
 
 
-def _generation(
-    snapshot: DurableOperationGraphSnapshot, authority: DurableOperationGraphAuthority
-) -> str:
+def _generation(authority: DurableOperationGraphAuthority) -> str:
     session = authority.session
     material = (
         f"{session.service_id}\0{session.build_id}\0{session.instance_id}\0"
-        f"{session.session_id}\0{snapshot.operation_id}"
+        f"{session.session_id}\0{authority.operation_id}"
     ).encode("utf-8")
     return "gen-" + hashlib.sha256(material).hexdigest()[:24]
 
@@ -700,7 +698,7 @@ def project_durable_operation_graph(
     snapshot, stream_sequence, _ = authority.snapshot_with_stream_position()
     if snapshot is None:
         return None
-    generation = _generation(snapshot, authority)
+    generation = _generation(authority)
     jobs = tuple(_job_projection(snapshot, state) for state in snapshot.workloads)
     state = snapshot.status
     phase = {
@@ -868,6 +866,10 @@ class DurableGraphProjectionSource:
         limit: int,
         generation: str | None,
     ) -> ProductEventPage:
+        if generation is not None and generation != _generation(self.authority):
+            # A cursor from another generation cannot index this stream.
+            _nonnegative(after_cursor, "after_sequence")
+            after_cursor = 0
         page = self.authority.event_store.read_stream_page(
             self.authority.stream_id,
             after_sequence=after_cursor,
@@ -935,7 +937,7 @@ class DurableGraphProjectionSource:
         return ProductSchedulerSourceSnapshot(
             schema_version=PRODUCT_OPERATION_SCHEMA_VERSION,
             operation_id=snapshot.operation_id,
-            source_generation=_generation(snapshot, self.authority),
+            source_generation=_generation(self.authority),
             source_revision=snapshot.revision,
             source_event_cursor=stream_sequence,
             graph_id=snapshot.graph.graph_id,
