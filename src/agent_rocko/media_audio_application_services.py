@@ -843,6 +843,14 @@ class MediaAudioRuntime:
         for path in self._staging_paths(output):
             path.unlink(missing_ok=True)
 
+    def _cleanup_completed_output(self, output: Path) -> None:
+        # The result is durable. A later replay or recovery can retry these unlinks.
+        for path in (output, *self._staging_paths(output)):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
     def _import_output(
         self,
         snapshot: JobDocumentSnapshot,
@@ -933,7 +941,7 @@ class MediaAudioRuntime:
             if not fresh:
                 state = str(snapshot.document.get("state"))
                 if state == "completed":
-                    output.unlink(missing_ok=True)
+                    self._cleanup_completed_output(output)
                     return self._completed(snapshot)
                 if state == "failed":
                     raise ApplicationServiceError(
@@ -1000,9 +1008,6 @@ class MediaAudioRuntime:
                     result=result,
                     artifact_id=str(result["artifact"]["artifact_id"]),
                 )
-                output.unlink(missing_ok=True)
-                self._remove_staging(output)
-                return self._completed(completed)
             except ApplicationServiceError:
                 raise
             except Exception as exc:
@@ -1019,6 +1024,8 @@ class MediaAudioRuntime:
                     f"Strict audio rendering failed ({type(exc).__name__})",
                     status=503,
                 ) from None
+            self._cleanup_completed_output(output)
+            return self._completed(completed)
         finally:
             try:
                 if held_source:
@@ -1046,7 +1053,7 @@ class MediaAudioRuntime:
             plan = dict(snapshot.document.get("plan") or {})
             output = self._temporary_path(operation_id, str(plan.get("output_format")))
             if state == "completed":
-                output.unlink(missing_ok=True)
+                self._cleanup_completed_output(output)
                 return self._completed(snapshot)
             if state == "failed":
                 raise ApplicationServiceError(
@@ -1073,7 +1080,7 @@ class MediaAudioRuntime:
                 result=result,
                 artifact_id=str(result["artifact"]["artifact_id"]),
             )
-            output.unlink(missing_ok=True)
+            self._cleanup_completed_output(output)
             return self._completed(completed)
         finally:
             try:
