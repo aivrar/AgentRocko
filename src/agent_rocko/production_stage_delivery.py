@@ -753,7 +753,9 @@ class ProductionStageDelivery:
                         self._finished[row.document_id] = row.revision
                     continue
                 if self._launch_delivery(saved, notice, saved.document['state'] == 'resume_requested'):
-                    break
+                    # Continue after the launched row so later checkpoints in this page are seen.
+                    self._cursor = checked.cursor if checked is not page[-1] or len(page) == 4 else None
+                    return self._cursor is not None or self._resume_cursor is not None
             except Exception as error:
                 note_failure('production.stage_publish_failed',
                              'A production checkpoint could not be published or started, so the production did not advance on this scan.',
