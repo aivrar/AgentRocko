@@ -900,6 +900,7 @@ def application_service_http_payload(
                 request.query,
                 keep_blank_values=True,
                 strict_parsing=True,
+                errors="strict",
                 max_num_fields=MAX_APPLICATION_SERVICE_QUERY_FIELDS,
             )
             if request.query
