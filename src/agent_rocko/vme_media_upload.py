@@ -159,6 +159,11 @@ class VmeMediaUploadStore:
             if shutil.disk_usage(self.root).free < 2 * (reserved + size_bytes) + MIN_FREE_BYTES:
                 raise VmeMediaUploadError("vme.upload_disk_full", "Not enough free space to stage this media", status=507)
             part = self._part(upload_id)
+            try:
+                if stat.S_ISREG(part.lstat().st_mode):
+                    part.unlink(missing_ok=True)
+            except FileNotFoundError:
+                pass
             descriptor = os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY | _NOFOLLOW, 0o600)
             os.close(descriptor)
             try:

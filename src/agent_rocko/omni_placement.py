@@ -109,17 +109,9 @@ def _process_ids(value: Any, name: str) -> set[int]:
         raise ValueError(f"{name} must be a list or set")
     result: set[int] = set()
     for item in value:
-        if isinstance(item, bool):
+        if isinstance(item, bool) or not isinstance(item, int) or item <= 0:
             raise ValueError(f"{name} contains an invalid process identity")
-        try:
-            process_id = int(item)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                f"{name} contains an invalid process identity"
-            ) from exc
-        if process_id <= 0:
-            raise ValueError(f"{name} contains an invalid process identity")
-        result.add(process_id)
+        result.add(item)
     return result
 
 

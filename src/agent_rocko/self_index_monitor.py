@@ -114,9 +114,12 @@ class SelfIndexMonitor:
         if self.worker is not None:
             self.worker.join(2)
         stopped = self.worker is None or not self.worker.is_alive()
-        if stopped:
-            self.fabric.implementation_graph.watch_publication = (None, None)
-        return {"self_index_stopped": stopped}
+        if not stopped:
+            error = RuntimeError("self-index monitor worker did not stop within timeout")
+            error.log_safe_reason = "ar-self-index thread still alive after 2s join"
+            raise error
+        self.fabric.implementation_graph.watch_publication = (None, None)
+        return {"self_index_stopped": True}
 
     def fail(self, exc):
         if self.stopping.is_set():
@@ -185,7 +188,10 @@ class SelfIndexMonitor:
         if notification is False or (notification is None and time.monotonic() < self.next_metadata):
             return False
         self.next_metadata = time.monotonic() + self.metadata_interval
-        return graph.metadata_changed()
+        try:
+            return graph.metadata_changed(stopping=self.stopping)
+        except TypeError:
+            return graph.metadata_changed()
 
     def _run(self):
         if self._held:

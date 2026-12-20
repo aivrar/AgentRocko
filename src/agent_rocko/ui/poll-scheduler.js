@@ -149,7 +149,10 @@ export class RecursivePollScheduler {
       ? Math.min(Math.max(sample, 0), 1)
       : 0.5;
     const jitter = (normalizedSample * 2 - 1) * this._jitterRatio;
-    return Math.max(MIN_INTERVAL_MS, Math.round(base * (1 + jitter)));
+    return Math.min(
+      this._maximumBackoffMs,
+      Math.max(MIN_INTERVAL_MS, Math.round(base * (1 + jitter)))
+    );
   }
 
   _run(epoch) {

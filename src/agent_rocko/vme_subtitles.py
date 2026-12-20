@@ -233,9 +233,9 @@ def normalize_subtitle_style(value: Any = None) -> dict[str, Any]:
     if not 0 <= box_opacity <= 1:
         raise VmeSubtitleError("text_style.box_opacity must be between 0 and 1")
     style["box_opacity"] = box_opacity
-    if style["align"] not in {"left", "center", "right"}:
+    if not isinstance(style["align"], str) or style["align"] not in {"left", "center", "right"}:
         raise VmeSubtitleError("text_style.align is unsupported")
-    if style["valign"] not in {"top", "middle", "bottom"}:
+    if not isinstance(style["valign"], str) or style["valign"] not in {"top", "middle", "bottom"}:
         raise VmeSubtitleError("text_style.valign is unsupported")
     return style
 

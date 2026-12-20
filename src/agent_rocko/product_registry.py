@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, files
@@ -365,9 +366,11 @@ def _constant(
 def _integer_constant(
     issues: list[ValidationIssue], value: Any, path: str, expected: int
 ) -> None:
-    if not isinstance(value, int) or isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or (
+        isinstance(value, float) and (not math.isfinite(value) or not value.is_integer())
+    ):
         _issue(issues, path, "TYPE_MISMATCH", "Field must be an integer.")
-    elif value != expected:
+    elif int(value) != expected:
         _issue(
             issues,
             path,

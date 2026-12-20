@@ -269,6 +269,10 @@ class QualifiedNativeComponentInstaller:
             raise ComponentPlanRejectedError(
                 "reviewed native component plan is stale or was modified"
             )
+        if not current_plan.get("execution_ready", False):
+            raise ComponentPlanRejectedError(
+                "reviewed native component plan is not ready for execution"
+            )
         component = next(
             item for item in current_plan["components"] if item["id"] == lock.component_id
         )

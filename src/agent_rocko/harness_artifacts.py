@@ -313,10 +313,10 @@ def inspect_repository(
                     candidate = Path(directory) / name
                     if candidate.is_symlink():
                         continue
-                    candidates.append(candidate)
                     if len(candidates) + len(records) >= MAX_REPOSITORY_INSPECTION_FILES:
                         truncated = True
                         break
+                    candidates.append(candidate)
                 if truncated:
                     break
         else:

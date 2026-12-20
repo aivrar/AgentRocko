@@ -418,11 +418,11 @@ class NativeCliStartupUpdates:
                                  "A CLI's update run raised an error; the update is reported as failed.",
                                  component="native_cli_startup", error=error, code="update_could_not_run",
                                  correlation={"component_id": component})
-                try:
-                    self._mark(component, "failed", f"Update could not run ({type(error).__name__}). Retry from Runtime updates.",
-                               account_update_notice(component, failure))
-                except (OSError, ValueError):
-                    pass  # observe() reports an invalid/unavailable state explicitly.
+                    try:
+                        self._mark(component, "failed", f"Update could not run ({type(error).__name__}). Retry from Runtime updates.",
+                                   account_update_notice(component, failure))
+                    except (OSError, ValueError):
+                        pass  # observe() reports an invalid/unavailable state explicitly.
         for component in components:
             try:
                 if self._status(component)["phase"] in ACTIVE_PHASES:

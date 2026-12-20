@@ -213,7 +213,7 @@ def turn_row(event_type: str, *, turn, component: str, usage=None, latency_ms=No
         return
     try:
         details = {"turn": _number(turn), **tokens(usage), "latency_ms": _ms(latency_ms), "stream_ms": _ms(stream_ms),
-                   "first_token_ms": _ms(first_token_ms), "tool_call_count": _number(tool_call_count),
+                   "first_output_ms": _ms(first_token_ms), "tool_call_count": _number(tool_call_count),
                    "request_bytes": _number(request_bytes), "response_bytes": _number(response_bytes),
                    "stream_event_count": _number(stream_event_count),
                    "nested": nested if type(nested) is bool else None}

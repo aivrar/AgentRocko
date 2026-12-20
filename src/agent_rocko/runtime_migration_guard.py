@@ -87,7 +87,8 @@ def quiesce(state, *, catalog=None, runtime_sources=None):
                 plain(directory)
                 body = json.loads(_read(directory / 'prepared.json', 8 * 1024 * 1024))
                 from .optional_release_scopes import _digest
-                require(_digest(body) == directory.name and body['component_id'] in components,
+                require(isinstance(body, dict) and _digest(body) == directory.name
+                    and body.get('component_id') in components,
                     'scoped runtime ownership is invalid')
                 stack.enter_context(component_execution_lock(directory / 'state/components', blocking=False))
                 pending_transactions(directory / 'state')

@@ -56,7 +56,7 @@ def validate_spec(value, *, files, python):
             "native inference launcher requires the AR interpreter"
         )
     locked = {row["relative_path"]: row for row in files}
-    destinations = set()
+    destinations: dict[str, int] = {}
     for field, maximum in (
         ("max_expanded_bytes", 8 * 1024**3),
         ("max_expanded_files", 4096),
@@ -99,7 +99,7 @@ def validate_spec(value, *, files, python):
             ):
                 raise ComponentDriverError("native inference member repeats a path")
             sources.add(source)
-            destinations.add(path)
+            destinations[path] = member["mode"]
             digest, size = member["sha256"], member["bytes"]
             if (
                 not isinstance(digest, str)
@@ -122,7 +122,7 @@ def validate_spec(value, *, files, python):
         path = _relative(copy["path"])
         if path in destinations or path == "runtime-manifest.json":
             raise ComponentDriverError("native inference copy repeats a path")
-        destinations.add(path)
+        destinations[path] = copy["mode"]
         total += locked[copy["file"]]["size_bytes"]
     entries = set(destinations) | {"runtime-manifest.json"}
     for path in destinations:
@@ -140,7 +140,7 @@ def validate_spec(value, *, files, python):
     if (
         not isinstance(probe, dict)
         or set(probe) != {"path", "arguments", "contains", "returncodes"}
-        or _relative(probe["path"]) not in destinations
+        or destinations.get(_relative(probe["path"])) != 0o500
         or not isinstance(probe["arguments"], list)
         or len(probe["arguments"]) > 8
         or any(not isinstance(arg, str) or len(arg) > 128 for arg in probe["arguments"])
