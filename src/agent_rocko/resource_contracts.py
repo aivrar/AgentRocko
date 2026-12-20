@@ -983,11 +983,11 @@ def _validate_vram_bytes_by_device(
         return (f"{field}: must be an object",)
 
     issues: list[str] = []
-    for device in sorted(value):
-        amount = value[device]
+    for device in sorted(value, key=lambda name: name if isinstance(name, str) else ""):
         if not isinstance(device, str) or not device:
             issues.append(f"{field}: device identifiers must be non-empty strings")
             continue
+        amount = value[device]
         if isinstance(amount, bool) or not isinstance(amount, int):
             issues.append(
                 f"{field}[{device!r}]: must be a non-negative integer"
@@ -1004,13 +1004,13 @@ def _validate_provider_slots(value: Any, field: str) -> tuple[str, ...]:
     if not isinstance(value, Mapping):
         return (f"{field}: must be an object",)
     issues: list[str] = []
-    for provider in sorted(value):
-        amount = value[provider]
+    for provider in sorted(value, key=lambda name: name if isinstance(name, str) else ""):
         if not isinstance(provider, str) or not provider or len(provider) > 128:
             issues.append(
                 f"{field}: provider identifiers must be 1..128 characters"
             )
             continue
+        amount = value[provider]
         if isinstance(amount, bool) or not isinstance(amount, int):
             issues.append(f"{field}[{provider!r}]: must be a non-negative integer")
         elif amount < 0:
