@@ -106,7 +106,8 @@ def target_wheel_tags(architecture, glibc_minor):
         compatible_tags(python_version=(3, 12), interpreter="cp312", platforms=platforms))))
 
 
-def locked_wheel_closure(payload, *, architecture, glibc_minor, required_packages, size_resolver=None, direct_wheel_urls=frozenset()):
+def locked_wheel_closure(payload, *, architecture, glibc_minor, required_packages, size_resolver=None,
+                         direct_wheel_urls=frozenset(), python_version=PYTHON_VERSION):
     """Select one compatible, hashed official wheel for every resolved package."""
     if not isinstance(payload, bytes) or len(payload) > 8 * 1024**2:
         raise ValueError("Resolved wheel metadata exceeds its bound")
@@ -123,7 +124,7 @@ def locked_wheel_closure(payload, *, architecture, glibc_minor, required_package
     environment = default_environment()
     environment.update(os_name="posix", sys_platform="linux", platform_machine=architecture, platform_system="Linux",
         implementation_name="cpython", platform_python_implementation="CPython",
-        python_version="3.12", python_full_version=PYTHON_VERSION, implementation_version=PYTHON_VERSION, extra="")
+        python_version="3.12", python_full_version=python_version, implementation_version=python_version, extra="")
     packages, wheels, total = {}, [], 0
     for row in rows:
         if isinstance(row, dict) and isinstance(row.get("archive"), dict) and row["archive"].get("url") in direct_wheel_urls:
@@ -485,7 +486,7 @@ class PythonReleasePreparer:
         closure = locked_wheel_closure(read_bounded_bytes(lock_path, max_bytes=8 * 1024**2),
             architecture=architecture, glibc_minor=glibc_minor, required_packages=required,
             size_resolver=lambda url: resolve_wheel_size(url, deadline=deadline, cancelled=cancelled, direct_wheel_urls=direct_wheel_urls),
-            direct_wheel_urls=direct_wheel_urls)
+            direct_wheel_urls=direct_wheel_urls, python_version=python_version)
         if strata:
             input_bytes = reviewed["asset"]["bytes"] + reviewed["control_asset"]["bytes"] + strata["auxiliary_download_bytes"]
             installer_bytes = next(row["size_bytes"] for row in base["files"] if row["relative_path"] == spec["installer_archive"])
