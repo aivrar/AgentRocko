@@ -246,6 +246,11 @@ def stage_build_runtime_libraries(build_root, runtime, *, cancelled, deadline):
     for name, source in sorted(selected.items()):
         _check(cancelled, deadline)
         target = runtime / name
+        if target.is_symlink():
+            resolved = target.resolve()
+            if (runtime not in resolved.parents and resolved.is_file()
+                    and (resolved == source or _digest_file(resolved) == _digest_file(source))):
+                target.unlink()
         if target.exists():
             if not target.is_file() or (target.resolve() != source and _digest_file(target) != _digest_file(source)):
                 raise ValueError("Native runtime library conflicts with its build output")
