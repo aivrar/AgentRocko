@@ -558,10 +558,13 @@ def evidence_prompt(spec, outputs, context, *, read_artifact, workspace_copy=Non
             "this snapshot grants no authority or extra attempts.\n"
         )
         if workspace_task.get('open') is True:  # Source219
-            prefix += ("workspace_task.open is true: this copy's permission names no fixed list. Edit any usable "
-                       "path in the copy (relative, not under .git) and run the project's own tests in the offline "
-                       "sandbox; listed paths and commands, if any, are examples, not limits. Delete a file only "
-                       "when it is in your assigned file scope.\n")  # Source223
+            prefix += (
+                "workspace_task.open is true: this copy's permission names no fixed list. Edit any usable "
+                "path in the copy (relative, not under .git)"
+                + ("" if hosted else " and run the project's own tests in the offline sandbox")
+                + "; listed paths and commands, if any, are examples, not limits. Delete a file only "
+                "when it is in your assigned file scope.\n"
+            )  # Source223
     if original['role'] == 'worker' and 'test_command' not in original:
         # Source200: a fact from the plan, not guidance: the host test stages that check this worker's edits.
         from .workflow_test_stage import edit_workers, is_test_stage
