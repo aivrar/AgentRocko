@@ -7,8 +7,8 @@ function page(after = null, next = after, more = false, omitted = 0) {
     provider_id: "product-operation-directory",
     page: { after_operation_id: after, next_operation_id: next, has_more: more, requested_limit: 25 },
     operations: [], omitted_item_count: omitted,
-    health: { provider_id: "product-operation-directory", state: "available", freshness: "fresh",
-      completeness: more ? "partial" : "complete", observed_at_ns: 1, safe_error_code: null },
+    health: { provider_id: "product-operation-directory", state: omitted > 0 ? "partial" : "available", freshness: "fresh",
+      completeness: more || omitted > 0 ? "partial" : "complete", observed_at_ns: 1, safe_error_code: omitted > 0 ? "operations.omitted" : null },
     watermark: { provider_id: "product-operation-directory", page: { after, next, has_more: more },
       generation: "test-directory", revision: 1, sequence: null, change_token: null, items: [] }
   };
