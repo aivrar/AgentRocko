@@ -86,8 +86,8 @@ class VerificationAuthorityState:
     schema_version: int = VERIFICATION_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if self.schema_version == VERIFICATION_SCHEMA_VERSION:
-            object.__setattr__(self, "schema_version", int(self.schema_version))
+        if self.schema_version is None or (not isinstance(self.schema_version, bool) and self.schema_version == VERIFICATION_SCHEMA_VERSION):
+            object.__setattr__(self, "schema_version", VERIFICATION_SCHEMA_VERSION)
         issues = validate_verification_state(self)
         if issues:
             raise ValueError("; ".join(issues))
