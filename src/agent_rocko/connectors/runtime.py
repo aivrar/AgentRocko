@@ -243,6 +243,8 @@ class ConnectorManager:
             flow = self._flows.get(str(flow_id or ""))
             if not flow:
                 raise ConnectorError("Authorization flow not found")
+            if flow.status not in {"waiting", "exchanging"}:
+                return flow.public_dict()
             flow.cancel.set()
             flow.status = "cancelled"
             flow.error = "Cancelled by user"

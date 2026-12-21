@@ -219,11 +219,12 @@ class DonorSourceArchive:
         root_value = row.get("root")
         if root_value != payload_id:
             raise DonorSourceArchiveError("payload root must equal its payload ID")
-        source_root = (self.archive_root / payload_id).resolve(strict=True)
+        candidate = self.archive_root / payload_id
+        if candidate.is_symlink() or not candidate.is_dir():
+            raise DonorSourceArchiveError("payload root must be a real directory")
+        source_root = candidate.resolve(strict=True)
         if source_root.parent != self.archive_root:
             raise DonorSourceArchiveError("payload root escaped the archive")
-        if source_root.is_symlink() or not source_root.is_dir():
-            raise DonorSourceArchiveError("payload root must be a real directory")
         entries, aggregate, total_bytes, extensions = self._scan_payload(
             payload_id,
             source_root,

@@ -372,14 +372,17 @@ class TurnRecord:
         Source313a: nothing_ran puts the host's plain sentence above the answer in place of the line under it."""
         text = _MODEL_WRITTEN.sub("", result.content).rstrip()
         if nothing_ran:
-            room = MAX_MODEL_CONTENT_CHARS - len(NOTHING_RAN) - 2
-            return replace(result, content=NOTHING_RAN + ("\n\n" + text[:room] if text else ""))
+            room = max(0, MAX_MODEL_CONTENT_CHARS - len(NOTHING_RAN) - 2)
+            return replace(result, content=NOTHING_RAN + ("\n\n" + text[:room] if text and room else ""))
         if quiet and not self.did_work and not self.stops and text == result.content.rstrip():
             return result
         line = self.line()
-        room = MAX_MODEL_CONTENT_CHARS - len(line) - 2
+        max_line = max(3, MAX_MODEL_CONTENT_CHARS // 2)
+        if len(line) > max_line:
+            line = line[: max_line - 3] + "..."
+        room = max(0, MAX_MODEL_CONTENT_CHARS - len(line) - 2)
         # `response_sha256` stays as it is: it covers the bytes the provider sent, not this text.
-        return replace(result, content=(text[:room] + "\n\n" if text else "") + line)
+        return replace(result, content=(text[:room] + "\n\n" if text and room else "") + line)
 
 
 # Source243: what the host says under the reply for each typed stop it knows.
