@@ -97,6 +97,9 @@ _ID_SCHEMA = {"type": "string", "minLength": 1, "maxLength": 256}
 _POSITIVE_SCHEMA = {"type": "integer", "minimum": 1}
 _NONNEGATIVE_SCHEMA = {"type": "integer", "minimum": 0}
 _NULLABLE_ID_SCHEMA = {"oneOf": [_ID_SCHEMA, {"type": "null"}]}
+_NULLABLE_CURSOR_SCHEMA = {
+    "oneOf": [{"type": "string", "minLength": 1, "maxLength": 4096}, {"type": "null"}]
+}
 
 _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
     "agent_graph.list": (
@@ -304,7 +307,7 @@ _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
             {
                 "query": {"type": "string", "minLength": 1, "maxLength": 4096},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_HISTORICAL_QUERY_RESULTS},
-                "cursor": _NULLABLE_ID_SCHEMA,
+                "cursor": _NULLABLE_CURSOR_SCHEMA,
                 "event_types": {
                     "type": "array",
                     "maxItems": 256,

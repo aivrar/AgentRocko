@@ -1314,6 +1314,46 @@ class ResourceLeaseAuthorityTests(unittest.TestCase):
             )
         self.assertEqual(str(attribution_error.exception), "; ".join(expected_attribution_errors))
 
+    def test_explicit_null_optional_lease_fields_are_rejected(self):
+        from agent_rocko.resource_lease_contracts import (
+            validate_lease_lifecycle_status,
+            validate_lease_transition_outcome,
+        )
+
+        obs = _transition_input_payload(
+            lease_id="lease-null-001",
+            record_id="record-null-001",
+            request_id="request-null-001",
+            observation="dependency_ready",
+            expiry=100,
+        )
+        self.assertEqual(
+            validate_lease_lifecycle_status(
+                {
+                    "state": "active",
+                    "expiry": 100,
+                    "transition_observation": obs,
+                    "transition_outcome": None,
+                }
+            ),
+            ("$.transition_outcome: must be absent for active lifecycle status",),
+        )
+        self.assertEqual(
+            validate_lease_lifecycle_status(
+                {
+                    "state": "active",
+                    "expiry": 100,
+                    "transition_observation": obs,
+                    "cleanup_attribution": None,
+                }
+            ),
+            ("$.cleanup_attribution: must be absent for active lifecycle status",),
+        )
+        self.assertEqual(
+            validate_lease_transition_outcome({"outcome": "completed", "reason": None}),
+            ("$.reason: must be a non-empty string",),
+        )
+
     @staticmethod
     def _issue_state_for(
         lease_id: str,

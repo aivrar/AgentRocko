@@ -74,6 +74,7 @@ const KNOWN = Object.freeze([
   {re: B + "hf_[A-Za-z0-9]{20,}" + E, target: "endpoint:huggingface", label: "Hugging Face API key"},
   {re: B + "AIza[0-9A-Za-z_-]{30,}" + E, target: "endpoint:gemini", label: "Gemini API key"},
   {re: B + "xox[baprs]-[A-Za-z0-9-]{12,}" + E, target: "other", label: "Slack"},
+  {re: B + "AKIA[0-9A-Z]{16}" + E, target: "other", label: "AWS access key"},
   {re: "(?<![A-Za-z0-9_:-])\\d{8,11}:[A-Za-z0-9_-]{30,}" + E, target: "connector:telegram", label: "Telegram"},
   {re: "(?<![A-Za-z0-9_.-])[MNO][A-Za-z0-9_-]{23,27}\\.[A-Za-z0-9_-]{6}\\.[A-Za-z0-9_-]{27,}" + E + "(?!\\.[A-Za-z0-9_-])",
     target: "connector:discord", label: "Discord"},
@@ -672,15 +673,20 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
     } finally {
       body.token = "";
     }
-    if (!current()) return;
     if (typeof connection?.id !== "string" || !connection.id) {
       throw new Error("The account connection could not be confirmed. Check " + SETTINGS_ACCOUNTS + ".");
     }
-    const grant = await grantAgent(connection, wantGrant, agentId);
-    if (!current()) return;
     const title = safeLabel(state.providers?.find(row => row.provider === provider)?.title, secrets, 64)
       || CONNECTOR_TITLES[provider] || "Connector";
     const name = safeLabel(connection.account_label, secrets) || safeLabel(connection.display_name, secrets) || accountName;
+    if (!current()) {
+      return {
+        receipt: "",
+        notice: title + " account" + (name ? " (" + name + ")" : "") +
+          " connected. Check " + SETTINGS_ACCOUNTS + " to review agent access."
+      };
+    }
+    const grant = await grantAgent(connection, wantGrant, agentId);
     const notice = title + " account" + (name ? " (" + name + ")" : "") + " connected." +
       (grant === "failed" ? " Agent access could not be enabled; enable it in " + SETTINGS_ACCOUNTS + "." : "") +
       (grant === "write_policy" ? " Agent access was not changed because this account allows writes." : "");
@@ -764,13 +770,20 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
         ? await vaultConnector(id, secret, accountName, current, wantGrant, agentId, secrets)
         : await vaultEndpoint(id, secret, current, secrets);
     } catch (cause) {
-      if (!current()) return;
+      if (!current()) {
+        onNotice(safeVaultError(cause?.message || SAVE_ERROR, knownSecrets(...secrets)));
+        return;
+      }
       state.busy = false;
       showError(cause?.message, knownSecrets(...secrets));
       onStateChange();
       return;
     }
-    if (!current()) return;
+    if (!outcome) return;
+    if (!current()) {
+      if (outcome.notice) onNotice(redactLabel(outcome.notice, knownSecrets(...secrets)));
+      return;
+    }
     state.busy = false;
     if (state.pending && !state.handled.has(state.pending.token)) state.handled.set(state.pending.token, false);
     state.handled.set(secret, true);

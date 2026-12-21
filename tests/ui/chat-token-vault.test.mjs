@@ -743,3 +743,25 @@ test("an approval removed from the draft no longer marks the send as allowed", a
   assert.deepEqual(h.sendOptions, [{reviewedSecretSha256: []}]);
   assert.equal(h.sent[0].includes(CUSTOM), false);
 });
+
+test("unlabeled AWS access key IDs open vault review and teardown still surfaces committed save notices", async t => {
+  const aws = join("AK", "IA", "0123456789ABCDEF");
+  const detected = detectChatSecrets(`Use ${aws} for deploy`);
+  assert.equal(detected.length, 1);
+  assert.equal(detected[0].token, aws);
+  assert.equal(detected[0].label, "AWS access key");
+
+  let finish;
+  const h = harness(t, {
+    fleet: () => new Promise(resolve => { finish = resolve; })
+  });
+  h.vault.openManual();
+  h.choose("endpoint:openai");
+  h.field("token").value = OPENAI;
+  await h.click("Vault only");
+  h.vault.dispose();
+  finish({schema_version: 1, secret_included: false, credential: {credential_ref: "openai:chat-vault"}});
+  await tick();
+  assert.ok(h.notices.some(msg => /OpenAI API key saved\./.test(msg)));
+  assert.equal(leaked(h, OPENAI), false);
+});

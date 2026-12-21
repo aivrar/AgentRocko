@@ -188,3 +188,37 @@ def test_a_record_that_cannot_open_never_fails_a_call(tmp_path, monkeypatch):
     with RunningServer(_hosted((THOUGHT, WORD, DONE))) as server:
         assert OpenAICompatibleModelAdapter(_route(server), api_key="k").execute(_request()).content == "hi"
     assert record._record.flush() and record._record.failed == 1
+
+
+def test_censored_job_gap_uses_gap_duration_not_total_job_elapsed(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    value = CallRecord(tmp_path / "job_gaps.sqlite3")
+    monkeypatch.setattr(record, "_record", value)
+    for _ in range(49):
+        record.note_job(
+            route="codex",
+            transport="cli",
+            model="m",
+            effort="high",
+            outcome=SimpleNamespace(
+                ok=True,
+                stopped_by=None,
+                code=None,
+                watch={"seconds": 200.0, "longest_no_new_s": 100.0},
+            ),
+        )
+    record.note_job(
+        route="codex",
+        transport="cli",
+        model="m",
+        effort="high",
+        outcome=SimpleNamespace(
+            ok=False,
+            stopped_by="nothing_new",
+            code="stopped",
+            watch={"seconds": 2900.0, "longest_no_new_s": 400.0},
+        ),
+    )
+    assert value.flush(10.0)
+    assert record.learned_job_window(route="codex", model="m", floor=60.0, start=3600.0) == (500.0, "learned")

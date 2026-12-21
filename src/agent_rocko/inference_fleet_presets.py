@@ -335,6 +335,7 @@ class InferenceFleetPresetCatalog:
         *,
         optional_component_catalog: Mapping[str, Any],
         catalog: Mapping[str, Any] | None = None,
+        native_generations_provider: Any = None,
     ) -> None:
         self.optional_component_catalog = validate_optional_component_catalog(
             optional_component_catalog
@@ -372,6 +373,7 @@ class InferenceFleetPresetCatalog:
             for item in self.optional_component_catalog["shared_dependency_groups"]
         }
         self._planner = OptionalComponentPlanner(self.optional_component_catalog)
+        self._native_generations_provider = native_generations_provider
 
     def _state(self, state: Mapping[str, Any] | None) -> tuple[dict[str, Any], bool, str]:
         if state is None:
@@ -554,14 +556,22 @@ class InferenceFleetPresetCatalog:
         component_ids: Sequence[str],
         *,
         state: Mapping[str, Any] | None = None,
+        native_generations: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Preview exact component work for a composed caller without effects."""
 
         state_value, _catalog_changed, _change_token = self._state(state)
+        resolved_generations = native_generations
+        if resolved_generations is None and callable(self._native_generations_provider):
+            resolved_generations = self._native_generations_provider(
+                self._planner._resolve(component_ids),
+                state_value,
+            )
         return self._planner.plan(
             component_ids,
             state=state_value,
             expensive_work_confirmed=False,
+            native_generations=resolved_generations or None,
         )
 
     def select(
@@ -572,6 +582,7 @@ class InferenceFleetPresetCatalog:
         required_roles: Sequence[str] = (),
         candidate_limit: int = 10,
         state: Mapping[str, Any] | None = None,
+        native_generations: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Recommend one preset deterministically without selecting or loading it."""
 
@@ -674,6 +685,7 @@ class InferenceFleetPresetCatalog:
             component_plan = self.plan_components(
                 recommendation["preset"]["component_ids"],
                 state=state,
+                native_generations=native_generations,
             )
         decision_payload = {
             "selection_algorithm_version": INFERENCE_FLEET_SELECTION_ALGORITHM_VERSION,

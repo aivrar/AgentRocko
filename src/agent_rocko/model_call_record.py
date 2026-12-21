@@ -307,8 +307,11 @@ class CallRecord:
         return db
 
     def _samples(self, db, where: str, args: tuple) -> list[tuple[float, bool]]:
+        job_kinds = ", ".join(f"'{kind}'" for kind in sorted(JOB_KINDS))
         rows = db.execute(
-            "SELECT CASE WHEN censored THEN seconds ELSE first_text_s END, censored FROM call "
+            "SELECT CASE WHEN censored THEN "
+            f"CASE WHEN kind IN ({job_kinds}) THEN COALESCE(first_text_s, longest_gap_s, seconds) ELSE seconds END "
+            "ELSE first_text_s END, censored FROM call "
             f"WHERE {where} AND (censored = 1 OR (outcome = 'completed' AND first_text_s IS NOT NULL)) "
             "ORDER BY id DESC LIMIT ?", (*args, MAX_ROWS_PER_KEY)).fetchall()
         return [(float(seconds), bool(censored)) for seconds, censored in rows]
