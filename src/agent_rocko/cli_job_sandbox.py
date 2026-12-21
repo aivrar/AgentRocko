@@ -726,7 +726,7 @@ def _verdict(login_file: Path, source: int, real_before: tuple, copy_before: tup
         return "not_plain", 0
     try:
         real_now = _stat_key(login_file)
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError, _NotRegularLoginFile):
         return "missing", 0
     if (info.st_ino, info.st_size, info.st_mtime_ns) == tuple(copy_before):
         return "unchanged", 0
@@ -819,8 +819,12 @@ def login_back(login_file: Path, home: Path, inside: str, real_before: tuple, co
             os.close(source)
 
 
+class _NotRegularLoginFile(OSError):
+    pass
+
+
 def _stat_key(path: Path) -> tuple:
     info = os.stat(path, follow_symlinks=False)
     if not stat.S_ISREG(info.st_mode):
-        raise OSError("login file is not a regular file")
+        raise _NotRegularLoginFile("login file is not a regular file")
     return (info.st_ino, info.st_size, info.st_mtime_ns)
