@@ -169,11 +169,13 @@ export function createSkillCandidatePanel({ governanceClient, owner, visible = (
         if (row.archived) {
           const remove = node('button', 'Delete archived ' + row.name); remove.type = 'button'; remove.className = 'button secondary';
           const confirm = node('input'); confirm.type = 'checkbox';
+          let deleting = false;
           item.append(field('Confirm deletion of ' + row.name, confirm));
           remove.disabled = true;
-          confirm.addEventListener('change', () => { remove.disabled = !confirm.checked; });
+          confirm.addEventListener('change', () => { remove.disabled = deleting || !confirm.checked || version !== inventoryEpoch || disposed; });
           remove.addEventListener('click', async () => {
-            if (!confirm.checked) return;
+            if (deleting || !confirm.checked || version !== inventoryEpoch || disposed) return;
+            deleting = true;
             remove.disabled = true;
             try {
               const saved = await governanceClient.manageOrchestrator({ action: 'delete_skill_candidate', capsule_id: owner,
@@ -182,7 +184,7 @@ export function createSkillCandidatePanel({ governanceClient, owner, visible = (
               if (saved.deleted !== true || saved.cleanup_complete !== true || saved.activation_changed !== false) throw new Error('Deletion was not confirmed. Refresh before retrying.');
               await loadCandidates();
             } catch (failure) { if (version === inventoryEpoch && !disposed) inventoryStatus.textContent = failure.message; }
-            finally { remove.disabled = !confirm.checked; }
+            finally { deleting = false; remove.disabled = version !== inventoryEpoch || disposed || !confirm.checked; }
           });
           item.append(remove);
         }
