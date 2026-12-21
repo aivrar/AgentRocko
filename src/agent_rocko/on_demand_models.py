@@ -233,15 +233,17 @@ class OnDemandModels:
             runtime = self._routes.get(route_ref)
             if runtime and not runtime['lock'].acquire(blocking=False):
                 raise ValueError('This setup is loading; wait before removing it')
-            if runtime:
-                runtime['lock'].release()
-                if runtime['active']:
+            try:
+                if runtime and runtime['active']:
                     raise ValueError('This setup is serving a request; wait before removing it')
-            doc = {k: v for k, v in saved.items() if k != 'revision'}
-            doc['setups'] = [r for r in saved['setups'] if r['route_ref'] != route_ref]
-            self._write(doc, expected_revision, self._owner(principal), command_id)
-            # Existing model ownership is retained until its idle timeout/shutdown.
-            return self.snapshot()
+                doc = {k: v for k, v in saved.items() if k != 'revision'}
+                doc['setups'] = [r for r in saved['setups'] if r['route_ref'] != route_ref]
+                self._write(doc, expected_revision, self._owner(principal), command_id)
+                # Existing model ownership is retained until its idle timeout/shutdown.
+                return self.snapshot()
+            finally:
+                if runtime:
+                    runtime['lock'].release()
 
     def spec(self, record):
         recipe = record['recipe']
