@@ -288,9 +288,6 @@ class RuntimeUpdateJobs:
                 return self.status(job_id)  # Never repeats a completed update or enrolls another chat.
             if self._closed or self._active is not None:
                 raise RuntimeUpdateBusy('A runtime check/update is active; other work can continue')
-            # CLI25: every stored row counts, a damaged one too; it still holds its place in the history.
-            if len(self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
-                self._make_room()
             if action == 'native_install':
                 if reviewed_bundle.get('schema_version') == 3:
                     if self.latest_releases is None:
@@ -312,6 +309,9 @@ class RuntimeUpdateJobs:
             if origin is not None:
                 from .render_completion_delivery import validate_render_origin
                 origin = validate_render_origin(origin, owner_id)
+            # CLI25: every stored row counts, a damaged one too; it still holds its place in the history.
+            if len(self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
+                self._make_room()
             now = time.time_ns()
             document = {'schema_version': 1, 'job_id': job_id, 'owner_id': owner_id,
                         'request': request, 'state': 'queued', 'message': 'Queued; existing work keeps its runtime.',
@@ -506,7 +506,7 @@ class RuntimeUpdateJobs:
             doc = self.status(job_id)
             if owner_id not in {doc['owner_id'], 'user'}:
                 raise PermissionError('Only the update owner or the manual user may remove its record')
-            if doc['active'] or doc['state'] not in TERMINAL or doc['revision'] != revision:
+            if doc['active'] or doc['state'] not in TERMINAL or type(revision) is not int or doc['revision'] != revision:
                 raise JobDocumentConflict('Update is active or its record changed')
             if doc['request']['action'] == 'native_install':
                 self._assert_native_stopped(job_id)
