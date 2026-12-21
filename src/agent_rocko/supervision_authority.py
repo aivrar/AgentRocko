@@ -516,6 +516,7 @@ def observe_readiness(
 
     # Build new state (immutable copy)
     new_targets = dict(state.targets)
+    new_targets.setdefault(target_id, current_lifecycle)
     if current_lifecycle == "starting" and observed_state == "ready":
         new_targets[target_id] = "ready"
     new_readiness = dict(state.readiness_map)
