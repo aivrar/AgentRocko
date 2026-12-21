@@ -121,7 +121,11 @@ def assignment(fabric, capsule_id, origin):
         owner = fabric._chat_capsule(origin['capsule_id'])
         event = fabric.event_store.read_event(origin['stream_id'], origin['event_id'])
         rows = () if event is None else current._records(owner, event.correlation_id)
-        if not rows or rows[0].payload['policy_version'] < 47:
+        if (
+            not rows
+            or rows[0].payload['policy_version'] < 47
+            or rows[0].payload.get('options', {}).get('mode') != 'full_auto'
+        ):
             return None
         authority, owner, event, rows = execution_source(fabric, origin)
         project = fabric._retained_capsule(binding['capsule_id'])

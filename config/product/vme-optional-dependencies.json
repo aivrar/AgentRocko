@@ -271,8 +271,8 @@
         },
         {
           "path": "src/agent_rocko/vme_subtitles.py",
-          "bytes": 13978,
-          "sha256": "490ba206091677b9cc7e34ede9b71b278ce2ce5894b9b8de0b26dad466be5c0b",
+          "bytes": 14057,
+          "sha256": "80791d277b91b2a2fe7bb2cb34f079e92b6f7f146fc24d3d8ff20789ae1b1154",
           "role": "Existing bounded transcript/subtitle timeline import boundary"
         },
         {

@@ -307,6 +307,8 @@ class SystemResourceObserver:
         if cancellation is not None and cancellation.is_set():
             raise RuntimeError("system resource sample was cancelled")
         after = self.source.read()
+        if cancellation is not None and cancellation.is_set():
+            raise RuntimeError("system resource sample was cancelled")
         duration_ns = after.monotonic_ns - before.monotonic_ns
         if duration_ns <= 0:
             raise RuntimeError("system resource counter clock did not advance")
@@ -318,10 +320,8 @@ class SystemResourceObserver:
             1.0,
             max(0.0, (cpu_total_delta - cpu_idle_delta) / cpu_total_delta),
         )
-        duration_seconds = duration_ns / 1_000_000_000
-
         def rate(current: int, prior: int) -> int:
-            return int(max(0, current - prior) / duration_seconds)
+            return (max(0, current - prior) * 1_000_000_000) // duration_ns
 
         resources = ResourceVector(
             cpu_millicores=round(

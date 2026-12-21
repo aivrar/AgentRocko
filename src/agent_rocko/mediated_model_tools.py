@@ -5037,6 +5037,7 @@ class MediatedModelToolTurnRunner:
                             or type(prepared.payload.get('turn')) is not int
                             or type(tape) is not dict or set(tape) not in ({'schema_version', 'counts'}, {'schema_version', 'counts', 'overflow'})
                             or type(tape['schema_version']) is not int or tape['schema_version'] != 1
+                            or type(tape['counts']) is not list
                             or type(tape.get('overflow',False)) is not bool):
                         raise MediatedModelToolTurnIndeterminate('Recorded context counts differ from their prepared turn')
                     replay_counts = tape['counts']

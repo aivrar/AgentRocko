@@ -1734,35 +1734,39 @@ class TaskExecutionAuthorization:
         capsule = self.fabric._retained_capsule(capsule_id)
         self.fabric.require_capsule_permission(principal_id=principal.principal_id,
             capsule_id=capsule_id, permission='read_content')
-        page = tuple(reversed(self.store.read_stream_events_by_type(session_stream_id(capsule.session), _GRANT,
-            before_sequence=before_sequence, newest=True, limit=17)))
-        now, grants = time.time_ns(), []
-        for event in page[:16]:
-            rows = self._records(capsule, event.payload['request_id'])
-            value = rows[0].payload
-            used = (sum(row.event_type == _RESERVE for row in rows)
-                    + self.standing.turn_effect_count(capsule, value['request_id']))
-            maximum = value['options']['max_effects']
-            expires_at_ns = value['expires_at_ns']
-            revoked = any(row.event_type == _REVOKE for row in rows)
-            if not revoked and value['options']['mode'] == 'full_auto':
-                inputs = [row for row in self.store.read_correlation(event.stream_id, value['request_id'])
-                          if row.event_type == 'chat.user.message']
-                if len(inputs) == 1:
-                    source = inputs[0]
-                    origin = {'kind': 'user_message', 'stream_id': source.stream_id, 'event_id': source.event_id,
-                              'event_hash': source.event_hash, 'capsule_id': capsule_id}
-                    # The original turn and its workflow continuation can have different deadlines.
-                    expires_at_ns = max(expires_at_ns, self.expiry_of(value, origin))
-            state = ('revoked' if revoked
-                     else 'expired' if now >= expires_at_ns
-                     else 'guided' if value['options']['mode'] == 'approval_guided'
-                     else 'exhausted' if used >= maximum else 'active')
-            grants.append({'request_id': value['request_id'], 'state': state,
-                'max_effects': maximum, 'effects_used': used, 'expires_at_ms': expires_at_ns // 1_000_000,
-                'allow_public_research': value['policy_version'] >= 35 and value['options'].get('allow_public_research') is True,
-                'browser_origins': value['options'].get('browser_origins', []),
-                'runs_without_asking': sorted(_running_switches(value))})
+        # Pin one SQLite read snapshot across the page and per-grant reads so cold
+        # opens share one connection/page-cache and observe a consistent grant view.
+        read_snapshot = getattr(self.store, 'read_snapshot', None)
+        with read_snapshot() if callable(read_snapshot) else nullcontext():
+            page = tuple(reversed(self.store.read_stream_events_by_type(session_stream_id(capsule.session), _GRANT,
+                before_sequence=before_sequence, newest=True, limit=17)))
+            now, grants = time.time_ns(), []
+            for event in page[:16]:
+                rows = self._records(capsule, event.payload['request_id'])
+                value = rows[0].payload
+                used = (sum(row.event_type == _RESERVE for row in rows)
+                        + self.standing.turn_effect_count(capsule, value['request_id']))
+                maximum = value['options']['max_effects']
+                expires_at_ns = value['expires_at_ns']
+                revoked = any(row.event_type == _REVOKE for row in rows)
+                if not revoked and value['options']['mode'] == 'full_auto':
+                    inputs = [row for row in self.store.read_correlation(event.stream_id, value['request_id'])
+                              if row.event_type == 'chat.user.message']
+                    if len(inputs) == 1:
+                        source = inputs[0]
+                        origin = {'kind': 'user_message', 'stream_id': source.stream_id, 'event_id': source.event_id,
+                                  'event_hash': source.event_hash, 'capsule_id': capsule_id}
+                        # The original turn and its workflow continuation can have different deadlines.
+                        expires_at_ns = max(expires_at_ns, self.expiry_of(value, origin))
+                state = ('revoked' if revoked
+                         else 'expired' if now >= expires_at_ns
+                         else 'guided' if value['options']['mode'] == 'approval_guided'
+                         else 'exhausted' if used >= maximum else 'active')
+                grants.append({'request_id': value['request_id'], 'state': state,
+                    'max_effects': maximum, 'effects_used': used, 'expires_at_ms': expires_at_ns // 1_000_000,
+                    'allow_public_research': value['policy_version'] >= 35 and value['options'].get('allow_public_research') is True,
+                    'browser_origins': value['options'].get('browser_origins', []),
+                    'runs_without_asking': sorted(_running_switches(value))})
         return {'capsule_id': capsule_id, 'grants': grants,
                 'next_before_sequence': page[15].sequence if len(page) > 16 else None,
                 **full_auto_stops_running()}  # Source218: the chat's banner.

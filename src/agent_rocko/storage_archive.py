@@ -38,21 +38,31 @@ def archive_exclusions(*, model=None, runtime=None):
     return excluded
 
 
+def _entry_present(path):
+    try:
+        path.lstat()
+        return True
+    except FileNotFoundError:
+        return False
+
+
 def persistent_archive_arguments(state=Path('/var/lib/agent-rocko')):
     configs = {}
     for kind in ('model', 'runtime'):
         pending = state / (kind + '-storage-migration.json')
-        require(not pending.exists() and not pending.is_symlink(),
+        require(not _entry_present(pending),
             'complete ' + kind + ' storage migration before replacing Linux')
         path = state / (kind + '-storage.json')
-        configs[kind] = json.loads(_read(path, 16384)) if path.exists() or path.is_symlink() else None
-    return ['tar', '--numeric-owner', '--one-file-system', *archive_exclusions(**configs),
+        configs[kind] = json.loads(_read(path, 16384)) if _entry_present(path) else None
+    exclusions = archive_exclusions(**configs)
+    anchored = ['--anchored', *exclusions] if exclusions else []
+    return ['tar', '--numeric-owner', '--one-file-system', *anchored,
         '-C', '/', '-cf', '-', 'var/lib/agent-rocko', 'var/cache/agent-rocko', 'var/log/agent-rocko']
 
 
 def validate_archive_runtime_owner(expected, state=Path('/var/lib/agent-rocko')):
     path = state / 'runtime-storage.json'
-    if not path.exists() and not path.is_symlink():
+    if not _entry_present(path):
         require(expected == 'unconfigured', 'Windows runtime disk is configured but Linux ownership metadata is missing')
         return
     value = validate(json.loads(_read(path, 16384)))

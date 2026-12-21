@@ -67,6 +67,14 @@ export function createExtensionInstallControls(client, job, onChanged = () => {}
   const verifyStatus = el('p', '', 'creator-field-help'); verifyStatus.setAttribute('role', 'status'); const observed = el('div');
   verifyBody.append(verifyActions, verifyStatus, observed); const observation = activity(verifyStatus);
   [installed, instance, nodes, reload, check].forEach(control => observation.controls.add(control));
+  function clearVerification() {
+    observed.replaceChildren();
+    verifyStatus.textContent = '';
+    verifyStatus.className = 'creator-field-help';
+  }
+  installed.addEventListener('change', clearVerification);
+  instance.addEventListener('change', clearVerification);
+  nodes.addEventListener('input', clearVerification);
   function fill(control, rows, selected) {
     control.replaceChildren(); const empty = el('option', 'Choose…'); empty.value = ''; control.append(empty);
     for (const [id, title] of rows) {const option = el('option', title); option.value = id; control.append(option);}
@@ -75,6 +83,7 @@ export function createExtensionInstallControls(client, job, onChanged = () => {}
   const loadInstances = () => observation.run('Reading installed updates and running instances…', signal => Promise.all([
     client.extensionPublication('publications', {}, {signal}), client.instances({signal}),
   ]), ([history, current]) => {
+    observed.replaceChildren();
     const matches = history.transactions.filter(row => row.phase === 'completed' && row.component.repository === job.request.repository
       && row.component.commit === job.commit && JSON.stringify(row.component.extras || []) === JSON.stringify(job.request.extras || []));
     fill(installed, matches.map(row => [row.transaction_id, `${row.name} · ${row.component.commit.slice(0, 12)}`]), preferredTransaction || installed.value);

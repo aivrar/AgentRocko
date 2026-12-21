@@ -220,9 +220,12 @@ class NativeChild:
                 send(channel, {'action': 'plan' if plan_only else 'generate', 'request': request, 'job_id': job})
                 reply = receive(channel)
                 if reply.get('ok') is not True:
+                    with self.lock:
+                        if self.process is process and process.poll() is None and self.state == 'running' and self.job == job:
+                            self.state = 'ready'
                     raise RuntimeError(reply.get('error', 'YuE2 generation failed'))
                 with self.lock:
-                    if self.process is not process or process.poll() is not None:
+                    if self.process is not process or process.poll() is not None or self.state != 'running' or self.job != job:
                         raise RuntimeError('cancelled_model_unloaded')
                     self.state = 'ready'
                 return reply['result']

@@ -2,7 +2,7 @@ export const CHAT_STARTERS_SETTING = "general.first_chat_starters";
 
 export function chatStartersFromSettings(snapshot) {
   const value = snapshot?.items?.find(item => item.definition.key === CHAT_STARTERS_SETTING)?.effective_value;
-  return Array.isArray(value) ? value : [];
+  return Array.isArray(value) ? value.map(item => typeof item === "string" ? item.trim() : "").filter(Boolean) : [];
 }
 
 export function createChatStarterRow(element, send) {
@@ -77,7 +77,7 @@ export function renderChatStarterSettings(element, snapshot, disabled, save) {
   add.addEventListener("click", () => addRow().focus());
   form.addEventListener("submit", event => {
     event.preventDefault();
-    const starters = fields.map(input => input.value.trim());
+    const starters = fields.map(input => input.value.trim()).filter(Boolean);
     save({ operation: "set", key: CHAT_STARTERS_SETTING, value: starters });
   });
   const actions = element("div", "settings-control-actions");

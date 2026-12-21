@@ -51,6 +51,7 @@ class CountedRequestBudget:
         self._recorded_by_hash = {}
         if replay_counts is not None:
             if (type(replay_counts) is not list or len(replay_counts) > 256
+                    or (replay_overflow and len(replay_counts) != 256)
                     or any(type(row) is not list or len(row) != 2
                         or type(row[0]) is not str or len(row[0]) != 64
                         or any(c not in '0123456789abcdef' for c in row[0])

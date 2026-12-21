@@ -43,7 +43,15 @@ export function createComfyModelSearch(client, {navigate} = {}) {
   }
   query.addEventListener('input', () => {category = null;});
   search.addEventListener('click', () => load()); refresh.addEventListener('click', () => load(0, true));
-  const suspend = () => {active = false; generation++; controller?.abort(); controller = null; busy = false; for (const node of controls) node.disabled = false;};
+  const suspend = () => {
+    const wasBusy = busy;
+    active = false; generation++; controller?.abort(); controller = null; busy = false; for (const node of controls) node.disabled = false;
+    if (wasBusy) {status.textContent = ''; status.className = 'creator-field-help';}
+  };
   return {element:root, suspend, dispose:suspend, resume(){active=true;},
-    findModel(name, modelCategory = null) {if (!active || busy) return; query.value = name; category = modelCategory; root.open = true; root.scrollIntoView?.({block:'nearest'}); return load();}};
+    findModel(name, modelCategory = null) {
+      if (!active) return;
+      if (busy) {generation++; controller?.abort(); controller = null; busy = false; for (const node of controls) node.disabled = false;}
+      query.value = name; category = modelCategory; root.open = true; root.scrollIntoView?.({block:'nearest'}); return load();
+    }};
 }
