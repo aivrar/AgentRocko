@@ -213,7 +213,7 @@ export function createWelcomeWorkspaceRenderer({ panel, applicationClient, makeI
     preferences(); savedStatus(); inspect();
     return {
       onProductState() { preferences(); },
-      suspend() { clearTimeout(primaryPoll); active = false; epoch += 1; busy = false; child?.suspend(); for (const c of controllers) c.abort(); },
+      suspend() { clearTimeout(primaryPoll); active = false; epoch += 1; busy = false; refresh.disabled = false; hardware.setAttribute("aria-busy", "false"); child?.suspend(); for (const c of controllers) c.abort(); },
       resume() { if (!disposed) { active = true; preferences(); child?.resume(); if (!child) { savedStatus(); inspect(); } } },
       dispose() { clearTimeout(primaryPoll); disposed = true; active = false; epoch += 1; child?.dispose(); for (const c of controllers) c.abort(); },
     };
