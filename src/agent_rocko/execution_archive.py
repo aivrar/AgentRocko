@@ -334,7 +334,8 @@ class ExecutionArchiveIndex:
                 if event.event_hash != row["event_hash"] or event.operation_id != row["operation_id"]:
                     raise ExecutionArchiveIntegrityError("Deferred source identity changed")
                 record = reader.resolve(row["stream_id"], row["sequence"]).metadata
-                changed = self._save_record(db, record) or changed
+                saved = self._save_record(db, record)
+                changed = saved or changed
             except ExecutionArchiveBudgetExhausted:
                 break
             except ExecutionArchiveIntegrityError:
@@ -342,7 +343,8 @@ class ExecutionArchiveIndex:
             else:
                 db.execute("DELETE FROM execution_archive_deferred WHERE stream_id=? AND sequence=?",
                            (row["stream_id"], row["sequence"]))
-                published += 1
+                if saved:
+                    published += 1
             after = (row["stream_id"], row["sequence"])
             completed += 1
         if completed == len(rows) and len(rows) < limit:
