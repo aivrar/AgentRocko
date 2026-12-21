@@ -103,7 +103,7 @@ def validate_native_component_review_bundle(
         )
     schema_version = value["schema_version"]
     if (
-        isinstance(schema_version, bool)
+        type(schema_version) is not int
         or schema_version != (2 if lock.artifact_url == BUNDLED_NATIVE_ARTIFACT_ORIGIN else NATIVE_COMPONENT_REVIEW_BUNDLE_SCHEMA_VERSION)
     ):
         raise NativeComponentProductError(
