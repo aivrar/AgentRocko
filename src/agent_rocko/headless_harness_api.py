@@ -654,8 +654,10 @@ class AgentRockoHeadlessApi:
             return result
         if method == "history.status":
             _strict(params, "params", ())
-            archive, _ = self._history(caller_authority)
-            return archive.verify()
+            archive, authority = self._history(caller_authority)
+            result = archive.verify(stream_ids=authority.readable_stream_ids)
+            self._recheck_history(method, authority)
+            return result
         if method == "events.page":
             fields = _strict(
                 params, "params", ("stream_id", "after_sequence", "limit")
