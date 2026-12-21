@@ -100,7 +100,7 @@ class GlobalResourcePreemptionPlan:
     victims: tuple[GlobalResourceLeaseView, ...]
 
     def __post_init__(self) -> None:
-        if self.schema_version != GLOBAL_RESOURCE_PREEMPTION_SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != GLOBAL_RESOURCE_PREEMPTION_SCHEMA_VERSION:
             raise ValueError("schema_version is unsupported")
         _text(self.broker_id, "broker_id", maximum=256)
         if (
@@ -237,7 +237,7 @@ class GlobalPreemptionDispatchResult:
     items: tuple[GlobalPreemptionDispatchItem, ...]
 
     def __post_init__(self) -> None:
-        if self.schema_version != GLOBAL_RESOURCE_PREEMPTION_SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != GLOBAL_RESOURCE_PREEMPTION_SCHEMA_VERSION:
             raise ValueError("schema_version is unsupported")
         if (
             not isinstance(self.plan_sha256, str)
