@@ -423,13 +423,18 @@ def _validate_ownership(watched_paths: Any, owned_paths: Any) -> tuple[str, ...]
         owned_paths, (list, tuple)
     ):
         return ()
-    scopes = tuple(_normalize_path(item) for item in owned_paths if isinstance(item, str))
+    scopes = tuple(
+        normalized
+        for item in owned_paths
+        if isinstance(item, str)
+        and (normalized := _normalize_path(item)) is not None
+    )
     return tuple(
         f"$.watched_paths: path {watched!r} is outside ownership scope"
         for watched in watched_paths
         if isinstance(watched, str)
-        and watched
-        and not any(_path_in_scope(watched, scope) for scope in scopes)
+        and (normalized_watched := _normalize_path(watched)) is not None
+        and not any(_path_in_scope(normalized_watched, scope) for scope in scopes)
     )
 
 

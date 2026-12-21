@@ -53,7 +53,11 @@ class JsonLineWriter:
             getattr(stream, "flush", None)
         ):
             raise TypeError("stream must be a writable binary stream")
-        if isinstance(max_message_bytes, bool) or max_message_bytes < 1:
+        if (
+            isinstance(max_message_bytes, bool)
+            or not isinstance(max_message_bytes, int)
+            or max_message_bytes < 1
+        ):
             raise ValueError("max_message_bytes must be positive")
         self.stream = stream
         self.max_message_bytes = max_message_bytes
@@ -122,7 +126,11 @@ def serve_json_lines(
         raise TypeError("handler must be callable")
     if not callable(getattr(input_stream, "readline", None)):
         raise TypeError("input_stream must be a readable binary stream")
-    if isinstance(max_request_bytes, bool) or max_request_bytes < 1:
+    if (
+        isinstance(max_request_bytes, bool)
+        or not isinstance(max_request_bytes, int)
+        or max_request_bytes < 1
+    ):
         raise ValueError("max_request_bytes must be positive")
     handled = 0
     while True:
