@@ -287,15 +287,18 @@ class JobProxy:
     def _read_head(self, client: socket.socket) -> tuple[bytes, bytes]:
         client.settimeout(HEAD_TIMEOUT_SECONDS)
         data = b""
-        while b"\r\n\r\n" not in data:
+        while True:
+            sep = data.find(b"\r\n\r\n")
+            if sep != -1:
+                if sep + 4 > MAX_HEAD_BYTES:
+                    raise ValueError("request head too large")
+                return data[:sep], data[sep + 4 :]
+            if len(data) >= MAX_HEAD_BYTES:
+                raise ValueError("request head too large")
             chunk = client.recv(4096)
             if not chunk:
                 raise ValueError("closed before a request")
             data += chunk
-            if len(data) > MAX_HEAD_BYTES:
-                raise ValueError("request head too large")
-        head, _, rest = data.partition(b"\r\n\r\n")
-        return head, rest
 
     def is_model_host(self, host: str) -> bool:
         return host_listed(host, self.model_hosts)
@@ -336,14 +339,21 @@ class JobProxy:
                 return None, None, reasons[0] if reasons else "unresolved"
         last = "unreachable"
         for address in candidates:  # Only addresses that passed the check; never the name again.
+            if self._closed.is_set():
+                return None, None, "closed"
             family = socket.AF_INET6 if ":" in address else socket.AF_INET
             upstream = socket.socket(family, socket.SOCK_STREAM)
+            if not self._track(upstream):
+                upstream.close()
+                return None, None, "closed"
             upstream.settimeout(CONNECT_TIMEOUT_SECONDS)
             try:
                 upstream.connect((address, port))
                 return upstream, address, None
             except OSError:
-                upstream.close()
+                self._untrack(upstream)
+                if self._closed.is_set():
+                    return None, None, "closed"
                 last = "unreachable"
         note_failure("cli_job_proxy.host_connect_failed",
                      "No address of a host a job asked for could be reached; the job's connection was refused.",
@@ -375,7 +385,8 @@ class JobProxy:
             # A model authority can also serve startup requests. MCP discovery may depend on their replies.
             upstream, address, reason = self._connect(host, port)
             if upstream is None:
-                self._refuse(client, host, port, reason)
+                if not self._closed.is_set():
+                    self._refuse(client, host, port, reason)
                 return
             if not self._track(upstream):
                 return
