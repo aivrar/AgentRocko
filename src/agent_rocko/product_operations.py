@@ -838,7 +838,7 @@ class DiagnosticBundleBuilder:
                 r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json", name
             ) is None:
                 raise ValueError("diagnostic attachment name is unsafe")
-            if name in entries or "/" in name or "\\" in name:
+            if name in entries or name == "manifest.json" or "/" in name or "\\" in name:
                 raise ValueError("diagnostic attachment name collides")
             entries[name] = _canonical_json(
                 _sanitize_diagnostic(value), maximum=MAX_DIAGNOSTIC_ATTACHMENT_BYTES
