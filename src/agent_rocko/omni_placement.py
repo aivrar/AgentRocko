@@ -308,6 +308,11 @@ def analyze_omni_placement(
         blockers.append("the selected placement family does not support multi-GPU")
 
     physical_ids = [str(item["id"]) for item in selected]
+    for device_id in physical_ids:
+        if budgets[device_id] <= 0:
+            blockers.append(
+                f"Selected GPU {device_id} has zero usable VRAM after reserve"
+            )
     gpu_budget_mb = sum(budgets[device_id] for device_id in physical_ids)
     single_gpu_map = placement_family == "standalone_sharding" and mode == "single"
     total_budget_mb = gpu_budget_mb + (cpu_memory_mb if allow_cpu and not single_gpu_map else 0)

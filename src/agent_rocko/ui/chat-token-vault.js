@@ -771,7 +771,7 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
         : await vaultEndpoint(id, secret, current, secrets);
     } catch (cause) {
       if (!current()) {
-        onNotice(safeVaultError(cause?.message || SAVE_ERROR, knownSecrets(...secrets)));
+        onNotice(safeVaultError({ message: cause?.message || SAVE_ERROR }, knownSecrets(...secrets)));
         return;
       }
       state.busy = false;
