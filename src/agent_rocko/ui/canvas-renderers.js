@@ -53,19 +53,21 @@ export function classifyUrl(rawUrl) {
 export function classifyArtifact(mediaType = "", label = "", text = null) {
   const mime = String(mediaType || "").split(";")[0].trim().toLowerCase();
   const name = String(label || "").trim().toLowerCase();
+  const fallback = !mime || mime === "application/octet-stream";
+  const textFallback = fallback || mime === "text/plain";
   if (mime === "application/vnd.agent-rocko.web-preview+json") return "managed_preview";
   // S4-P2-02: an explicit MIME type wins; the .pdf suffix only decides when the
   // type is missing or generic, so "evil.pdf" served as text/html stays HTML.
   if (mime === "application/pdf") return "pdf";
-  if ((!mime || mime === "application/octet-stream") && name.endsWith(".pdf")) return "pdf";
-  if (mime === "image/svg+xml" || name.endsWith(".svg")) return "svg";
+  if (fallback && name.endsWith(".pdf")) return "pdf";
+  if (mime === "image/svg+xml" || (fallback && name.endsWith(".svg"))) return "svg";
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";
   if (mime.startsWith("audio/")) return "audio";
-  if (mime === "text/html" || mime === "application/xhtml+xml" || /\.(html?|xhtml)$/.test(name)) return "html";
-  if (mime === "application/json" || mime.endsWith("+json") || name.endsWith(".json")) return "json";
-  if (mime === "text/csv" || mime === "text/tab-separated-values" || /\.(csv|tsv)$/.test(name)) return "table";
-  if (mime === "text/markdown" || mime === "text/x-markdown" || /\.(md|markdown|mdx)$/.test(name)) return "markdown";
+  if (mime === "text/html" || mime === "application/xhtml+xml" || (textFallback && /\.(html?|xhtml)$/.test(name))) return "html";
+  if (mime === "application/json" || mime.endsWith("+json") || (textFallback && name.endsWith(".json"))) return "json";
+  if (mime === "text/csv" || mime === "text/tab-separated-values" || (textFallback && /\.(csv|tsv)$/.test(name))) return "table";
+  if (mime === "text/markdown" || mime === "text/x-markdown" || (textFallback && /\.(md|markdown|mdx)$/.test(name))) return "markdown";
   if (
     mime.startsWith("text/") ||
     ["application/javascript", "application/typescript", "application/xml", "application/x-yaml", "application/toml", "application/sql"].includes(mime) ||
