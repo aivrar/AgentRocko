@@ -485,13 +485,15 @@ def accounts_summary(manager: ConnectorManager, provider: str = "", *, caller: C
         except ConnectorPolicyError:
             return False
     # Ready accounts this agent could be given, so it can propose an approval card.
+    visible_connections = [row for row in connections if visible(row)]
+    visible_ids = {id(row) for row in visible_connections}
     available = [
         _account_stub(row, False, mask_label=True)
         for row in connections
         if str(row.get("status") or "").lower() == "ready"
-        and caller.principal_id not in ((row.get("policy") or {}).get("agent_access") or {}).get("principals", ())
+        and id(row) not in visible_ids
     ] if can_request_access else []
-    connections = [row for row in connections if visible(row)]
+    connections = visible_connections
     all_connections = [row for row in all_connections if visible(row)]
     manifests = [row for row in manager.manifests() if not provider or row.get("provider") == provider]
     ready = sum(1 for row in connections if str(row.get("status") or "").lower() == "ready")

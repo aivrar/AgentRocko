@@ -319,6 +319,24 @@ class MiniMaxMusic3Supervisor:
         )
         return self._worker_snapshot
 
+    def _mark_degraded(self, *, failure_code: str) -> None:
+        if self.worker_lifecycle is None or self._worker_snapshot is None:
+            return
+        current = self.worker_lifecycle.get("omni-minimax-music3")
+        if current is not None and current.state in {"degraded", "stopped", "failed", "quarantined"}:
+            self._worker_snapshot = current
+            return
+        try:
+            self._transition("degraded", failure_code=failure_code)
+        except PrivateWorkerError as error:
+            note_failure(
+                "omni.minimax_degraded_transition_skipped",
+                "The MiniMax worker lifecycle was already degraded or stopped while recording a worker failure.",
+                component="omni_runtime_supervisor",
+                error=error,
+                code="omni.minimax_degraded_transition_skipped",
+            )
+
     def _start_heartbeat(self) -> None:
         self._engine_log.start_best_effort()
         if self.worker_lifecycle is None or self._worker_snapshot is None:
@@ -675,7 +693,7 @@ class MiniMaxMusic3Supervisor:
                 timeout=1800,
             )
         except BaseException:
-            self._transition("degraded", failure_code="worker.load_failed")
+            self._mark_degraded(failure_code="worker.load_failed")
             raise
         self._transition("loaded")
         if load_phase is not None:
@@ -687,7 +705,7 @@ class MiniMaxMusic3Supervisor:
         try:
             result = self._request("/generate", payload=request, timeout=7200)
         except BaseException:
-            self._transition("degraded", failure_code="worker.generate_failed")
+            self._mark_degraded(failure_code="worker.generate_failed")
             raise
         self._transition("loaded")
         return result
@@ -697,7 +715,7 @@ class MiniMaxMusic3Supervisor:
         try:
             result = self._request("/unload", payload={}, timeout=180)
         except BaseException:
-            self._transition("degraded", failure_code="worker.unload_failed")
+            self._mark_degraded(failure_code="worker.unload_failed")
             raise
         self._transition("ready")
         return result

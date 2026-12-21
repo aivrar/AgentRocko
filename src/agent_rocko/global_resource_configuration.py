@@ -349,6 +349,7 @@ class GlobalResourceConfiguration:
         # custom policies and recorded lease vectors remain unchanged.
         from .product_resource_policy import (upgrade_generated_chat_concurrency,
                                                add_generated_network_accounting,
+                                               upgrade_generated_io_budget,
                                                observe_product_host_capacity)
         if type(upgrade_generated_defaults) is not bool:
             raise ValueError('upgrade_generated_defaults must be a boolean')
@@ -356,6 +357,7 @@ class GlobalResourceConfiguration:
             def observe_capacity():
                 return observe_product_host_capacity(strict_limits=True)
 
+            self = upgrade_generated_io_budget(self)
             self = upgrade_generated_chat_concurrency(self, observe_capacity)
             self = add_generated_network_accounting(self, observe_capacity)  # Source201
         normalized = {

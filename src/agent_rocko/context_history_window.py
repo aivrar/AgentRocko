@@ -211,7 +211,7 @@ class ContextHistoryWindows:
                 if anchor is not None and anchor.sequence == durable[0]:
                     prior = _Prefix(durable[0], durable[1], revision)
                     with self.lock:
-                        self.saved[source.stream_id] = durable[0]
+                        self.saved[source.stream_id] = (revision, durable[0])
                 else:
                     with self.lock:
                         self.rejected_records += 1
@@ -313,8 +313,13 @@ class ContextHistoryWindows:
         with self.lock:
             prefix = self.prefixes.get((stream_id, 1))
             saved = self.saved.get(stream_id)
+        saved_sequence = (
+            saved[1]
+            if saved is not None and prefix is not None and saved[0] == prefix.revision
+            else 0
+        )
         if (prefix is None or prefix.revision is None
-                or prefix.last_sequence - (saved or 0) < _SAVE_EVERY_EVENTS
+                or prefix.last_sequence - saved_sequence < _SAVE_EVERY_EVENTS
                 or self._revision(stream_id) != prefix.revision):
             return False
         # Wave 19: the revision captured when this prefix was verified, never a fresh sample; the store writes only
@@ -322,7 +327,7 @@ class ContextHistoryWindows:
         if not self.events.save_verified_prefix(stream_id, prefix.last_sequence, prefix.head_hash, prefix.revision):
             return False
         with self.lock:
-            self.saved[stream_id] = prefix.last_sequence
+            self.saved[stream_id] = (prefix.revision, prefix.last_sequence)
             self.saved.move_to_end(stream_id)
             while len(self.saved) > 4096:
                 self.saved.popitem(last=False)
