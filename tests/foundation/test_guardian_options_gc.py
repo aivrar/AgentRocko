@@ -151,6 +151,7 @@ def test_the_panel_counts_only_a_new_answer_and_shows_the_confirmed_state_with_i
                             text=True, capture_output=True, timeout=30, env={**os.environ, "TZ": "UTC"})
     assert result.returncode == 0, result.stderr
     page = (UI / "endpoint-settings.js").read_text(encoding="utf-8")
-    assert "const before = (await readStartOptions())?.written_at_ns ?? null;" in page
+    assert "const baseline = await readStartOptions();" in page
+    assert "const before = baseline.written_at_ns ?? null;" in page
     assert "if (guardianAnswered(before, read, option)) {" in page
     assert "confirmedAsOf(value.written_at_ns)" in page

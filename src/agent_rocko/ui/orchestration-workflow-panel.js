@@ -521,7 +521,7 @@ export function createWorkflowPanel({ orchestratorClient, governanceClient, proj
         ? 'Campaign completed after independent review.' : 'A reviewed version is not the end of the campaign. Use Revise selected workflow to decide suggestions and continue or finish.'} Reused tasks: ${w.campaign.reused_workload_ids.join(', ') || 'none'}.`));
     if (w.revision_source) summary.append(node('p', 'muted',
       `Follow-up to ${w.revision_source.request.workflow_id}: ${w.revision_source.request.rationale}`),
-      button('View original workflow', () => { selectWorkflow(w.revision_source.request.workflow_id); void readSelected(); }));
+      button('View original workflow', () => openWorkflow(w.revision_source.request.workflow_id)));
     if (w.repeat) {
       summary.append(node('p', 'inline-notice', `${w.repeat.completed} of ${w.repeat.count} runs reviewed. Delay: ${w.repeat.interval_seconds}s.`));
       if (w.repeat.inbox) {
