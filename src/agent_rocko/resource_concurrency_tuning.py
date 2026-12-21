@@ -121,7 +121,11 @@ class ResourceConcurrencyTrial:
     resource_observation: ResourceObservation | None
 
     def __post_init__(self) -> None:
-        if self.schema_version != RESOURCE_CONCURRENCY_TUNING_SCHEMA_VERSION:
+        if (
+            isinstance(self.schema_version, bool)
+            or not isinstance(self.schema_version, int)
+            or self.schema_version != RESOURCE_CONCURRENCY_TUNING_SCHEMA_VERSION
+        ):
             raise ValueError("schema_version is unsupported")
         _bounded_text(self.trial_id, "trial_id")
         _bounded_text(self.workload_class, "workload_class")
@@ -238,7 +242,11 @@ class ResourceConcurrencyRecommendation:
     trial_sha256: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        if self.schema_version != RESOURCE_CONCURRENCY_TUNING_SCHEMA_VERSION:
+        if (
+            isinstance(self.schema_version, bool)
+            or not isinstance(self.schema_version, int)
+            or self.schema_version != RESOURCE_CONCURRENCY_TUNING_SCHEMA_VERSION
+        ):
             raise ValueError("schema_version is unsupported")
         _bounded_text(self.workload_class, "workload_class")
         _positive_int(
@@ -325,8 +333,13 @@ class ResourceConcurrencyRecommendation:
             raise TypeError("recommendation collections have incorrect types")
         normalized_rejected: dict[int, str] = {}
         for concurrency, reason in rejected.items():
-            if not isinstance(concurrency, str) or not concurrency.isdigit():
-                raise ValueError("rejected concurrency keys must be decimal strings")
+            if (
+                not isinstance(concurrency, str)
+                or not concurrency.isascii()
+                or not concurrency.isdecimal()
+                or concurrency.startswith("0")
+            ):
+                raise ValueError("rejected concurrency keys must be canonical positive decimal strings")
             normalized_rejected[int(concurrency)] = reason
         return cls(
             schema_version=value["schema_version"],
