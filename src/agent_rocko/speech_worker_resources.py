@@ -485,15 +485,23 @@ class SpeechWorkerResources:
                                           local_owner=True, now_ns=max(time.time_ns(), 1))
                 bound = True
                 phase = self.broker.acquire_model_load(receipt, now_ns=max(time.time_ns(), 1))
-            except BaseException:
+            except BaseException as error:
+                rollback_ok = True
                 try:
                     if bound:
                         self._confirm_no_allocation(receipt)
                     _release(self.broker, receipt, "speech_allocation_not_started")
                 except BaseException:
+                    rollback_ok = False
                     self._retired[receipt.lease_id] = receipt
                     self.failure = "Speech allocation rollback is unconfirmed; exact worker cleanup is required."
                     _log.exception(self.failure)
+                if rollback_ok and isinstance(error, GlobalResourceLeaseRejected):
+                    self._check_allocations()
+                    reason = str(error).removeprefix("Speech is waiting for resources: ")
+                    if self._retired or self._models:
+                        reason += '. Stop this idle worker to release its loaded or retained cache memory.'
+                    raise SpeechEffectDeferred(self.worker_id, reason) from error
                 raise
             self._models[key] = receipt
         try:

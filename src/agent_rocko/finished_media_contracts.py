@@ -581,13 +581,18 @@ def compile_finished_media_arguments(
     if plan.mode == "add_audio" and not input_has_audio:
         raise ValueError("add_audio requires an existing input audio stream")
 
-    args = [ffmpeg_executable, "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i", input_path]
-    if secondary_audio_path is not None:
-        args.extend(("-i", secondary_audio_path))
+    # Input seek/duration bound decoding before audio/video filtergraphs so
+    # fade timestamps and loudness measurement apply to the trimmed output.
+    args = [ffmpeg_executable, "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
     if "start_seconds" in plan.trim:
         args.extend(("-ss", _format_number(plan.trim["start_seconds"])))
     if "duration_seconds" in plan.trim:
         args.extend(("-t", _format_number(plan.trim["duration_seconds"])))
+    args.extend(("-i", input_path))
+    if secondary_audio_path is not None:
+        if "duration_seconds" in plan.trim:
+            args.extend(("-t", _format_number(plan.trim["duration_seconds"])))
+        args.extend(("-i", secondary_audio_path))
 
     audio_filters: list[str] = []
     audio = plan.audio

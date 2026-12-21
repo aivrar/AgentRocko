@@ -187,12 +187,15 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     kind.addEventListener("change", () => {
       contextEdited = false;
       provider.value = Object.hasOwn(REMOTE_API_PRESETS, kind.value) ? kind.value : kind.value === "local" ? "local" : "compatible";
-      endpoint.value = Object.hasOwn(REMOTE_API_PRESETS, kind.value) ? REMOTE_API_PRESETS[kind.value] : kind.value === "local" ? "http://127.0.0.1:1234/v1" : "";
+      endpoint.value = kind.value === "cloudflare" && account.value.trim()
+        ? (REMOTE_API_PRESETS.cloudflare || "").replace("{account_id}", account.value.trim())
+        : Object.hasOwn(REMOTE_API_PRESETS, kind.value) ? REMOTE_API_PRESETS[kind.value]
+        : kind.value === "local" ? "http://127.0.0.1:1234/v1" : "";
       bridge.value = ""; secret.value = ""; clearDiscovery(); populateKeys("");
     });
     account.addEventListener("input", () => {
       contextEdited = false;
-      endpoint.value = (REMOTE_API_PRESETS.cloudflare || "").replace("{account_id}", account.value.trim());
+      endpoint.value = (REMOTE_API_PRESETS.cloudflare || "").replace("{account_id}", account.value.trim() || "{account_id}");
       clearDiscovery(); populateKeys("");
     });
     provider.addEventListener("input", () => { contextEdited = false; secret.value = ""; clearDiscovery(); populateKeys(""); });
@@ -307,6 +310,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     function discoveryTarget() {
       const base = canonicalEndpoint(endpoint.value); let url;
       try { url = new URL(base); } catch { throw new Error("Enter a valid API base URL."); }
+      if (/[{}]|%7[bd]/i.test(endpoint.value) || /[{}]|%7[bd]/i.test(base)) throw new Error(kind.value === "cloudflare" ? "Enter your Cloudflare account ID before continuing." : "Replace placeholder values in the API base URL before continuing.");
       if (base.length > 2048 || /\s/.test(base) || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("Use an API URL without credentials, query or fragment.");
       if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(provider.value)) throw new Error("Enter a short lowercase provider name.");
       return { provider_id: provider.value, endpoint: base, privacy: kind.value === "local" ? "local_only" : "remote_allowed", ...endpointTransport() };
@@ -422,6 +426,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
         const base = canonicalEndpoint(endpoint.value);
         let url;
         try { url = new URL(base); } catch { throw new Error("Enter a valid API base URL."); }
+        if (/[{}]|%7[bd]/i.test(endpoint.value) || /[{}]|%7[bd]/i.test(base)) throw new Error(kind.value === "cloudflare" ? "Enter your Cloudflare account ID before continuing." : "Replace placeholder values in the API base URL before continuing.");
         if (base.length > 2048 || /\s/.test(base) || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("Use an HTTP or HTTPS API URL without credentials, query or fragment.");
         if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(provider.value)) throw new Error("Enter a short lowercase provider name.");
         const modelId = model.value.trim(), tokens = Number(context.value);
