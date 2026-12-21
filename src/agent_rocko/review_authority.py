@@ -55,7 +55,11 @@ class ReviewVerdict:
     schema_version: int = REVIEW_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if self.schema_version == REVIEW_SCHEMA_VERSION:
+        if (
+            not isinstance(self.schema_version, bool)
+            and isinstance(self.schema_version, int)
+            and self.schema_version == REVIEW_SCHEMA_VERSION
+        ):
             object.__setattr__(self, "schema_version", int(self.schema_version))
         if not isinstance(self.evidence_ids, tuple):
             raise TypeError("evidence_ids: must be a tuple of non-empty strings")
@@ -205,8 +209,10 @@ class ReviewAuthorityState:
     schema_version: int = REVIEW_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if self.schema_version == REVIEW_SCHEMA_VERSION:
-            object.__setattr__(self, "schema_version", int(self.schema_version))
+        issues = _validate_schema_version(self.schema_version)
+        if issues:
+            raise ValueError("; ".join(issues))
+        object.__setattr__(self, "schema_version", int(self.schema_version))
         if self.verdict is not None and not isinstance(self.verdict, ReviewVerdict):
             raise TypeError("verdict must be a ReviewVerdict or None")
 
@@ -409,8 +415,6 @@ def _coerce_binding(
 
 
 def _validate_schema_version(value: Any) -> tuple[str, ...]:
-    if value is None:
-        return ()
     if isinstance(value, bool) or not isinstance(value, int):
         return ("$.schema_version: must be an integer",)
     if value != REVIEW_SCHEMA_VERSION:
