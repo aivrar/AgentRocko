@@ -63,6 +63,7 @@ export class RecursivePollScheduler {
     this._inFlight = null;
     this._epoch = 0;
     this._failureCount = 0;
+    this._pendingImmediate = true;
   }
 
   get disposed() {
@@ -82,6 +83,7 @@ export class RecursivePollScheduler {
     if (typeof immediate !== "boolean") throw new TypeError("immediate must be boolean");
     this._running = true;
     this._suspended = false;
+    this._pendingImmediate = immediate;
     if (this._timer === null && this._inFlight === null) {
       this._schedule(immediate ? 0 : this._intervalMs, this._epoch);
     }
@@ -100,6 +102,7 @@ export class RecursivePollScheduler {
     if (typeof immediate !== "boolean") throw new TypeError("immediate must be boolean");
     this._running = true;
     this._suspended = false;
+    this._pendingImmediate = immediate;
     if (this._timer === null && this._inFlight === null) {
       this._schedule(immediate ? 0 : this._intervalMs, this._epoch);
     }
@@ -144,7 +147,12 @@ export class RecursivePollScheduler {
       this._intervalMs * (2 ** exponent),
       this._maximumBackoffMs
     );
-    const sample = Number(this._random());
+    let sample = 0.5;
+    try {
+      sample = Number(this._random());
+    } catch (_ignored) {
+      sample = 0.5;
+    }
     const normalizedSample = Number.isFinite(sample)
       ? Math.min(Math.max(sample, 0), 1)
       : 0.5;
@@ -172,7 +180,7 @@ export class RecursivePollScheduler {
         if (this._inFlight === taskPromise) this._inFlight = null;
         if (epoch !== this._epoch || this._disposed || this._suspended) {
           if (!this._disposed && !this._suspended && this._running) {
-            this._schedule(0, this._epoch);
+            this._schedule(this._pendingImmediate ? 0 : this._intervalMs, this._epoch);
           }
           return;
         }
@@ -183,7 +191,7 @@ export class RecursivePollScheduler {
         if (this._inFlight === taskPromise) this._inFlight = null;
         if (epoch !== this._epoch || this._disposed || this._suspended) {
           if (!this._disposed && !this._suspended && this._running) {
-            this._schedule(0, this._epoch);
+            this._schedule(this._pendingImmediate ? 0 : this._intervalMs, this._epoch);
           }
           return;
         }
