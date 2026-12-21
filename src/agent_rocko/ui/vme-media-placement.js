@@ -112,9 +112,21 @@ export function mediaPlacementCommand(project, items, { durations = new Map(), s
   // At a given time, Insert and Overwrite edit the existing clips each group covers.
   if (requested !== null && mode !== "free") {
     for (const [number, group] of groups) {
-      commands.push(...(mode === "insert"
-        ? rippleCommands(project, number, group.start, group.end - group.start)
-        : overwriteCommands(project, number, group.start, group.end, makeClipId)));
+      if (mode === "insert") {
+        const shift = group.end - group.start;
+        const existing = spansFor(number).slice(0, existingCounts.get(number) ?? 0);
+        for (const span of existing) {
+          if (span.start < group.start - 1e-6) continue;
+          const shiftedEnd = span.end + shift;
+          const roundedEnd = round(span.start + shift) + (span.end - span.start);
+          if (shiftedEnd > MAX_SECONDS + 1e-6 || roundedEnd > MAX_SECONDS + 1e-6) {
+            throw new RangeError("The timeline cannot be longer than 24 hours.");
+          }
+        }
+        commands.push(...rippleCommands(project, number, group.start, shift));
+      } else {
+        commands.push(...overwriteCommands(project, number, group.start, group.end, makeClipId));
+      }
     }
   }
   commands.push(...clips);
