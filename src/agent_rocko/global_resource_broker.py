@@ -730,6 +730,18 @@ class GlobalResourceBroker:
                 )
 
             active_rows = self._active_rows(connection)
+            if len(active_rows) >= MAX_ACTIVE_RESOURCE_LEASES:
+                connection.execute("COMMIT")
+                self._emit_debug_events(debug_events)
+                reason = "active_resource_lease_limit_exceeded"
+                self._emit_rejection(normalized, reason)
+                return GlobalResourceAdmissionOutcome(
+                    GLOBAL_RESOURCE_SCHEMA_VERSION,
+                    False,
+                    reason,
+                    None,
+                    False,
+                )
             authority_state = ResourceAuthorityState(
                 budget=self.budget,
                 reservations={
