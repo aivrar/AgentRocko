@@ -24,6 +24,7 @@ from .model_http_control import HTTPExecutionStopped
 
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 _REF = re.compile(r"[A-Za-z0-9@][A-Za-z0-9._+/@:-]{0,255}\Z")
+_PYPI_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+!-]{0,255}\Z")
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _FIELDS = {"schema_version", "component_id", "channel", "version", "revision",
            "upstream_ref", "source_url", "checked_at_ns", "metadata_sha256", "resolution_sha256"}
@@ -78,12 +79,21 @@ def _ref(value):
     return value
 
 
+def _pypi_ref(value):
+    from packaging.version import Version
+
+    if not isinstance(value, str) or not _PYPI_REF.fullmatch(value):
+        raise ValueError("Python package release reference is invalid")
+    Version(value)
+    return value
+
+
 def _stable_python_release(value):
     # The installed foundation already supplies packaging. Source selection is
     # separate from the target interpreter/wheel compatibility check at prepare.
     from packaging.version import InvalidVersion, Version
 
-    current = _ref(value["info"]["version"])
+    current = _pypi_ref(value["info"]["version"])
     parsed = Version(current)
     if not parsed.is_prerelease and not parsed.is_devrelease and value["info"].get("yanked", False) is False:
         return current
@@ -98,7 +108,7 @@ def _stable_python_release(value):
             continue
         if (not parsed.is_prerelease and not parsed.is_devrelease and isinstance(files, list)
                 and any(isinstance(row, dict) and row.get("yanked", False) is False for row in files)):
-            candidates.append((parsed, _ref(version)))
+            candidates.append((parsed, _pypi_ref(version)))
     if not candidates:
         raise ValueError("The registry has no non-yanked stable release")
     return max(candidates)[1]
@@ -123,8 +133,9 @@ def validate_resolved_release(document):
     if not isinstance(component, str):
         raise ValueError("Resolved component identity is invalid")
     repo = ENGINE_RELEASES.get(component) or REPOSITORIES.get(component)
-    version, revision = _ref(document["version"]), _ref(document["revision"])
-    upstream_ref = _ref(document["upstream_ref"])
+    validate_ref = _pypi_ref if component in PACKAGES else _ref
+    version, revision = validate_ref(document["version"]), validate_ref(document["revision"])
+    upstream_ref = validate_ref(document["upstream_ref"])
     if ((document["channel"] == "stable" and _release_version(component, upstream_ref) != version)
             or (document["channel"] != "stable" and upstream_ref != version)):
         raise ValueError("Resolved upstream reference differs from its visible version")
@@ -175,10 +186,13 @@ class OptionalComponentReleaseResolver:
             raise UpstreamReleaseUnavailable(
                 "Expert cache is a pinned unmerged proposal. Use its bundled tested version; "
                 "a current stock release does not preserve that feature.")
-        if ref is not None:
-            _ref(ref)
         repo = ENGINE_RELEASES.get(component_id) or REPOSITORIES.get(component_id)
         package = PACKAGES.get(component_id)
+        if ref is not None:
+            if package:
+                _pypi_ref(ref)
+            else:
+                _ref(ref)
         if not repo and not package and component_id != "sdk.lmstudio-js":
             raise UpstreamReleaseUnavailable("This component has no supported upstream release resolver")
         observations = []
@@ -259,7 +273,7 @@ class OptionalComponentReleaseResolver:
                         value = read(f"https://pypi.org/pypi/{package}/{quote(stable, safe='')}/json")
                         if value["info"]["version"] != stable or _stable_python_release(value) != stable:
                             raise ValueError("The registry stable release changed during resolution")
-                version = revision = upstream_ref = _ref(value["info"]["version"])
+                version = revision = upstream_ref = _pypi_ref(value["info"]["version"])
                 if ref is not None and version != ref:
                     raise ValueError("Python release differs from the requested version")
                 source = f"https://pypi.org/pypi/{package}/{quote(version, safe='')}/json"
