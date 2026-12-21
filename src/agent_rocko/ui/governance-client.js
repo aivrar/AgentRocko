@@ -574,7 +574,7 @@ export class GovernanceClient {
       method: "POST", body: { action: "routes" }, readOnly: true, timeoutMs: 10_000,
       signal: signal(selectedSignal)
     }), "model routes");
-    if (!Array.isArray(result.configured_routes) || result.configured_routes.length > 128) {
+    if (!Array.isArray(result.configured_routes) || result.configured_routes.length > 1024) {
       throw new GovernanceClientError("Model route catalog exceeded its bound");
     }
     const seen = new Set();
