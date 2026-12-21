@@ -52,11 +52,17 @@ export function previewProgressText(result,elapsedSeconds=0) {
 export function createManagedPreview({ invoke, reportError }) {
   let current = null;
   let timer = null;
+  let progressTimer = null;
   let controller = null;
   let suspended = false;
 
+  function stopProgress() {
+    clearInterval(progressTimer); progressTimer = null;
+  }
+
   function stopWatching() {
     clearTimeout(timer); timer = null;
+    stopProgress();
     controller?.abort(); controller = null;
   }
 
@@ -101,13 +107,14 @@ export function createManagedPreview({ invoke, reportError }) {
           if (!current.previewId) {
             current.lookups += 1;
             const saved = await call("preview.lookup", {}, true);
+            if (selected !== current || suspended || current.busy) return;
             if (saved?.state === "ready" && typeof saved.preview_id === "string") {
               current.previewId = saved.preview_id;
-              showFrame(await call("preview.frame", {}, true)); drawControls();
-              if (selected === current) {
-                current.notice.textContent = "Live · You and Rocko share this app. Focus the preview to use page hotkeys.";
-                current.panel.dataset.state = "live";
-              }
+              const frame = await call("preview.frame", {}, true);
+              if (selected !== current || suspended) return;
+              showFrame(frame); drawControls();
+              current.notice.textContent = "Live · You and Rocko share this app. Focus the preview to use page hotkeys.";
+              current.panel.dataset.state = "live";
             }
           } else {
             const frame = await call("preview.frame", {}, true);
@@ -145,7 +152,8 @@ export function createManagedPreview({ invoke, reportError }) {
     controller = new AbortController();
     const started=Date.now();let progressBusy=false,completedNotice=null;
     current.openingDeadline=opening?started+120000:Infinity;
-    const progress=opening?setInterval(async()=>{
+    stopProgress();
+    progressTimer=opening?setInterval(async()=>{
       if(progressBusy||selected!==current||suspended||!selected.panel.isConnected)return;
       progressBusy=true;
       try {
@@ -190,7 +198,7 @@ export function createManagedPreview({ invoke, reportError }) {
         reportError("Canvas app preview", error);
       }
     } finally {
-      clearInterval(progress);
+      stopProgress();
       if (selected !== current) return;
       current.busy = false;
       current.panel.setAttribute("aria-busy", "false");
@@ -212,6 +220,7 @@ export function createManagedPreview({ invoke, reportError }) {
   }
 
   async function reconnectOpening(selected,deadline) {
+    stopProgress();
     while(selected===current&&!suspended&&Date.now()<deadline) {
       const remaining=deadline-Date.now();
       current.notice.textContent='Still starting. Checking the existing preview; the open request will not be repeated.';

@@ -72,7 +72,7 @@ function getCardState(notice, applicationClient, documentRef) {
       codeDraft: "",
       codeJobId: null,
       busy: false,
-      reading: false,
+      reading: null,
       checked: false,
       epoch: 0,
       feedback: "",
@@ -227,9 +227,11 @@ function paintCard(state) {
 }
 
 async function refreshStatus(state) {
-  if (state.reading || !state.client) return;
+  if (!state.client) return;
   const readEpoch = state.epoch;
-  state.reading = true;
+  if (state.reading?.epoch === readEpoch) return;
+  const token = { epoch: readEpoch };
+  state.reading = token;
   try {
     const result = await state.client.invoke("/models/fleet", {
       method: "POST",
@@ -264,7 +266,7 @@ async function refreshStatus(state) {
       state.feedback = error instanceof Error ? error.message : "Could not check sign-in progress.";
     }
   } finally {
-    state.reading = false;
+    if (state.reading === token) state.reading = null;
     if (state.epoch === readEpoch) {
       paintCard(state);
       schedulePoll(state);
@@ -401,7 +403,7 @@ export function renderChatCliAuthCard({ element, notice, applicationClient, navi
   state.mounted = { status, feedback, link, deviceCode, codeWrap, codeInput, start, submit, cancel };
   paintCard(state);
 
-  if (!state.checked && !state.reading && !isActive(state.job) && state.client) {
+  if (!state.checked && state.reading?.epoch !== state.epoch && !isActive(state.job) && state.client) {
     void refreshStatus(state);
   }
   return card;
