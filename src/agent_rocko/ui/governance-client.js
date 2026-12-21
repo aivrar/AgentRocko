@@ -391,7 +391,7 @@ function validateOrchestratorAction(payload) {
       if (Object.hasOwn(source, 'campaign')) {
         const campaign = object(source.campaign, 'campaign');
         if (Object.hasOwn(source, 'repeat') || Object.hasOwn(source, 'revision_source')) throw new TypeError('Campaigns cannot repeat or use a separate revision link');
-        if (!workflowIdPattern.test(campaign.campaign_id)) throw new TypeError('Invalid campaign ID');
+        if (typeof campaign.campaign_id !== 'string' || !workflowIdPattern.test(campaign.campaign_id)) throw new TypeError('Invalid campaign ID');
         integer(campaign.expected_version, 'campaign version', 0, 15);
         if (Object.hasOwn(campaign, 'max_versions')) integer(campaign.max_versions, 'campaign version limit', 1, 16);
         finiteJson(campaign, 'campaign', 64 * 1024);
@@ -399,7 +399,7 @@ function validateOrchestratorAction(payload) {
       if (Object.hasOwn(source, 'revision_source')) {
         const revision = object(source.revision_source, 'revision source');
         exactPayload(revision, ['workflow_id', 'revision', 'rationale', 'accepted_suggestions'], 'revision source');
-        if (!workflowIdPattern.test(revision.workflow_id) || revision.workflow_id === source.workflow_id
+        if (typeof revision.workflow_id !== 'string' || !workflowIdPattern.test(revision.workflow_id) || revision.workflow_id === source.workflow_id
             || !Number.isSafeInteger(revision.revision) || revision.revision < 1 || revision.revision > 256
             || typeof revision.rationale !== 'string' || !revision.rationale.trim()
             || !Array.isArray(revision.accepted_suggestions) || revision.accepted_suggestions.length > 20) {

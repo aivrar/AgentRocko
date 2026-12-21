@@ -694,8 +694,12 @@ class TaskWorkspaceAuthorization:
                 _path(selected_root, payload['path'])
             elif effect == 'write':
                 payload = {'expected_sha256': None, **payload}
+                expected = payload['expected_sha256']
                 _refuse(set(payload) == {'experiment_id', 'path', 'expected_sha256', 'content'}
-                    and payload['path'] in options['editable_paths'] and isinstance(payload['content'], str)
+                    and payload['path'] in options['editable_paths']
+                    and (expected is None or (isinstance(expected, str) and len(expected) == 64
+                         and all(c in '0123456789abcdef' for c in expected)))
+                    and isinstance(payload['content'], str)
                     and len(payload['content'].encode()) <= 32768, 'file write is outside the workspace task grant')
                 _path(selected_root, payload['path'])
             else:

@@ -312,6 +312,7 @@ class TtsPrivateApiClient:
         connection = http.client.HTTPConnection(
             self.host, self.port, timeout=self.timeout_seconds
         )
+        mutating = method in {"DELETE", "POST", "PUT"}
         started = time.monotonic_ns()
         response: http.client.HTTPResponse | None = None
         try:
@@ -319,7 +320,19 @@ class TtsPrivateApiClient:
             response = connection.getresponse()
             content = self._bounded_read(response, maximum)
             status = response.status
-        except TtsPrivateApiError:
+        except TtsPrivateApiError as exc:
+            resp_status = None if response is None else response.status
+            self._log(
+                method,
+                path,
+                "failed",
+                status=resp_status,
+                duration_ms=(time.monotonic_ns() - started) / 1_000_000,
+            )
+            if resp_status is not None and 200 <= resp_status < 300 and mutating and not exc.ambiguous:
+                raise TtsPrivateApiError(
+                    str(exc), status=resp_status, ambiguous=True
+                ) from exc
             raise
         except (OSError, TimeoutError, http.client.HTTPException) as exc:
             self._log(
@@ -331,7 +344,7 @@ class TtsPrivateApiClient:
             )
             raise TtsPrivateApiError(
                 f"TTS gateway request failed: {type(exc).__name__}",
-                ambiguous=method in {"DELETE", "POST", "PUT"},
+                ambiguous=mutating,
             ) from exc
         finally:
             if response is not None:
@@ -349,11 +362,12 @@ class TtsPrivateApiClient:
         except (UnicodeError, json.JSONDecodeError) as exc:
             self._log(method, path, "failed", status=status, duration_ms=duration_ms)
             raise TtsPrivateApiError(
-                "TTS gateway returned malformed JSON", status=status
+                "TTS gateway returned malformed JSON", status=status, ambiguous=mutating
             ) from exc
         if not isinstance(value, Mapping):
+            self._log(method, path, "failed", status=status, duration_ms=duration_ms)
             raise TtsPrivateApiError(
-                "TTS gateway JSON response must be an object", status=status
+                "TTS gateway JSON response must be an object", status=status, ambiguous=mutating
             )
         self._log(method, path, "completed", status=status, duration_ms=duration_ms)
         return dict(value)
@@ -541,14 +555,19 @@ class TtsPrivateApiClient:
             )
             checkpoint()
             status = response.status
-        except TtsPrivateApiError:
+        except TtsPrivateApiError as exc:
+            resp_status = None if response is None else response.status
             self._log(
                 "POST",
                 path,
                 "failed",
-                status=None if response is None else response.status,
+                status=resp_status,
                 duration_ms=(time.monotonic_ns() - started) / 1_000_000,
             )
+            if resp_status is not None and 200 <= resp_status < 300 and not exc.ambiguous:
+                raise TtsPrivateApiError(
+                    str(exc), status=resp_status, ambiguous=True
+                ) from exc
             raise
         except (OSError, TimeoutError, http.client.HTTPException) as exc:
             self._log(
@@ -581,9 +600,27 @@ class TtsPrivateApiClient:
         try:
             value = json.loads(content.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError) as exc:
-            raise TtsPrivateApiError("TTS multipart response was malformed", status=status) from exc
+            self._log(
+                "POST",
+                path,
+                "failed",
+                status=status,
+                duration_ms=(time.monotonic_ns() - started) / 1_000_000,
+            )
+            raise TtsPrivateApiError(
+                "TTS multipart response was malformed", status=status, ambiguous=True
+            ) from exc
         if not isinstance(value, Mapping):
-            raise TtsPrivateApiError("TTS multipart response must be an object", status=status)
+            self._log(
+                "POST",
+                path,
+                "failed",
+                status=status,
+                duration_ms=(time.monotonic_ns() - started) / 1_000_000,
+            )
+            raise TtsPrivateApiError(
+                "TTS multipart response must be an object", status=status, ambiguous=True
+            )
         if lifetime is not None:
             lifetime.remaining_seconds(submitted=True)
         self._log(

@@ -435,7 +435,27 @@ function workflowProjection(payload, capsuleId, workflowId) {
   if (workflow.reason !== null) workflowText(workflow.reason);
   requireSafeNonnegativeInteger(workflow.revision, "workflow.revision");
   workflowPolicy(workflow.policy);
-  workflowRequire(Array.isArray(workflow.rounds) && workflow.rounds.length <= MAX_WORKFLOW_ROUNDS && workflow.rounds.length <= (workflow.policy.max_repair_rounds ?? MAX_WORKFLOW_ROUNDS - 1) + 1, "Workflow rounds exceed policy");
+  let freeRestartRounds = 0;
+  if (Array.isArray(workflow.rounds)) {
+    const seen = new Map();
+    for (const round of workflow.rounds) {
+      const decisions = Array.isArray(round?.recovery?.decisions) ? round.recovery.decisions : [];
+      let allFree = decisions.length > 0;
+      for (const row of decisions) {
+        const step = row?.workload_id;
+        if (typeof step === "string" && row?.code === "cli_job_interrupted" && row?.action === "retry" && !Object.hasOwn(row, "to_route_ref")) {
+          const next = (seen.get(step) ?? 0) + 1;
+          seen.set(step, next);
+          allFree = allFree && next <= 3;
+        } else {
+          allFree = false;
+        }
+      }
+      if (allFree) freeRestartRounds += 1;
+    }
+  }
+  const maxPolicyRounds = Math.min(MAX_WORKFLOW_ROUNDS, (workflow.policy.max_repair_rounds ?? MAX_WORKFLOW_ROUNDS - 1) + freeRestartRounds + 1);
+  workflowRequire(Array.isArray(workflow.rounds) && workflow.rounds.length <= MAX_WORKFLOW_ROUNDS && workflow.rounds.length <= maxPolicyRounds, "Workflow rounds exceed policy");
   const operations = new Set();
   workflow.rounds.forEach((round, index) => {
     requireObject(round, "workflow round");
