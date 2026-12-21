@@ -506,7 +506,7 @@ function createAudioComposerRenderer(deps) {
           state.statusBusy = true; state.statusError = null; draw();
           statusLifecycle.run("VME audio status", (signal) => deps.client.audioAction({ action: "operation", operation_id: id }, { signal }), (value) => {
             if (epoch !== statusEpoch || state.operationId !== id) return;
-            state.statusBusy = false; state.operation = value.operation;
+            state.statusBusy = false; state.operation = value;
             if (!state.busy) state.result = value;
             draw();
           }, (error) => {
