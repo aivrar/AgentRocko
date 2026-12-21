@@ -202,10 +202,16 @@ export function githubRepositoryApproval(toolId, args) {
       matches ? `Confirmed name: ${confirm}`
         : `Confirmed name does not match (${typeof confirm === "string" && confirm ? confirm : "missing"}); GitHub will not be asked to delete anything.`);
   } else if (payload.action === "github.update_repository") {
-    const target = has("visibility") ? String(request.visibility).trim().toLowerCase() !== "public"
-      : has("private") ? request.private : undefined;
-    if (has("private") && typeof request.private !== "boolean") lines.push("Visibility: private must be true or false");
-    else if (target !== undefined) lines.push(`Visibility: change to ${visibility(target)}`);
+    if (has("private") && typeof request.private !== "boolean") {
+      lines.push("Visibility: private must be true or false");
+    } else if (has("visibility")) {
+      const vis = typeof request.visibility === "string" ? request.visibility.trim().toLowerCase() : "";
+      if (vis !== "public" && vis !== "private") lines.push("Visibility: visibility must be public or private");
+      else if (has("private") && request.private !== (vis === "private")) lines.push("Visibility: private and visibility disagree");
+      else lines.push(`Visibility: change to ${visibility(vis === "private")}`);
+    } else if (has("private")) {
+      lines.push(`Visibility: change to ${visibility(request.private)}`);
+    }
     if (has("archived")) lines.push(`Archived: ${typeof request.archived !== "boolean" ? "must be true or false"
       : request.archived ? "yes (read-only)" : "no"}`);
     if (text(request.default_branch)) lines.push(`Default branch: ${text(request.default_branch)}`);

@@ -533,11 +533,11 @@ export function createWorkflowPanel({ orchestratorClient, governanceClient, proj
         `Next run at or after ${new Date(w.repeat.next_at_ms).toLocaleString()}${w.desired_control === 'paused' ? ' (paused)' : ''}.`));
       const runs = node('div', 'creator-actions');
       for (const run of w.repeat.runs ?? []) runs.append(button(`Run ${run.index} · ${label(run.status)}`,
-        () => { selectWorkflow(run.workflow_id); void readSelected(); }));
+        () => openWorkflow(run.workflow_id)));
       summary.append(runs);
     }
     if (w.repeat_parent) summary.append(node('p', 'muted', 'Pause or resume the series to control all its runs.'),
-      button('Back to series', () => { selectWorkflow(w.repeat_parent.workflow_id); void readSelected(); }));
+      button('Back to series', () => openWorkflow(w.repeat_parent.workflow_id)));
     if (w.follow_up) summary.append(node('p', 'inline-notice', `Follow-up: ${w.follow_up.reason}`));  // Source309b
     if (w.request_limits) summary.append(node('p', 'muted',  // Source309c
       `This request: ${w.request_limits.workflows} of ${w.request_limits.max_workflows} workflows, `

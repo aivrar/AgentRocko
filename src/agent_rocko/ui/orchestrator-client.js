@@ -238,7 +238,7 @@ export function validateWorkflowFileScopes(scopes) {
   workflowRequire(entries.length >= 1 && entries.length <= 64, "File scopes require 1–64 editing assignments");
   for (const [id, paths] of entries) {
     workflowRequire(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(id) &&
-      Array.isArray(paths) && paths.length >= 1 && paths.length <= 32 &&
+      Array.isArray(paths) && paths.length >= 1 && paths.length <= 64 &&
       new Set(paths).size === paths.length &&
       paths.every(path => typeof path === "string" && path.length > 0 &&
         new TextEncoder().encode(path).length <= 4096 && !/[\\:\u0000\r\n]/.test(path) &&

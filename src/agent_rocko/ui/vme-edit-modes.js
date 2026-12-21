@@ -125,6 +125,21 @@ export function editModeGroupMoveCommand(project, anchor, clipIds, start, track,
   if (clips.some((clip) => clipTiming(clip).end + delta > 86400 + EPS)) {
     throw new RangeError("The timeline cannot be longer than 24 hours.");
   }
+  if (selected === "insert") {
+    for (const group of destinations) {
+      const from = group.start + delta;
+      const shift = group.end - group.start;
+      if (group.others.some((item) => {
+        const timing = clipTiming(item);
+        return timing.start >= from - EPS && (
+          timing.end + shift > 86400 + EPS
+          || round(timing.start + shift) + (timing.end - timing.start) > 86400 + EPS
+        );
+      })) {
+        throw new RangeError("The timeline cannot be longer than 24 hours.");
+      }
+    }
+  }
   const commands = clips.map((clip) => ({ type: "move_clip", clip_id: clip.id,
     timeline_start: round(clipTiming(clip).start + delta), track: clip.track + trackDelta }));
   for (const group of destinations) {

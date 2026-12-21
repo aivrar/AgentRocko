@@ -450,6 +450,14 @@ test("GitHub repository cards state visibility and the exact repository", () => 
   assert.deepEqual(update.lines, ["Repository: octo/site", "Archived: yes (read-only)"]);
   assert.equal(card("github.update_repository", {owner: "o", repo: "r", visibility: "private"}).summary,
     "Visibility: change to private");
+  assert.equal(card("github.update_repository", {owner: "o", repo: "r", visibility: "internal"}).summary,
+    "Visibility: visibility must be public or private");
+  assert.equal(card("github.update_repository", {owner: "o", repo: "r", visibility: null}).summary,
+    "Visibility: visibility must be public or private");
+  assert.equal(card("github.update_repository", {owner: "o", repo: "r", visibility: "private", private: false}).summary,
+    "Visibility: private and visibility disagree");
+  assert.equal(card("github.update_repository", {owner: "o", repo: "r", visibility: "public", private: false}).summary,
+    "Visibility: change to PUBLIC (anyone on the internet can see it)");
   const topics = card("github.update_repository", {owner: "o", repo: "r", topics: ["a"]});
   assert.equal(topics.summary, "Repository: o/r");
   assert.deepEqual(topics.lines, ["Topics: a"]);

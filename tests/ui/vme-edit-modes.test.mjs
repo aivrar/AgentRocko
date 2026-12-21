@@ -125,3 +125,11 @@ test("group overwrite keeps a long clip's fade-out only on its last piece", asyn
   // Right to left: cut-1 becomes the 7-10 s tail, cut-2 the 3-6 s inner piece.
   assert.deepEqual(added.map((clip) => [clip.id, "outro" in clip]), [["cut-1", true], ["cut-2", false]]);
 });
+
+test("insert mode rejects moves whose rippled clips would exceed 24 hours", () => {
+  const p = project([image("tail", 86395, 4, 0), image("mover", 0, 5, 1)]);
+  assert.throws(
+    () => editModeMoveCommand(p, p.timeline.clips[1], 0, 0, "insert", ids()),
+    /24 hours/
+  );
+});
