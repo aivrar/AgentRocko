@@ -110,7 +110,7 @@ class BrowserVision:
             return self._analyse(context, payload, prompt, route_ref, timeout_seconds)
         except (ModelProviderError, InferenceModelFleetError) as exc:
             raise BrowserControlUnavailable(f"Image analysis failed ({getattr(exc, 'code', type(exc).__name__)})") from exc
-        except (ValueError, OSError, ProductArtifactError) as exc:
+        except (ValueError, OSError, KeyError, ProductArtifactError) as exc:
             raise BrowserControlInvalidRequest("Image or model result is invalid; no click was performed") from exc
         finally:
             self._slots.release()

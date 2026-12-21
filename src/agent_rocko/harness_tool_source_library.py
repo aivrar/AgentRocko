@@ -141,8 +141,15 @@ class HarnessToolSourceLibrary:
         if manifest_path.is_symlink():
             raise HarnessToolSourceLibraryError("tool source manifest cannot be a symlink")
         manifest = read_bounded_json(manifest_path, max_bytes=64 * 1024)
-        if not isinstance(manifest, Mapping) or manifest.get("schema_version") != 1:
+        if (
+            not isinstance(manifest, Mapping)
+            or type(manifest.get("schema_version")) is not int
+            or manifest.get("schema_version") != 1
+        ):
             raise HarnessToolSourceLibraryError("tool source manifest is invalid")
+        library_id = manifest.get("library_id")
+        if not isinstance(library_id, str) or _FILTER.fullmatch(library_id) is None:
+            raise HarnessToolSourceLibraryError("tool source manifest library_id is invalid")
         payload = manifest.get("payload")
         qualification = manifest.get("qualification")
         if not isinstance(payload, Mapping) or not isinstance(qualification, Mapping):
@@ -179,16 +186,28 @@ class HarnessToolSourceLibrary:
             raise HarnessToolSourceLibraryError(
                 "tool source aggregate SHA-256 differs"
             )
-        if payload.get("file_count") != file_count:
+        if (
+            type(payload.get("file_count")) is not int
+            or payload.get("file_count") != file_count
+        ):
             raise HarnessToolSourceLibraryError("tool source file count differs")
-        if payload.get("total_bytes") != total_bytes:
+        if (
+            type(payload.get("total_bytes")) is not int
+            or payload.get("total_bytes") != total_bytes
+        ):
             raise HarnessToolSourceLibraryError("tool source byte count differs")
-        if payload.get("tool_registration_count") != len(entries):
+        if (
+            type(payload.get("tool_registration_count")) is not int
+            or payload.get("tool_registration_count") != len(entries)
+        ):
             raise HarnessToolSourceLibraryError(
                 "tool source registration count differs"
             )
         unique_count = len({entry.tool_id for entry in entries})
-        if payload.get("unique_tool_count") != unique_count:
+        if (
+            type(payload.get("unique_tool_count")) is not int
+            or payload.get("unique_tool_count") != unique_count
+        ):
             raise HarnessToolSourceLibraryError("tool source unique tool count differs")
         if unique_count != len(entries):
             raise HarnessToolSourceLibraryError(
@@ -234,8 +253,9 @@ class HarnessToolSourceLibrary:
                     raise HarnessToolSourceLibraryError(
                         "tool source exceeds its total byte bound"
                     )
-                raw = path.read_bytes()
-                if len(raw) != observed.st_size:
+                with path.open("rb") as handle:
+                    raw = handle.read(MAX_HARNESS_TOOL_SOURCE_FILE_BYTES + 1)
+                if len(raw) > MAX_HARNESS_TOOL_SOURCE_FILE_BYTES or len(raw) != observed.st_size:
                     raise HarnessToolSourceLibraryError(
                         "tool source file changed while loading"
                     )

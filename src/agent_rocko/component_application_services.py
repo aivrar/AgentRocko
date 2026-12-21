@@ -1401,6 +1401,12 @@ def build_component_application_service_bindings(
         # read-bounds: a model's read of a list that grows with the installation gets a bounded answer (short rows,
         # pages, one whole row by id); pages and API callers that send no bound field get the answer as before.
         action = payload.get("action", "presets")
+        if not isinstance(action, str):
+            raise ApplicationServiceError(
+                "models.fleet.invalid_request",
+                "action must be text",
+                status=400,
+            )
         model_read = (context.mediated_workload_id is not None
                       or context.principal.principal_id.startswith("capsule/"))
         if model_read and action == "lmstudio.status" and not {"view", "instance_id", "before_rowid"} & set(payload):
@@ -1931,6 +1937,21 @@ def build_component_application_service_bindings(
                 workers, worker_revision, workers_have_more = private_worker_inventory()
                 presets, selected_state = selected_presets()
                 current_fleet_status = fleet_status if presets is fleet_presets else InferenceFleetStatusProjection(presets)
+                if scheduler_waiting is None:
+                    scheduler_waiting_snapshot = None
+                else:
+                    try:
+                        scheduler_waiting_snapshot = scheduler_waiting.project(
+                            observed_at_ns=max(time.time_ns(), 1),
+                            after_operation_id=scheduler_after_operation_id,
+                            limit=scheduler_limit,
+                        ).as_dict()
+                    except ValueError as exc:
+                        raise ApplicationServiceError(
+                            "models.fleet.invalid_request",
+                            str(exc),
+                            status=400,
+                        ) from None
                 whole = current_fleet_status.project(
                     component_state=selected_state,
                     model_routes=configured_model_routes(),
@@ -1943,15 +1964,7 @@ def build_component_application_service_bindings(
                         if resource_provider is None
                         else resource_provider.snapshot()
                     ),
-                    scheduler_waiting_snapshot=(
-                        None
-                        if scheduler_waiting is None
-                        else scheduler_waiting.project(
-                            observed_at_ns=max(time.time_ns(), 1),
-                            after_operation_id=scheduler_after_operation_id,
-                            limit=scheduler_limit,
-                        ).as_dict()
-                    ),
+                    scheduler_waiting_snapshot=scheduler_waiting_snapshot,
                 )
                 # L3: the whole answer outgrew a model's tool result, so a model (or an agent's own read) gets the
                 # bounded summary unless it names a view; the Models page asks for view full.
