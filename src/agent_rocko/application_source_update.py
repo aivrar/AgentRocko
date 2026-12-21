@@ -743,7 +743,15 @@ class ApplicationSourceUpdates:
                         row.pop('continuation_wait_started_at_ns', None)
                         row.pop('continuation_deferrals', None)
                     self._save(row)
-                if row['state'] in {'queued', 'restarting'} and time.time_ns() - row['created_at_ns'] > 3600 * 10**9:
+                host, helper = self._helper()
+                result_path = host / 'results' / (row['request_id'] + '.guard')
+                native_guard_present = (host / 'active.guard').exists() or (host / 'pending.guard').exists()
+                if (
+                    row['state'] in {'queued', 'restarting'}
+                    and time.time_ns() - row['created_at_ns'] > 3600 * 10**9
+                    and not result_path.exists()
+                    and not (row['state'] == 'restarting' and native_guard_present)
+                ):
                     # The guardian never got a queued update, so no late result can follow: tell its task (Source135).
                     # A restart in progress stays as before; its late result still reports.
                     if row['state'] == 'queued' and row['origin'] is not None and not row.get('notice_settled', True):
@@ -757,8 +765,6 @@ class ApplicationSourceUpdates:
                         wake()
                     if not row.get('cancel_notice'):
                         return False
-                host, helper = self._helper()
-                result_path = host / 'results' / (row['request_id'] + '.guard')
                 if result_path.exists():
                     _raw, result_status = self._read_verified_result(host, helper, row)
                     if row['state'] != result_status:

@@ -518,19 +518,35 @@ def project_ready_frontier(
         raise ValueError(f"workload state references unknown graph items: {unexpected}")
 
     ready: list[GlobalScheduledWork] = []
-    waiting: list[str] = []
-    dependency_failed: list[str] = []
+    waiting_set: set[str] = set()
+    dependency_failed_set: set[str] = set()
     for item in normalized.items:
         workload_id = item.request.workload_id
         if workload_id in completed or workload_id in active or workload_id in failed:
             continue
         dependencies = set(item.dependency_workload_ids)
         if dependencies & failed:
-            dependency_failed.append(workload_id)
+            dependency_failed_set.add(workload_id)
         elif dependencies <= completed and item.request.submitted_at_ns <= now_ns:
             ready.append(item)
         else:
-            waiting.append(workload_id)
+            waiting_set.add(workload_id)
+    if dependency_failed_set and waiting_set:
+        # Transitively propagate dependency failures through pending waiting workloads so
+        # projection, admission, and durable graph authority stay consistent on chains a -> b -> c.
+        dependents: dict[str, list[str]] = {}
+        for item in normalized.items:
+            workload_id = item.request.workload_id
+            if workload_id in waiting_set:
+                for dependency in item.dependency_workload_ids:
+                    dependents.setdefault(dependency, []).append(workload_id)
+        blocked_queue = deque(dependency_failed_set)
+        while blocked_queue:
+            for workload_id in dependents.pop(blocked_queue.popleft(), []):
+                if workload_id in waiting_set:
+                    waiting_set.remove(workload_id)
+                    dependency_failed_set.add(workload_id)
+                    blocked_queue.append(workload_id)
     return GlobalReadyFrontier(
         graph_id=normalized.graph_id,
         graph_revision=normalized.revision,
@@ -539,8 +555,8 @@ def project_ready_frontier(
             ready,
             critical_path_ns=_critical_path_remaining_ns(normalized),
         ),
-        waiting_workload_ids=tuple(sorted(waiting)),
-        failed_dependency_workload_ids=tuple(sorted(dependency_failed)),
+        waiting_workload_ids=tuple(sorted(waiting_set)),
+        failed_dependency_workload_ids=tuple(sorted(dependency_failed_set)),
     )
 
 

@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import time
 from typing import Callable
 from .retained_data_compatibility import MEMORY_DATABASE_READ_VERSIONS, MEMORY_DOCUMENT_READ_VERSIONS
 
@@ -158,30 +159,45 @@ class CapsuleMemoryStore:
         self.max_capsule_revisions = _integer(max_capsule_revisions, "max_capsule_revisions", 1, MAX_REVISIONS)
         self.unlimited_capsule_ids = frozenset(unlimited_capsule_ids)
 
+    @staticmethod
+    def _exec_checked(connection: sqlite3.Connection, sql: str, check: Callable[[], None] | None):
+        """Execute a SQLite statement with short lock-wait slices so check() interrupts promptly on busy/locked."""
+        if check is None:
+            return connection.execute(sql)
+        deadline = time.monotonic() + 15.0
+        while True:
+            check()
+            try:
+                return connection.execute(sql)
+            except sqlite3.OperationalError as error:
+                message = str(error).lower()
+                if ("locked" not in message and "busy" not in message) or time.monotonic() >= deadline:
+                    raise
+
     @contextmanager
-    def _connect(self):
+    def _connect(self, *, check: Callable[[], None] | None = None):
         path = self.database_path
         path.parent.mkdir(parents=True, exist_ok=True)
         _regular(path.parent, directory=True)
         for candidate in (path, Path(str(path) + "-journal")):
             if candidate.exists() or candidate.is_symlink():
                 _regular(candidate)
-        connection = sqlite3.connect(path, timeout=15.0, isolation_level=None)
+        connection = sqlite3.connect(path, timeout=0.1 if check is not None else 15.0, isolation_level=None)
         connection.row_factory = sqlite3.Row
         try:
-            connection.execute("PRAGMA busy_timeout=15000")
-            connection.execute("PRAGMA synchronous=FULL")
-            if str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "persist":
-                connection.execute("PRAGMA journal_mode=PERSIST")
-            connection.execute("PRAGMA journal_size_limit=1048576")
-            if connection.execute("PRAGMA page_size").fetchone()[0] != 4096:
+            connection.execute("PRAGMA busy_timeout=100" if check is not None else "PRAGMA busy_timeout=15000")
+            self._exec_checked(connection, "PRAGMA synchronous=FULL", check)
+            if str(self._exec_checked(connection, "PRAGMA journal_mode", check).fetchone()[0]).lower() != "persist":
+                self._exec_checked(connection, "PRAGMA journal_mode=PERSIST", check)
+            self._exec_checked(connection, "PRAGMA journal_size_limit=1048576", check)
+            if self._exec_checked(connection, "PRAGMA page_size", check).fetchone()[0] != 4096:
                 raise ValueError("Unsupported memory database page size")
-            connection.execute("PRAGMA max_page_count=16384")
-            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            self._exec_checked(connection, "PRAGMA max_page_count=16384", check)
+            version = self._exec_checked(connection, "PRAGMA user_version", check).fetchone()[0]
             if version != 0 and version not in MEMORY_DATABASE_READ_VERSIONS:
                 raise ValueError("Unsupported memory database version")
             if version == 0:
-                connection.execute("BEGIN IMMEDIATE")
+                self._exec_checked(connection, "BEGIN IMMEDIATE", check)
                 try:
                     # Recheck after acquiring the writer lock, including concurrent first use.
                     if connection.execute("PRAGMA user_version").fetchone()[0] == 0:
@@ -207,7 +223,7 @@ class CapsuleMemoryStore:
                     connection.rollback()
                     raise
             if version == 1:
-                connection.execute("BEGIN IMMEDIATE")
+                self._exec_checked(connection, "BEGIN IMMEDIATE", check)
                 try:
                     if connection.execute("PRAGMA user_version").fetchone()[0] == 1:
                         connection.execute("ALTER TABLE records ADD COLUMN attributes TEXT NOT NULL DEFAULT '{}'")
@@ -274,6 +290,24 @@ class CapsuleMemoryStore:
             raise RuntimeError("Memory revision failed content verification") from error
         return {**value, "sha256": row["sha256"], "instruction_authority": False}
 
+    @staticmethod
+    def _begin_immediate(connection: sqlite3.Connection, check: Callable[[], None]) -> None:
+        """Acquire the SQLite writer lock in short slices so cancellation/deadlines interrupt lock waits promptly."""
+        deadline = time.monotonic() + 15.0
+        connection.execute("PRAGMA busy_timeout=100")
+        try:
+            while True:
+                check()
+                try:
+                    connection.execute("BEGIN IMMEDIATE")
+                    return
+                except sqlite3.OperationalError as error:
+                    message = str(error).lower()
+                    if ("locked" not in message and "busy" not in message) or time.monotonic() >= deadline:
+                        raise
+        finally:
+            connection.execute("PRAGMA busy_timeout=15000")
+
     def save(self, *, capsule_id, memory_id, expected_revision, kind, title, content,
              tags, source, outcome, archived, command_id, actor, check: Callable[[], None],
              attributes=None, can_unlock=False, check_source=None, episode=None):
@@ -306,8 +340,8 @@ class CapsuleMemoryStore:
             hash_data["source"] = None
         request_hash = _digest(_encoded(hash_data))
         check()
-        with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self._connect(check=check) as connection:
+            self._begin_immediate(connection, check)
             try:
                 old_command = connection.execute(f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE command_id=?", (command_id,)).fetchone()
                 if old_command is not None:

@@ -921,6 +921,7 @@ class SelfBuildPromotionGuardian:
                 "starting",
                 "health_checked",
                 "resuming",
+                "completed",
             }:
                 stopped = self.runtime_controller.stop_failed(
                     request.promotion_id,
