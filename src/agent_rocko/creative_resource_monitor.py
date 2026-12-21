@@ -7,6 +7,7 @@ authority.  Logical activity cleanup remains with CreativeResourceLeaseAuthority
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -192,11 +193,36 @@ class CreativeResourceLifecycleMonitor:
                 "cycle_complete": False,
             }
 
-        page = self.authority.active_record_page_checked(
-            capability_id="tts.synthesize",
-            after_rowid=self._tts_cursor,
-            limit=self.page_size,
-        )
+        try:
+            page = self.authority.active_record_page_checked(
+                capability_id="tts.synthesize",
+                after_rowid=self._tts_cursor,
+                limit=self.page_size,
+            )
+        except (
+            sqlite3.Error,
+            CreativeResourceLeaseError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+        ) as exc:
+            self._log(
+                "creative.resource_monitor.tts_retained",
+                "retained",
+                {"error_type": type(exc).__name__},
+                level="WARNING",
+            )
+            return {
+                "enabled": True,
+                "runtime_ready": True,
+                "scanned": 0,
+                "reconciled": 0,
+                "released": 0,
+                "retained": 1,
+                "cycle_complete": False,
+                "stop_requested": False,
+            }
         reconciled = 0
         released = 0
         retained = 0
