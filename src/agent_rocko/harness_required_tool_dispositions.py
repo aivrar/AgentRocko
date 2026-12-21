@@ -275,7 +275,10 @@ class HarnessRequiredToolDispositionLedger:
             },
             "ledger",
         )
-        if ledger_object.get("schema_version") != 1:
+        if (
+            type(ledger_object.get("schema_version")) is not int
+            or ledger_object.get("schema_version") != 1
+        ):
             raise HarnessRequiredToolDispositionError(
                 "semantic ledger schema version is unsupported"
             )
@@ -300,12 +303,16 @@ class HarnessRequiredToolDispositionLedger:
                 "semantic ledger equivalence vocabulary changed"
             )
         invariants = _object(ledger_object.get("invariants"), "ledger.invariants")
-        if dict(invariants) != {
+        expected_invariants = {
             "source_preservation_is_production_parity": False,
             "preserved_source_execution_enabled": False,
             "donor_aliases_added": False,
             "production_composition_changed_by_ledger": False,
-        }:
+        }
+        if set(invariants) != set(expected_invariants) or any(
+            invariants[key] is not expected
+            for key, expected in expected_invariants.items()
+        ):
             raise HarnessRequiredToolDispositionError(
                 "semantic ledger cannot change execution or production composition"
             )

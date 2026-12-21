@@ -184,9 +184,9 @@ def _expanded_input_groups(
                     if template_spec is None:
                         continue
                     candidates = {
-                        item.split(".", 1)[1]
+                        item[len(name) + 1 :]
                         for item in names
-                        if item.startswith(name + ".") and "." in item
+                        if item.startswith(name + ".")
                     }
                     if group == "required" or candidates:
                         required = allowed[:minimum] if allowed else [
