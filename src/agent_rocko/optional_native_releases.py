@@ -174,12 +174,13 @@ class OptionalNativeReleases:
         source, asset = preparation["release"], preparation["asset"]
         component = body["catalog"]["components"][0]
         target, lock = component["target"], body["lock"]
-        if preparation["recipe"] == "tqllm-cmake":
+        if preparation["recipe"] in {"tqllm-cmake", "maya-cmake"}:
+            engine = "tqllm" if preparation["recipe"] == "tqllm-cmake" else "maya"
             digest = hashlib.sha256(python_source_identity(preparation)).hexdigest()
             return (body["component_id"] == source["component_id"] and lock.get("entry_id") == source["component_id"]
                 and target["version"] == source["version"] and target["ref"] == source["revision"]
-                and lock.get("activation") == "native_inference_runtime" and lock.get("isolated_runtime", {}).get("engine") == "tqllm"
-                and any(row["relative_path"] == "bin/tqllm" and row["sha256"] == preparation["adapter_sha256"] for row in lock.get("files", ()))
+                and lock.get("activation") == "native_inference_runtime" and lock.get("isolated_runtime", {}).get("engine") == engine
+                and any(row["relative_path"] == f"bin/{engine}" and row["sha256"] == preparation["adapter_sha256"] for row in lock.get("files", ()))
                 and any(row["relative_path"] == "preparation/source-release.json" and row["sha256"] == digest for row in lock.get("files", ())))
         if preparation["recipe"] == "magnitude-linux-asset":
             digest = hashlib.sha256(python_source_identity(preparation)).hexdigest()

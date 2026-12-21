@@ -276,7 +276,7 @@ def python_source_identity(review):
         return json.dumps({key:source[key] for key in ("component_id", "version", "revision", "source_url")}
             | {"architecture":review["architecture"], "python_version":review["python_version"],
                 "compiler_sha256":support["sha256"], "bridge_sha256":_digest_bridge()}, sort_keys=True, separators=(",", ":")).encode()
-    if review["recipe"] in {"magnitude-linux-asset", "tqllm-cmake"}:
+    if review["recipe"] in {"magnitude-linux-asset", "tqllm-cmake", "maya-cmake"}:
         from .native_pack_release_preparation import source_identity
         return source_identity(review)
     if review["recipe"] == "strata-release-components":
@@ -292,7 +292,7 @@ def python_source_identity(review):
 
 def validate_current_preparation_review(review):
     from .native_release_preparation import validate_native_preparation_review
-    if isinstance(review, dict) and review.get("recipe") in {"magnitude-linux-asset", "tqllm-cmake"}:
+    if isinstance(review, dict) and review.get("recipe") in {"magnitude-linux-asset", "tqllm-cmake", "maya-cmake"}:
         from .native_pack_release_preparation import validate_review
         return validate_review(review)
     if isinstance(review, dict) and review.get("recipe") == "strata-release-components":
