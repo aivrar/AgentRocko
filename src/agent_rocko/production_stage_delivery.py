@@ -713,7 +713,7 @@ class ProductionStageDelivery:
                         continue
                 launched = self._launch_delivery(saved, notice, resume)
                 if launched:
-                    self._resume_cursor = checked.cursor
+                    self._resume_cursor = checked.cursor if (checked is not page[-1] or len(page) == 4) else None
                     return True
             except Exception as error:
                 note_failure('production.stage_resume_failed',
