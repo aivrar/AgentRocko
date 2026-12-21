@@ -632,9 +632,11 @@ export function createLMStudioRenderer({ panel, applicationClient, makeIdentity,
         const ttlSeconds = ttlMode.value === "manual" ? 0
           : parseLoadField(ttl.value, { type: "integer", minimum: 1, maximum: 604800 });
         if (ttlSeconds === undefined) throw new Error("Enter idle seconds or choose No automatic unload.");
+        const ramMiB = parseLoadField(ram.value, { type: "integer", minimum: 1 });
+        if (ramMiB === undefined) throw new Error("Enter a RAM reservation in MiB.");
         return { command_key: makeIdentity("lmstudio-load"), model_key: selected.modelKey, model_type: selected.type,
           config, ttl_seconds: ttlSeconds, confirmed: true,
-          resources: { cpu_millicores: 0, ram_bytes: parseLoadField(ram.value, { type: "integer", minimum: 1 }) * MIB,
+          resources: { cpu_millicores: 0, ram_bytes: ramMiB * MIB,
             process_slots: 0, io_read_bytes_per_second: 0, io_write_bytes_per_second: 0,
             network_receive_bytes_per_second: 0, network_send_bytes_per_second: 0,
             vram_bytes_by_device: vram, provider_slots_by_provider: {} } };
