@@ -445,8 +445,12 @@ class HarnessBehaviorLibrary:
                     raise HarnessBehaviorLibraryError(
                         f"{relative}.tool_sequence must be a bounded array"
                     )
+                if any(not isinstance(item, Mapping) for item in sequence):
+                    raise HarnessBehaviorLibraryError(
+                        f"{relative}.tool_sequence items must be objects"
+                    )
                 tool_ids = _tool_ids(
-                    [item.get("tool") for item in sequence if isinstance(item, Mapping)],
+                    [item.get("tool") for item in sequence],
                     f"{relative}.tool_sequence",
                 )
                 if len(tool_ids) == 0 and sequence:
