@@ -297,7 +297,9 @@ class NestedWorkflows:
         specs = {s['workload_id']: s for s in plan['workloads']}
         rows = []
         used = 0
-        for workload in sorted(snapshot.workloads, key=lambda w: w.workload_id)[:8]:
+        for workload in sorted(snapshot.workloads, key=lambda w: w.workload_id):
+            if len(rows) >= 8:
+                break
             child = self.child_for(operation_id, workload.workload_id, plan=plan)
             if child is None:
                 continue
@@ -323,7 +325,7 @@ class NestedWorkflows:
                    'request':{'action':'workflow','workflow_id':child['workflow_id']}}
             size = len(json.dumps(row, ensure_ascii=False).encode('utf-8'))
             if used + size > byte_limit:
-                break
+                continue
             rows.append(row)
             used += size
         return rows
