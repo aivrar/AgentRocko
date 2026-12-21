@@ -403,13 +403,17 @@ function systemTruthPanel(data) {
   if (data.harnessStorage) {
     const { graph, artifacts } = data.harnessStorage;
     const mib = artifactSizeLabel;
+    const activeLimit = graph.archived_capsules_count_toward_limit === false && Number.isSafeInteger(graph.active_capsules);
+    const agentSummary = activeLimit && Number.isSafeInteger(graph.max_retained_capsules)
+      ? `${graph.active_capsules.toLocaleString()} of ${graph.max_capsules.toLocaleString()} active agents (${graph.capsules.toLocaleString()} of ${graph.max_retained_capsules.toLocaleString()} retained)`
+      : `${graph.capsules.toLocaleString()} of ${graph.max_capsules.toLocaleString()} retained agents`;
     harnessPanel.append(
       statusChip(graph.pressure === "normal" && artifacts.pressure === "normal" ? "Within budget" : "Storage review needed", ""),
-      element("p", "", `${graph.capsules.toLocaleString()} of ${graph.max_capsules.toLocaleString()} retained agents · ${graph.events.toLocaleString()} of ${graph.max_events.toLocaleString()} graph stream events`),
+      element("p", "", `${agentSummary} · ${graph.events.toLocaleString()} of ${graph.max_events.toLocaleString()} graph stream events`),
       element("p", "", `${mib(artifacts.reserved_bytes)} of ${mib(artifacts.max_bytes)} reserved for harness evidence · ${artifacts.reserved_files.toLocaleString()} files`),
       // Source277: the evidence ledger's check after a start failed, so new writes are refused.
       ...(artifacts.ledger === "failed" ? [element("p", "settings-bounded-note", "The evidence ledger failed its check, so new evidence writes are stopped. Existing history stays readable. The operations log has the reason.")] : []),
-      element("small", "", "Archived agents count toward capacity. Reservations include interrupted writes. Evidence is never automatically deleted; new writes stop at the storage bound."),
+      element("small", "", `${activeLimit ? "Archived agents do not count toward the active agent limit." : "Archived agents count toward capacity."} Reservations include interrupted writes. Evidence is never automatically deleted; new writes stop at the storage bound.`),
       element("p", "settings-bounded-note", "Back up retained state before storage maintenance. Graph snapshots preserve graph data; they do not replace a complete runtime backup.")
     );
   } else {

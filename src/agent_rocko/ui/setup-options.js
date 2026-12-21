@@ -42,7 +42,7 @@ const AUTH_CHECK = "Check the sign-in again.";
 const AUTH_LOST = "The connection was lost. Check the sign-in again.";
 
 export function createSetupOptions({ container, documentRef, applicationClient, makeIdentity, getSnapshot, refreshStatus, onBusy, same, navigate, prepareChat, useLocalEndpoint }) {
-  let active = true, busy = false, pending = null, selectedPath = "api", epoch = 0, draftLoaded = false, authProvider = null, authJob = null;
+  let active = true, busy = false, pending = null, waitingKind = null, selectedPath = "api", epoch = 0, draftLoaded = false, authProvider = null, authJob = null;
   let authTimer = null, authCountdown = null, authReading = null, authDeadline = null;
   let authCodeJob = null, authFinishedNow = false, authPopup = null, authOpenedUrl = null;
   let authNeedsRefresh = false, authCheckAgain = false, authFeedback = "";
@@ -495,6 +495,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       if (!active || current !== epoch) return;
       if (result?.schema_version !== 1 || result.saved?.revision !== pending.body.expected_revision + 1 || !same(result.saved.settings, pending.body.settings)) throw new Error("invalid receipt");
       pending = null; refresh = true;
+      waitingKind = (result.primary_apply_mode ?? result.apply_mode) === "when_idle" ? kind : null;
       note.textContent = primarySaveMessage(result, kind);
       if (result.chat_window_caution) note.textContent += " " + result.chat_window_caution;
     } catch (error) {
@@ -826,7 +827,9 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     setSnapshot() {
       const primary = getSnapshot()?.harness?.primary;
       if (note.textContent.startsWith(waitingForPrimary) && primary?.apply_mode !== "when_idle") {
-        note.textContent = primarySaveMessage({primary_apply_mode: primary?.apply_mode, primary_apply_reason: primary?.apply_reason, installation_message: primary?.installation_message}, selectedPath);
+        const appliedKind = waitingKind ?? selectedPath;
+        waitingKind = null;
+        note.textContent = primarySaveMessage({primary_apply_mode: primary?.apply_mode, primary_apply_reason: primary?.apply_reason, installation_message: primary?.installation_message}, appliedKind);
       }
       const settings = getSnapshot()?.harness?.saved?.settings;
       if (settings && !draftLoaded) {

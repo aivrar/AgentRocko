@@ -664,7 +664,11 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     const action = running?.action;
     running = null;
     if (answer.error) say(answer.error.message || `The storage ${action} did not finish.`);
-    else if (answer.result && action === "inventory") { inventory = answer.result; drawInventory(); say(""); followSizes(); }
+    else if (answer.result && action === "inventory") {
+      inventory = answer.result;
+      if (folderSizes) folderSizes = { ...folderSizes, measuring: Boolean(inventory.categories?.some((row) => !row.cleanable && row.measuring)) };
+      drawInventory(); say(""); followSizes();
+    }
     else if (answer.result && action === "plan") { plan = answer.result; drawPlan(); say(""); }
     else if (answer.result && action === "apply") { applied = answer.result; plan = null; drawPlan(); drawApplied(); say(""); refreshStatus(); }
     enable();
@@ -881,7 +885,6 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
   check.addEventListener("click", () => start({ action: "inventory" }, "Checking storage…"));
   measureAgain.addEventListener("click", () => {
     sizePolls = 0;
-    folderSizes = { ...(folderSizes ?? { folders: {} }), measuring: true };
     start({ action: "inventory", refresh_sizes: true }, "Checking storage and measuring the measured-only folders again…");
   });
   preview.addEventListener("click", () => {

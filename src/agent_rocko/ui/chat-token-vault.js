@@ -725,7 +725,10 @@ export function createChatTokenVault({applicationClient, documentRef = globalThi
     let result;
     try {
       result = await applicationClient.invoke(FLEET_PATH, {method: "POST", readOnly: false, body, timeoutMs: KEY_TIMEOUT_MS});
-    } catch {
+    } catch (error) {
+      if (error?.code === "ui.request_timeout") {
+        throw new Error("The API key save timed out before it could be confirmed. Check Connections before trying again.");
+      }
       throw new Error(SAVE_ERROR);
     } finally {
       body.secret = "";
