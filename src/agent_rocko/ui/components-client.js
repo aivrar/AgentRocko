@@ -110,9 +110,11 @@ function booleanValue(value, name) {
   return value;
 }
 
-function safeInteger(value, name, minimum = 0) {
-  if (!Number.isSafeInteger(value) || value < minimum) {
-    invalid(`${name} must be a safe integer at least ${minimum}`);
+function safeInteger(value, name, minimum = 0, maximum = Number.MAX_SAFE_INTEGER) {
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+    invalid(maximum === Number.MAX_SAFE_INTEGER
+      ? `${name} must be a safe integer at least ${minimum}`
+      : `${name} must be a safe integer within [${minimum}, ${maximum}]`);
   }
   return value;
 }
