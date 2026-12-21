@@ -645,7 +645,12 @@ class InstalledProductReplacementAuthority:
         }
         for path, content in expected.items():
             if path.exists():
-                if path.is_symlink() or not path.is_file() or path.read_bytes() != content:
+                if (
+                    path.is_symlink()
+                    or not path.is_file()
+                    or path.stat().st_size != len(content)
+                    or path.read_bytes() != content
+                ):
                     raise InstalledProductReplacementConflict(
                         "transaction identity already belongs to different input"
                     )
