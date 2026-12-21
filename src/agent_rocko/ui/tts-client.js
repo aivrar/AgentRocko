@@ -14,6 +14,7 @@ const MAX_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_BROWSER_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_STREAM_EVENT_BYTES = 1024 * 1024;
 const MAX_SYNTHESIS_TEXT_CHARS = 100_000;
+const MAX_CHUNK_TEXT_CHARS = 50_000;
 const MAX_SYNTHESIS_CHUNKS = 500;
 const MAX_REFERENCE_TEXT_CHARS = 4_000;
 const MAX_REFERENCE_ARTIFACTS = 4;
@@ -1391,13 +1392,21 @@ export class TTSClient {
   } = {}) {
     const source = operationId(operation);
     const command = operationId(commandId, "commandId");
+    if (
+      typeof text !== "string" ||
+      text.length === 0 ||
+      codePointLength(text) > MAX_CHUNK_TEXT_CHARS ||
+      utf8Bytes(text) > MAX_JSON_STRING_BYTES
+    ) {
+      throw new TypeError("text must be bounded nonempty text");
+    }
     return this._post(SYNTHESIS_PATH, {
       action: "edit_chunk",
       operation_id: source,
       command_id: command,
       idempotency_key: idempotencyKey(key),
       chunk_index: boundedInteger(chunkIndex, "chunkIndex", 0, MAX_CHUNK_INDEX),
-      text: boundedText(text, "text", MAX_SYNTHESIS_TEXT_CHARS)
+      text
     }, signal).then((value) => validateCommandResult(
       value, source, command, "TTS chunk edit result"
     ));

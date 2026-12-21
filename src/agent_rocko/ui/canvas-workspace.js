@@ -962,7 +962,7 @@ function createRenderer(deps) {
         browserTools.recipe = result.recipe;
         browserTools.recipeId = result.artifact_id || result.artifact?.artifact_id;
         browserTools.recipeOperation = result.recipe.operations[0]?.id || "";
-        browserTools.recipeInputs = {};
+        browserTools.recipeInputs = Object.create(null);
         browserTools.recipePreview = null;
       }
       if (body.action === "har.start") browserTools.notice = "HAR recording started. Save HAR when finished.";
