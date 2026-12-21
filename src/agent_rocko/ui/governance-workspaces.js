@@ -414,7 +414,7 @@ function reviewedForm({ kicker, title, copy, fields, buildPayload, invoke, resul
       approvedSignature = null; review.disabled = false;
     } finally {
       busy = false; root.removeAttribute("aria-busy");
-      if (resultNotice) { approvedSignature = null; review.disabled = false; }
+      approvedSignature = null; review.disabled = false;
     }
   });
   root.append(grid, actions, notice, preview);
@@ -1508,7 +1508,7 @@ export function buildSelfAwarenessWorkbench({ governanceClient, initialSelfModel
     promotionStatus.textContent = "Checking and saving the reviewed handoff…";
     try { promotionOutput.textContent = boundedJson(await governanceClient.selfBuild(payload)); promotionStatus.textContent = "Handoff saved. Portable build and guardian admission are still required."; }
     catch (error) { promotionStatus.textContent = errorCopy(error); promotionOutput.textContent = errorCopy(error); reportError?.("Promotion handoff", error); handoffReview.disabled = false; }
-    finally { promotionCandidateId.disabled = false; checkpointId.disabled = false; }
+    finally { promotionCandidateId.disabled = false; checkpointId.disabled = false; handoffSignature = null; handoffReview.disabled = false; }
   });
   const promotionActions = el("div", "operation-detail-actions"); promotionActions.append(readinessButton, handoffReview, handoffRun);
   promotionPanel.append(el("div", "creator-form-grid two"), promotionActions, promotionStatus, promotionDetails);
