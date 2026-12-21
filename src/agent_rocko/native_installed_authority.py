@@ -169,7 +169,12 @@ def native_catalog_bindings(state_authority, previous_catalog, install_root, *, 
     bindings = {}
     for component_id, entry in state["components"].items():
         old, new = before.get(component_id), after.get(component_id)
-        if (old is None or new is None or old == new or entry["status"] == "absent"
+        not_retained = entry["status"] == "absent" or (
+            entry["status"] == "failed"
+            and entry.get("installed_version") is None
+            and entry.get("installed_ref") is None
+        )
+        if (old is None or new is None or old == new or not_retained
                 or old["install_method"] != "native_archive"
                 or old["kind"] != "inference-engine"):
             continue
