@@ -740,7 +740,10 @@ class InferenceTeamSpecCatalog:
         name = _request_text(team_name, "team_name", maximum=64)
         if _TEAM_NAME.fullmatch(name) is None:
             raise InferenceTeamPlanError("team_name contains unsupported characters")
-        if resource_admission_class not in _ADMISSION_CLASSES:
+        if (
+            not isinstance(resource_admission_class, str)
+            or resource_admission_class not in _ADMISSION_CLASSES
+        ):
             raise InferenceTeamPlanError("resource_admission_class is unsupported")
         if (
             isinstance(role_bindings, (str, bytes, bytearray))

@@ -280,6 +280,12 @@ export function createWorkspaceCheckpointPanel({ applicationClient, openFileInCa
             ||(result.exists?!hash(result.sha256):result.sha256!==null))throw new TypeError('Invalid workspace file response.');
         if(file.value.trim()!==requested){message.textContent='Selection changed. Open the selected file again.';return;}
         if(draftRevision!==requestedDraftRevision){message.textContent='Draft or selection changed while the file was loading. Your text was kept; reopen when ready.';return;}
+        if(typeof result.picture==='string'&&result.picture){
+          loaded=null;text.value='';dirty=false;handoff.hidden=true;
+          provenance.hidden=!result.exists;
+          provenance.textContent=result.exists?`Current copy file: ${result.path} · SHA-256 ${result.sha256}. This identifies current saved bytes, not an earlier review approval.`:'';
+          message.textContent=result.picture;return;
+        }
         loaded=result;text.value=result.content;dirty=false;
         handoff.hidden=!result.exists||typeof openFileInCanvas!=='function';
         provenance.hidden=!result.exists;

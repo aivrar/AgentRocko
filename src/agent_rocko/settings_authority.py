@@ -1056,9 +1056,9 @@ class SettingsAuthority:
                     ),
                 )
                 connection.execute(
-                    "DELETE FROM settings_commands WHERE idempotency_key IN ("
-                    "SELECT idempotency_key FROM settings_commands "
-                    "ORDER BY committed_at_ns DESC,idempotency_key DESC LIMIT -1 OFFSET ?)",
+                    "DELETE FROM settings_commands WHERE rowid IN ("
+                    "SELECT rowid FROM settings_commands "
+                    "ORDER BY rowid DESC LIMIT -1 OFFSET ?)",
                     (MAX_SETTINGS_COMMAND_RECEIPTS,),
                 )
                 connection.execute("COMMIT")
