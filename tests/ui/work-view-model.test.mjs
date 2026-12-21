@@ -127,9 +127,20 @@ test("operation pages expose continuation and omission bounds without inventing 
   const partial = operationSection(row);
   partial.page.has_more = true;
   partial.watermark.page.has_more = true;
+  partial.health.state = "partial";
+  partial.health.safe_error_code = "operations.omitted";
   partial.health.completeness = "partial";
   partial.omitted_item_count = 24;
   assert.equal(validateOperationSection(partial, 25), partial);
+
+  const availableOmitted = structuredClone(partial);
+  availableOmitted.health.state = "available";
+  availableOmitted.health.safe_error_code = null;
+  assert.throws(() => validateOperationSection(availableOmitted, 25), /omissions/);
+
+  const completeMore = structuredClone(partial);
+  completeMore.health.completeness = "complete";
+  assert.throws(() => validateOperationSection(completeMore, 25), /continuing/);
 
   const overflow = structuredClone(partial);
   overflow.omitted_item_count = 25;

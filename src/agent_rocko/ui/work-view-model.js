@@ -199,6 +199,9 @@ function validateHealth(value, providerId) {
     if (health.safe_error_code !== null) fail("available operation health cannot carry an error");
   } else {
     safeErrorCode(health.safe_error_code, "health.safe_error_code");
+    if (health.state === "unavailable" && (health.freshness !== "unknown" || health.completeness !== "unknown")) {
+      fail("unavailable operation health must remain unknown");
+    }
   }
   return health;
 }
@@ -355,7 +358,13 @@ export function validateOperationSection(value, requestedLimit) {
   ) {
     fail("operation next cursor precedes the final row");
   }
-  validateHealth(section.health, section.provider_id);
+  const health = validateHealth(section.health, section.provider_id);
+  if (page.has_more && health.state !== "unavailable" && health.completeness !== "partial") {
+    fail("a continuing operation page cannot be complete");
+  }
+  if (omitted > 0 && health.state === "available") {
+    fail("an operation section with omissions cannot be available");
+  }
   validateOperationWatermark(section.watermark, section, operations);
   return section;
 }
