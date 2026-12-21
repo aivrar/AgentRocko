@@ -88,10 +88,10 @@ class ClaudeSdkRuntimeStore:
 
     def record(self, component=None):
         path = self.directory(component, create=False) / "active.json"
-        if not path.exists():
-            return None
         if path.is_symlink():
             raise ValueError("SDK release record cannot be a link")
+        if not path.exists():
+            return None
         value = read_bounded_json(path, max_bytes=MAX_DOCUMENT)
         if (not isinstance(value, dict) or set(value) != {"schema_version", "current", "previous"}
                 or type(value["schema_version"]) is not int or value["schema_version"] != 1):
