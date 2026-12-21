@@ -97,7 +97,7 @@ def _translate(error: BaseException) -> ApplicationServiceError:
         return _map_error(error)
     if isinstance(error, (CanvasCancelled, WorkspaceExperimentCancellationError, ProductArtifactCancellationError)):
         return ApplicationServiceError("canvases.cancelled", str(error), status=409)
-    if isinstance(error, (CanvasConflict, WorkspaceExperimentConflict)):
+    if isinstance(error, (CanvasConflict, WorkspaceExperimentConflict, ProductArtifactConflict)):
         return ApplicationServiceError("canvases.conflict", str(error), status=409)
     if isinstance(error, PermissionError):
         return ApplicationServiceError("canvases.forbidden", str(error), status=403)
