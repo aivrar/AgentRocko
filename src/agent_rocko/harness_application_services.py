@@ -562,15 +562,22 @@ def build_harness_application_service_bindings(
                         "instruction",
                     },
                 )
+                instruction = _text(
+                    payload.get("instruction"),
+                    "instruction",
+                    maximum=32 * 1024,
+                )
+                if len(instruction) > 16 * 1024:
+                    raise ApplicationServiceError(
+                        "harness.invalid_request",
+                        "instruction exceeds its character limit",
+                        status=400,
+                    )
                 return active_runtime.steer_operation(
                     session,
                     operation_id=operation_id,
                     steer_id=_text(payload.get("steer_id"), "steer_id"),
-                    instruction=_text(
-                        payload.get("instruction"),
-                        "instruction",
-                        maximum=32 * 1024,
-                    ),
+                    instruction=instruction,
                 )
             if action == "pause":
                 _fields(
