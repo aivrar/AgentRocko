@@ -119,13 +119,24 @@ class _PublicHttpsHandler(urllib.request.HTTPSHandler):
         )
 
 
+def _remaining_timeout(deadline: float | None) -> float:
+    if deadline is None:
+        return SOCKET_TIMEOUT_SECONDS
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise DownloadRejected("download exceeded its time limit")
+    return min(SOCKET_TIMEOUT_SECONDS, remaining)
+
+
 def _open(url: str, *, offset: int, token: str | None = None,
-          accept: str = "application/octet-stream") -> tuple[object, str]:
+          accept: str = "application/octet-stream",
+          deadline: float | None = None) -> tuple[object, str]:
     current = url
     # Avoid DNS rebinding between validation and connection, including redirects.
     # System proxies must not bypass the public-address check.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(), _PublicHttpsHandler())
     for _index in range(MAX_REDIRECTS + 1):
+        timeout = _remaining_timeout(deadline)
         validate_download_url(current)
         headers = {
             "User-Agent": USER_AGENT,
@@ -136,7 +147,7 @@ def _open(url: str, *, offset: int, token: str | None = None,
             headers["Range"] = f"bytes={offset}-"
         request = urllib.request.Request(current, headers=headers, method="GET")
         try:
-            response = opener.open(request, timeout=SOCKET_TIMEOUT_SECONDS)
+            response = opener.open(request, timeout=timeout)
         except urllib.error.HTTPError as error:
             if 300 <= error.code < 400:
                 try:
@@ -169,12 +180,14 @@ def _retryable(error: BaseException) -> bool:
     return isinstance(error, (OSError, TimeoutError, urllib.error.URLError))
 
 
-def _hash_prefix(path: Path) -> hashlib._Hash:
+def _hash_prefix(path: Path, *, deadline: float | None = None) -> hashlib._Hash:
     digest = hashlib.sha256()
     if path.exists():
         with path.open("rb") as stream:
             offset = 0
             while chunk := stream.read(CHUNK_BYTES):
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise DownloadRejected("download exceeded its time limit")
                 digest.update(chunk)
                 release_consumed_read_cache(stream.fileno(), offset, len(chunk))
                 offset += len(chunk)
@@ -199,7 +212,7 @@ def _download_once(
             raise DownloadRejected("existing file exceeds the reviewed byte cap")
         if expected_size is not None and size != expected_size:
             raise DownloadRejected("existing file size differs from the reviewed file")
-        digest = _hash_prefix(destination).hexdigest()
+        digest = _hash_prefix(destination, deadline=deadline).hexdigest()
         if expected_sha256 is not None and digest != expected_sha256:
             raise DownloadRejected("existing file digest differs from the reviewed file")
         _emit("complete", bytes_downloaded=size, sha256=digest,
@@ -220,8 +233,12 @@ def _download_once(
             expected_size=expected_size,
             phase="verifying_resume_prefix",
         )
-    digest = _hash_prefix(part) if offset else hashlib.sha256()
-    response, final_url = _open(url, offset=offset, token=token)
+    digest = _hash_prefix(part, deadline=deadline) if offset else hashlib.sha256()
+    _remaining_timeout(deadline)
+    open_kwargs: dict[str, object] = {"offset": offset, "token": token}
+    if deadline is not None:
+        open_kwargs["deadline"] = deadline
+    response, final_url = _open(url, **open_kwargs)
     status = int(getattr(response, "status", response.getcode()))
     content_range = response.headers.get("Content-Range", "")
     append = offset > 0 and status == 206 and content_range.startswith(f"bytes {offset}-")
@@ -229,7 +246,9 @@ def _download_once(
         response.close()
         offset = 0
         digest = hashlib.sha256()
-        response, final_url = _open(url, offset=0, token=token)
+        _remaining_timeout(deadline)
+        open_kwargs["offset"] = 0
+        response, final_url = _open(url, **open_kwargs)
         status = int(getattr(response, "status", response.getcode()))
     mode = "ab" if append else "wb"
     total = offset if append else 0
@@ -316,7 +335,7 @@ def download(
         return _download_once(
             url, destination, maximum_bytes=maximum_bytes,
             expected_size=expected_size, expected_sha256=expected_sha256,
-            token=token,
+            token=token, deadline=deadline,
         )
     # storage1: refuse before any byte is fetched when the disk the file lands on lacks the room for what is left.
     already = _bytes_on_disk(part.stat()) if part.exists() else 0
@@ -349,7 +368,11 @@ def download(
 
     last_error: BaseException | None = None
     for attempt, delay in enumerate(RETRY_DELAYS_SECONDS, start=1):
+        _remaining_timeout(deadline)
         if delay:
+            remaining = deadline - time.monotonic()
+            if remaining <= delay:
+                raise DownloadRejected("download exceeded its time limit")
             time.sleep(delay)
         try:
             _emit("attempt", attempt=attempt)
@@ -364,6 +387,8 @@ def download(
             )
         except BaseException as error:
             last_error = error
+            if time.monotonic() >= deadline and not isinstance(error, DownloadRejected):
+                raise DownloadRejected("download exceeded its time limit") from error
             if attempt == len(RETRY_DELAYS_SECONDS) or not _retryable(error):
                 raise
             _emit("retry", attempt=attempt, error_type=type(error).__name__)
