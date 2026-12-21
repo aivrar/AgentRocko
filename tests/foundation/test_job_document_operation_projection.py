@@ -146,7 +146,9 @@ def test_generation_mismatch_returns_replacement_without_merging(tmp_path):
     page = source.events(after_cursor=7, limit=10, generation="generation-stale")
 
     assert page.events == ()
-    assert page.next_cursor == 7
+    assert page.after_cursor == 0
+    assert page.next_cursor == 0
+    assert page.has_more is True
     assert page.replacement_snapshot is not None
     assert page.replacement_snapshot.operation_id == "operation-one"
 
