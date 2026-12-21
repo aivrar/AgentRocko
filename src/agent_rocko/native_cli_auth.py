@@ -1,6 +1,7 @@
 """Local-UI-owned portable CLI sign-in, separate from model execution."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import stat
@@ -113,17 +114,28 @@ def _save_completions(path, rows):
                      component="native_cli_auth", error=error, code="completion_unsaved")
 
 
+def _same_path(candidate, expected):
+    if not isinstance(candidate, str) or not candidate:
+        return False
+    if candidate == str(expected):
+        return True
+    try:
+        return Path(candidate).resolve() == Path(expected).resolve()
+    except OSError:
+        return False
+
+
 def record_cli_reply(state_root, transport, environment, started_at_ns, *, failed, signed_out):
     """Reconcile a guided completion with evidence from a real CLI exchange."""
     if transport not in _PROFILE_LOGIN:
         return
     for role in PROFILES:
-        if environment.get("HOME") == str(_portable_home(state_root, role)):
+        if _same_path(environment.get("HOME"), _portable_home(state_root, role)):
             break
     else:
         return
     env_var = _PROFILE_LOGIN[transport][1]
-    if not _guided_profile(role) or (env_var is not None and environment.get(env_var) != str(_login_file(state_root, transport, role).parent)):
+    if not _guided_profile(role) or (env_var is not None and not _same_path(environment.get(env_var), _login_file(state_root, transport, role).parent)):
         return
     path = Path(state_root) / "cli-sign-in.json"
     with _COMPLETION_LOCK:
@@ -263,7 +275,7 @@ class NativeCliAuth:
         except (OSError, ValueError, TypeError) as noted:
             self._held_notes.append(("status", noted, row.get("transport")))  # Written after the lock is let go.
             row["cancel"].set()
-            row.update(phase="running", sign_in_url=None, requires_code=False,
+            row.update(phase="running", sign_in_url=None, device_code=None, requires_code=False,
                        detail="Sign-in status could not be verified; stopping this attempt.")
 
     def _public(self, row, owner=None):
@@ -373,6 +385,9 @@ class NativeCliAuth:
         for name in ("code.json", "status.json"):
             path = directory / name
             path.unlink(missing_ok=True)
+        for child in directory.iterdir():
+            if child.name.startswith(".write-") and not child.is_symlink() and child.is_file():
+                child.unlink(missing_ok=True)
         directory.rmdir()
 
     def _finish(self, row, phase, detail):
@@ -493,7 +508,8 @@ class NativeCliAuth:
                 if (row["transport"] not in {"claude_agent_sdk", "antigravity_cli"} or not row["requires_code"]
                         or row["phase"] != "waiting"):
                     raise LookupError("This sign-in attempt is not accepting a code")
-                if not valid_code(code):
+                if (not valid_code(code)
+                        or len(json.dumps({"code": code}, ensure_ascii=True, separators=(",", ":")).encode("utf-8")) > 8192):
                     raise CliAuthInvalidCode("Paste the complete sign-in code without spaces or line breaks")
                 write_document(row["directory"] / "code.json", {"code": code})
                 row.update(code_submitted=True, requires_code=False, phase="running",

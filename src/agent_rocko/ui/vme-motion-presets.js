@@ -40,7 +40,11 @@ export function motionPresetDuration(clip, requested) {
 function transformOf(clip) {
   const raw = clip?.transform && typeof clip.transform === "object" && !Array.isArray(clip.transform) ? clip.transform : {};
   return Object.fromEntries(Object.entries(TRANSFORM_DEFAULT).map(([key, fallback]) => {
-    const value = Number(raw[key]);
+    const entry = raw[key];
+    const value = entry === null || entry === undefined || typeof entry === "boolean"
+      || (typeof entry === "string" && entry.trim() === "")
+      ? NaN
+      : Number(entry);
     const [low, high] = TRANSFORM_LIMITS[key];
     return [key, Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback];
   }));
