@@ -45,8 +45,8 @@ function assertSupplementalSection(section, providerId, requestedLimit, errorCod
     typeof section.page !== "object" ||
     section.page.requested_limit !== requestedLimit ||
     typeof section.page.has_more !== "boolean" ||
-    (section.page.after_item_id !== null && !OPAQUE_ID.test(section.page.after_item_id ?? "")) ||
-    (section.page.next_item_id !== null && !OPAQUE_ID.test(section.page.next_item_id ?? "")) ||
+    (section.page.after_item_id !== null && (typeof section.page.after_item_id !== "string" || !OPAQUE_ID.test(section.page.after_item_id))) ||
+    (section.page.next_item_id !== null && (typeof section.page.next_item_id !== "string" || !OPAQUE_ID.test(section.page.next_item_id))) ||
     !Array.isArray(section.items) ||
     section.items.length > requestedLimit ||
     !Number.isSafeInteger(section.omitted_item_count) ||

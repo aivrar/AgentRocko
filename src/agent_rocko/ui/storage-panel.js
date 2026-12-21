@@ -689,7 +689,10 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
         drawLastRun();
         if (value.last_error?.run === running.run) return finish({ error: value.last_error });
         if (key && value[key]?.run === running.run) return finish({ result: value[key] });
-        if (!key && value.running?.run !== running.run) { say(""); return finish({}); }
+        if (value.running?.run !== running.run) {
+          say(key ? "That storage run already finished; reopen or refresh to see the latest result." : "");
+          return finish({});
+        }
         poll();
       } catch (error) {
         if (disposed) return;

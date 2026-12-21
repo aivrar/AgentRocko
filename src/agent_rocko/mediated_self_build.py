@@ -760,8 +760,19 @@ class MediatedSelfBuildCandidatePreparer:
         target_paths = {change.path for change in changes}
         base_hashes = {path: digest for path, _size, digest in observed_base.files
                        if path in target_paths}
+        base_dirs: set[str] = set()
+        for path, _size, _digest in observed_base.files:
+            prefix = path
+            while "/" in prefix:
+                prefix = prefix.rsplit("/", 1)[0]
+                base_dirs.add(prefix)
+        base_root = getattr(self.assembler, "base_root", None)
         for change in changes:
-            if change.action == "add" and change.path in base_hashes:
+            if change.action == "add" and (
+                change.path in base_hashes
+                or change.path in base_dirs
+                or (base_root is not None and (base_root / change.path).exists())
+            ):
                 raise ValueError("add target already exists")
             if (change.action in {"replace", "delete"}
                     and base_hashes.get(change.path) != change.before_sha256):
