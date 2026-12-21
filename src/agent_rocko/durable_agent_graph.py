@@ -1672,7 +1672,7 @@ class DurableAgentGraphAuthority:
                         (stream_id,),
                     ).fetchone()
                     sequence = 0 if row is None else int(row["sequence"])
-                    if sequence + 3 > MAX_AGENT_GRAPH_STREAM_EVENTS:
+                    if sequence + 4 > MAX_AGENT_GRAPH_STREAM_EVENTS:
                         raise DurableAgentGraphConflict(
                             "Retained graph event capacity is exhausted; history remains readable. Back up and review storage."
                         )
