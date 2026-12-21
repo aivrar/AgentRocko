@@ -2205,7 +2205,7 @@ enum ReadinessOutcome {
     UserStopped,
 }
 
-fn readiness_rollback_reason(outcome: &ReadinessOutcome) -> application_source::RollbackReason {
+const fn readiness_rollback_reason(outcome: &ReadinessOutcome) -> application_source::RollbackReason {
     if matches!(outcome, ReadinessOutcome::HealthFailed) {
         application_source::RollbackReason::HealthFailed
     } else {
@@ -2689,6 +2689,7 @@ fn take_restart_request(state_root: &Path, instance: &str) -> Option<bool> {
     None
 }
 
+#[cfg(test)]
 fn monitor_ready_runtime(
     child: &mut Child,
     state_root: &Path,
@@ -2696,9 +2697,30 @@ fn monitor_ready_runtime(
     instance: &str,
     checker: &mut dyn backend_check::Probe,
 ) -> Result<RunningOutcome> {
+    monitor_ready_runtime_with_disks(child, state_root, active, instance, checker, &[])
+}
+
+struct WatchOptions<'a> {
+    copy: Option<&'a str>,
+    interval: Duration,
+    shrink_disks: &'a [(shrink::Kind, PathBuf)],
+}
+
+fn monitor_ready_runtime_with_disks(
+    child: &mut Child,
+    state_root: &Path,
+    active: &ActiveState,
+    instance: &str,
+    checker: &mut dyn backend_check::Probe,
+    shrink_disks: &[(shrink::Kind, PathBuf)],
+) -> Result<RunningOutcome> {
     let config = load_wsl_config(state_root)?;
-    let copy = config.as_ref().map(|config| config.distro_name.as_str());
-    watch_ready_runtime(child, state_root, active, instance, checker, copy, Duration::from_secs(10))
+    let options = WatchOptions {
+        copy: config.as_ref().map(|config| config.distro_name.as_str()),
+        interval: Duration::from_secs(10),
+        shrink_disks,
+    };
+    watch_ready_runtime_with_options(child, state_root, active, instance, checker, &options)
 }
 
 /// After this launch said "stopping" and a health probe failed: true once the backend is down with no start, stop
@@ -2710,6 +2732,7 @@ fn user_stop_finished(checker: &mut dyn backend_check::Probe, instance: &str) ->
     backend_check::stop_finished(running, guest.as_ref(), instance)
 }
 
+#[cfg(test)]
 fn watch_ready_runtime(
     child: &mut Child,
     state_root: &Path,
@@ -2719,6 +2742,19 @@ fn watch_ready_runtime(
     copy: Option<&str>,
     interval: Duration,
 ) -> Result<RunningOutcome> {
+    let options = WatchOptions { copy, interval, shrink_disks: &[] };
+    watch_ready_runtime_with_options(child, state_root, active, instance, checker, &options)
+}
+
+fn watch_ready_runtime_with_options(
+    child: &mut Child,
+    state_root: &Path,
+    active: &ActiveState,
+    instance: &str,
+    checker: &mut dyn backend_check::Probe,
+    options: &WatchOptions<'_>,
+) -> Result<RunningOutcome> {
+    let (copy, interval, shrink_disks) = (options.copy, options.interval, options.shrink_disks);
     let mut health = BackendHealthState::default();
     let mut next_probe = std::time::Instant::now() + interval;
     let mut last_healthy = Instant::now();
@@ -2745,8 +2781,11 @@ fn watch_ready_runtime(
         // GC: the person's Settings switch, handled on its own thread while this loop keeps watching.
         options::poll(state_root);
         // The automatic-shrink switch, from AR's chat or Settings: no prompt, so it is taken here.
-        shrink::poll(state_root);
+        if shrink::poll(state_root) {
+            shrink::refresh_sizes(state_root, shrink_disks, now_ns().unwrap_or_default());
+        }
         if std::time::Instant::now() >= next_probe {
+            shrink::refresh_sizes(state_root, shrink_disks, now_ns().unwrap_or_default());
             if copy.is_some() && checker.word(instance) == backend_check::Word::Stopping {
                 saw_stopping = true;
                 let now = Instant::now();
@@ -3426,11 +3465,13 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 let ready_at = Instant::now();
                 // A safety copy made before the main disk's first shrink goes once a start has reached ready; the disk
                 // files' sizes go to `shrink.status` for the app's offer (one ownership check, after ready is timed).
-                if let (Some(install_root), Ok(Some(config))) = (state_root.parent(), load_wsl_config(state_root)) {
+                let shrink_disks = if let (Some(install_root), Ok(Some(config))) = (state_root.parent(), load_wsl_config(state_root)) {
                     shrink::after_ready(install_root, state_root,
-                        &mut shrink_windows::Real::new(state_root, &config.distro_name));
-                }
-                let outcome = monitor_ready_runtime(&mut child, state_root, &active, &instance, checker.as_mut());
+                        &mut shrink_windows::Real::new(state_root, &config.distro_name))
+                } else {
+                    Vec::new()
+                };
+                let outcome = monitor_ready_runtime_with_disks(&mut child, state_root, &active, &instance, checker.as_mut(), &shrink_disks);
                 let outcome = finish_watch(outcome, &runtime_job, wsl_config.is_some())?;
                 // Measured before any cleanup; a lost server counts only up to its last healthy probe.
                 let ready_for = match &outcome {

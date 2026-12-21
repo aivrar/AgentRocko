@@ -1099,3 +1099,25 @@ fn the_real_windows_side_compacts_a_stopped_scratch_vhdx_unelevated_and_copies_w
     assert_eq!(real.copy(&disk, &install.root.join("storage").join("second.copy"), &mut || true), Copied::Cancelled);
     assert!(real.free(&install.state).is_some_and(|free| free > 0));
 }
+
+#[test]
+fn refresh_sizes_updates_status_after_mid_session_disk_growth() {
+    let install = fixture("refresh-sizes");
+    let models = install.root.join("storage").join("models.vhdx");
+    fs::write(&models, vec![0_u8; 4096]).unwrap_or_default();
+    let mut fake = stand_in(&install, (10, 8), (0, 0), (1, 1));
+    let tracked = shrink::after_ready(&install.root, &install.state, &mut fake);
+    assert!(tracked.iter().any(|(kind, path)| *kind == Kind::Models && path == &models));
+    // Before growth: models file_bytes is 1 GiB from Fake; real file on disk is 4096 bytes.
+    assert!(shrink::refresh_sizes(&install.state, &tracked, 100));
+    assert!(status(&install).contains("\"disk\":\"models\",\"file_bytes\":4096,"));
+    // Unchanged size is a no-op (does not rewrite shrink.status).
+    assert!(!shrink::refresh_sizes(&install.state, &tracked, 200));
+    assert!(status(&install).contains("\"written_at_ns\":\"100\""));
+    // Mid-session growth is reflected immediately on the next refresh tick.
+    fs::write(&models, vec![0_u8; 16384]).unwrap_or_default();
+    assert!(shrink::refresh_sizes(&install.state, &tracked, 300));
+    let updated = status(&install);
+    assert!(updated.contains("\"disk\":\"models\",\"file_bytes\":16384,"));
+    assert!(updated.contains("\"written_at_ns\":\"300\""));
+}

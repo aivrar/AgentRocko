@@ -537,13 +537,17 @@ mod tests {
         let state1 = state()?;
         let mut elevator = Script { answers: vec![Asked::Unfinished], asked: 0 };
         let mut choices = Choices { again: vec![false], shown: Vec::new() };
-        let error = attach_with(&state1, "model", &mut elevator, &mut choices).unwrap_err();
+        let Err(error) = attach_with(&state1, "model", &mut elevator, &mut choices) else {
+            return Err(super::fail("expected unconfirmed error"));
+        };
         assert_eq!(error.1, super::super::ErrorKind::Unconfirmed);
 
         let state2 = state()?;
         let mut elevator2 = Script { answers: vec![Asked::Cancelled], asked: 0 };
         let mut choices2 = Choices { again: vec![false], shown: Vec::new() };
-        let error2 = attach_with(&state2, "model", &mut elevator2, &mut choices2).unwrap_err();
+        let Err(error2) = attach_with(&state2, "model", &mut elevator2, &mut choices2) else {
+            return Err(super::fail("expected cancelled error"));
+        };
         assert_eq!(error2.1, super::super::ErrorKind::Cancelled);
         Ok(())
     }

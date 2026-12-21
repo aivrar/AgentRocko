@@ -711,9 +711,11 @@ fn discard_pending_copy(state_root: &Path, state: &mut State) -> bool {
 }
 
 /// At the start's ready: the safety copy has done its job, since the shrunk disk just carried a whole start. Also the
-/// size of each disk file now, for the app's offer: `shrink.status` is written here at every ready.
-pub fn after_ready(install_root: &Path, state_root: &Path, seam: &mut dyn ShrinkSeam) {
+/// size of each disk file now, for the app's offer: `shrink.status` is written here at every ready. Returns the owned
+/// disk paths so the supervisor loop can refresh `file_bytes` when a VHDX grows mid-session.
+pub fn after_ready(install_root: &Path, state_root: &Path, seam: &mut dyn ShrinkSeam) -> Vec<(Kind, PathBuf)> {
     let mut state = load(state_root);
+    let mut tracked = Vec::new();
     discard_pending_copy(state_root, &mut state);
     if let Some(name) = &state.safety_copy && remove_recorded_copy(state_root, name, false) {
         state.safety_copy = None;
@@ -730,16 +732,47 @@ pub fn after_ready(install_root: &Path, state_root: &Path, seam: &mut dyn Shrink
             },
             kind => Some(data_disk(install_root, kind)),
         };
-        if let Some(image) = image && let Some(bytes) = seam.size(&image) {
-            if let Some(facts) = seam.facts(&image) {
-                state.records.retain(|record| record.kind != kind || (record.file == facts.id
-                    && (kind != Kind::App || record.key == app_key(&image))));
+        if let Some(image) = image {
+            if let Some(bytes) = seam.size(&image) {
+                if let Some(facts) = seam.facts(&image) {
+                    state.records.retain(|record| record.kind != kind || (record.file == facts.id
+                        && (kind != Kind::App || record.key == app_key(&image))));
+                }
+                state.file_bytes(kind, bytes);
             }
-            state.file_bytes(kind, bytes);
+            tracked.push((kind, image));
         }
     }
     let _ = save(state_root, &state);
     write_status(state_root, &state, seam.now_ns());
+    tracked
+}
+
+/// Refreshes recorded `file_bytes` for the already-known disks during a running session so mid-session VHDX growth and
+/// subsequent deletes update `shrink.status` without restarting Agent Rocko. Rewrites `shrink.guard` and
+/// `shrink.status` only when at least one disk's file size changed.
+pub fn refresh_sizes(state_root: &Path, disks: &[(Kind, PathBuf)], now: u128) -> bool {
+    if disks.is_empty() {
+        return false;
+    }
+    let mut state = load(state_root);
+    let mut changed = false;
+    for (kind, path) in disks {
+        let Some(bytes) = fs::symlink_metadata(path).ok().filter(fs::Metadata::is_file).map(|meta| meta.len()) else {
+            continue;
+        };
+        let known = state.files.iter().find(|(known_kind, _)| known_kind == kind).map(|(_, existing)| *existing);
+        if known != Some(bytes) {
+            state.file_bytes(*kind, bytes);
+            changed = true;
+        }
+    }
+    if !changed {
+        return false;
+    }
+    let _ = save(state_root, &state);
+    write_status(state_root, &state, now);
+    true
 }
 
 fn data_disk(install_root: &Path, kind: Kind) -> PathBuf {

@@ -1435,7 +1435,7 @@ mod tests {
         );
         fs::write(directory.join("active.guard"), active_raw.as_bytes())?;
         let active = ActiveState {
-            build_id: req.build.clone(),
+            build_id: req.build,
             activated_at_ns: 1,
             health_host: "127.0.0.1".into(),
             health_port: 10190,
