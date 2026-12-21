@@ -169,37 +169,37 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
   }
   async function load(before = null) {
     if (busy || !isMounted()) return;
-    busy = true; update(); status.textContent = 'Reading automatic permissions...';
     try {
-      const result = await client.executionGrantStatus(handle, before);
-      if (!isMounted()) return;
-      if (checkFailed || (checked && (Object.hasOwn(result, 'never_asks') || Object.hasOwn(result, 'runs_without_asking')))) {
-        checked = true; checkFailed = false; applyUnlockedBanner(result);
-      }
-      receipts.replaceChildren(); controls.length = 0;
-      for (const grant of result.grants) {
-        const row = node('div');
-        row.append(node('p', `${grant.state}: ${grant.effects_used}/${grant.max_effects} automatic attempts. Request: ${grant.request_id}`));
-        if (grant.allow_public_research === true) row.append(node('p', 'Includes public web research within the same action limit.'));
-        if (grant.browser_origins?.length) row.append(node('p', 'Local preview controls: ' + grant.browser_origins.join(', ')));
-        if (grant.state === 'active' || grant.state === 'exhausted') {
-          const revoke = button('Revoke automatic permission', async () => {
-            if (busy || !isMounted()) return;
-            busy = true; update(); status.textContent = 'Revoking automatic permission...';
-            try {
-              await client.revokeExecutionGrant(handle, grant.request_id);
-              busy = false; await load(before);
-            } catch (error) { if (isMounted()) status.textContent = `Revocation unconfirmed: ${error.message}`; }
-            finally { busy = false; if (isMounted()) update(); }
-          });
-          row.append(revoke); controls.push(revoke);
+      busy = true; update(); status.textContent = 'Reading automatic permissions...';
+      try {
+        const result = await client.executionGrantStatus(handle, before);
+        if (!isMounted()) return;
+        if (checkFailed || (checked && (Object.hasOwn(result, 'never_asks') || Object.hasOwn(result, 'runs_without_asking')))) {
+          checked = true; checkFailed = false; applyUnlockedBanner(result);
         }
-        receipts.append(row);
-      }
-      loaded = true; next = result.next_before_sequence; earlier.hidden = next === null;
-      status.textContent = 'Revocation stops future automatic actions. It does not undo completed work or cancel a job already running.';
-    } catch (error) { if (isMounted()) status.textContent = `Automatic permissions unavailable: ${error.message}`; }
-    try {
+        receipts.replaceChildren(); controls.length = 0;
+        for (const grant of result.grants) {
+          const row = node('div');
+          row.append(node('p', `${grant.state}: ${grant.effects_used}/${grant.max_effects} automatic attempts. Request: ${grant.request_id}`));
+          if (grant.allow_public_research === true) row.append(node('p', 'Includes public web research within the same action limit.'));
+          if (grant.browser_origins?.length) row.append(node('p', 'Local preview controls: ' + grant.browser_origins.join(', ')));
+          if (grant.state === 'active' || grant.state === 'exhausted') {
+            const revoke = button('Revoke automatic permission', async () => {
+              if (busy || !isMounted()) return;
+              busy = true; update(); status.textContent = 'Revoking automatic permission...';
+              try {
+                await client.revokeExecutionGrant(handle, grant.request_id);
+                busy = false; await load(before);
+              } catch (error) { if (isMounted()) status.textContent = `Revocation unconfirmed: ${error.message}`; }
+              finally { busy = false; if (isMounted()) update(); }
+            });
+            row.append(revoke); controls.push(revoke);
+          }
+          receipts.append(row);
+        }
+        loaded = true; next = result.next_before_sequence; earlier.hidden = next === null;
+        status.textContent = 'Revocation stops future automatic actions. It does not undo completed work or cancel a job already running.';
+      } catch (error) { if (isMounted()) status.textContent = `Automatic permissions unavailable: ${error.message}`; }
       await loadStanding();
       await loadUnrestrictedBrowser();
     } finally { busy = false; if (isMounted()) update(); }
