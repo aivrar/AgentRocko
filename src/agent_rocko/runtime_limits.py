@@ -78,8 +78,9 @@ def raise_nofile_limit(minimum: int = WORKER_NOFILE_MINIMUM) -> dict[str, object
         }
 
 
-def _active_workload_members(root: Path) -> tuple[int, ...]:
+def _active_workload_members(root: Path) -> tuple[int, ...] | None:
     members: set[int] = set()
+    readable = False
     for name in ("tasks", "cgroup.procs"):
         path = root / name
         if not path.exists():
@@ -90,8 +91,11 @@ def _active_workload_members(root: Path) -> tuple[int, ...]:
                 for line in path.read_text(encoding="ascii").splitlines()
                 if line.strip()
             )
+            readable = True
         except (OSError, ValueError):
-            continue
+            return None
+    if not readable:
+        return None
     return tuple(sorted(members))
 
 
@@ -140,6 +144,12 @@ def release_empty_workload_cache(
         }
     with _WORKLOAD_CGROUP_LOCK:
         members = _active_workload_members(root)
+        if members is None:
+            return {
+                "released": False,
+                "reason": "workload-membership-unreadable",
+                "members": [],
+            }
         if members:
             return {
                 "released": False,
@@ -227,7 +237,16 @@ def bounded_native_cpu_environment(environment, *, threads):
     result = dict(environment)
     for key in _NATIVE_CPU_POOL_KEYS:
         current = result.get(key, "")
-        result[key] = str(min(threads, int(current))) if current.isdecimal() and int(current) > 0 else str(threads)
+        if (
+            isinstance(current, str)
+            and len(current) <= 10
+            and current.isascii()
+            and current.isdecimal()
+            and int(current) > 0
+        ):
+            result[key] = str(min(threads, int(current)))
+        else:
+            result[key] = str(threads)
     result["TOKENIZERS_PARALLELISM"] = "false"
     return result
 
