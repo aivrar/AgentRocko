@@ -565,6 +565,9 @@ def _check(arguments):
              'A reviewer must use a different connection from the worker')
     _require(set(arguments.get('remove_paths', ())) <= set(arguments['editable_paths']),
              'remove_paths must be files from editable_paths, so the editor may delete them')  # Source232
+    if generate is not None:
+        _require(not (set(arguments.get('remove_paths', ())) & set(generate['keep_paths'])),
+                 'remove_paths cannot include generate keep_paths')
     source = arguments.get('revision_source')
     if source is not None:  # Source217: the editor's workload is the only one that can take them.
         _require(all(list(item['target_workload_ids']) == [_EDIT_WORKLOAD] for item in  # Frozen: a tuple.
