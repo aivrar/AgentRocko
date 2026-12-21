@@ -2652,8 +2652,21 @@ def build_tts_application_service_bindings(
                             )
                             for manifest in verified_manifests
                         )
+                        signal = context.effective_cancellation
+                        try:
+                            parent_deadline = cancellation_deadline_unix_ns(signal)
+                        except ValueError as exc:
+                            raise TtsPrivateApiError("TTS VibeVoice parent deadline is invalid", status=400) from exc
+                        now_mono = time.monotonic_ns()
+                        cutoff = now_mono + max(int(private_client.timeout_seconds * 1_000_000_000), 1)
+                        if context.deadline_monotonic_ns is not None:
+                            cutoff = min(cutoff, context.deadline_monotonic_ns)
+                        if parent_deadline is not None:
+                            cutoff = min(cutoff, now_mono + parent_deadline - time.time_ns())
+                        vibevoice_lifetime = TtsPrivateUploadLifetime(cutoff, signal)
+                        vibevoice_lifetime.remaining_seconds(submitted=False)
                         upstream = private_client.submit_vibevoice_reference_artifacts(
-                            private_request, artifacts
+                            private_request, artifacts, lifetime=vibevoice_lifetime
                         )
                     except (TypeError, ValueError) as exc:
                         try:

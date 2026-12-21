@@ -188,6 +188,8 @@ class AgentCapsule:
             raise ValueError("schema_version is unsupported")
         _identifier(self.graph_id, "graph_id")
         _identifier(self.capsule_id, "capsule_id")
+        if len(self.capsule_id) > 128:
+            raise ValueError("capsule_id must be at most 128 characters")
         object.__setattr__(self, "session", _session(self.session))
         if self.capsule_kind not in CAPSULE_KINDS:
             raise ValueError("capsule_kind is unsupported")
@@ -198,6 +200,8 @@ class AgentCapsule:
             "parent_capsule_id",
             _optional_identifier(self.parent_capsule_id, "parent_capsule_id"),
         )
+        if self.parent_capsule_id is not None and len(self.parent_capsule_id) > 128:
+            raise ValueError("parent_capsule_id must be at most 128 characters")
         if self.parent_capsule_id == self.capsule_id:
             raise ValueError("capsule cannot be its own parent")
         _text(self.name, "name")

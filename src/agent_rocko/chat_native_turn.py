@@ -579,7 +579,8 @@ def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancell
     turn = applies(fabric, capsule, request_id, cli, mode)
     outcome = None if turn is None else _run_in_view(fabric, capsule, request_id, request, composition, turn,
                                                      cancellation, on_stream_event)
-    if outcome is None and mode in ("own", "none"):
+    cli_provider = getattr(getattr(cli, "adapter", None), "provider_name", None)
+    if outcome is None and (mode in ("own", "none") or (mode == "both" and cli_provider == "antigravity")):
         return OwnToolsTurnOutcome(cli.execute(replace(request, tools=()), cancellation=cancellation,
                                             on_stream_event=on_stream_event))
     return outcome

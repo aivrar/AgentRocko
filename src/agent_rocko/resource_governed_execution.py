@@ -125,6 +125,18 @@ class GlobalResourceNativeProcessObserver(NativeProcessObserver):
         stopped_at_ns: int,
         reason: str,
     ) -> None:
+        if self.containment is not None and self.contained_record is not None:
+            record = self.contained_record
+            if record.pid != pid or record.process_start_token != process_start_token:
+                raise RuntimeError("native CLI stopped identity differs from containment")
+            _, survivor = self.containment.stop_exact(
+                record,
+                observed_at_ns=stopped_at_ns,
+                graceful_timeout_seconds=0,
+            )
+            if survivor is not None:
+                raise RuntimeError("native CLI survived terminal lifecycle reporting")
+            self.contained_record = None
         if not self._broker_bound:
             # bind_process can fail before insertion or after committing its
             # record. Retire only the exact partial registration, if it exists.
@@ -142,18 +154,6 @@ class GlobalResourceNativeProcessObserver(NativeProcessObserver):
             now_ns=stopped_at_ns,
             reason=reason,
         )
-        if self.containment is not None and self.contained_record is not None:
-            record = self.contained_record
-            if record.pid != pid or record.process_start_token != process_start_token:
-                raise RuntimeError("native CLI stopped identity differs from containment")
-            _, survivor = self.containment.stop_exact(
-                record,
-                observed_at_ns=stopped_at_ns,
-                graceful_timeout_seconds=0,
-            )
-            if survivor is not None:
-                raise RuntimeError("native CLI survived terminal lifecycle reporting")
-            self.contained_record = None
 
 
 _HARNESS_PHASES = {
