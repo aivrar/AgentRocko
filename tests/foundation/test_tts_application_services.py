@@ -1282,7 +1282,7 @@ def test_vibevoice_private_precommit_validation_failure_cleans_pins_and_h2(
         _wav_bytes(75), media_type="audio/wav", producer="vibevoice-fixture"
     )
 
-    def reject_before_connection(_client, _request, _artifacts):
+    def reject_before_connection(_client, _request, _artifacts, **_kwargs):
         raise ValueError("forced private contract rejection")
 
     monkeypatch.setattr(
