@@ -662,6 +662,12 @@ def build_vme_transcription_application_service_binding(
                 "vme.transcription_invalid_request",
                 "replace_existing must be boolean",
             )
+        track = payload.get("track", 2)
+        if isinstance(track, bool) or not isinstance(track, int) or not 0 <= track <= 200:
+            raise ApplicationServiceError(
+                "vme.transcription_invalid_request",
+                "track must be an integer between 0 and 200",
+            )
         normalized = {
             "schema_version": VME_TRANSCRIPTION_SCHEMA_VERSION,
             "action": "transcribe_to_subtitles",
@@ -676,7 +682,7 @@ def build_vme_transcription_application_service_binding(
             ),
             "expected_revision": payload.get("expected_revision"),
             "expected_change_token": payload.get("expected_change_token"),
-            "track": payload.get("track", 2),
+            "track": track,
             "start_offset_seconds": payload.get("start_offset_seconds", 0.0),
             "text_style": _plain_json(payload.get("text_style")),
             "replace_existing": replace_existing,
@@ -835,7 +841,6 @@ def build_vme_transcription_application_service_binding(
                 "vme.timeline returned an invalid application result",
                 status=502,
             )
-        _active(context)
         return {
             "schema_version": VME_TRANSCRIPTION_SCHEMA_VERSION,
             "operation_id": operation_id,

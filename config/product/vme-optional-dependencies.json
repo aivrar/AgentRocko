@@ -277,8 +277,8 @@
         },
         {
           "path": "src/agent_rocko/vme_transcription.py",
-          "bytes": 35204,
-          "sha256": "1911ce94c540e0d269f643a4a14fa462dff94a92b9dc3786f4e486fe6b206392",
+          "bytes": 35464,
+          "sha256": "dae1a30e9e6900fe3cfbf19b52d3ae633d50751e64a735b342d0c0fce1fdfbe7",
           "role": "AR-owned shared transcription-to-subtitle composition"
         },
         {

@@ -225,7 +225,9 @@ def _windows_session_host(executable, *, prepare=False):
         if _WINDOWS_COUNTER_STOPPED:
             raise RuntimeError('Windows resource observer is stopped')
         key = (os.getpid(), executable)
-        if _WINDOWS_COUNTER is not None and _WINDOWS_COUNTER_KEY != key:
+        if _WINDOWS_COUNTER is not None and (
+            _WINDOWS_COUNTER_KEY != key or getattr(_WINDOWS_COUNTER, "_closed", False)
+        ):
             _WINDOWS_COUNTER.close()
             _WINDOWS_COUNTER = None
         if _WINDOWS_COUNTER is None:
@@ -689,8 +691,12 @@ class HostResourcePressureGuard:
                 return _INTERRUPTED_REASON
             return "host_pressure_sampling: another resource check is in progress; retry shortly"
         try:  # From here the finally always releases _SAMPLING_LOCK, even if on_locked() or setup raises.
+            if interrupted is not None and interrupted():
+                return _INTERRUPTED_REASON
             if on_locked is not None:
                 on_locked()
+            if interrupted is not None and interrupted():
+                return _INTERRUPTED_REASON
             if additional_allocation:
                 devices = tuple(sorted(device for device, amount in resources.vram_bytes_by_device.items() if amount))
             now = time.monotonic()
