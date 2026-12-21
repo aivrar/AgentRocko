@@ -185,3 +185,31 @@ def test_failure_curriculum_contracts_validate(tmp_path: Path):
     validator = Draft202012Validator(schema)
     validator.validate(case.as_dict())
     validator.validate(replay.as_dict())
+
+
+def test_curriculum_rejects_bool_schema_version_and_dict_evidence_hashes():
+    fixture = b"fixture"
+    case_dict = _case("bool-case", "development", fixture).as_dict()
+    with pytest.raises(ValueError, match="schema_version"):
+        HistoricalFailureCase.from_dict({**case_dict, "schema_version": True})
+    with pytest.raises(TypeError, match="array"):
+        HistoricalFailureCase.from_dict(
+            {**case_dict, "failure_evidence_sha256": {_hash("x"): 1}}
+        )
+
+    replay_dict = HistoricalFailureReplay(
+        1,
+        "bool-replay",
+        "bool-case",
+        "planner-candidate",
+        "evaluator",
+        True,
+        (_hash("result"),),
+        2,
+    ).as_dict()
+    with pytest.raises(ValueError, match="schema_version"):
+        HistoricalFailureReplay.from_dict({**replay_dict, "schema_version": True})
+    with pytest.raises(TypeError, match="array"):
+        HistoricalFailureReplay.from_dict(
+            {**replay_dict, "evidence_sha256": {_hash("result"): 1}}
+        )

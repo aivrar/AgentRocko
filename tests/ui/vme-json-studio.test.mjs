@@ -20,6 +20,8 @@ test("donor snippet categories use valid AR project templates and exact cursor i
  assert.equal(insertProjectSnippet('[]',snippet,1,1),'['+JSON.stringify(snippet.value,null,2)+']');
  assert.throws(()=>insertProjectSnippet('{}',snippet,0,2,true),/complete project/);
  snippets[0].value.output.width=100;assert.equal(example.output.width,1920);
+ const rgbJitter=snippets.find(s=>s.id==="beat:rgb_jitter.strength");
+ assert.deepEqual(rgbJitter.value,{property:"rgb_jitter.strength",base:0.0,amount:1.1,min:0.0,max:1.7,mix_mode:"override"});
 });
 test("recovery retains incomplete JSON and base revision, bounds storage without eviction, protects another draft on apply",()=>{
  const storage=store();saveProjectDraft(storage,loaded,'{"unfinished":');

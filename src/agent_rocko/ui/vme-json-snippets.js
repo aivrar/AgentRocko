@@ -769,9 +769,10 @@ export const VME_JSON_SNIPPETS = [
     "value": {
       "property": "rgb_jitter.strength",
       "base": 0.0,
-      "amount": 1.2,
+      "amount": 1.1,
       "min": 0.0,
-      "max": 2.0
+      "max": 1.7,
+      "mix_mode": "override"
     }
   },
   {

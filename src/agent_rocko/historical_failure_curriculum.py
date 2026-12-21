@@ -62,14 +62,12 @@ def _hashes(values: Sequence[str]) -> tuple[str, ...]:
         values, Sequence
     ):
         raise TypeError("failure_evidence_sha256 must be an array")
+    if not values or len(values) > MAX_FAILURE_EVIDENCE_HASHES:
+        raise ValueError("failure evidence hashes are empty, oversized, or duplicated")
     normalized = tuple(
         sorted(_sha256(item, "failure_evidence_sha256") for item in values)
     )
-    if (
-        not normalized
-        or len(normalized) > MAX_FAILURE_EVIDENCE_HASHES
-        or len(normalized) != len(set(normalized))
-    ):
+    if len(normalized) != len(set(normalized)):
         raise ValueError("failure evidence hashes are empty, oversized, or duplicated")
     return normalized
 
@@ -99,7 +97,11 @@ class HistoricalFailureCase:
     created_at_ns: int
 
     def __post_init__(self) -> None:
-        if self.schema_version != FAILURE_CURRICULUM_SCHEMA_VERSION:
+        if (
+            isinstance(self.schema_version, bool)
+            or not isinstance(self.schema_version, int)
+            or self.schema_version != FAILURE_CURRICULUM_SCHEMA_VERSION
+        ):
             raise ValueError("schema_version is unsupported")
         _identifier(self.case_id, "case_id")
         if self.split not in FAILURE_CURRICULUM_SPLITS:
@@ -143,14 +145,7 @@ class HistoricalFailureCase:
             raise TypeError("historical failure case must be an object")
         if frozenset(value) != frozenset(cls.__dataclass_fields__):
             raise ValueError("historical failure case has incorrect fields")
-        return cls(
-            **{
-                **dict(value),
-                "failure_evidence_sha256": tuple(
-                    value["failure_evidence_sha256"]
-                ),
-            }
-        )
+        return cls(**dict(value))
 
     def sha256(self) -> str:
         return hashlib.sha256(_canonical_json(self.as_dict())).hexdigest()
@@ -168,7 +163,11 @@ class HistoricalFailureReplay:
     observed_at_ns: int
 
     def __post_init__(self) -> None:
-        if self.schema_version != FAILURE_CURRICULUM_SCHEMA_VERSION:
+        if (
+            isinstance(self.schema_version, bool)
+            or not isinstance(self.schema_version, int)
+            or self.schema_version != FAILURE_CURRICULUM_SCHEMA_VERSION
+        ):
             raise ValueError("schema_version is unsupported")
         for field in ("replay_id", "case_id", "policy_artifact_id", "evaluator_id"):
             _identifier(getattr(self, field), field)
@@ -195,12 +194,7 @@ class HistoricalFailureReplay:
             raise TypeError("historical failure replay must be an object")
         if frozenset(value) != frozenset(cls.__dataclass_fields__):
             raise ValueError("historical failure replay has incorrect fields")
-        return cls(
-            **{
-                **dict(value),
-                "evidence_sha256": tuple(value["evidence_sha256"]),
-            }
-        )
+        return cls(**dict(value))
 
     def sha256(self) -> str:
         return hashlib.sha256(_canonical_json(self.as_dict())).hexdigest()

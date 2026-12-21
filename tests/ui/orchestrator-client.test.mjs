@@ -296,3 +296,10 @@ test('owner workflow refill counts are bounded independently from result count',
     await assert.rejects(invalid.listWorkflows('rocko', { limit: 2 }));
   }
 });
+
+test('validateWorkflowFileScopes accepts up to 64 paths matching MAX_SCOPE_PATHS', async () => {
+  const { validateWorkflowFileScopes } = await import('../../src/agent_rocko/ui/orchestrator-client.js');
+  const paths64 = Array.from({ length: 64 }, (_, i) => `src/file_${i}.py`);
+  assert.doesNotThrow(() => validateWorkflowFileScopes({ worker_1: paths64 }));
+  assert.throws(() => validateWorkflowFileScopes({ worker_1: [...paths64, 'src/file_64.py'] }));
+});
