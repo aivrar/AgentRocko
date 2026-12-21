@@ -111,15 +111,20 @@ def verify_record(record: Path, prefix: Path, *, defer_component_payloads: bool 
 
 
 def verify_source_update(record_path: Path, expected: str, update_root: Path) -> str | None:
-    if ((update_root / 'pending.json').exists()
-            or (update_root.parent / 'model-storage-migration.json').exists()
-            or (update_root.parent / 'runtime-storage-migration.json').exists()):
+    if any(
+        marker.is_symlink() or marker.exists()
+        for marker in (
+            update_root / 'pending.json',
+            update_root.parent / 'model-storage-migration.json',
+            update_root.parent / 'runtime-storage-migration.json',
+        )
+    ):
         raise ValueError('Interrupted application update requires recovery')
     from .runtime_storage import startup_status
     startup_status(update_root.parent / 'runtime-storage.json')
     source_revision = None
     active_update = update_root / 'active.json'
-    if active_update.exists():
+    if active_update.is_symlink() or active_update.exists():
         if active_update.is_symlink() or not 1 <= active_update.stat().st_size <= 8192:
             raise ValueError('Application update receipt is missing or unsafe')
         update = json.loads(active_update.read_bytes())
@@ -164,7 +169,8 @@ def main() -> int:
     if marker.read_text(encoding='ascii').strip() != expected:
         raise ValueError('Installed runtime belongs to a different guardian build')
     update_root = Path('/var/lib/agent-rocko/application-updates')
-    if (update_root / 'pending.json').exists():
+    pending_update = update_root / 'pending.json'
+    if pending_update.is_symlink() or pending_update.exists():
         raise ValueError('Interrupted application source update requires recovery')
     distribution = importlib.metadata.distribution('agent-rocko')
     records = [entry for entry in distribution.files or () if str(entry).endswith('.dist-info/RECORD')]

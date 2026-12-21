@@ -505,7 +505,7 @@ class TaskBuildAuthorization:
                         'candidate reservation differs from this author')
                 else:
                     _require(previous is None, 'saved approval lacks its candidate reservation')
-                    _require(len(records) - 1 < grant.payload['options']['max_candidates'],
+                    _refuse(len(records) - 1 < grant.payload['options']['max_candidates'],
                         'isolated-build candidate limit reached')
                     try:
                         self.fabric.self_build.require_current_gap(proposal.get('gap_assessment_sha256'))
