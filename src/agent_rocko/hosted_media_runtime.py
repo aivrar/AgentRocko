@@ -438,6 +438,8 @@ class HostedMediaRuntime:
                 except BaseException as run_error:
                     if getattr(run_error, "native_process_stopped", None) is True:
                         can_drop_inputs = True
+                    if can_drop_inputs and (folder / "result.json").is_file():
+                        generated = True
                     raise
                 if result.status != "completed" and not (folder / "result.json").is_file():
                     observed = self.status(operation_id)
@@ -552,10 +554,10 @@ class HostedMediaRuntime:
                 manifest = self.artifacts.verify("sha256:" + row["sha256"], cancel_check=cancel.is_set)
                 if manifest.size_bytes != row["size_bytes"]:
                     raise
-            self.artifacts.add_reference(ProductArtifactReference(f"{operation_id}-output-{index}", manifest.artifact_id,
-                "job", operation_id, "output", doc["created_at_ns"], None))
             artifact_ids.append(manifest.artifact_id)
             self._update(operation_id, artifact_ids=artifact_ids)
+            self.artifacts.add_reference(ProductArtifactReference(f"{operation_id}-output-{index}", manifest.artifact_id,
+                "job", operation_id, "output", doc["created_at_ns"], None))
         self._update(operation_id, state="completed", phase="completed", message="Generated media saved to the Media Library",
                      artifact_ids=artifact_ids, remote_request_id=result.get("remote_request_id"),
                      remote_cleanup_pending=(folder / "remote-cleanup.json").exists())
