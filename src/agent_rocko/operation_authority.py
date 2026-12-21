@@ -319,6 +319,13 @@ def apply_operation_event(
             issues=(str(exc),),
         )
 
+    if normalized_state.status in {"completed", "stopped"}:
+        return None, _error(
+            state=normalized_state,
+            code=_INVALID_STATE_ERROR,
+            issues=(f"status={normalized_state.status}", "terminal_state_immutable",),
+        )
+
     next_status = TRANSITION_SUCCESSOR.get(action, {}).get(normalized_state.status)
     if next_status is None:
         return None, _error(
@@ -329,13 +336,6 @@ def apply_operation_event(
                 f"action={action}",
                 "transition_not_allowed",
             ),
-        )
-
-    if normalized_state.status in {"completed", "stopped"}:
-        return None, _error(
-            state=normalized_state,
-            code=_INVALID_STATE_ERROR,
-            issues=(f"status={normalized_state.status}", "terminal_state_immutable",),
         )
 
     next_receipt = normalized_state.completion_receipt

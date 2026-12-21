@@ -972,7 +972,7 @@ export class ComfyClient {
     }, this._effectTimeoutMs, signal));
     return checkedResponse(result, (value) => {
       const outcome = exactRecord(value, "Comfy stop-all", ["stopped_count", "receipts"]);
-      integer(outcome.stopped_count, "Comfy stop-all.stopped_count", 0, 12);
+      integer(outcome.stopped_count, "Comfy stop-all.stopped_count", 0, 4096);
       if (!Array.isArray(outcome.receipts) || outcome.receipts.length !== outcome.stopped_count) invalid("Comfy stop-all receipt count differs");
       outcome.receipts.forEach((receipt, index) => {
         const workerId = receipt?.worker_id;
