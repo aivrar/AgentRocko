@@ -149,7 +149,8 @@ class WorkflowRepetitions:
             return False
         if child["status"] != "accepted" or len(children) == state["config"]["repeat"]["count"]:
             return True
-        return (self.clock() >= self.next_at_ns(children)
+        due = self.next_at_ns(children)
+        return (due is not None and self.clock() >= due
                 and ("inbox" not in state["config"]["repeat"] or self.inbox.available(state, len(children) + 1)))
 
     def child_gate(self, journal):
@@ -164,7 +165,8 @@ class WorkflowRepetitions:
             previous = self.controller._journal(self.child_id(parent["workflow_id"], index - 1)).snapshot()
             if previous["status"] != "accepted" or not self.cleared(previous, ownership=True):
                 return False
-            if self.clock() < self.next_at_ns([previous]):
+            due = self.next_at_ns([previous])
+            if due is None or self.clock() < due:
                 return False
         return bool(parent["run_requests"])
 
@@ -184,7 +186,8 @@ class WorkflowRepetitions:
                     return self.controller._finish(journal, "blocked", "repetition_not_accepted:" + child["workflow_id"])
                 if len(children) == config["repeat"]["count"]:
                     return self.controller._finish(journal, "accepted", "all_repetitions_accepted")
-                if self.clock() < self.next_at_ns(children):
+                due = self.next_at_ns(children)
+                if due is None or self.clock() < due:
                     return self.controller.read(state["workflow_id"])
             elif child["run_requests"]:
                 return self.controller.read(state["workflow_id"])
