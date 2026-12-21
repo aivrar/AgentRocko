@@ -7030,13 +7030,15 @@ class OrchestratorFabric:
             supersede_waiting_turns(self, capsule, request_id)
         # M-P1-02: anything that can raise runs before the turn is registered, and the with block below removes the
         # entry on every exit, so a failure can never leave this request marked active.
-        if startup := getattr(self, "account_tool_startup", None):
-            startup.interrupt()
+        def on_chat_register(_cancellation):
+            if startup := getattr(self, "account_tool_startup", None):
+                startup.interrupt()
         mediated = False if saved_reply_only else self._mediated_chat_available(capsule)
         with self._active_chat_registry.turn(
                 capsule_id, request_id, event=explicit_cancellation,
                 duplicate_error_factory=lambda: RuntimeError("chat request already has an active executor"),
-                retiring_error_factory=self._retiring_error):
+                retiring_error_factory=self._retiring_error,
+                on_register=on_chat_register):
             _message_id, command_token = "", ""
             direct_fallback_notice = None
 
@@ -8364,7 +8366,6 @@ class OrchestratorFabric:
         with self._admit_capsules(participants, refuse_archived=new_operation):
             if new_operation:
                 self._bind_owner_branch(authority.stream_id, owner_capsule_id)
-            self._register_operation_projection(authority)
             created = authority.create(
                 graph,
                 owner_capsule_id=owner_capsule_id,
@@ -8374,6 +8375,7 @@ class OrchestratorFabric:
                 ),
                 command_id=command_id,
             )
+            self._register_operation_projection(authority)
             plan_value = {
                 "schema_version": 3,
                 "routing_policy_version": self.harness.runtime.routing_policy.version,

@@ -46,7 +46,7 @@ def test_interrupted_assembly_retains_live_or_unknown_work_then_recovers(tmp_pat
         patch.setattr(broker, 'confirm_activity_stopped', acknowledge_launch)
         patch.setattr(broker, 'confirm_process_stopped', lambda **kw: (_ for _ in ()).throw(resources.GlobalResourceBrokerError('lost stop receipt')))
         patch.setattr(containment, 'stop_exact', lambda record, **kw: (None, record))
-        with pytest.raises(resources.GlobalResourceBrokerError, match='lost stop receipt'):
+        with pytest.raises(RuntimeError, match='survived terminal lifecycle reporting'):
             runner.run_borrowed(receipt, [sys.executable, '-B', '-c', 'import time; time.sleep(.1)'],
                                 execution_id='assembly-test', cwd=tmp_path, timeout_seconds=5)
     assert observed == [True]
