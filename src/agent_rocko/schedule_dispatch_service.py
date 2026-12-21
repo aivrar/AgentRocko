@@ -510,14 +510,15 @@ class BoundedScheduleDispatchService:
             self._hold_wake.set()
         if thread is not threading.current_thread():
             thread.join(timeout)
-        alive = thread.is_alive()
         with self._lock:
+            alive = thread.is_alive()
             if not alive and self._thread is thread:
                 self._thread = None
                 self._stop_event = None
                 self._state = "stopped"
-            elif alive:
+            elif alive and self._thread is thread and self._state != "stopped":
                 self._state = "stopping"
+            generation = self._generation
         if alive:
             self._emit(
                 event_type="harness.schedule.clock.stop_timeout",
@@ -530,7 +531,7 @@ class BoundedScheduleDispatchService:
             "state": "stop_timeout" if alive else "stopped",
             "clean": not alive,
             "thread_alive": alive,
-            "generation": self._generation,
+            "generation": generation,
         }
 
 
