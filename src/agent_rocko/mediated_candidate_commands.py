@@ -121,7 +121,7 @@ class ReviewedCandidateCommand:
     output_preview_bytes: int = MAX_REVIEWED_COMMAND_OUTPUT_PREVIEW_BYTES
 
     def __post_init__(self) -> None:
-        if self.schema_version != REVIEWED_CANDIDATE_COMMAND_SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != REVIEWED_CANDIDATE_COMMAND_SCHEMA_VERSION:
             raise ValueError("schema_version is unsupported")
         _identifier(self.command_id, "command_id")
         if not isinstance(self.version, str) or _VERSION.fullmatch(self.version) is None:
