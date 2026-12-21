@@ -131,3 +131,43 @@ test("suspend, resume, and dispose deterministically own their timer", async () 
   assert.equal(scheduler.dispose(), false);
   assert.throws(() => scheduler.resume(), /disposed/);
 });
+
+test("resume({ immediate: false }) while prior-epoch work is in flight waits intervalMs", async () => {
+  const timers = new FakeTimers();
+  const gate = deferred();
+  const scheduler = new RecursivePollScheduler(() => gate.promise, {
+    intervalMs: 1000,
+    setTimeoutImpl: timers.setTimeout.bind(timers),
+    clearTimeoutImpl: timers.clearTimeout.bind(timers),
+    jitterRatio: 0
+  });
+  scheduler.start();
+  timers.take().callback();
+  await settle();
+  assert.equal(scheduler.inFlight, true);
+  assert.equal(scheduler.suspend(), true);
+  scheduler.resume({ immediate: false });
+  assert.equal(timers.entries.size, 0);
+  gate.resolve();
+  await settle();
+  assert.equal(timers.take().delay, 1000);
+});
+
+test("throwing random() callback falls back to midpoint jitter instead of stalling", async () => {
+  const timers = new FakeTimers();
+  const scheduler = new RecursivePollScheduler(
+    async () => { throw new Error("boom"); },
+    {
+      intervalMs: 200,
+      maximumBackoffMs: 800,
+      jitterRatio: 0.2,
+      random: () => { throw new Error("bad rng"); },
+      setTimeoutImpl: timers.setTimeout.bind(timers),
+      clearTimeoutImpl: timers.clearTimeout.bind(timers)
+    }
+  );
+  scheduler.start();
+  timers.take().callback();
+  await settle();
+  assert.equal(timers.take().delay, 400);
+});
