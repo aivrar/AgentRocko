@@ -1152,7 +1152,16 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         harnessFeedback.textContent = result.primary_apply_mode === "when_idle" ? waitingForPrimary : `Harness settings saved. ${harnessRestartWords(result.restart_fields, true, result.not_applied)}`;
       } catch (error) {
         if (!active || current !== epoch) return;
-        if (["models.endpoints.invalid_request", "models.endpoints.chat_window", "models.endpoints.conflict", "models.endpoints.cancelled"].includes(error.code)) {
+        if ([
+          "models.endpoints.invalid_request",
+          "models.endpoints.chat_window",
+          "models.endpoints.conflict",
+          "models.endpoints.cancelled",
+          "models.endpoints.reviewer_not_independent",
+          "models.endpoints.local_ui_required",
+          "models.endpoints.live_message_required",
+          "models.endpoints.unavailable"
+        ].includes(error?.code)) {
           harnessPending = null;
           harnessFeedback.textContent = error.message || "Harness settings were not saved.";
         } else harnessFeedback.textContent = "The save result needs checking. Check harness save uses the same request to avoid duplicates.";

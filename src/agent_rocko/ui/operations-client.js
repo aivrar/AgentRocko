@@ -198,9 +198,9 @@ export class OperationsClient {
   /** lf1 (Step 1 slice 4): one logs.read question from the log dashboard's filters (see buildLogsQuery), answered
    * through the search index; a filter it can't send is refused before the call (LogQueryError). */
   // poll1: poll is true only for the Logs page's auto refresh (a timer's read).
-  async searchLogs(filters, { action = "records", limit = undefined, untilNs = null, signal = null,
+  async searchLogs(filters, { action = "records", limit = undefined, sinceNs = null, untilNs = null, signal = null,
     poll = false } = {}) {
-    const query = buildLogsQuery(filters, { action, untilNs, ...(limit === undefined ? {} : { limit }) });
+    const query = buildLogsQuery(filters, { action, sinceNs, untilNs, ...(limit === undefined ? {} : { limit }) });
     const result = await this._applicationClient.invoke(`/logs?${query}`, {
       timeoutMs: Math.max(30000, this._requestTimeoutMs), signal: optionalSignal(signal), poll: poll === true
     });
@@ -251,7 +251,7 @@ export class OperationsClient {
         if ((last.status === "complete") !== (last.orphans !== null)) throw new TypeError("Invalid preview totals");
         boundedInteger(last.started_at_ms, "started_at_ms", 0, Number.MAX_SAFE_INTEGER);
         boundedInteger(last.copies_bytes, "copies_bytes", 0, Number.MAX_SAFE_INTEGER);
-        if (typeof last.seconds !== "number" || !(last.seconds >= 0)) throw new TypeError("Invalid preview duration");
+        if (typeof last.seconds !== "number" || !Number.isFinite(last.seconds) || last.seconds < 0) throw new TypeError("Invalid preview duration");
         if (last.orphans !== null && !["partial", "every folder"].includes(last.orphans.scope)) throw new TypeError("Invalid preview scope");
         if (!Array.isArray(last.not_read) || !Array.isArray(last.never_read)) throw new TypeError("Invalid preview lists");
         if (last.orphans !== null) for (const field of ["count", "bytes", "files", "rows"]) {
