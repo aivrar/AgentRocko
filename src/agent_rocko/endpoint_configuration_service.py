@@ -723,13 +723,14 @@ def _handle_endpoint_configuration(manager, context, payload):
                             raise ApplicationServiceError("models.endpoints.live_message_required",
                                 "Changing permission settings needs a live message from the person.", status=403)
                 # Validate before committing. Live publication follows a successful save.
-                current = manager.harness_settings.snapshot()
-                caution = manager.require_new_chat_model(current["settings"], settings)
-                candidate = {"revision": payload["expected_revision"] + 1, "settings": settings, "sha256": ""}
-                manager.settings_preview(candidate)
-                manager.require_independent_reviewer(candidate)
                 if context.cancelled() or context.deadline_expired():
                     raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
+                current = manager.harness_settings.snapshot()
+                if current["revision"] == payload["expected_revision"]:
+                    caution = manager.require_new_chat_model(current["settings"], settings)
+                    candidate = {"revision": payload["expected_revision"] + 1, "settings": settings, "sha256": ""}
+                    manager.settings_preview(candidate)
+                    manager.require_independent_reviewer(candidate)
                 if recheck_raise is not None:
                     from .mediated_tool_contracts import MediatedToolPermissionDenied
                     try:
@@ -748,6 +749,8 @@ def _handle_endpoint_configuration(manager, context, payload):
                     provider = selected_provider(selection(settings, manager.store.snapshot()["routes"]))
                     if provider and provider not in manager.resource_broker.budget.interactive_reserve.provider_slots_by_provider:
                         stage_selection(manager.resource_config_path, manager.resource_broker, current["revision"] + 1, provider)
+            if context.cancelled() or context.deadline_expired():
+                raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
             receipt = manager.harness_settings.save(settings, expected_revision=payload["expected_revision"],
                 command_id=payload["command_id"], actor_id=context.principal.principal_id, before_commit=validate_settings)
             if manager.live_primary is not None:

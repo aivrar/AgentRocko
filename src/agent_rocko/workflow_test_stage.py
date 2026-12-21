@@ -746,7 +746,16 @@ def _command_words(command):
                 words.extend(shlex.split(argument))
             except ValueError:
                 words.extend(argument.split())
-    return [word.replace('\\', '/').removeprefix('./').rstrip('/') for word in words]
+    normalized = []
+    for word in words:
+        cleaned = word.replace('\\', '/')
+        if cleaned in ('.', './') or (cleaned.startswith('./') and not cleaned.lstrip('./')):
+            normalized.append('.')
+            continue
+        cleaned = cleaned.removeprefix('./').rstrip('/')
+        if cleaned:
+            normalized.append(cleaned)
+    return normalized
 
 
 def runs_kept_test(command, kept):
@@ -760,9 +769,11 @@ def runs_kept_test(command, kept):
     words = _command_words(command)
     patterns = [word.rsplit('/', 1)[-1] for word in words if any(mark in word for mark in '*?[')]
     for word in words:
+        if not word:
+            continue
         if word in kept:
             return True
-        prefix = '' if word in ('', '.') else word + '/'
+        prefix = '' if word == '.' else word + '/'
         for path in kept:
             name = path.rsplit('/', 1)[-1]
             if path.startswith(prefix) and name.endswith('.py') and (
