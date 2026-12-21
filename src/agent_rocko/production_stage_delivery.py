@@ -713,7 +713,8 @@ class ProductionStageDelivery:
                         continue
                 launched = self._launch_delivery(saved, notice, resume)
                 if launched:
-                    break
+                    self._resume_cursor = checked.cursor
+                    return True
             except Exception as error:
                 note_failure('production.stage_resume_failed',
                              'A saved production resume could not be checked or started; it is looked at again on the next scan.',
