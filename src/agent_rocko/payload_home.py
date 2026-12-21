@@ -347,11 +347,13 @@ class PayloadHome:
 
     def _fetch_locked(self, root: int, held: _Descriptors, item: PayloadFile,
                       cancelled: Callable[[], bool] | None = None) -> tuple[str, int]:
+        _check_cancelled(cancelled, item)
         status = self._store_entry(item)
         if status is not None:
             digest_folder = self._subfolder(held, self._subfolder(held, root, "sha256"), item.sha256)
             if (stat.S_ISREG(status.st_mode) and status.st_size == item.size and status.st_nlink == 1
-                    and self._store_digest(digest_folder, item) == item.sha256):
+                    and self._store_digest(digest_folder, item, cancelled) == item.sha256):
+                _check_cancelled(cancelled, item)
                 return "store", 0
             # A wrong, linked or odd store entry is never used; the next source replaces it.
             try:
@@ -423,6 +425,7 @@ class PayloadHome:
                 raise PayloadRefused("hash_differs", f"{item.name} from the {source} is not the exact file its lock "
                                      "names (sha256 differs)")
             digest_folder = self._subfolder(held, self._subfolder(held, root, "sha256"), item.sha256)
+            _check_cancelled(cancelled, item)
             os.replace(part, item.name, src_dir_fd=downloads, dst_dir_fd=digest_folder)
             published = True
             os.fsync(digest_folder)  # W2a C7: the folder renamed into, and the folder renamed from.
@@ -501,7 +504,8 @@ class PayloadHome:
         return opener
 
     @staticmethod
-    def _store_digest(digest_folder: int, item: PayloadFile) -> str:
+    def _store_digest(digest_folder: int, item: PayloadFile,
+                      cancelled: Callable[[], bool] | None = None) -> str:
         digest = hashlib.sha256()
         try:
             descriptor = os.open(item.name, os.O_RDONLY | _NOFOLLOW | _CLOEXEC, dir_fd=digest_folder)
@@ -511,6 +515,7 @@ class PayloadHome:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise _link_refusal()
             while chunk := stream.read(CHUNK_BYTES):
+                _check_cancelled(cancelled, item)
                 digest.update(chunk)
         return digest.hexdigest()
 

@@ -320,12 +320,13 @@ class MiniMaxMusic3Supervisor:
         return self._worker_snapshot
 
     def _mark_degraded(self, *, failure_code: str) -> None:
-        if self.worker_lifecycle is None or self._worker_snapshot is None:
-            return
-        current = self.worker_lifecycle.get("omni-minimax-music3")
-        if current is not None and current.state in {"degraded", "stopped", "failed", "quarantined"}:
-            self._worker_snapshot = current
-            return
+        lifecycle = getattr(self, "worker_lifecycle", None)
+        snapshot = getattr(self, "_worker_snapshot", None)
+        if lifecycle is not None and snapshot is not None:
+            current = lifecycle.get("omni-minimax-music3")
+            if current is not None and current.state in {"degraded", "stopped", "failed", "quarantined"}:
+                self._worker_snapshot = current
+                return
         try:
             self._transition("degraded", failure_code=failure_code)
         except PrivateWorkerError as error:
@@ -693,7 +694,7 @@ class MiniMaxMusic3Supervisor:
                 timeout=1800,
             )
         except BaseException:
-            self._mark_degraded(failure_code="worker.load_failed")
+            MiniMaxMusic3Supervisor._mark_degraded(self, failure_code="worker.load_failed")
             raise
         self._transition("loaded")
         if load_phase is not None:
@@ -705,7 +706,7 @@ class MiniMaxMusic3Supervisor:
         try:
             result = self._request("/generate", payload=request, timeout=7200)
         except BaseException:
-            self._mark_degraded(failure_code="worker.generate_failed")
+            MiniMaxMusic3Supervisor._mark_degraded(self, failure_code="worker.generate_failed")
             raise
         self._transition("loaded")
         return result
@@ -715,7 +716,7 @@ class MiniMaxMusic3Supervisor:
         try:
             result = self._request("/unload", payload={}, timeout=180)
         except BaseException:
-            self._mark_degraded(failure_code="worker.unload_failed")
+            MiniMaxMusic3Supervisor._mark_degraded(self, failure_code="worker.unload_failed")
             raise
         self._transition("ready")
         return result
