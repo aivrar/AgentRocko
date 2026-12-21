@@ -223,7 +223,10 @@ class ComfyExtensionJobs:
                                  code='comfy_extension.saved_preparation_not_listed',
                                  correlation={'document_id': row.document_id}, log=self.operation_log)
                 continue
-            jobs.append(self.entry(row.document_id) if row.snapshot is not None else self._damaged_entry(row.document_id))
+            try:
+                jobs.append(self.entry(row.document_id) if row.snapshot is not None else self._damaged_entry(row.document_id))
+            except KeyError:
+                continue
         return {'jobs': jobs, 'limit': MAX_JOBS,
                 'available': self.runner is not None and not self._closed}
 
@@ -311,8 +314,10 @@ class ComfyExtensionJobs:
                     failure = read_bounded_json(folder/'failure.json', max_bytes=8192)
                     if failure.get('operation_id') == operation_id and isinstance(failure.get('message'), str):
                         detail += ' ' + failure['message'][:1024]
-                self._update(operation_id, state='cancelled' if completed.status == 'cancelled' else 'failed',
-                             message=detail+' No extension was installed. Saved working files can be removed.')
+                with self._lock:
+                    self._update(operation_id, state='cancelled' if completed.status == 'cancelled' else 'failed',
+                                 message=detail+' No extension was installed. Saved working files can be removed.')
+                    self._active.pop(operation_id, None)
                 return
             _real(folder/'result.json')
             result = read_bounded_json(folder/'result.json', max_bytes=8*1024**2)
@@ -320,9 +325,11 @@ class ComfyExtensionJobs:
                     or result.get('repository') != document['request']['repository']
                     or result.get('installed') is not False or result.get('executes_extension_code') is not False):
                 raise ComfyExtensionError('Extension worker returned a mismatched receipt')
-            self._update(operation_id, state='prepared', message='Source prepared for review. Nothing installed.',
-                         result_sha256=_digest(result), commit=result['commit'], total_bytes=result['total_bytes'],
-                         requirements_satisfied=result['dependencies']['declared_requirements_satisfied'])
+            with self._lock:
+                self._update(operation_id, state='prepared', message='Source prepared for review. Nothing installed.',
+                             result_sha256=_digest(result), commit=result['commit'], total_bytes=result['total_bytes'],
+                             requirements_satisfied=result['dependencies']['declared_requirements_satisfied'])
+                self._active.pop(operation_id, None)
         except Exception as error:
             # Broker reason codes are public; arbitrary runner errors may include
             # paths or credentials and must not be copied into the UI.
@@ -330,8 +337,10 @@ class ComfyExtensionJobs:
                       'Check configured limits; waiting helps only when active work is using the required capacity.'
                       if isinstance(error, RuntimeError) and str(error).split(':', 1)[0] == 'insufficient_resources'
                       else f'Preparation could not finish ({type(error).__name__}).')
-            self._update(operation_id, state='cancelled' if cancel.is_set() else 'failed',
-                         message=detail+' Nothing installed; inspect or remove its files.')
+            with self._lock:
+                self._update(operation_id, state='cancelled' if cancel.is_set() else 'failed',
+                             message=detail+' Nothing installed; inspect or remove its files.')
+                self._active.pop(operation_id, None)
         finally:
             with self._lock:
                 self._active.pop(operation_id, None)
@@ -341,7 +350,8 @@ class ComfyExtensionJobs:
             active = self._active.get(operation_id)
             if active and not active[0].is_set():
                 active[0].set()
-                self._update(operation_id, message='Stopping the owned acquisition process')
+                if self._document(operation_id)['state'] not in _TERMINAL:
+                    self._update(operation_id, message='Stopping the owned acquisition process')
             return self.status(operation_id)
 
     @contextmanager

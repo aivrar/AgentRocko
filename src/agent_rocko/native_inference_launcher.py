@@ -294,23 +294,28 @@ def launch_magnitude(args, root, environment):
                         result = http(discovery_path)
                     else:
                         raise
+                models = result.get("models") if isinstance(result, dict) else None
                 selected = [
                     row
-                    for row in result.get("models", [])
-                    if row.get("id") == args.model_id
+                    for row in (models if isinstance(models, list) else ())
+                    if isinstance(row, dict) and row.get("id") == args.model_id
                 ]
                 if any(
-                    row.get("state", {}).get("_tag") == "Failed" for row in selected
+                    isinstance(row.get("state"), dict)
+                    and row["state"].get("_tag") == "Failed"
+                    for row in selected
                 ):
                     raise RuntimeError(
                         "Magnitude could not inventory the selected model"
                     )
                 available = [
                     row
-                    for row in result.get("models", [])
-                    if row.get("id") == args.model_id
-                    and (
-                        row.get("state", {}).get("_tag") == "Ready"
+                    for row in selected
+                    if (
+                        (
+                            isinstance(row.get("state"), dict)
+                            and row["state"].get("_tag") == "Ready"
+                        )
                         or (discovery_path == "/api/v1/local-models" and "state" not in row)
                     )
                 ]
@@ -326,9 +331,11 @@ def launch_magnitude(args, root, environment):
             {},
         )
         expected_device = "cuda:" + args.gpu.removeprefix("GPU-")
-        required = plan.get("requiredMemoryBytes")
+        required = plan.get("requiredMemoryBytes") if isinstance(plan, dict) else None
+        device = plan.get("device") if isinstance(plan, dict) else None
         if (
-            plan.get("device", {}).get("id") != expected_device
+            not isinstance(device, dict)
+            or device.get("id") != expected_device
             or type(required) is not int
             or required > args.vram_budget_mib * 1024**2
         ):

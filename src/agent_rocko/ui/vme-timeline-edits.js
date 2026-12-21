@@ -63,8 +63,10 @@ export function trimCommand(clip, edge, time, { sourceDuration = null } = {}) {
     };
   }
   if (edge === "end") {
-    let end = Math.max(timing.start + MIN_CLIP_SECONDS, Math.min(MAX_SECONDS, target));
-    if (source !== null && timing.outTime !== null) end = Math.min(end, timing.start + (source - timing.inTime));
+    let maxEnd = MAX_SECONDS;
+    if (source !== null && timing.outTime !== null) maxEnd = Math.min(maxEnd, timing.start + (source - timing.inTime));
+    if (maxEnd < timing.start + MIN_CLIP_SECONDS - 1e-9) return null;
+    const end = Math.max(timing.start + MIN_CLIP_SECONDS, Math.min(maxEnd, target));
     const duration = end - timing.start;
     if (Math.abs(duration - timing.duration) < 1e-9) return null;
     return { type: "update_clip", clip_id: clip.id, patch: durationPatch(timing, timing.inTime, duration) };

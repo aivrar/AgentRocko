@@ -229,7 +229,8 @@ export function createBeatToolsPanel({
     Object.assign(state, { projectKey, grid: beatGridFromProject(project), filter: "all", division: "beat", phase: 0, minStrength: 0,
       limit: DEFAULT_BEAT_LIMIT, clipLength: DEFAULT_MONTAGE_SECONDS, track: null, status: null, sourceId: "", verified: null });
   }
-  const sources = (project.timeline.beat_sources ?? []).filter((source) => ["audio_clip", "audio_track"].includes(source.mode));
+  const sources = (Array.isArray(project.timeline.beat_sources) ? project.timeline.beat_sources : [])
+    .filter((source) => source && typeof source === "object" && ["audio_clip", "audio_track"].includes(source.mode));
   if (state.sourceId && !sources.some((source) => source.id === state.sourceId)) { state.sourceId = ""; state.verified = null; }
   const analyzed = Boolean(state.sourceId);
   const verified = analyzed && state.verified?.version === projectVersion && state.verified?.source_id === state.sourceId;
