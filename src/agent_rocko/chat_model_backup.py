@@ -725,18 +725,28 @@ class ChatModelBackups:
                                  correlation={'capsule_id': capsule_id})
                 left = None
             waiting_until = time.monotonic() + (left or {}).get('task_budget_seconds', 0)
+            attempted = False
+            last_busy_reason = None
             while not self._stop.is_set():
+                if attempted and time.monotonic() >= waiting_until:
+                    self.fabric._emit(level='WARNING', event_type='orchestrator.chat.backup_gave_up',
+                        message='A model backup waited in line until its time ran out.', outcome='failed',
+                        details={'capsule_id': capsule_id, 'request_id': notice.request_id, 'reason': last_busy_reason})
+                    return
+                attempted = True
                 try:
                     self.fabric.notify(capsule_id=capsule_id, notice=notice, validate_notice=self.validate_notice,
                                        cancellation=self._stop)
                     return
                 except HarnessNotificationDeferred as busy:
-                    if time.monotonic() >= waiting_until:
+                    remaining = waiting_until - time.monotonic()
+                    if remaining <= 0:
                         self.fabric._emit(level='WARNING', event_type='orchestrator.chat.backup_gave_up',
                             message='A model backup waited in line until its time ran out.', outcome='failed',
                             details={'capsule_id': capsule_id, 'request_id': notice.request_id, 'reason': busy.reason})
                         return
-                    self._stop.wait(BUSY_WAIT_SECONDS)
+                    last_busy_reason = busy.reason
+                    self._stop.wait(min(BUSY_WAIT_SECONDS, remaining))
                 except Exception as problem:
                     # chat1 (M2): the backup turn's own rows counted its failure (or this counts and marks it).
                     from .model_harness_runtime import _chat_failure_details, _chat_failure_written
