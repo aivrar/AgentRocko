@@ -184,8 +184,6 @@ def call_through_outage(call, *, provider_id, origin, cancellation, stop=None, p
                 if since is None:
                     since = _join(provider_id)
                     deadline = now + budget
-                    hold = getattr(cancellation, "hold_clock", None)
-                    resume_clock = hold() if callable(hold) else None
                 _forgive(provider_id, since)
                 _, lease_expires_at_ns = _CALL_CLASS.get()
                 call_seconds = getattr(error, "call_timeout_seconds", None) or 0.0
@@ -195,6 +193,8 @@ def call_through_outage(call, *, provider_id, origin, cancellation, stop=None, p
                     outcome = "gave_up"
                     error.network_down = True  # Source337a R2: the host's network, not the route, failed this call.
                     raise
+                hold = getattr(cancellation, "hold_clock", None)
+                resume_clock = hold() if callable(hold) else None
                 host = remote_host(origin)
                 for delay in (*BACKOFF_SECONDS, *([BACKOFF_SECONDS[-1]] * 10_000)):
                     waited = 0.0
@@ -212,6 +212,9 @@ def call_through_outage(call, *, provider_id, origin, cancellation, stop=None, p
                     if probe(host):
                         host_answered = True
                         break
+                if resume_clock is not None:
+                    resume_clock()
+                    resume_clock = None
     finally:
         if since is not None:
             if resume_clock is not None:

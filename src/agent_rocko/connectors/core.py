@@ -642,7 +642,10 @@ class BoundedHttpClient:
         try:
             if 300 <= download_status < 400:
                 raise ConnectorError("Provider returned more than one redirect")
-            raw = download.read(self.max_response + 1)
+            try:
+                raw = download.read(self.max_response + 1)
+            except OSError as exc:
+                raise ConnectorError(f"Provider download failed: {exc}") from exc
             if len(raw) > self.max_response:
                 raise ConnectorError("Provider download exceeded the connector size limit")
             download_headers = {

@@ -88,7 +88,9 @@ def _request(provider, method, path, key, *, body, content_type, length, deadlin
         # Never include a provider body, URL, bearer token, or submitted prompt
         # in a durable failure string. Only GET failures are eligible for retry.
         raise HostedMediaHTTPError(status, retryable=method == "GET" and (status in {408, 429} or status >= 500)) from None
-    except urllib.error.URLError:
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, (InterruptedError, TimeoutError)):
+            raise error.reason from None
         raise OSError("Media provider could not be reached; submission outcome may be unknown") from None
     check_active(deadline, cancelled)
     if method == "DELETE" and not raw:
