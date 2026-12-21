@@ -624,18 +624,32 @@ class DurableJobDocumentStore:
         if revision is not None:
             _positive(revision, "revision")
         with self._connection() as connection:
-            row = connection.execute(
-                "SELECT * FROM job_documents WHERE document_id=?", (normalized,)
-            ).fetchone()
+            try:
+                row = connection.execute(
+                    "SELECT * FROM job_documents WHERE document_id=?", (normalized,)
+                ).fetchone()
+            except sqlite3.OperationalError as exc:
+                if "utf-8" in str(exc).lower() or "decode" in str(exc).lower():
+                    raise JobDocumentIntegrityError(
+                        "job document row contains malformed UTF-8"
+                    ) from exc
+                raise
             if row is None:
                 raise KeyError("job document is missing")
             if revision is None:
                 snapshot = self._snapshot_from_row(row)
             else:
-                change = connection.execute(
-                    "SELECT * FROM job_document_changes WHERE document_id=? AND revision=?",
-                    (normalized, revision),
-                ).fetchone()
+                try:
+                    change = connection.execute(
+                        "SELECT * FROM job_document_changes WHERE document_id=? AND revision=?",
+                        (normalized, revision),
+                    ).fetchone()
+                except sqlite3.OperationalError as exc:
+                    if "utf-8" in str(exc).lower() or "decode" in str(exc).lower():
+                        raise JobDocumentIntegrityError(
+                            "job document change row contains malformed UTF-8"
+                        ) from exc
+                    raise
                 if change is None:
                     raise KeyError("job document revision is missing")
                 snapshot = self._historical_snapshot(row, change)

@@ -452,12 +452,13 @@ def _validate_agent_mailbox_message_with_size(
         try:
             size = encoded_json_size(fields)
             canonical_size = size
-        except ValueError:
-            size = 0
-        if size > MAX_AGENT_MESSAGE_BYTES:
-            issues.append(
-                f"$: encoded size exceeds {MAX_AGENT_MESSAGE_BYTES} bytes; publish large data as an artifact reference"
-            )
+        except ValueError as exc:
+            issues.append(f"$: message payload cannot be canonically JSON-encoded: {exc}")
+        else:
+            if size > MAX_AGENT_MESSAGE_BYTES:
+                issues.append(
+                    f"$: encoded size exceeds {MAX_AGENT_MESSAGE_BYTES} bytes; publish large data as an artifact reference"
+                )
     return tuple(issues), canonical_size
 
 

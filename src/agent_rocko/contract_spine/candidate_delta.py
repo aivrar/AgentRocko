@@ -88,7 +88,9 @@ _QUALIFICATION_FIELDS = (
 def _integer(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not math.isfinite(value) or int(value) != value:
+    if isinstance(value, int):
+        return value
+    if not math.isfinite(value) or not value.is_integer():
         return None
     return int(value)
 
