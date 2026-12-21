@@ -382,6 +382,7 @@ def validate_native_preparation_review(reviewed):
                     or runtime.get("release_ref") != asset_ref
                     or runtime.get("release_prerelease") is not asset["release_prerelease"]
                     or type(runtime.get("bytes")) is not int or not 1 <= runtime["bytes"] <= 1024**3
+                    or asset["bytes"] + runtime["bytes"] > reviewed["download_bytes_upper_bound"]
                     or not isinstance(runtime.get("sha256"), str) or re.fullmatch(r"[0-9a-f]{64}", runtime["sha256"]) is None):
                 raise ValueError("CUDA runtime companion differs from its exact official release")
     if reviewed.get("runtime_asset") is not None and asset is None:
