@@ -709,6 +709,10 @@ class MediatedWebRequestRunner:
         parameters = ([] if query is None else [(target.query_parameter, query)]) + list(target.fixed_query)
         if parameters:
             url = f"{url}?{urlencode(parameters)}"
+        if len(url) > 4096:
+            raise MediatedWebRequestError(
+                "encoded web request URL exceeds the 4096-character limit"
+            )
 
         started_at_ns = max(int(self.clock_ns()), 1)
         receipt = self._active_receipt(context, now_ns=started_at_ns)

@@ -847,8 +847,14 @@ class AgentRockoAcpServer:
             if not isinstance(params, Mapping):
                 raise ValueError("params must be an object")
         except Exception:
+            safe_id = None
+            if isinstance(request, Mapping) and "id" in request:
+                try:
+                    safe_id = _rpc_id(request["id"])
+                except Exception:
+                    safe_id = None
             return self._error(
-                request.get("id") if isinstance(request, Mapping) else None,
+                safe_id,
                 "invalid_request",
                 "ACP JSON-RPC envelope is invalid",
             )

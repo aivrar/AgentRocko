@@ -660,9 +660,13 @@ def build_vme_production_project(
                     f"Skipped caption for {shot['id']} because its shot had no non-overlapping text window"
                 )
             else:
+                raw_caption_id = f"caption-{shot['id']}"
+                if len(raw_caption_id) > 96:
+                    digest = hashlib.sha256(str(shot["id"]).encode("utf-8")).hexdigest()[:16]
+                    raw_caption_id = f"caption-{str(shot['id'])[:71]}-{digest}"
                 caption_id = unique_id(
-                    f"caption-{shot['id']}",
-                    f"caption-{shot['id']}",
+                    raw_caption_id,
+                    raw_caption_id,
                     f"caption for {shot['id']}",
                 )
                 caption_duration = min(3.0, max(0.75, duration - 0.2), available)
