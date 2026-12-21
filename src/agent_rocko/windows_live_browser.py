@@ -27,6 +27,68 @@ _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _BLOCKED_LOOPBACK_PORTS = frozenset({10190})
 
 
+def _parse_noncanonical_ipv4(host: str) -> ipaddress.IPv4Address | None:
+    """Parse WHATWG/inet_aton-style numeric IPv4 literals (decimal, octal, hex, 1..4 parts)."""
+    parts = host.split(".")
+    if not parts or len(parts) > 4:
+        return None
+    if len(parts) > 1 and parts[-1] == "":
+        parts = parts[:-1]
+    if not parts:
+        return None
+    nums: list[int] = []
+    for part in parts:
+        if not part:
+            return None
+        low = part.lower()
+        try:
+            if low.startswith("0x"):
+                if len(low) == 2 or any(ch not in "0123456789abcdef" for ch in low[2:]):
+                    return None
+                val = int(low[2:], 16)
+            elif len(low) > 1 and low.startswith("0"):
+                if any(ch not in "01234567" for ch in low):
+                    return None
+                val = int(low, 8)
+            else:
+                if any(ch not in "0123456789" for ch in low):
+                    return None
+                val = int(low, 10)
+        except ValueError:
+            return None
+        nums.append(val)
+    if any(n > 255 for n in nums[:-1]):
+        return None
+    last_limit = 256 ** (5 - len(nums))
+    if nums[-1] >= last_limit:
+        return None
+    ipv4_int = nums[-1]
+    for idx, n in enumerate(nums[:-1]):
+        ipv4_int += n * (256 ** (3 - idx))
+    return ipaddress.IPv4Address(ipv4_int)
+
+
+def _is_local_control_host(host: str) -> bool:
+    normalized = host.lower().rstrip(".")
+    if (
+        normalized in {"localhost", "localhost.localdomain"}
+        or normalized.endswith(".localhost")
+        or normalized.endswith(".localhost.localdomain")
+    ):
+        return True
+    bare = normalized.split("%", 1)[0]
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
+    try:
+        addr = ipaddress.ip_address(bare)
+    except ValueError:
+        addr = _parse_noncanonical_ipv4(bare)
+    if addr is None:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return addr.is_loopback or addr.is_unspecified
+
+
 def validate_live_browser_url(url: str) -> str:
     """Validate an interactive user navigation URL cleanly."""
     if not isinstance(url, str):
@@ -44,13 +106,7 @@ def validate_live_browser_url(url: str) -> str:
         raise ValueError("Live browser URLs must not contain embedded credentials")
     host = parsed.hostname.lower()
     port = parsed.port or (443 if scheme == "https" else 80)
-    is_loopback = host in {"localhost", "localhost.localdomain"}
-    if not is_loopback:
-        try:
-            is_loopback = ipaddress.ip_address(host).is_loopback
-        except ValueError:
-            is_loopback = False
-    if is_loopback and port in _BLOCKED_LOOPBACK_PORTS:
+    if _is_local_control_host(host) and port in _BLOCKED_LOOPBACK_PORTS:
         raise ValueError("Live browser cannot navigate to Agent Rocko's own control origin")
     return cleaned
 
