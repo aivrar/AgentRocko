@@ -506,12 +506,13 @@ def remove_command(
                 raise WorkspaceExperimentConflict(
                     "Run changed or was removed; inspect its result again"
                 )
-            if row["log_name"] is not None:
-                if runner is None or Path(row["log_name"]).name != row["log_name"]:
+            log_name = row["log_name"]
+            if log_name is not None:
+                if runner is None or Path(log_name).name != log_name:
                     raise WorkspaceExperimentConflict(
                         "Run log ownership is unavailable"
                     )
-                path = runner.log_root / row["log_name"]
+                path = runner.log_root / log_name
                 if (
                     path.is_symlink()
                     or path.resolve().parent != runner.log_root.resolve()
@@ -519,11 +520,12 @@ def remove_command(
                     raise WorkspaceExperimentConflict(
                         "Run log is outside its owned directory"
                     )
-                path.unlink(missing_ok=True)
             connection.execute(
                 "DELETE FROM workspace_command_runs WHERE run_id=?", (run_id,)
             )
             connection.execute("COMMIT")
+            if log_name is not None:
+                _unlink_owned_log(runner, log_name)
             return {
                 "schema_version": 1,
                 "experiment_id": experiment_id,
