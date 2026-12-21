@@ -362,7 +362,7 @@ function validateWaveform(value, expectedArtifactId, requestedBuckets) {
   const result = exactFields(value, ["source_artifact_id", "waveform"], "media.audio peaks");
   if (result.source_artifact_id !== expectedArtifactId) invalid("media.audio peaks crossed artifact identity");
   const waveform = exactFields(result.waveform, ["duration_sec", "sample_rate", "buckets", "peaks", "rms"], "media.audio waveform");
-  finite(waveform.duration_sec, "media.audio waveform.duration_sec", 0, MAX_AUDIO_DURATION_SECONDS, { response: true });
+  finite(waveform.duration_sec, "media.audio waveform.duration_sec", 0, Number.MAX_SAFE_INTEGER, { response: true });
   integer(waveform.sample_rate, "media.audio waveform.sample_rate", 1, 1_000_000, { response: true });
   integer(waveform.buckets, "media.audio waveform.buckets", 0, requestedBuckets, { response: true });
   if (!Array.isArray(waveform.peaks) || !Array.isArray(waveform.rms) ||

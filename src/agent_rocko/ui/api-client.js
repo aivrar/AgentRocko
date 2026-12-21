@@ -72,7 +72,7 @@ function validateCapability(value, index) {
   if (!Array.isArray(capability.routes) || capability.routes.length > MAX_ROUTES) fail("capability routes are invalid");
   capability.routes.forEach((raw, routeIndex) => {
     const route = object(raw, `capability route ${routeIndex}`);
-    if (![/^(GET|POST)$/.test(route.method), typeof route.path === "string" && /^\/api\/v1\//.test(route.path)].every(Boolean)) {
+    if (![typeof route.method === "string" && (route.method === "GET" || route.method === "POST"), typeof route.path === "string" && /^\/api\/v1\//.test(route.path)].every(Boolean)) {
       fail("capability route is invalid");
     }
   });
