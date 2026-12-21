@@ -508,7 +508,7 @@ def qualify(candidate_root, *, baseline_tests=None, cancellation=None, workspace
         if (not isinstance(workspace_command, (tuple, list)) or not 1 <= len(workspace_command) <= 33
                 or workspace_command[0] not in {'python', 'bash'}
                 or any(not isinstance(arg, str) or '\x00' in arg or len(arg.encode()) > 4096 for arg in workspace_command)
-                or sum(len(arg.encode()) for arg in workspace_command) > 16384
+                or sum(len(arg.encode()) for arg in workspace_command[1:]) > 16384
                 or type(workspace_timeout_seconds) is not int
                 or not 1 <= workspace_timeout_seconds <= MAX_WORKSPACE_SECONDS):
             raise ValueError('Workspace command or duration is outside its bound')

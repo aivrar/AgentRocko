@@ -473,3 +473,24 @@ test("media.audio plans and media.finish inputs accept a media type with paramet
     await assert.rejects(analyze(type), /identity/, String(JSON.stringify(type)));
   }
 });
+
+test("media.finish stream rejects null or non-opaque event generation when request generation is null", async () => {
+  const operationId = "finish-stream-null-gen";
+  for (const badGen of [null, "", 123]) {
+    const fake = new FakeApplicationClient(
+      () => { throw new Error("unexpected invoke"); },
+      (_path, options) => {
+        options.onEvent({ sequence: 1, eventType: "media.finish.event", data: { ...finishEvent(operationId), generation: badGen } });
+        return {
+          result: { generation: GENERATION, next_cursor: 1, has_more: false, delivered_events: 1 },
+          eventCount: 1
+        };
+      }
+    );
+    const client = new MediaProcessClient(fake);
+    await assert.rejects(
+      client.streamFinishEvents(operationId, { onEvent: () => {} }),
+      /generation/
+    );
+  }
+});

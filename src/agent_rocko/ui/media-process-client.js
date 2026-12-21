@@ -870,9 +870,13 @@ function validateStreamEvent(value, request, state) {
   state.sequence = event.sequence;
   if (event.eventType === "media.finish.event") {
     if (state.replacement) invalid("media.finish stream delivered an event after replacement");
+    const expectedGeneration = state.generation ?? request.generation ?? responseOpaqueId(
+      event.data?.generation,
+      "media.finish stream event.generation"
+    );
     const data = validateFinishEvent(event.data, {
       operationId: request.operationId,
-      generation: state.generation ?? request.generation ?? event.data?.generation,
+      generation: expectedGeneration,
       afterCursor: request.afterCursor
     }, state.normalEvents);
     if (state.generation === null) state.generation = data.generation;
@@ -898,6 +902,7 @@ function validateStreamTerminal(value, request, state) {
   const result = exactFields(stream.result, ["generation", "next_cursor", "has_more", "delivered_events"], "media.finish stream terminal");
   responseOpaqueId(result.generation, "media.finish stream terminal.generation");
   if (typeof result.has_more !== "boolean" || result.delivered_events !== state.sequence || stream.eventCount !== state.sequence ||
+      (state.sequence > 0 && state.generation === null) ||
       result.generation !== (state.generation ?? request.generation ?? result.generation)) invalid("media.finish stream terminal disagrees with delivered events");
   integer(result.next_cursor, "media.finish stream terminal.next_cursor", request.afterCursor, Number.MAX_SAFE_INTEGER, { response: true });
   if (result.next_cursor !== state.nextCursor || (state.replacement && result.has_more !== false)) invalid("media.finish stream terminal cursor or replacement truth differs");

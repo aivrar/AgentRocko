@@ -471,11 +471,21 @@ def validate_lease_lifecycle_status(value: Any) -> tuple[str, ...]:
         )
 
     if fields["state"] == "active":
-        if fields["transition_outcome"] is not None:
+        has_transition_outcome = (
+            "transition_outcome" in value
+            if isinstance(value, Mapping)
+            else fields["transition_outcome"] is not None
+        )
+        has_cleanup_attribution = (
+            "cleanup_attribution" in value
+            if isinstance(value, Mapping)
+            else fields["cleanup_attribution"] is not None
+        )
+        if has_transition_outcome:
             issues = issues + (
                 "$.transition_outcome: must be absent for active lifecycle status",
             )
-        if fields["cleanup_attribution"] is not None:
+        if has_cleanup_attribution:
             issues = issues + (
                 "$.cleanup_attribution: must be absent for active lifecycle status",
             )
@@ -527,7 +537,12 @@ def validate_lease_transition_outcome(value: Any) -> tuple[str, ...]:
         fields["outcome"], "$.outcome", LEASE_TRANSITION_OUTCOMES
     )
 
-    if fields["reason"] is not None and (
+    has_reason = (
+        "reason" in value
+        if isinstance(value, Mapping)
+        else fields["reason"] is not None
+    )
+    if has_reason and (
         not isinstance(fields["reason"], str) or not fields["reason"]
     ):
         issues = issues + ("$.reason: must be a non-empty string",)

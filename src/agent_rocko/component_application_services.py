@@ -948,8 +948,12 @@ def build_component_application_service_bindings(
         state_authority.catalog,
         operation_log=state_authority.operation_log,
     )
+    native_generations_provider = getattr(native_manager, "generation_bindings", None)
     fleet_presets = InferenceFleetPresetCatalog(
-        optional_component_catalog=state_authority.catalog
+        optional_component_catalog=state_authority.catalog,
+        native_generations_provider=(
+            native_generations_provider if callable(native_generations_provider) else None
+        ),
     )
     harness_runtime = (
         None if model_harness is None else getattr(model_harness, "runtime", None)
@@ -1032,7 +1036,12 @@ def build_component_application_service_bindings(
     def selected_presets():
         catalog, state = selected_read_view()
         presets = fleet_presets if catalog is state_authority.catalog else InferenceFleetPresetCatalog(
-            optional_component_catalog=catalog, catalog=fleet_presets.catalog)
+            optional_component_catalog=catalog,
+            catalog=fleet_presets.catalog,
+            native_generations_provider=(
+                native_generations_provider if callable(native_generations_provider) else None
+            ),
+        )
         return presets, state
 
     def installability_for(state: Mapping[str, Any], catalog=None) -> dict[str, dict[str, Any]]:

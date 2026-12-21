@@ -1421,7 +1421,7 @@ class ImplementationGraphIndex:
         if cursor is None and encoded_size(result) <= PAGE_BYTES:
             return result
         digest = record.sha256()
-        offset = _cursor_decode(cursor, record.revision, digest) if cursor else 0
+        offset = 0 if cursor is None else _cursor_decode(cursor, record.revision, digest)
         collections = {key: values for key, values in result.items() if isinstance(values, list)}
         count = max(map(len, collections.values()))
         while True:
