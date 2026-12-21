@@ -991,7 +991,7 @@ function createExpertTransforms(shared, draw) {
   return details;
 }
 
-export function createCompositionEditor(shared, draw) {
+export function createCompositionEditor(shared, draw, deps = {}) {
   const plan = shared.finish.plan, composition = plan.composition;
   const section = transformSection("Compose audio", "Arrange 2–64 saved audio segments. Trim and gain apply before the crossfade. Zero crossfade joins without overlap; originals stay unchanged.");
   section.classList.add("finish-composition");
@@ -1073,7 +1073,7 @@ function createFinishEditor(deps, shared, draw) {
   }
   editor.append(basics);
 
-  if (state.plan.mode === "audio_compose") editor.append(createCompositionEditor(shared, draw));
+  if (state.plan.mode === "audio_compose") editor.append(createCompositionEditor(shared, draw, deps));
   else if (inspection) {
     const grid = element("div", "creator-form-grid two");
     const numbers = [["trim", "start_seconds", state.plan.mode === "extract_frame" ? "Frame time (seconds)" : "Start (seconds)", 0, 604800, .001]];
