@@ -378,8 +378,10 @@ class ComponentSetupJobs:
                 self._update(job_id, state="installing", message="Preparing the Python environment, then enabling the component")
                 enabled = self.manager.set_enabled(request["enable_component_id"], enabled=True,
                     operation_id=job_id + "-enable", cancellation_requested=stopped)
-                self._update(job_id, state="completed", message="Component enabled. No model was loaded.",
-                    receipt=enabled, receipt_sha256=_digest(enabled))
+                with self._lock:
+                    self._update(job_id, state="completed", message="Component enabled. No model was loaded.",
+                        receipt=enabled, receipt_sha256=_digest(enabled))
+                    self._active.pop(job_id, None)
                 return
             self._update(job_id, state="downloading", message="Downloading and checking the exact reviewed package files")
             downloaded = self.manager.acquire(request["reviewed_bundle"],
@@ -397,8 +399,10 @@ class ComponentSetupJobs:
             # The transaction verifies committed files before publishing state.
             # Do not hash the whole owned interpreter a second time here.
             receipt = {"download": downloaded, "installation": installed}
-            self._update(job_id, state="completed", message="Package setup finished. No model was loaded.",
-                installation_receipt=installed, receipt=receipt, receipt_sha256=_digest(receipt))
+            with self._lock:
+                self._update(job_id, state="completed", message="Package setup finished. No model was loaded.",
+                    installation_receipt=installed, receipt=receipt, receipt_sha256=_digest(receipt))
+                self._active.pop(job_id, None)
         except Exception as error:
             message = "Setup did not complete. Inspect the saved installation before retrying; committed packages and verified cached files are preserved."
             if type(error) in {ComponentPackTransportError, ComponentPackAcquisitionTimedOut}:
@@ -412,6 +416,7 @@ class ComponentSetupJobs:
                 self._update(job_id, state="cancelled" if cancel_requested else "failed",
                     message=message, failure_type=type(error).__name__,
                     cancel_requested=cancel_requested)
+                self._active.pop(job_id, None)
         finally:
             with self._lock:
                 self._active.pop(job_id, None)
@@ -424,7 +429,7 @@ class ComponentSetupJobs:
             if owner_id not in {document["owner_id"], "user"}:
                 raise PermissionError("Only the setup owner or the manual user can cancel it")
             active = self._active.get(job_id)
-            if active:
+            if active and document["state"] not in _TERMINAL:
                 active[0].set()
                 self._update(job_id, cancel_requested=True, message="Cancellation requested; waiting for installer cleanup")
             return self.status(job_id)
@@ -450,7 +455,9 @@ class ComponentSetupJobs:
             self._closed = True
             active = tuple(self._active.values())
             for job_id, (cancel, _) in self._active.items():
-                self._update(job_id, cancel_requested=True, message="Shutdown requested; waiting for installer cleanup")
+                _, document = self._document(job_id)
+                if document["state"] not in _TERMINAL:
+                    self._update(job_id, cancel_requested=True, message="Shutdown requested; waiting for installer cleanup")
                 cancel.set()
         deadline = time.monotonic() + 10
         for _, thread in active:
