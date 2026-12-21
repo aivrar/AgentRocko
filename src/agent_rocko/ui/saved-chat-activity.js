@@ -101,6 +101,7 @@ export function createSavedToolCounter(applicationClient, onChange, now = () => 
         if (!page.has_more) { state.complete = readForEnd && !state.finalPending; break; }
       }
     } catch { /* A record that can't be read or verified shows no new count. The next read tries again. */
+      state.more = false;
     } finally {
       state.reading = false;
       if (!disposed) onChange();

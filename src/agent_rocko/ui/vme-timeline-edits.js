@@ -52,6 +52,7 @@ export function trimCommand(clip, edge, time, { sourceDuration = null } = {}) {
   if (edge === "start") {
     // The start cannot pass the source beginning or leave less than the minimum.
     const earliest = Math.max(0, timing.start - timing.inTime);
+    if (earliest > timing.end - MIN_CLIP_SECONDS + 1e-9) return null;
     const start = Math.min(timing.end - MIN_CLIP_SECONDS, Math.max(earliest, target));
     const delta = start - timing.start;
     const inTime = timing.inTime + delta;
