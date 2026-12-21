@@ -360,31 +360,40 @@ def route_facts(key):
 def note_call(key, *, request_bytes, summary, completion_tokens, reasoning_tokens, answered):
     """Learn from one ended local call (its watch summary and reported usage). It can't fail a call."""
     try:
-        facts = route_facts(key)
+        route_facts(key)  # Ensure any saved on-disk baseline is loaded outside the lock.
         first, seconds, gap = summary.get("first_event_seconds"), summary.get("seconds"), summary.get(
             "longest_gap_seconds")
-        if type(first) in (int, float) and type(request_bytes) is int:
-            facts["first"] = (facts["first"] + [[request_bytes, round(float(first), 3)]])[-MAX_SAMPLES:]
-        if type(gap) in (int, float) and type(first) in (int, float):
-            facts["gaps"] = (facts["gaps"] + [round(float(gap), 3)])[-MAX_SAMPLES:]
-        if (type(completion_tokens) is int and completion_tokens > 0 and type(seconds) in (int, float)
-                and type(first) in (int, float) and seconds - first > 0.5):
-            rate = completion_tokens / (seconds - first)
-            facts["rate"] = round(rate if facts["rate"] is None else 0.5 * facts["rate"] + 0.5 * rate, 3)
-        if answered and type(reasoning_tokens) is int and reasoning_tokens >= 0:
-            facts["thinking"] = (facts["thinking"] + [reasoning_tokens])[-MAX_SAMPLES:]
-            if type(completion_tokens) is int and completion_tokens >= reasoning_tokens:
-                # What it wrote after its thinking: the answer size the live cut keeps room for.
-                facts["answer"] = (facts["answer"] + [completion_tokens - reasoning_tokens])[-MAX_SAMPLES:]
-        if not valid_facts(facts):
-            return
         with _FACTS_LOCK:
+            facts = json.loads(json.dumps(_FACTS.get(key) or _empty_facts()))
+            if type(first) in (int, float) and type(request_bytes) is int and request_bytes >= 0:
+                rounded_first = round(float(first), 3)
+                if 0 <= rounded_first <= 86_400:
+                    facts["first"] = (facts["first"] + [[request_bytes, rounded_first]])[-MAX_SAMPLES:]
+            if type(gap) in (int, float) and type(first) in (int, float):
+                rounded_gap = round(float(gap), 3)
+                if 0 <= rounded_gap <= 86_400:
+                    facts["gaps"] = (facts["gaps"] + [rounded_gap])[-MAX_SAMPLES:]
+            if (type(completion_tokens) is int and completion_tokens > 0 and type(seconds) in (int, float)
+                    and type(first) in (int, float) and seconds - first > 0.5):
+                rate = completion_tokens / (seconds - first)
+                rounded_rate = round(rate if facts["rate"] is None else 0.5 * facts["rate"] + 0.5 * rate, 3)
+                if 0 < rounded_rate < 100_000:
+                    facts["rate"] = rounded_rate
+            if answered and type(reasoning_tokens) is int and 0 <= reasoning_tokens <= 2_097_152:
+                facts["thinking"] = (facts["thinking"] + [reasoning_tokens])[-MAX_SAMPLES:]
+                if type(completion_tokens) is int and 0 <= completion_tokens - reasoning_tokens <= 2_097_152:
+                    # What it wrote after its thinking: the answer size the live cut keeps room for.
+                    facts["answer"] = (facts["answer"] + [completion_tokens - reasoning_tokens])[-MAX_SAMPLES:]
+            if not valid_facts(facts):
+                return
             _FACTS[key] = facts
             due = time.monotonic() - _WRITTEN.get(key, -FACTS_WRITE_SECONDS) >= FACTS_WRITE_SECONDS
+            snapshot = None
             if due:
                 _WRITTEN[key] = time.monotonic()
-        if due:
-            threading.Thread(target=_write_facts, args=(key, facts), name="route-facts", daemon=True).start()
+                snapshot = json.loads(json.dumps(facts))
+        if snapshot is not None:
+            threading.Thread(target=_write_facts, args=(key, snapshot), name="route-facts", daemon=True).start()
     except Exception as noted:
         note_failure("model_thinking.route_facts_update_failed",
                      "A local route's learned facts could not be fully updated after a call; that call's lesson may have been dropped.",
