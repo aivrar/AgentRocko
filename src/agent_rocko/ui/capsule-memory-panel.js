@@ -412,7 +412,7 @@ export function createCapsuleMemoryPanel({ applicationClient, capsuleId = null }
         input('Notes per pass', maintenanceDraft.batch_size, value => { maintenanceDraft.batch_size = Number(value); },
           { type: 'number', min: 1, max: 8, step: 1, readonly: locked }));
       if (maintenanceDraft.attention === 'low_confidence') grid.append(input('Confidence ceiling', maintenanceDraft.max_confidence,
-        value => { maintenanceDraft.max_confidence = Number(value); }, { type: 'number', min: 0, max: 1, step: 0.01, readonly: locked }));
+        value => { maintenanceDraft.max_confidence = String(value ?? '').trim() === '' ? NaN : Number(value); }, { type: 'number', min: 0, max: 1, step: 0.01, readonly: locked }));
       maintenanceSection.append(grid, el('p', 'Applies to this agent’s entire memory. Locked notes are skipped. History is preserved; archival uses storage. The app must be running and the agent active. No confidence decay or model calls.', 'execution-history-note'));
       maintenanceButtons.append(button(locked ? 'Retry same policy' : 'Save policy', saveMaintenance, () => draft !== null));
       maintenanceSection.append(el('p', maintenance.policy.enabled ? `Enabled · Next check at or after ${new Date(maintenance.next_due_ms).toLocaleString()}.` : 'Off', 'execution-history-note'));

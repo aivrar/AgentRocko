@@ -697,7 +697,7 @@ function createBeatRenderer(deps) {
       }, (error) => { state.status = "error"; state.error = error; draw(); });
     }
     load();
-    return { dispose: () => lifecycle.dispose(), suspend: () => lifecycle.suspend(), resume: () => { lifecycle.resume(); load(); }, onProductState: null };
+    return { dispose: () => lifecycle.dispose(), suspend: () => { state.busy = false; lifecycle.suspend(); }, resume: () => { lifecycle.resume(); load(); }, onProductState: null };
   };
 }
 
@@ -780,7 +780,7 @@ function createTranscriptionRenderer(deps) {
       layout.append(form, inspector); stack.append(layout); panel.append(stack);
     }
     draw();
-    return { dispose: () => lifecycle.dispose(), suspend: () => lifecycle.suspend(), resume: () => { lifecycle.resume(); draw(); }, onProductState: null };
+    return { dispose: () => lifecycle.dispose(), suspend: () => { state.busy = false; lifecycle.suspend(); }, resume: () => { lifecycle.resume(); draw(); }, onProductState: null };
   };
 }
 

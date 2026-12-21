@@ -767,6 +767,7 @@ export function createSettingsWorkspaceRenderers(dependencies) {
     settingsClient: dependencies.settingsClient,
     operationsClient: dependencies.operationsClient,
     applicationClient: dependencies.applicationClient ?? null,
+    getAgentChoices: typeof dependencies.getAgentChoices === "function" ? dependencies.getAgentChoices : undefined,
     shutdown: typeof dependencies.shutdown === "function" ? dependencies.shutdown : null,
     notify: dependencies.notify ?? (()=>{}),
     runtimeUpdateClient: dependencies.runtimeUpdateClient ?? null,
