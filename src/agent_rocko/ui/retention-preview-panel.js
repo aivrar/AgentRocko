@@ -35,8 +35,9 @@ export function createRetentionPreviewPanel({ client, reportError = () => {}, se
 
   function draw() {
     const rows = [];
-    run.disabled = status?.running === true;
-    run.textContent = status?.running ? "Preview running…" : "Preview cleanup";
+    const activeRun = status?.running === true && !failure;
+    run.disabled = activeRun;
+    run.textContent = activeRun ? "Preview running…" : "Preview cleanup";
     if (failure) rows.push(element("p", "settings-bounded-note", failure));
     if (status?.running) rows.push(element("p", "", `Running since ${when(status.started_at_ms)}.`));
     const last = status?.last;
@@ -97,9 +98,10 @@ export function createRetentionPreviewPanel({ client, reportError = () => {}, se
   function read(start) {
     if (disposed) return;
     controller?.abort();
-    controller = new AbortController();
-    client.retentionPreview({ start, signal: controller.signal }).then((value) => {
-      if (disposed) return;
+    const active = new AbortController();
+    controller = active;
+    client.retentionPreview({ start, signal: active.signal }).then((value) => {
+      if (disposed || controller !== active) return;
       status = value; failure = null; draw();
       if (value.running && polls < RETENTION_PREVIEW_MAX_POLLS) {
         polls += 1;
@@ -109,7 +111,7 @@ export function createRetentionPreviewPanel({ client, reportError = () => {}, se
         draw();
       }
     }, (error) => {
-      if (disposed || error?.name === "AbortError") return;
+      if (disposed || controller !== active || error?.name === "AbortError") return;
       failure = "The preview status could not be read. Refresh to try again.";
       reportError("settings.retention-preview", error);
       draw();

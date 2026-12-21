@@ -168,18 +168,22 @@ class ProviderCredentialAuthority:
                 os.O_RDWR | os.O_CREAT,
                 0o600,
             )
+            fcntl = None
+            locked = False
             try:
                 _harden(self.lock_path, 0o600)
                 try:
-                    import fcntl
+                    import fcntl as _fcntl
                 except ImportError:  # pragma: no cover - Windows source tests
-                    fcntl = None
+                    _fcntl = None
+                fcntl = _fcntl
                 if fcntl is not None:
                     fcntl.flock(lock_fd, fcntl.LOCK_EX)
+                    locked = True
                 yield
             finally:
                 try:
-                    if fcntl is not None:
+                    if locked and fcntl is not None:
                         fcntl.flock(lock_fd, fcntl.LOCK_UN)
                 finally:
                     os.close(lock_fd)

@@ -521,14 +521,22 @@ def validate_capability_availability(value: Any) -> tuple[str, ...]:
     )
     if fields is None:
         return issues
+    available_issues = _validate_boolean(fields["available"], "$.available")
+    replica_issues = _validate_positive_integer(fields["replica_count"], "$.replica_count")
+    cross_issues: tuple[str, ...] = ()
+    if not available_issues and not replica_issues:
+        count = int(fields["replica_count"])
+        if not fields["available"] and count != 0:
+            cross_issues = ("$.replica_count: must be 0 when unavailable",)
+        elif fields["available"] and count <= 0:
+            cross_issues = ("$.replica_count: must be greater than 0 when available",)
     return (
         issues
         + _validate_service_id(fields["service_id"])
         + _validate_opaque_id(fields["capability_id"], "$.capability_id")
-        + _validate_boolean(fields["available"], "$.available")
-        + _validate_positive_integer(fields["replica_count"], "$.replica_count")
-        + (() if fields["available"] or fields["replica_count"] == 0 else ("$.replica_count: must be 0 when unavailable",))
-        + (() if not fields["available"] or fields["replica_count"] > 0 else ("$.replica_count: must be greater than 0 when available",))
+        + available_issues
+        + replica_issues
+        + cross_issues
     )
 
 

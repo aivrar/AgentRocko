@@ -18,12 +18,12 @@ class SteerRecord:
     def __post_init__(self) -> None:
         if not isinstance(self.steer_id, str) or not self.steer_id:
             raise ValueError("steer_id: must be a non-empty string")
-        if not isinstance(self.recorded_at, int):
+        if type(self.recorded_at) is not int:
             raise TypeError("recorded_at: must be an integer")
         if self.recorded_at < 0:
             raise ValueError("recorded_at: must be >= 0")
         if self.handled_at is not None:
-            if not isinstance(self.handled_at, int):
+            if type(self.handled_at) is not int:
                 raise TypeError("handled_at: must be an integer if present")
             if self.handled_at < 0:
                 raise ValueError("handled_at: must be >= 0")
@@ -76,7 +76,7 @@ class SteeringAuthorityState:
                 raise ValueError(f"steers: duplicate steer_id {steer_id}")
             normalized[steer_id] = record
         object.__setattr__(self, "steers", MappingProxyType(normalized))
-        if not isinstance(self.latest_review_at, int):
+        if type(self.latest_review_at) is not int:
             raise TypeError("latest_review_at: must be an integer")
         if self.latest_review_at < -1:
             raise ValueError("latest_review_at: must be >= -1")

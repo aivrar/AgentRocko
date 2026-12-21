@@ -175,7 +175,7 @@ def review_preinstalled_vllm(authority: OptionalComponentStateAuthority) -> dict
                if entry.group == "console_scripts" and entry.name == "vllm"]
     if len(entries) != 1 or entries[0].value != "vllm.entrypoints.cli.main:main":
         raise PreinstalledVllmError("vLLM console entrypoint differs")
-    wheels = graph.verified_wheel_paths(graph.plan(("python.vllm-runtime",)))
+    wheels = graph.verified_wheel_paths(graph.plan(GROUPS))
     files = verify_installed_wheel(wheels["vllm"], root)
     executable = Path(sysconfig.get_path("scripts")) / "vllm"
     size, executable_hash = _file_hash(executable)
