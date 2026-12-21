@@ -243,7 +243,7 @@ def validate_shared_python_graph(value: Any) -> dict[str, Any]:
         frozenset({"schema_version", "product_id", "python", "assembly", "groups"}),
         "shared Python graph",
     )
-    if root["schema_version"] not in {"1.0.0", SHARED_PYTHON_GRAPH_SCHEMA_VERSION}:
+    if not isinstance(root["schema_version"], str) or root["schema_version"] not in {"1.0.0", SHARED_PYTHON_GRAPH_SCHEMA_VERSION}:
         raise SharedPythonGraphError("shared Python graph version is unsupported")
     if root["product_id"] != "agent-rocko":
         raise SharedPythonGraphError("shared Python graph product is not Agent Rocko")
@@ -317,7 +317,7 @@ def validate_shared_python_graph(value: Any) -> dict[str, Any]:
         seen.add(group_id)
         _bounded_text(group["display_name"], f"group {group_id} display_name")
         qualification = group["qualification_status"]
-        if qualification not in {"qualified", "pending_ar_qualification"}:
+        if not isinstance(qualification, str) or qualification not in {"qualified", "pending_ar_qualification"}:
             raise SharedPythonGraphError(f"group {group_id} qualification is unsupported")
         lock = _bounded_text(group["roots_lock"], "roots_lock", nullable=True)
         lock_sha256 = _bounded_text(
