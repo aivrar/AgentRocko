@@ -277,7 +277,7 @@ class MediatedToolControlAuthority:
                            "selector": "result", "limit": 16},
                 "guidance": "If this reader is exposed, refresh once, search the same operation "
                     "(passing next_cursor as cursor with the same search fields until a hit matches "
-                    "the saved stream_id and sequence), then recall_execution with that hit's "
+                    "the saved stream_id and sequence), then recall_execution with the returned "
                     "record_id, offset 0 and limit up to 16000; follow next_offset. Do not invent "
                     "record IDs or use browser snapshot.load for harness_history results. Existing "
                     "read access is required; report a missing reader rather than replaying "

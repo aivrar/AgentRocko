@@ -145,6 +145,8 @@ class PageText(html.parser.HTMLParser):
             self.article_depth += 1
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self.heading_depth += 1
+            if self.anchor is not None and not self.hidden:
+                self.anchor[2] = True
         if tag == "a" and not self.hidden and len(self.links) < 1000:
             self.anchor = [attrs.get("href", ""), [], self.heading_depth > 0]
         if tag in {"p", "br", "div", "li", "h1", "h2", "h3"} and not self.hidden:

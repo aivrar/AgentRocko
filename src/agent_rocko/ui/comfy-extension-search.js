@@ -43,7 +43,14 @@ export function createComfyExtensionSearch(client, {onPrepare = null} = {}) {
   query.addEventListener('input', () => {nodeClass = null;});
   query.addEventListener('keydown', event => {if (event.key === 'Enter') {event.preventDefault(); search();}});
   searchButton.addEventListener('click', () => search()); refresh.addEventListener('click', () => search(true));
-  const suspend = () => {active = false; generation++; controller?.abort(); controller = null; busy = false; searchButton.disabled = refresh.disabled = false;};
+  const suspend = () => {
+    const wasBusy = busy;
+    active = false; generation++; controller?.abort(); controller = null; busy = false; searchButton.disabled = refresh.disabled = false;
+    if (wasBusy) {status.textContent = ''; status.className = 'creator-field-help';}
+  };
   return {element: root, suspend, dispose: suspend, resume() {active = true;},
-    findNode(name) {query.value = name; nodeClass = name; root.open = true; root.scrollIntoView?.({block: 'nearest'}); return search();}};
+    findNode(name) {
+      if (busy) {generation++; controller?.abort(); controller = null; busy = false; searchButton.disabled = refresh.disabled = false;}
+      query.value = name; nodeClass = name; root.open = true; root.scrollIntoView?.({block: 'nearest'}); return search();
+    }};
 }

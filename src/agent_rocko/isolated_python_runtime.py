@@ -6,6 +6,7 @@ or package is added to the application's interpreter.
 """
 from __future__ import annotations
 
+import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -244,7 +245,8 @@ def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
     if len(pending) >= 4:
         # hashlib.sha256 releases the GIL; bounded parallel reads cut multi-GB cold verification 4x-6x.
         with ThreadPoolExecutor(max_workers=_hash_workers(), thread_name_prefix="ar-rt-hash") as pool:
-            hashed = list(pool.map(_hash_one, pending))
+            futures = [pool.submit(contextvars.copy_context().run, _hash_one, item) for item in pending]
+            hashed = [future.result() for future in futures]
     else:
         hashed = [_hash_one(item) for item in pending]
     for relative, key, size, fmode, digest in hashed:

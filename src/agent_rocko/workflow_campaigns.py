@@ -146,7 +146,8 @@ class WorkflowCampaigns:
             status = 'awaiting_owner_decision'
         return {'schema_version': 1, 'campaign_id': campaign_id,
                 'owner_capsule_id': root['owner_capsule_id'], 'version': len(state['versions']),
-                'max_versions': root['max_versions'], 'deadline_unix_ns': root['deadline_unix_ns'],
+                'max_versions': root['max_versions'],
+                'deadline_unix_ns': root['deadline_unix_ns'] + snapshot.get('job_extension_s', 0) * 1_000_000_000,
                 'status': status, 'current_workflow_id': current['workflow_id'],
                 'resource_status': current['resource_status'], 'policy': root['policy'],
                 'notify_owner': 'completion_delivery' in snapshot['config'],

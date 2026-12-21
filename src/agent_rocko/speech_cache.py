@@ -29,6 +29,8 @@ def _info(path: Path):
     if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)
             or stat.S_ISSOCK(info.st_mode) or stat.S_ISFIFO(info.st_mode)):
         raise ValueError("Speech cache contains a special file")
+    if not stat.S_ISDIR(info.st_mode) and getattr(info, "st_nlink", 1) > 1:
+        raise ValueError("Speech cache contains a link; cleanup was not authorized")
     return info
 
 

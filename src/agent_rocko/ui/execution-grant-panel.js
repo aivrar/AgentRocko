@@ -173,6 +173,9 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
     try {
       const result = await client.executionGrantStatus(handle, before);
       if (!isMounted()) return;
+      if (checkFailed || (checked && (Object.hasOwn(result, 'never_asks') || Object.hasOwn(result, 'runs_without_asking')))) {
+        checked = true; checkFailed = false; applyUnlockedBanner(result);
+      }
       receipts.replaceChildren(); controls.length = 0;
       for (const grant of result.grants) {
         const row = node('div');
@@ -220,21 +223,30 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
   const names = {write_back: 'writing back into your folders', folder_access: 'adding folders to copy from',
     research: 'public web research', runtime_stops: 'stopping runtimes', workspace_edits: 'editing your repo copies'};
   let checked = false;
+  let checkFailed = false;
+  function applyUnlockedBanner(result) {
+    const running = result.runs_without_asking ?? [];
+    banner.textContent = result.never_asks === true
+      ? 'Full auto never asks is on in Settings: every stop runs without asking, including downloads, paid services, writing back into your folders and safety self-builds. Revoke, undo and rollback still work.'
+      : running.length ? `Settings let Full auto run these without asking: ${running.map(name => names[name] ?? name).join(', ')}.` : '';
+    banner.hidden = !banner.textContent;
+  }
   async function checkUnlocked() {
     if (checked || !isMounted()) return;
     checked = true;
     try {
       const result = await client.executionGrantStatus(handle, null);
       if (!isMounted()) return;
-      const running = result.runs_without_asking ?? [];
-      banner.textContent = result.never_asks === true
-        ? 'Full auto never asks is on in Settings: every stop runs without asking, including downloads, paid services, writing back into your folders and safety self-builds. Revoke, undo and rollback still work.'
-        : running.length ? `Settings let Full auto run these without asking: ${running.map(name => names[name] ?? name).join(', ')}.` : '';
+      checkFailed = false;
+      applyUnlockedBanner(result);
     } catch (error) {
       checked = false;
-      if (isMounted()) banner.textContent = `Could not read which Full auto stops are on: ${error.message}`;
+      checkFailed = true;
+      if (isMounted()) {
+        banner.textContent = `Could not read which Full auto stops are on: ${error.message}`;
+        banner.hidden = false;
+      }
     }
-    banner.hidden = !banner.textContent;
   }
   return {
     element: panel,

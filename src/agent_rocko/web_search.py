@@ -86,7 +86,7 @@ _CHROME_HOST_SUFFIXES = ("duckduckgo.com", "duck.com")
 # DuckDuckGo's bot challenge is an "anomaly-modal" element; its visible text
 # asks to "confirm this search was made by a human".
 _CHALLENGE_MARKUP = ("anomaly-modal",)
-_CHALLENGE_TEXT = ("made by a human", "unusual traffic", "captcha")
+_CHALLENGE_TEXT = ("made by a human", "unusual traffic", "complete the captcha", "solve the captcha")
 _DOMAIN = re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 
 
