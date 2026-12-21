@@ -89,7 +89,8 @@ def _document_operation_id(
         raise ValueError("job document schema does not match its projection profile")
     if snapshot.document_schema_version != profile.document_schema_version:
         raise ValueError("job document schema version is unsupported by its projection")
-    if snapshot.document.get("schema_version") != profile.document_schema_version:
+    embedded_version = snapshot.document.get("schema_version")
+    if isinstance(embedded_version, bool) or embedded_version != profile.document_schema_version:
         raise ValueError("embedded job document schema version is unsupported")
     value = snapshot.document.get("operation_id")
     if not isinstance(value, str) or not value:
@@ -101,7 +102,7 @@ def _document_operation_id(
 
 def _document_state(document: Mapping[str, Any]) -> str:
     value = document.get("state")
-    if value not in _SUPPORTED_DOCUMENT_STATES:
+    if not isinstance(value, str) or value not in _SUPPORTED_DOCUMENT_STATES:
         raise ValueError("job document state is unsupported by its projection")
     failure_code = document.get("failure_code")
     if (
@@ -405,9 +406,9 @@ class JobDocumentOperationSource:
             return ProductEventPage(
                 generation=snapshot.generation,
                 operation_id=self.operation_id,
-                after_cursor=after_cursor,
-                next_cursor=after_cursor,
-                has_more=False,
+                after_cursor=0,
+                next_cursor=0,
+                has_more=True,
                 events=(),
                 replacement_snapshot=snapshot,
             )
