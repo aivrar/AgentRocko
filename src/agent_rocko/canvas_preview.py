@@ -305,8 +305,17 @@ class CanvasPreviewRuntime:
                 server.server_close()
                 self._sessions.pop(preview.preview_id, None)
                 raise
-        try:
-            with preview.lock:
+        with preview.lock:
+            try:
+                with self._lock:
+                    if (
+                        self._draining
+                        or preview.stage == 'closed'
+                        or self._sessions.get(preview.preview_id) is not preview
+                    ):
+                        raise CanvasConflict('Managed preview closed before browser startup')
+                if context.cancelled() or context.deadline_expired():
+                    raise CanvasCancelled('Preview start cancelled before browser startup')
                 bound = self._browser_context(context, preview)
                 origin = f'http://127.0.0.1:{server.server_port}'
                 opened = self.browser.open_managed_preview(bound, origin=origin, viewport=(960, 640))
@@ -316,10 +325,14 @@ class CanvasPreviewRuntime:
                     url=origin + prefix + value['entrypoint'], policy='private_exact',
                     confirm_private=True, timeout_seconds=20)
                 preview.stage = 'ready'
-            return self._summary(preview)
-        except BaseException:
-            self._close(preview)
-            raise
+                return self._summary(preview)
+            except BaseException:
+                if preview.session_id is None:
+                    with self._lock:
+                        if self._sessions.get(preview.preview_id) is preview:
+                            self._sessions.pop(preview.preview_id, None)
+                self._close(preview)
+                raise
 
     @staticmethod
     def _summary(preview):
