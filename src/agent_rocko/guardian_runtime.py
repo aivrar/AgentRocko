@@ -186,6 +186,8 @@ class ContainedGuardianRuntimeController:
         if value["schema_version"] != SELF_BUILD_SCHEMA_VERSION:
             raise GuardianRuntimeError("guardian runtime state schema is unsupported")
         build_id = _identifier(value["build_id"], "build_id")
+        if not isinstance(value["active_root"], str) or not value["active_root"]:
+            raise GuardianRuntimeError("guardian runtime active_root must be a string")
         active_root = Path(value["active_root"])
         if not active_root.is_absolute():
             raise GuardianRuntimeError("guardian runtime active_root must be absolute")
