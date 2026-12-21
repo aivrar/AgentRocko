@@ -236,11 +236,30 @@ class QualifiedNativeComponentLock:
         _bounded_text(self.target_ref, "target ref", 256)
         if _ARCHIVE_NAME.fullmatch(self.artifact_file_name) is None:
             raise QualifiedNativeComponentError("artifact file_name is invalid")
-        parsed = urlparse(_bounded_text(self.artifact_url, "artifact url"))
-        if self.artifact_url != BUNDLED_NATIVE_ARTIFACT_ORIGIN and (
-            parsed.scheme != "https" or not parsed.netloc or parsed.fragment
-        ):
-            raise QualifiedNativeComponentError("artifact url must be absolute HTTPS without a fragment")
+        artifact_url = _bounded_text(self.artifact_url, "artifact url")
+        if artifact_url != BUNDLED_NATIVE_ARTIFACT_ORIGIN:
+            if any(ord(ch) < 32 or ch in {"\\", "#"} for ch in artifact_url):
+                raise QualifiedNativeComponentError(
+                    "artifact url must be canonical HTTPS without fragments or control characters"
+                )
+            parsed = urlparse(artifact_url)
+            try:
+                port = parsed.port
+            except ValueError as exc:
+                raise QualifiedNativeComponentError(
+                    "artifact url must be absolute HTTPS without a fragment"
+                ) from exc
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or port not in {None, 443}
+                or parsed.fragment
+            ):
+                raise QualifiedNativeComponentError(
+                    "artifact url must be absolute HTTPS without a fragment"
+                )
         _positive_int(
             self.artifact_bytes,
             "artifact bytes",
