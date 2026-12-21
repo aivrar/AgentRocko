@@ -325,6 +325,8 @@ class FrozenWorkPath:
             if self.work.status == "completed":
                 if self.review_authority.verdict is None:
                     raise ValueError("completed work requires an independent review verdict")
+                if not self.review_authority.approved:
+                    raise ValueError("completed work requires an approved review verdict")
                 binding = self._review_binding()
                 verdict = self.review_authority.verdict
                 if (

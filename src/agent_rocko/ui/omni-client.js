@@ -449,9 +449,9 @@ function validateMiniMaxRuntimeStatus(value, name, { schemaVersion = false } = {
     if (selected.model_loaded) invalid(`${name} cannot report a loaded stopped runtime`);
     return selected;
   }
-  if (selected.status === "unavailable") {
+  if (selected.status === "unavailable" || selected.status === "unloading") {
     exactRecord(selected, name, [...base, "status"]);
-    if (selected.model_loaded) invalid(`${name} unavailable runtime cannot report loaded weights`);
+    if (selected.model_loaded) invalid(`${name} ${selected.status} runtime cannot report loaded weights`);
     return selected;
   }
   exactRecord(selected, name, [...base, "status", "device", "placement"]);

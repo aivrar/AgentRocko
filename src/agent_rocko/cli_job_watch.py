@@ -759,7 +759,7 @@ class JobWatch:
         sandbox (Codex's nested bwrap) puts its tools in a further pid namespace; they are still the job's."""
         if self.root_pid is None:
             return []
-        found, queue = [], [self.root_pid]
+        found, seen, queue = [], set(), [self.root_pid]
         self._parents = {}
         while queue and len(found) < MAX_JOB_PROCESSES:
             parent = queue.pop()
@@ -769,14 +769,20 @@ class JobWatch:
                 self._sample_unread |= not _gone(error)
                 continue
             for thread in threads:
+                if len(found) >= MAX_JOB_PROCESSES:
+                    break
                 try:
-                    children = open(f"{self.proc_root}/{parent}/task/{thread}/children").read().split()
+                    with open(f"{self.proc_root}/{parent}/task/{thread}/children") as handle:
+                        children = handle.read().split()
                 except OSError as error:
                     self._sample_unread |= not _gone(error)
                     continue
                 for child in children:
+                    if len(found) >= MAX_JOB_PROCESSES:
+                        break
                     pid = int(child)
-                    if pid not in found:
+                    if pid not in seen:
+                        seen.add(pid)
                         self._parents[pid] = parent
                         found.append(pid)
                         queue.append(pid)

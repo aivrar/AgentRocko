@@ -2637,18 +2637,28 @@ class OrchestrationWorkflowController:
         # Source318a: before the finish, so the notice reads the same every time.
         self._save_job_report(snapshot, restart if status == "blocked" and reason == RESTART_REASON else None,
                               reason=reason if status == "blocked" else None)
-        journal.finish(status, reason, command_id="workflow-finish-" + _hash(
+        finished = journal.finish(status, reason, command_id="workflow-finish-" + _hash(
             snapshot["workflow_id"], snapshot["revision"], status, reason))
+        final_status = (
+            finished["status"]
+            if isinstance(finished, dict) and "status" in finished
+            else status
+        )
+        comfy_status = (
+            "cancelled"
+            if isinstance(finished, dict) and finished.get("desired_control") == "cancelled"
+            else final_status
+        )
         # imgfix2 (A): every way out (accepted, blocked, cancelled) stops the ComfyUI its workers' image tools started
         # for this workflow, and only that. It never raises.
         from .cli_job_fabric import stop_workflow_comfy
-        stop_workflow_comfy(self.fabric, snapshot["workflow_id"], status)
-        if status == "accepted":
+        stop_workflow_comfy(self.fabric, snapshot["workflow_id"], comfy_status)
+        if final_status == "accepted":
             self._extend_root(snapshot["config"], "accepted")  # Source309c
         if "repeat" in snapshot["config"]:
             self.fabric._workflow_repetitions.sync_controls(journal.snapshot())
         result = self.read(snapshot["workflow_id"])
-        if status == "accepted":
+        if final_status == "accepted":
             # Wave 15: a backup lesson after repair rounds; best-effort, it never fails the acceptance.
             try:
                 from .auto_lesson_learning import record_workflow_backup_lesson
