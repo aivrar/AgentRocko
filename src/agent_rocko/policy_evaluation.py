@@ -145,7 +145,7 @@ class HeldOutPolicyGate:
     created_at_ns: int
 
     def __post_init__(self) -> None:
-        if self.schema_version != POLICY_EVALUATION_SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != POLICY_EVALUATION_SCHEMA_VERSION:
             raise ValueError("schema_version is unsupported")
         for field in (
             "gate_id",
@@ -162,6 +162,10 @@ class HeldOutPolicyGate:
             raise ValueError("candidate must differ from baseline")
         if len({self.proposer_id, self.evaluator_id, self.reviewer_id}) != 3:
             raise ValueError("proposer, evaluator, and reviewer must be independent")
+        if isinstance(self.case_ids, (str, bytes, bytearray)) or not isinstance(self.case_ids, Sequence):
+            raise TypeError("case_ids must be an array")
+        if not MIN_HELD_OUT_POLICY_CASES <= len(self.case_ids) <= MAX_HELD_OUT_POLICY_CASES:
+            raise ValueError("held-out case count or uniqueness is invalid")
         normalized_cases = tuple(sorted(_identifier(item, "case_id") for item in self.case_ids))
         if (
             not MIN_HELD_OUT_POLICY_CASES
@@ -250,7 +254,7 @@ class PolicyCaseResult:
     observed_at_ns: int
 
     def __post_init__(self) -> None:
-        if self.schema_version != POLICY_EVALUATION_SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != POLICY_EVALUATION_SCHEMA_VERSION:
             raise ValueError("schema_version is unsupported")
         for field in ("gate_id", "case_id", "policy_artifact_id", "evaluator_id"):
             _identifier(getattr(self, field), field)
@@ -298,7 +302,7 @@ class PolicyGateReview:
     observed_at_ns: int
 
     def __post_init__(self) -> None:
-        if self.schema_version != POLICY_EVALUATION_SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != POLICY_EVALUATION_SCHEMA_VERSION:
             raise ValueError("schema_version is unsupported")
         for field in ("gate_id", "candidate_artifact_id", "reviewer_id"):
             _identifier(getattr(self, field), field)
@@ -351,7 +355,7 @@ class PolicyEvaluationOutcome:
     gate_sha256: str | None = None
 
     def __post_init__(self) -> None:
-        if self.schema_version not in (1, POLICY_OUTCOME_SCHEMA_VERSION):
+        if type(self.schema_version) is not int or self.schema_version not in (1, POLICY_OUTCOME_SCHEMA_VERSION):
             raise ValueError("schema_version is unsupported")
         if self.schema_version == POLICY_OUTCOME_SCHEMA_VERSION:
             _sha256(self.gate_sha256, "gate_sha256")
