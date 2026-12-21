@@ -315,7 +315,12 @@ def transition_agent_message(
         return AgentMailboxUpdate(
             RETAINED_AGENT_REJECTED, snapshot, "message_deadline_elapsed", message
         )
-    replacement = AgentMailboxMessage(**{**message.as_dict(), "state": state})
+    try:
+        replacement = AgentMailboxMessage(**{**message.as_dict(), "state": state})
+    except (TypeError, ValueError) as exc:
+        return AgentMailboxUpdate(
+            RETAINED_AGENT_BACKPRESSURE, snapshot, str(exc), message
+        )
     messages = list(snapshot.messages)
     messages[index] = replacement
     try:

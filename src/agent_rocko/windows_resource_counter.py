@@ -35,6 +35,7 @@ class WindowsCounterProcess:
             raise ValueError('Invalid Windows counter readiness marker')
         self.ready_line = ready_line
         self._ready = False
+        self._ready_buffer = bytearray()
         self._last_response = None
         self._owner_pid = os.getpid()
         self._process = None
@@ -57,11 +58,17 @@ class WindowsCounterProcess:
         except Exception as cleanup:
             primary.add_note('Windows counter cleanup also failed: ' + type(cleanup).__name__)
 
-    def _read_line_locked(self, deadline):
-        response = bytearray()
+    def _read_line_locked(self, deadline, buffer=None):
+        response = bytearray() if buffer is None else buffer
         with selectors.DefaultSelector() as selector:
             selector.register(self._process.stdout, selectors.EVENT_READ)
             while True:
+                if b'\n' in response:
+                    line, trailing = bytes(response).split(b'\n', 1)
+                    response.clear()
+                    if trailing:
+                        raise ValueError('Windows counter response identity mismatch')
+                    return line.rstrip(b'\r')
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or not selector.select(remaining):
                     raise CounterProcessFailure('timeout')
@@ -73,11 +80,6 @@ class WindowsCounterProcess:
                 response.extend(chunk)
                 if len(response) > self.max_bytes:
                     raise CounterProcessFailure('output_limit')
-                if b'\n' in response:
-                    line, trailing = bytes(response).split(b'\n', 1)
-                    if trailing:
-                        raise ValueError('Windows counter response identity mismatch')
-                    return line.rstrip(b'\r')
 
     def _ensure_ready_locked(self, deadline):
         if self._closed:
@@ -97,7 +99,7 @@ class WindowsCounterProcess:
             os.set_blocking(self._process.stdout.fileno(), False)
             os.set_blocking(self._process.stdin.fileno(), False)
         if self.ready_line is not None and not self._ready:
-            if self._read_line_locked(deadline) != self.ready_line:
+            if self._read_line_locked(deadline, self._ready_buffer) != self.ready_line:
                 raise ValueError('Windows counter readiness identity mismatch')
             self._ready = True
             self._last_response = time.monotonic()
@@ -149,6 +151,7 @@ class WindowsCounterProcess:
 
     def _close_locked(self):
         self._ready = False
+        self._ready_buffer.clear()
         self._last_response = None
         process = self._process
         if process is None:
