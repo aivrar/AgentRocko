@@ -161,8 +161,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       const settings = snapshot?.harness?.saved?.settings;
       const needed = Math.max(2, (settings?.background_slots ?? 1) + 1);
       const narrow = route ? snapshot.chat_windows?.[route.route_ref]?.chat_window_message
-        : smallWindow(Number(context.value), lastCheck?.result.minimum_chat_tokens ??
-            (kind.value === "local" ? snapshot?.draft_minimum_chat_tokens : null));
+        : smallWindow(Number(context.value), lastCheck?.result.minimum_chat_tokens ?? snapshot?.draft_minimum_chat_tokens);
       const unchangedPrimary = !plan && route && settings?.primary_route_ref === route.route_ref && !settings.cli.worker && limitFor(snapshot.provider_limits, providerId) >= needed;
       const keyRequired = plan ? plan.steps[plan.index]?.kind === "key" : saved.value === "new" && keyChoice.value === "new";
       save.disabled = !active || busy || optionBusy || optionLocked || Boolean(standaloneKey) || !snapshot?.available || needsRefresh || unchangedPrimary || Boolean(route && narrow) || (keyRequired && emptyKey) || plan?.steps[plan.index]?.state === "uncertain-key";

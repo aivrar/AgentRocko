@@ -388,6 +388,8 @@ export class ProductStateClient {
     this._epoch += 1;
     this._scheduler.suspend();
     this._activeRefresh?.abort();
+    this._activeRefresh = null;
+    this._refreshPromise = null;
     for (const { controller } of this._supplementalReads.values()) controller.abort();
     this._publish({ status: "suspended", error: this._state.error });
     return true;

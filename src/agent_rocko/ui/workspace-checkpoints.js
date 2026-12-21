@@ -174,8 +174,9 @@ export function createWorkspaceCheckpointPanel({ applicationClient, openFileInCa
     let removeControl = null;
     if (value?.schema_version !== 1 || typeof value.experiment_id !== 'string' || value.experiment_id.length > 256
         || !/^workspace-checkpoint:[a-f0-9]{64}$/.test(value.checkpoint_id) || !hash(value.receipt_sha256)
-        || !Number.isSafeInteger(value.file_count) || value.file_count < 1 || value.file_count > 512
+        || !Number.isSafeInteger(value.file_count) || value.file_count < 0 || value.file_count > 512
         || !Number.isSafeInteger(value.total_bytes) || value.total_bytes < 0 || value.total_bytes > 64*1024*1024
+        || (value.file_count === 0 && value.total_bytes !== 0)
         || value.execution_started !== false || value.source_modified !== false) throw new TypeError('Invalid experiment receipt.');
     const row = node('section','panel wo-panel');
     const identity = node('details','inbox-payload');
@@ -190,7 +191,7 @@ export function createWorkspaceCheckpointPanel({ applicationClient, openFileInCa
           if (review?.schema_version !== 1 || review.experiment_id !== value.experiment_id || review.pending !== pending
               || review.receipt_sha256 !== value.receipt_sha256 || !hash(review.review_sha256) || review.mutates !== false
               || review.checkpoint_preserved !== true || !Number.isSafeInteger(review.reclaimable_bytes) || review.reclaimable_bytes < 0
-              || !Number.isSafeInteger(review.file_count) || review.file_count < 1 || review.file_count > 513
+              || !Number.isSafeInteger(review.file_count) || review.file_count < 0 || review.file_count > 513
               || !Number.isSafeInteger(review.test_run_count ?? 0) || (review.test_run_count ?? 0) < 0
               || (review.test_run_count ?? 0) > 128) throw new TypeError('Invalid experiment cleanup review.');
           if (removeControl) {
