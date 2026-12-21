@@ -7879,8 +7879,10 @@ function renderApiServer() {
   const stack = element("section", "api-workspace-stack");
   stack.append(apiWorkspaceHeader("ONE PUBLIC GATEWAY", "Agent Rocko Server",
     "Models, CLI inference and creative jobs share the authenticated API. Network access keeps private engines internal and the local app available.", null, false));
-  stack.append(createServerAccessPanel({client: applicationClient}).element);
+  const accessPanel = createServerAccessPanel({client: applicationClient});
+  stack.append(accessPanel.element);
   elements.workspacePanel.replaceChildren(stack);
+  return { dispose() { accessPanel.dispose(); } };
 }
 
 function capabilityTone(capability) {
@@ -8027,7 +8029,7 @@ function renderApiRoutes() {
   );
 }
 
-function renderApiClientsSnapshot(viewState, actions) {
+function renderApiClientsSnapshot(viewState, actions, accessPanel = null) {
   const stack = element("section", "api-workspace-stack");
   stack.append(apiWorkspaceHeader(
     "SCOPED REMOTE ACCESS",
@@ -8079,15 +8081,23 @@ function renderApiClientsSnapshot(viewState, actions) {
   grid.append(local, scopePanel);
   stack.append(grid);
   if (viewState.error !== null) stack.append(element("p", "inline-error", viewState.error.message));
-  stack.append(createServerAccessPanel({client: applicationClient, mode: "clients"}).element);
+  stack.append((accessPanel || createServerAccessPanel({client: applicationClient, mode: "clients"})).element);
   return stack;
 }
 
 function renderApiClients() {
-  return mountApiSnapshot(
+  const accessPanel = createServerAccessPanel({client: applicationClient, mode: "clients"});
+  const handle = mountApiSnapshot(
     (signal) => apiClient.discover({ includeUnavailable: true, signal }),
-    renderApiClientsSnapshot
+    (viewState, actions) => renderApiClientsSnapshot(viewState, actions, accessPanel)
   );
+  return {
+    ...handle,
+    dispose() {
+      accessPanel.dispose();
+      handle.dispose();
+    }
+  };
 }
 
 function renderApiDocumentationSnapshot(viewState, actions) {

@@ -235,6 +235,11 @@ export function createWorkspaceTaskPermissions({client, handle, isMounted = () =
       }
       next = result.next_before_sequence; earlier.hidden = next === null;
       status.textContent = result.grants.length ? 'Saved permissions shown below. Revocation stops future effects; it does not undo completed work.' : 'No saved permissions on this page.';
+      const selectedGrant = continueRequestId ? result.grants.find(g => g.request_id === continueRequestId) : null;
+      if (selectedGrant && !(selectedGrant.state === 'active' && selectedGrant.options.experiment_id === experimentId &&
+          (selectedGrant.writes_used < selectedGrant.options.max_writes || selectedGrant.runs_used < selectedGrant.options.max_runs))) {
+        continueRequestId = '';
+      }
       save();
     } catch (error) { if (isMounted()) status.textContent = `Permission status unavailable: ${error.message}`; }
     finally {

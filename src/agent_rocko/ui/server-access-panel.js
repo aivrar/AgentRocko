@@ -42,6 +42,7 @@ export function createServerAccessPanel({client, mode = "server"}) {
   const root = el("section", null, "panel creator-workspace-stack");
   root.dataset.serverAccess = mode;
   let data = null, error = null, busy = false, operation = "", clients = [], token = null;
+  let disposed = false, generation = 0;
   let network = null, routes = null, listVersion;
   let credentialId = "my-app", preset = "models", days = 30, rate = 120, concurrency = 8;
   let customScopes = new Set();
@@ -62,11 +63,19 @@ export function createServerAccessPanel({client, mode = "server"}) {
     if (mode === "clients") clients = (await request("/server/clients", {action: "list"}, {readOnly: true})).clients;
   }
   async function run(label, call, {replaceDraft = false} = {}) {
-    if (busy) return;
+    if (busy || disposed) return;
+    const current = generation;
     busy = true; operation = label; error = null; draw();
-    try { await call(); await load({replaceDraft}); }
-    catch (failure) { error = failure?.message || "Request failed. Refresh before repeating a change with an unknown outcome."; }
-    finally { busy = false; draw(); }
+    try {
+      await call();
+      if (disposed || current !== generation) return;
+      await load({replaceDraft});
+    } catch (failure) {
+      if (disposed || current !== generation) return;
+      error = failure?.message || "Request failed. Refresh before repeating a change with an unknown outcome.";
+    } finally {
+      if (!disposed && current === generation) { busy = false; draw(); }
+    }
   }
   function heading(title) {
     const panel = el("section", null, "panel creator-workspace-stack"); panel.append(el("h3", title)); return panel;
@@ -251,6 +260,7 @@ export function createServerAccessPanel({client, mode = "server"}) {
     return panel;
   }
   function draw() {
+    if (disposed) return;
     root.replaceChildren(el("h2", mode === "clients" ? "Remote client access" : "Network and model access"));
     if (busy) {
       const progress = el("progress"); progress.setAttribute("aria-label", operation);
@@ -268,5 +278,12 @@ export function createServerAccessPanel({client, mode = "server"}) {
   }
   draw();
   run("Reading actual server state", () => Promise.resolve());
-  return {element: root};
+  return {
+    element: root,
+    dispose() {
+      disposed = true;
+      generation += 1;
+      token = null;
+    }
+  };
 }
