@@ -377,14 +377,15 @@ class AgentRockoMcpServer:
             )
             if envelope["jsonrpc"] != "2.0":
                 raise ValueError("jsonrpc must be 2.0")
-            request_id = envelope.get("id")
-            if request_id is not None and (
-                isinstance(request_id, bool)
-                or not isinstance(request_id, (int, str))
-                or isinstance(request_id, str)
-                and (not request_id or len(request_id) > 256)
+            candidate_id = envelope.get("id")
+            if candidate_id is not None and (
+                isinstance(candidate_id, bool)
+                or not isinstance(candidate_id, (int, str))
+                or isinstance(candidate_id, str)
+                and (not candidate_id or len(candidate_id) > 256)
             ):
                 raise ValueError("id is invalid")
+            request_id = candidate_id
             method = envelope["method"]
             if not isinstance(method, str) or not 1 <= len(method) <= 256:
                 raise ValueError("method is invalid")
@@ -416,21 +417,24 @@ class AgentRockoMcpServer:
             if notification:
                 return b""
             if self.operation_log is not None:
-                self.operation_log.emit(
-                    level="WARNING",
-                    event_type="ecosystem.mcp.request.rejected",
-                    component="ecosystem.mcp",
-                    message="Rejected one MCP request at its protocol boundary.",
-                    correlation={},
-                    details={
-                        "method": method,
-                        "parameter_names": sorted(params),
-                        "validation_reason": str(exc)[:512],
-                        "error_type": type(exc).__name__,
-                    },
-                    outcome="rejected",
-                    durable=True,
-                )
+                try:
+                    self.operation_log.emit(
+                        level="WARNING",
+                        event_type="ecosystem.mcp.request.rejected",
+                        component="ecosystem.mcp",
+                        message="Rejected one MCP request at its protocol boundary.",
+                        correlation={},
+                        details={
+                            "method": method,
+                            "parameter_names": sorted(params),
+                            "validation_reason": str(exc)[:512],
+                            "error_type": type(exc).__name__,
+                        },
+                        outcome="rejected",
+                        durable=True,
+                    )
+                except Exception:
+                    pass
             return self._error(request_id, "invalid_params", "MCP parameters are invalid")
         except Exception:
             if notification:
@@ -602,16 +606,19 @@ class AgentRockoMcpServer:
                 "isError": True,
             }
         if self.operation_log is not None:
-            self.operation_log.emit(
-                level="INFO" if response.ok else "WARNING",
-                event_type="ecosystem.mcp.tool.called",
-                component="ecosystem.mcp",
-                message="Projected one MCP tool call through the canonical headless API.",
-                correlation={"headless_request_id": f"mcp-{request_digest[:24]}"},
-                details={"method": method, "ok": response.ok},
-                outcome="completed" if response.ok else "rejected",
-                durable=True,
-            )
+            try:
+                self.operation_log.emit(
+                    level="INFO" if response.ok else "WARNING",
+                    event_type="ecosystem.mcp.tool.called",
+                    component="ecosystem.mcp",
+                    message="Projected one MCP tool call through the canonical headless API.",
+                    correlation={"headless_request_id": f"mcp-{request_digest[:24]}"},
+                    details={"method": method, "ok": response.ok},
+                    outcome="completed" if response.ok else "rejected",
+                    durable=True,
+                )
+            except Exception:
+                pass
         return result
 
     @staticmethod
