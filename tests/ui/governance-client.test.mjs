@@ -48,9 +48,10 @@ test('workflow client admits exact host tests and refuses model controls on them
     workloads:[worker,reviewer],policy:{},command_id:'create-manual-test'};
   await client.manageOrchestrator(payload);
   assert.deepEqual(application.calls[0].options.body.workloads,[worker,reviewer]);
+  await client.manageOrchestrator({...payload,workloads:[{...worker,test_command:{runtime:'bash',arguments:['-lc','pytest'],timeout_seconds:1800}},reviewer]});
   await assert.rejects(client.manageOrchestrator({...payload,workloads:[{...worker,reasoning_effort:'none'},reviewer]}));
-  await assert.rejects(client.manageOrchestrator({...payload,workloads:[{...worker,test_command:{...worker.test_command,timeout_seconds:31}},reviewer]}));
-  assert.equal(application.calls.length,1);
+  await assert.rejects(client.manageOrchestrator({...payload,workloads:[{...worker,test_command:{...worker.test_command,timeout_seconds:1801}},reviewer]}));
+  assert.equal(application.calls.length,2);
 });
 
 test("implementation browsing uses exact read routes and bounded page sizes", async () => {

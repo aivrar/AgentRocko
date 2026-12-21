@@ -185,11 +185,11 @@ function validateOperationWorkloads(value) {
       const command = object(row.test_command, 'test_command');
       exactPayload(command, ['runtime', 'arguments', 'timeout_seconds'], 'test_command');
       if (row.role !== 'worker' || row.routing_phase !== 'operation.workspace-edit.worker' ||
-          command.runtime !== 'python' || Object.hasOwn(row, 'reasoning_effort')) throw new TypeError('Host tests need the workspace worker phase and no model thinking option');
+          !['python', 'bash'].includes(command.runtime) || Object.hasOwn(row, 'reasoning_effort')) throw new TypeError('Host tests need the workspace worker phase and no model thinking option');
       const args = array(command.arguments, 'arguments', {maximum:32});
       if (!args.length || args.some(arg => typeof arg !== 'string' || arg.includes('\0') || new TextEncoder().encode(arg).length > 4096) ||
-          args.reduce((sum,arg) => sum + new TextEncoder().encode(arg).length, 0) > 16384) throw new TypeError('Invalid exact Python arguments');
-      integer(command.timeout_seconds, 'timeout_seconds', 1, 30);
+          args.reduce((sum,arg) => sum + new TextEncoder().encode(arg).length, 0) > 16384) throw new TypeError('Invalid exact Python or Bash arguments');
+      integer(command.timeout_seconds, 'timeout_seconds', 1, 1800);
     }
     identifier(row.workload_id, `workloads[${index}].workload_id`);
     identifier(row.capsule_id, `workloads[${index}].capsule_id`);
