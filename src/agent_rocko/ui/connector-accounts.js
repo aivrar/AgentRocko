@@ -739,6 +739,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
       const date = new Date(rules.expires_at * 1000);
       expiry.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     }
+    const initialExpiryValue = expiry.value;
     extra.append(labelled("Access expires (optional)", expiry, "Your local time. Blank leaves access active until you change or revoke it."));
     const split = value => [...new Set(value.split(/[\n,]/).map(item => item.trim()).filter(Boolean))];
     const save = actionButton("Save account access", () => run("Account access saved.", async () => {
@@ -752,9 +753,13 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
       next.principals = [...new Set([...agents.querySelectorAll("option")].filter(option => option.selected).map(option => option.value).concat(split(clients.value)))];
       next.allow_public_posts = publicPosts.checked;
       if (row.provider === "github") next.allow_all_repositories = allRepositories.checked;
-      const seconds = expiry.value ? Math.floor(Date.parse(expiry.value) / 1000) : null;
-      if (expiry.value && (!Number.isSafeInteger(seconds) || seconds <= 0)) throw new Error("Choose a valid access expiry.");
-      next.expires_at = seconds;
+      if (expiry.value === initialExpiryValue && Number.isInteger(rules.expires_at)) {
+        next.expires_at = rules.expires_at;
+      } else {
+        const seconds = expiry.value ? Math.floor(Date.parse(expiry.value) / 1000) : null;
+        if (expiry.value && (!Number.isSafeInteger(seconds) || seconds <= 0)) throw new Error("Choose a valid access expiry.");
+        next.expires_at = seconds;
+      }
       const allowedTools = [...tools.querySelectorAll("option")].filter(option => option.selected).map(option => option.value);
       await client.manage({ action: "set_policy", connection_id: row.id,
         ...(row.policyHash ? { expected_policy_sha256: row.policyHash } : {}),
@@ -763,7 +768,9 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
     }), { disabled: state.busy, focusKey: `${row.id}:save-access` });
     body.append(save);
     body.append(actionButton("Reload saved access (discard draft)", () => run("Saved account access reloaded.", async () => {
-      accessForms.delete(row.id); await refresh();
+      accessForms.delete(row.id);
+      const ok = await refresh();
+      if (!ok) throw state.error ?? new Error("Could not reload saved account access.");
     }), { disabled: state.busy, focusKey: `${row.id}:reload-access` }));
     form.querySelectorAll("input,select,textarea,button").forEach(node => { node.disabled = state.busy; });
     const fingerprint = () => JSON.stringify([...form.querySelectorAll("input,select,textarea")].map(node =>
@@ -834,14 +841,16 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
   }
 
   async function refresh() {
-    if(!active||disposed)return;
+    if(!active||disposed)return false;
     statusController?.abort();const controller=new AbortController();statusController=controller;const epoch=++statusEpoch;
+    let refreshed = false;
     try {
       const value=await client.status({signal:controller.signal});
-      if(!active||disposed||controller.signal.aborted||epoch!==statusEpoch)return;
+      if(!active||disposed||controller.signal.aborted||epoch!==statusEpoch)return false;
       state.model = connectorPanelModel(value);
       state.status = "ready";
       state.error = null;
+      refreshed = true;
       state.provider ??= state.model.choices[0]?.provider ?? null;
       if (state.activeFlow) {
         const observed = (value.flows ?? []).find(flow => flow.id === state.activeFlow.id);
@@ -856,7 +865,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
         }
       }
     } catch (error) {
-      if(!active||disposed||controller.signal.aborted||epoch!==statusEpoch)return;
+      if(!active||disposed||controller.signal.aborted||epoch!==statusEpoch)return false;
       state.status = state.model ? "ready" : "error";
       state.error = error;
     }
@@ -864,6 +873,7 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
     draw();
     if (isPending(state.activeFlow) && !pollTimer && !flowReads && !flowWatchNotice) pollFlow(state.activeFlow.id);
     if (upstreamSection.open || upstream.loaded) await loadUpstream({ quiet: upstream.loaded });
+    return refreshed;
   }
 
   function pollFlow(flowId, polls = 0) {
