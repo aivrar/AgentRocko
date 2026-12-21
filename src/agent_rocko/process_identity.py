@@ -261,6 +261,26 @@ class ProcessIdentityObservation:
         return self.pid, self.process_start_token
 
 
+def _linux_boot_identity() -> str | None:
+    try:
+        with Path("/proc/sys/kernel/random/boot_id").open("rb") as stream:
+            raw = stream.read(128).decode("ascii", "strict").strip().lower()
+        if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", raw):
+            return f"boot-{raw}"
+    except (OSError, UnicodeDecodeError):
+        pass
+    try:
+        with Path("/proc/stat").open("rb") as stream:
+            for line in stream.read(MAX_PROCESS_STAT_BYTES).splitlines():
+                if line.startswith(b"btime "):
+                    parts = line.split()
+                    if len(parts) == 2 and parts[1].isdigit():
+                        return f"btime-{parts[1].decode('ascii')}"
+    except OSError:
+        pass
+    return None
+
+
 def _linux_process_identity(pid: int, observed_at_ns: int, *, require_live: bool = False) -> ProcessIdentityObservation:
     stat_path = Path("/proc") / str(pid) / "stat"
     try:
@@ -329,12 +349,19 @@ def _linux_process_identity(pid: int, observed_at_ns: int, *, require_live: bool
             method="linux-proc-stat",
             reason="process_has_exited",
         )
+    ticks = fields[19].decode("ascii")
+    boot_identity = _linux_boot_identity()
+    token = (
+        f"linux-proc-{boot_identity}-startticks-{ticks}"
+        if boot_identity is not None
+        else f"linux-proc-startticks-{ticks}"
+    )
     return ProcessIdentityObservation(
         pid=pid,
         state="running",
         observed_at_ns=observed_at_ns,
         method="linux-proc-stat",
-        process_start_token=f"linux-proc-startticks-{fields[19].decode('ascii')}",
+        process_start_token=token,
     )
 
 
