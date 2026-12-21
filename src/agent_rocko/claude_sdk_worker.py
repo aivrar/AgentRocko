@@ -1055,6 +1055,7 @@ def main():
     parser.add_argument("--job-tools")  # Step 4b: the python3 that runs AR's tool bridge in a worker job
     parser.add_argument("--chat-tools")  # Step 5a: the same bridge for Rocko's chat turn (read-only own tools)
     args = parser.parse_args()
+    is_job = bool(args.job)
     try:
         data = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
         if args.job:
@@ -1088,6 +1089,8 @@ def main():
         prompt = text.split(PROMPT_BLOCK_SEPARATOR) if options.pop("prompt_blocks") else text
         result = _run_once_more_without_marks(prompt, options)
     except Exception as exc:
+        if is_job:
+            job_line(event="failure", kind="unknown")
         # No prompts, credentials, raw provider errors or transcripts in diagnostics.
         result = failure_result(exc)
     if _LIMIT_SEEN:
@@ -1096,6 +1099,8 @@ def main():
     if _LIMIT_REFUSED:
         result["rate_limit_refused"] = dict(_LIMIT_REFUSED)  # Review F1: the rejected event's own facts and reset.
     print(json.dumps(result, ensure_ascii=True, allow_nan=False, separators=(",", ":")), flush=True)
+    if is_job and result.get("error"):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
