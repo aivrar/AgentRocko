@@ -299,15 +299,25 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         return null;
       }
     }
+    let guardianTimer = null;
+    let guardianResolve = null;
+    function cancelGuardianWait() {
+      if (guardianTimer !== null) clearTimeout(guardianTimer);
+      guardianTimer = null;
+      const resolve = guardianResolve;
+      guardianResolve = null;
+      resolve?.();
+    }
     async function askGuardian(option, value) {
       if (!active || startAsking || startEditor.hidden) return;
+      const myEpoch = epoch;
       startAsking = true;
       for (const row of Object.values(startRows)) row.on.disabled = row.off.disabled = true;
       startFeedback.textContent = "Asked the Windows guardian. Answer its question in Windows; this shows what it confirms.";
       try {
         // The guardian's last answer before this ask: only a newer one for this option is the answer.
         const baseline = await readStartOptions();
-        if (!active || linuxHost()) return;
+        if (!active || myEpoch !== epoch || linuxHost()) return;
         if (!baseline?.available) {
           startFeedback.textContent = baseline?.reason || "Could not confirm the Windows guardian status before asking.";
           return;
@@ -315,19 +325,29 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         const before = baseline.written_at_ns ?? null;
         await request({ action: "endpoints.guardian_option", option, value }, true);
         // The guardian answers once the person has: read its confirmed state for up to 5 minutes.
-        for (let round = 0; round < 100 && active; round += 1) {
-          await new Promise(resolve => setTimeout(resolve, 3000));
+        for (let round = 0; round < 100; round += 1) {
+          if (!active || myEpoch !== epoch) break;
+          await new Promise(resolve => {
+            guardianResolve = resolve;
+            guardianTimer = setTimeout(cancelGuardianWait, 3000);
+          });
+          if (!active || myEpoch !== epoch) break;
           const read = await readStartOptions();
+          if (!active || myEpoch !== epoch) break;
           if (guardianAnswered(before, read, option)) {
             startFeedback.textContent = `The Windows guardian answered: ${read.last.outcome}.`;
             break;
           }
         }
       } catch (error) {
-        startFeedback.textContent = error.message || "The request did not reach the Windows guardian.";
+        if (active && myEpoch === epoch) {
+          startFeedback.textContent = error.message || "The request did not reach the Windows guardian.";
+        }
       } finally {
-        startAsking = false;
-        if (active) await readStartOptions();
+        if (myEpoch === epoch) {
+          startAsking = false;
+          if (active) await readStartOptions();
+        }
       }
     }
     root.append(header, keyEditor, harnessEditor, startEditor, form);
@@ -1173,9 +1193,9 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     readStartOptions();
     return {
       onProductState() {},
-      suspend() { active = false; epoch += 1; busy = false; keyFields.secret.value = ""; for (const controller of controllers) controller.abort(); enable(); },
+      suspend() { active = false; epoch += 1; startAsking = false; cancelGuardianWait(); busy = false; keyFields.secret.value = ""; for (const controller of controllers) controller.abort(); enable(); },
       resume() { if (!disposed) { active = true; readStatus(); readStartOptions(); } },
-      dispose() { disposed = true; active = false; epoch += 1; keyFields.secret.value = ""; for (const controller of controllers) controller.abort(); }
+      dispose() { disposed = true; active = false; epoch += 1; startAsking = false; cancelGuardianWait(); keyFields.secret.value = ""; for (const controller of controllers) controller.abort(); }
     };
   };
 }
