@@ -40,6 +40,7 @@ const GENERATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const CHANGE_TOKEN = /^(?:current|named):sha256:[0-9a-f]{24}$/;
 const PROJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,95}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
+const MULTILINE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 const FORBIDDEN_SOURCE_FIELDS = new Set([
   "path", "source_path", "source_file", "file_path", "file", "thumb", "relative_path",
   "agent_rocko_authority"
@@ -130,10 +131,11 @@ function boundedText(value, name, maximum = 2048, { empty = false } = {}) {
   return value;
 }
 
-function inputText(value, name, maximum = 2048, { empty = false } = {}) {
+function inputText(value, name, maximum = 2048, { empty = false, allowWhitespace = false } = {}) {
+  const pattern = allowWhitespace ? MULTILINE_CONTROL : CONTROL;
   if (
     typeof value !== "string" || value.length > maximum || (!empty && value.length === 0) ||
-    CONTROL.test(value)
+    pattern.test(value)
   ) throw new TypeError(`${name} must be bounded control-free text`);
   return value;
 }
@@ -1296,7 +1298,7 @@ function validateProjectActionInput(value) {
     inputIdentifier(body.command_id, "command_id");
     inputText(body.idempotency_key, "idempotency_key", 256);
     inputIdentifier(body.expected_source_sha256, "expected_source_sha256", SHA256);
-    inputText(body.source_text, "source_text", 4 * 1024 * 1024);
+    inputText(body.source_text, "source_text", 4 * 1024 * 1024, { allowWhitespace: true });
     if (new TextEncoder().encode(body.source_text).length > 4 * 1024 * 1024) throw new RangeError("Donor JSON exceeds 4 MiB");
     return {body,selector,commandId:body.command_id,resultRevision:1};
   }
@@ -1590,7 +1592,7 @@ export class VMEClient {
   }
 
   async inspectDonorProject(sourceText, {mediaMap = {}, signal = null} = {}) {
-    inputText(sourceText, "source_text", 4 * 1024 * 1024);
+    inputText(sourceText, "source_text", 4 * 1024 * 1024, { allowWhitespace: true });
     if (new TextEncoder().encode(sourceText).length > 4 * 1024 * 1024) throw new RangeError("Donor JSON exceeds 4 MiB");
     const result = await this._applicationClient.invoke(PROJECTS_PATH, readRequestOptions({action:"import_preview",source_text:sourceText,media_map:mediaMap},this._effectTimeoutMs,signal,MAX_PROJECT_BYTES));
     return checkedResponse(result, value => {

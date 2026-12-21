@@ -231,12 +231,14 @@ test("donor review validates portable project output and import binds reviewed s
   const review={schema_version:1,source_sha256:SHA_A,project:project(),sources:[],missing_count:0,warnings:[],reads_source_paths:false};
   const {client,calls}=mockClient(()=>review);
   assert.equal((await client.inspectDonorProject("{}")).source_sha256,SHA_A);
+  assert.equal((await client.inspectDonorProject("{\r\n\t\"schema\": \"vme.project\"\n}\n")).source_sha256,SHA_A);
+  await assert.rejects(client.inspectDonorProject("{\u0000}"),/control-free text/);
   assert.equal(calls[0].options.body.action,"import_preview");
   review.reads_source_paths=true;
   await assert.rejects(client.inspectDonorProject("{}"),/review is invalid/);
   const target={kind:"named",name:"Film"};
   const mutation=mockClient(()=>commandReceipt({selector:target,commandId:"import-donor",revision:1}));
-  await mutation.client.projectAction({action:"import_donor",project:target,source_text:"{}",expected_source_sha256:SHA_A,command_id:"import-donor",idempotency_key:"import-donor"});
+  await mutation.client.projectAction({action:"import_donor",project:target,source_text:"{\n  \"schema\": \"vme.project\"\n}\n",expected_source_sha256:SHA_A,command_id:"import-donor",idempotency_key:"import-donor"});
   assert.equal(mutation.calls[0].options.body.expected_source_sha256,SHA_A);
 });
 

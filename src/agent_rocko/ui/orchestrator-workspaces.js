@@ -30,12 +30,12 @@ const CAPSULE_STATES = new Set([
   "cancelled", "archived"
 ]);
 const MAXIMUMS = Object.freeze({
-  capsules: 2048,
+  capsules: 16384,
   grants: 8192,
   teams: 1024,
   goals: 4096,
   schedules: 4096,
-  mailboxes: 2048,
+  mailboxes: 16384,
   collection: 256,
   mailboxMessages: 128,
   canvasPages: 2,
