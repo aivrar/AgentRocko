@@ -53,12 +53,9 @@ class AssignmentClaim:
             )
 
         raw_paths = value.get("owned_paths")
-        if isinstance(raw_paths, str) or raw_paths is None:
+        if isinstance(raw_paths, (str, bytes, bytearray)) or not isinstance(raw_paths, Sequence):
             raise TypeError("owned_paths: must be a non-empty sequence")
-        try:
-            normalized_paths = tuple(raw_paths)
-        except TypeError as exc:
-            raise TypeError("owned_paths: must be a non-empty sequence") from exc
+        normalized_paths = tuple(raw_paths)
 
         return cls(
             assignment_id=value.get("assignment_id"),
