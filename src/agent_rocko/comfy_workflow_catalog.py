@@ -13,6 +13,7 @@ from .comfy_placement import normalize_policy
 import hashlib
 import json
 import re
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -440,6 +441,7 @@ class ComfyWorkflowCatalog:
             if recovery_database_path is None
             else recovery_database_path
         )
+        self._mutation_lock = threading.RLock()
         self.recovery_journal = ComfyWorkflowRecoveryJournal(recovery_path)
         self.recover_pending_references()
 
@@ -457,6 +459,33 @@ class ComfyWorkflowCatalog:
         placement_policy=None,
     ) -> Mapping[str, Any]:
         """Create at revision zero or replace one exact current revision."""
+
+        with self._mutation_lock:
+            return self._save_locked(
+                workflow_id=workflow_id,
+                owner_id=owner_id,
+                name=name,
+                description=description,
+                tags=tags,
+                workflow=workflow,
+                expected_revision=expected_revision,
+                idempotency_key=idempotency_key,
+                placement_policy=placement_policy,
+            )
+
+    def _save_locked(
+        self,
+        *,
+        workflow_id: str,
+        owner_id: str,
+        name: str,
+        description: str,
+        tags: Sequence[str],
+        workflow: Mapping[str, Any],
+        expected_revision: int,
+        idempotency_key: str,
+        placement_policy=None,
+    ) -> Mapping[str, Any]:
 
         catalog_id = _workflow_id(workflow_id)
         owner = _owner_id(owner_id)
@@ -966,6 +995,22 @@ class ComfyWorkflowCatalog:
         idempotency_key: str,
         confirmation: str,
     ) -> Mapping[str, Any]:
+        with self._mutation_lock:
+            return self._delete_locked(
+                workflow_id=workflow_id,
+                expected_revision=expected_revision,
+                idempotency_key=idempotency_key,
+                confirmation=confirmation,
+            )
+
+    def _delete_locked(
+        self,
+        *,
+        workflow_id: str,
+        expected_revision: int,
+        idempotency_key: str,
+        confirmation: str,
+    ) -> Mapping[str, Any]:
         catalog_id = _workflow_id(workflow_id)
         revision = _positive(expected_revision, "expected_revision")
         key = normalize_product_idempotency_key(idempotency_key)
@@ -1419,11 +1464,12 @@ class ComfyWorkflowCatalog:
         return self._recover_pending(skip_damaged=True)
 
     def _recover_pending(self, *, skip_damaged: bool) -> Mapping[str, int]:
-        with self.recovery_journal.exclusive() as recovery:
-            committed, uncommitted = self._recover_pending_locked(
-                recovery,
-                skip_damaged=skip_damaged,
-            )
+        with self._mutation_lock:
+            with self.recovery_journal.exclusive() as recovery:
+                committed, uncommitted = self._recover_pending_locked(
+                    recovery,
+                    skip_damaged=skip_damaged,
+                )
         if committed or uncommitted:
             self._log(
                 "comfy.workflow_catalog.recovered",
