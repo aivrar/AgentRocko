@@ -1017,14 +1017,21 @@ export class CanvasDocumentClient {
     const epoch = this._epoch;
     const { controller, unlink } = this._ownedController(signal);
     const previous = this._snapshot;
-    const run = this._canvasClient.snapshot(this.canvasId, {
-      signal: controller.signal
-    }).then((snapshot) => {
-      if (this._disposed || epoch !== this._epoch) return this._snapshot;
-      this._snapshot = snapshot;
-      if (snapshot !== previous) this._notifyAll(snapshot, previous);
-      return snapshot;
-    });
+    let run;
+    try {
+      run = this._canvasClient.snapshot(this.canvasId, {
+        signal: controller.signal
+      }).then((snapshot) => {
+        if (this._disposed || epoch !== this._epoch) return this._snapshot;
+        this._snapshot = snapshot;
+        if (snapshot !== previous) this._notifyAll(snapshot, previous);
+        return snapshot;
+      });
+    } catch (error) {
+      unlink();
+      this._activeControllers.delete(controller);
+      return Promise.reject(error);
+    }
     const tracked = run.finally(() => {
       unlink();
       this._activeControllers.delete(controller);
@@ -1138,12 +1145,13 @@ export class CanvasDocumentClient {
       this._assertUsable();
       return task(controller.signal);
     });
-    this._mutationTail = run.catch(() => {}).finally(() => {
+    const tracked = run.finally(() => {
       this._queuedMutations -= 1;
       unlink();
       this._activeControllers.delete(controller);
     });
-    return run;
+    this._mutationTail = tracked.catch(() => {});
+    return tracked;
   }
 
   async _refreshAfterExternalChange(signal) {

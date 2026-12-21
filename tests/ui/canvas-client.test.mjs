@@ -364,3 +364,42 @@ test("document change checks replace state on a generation resync", async () => 
   assert.equal(updated.generation, GENERATION_B);
   assert.equal(updated.revision, 2);
 });
+
+test("refresh cleans up owned controller on concurrency limit and sequential apply works with maxMutationQueue=1", async () => {
+  let releaseBlocker;
+  const blockerGate = new Promise((resolve) => { releaseBlocker = resolve; });
+  let revision = 1;
+  let firstCall = true;
+  const applicationClient = {
+    async invoke(path, options) {
+      if (path.startsWith("/canvases?action=snapshot")) {
+        if (firstCall) {
+          firstCall = false;
+          await blockerGate;
+        }
+        return canvasSnapshot({ revision });
+      }
+      if (path.startsWith("/canvases/actions")) {
+        revision += 1;
+        return receipt(revision, options.body.command_id);
+      }
+      throw new Error(`unexpected path ${path}`);
+    }
+  };
+  const canvas = new CanvasClient(applicationClient, { maxActiveRequests: 1 });
+  const blocker = canvas.snapshot("canvas-1");
+  const document = canvas.openDocument("canvas-1", { maxMutationQueue: 1 });
+  const ac = new AbortController();
+  await assert.rejects(
+    () => document.refresh({ signal: ac.signal }),
+    (error) => error instanceof CanvasClientError && error.code === "canvases.client_concurrency_limit"
+  );
+  assert.equal(document._activeControllers.size, 0);
+  releaseBlocker();
+  await blocker;
+  await document.refresh();
+  await document.apply({ commandId: "seq-1", changes: { viewport: { x: 1, y: 1, zoom: 1 } } });
+  await document.apply({ commandId: "seq-2", changes: { viewport: { x: 2, y: 2, zoom: 1 } } });
+  assert.equal(document._queuedMutations, 0);
+  assert.equal(document._activeControllers.size, 0);
+});
