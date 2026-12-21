@@ -277,6 +277,10 @@ export class WorkspaceRegistry {
     return this._handles.size;
   }
 
+  get disposed() {
+    return this._disposed;
+  }
+
   get hotSize() {
     return Array.from(this._handles.values()).filter((handle) => handle.hot).length;
   }
@@ -356,10 +360,13 @@ export class WorkspaceRegistry {
   }
 
   _evictHot(handle) {
-    this._suspendHandle(handle);
-    handle.hot = false;
-    handle.snapshot = null;
-    handle.state = "cold";
+    try {
+      this._suspendHandle(handle);
+    } finally {
+      handle.hot = false;
+      handle.snapshot = null;
+      handle.state = "cold";
+    }
   }
 
   _cleanEvictionCandidate({ hotOnly, exclude = null, allowActive = null }) {
@@ -605,15 +612,15 @@ export class WorkspaceRegistry {
       this._assertSelectionEpoch(selectionEpoch);
       const previous = this.activeHandle;
       const hotCandidate = this._hotRoomCandidate(handle, previous);
-      if (previous && previous !== handle) this._suspendHandle(previous);
-      if (hotCandidate !== null) {
+      if (previous && previous !== handle) {
         if (hotCandidate === previous) {
-          hotCandidate.hot = false;
-          hotCandidate.snapshot = null;
-          hotCandidate.state = "cold";
+          this._evictHot(previous);
         } else {
-          this._evictHot(hotCandidate);
+          this._suspendHandle(previous);
         }
+      }
+      if (hotCandidate !== null && hotCandidate !== previous) {
+        this._evictHot(hotCandidate);
       }
       if (
         previous === handle &&

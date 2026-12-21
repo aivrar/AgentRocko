@@ -16,7 +16,7 @@ export function browserToolsDraft() {
     snapshotLabel: "", snapshotId: "", snapshotPage: null, savedSnapshot: null, selectors: "main; header; nav",
     planKind: "browser", planDocument: "{}", planSchema: '{"type":"object","properties":{},"additionalProperties":false}', planPrevious: "", planResult: null,
     harId: "", recipeTitle: "", recipeOrigin: "", recipePage: null,
-    recipe: null, recipeId: "", recipeOperation: "", recipeInputs: {}, recipePreview: null };
+    recipe: null, recipeId: "", recipeOperation: "", recipeInputs: Object.create(null), recipePreview: null };
 }
 
 const RESEARCH_PROVIDERS = [["duckduckgo", "DuckDuckGo"], ["google", "Google"], ["bing", "Bing"], ["brave", "Brave"]];
@@ -246,24 +246,29 @@ export function renderBrowserTools({ draft, ready, snapshot, run, onError, artif
     recipes.append(el("h4", draft.recipe.title));
     if (draft.recipe.omitted_operations) recipes.append(el("p", `${draft.recipe.omitted_operations} requests omitted at the 64-operation limit. Use a shorter capture to include them.`, "canvas-notice"));
     const choose = field(recipes, "Request", "recipeOperation", draft.recipe.operations.map(op => [op.id, `${op.method} ${op.path}`]));
-    choose.addEventListener("change", () => { draft.recipeInputs = {}; draft.recipePreview = null; redraw(); });
+    choose.addEventListener("change", () => { draft.recipeInputs = Object.create(null); draft.recipePreview = null; redraw(); });
     const selected = draft.recipe.operations.find(op => op.id === draft.recipeOperation);
     if (selected?.sensitive_query) recipes.append(el("p", "This request requires credentials. Use a separately authorized browser workflow.", "canvas-notice"));
     else if (selected) {
+      const readRecipeInput = (name) => (draft.recipeInputs && Object.hasOwn(draft.recipeInputs, name) ? draft.recipeInputs[name] : "");
       for (const name of selected.query_names) {
         const label = el("label", "", "canvas-editor-field");
         label.append(el("span", `Parameter · ${name}`));
         const control = el("input", "", "canvas-input");
         control.setAttribute("aria-label", `Parameter · ${name}`);
-        control.maxLength = 512; control.value = draft.recipeInputs[name] || ""; control.disabled = !ready;
+        control.maxLength = 512; control.value = readRecipeInput(name); control.disabled = !ready;
         control.addEventListener("input", () => {
-          draft.recipeInputs[name] = control.value; draft.recipePreview = null;
+          if (!draft.recipeInputs || Object.getPrototypeOf(draft.recipeInputs) !== null) {
+            draft.recipeInputs = Object.assign(Object.create(null), draft.recipeInputs || {});
+          }
+          Object.defineProperty(draft.recipeInputs, name, { value: control.value, writable: true, enumerable: true, configurable: true });
+          draft.recipePreview = null;
           recipes.querySelector('[aria-label="Reviewed request URL"]')?.remove();
         });
         label.append(control); recipes.append(label);
       }
       action(actions(recipes), "Preview request", () => ({ action: "recipe.preview", artifact_id: draft.recipeId,
-        operation_id: selected.id, inputs: Object.fromEntries(selected.query_names.map(name => [name, draft.recipeInputs[name] || ""])) }));
+        operation_id: selected.id, inputs: Object.fromEntries(selected.query_names.map(name => [name, readRecipeInput(name)])) }));
     }
     if (draft.recipePreview) {
       const preview = el("textarea", "", "canvas-input"); preview.readOnly = true; preview.rows = 3;

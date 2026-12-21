@@ -255,7 +255,10 @@ function empty(title, copy) {
 }
 
 function errorCopy(error) {
-  return boundedText(error?.message || "The information could not be loaded.", "error", 1024);
+  const raw = typeof error?.message === "string" && error.message.trim()
+    ? error.message.trim()
+    : "The information could not be loaded.";
+  return raw.length > 1024 ? `${raw.slice(0, 1021)}...` : raw;
 }
 
 function mountRenderer(deps, initialState, drawFactory, loadFactory, { reloadOnProductState = true } = {}) {
