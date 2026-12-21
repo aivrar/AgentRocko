@@ -10302,15 +10302,20 @@ class OrchestratorFabric:
                 self.harness_behavior_dispositions_error = (
                     "RetainedSourceInventoryUnavailable"
                 )
-            try:
-                self.harness_required_tool_dispositions = (
-                    HarnessRequiredToolDispositionLedger(
-                        donor_library_root,
-                        repository_root=self.source_root,
+            if self.harness_required_tool_source_library is not None:
+                try:
+                    self.harness_required_tool_dispositions = (
+                        HarnessRequiredToolDispositionLedger(
+                            donor_library_root,
+                            repository_root=self.source_root,
+                        )
                     )
+                except Exception as exc:
+                    self.harness_required_tool_dispositions_error = type(exc).__name__
+            else:
+                self.harness_required_tool_dispositions_error = (
+                    "RetainedSourceInventoryUnavailable"
                 )
-            except Exception as exc:
-                self.harness_required_tool_dispositions_error = type(exc).__name__
             try:
                 self.donor_source_archive = DonorSourceArchive(
                     self.source_root / "config" / "product" / "donor-source"

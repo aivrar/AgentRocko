@@ -683,10 +683,9 @@ class HarnessSettingsStore:
         bounded_identifier(command_id, "command_id")
         bounded_identifier(actor_id, "actor_id")
         # Scope command receipts to the actor without retaining arbitrary strings
-        # in document IDs. The durable store checks exact payload identity.
+        # in document IDs. The durable store checks exact payload identity and
+        # runs before_commit once inside BEGIN IMMEDIATE right before COMMIT.
         command = "harness-" + _hash([actor_id, command_id])
-        if before_commit is not None:
-            before_commit()
         if expected_revision == 0:
             row = self.store.create(DOCUMENT_ID, settings, document_schema=DOCUMENT_SCHEMA,
                 document_schema_version=1, command_id=command, before_commit=before_commit)

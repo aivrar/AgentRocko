@@ -70,7 +70,7 @@ def release_asset(component: str, payload: bytes) -> tuple[str, str, int | None,
         return version, f"https://x.ai/cli/grok-{version}-linux-x86_64.gz", None, None
     document = json.loads(payload)
     if component == "cli.antigravity":
-        from urllib.parse import urlsplit
+        from urllib.parse import unquote, urlsplit
         url = document.get("url")
         sha512 = document.get("sha512")
         if (
@@ -80,6 +80,16 @@ def release_asset(component: str, payload: bytes) -> tuple[str, str, int | None,
         ):
             raise ValueError("Antigravity release manifest lacks a valid URL or SHA-512 digest")
         parsed = urlsplit(url)
+        prefix = "/antigravity-public/antigravity-cli/"
+        suffix = "/linux-x64/cli_linux_x64.tar.gz"
+        middle = (
+            parsed.path[len(prefix) : -len(suffix)]
+            if parsed.path.startswith(prefix)
+            and parsed.path.endswith(suffix)
+            and len(parsed.path) > len(prefix) + len(suffix)
+            else ""
+        )
+        segments = middle.split("/") if middle else []
         if (
             parsed.scheme != "https"
             or parsed.hostname != "storage.googleapis.com"
@@ -88,8 +98,16 @@ def release_asset(component: str, payload: bytes) -> tuple[str, str, int | None,
             or parsed.port not in (None, 443)
             or parsed.query
             or parsed.fragment
-            or not parsed.path.startswith("/antigravity-public/antigravity-cli/")
-            or not parsed.path.endswith("/linux-x64/cli_linux_x64.tar.gz")
+            or "%" in parsed.path
+            or "\\" in parsed.path
+            or unquote(parsed.path) != parsed.path
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in url)
+            or not segments
+            or any(
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", seg)
+                or seg in {".", ".."}
+                for seg in segments
+            )
         ):
             raise ValueError("Antigravity release URL is outside the official Google storage path")
         return version, url, None, "sha512:" + sha512

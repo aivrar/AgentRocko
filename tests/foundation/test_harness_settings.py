@@ -40,10 +40,10 @@ def test_cancel_before_commit_rolls_back_create_and_save(tmp_path):
         checks = []
         def cancel():
             checks.append(1)
-            if len(checks) == 2:
-                raise RuntimeError("cancelled at commit")
+            raise RuntimeError("cancelled at commit")
         with pytest.raises(RuntimeError, match="cancelled at commit"):
             store.save(settings(), expected_revision=revision, command_id=f"cancel-{revision}", actor_id="operator", before_commit=cancel)
+        assert len(checks) == 1
         assert store.snapshot()["revision"] == revision
         store.save(defaults(), expected_revision=revision, command_id=f"save-{revision}", actor_id="operator")
 
