@@ -312,11 +312,11 @@ class TranscriptionOperations:
             if protocol is not None:
                 snapshot, attempt = self._bind(snapshot, identity, protocol)
                 fields.update(submission_id=attempt["submission_id"], binding_json=_json(attempt["binding"], 4096).decode())
-            lifetime.remaining_seconds(submitted=False)
-            submitted = True
             remaining = lifetime.remaining_seconds(submitted=False)
             upload_budget = max(0.05, remaining - min(30.0, remaining * 0.1))
-            upstream = self._client(context, lifetime, maximum=upload_budget).upload_audio_artifact(
+            upload_client = self._client(context, lifetime, maximum=upload_budget)
+            submitted = True
+            upstream = upload_client.upload_audio_artifact(
                 "/api/transcribe/upload", fields=fields, filename=filename, media_type=identity["media_type"],
                 size_bytes=identity["size_bytes"], chunks=self.artifacts.iter_range(identity["input_artifact_id"]), lifetime=lifetime)
             receipt = self._receipt(upstream, attempt) if attempt is not None else None
