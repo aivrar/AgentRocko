@@ -4,7 +4,12 @@ import { cliModelRows, cliReasoningLevels, waitingForPrimary } from "./setup-opt
 /** GC: the Windows guardian answered this ask: its options.status is newer than the one read before asking, and its
  * last answer is for this option. The request file is gone before the person answers, so that alone says nothing. */
 export function guardianAnswered(before, read, option) {
-  return Boolean(read?.available && !read.pending && read.written_at_ns && read.written_at_ns !== before
+  const parseNs = value => (typeof value === "string" && /^[0-9]{1,24}$/.test(value) ? BigInt(value) : null);
+  const nextNs = parseNs(read?.written_at_ns);
+  const prevNs = before === null ? null : parseNs(before);
+  if (before !== null && prevNs === null) return false;
+  return Boolean(read?.available && !read.pending && nextNs !== null
+    && (prevNs === null || nextNs > prevNs)
     && read.last?.option === option);
 }
 
@@ -301,8 +306,13 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       startFeedback.textContent = "Asked the Windows guardian. Answer its question in Windows; this shows what it confirms.";
       try {
         // The guardian's last answer before this ask: only a newer one for this option is the answer.
-        const before = (await readStartOptions())?.written_at_ns ?? null;
+        const baseline = await readStartOptions();
         if (!active || linuxHost()) return;
+        if (!baseline?.available) {
+          startFeedback.textContent = baseline?.reason || "Could not confirm the Windows guardian status before asking.";
+          return;
+        }
+        const before = baseline.written_at_ns ?? null;
         await request({ action: "endpoints.guardian_option", option, value }, true);
         // The guardian answers once the person has: read its confirmed state for up to 5 minutes.
         for (let round = 0; round < 100 && active; round += 1) {

@@ -517,6 +517,10 @@ class CreatorProductionRuntime:
             attempts[-1]['state'] = 'superseded_before_admission'
             new = True
         if rendered is not None and rendered['state'] in {'failed', 'cancelled'}:
+            if not self._owns_render(row, rendered['operation_id']):
+                raise ApplicationServiceError('production.render_paused',
+                    'The adopted render failed or was cancelled. Adopted renders are observed only; '
+                    'start a new production if you want a new render.', status=409)
             if not retry_failed:
                 raise ApplicationServiceError('production.render_paused',
                     'Render failed or was cancelled. Inspect the saved render ID, then resume '

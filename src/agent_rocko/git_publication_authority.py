@@ -678,6 +678,13 @@ class ReviewedGitPublicationAuthority:
                     )
                 record = observed
             else:
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM git_publication_plans"
+                ).fetchone()[0]
+                if count >= MAX_GIT_PUBLICATION_PAGE:
+                    raise GitPublicationAuthorityConflict(
+                        "reviewed publication catalog reached its capacity limit"
+                    )
                 revision = self._next_revision(connection)
                 connection.execute(
                     "INSERT INTO git_publication_plans("

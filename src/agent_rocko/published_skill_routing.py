@@ -254,6 +254,9 @@ def load_published_skill_route_manifest(
     for row in rows:
         if not isinstance(row, Mapping) or set(row) != expected:
             raise PublishedSkillRoutingError("published skill assignment fields differ")
+        raw_tools = row["approved_tool_ids"]
+        if isinstance(raw_tools, (str, bytes, bytearray)) or not isinstance(raw_tools, Sequence):
+            raise PublishedSkillRoutingError("approved_tool_ids must be an array")
         assignments.append(
             PublishedSkillRouteAssignment(
                 assignment_id=row["assignment_id"],
@@ -261,7 +264,7 @@ def load_published_skill_route_manifest(
                 role_id=row["role_id"],
                 skill_id=row["skill_id"],
                 package_manifest_sha256=row["package_manifest_sha256"],
-                approved_tool_ids=tuple(row["approved_tool_ids"]),
+                approved_tool_ids=tuple(raw_tools),
                 review_evidence_sha256=row["review_evidence_sha256"],
             )
         )
@@ -502,13 +505,18 @@ class PublishedSkillRouteAuthority:
             raise PublishedSkillRouteIntegrityError(
                 "stored published skill route assignment fields differ"
             )
+        raw_tools = value["approved_tool_ids"]
+        if isinstance(raw_tools, (str, bytes, bytearray)) or not isinstance(raw_tools, Sequence):
+            raise PublishedSkillRouteIntegrityError(
+                "stored published skill route approved_tool_ids must be an array"
+            )
         assignment = PublishedSkillRouteAssignment(
             assignment_id=value["assignment_id"],
             phase=value["phase"],
             role_id=value["role_id"],
             skill_id=value["skill_id"],
             package_manifest_sha256=value["package_manifest_sha256"],
-            approved_tool_ids=tuple(value["approved_tool_ids"]),
+            approved_tool_ids=tuple(raw_tools),
             review_evidence_sha256=value["review_evidence_sha256"],
         )
         compose_published_skill_routing_policy(
