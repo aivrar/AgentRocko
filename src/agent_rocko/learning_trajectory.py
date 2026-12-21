@@ -172,10 +172,13 @@ class LearningTrajectoryStep:
         expected = frozenset(cls.__dataclass_fields__)
         if frozenset(value) != expected:
             raise ValueError("learning step has incorrect fields")
+        evidence = value["evidence_sha256"]
+        if isinstance(evidence, (str, bytes, bytearray)) or not isinstance(evidence, Sequence):
+            raise TypeError("evidence_sha256 must be an array")
         return cls(
             **{
                 **dict(value),
-                "evidence_sha256": tuple(value["evidence_sha256"]),
+                "evidence_sha256": tuple(evidence),
             }
         )
 
@@ -312,6 +315,10 @@ class LearningTrajectory:
         expected = frozenset(cls.__dataclass_fields__)
         if frozenset(value) != expected:
             raise ValueError("learning trajectory has incorrect fields")
+        for field in ("source_event_sha256", "artifact_sha256", "steps", "reviewer_ids"):
+            seq = value[field]
+            if isinstance(seq, (str, bytes, bytearray)) or not isinstance(seq, Sequence):
+                raise TypeError(f"{field} must be an array")
         return cls(
             **{
                 **dict(value),
@@ -353,6 +360,14 @@ class LearningTrajectoryNormalizer:
         started_at_ns: int,
         completed_at_ns: int,
     ) -> LearningTrajectory:
+        for field, seq in (
+            ("source_event_sha256", source_event_sha256),
+            ("artifact_sha256", artifact_sha256),
+            ("steps", steps),
+            ("reviewer_ids", reviewer_ids),
+        ):
+            if isinstance(seq, (str, bytes, bytearray)) or not isinstance(seq, Sequence):
+                raise TypeError(f"{field} must be an array")
         normalized_steps = tuple(steps)
         return LearningTrajectory(
             LEARNING_TRAJECTORY_SCHEMA_VERSION,
