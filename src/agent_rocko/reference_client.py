@@ -662,6 +662,7 @@ class AgentRockoClient:
                 offset = end
                 ranges += 1
         if not _file_matches(partial, size_bytes, sha256):
+            partial.unlink(missing_ok=True)
             raise AgentRockoClientError("downloaded artifact failed final verification")
         partial.replace(target)
         return ArtifactDownloadReceipt(
@@ -841,7 +842,7 @@ def _token_from_args(args: argparse.Namespace) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Independent Agent Rocko API client")
-    parser.add_argument("--url", default=default_agent_rocko_url())
+    parser.add_argument("--url", default=None)
     parser.add_argument("--ca-cert", type=Path, help="Trust only the supplied AR network CA for this client")
     parser.add_argument("--token", help=argparse.SUPPRESS)
     parser.add_argument("--token-env", default="AR_API_TOKEN")
@@ -876,8 +877,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     download.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)
     try:
+        base_url = args.url if args.url is not None else default_agent_rocko_url()
         client = AgentRockoClient(
-            _token_from_args(args), base_url=args.url, timeout_seconds=args.timeout, ca_certificate=args.ca_cert
+            _token_from_args(args), base_url=base_url, timeout_seconds=args.timeout, ca_certificate=args.ca_cert
         )
         if args.command == "discover":
             result: Any = client.discover()
