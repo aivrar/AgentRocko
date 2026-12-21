@@ -78,10 +78,12 @@ const COUNT_TURNS = 32;
 export function createSavedToolCounter(applicationClient, onChange, now = () => Date.now()) {
   const seen = new Map();
   let disposed = false;
-  async function read(capsule, requestId, state, ended) {
+  async function read(capsule, requestId, state) {
+    const readForEnd = state.endedSeen;
     state.reading = true;
     state.readAtMs = now();
     state.more = false;
+    state.finalPending = false;
     try {
       for (let pages = 0; pages < COUNT_PAGES_PER_READ; pages += 1) {
         const query = new URLSearchParams({ action: "saved_chat_activity", capsule_id: capsule.capsuleId,
@@ -96,7 +98,7 @@ export function createSavedToolCounter(applicationClient, onChange, now = () => 
         state.next = page.next_sequence;
         state.known = true;
         state.more = page.has_more;
-        if (!page.has_more) { state.complete = ended; break; }
+        if (!page.has_more) { state.complete = readForEnd && !state.finalPending; break; }
       }
     } catch { /* A record that can't be read or verified shows no new count. The next read tries again. */
     } finally {
@@ -112,11 +114,15 @@ export function createSavedToolCounter(applicationClient, onChange, now = () => 
       if (!state) {
         if (seen.size >= COUNT_TURNS) seen.delete(seen.keys().next().value);
         state = { next: 0, tools: 0, lastAtMs: null, known: false, complete: false, more: false, reading: false,
-          readAtMs: -Infinity };
+          endedSeen: false, finalPending: false, readAtMs: -Infinity };
         seen.set(key, state);
       }
-      if (!state.complete && !state.reading && now() - state.readAtMs >= (state.more ? 0 : COUNT_REFRESH_MS)) {
-        void read(capsule, requestId, state, ended);
+      if (ended && !state.endedSeen) {
+        state.endedSeen = true;
+        state.finalPending = true;
+      }
+      if (!state.complete && !state.reading && (state.more || state.finalPending || now() - state.readAtMs >= COUNT_REFRESH_MS)) {
+        void read(capsule, requestId, state);
       }
       return state.known ? { tools: state.tools, lastAtMs: state.lastAtMs } : null;
     },

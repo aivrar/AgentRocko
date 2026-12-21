@@ -241,6 +241,8 @@ class _ExternalModelExecutor:
         except ModelRouteBusy as exc:
             raise ModelRouteExecutionUnavailable("capacity_exhausted", str(exc)) from exc
         except ModelProviderError as exc:
+            if exc.code == "route_missing":
+                raise ModelRouteExecutionUnavailable("route_missing", str(exc)) from exc
             if exc.code in {"model_unloaded", "model_configuration_changed", "route_unhealthy"}:
                 raise ModelRouteExecutionUnavailable("route_unhealthy", str(exc)) from exc
             raise
