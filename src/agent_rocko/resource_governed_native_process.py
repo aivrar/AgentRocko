@@ -443,22 +443,22 @@ class ResourceGovernedNativeProcessRunner:
                 admitted_receipt=admitted_receipt,
                 release_receipt=True,
             )
-        except BaseException:
-            try:
-                view = self.broker.lease_view(admitted_receipt.lease_id)
-                if view.status == "active":
-                    _retry_resource_cleanup(
-                        self._release, receipt=admitted_receipt,
-                        reason="admitted_native_preflight_failed",
-                    )
-            except (GlobalResourceBrokerError, sqlite3.Error) as error:
-                note_failure("native_process.lease_release_failed",
-                             "A native process's resource claim could not be released after a failed run, so it "
-                             "may stay held until it expires.",
-                             component="resource_governed_native_process", error=error,
-                             code="native_process.lease_release_failed", kind="resource",
-                             correlation={"operation_id": admitted_receipt.request.operation_id})
-                pass
+        except BaseException as error:
+            if getattr(error, "native_process_stopped", True):
+                try:
+                    view = self.broker.lease_view(admitted_receipt.lease_id)
+                    if view.status == "active":
+                        _retry_resource_cleanup(
+                            self._release, receipt=admitted_receipt,
+                            reason="admitted_native_preflight_failed",
+                        )
+                except (GlobalResourceBrokerError, sqlite3.Error) as release_error:
+                    note_failure("native_process.lease_release_failed",
+                                 "A native process's resource claim could not be released after a failed run, so it "
+                                 "may stay held until it expires.",
+                                 component="resource_governed_native_process", error=release_error,
+                                 code="native_process.lease_release_failed", kind="resource",
+                                 correlation={"operation_id": admitted_receipt.request.operation_id})
             raise
 
     def run_borrowed(
@@ -799,6 +799,27 @@ class ResourceGovernedNativeProcessRunner:
                         primary_error = cleanup_error
                     else:
                         primary_error.add_note(f"Native launch guard cleanup failed: {cleanup_error}")
+            if self.containment is not None and contained_record is not None:
+                try:
+                    _, survivor = self.containment.stop_exact(
+                        contained_record,
+                        observed_at_ns=max(self.clock_ns(), 1),
+                        graceful_timeout_seconds=0,
+                    )
+                    if survivor is not None:
+                        process_stopped = False
+                        raise RuntimeError(
+                            "native process survived terminal lifecycle reporting"
+                        )
+                except BaseException as cleanup_error:
+                    process_stopped = False
+                    if primary_error is None:
+                        primary_error = cleanup_error
+                    elif hasattr(primary_error, "add_note"):
+                        primary_error.add_note(
+                            "native process containment cleanup failed: "
+                            f"{cleanup_error}"
+                        )
             if (
                 process_bound
                 and process_stopped
@@ -823,27 +844,6 @@ class ResourceGovernedNativeProcessRunner:
                     elif hasattr(primary_error, "add_note"):
                         primary_error.add_note(
                             f"native process cleanup confirmation failed: {cleanup_error}"
-                        )
-            if self.containment is not None and contained_record is not None:
-                try:
-                    _, survivor = self.containment.stop_exact(
-                        contained_record,
-                        observed_at_ns=max(self.clock_ns(), 1),
-                        graceful_timeout_seconds=0,
-                    )
-                    if survivor is not None:
-                        process_stopped = False
-                        raise RuntimeError(
-                            "native process survived terminal lifecycle reporting"
-                        )
-                except BaseException as cleanup_error:
-                    process_stopped = False
-                    if primary_error is None:
-                        primary_error = cleanup_error
-                    elif hasattr(primary_error, "add_note"):
-                        primary_error.add_note(
-                            "native process containment cleanup failed: "
-                            f"{cleanup_error}"
                         )
             if release_receipt and (process is None or process_stopped):
                 try:

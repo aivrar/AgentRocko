@@ -961,7 +961,11 @@ def build_placement_plan(
         )
 
     if policy["require_all"]:
-        unused = [item["name"] for item in selected if item["stable_id"] not in used]
+        unused = [
+            item["name"]
+            for item in selected
+            if item.get("physical_id") != "cpu" and item["stable_id"] not in used
+        ]
         if unused:
             blockers.append("require_all is enabled but no component was assigned to: " + ", ".join(unused))
 
@@ -1009,7 +1013,9 @@ def build_placement_plan(
         "summary": {
             "component_count": len(components),
             "assigned_count": len(assignments),
-            "eligible_gpu_count": len(selected),
+            "eligible_gpu_count": sum(
+                1 for item in selected if item.get("physical_id") != "cpu"
+            ),
             "used_gpu_count": sum(
                 item["stable_id"] in used
                 for item in selected

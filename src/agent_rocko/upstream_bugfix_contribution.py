@@ -447,14 +447,20 @@ def apply_contribution_edits(original: str, edits: Any, *, path: str) -> str:
     current = _content(original, path)
     checked = _validate_edits(edits, path)
     for edit_index, edit in enumerate(checked, start=1):
-        matches = current.count(edit["find"])
-        if matches == 0:
+        needle = edit["find"]
+        first = current.find(needle)
+        if first == -1:
             raise UpstreamContributionError(f"{path}: edit #{edit_index} target text was not found in the file")
+        # Count overlapping occurrences too (str.count only counts non-overlapping matches).
+        matches = 1
+        pos = first
+        while (pos := current.find(needle, pos + 1)) != -1:
+            matches += 1
         if matches > 1:
             raise UpstreamContributionError(
                 f"{path}: edit #{edit_index} target text matched {matches} times; include more surrounding context"
             )
-        current = current.replace(edit["find"], edit["replacement"], 1)
+        current = current.replace(needle, edit["replacement"], 1)
     return _content(current, path)
 
 
