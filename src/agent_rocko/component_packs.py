@@ -3111,6 +3111,37 @@ class QualifiedComponentPackManager:
                 state = self.state_authority.load()
                 entry = state["components"].get(component_id)
                 if entry is None or entry["status"] not in {"installed", "disabled"}:
+                    if entry is None or entry["status"] == "absent":
+                        journal_path = self._release_root / f"{operation_id}.json"
+                        if journal_path.is_file() and not journal_path.is_symlink():
+                            journal = read_bounded_json(
+                                journal_path, max_bytes=MAX_COMPONENT_PACK_LOCK_BYTES
+                            )
+                            if (
+                                isinstance(journal, dict)
+                                and journal.get("phase") == "completed"
+                                and journal.get("component_id") == component_id
+                                and journal.get("operation_id") == operation_id
+                                and journal.get("lock_sha256") == lock_sha256
+                                and isinstance(journal.get("state_revision"), int)
+                                and not isinstance(journal.get("state_revision"), bool)
+                                and isinstance(journal.get("retained_shared_artifact_ids"), list)
+                                and isinstance(journal.get("retained_projection_count"), int)
+                                and not isinstance(journal.get("retained_projection_count"), bool)
+                            ):
+                                return {
+                                    "component_id": component_id,
+                                    "status": "absent",
+                                    "operation_id": operation_id,
+                                    "state_revision": journal["state_revision"],
+                                    "retained_shared_artifact_ids": journal[
+                                        "retained_shared_artifact_ids"
+                                    ],
+                                    "retained_projection_count": journal[
+                                        "retained_projection_count"
+                                    ],
+                                    "shared_blob_removal": True,
+                                }
                     raise ComponentPackError("component pack is not installed")
                 dependents = []
                 for catalog_entry in self.state_authority.catalog["components"]:
