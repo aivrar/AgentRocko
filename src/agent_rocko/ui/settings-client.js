@@ -7,7 +7,7 @@ const MAX_PAGE_SIZE = 100;
 const MAX_CHANGES = 128;
 const MAX_ACTIVE_REQUESTS = 4;
 const MAX_MUTATION_QUEUE = 16;
-const MAX_SEARCH_LENGTH = 512;
+const MAX_SEARCH_LENGTH = 128;
 const MAX_EVENT_SEQUENCE = Number.MAX_SAFE_INTEGER;
 const SETTING_KEY = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$/;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
@@ -111,7 +111,13 @@ function normalizeChanges(changes) {
   }
   const seen = new Set();
   return changes.map((change) => {
-    if (!change || typeof change !== "object" || !SETTING_KEY.test(change.key ?? "")) {
+    if (
+      !change ||
+      typeof change !== "object" ||
+      typeof change.key !== "string" ||
+      change.key.length > 128 ||
+      !SETTING_KEY.test(change.key)
+    ) {
       throw new TypeError("Settings change is invalid");
     }
     if (seen.has(change.key)) throw new TypeError("Settings change keys must be unique");
@@ -270,10 +276,11 @@ function defaultIdempotencyKey() {
 }
 
 function isConflict(error) {
-  return error?.status === 409 || [
+  if ([
     "settings.revision_conflict",
     "settings.idempotency_conflict"
-  ].includes(error?.code);
+  ].includes(error?.code)) return true;
+  return error?.status === 409 && !error?.code;
 }
 
 export class SettingsClientError extends Error {
@@ -354,7 +361,11 @@ export class SettingsClient {
     query.set("view", "effective");
     for (const scope of normalizedScopes) query.append("scopes", scopeText(scope));
     const selectedArea = optionalText(area, "area", 64);
-    const selectedSearch = optionalText(search, "search", MAX_SEARCH_LENGTH);
+    const rawSearch = optionalText(search, "search", MAX_SEARCH_LENGTH);
+    const selectedSearch = rawSearch === null ? null : rawSearch.trim();
+    if (selectedSearch !== null && (!selectedSearch || selectedSearch.length > MAX_SEARCH_LENGTH)) {
+      throw new TypeError("search is invalid");
+    }
     const selectedAfterKey = optionalText(afterKey, "afterKey", 128);
     if (selectedArea !== null) query.set("area", selectedArea);
     if (selectedSearch !== null) query.set("search", selectedSearch);
