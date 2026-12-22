@@ -3378,6 +3378,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
   function seekTo(absT, pushPlayhead) {
     if (destroyed) return;
     const seekWasPlaying = mode === 'timeline' ? isTimelinePlaying() : false;
+    const wasBlankHold = isBlankTimelineHold();
     clearDecodeTailHold();
     if (mode === 'timeline' && playlist.length && !isImageItem(playlist[playlistIdx])) {
       const requested = Math.max(0, +absT || 0);
@@ -3439,7 +3440,7 @@ export function createVmeLivePlayer({ root, timeline, render, api }) {
         }
         audioClockT = t;
         if (audioClockRunning) audioClockStartedAt = performance.now();
-      } else if (targetIdx !== playlistIdx) {
+      } else if (targetIdx !== playlistIdx || wasBlankHold || !primary().getAttribute('src')) {
         const wasPlaying = seekWasPlaying;
         loadPlaylistAt(targetIdx, intoClip, wasPlaying, t);
       } else {

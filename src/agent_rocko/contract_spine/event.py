@@ -120,7 +120,11 @@ def _identity_fields(
 
 
 def _validate_event_id(value: Any) -> tuple[str, ...]:
-    if isinstance(value, str) and bool(value):
+    if (
+        isinstance(value, str)
+        and bool(value)
+        and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in value)
+    ):
         return ()
     return ("$.event_id: must be a nonempty string",)
 

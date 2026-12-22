@@ -129,7 +129,11 @@ def _validate_opaque_id(value: Any, field: str) -> tuple[str, ...]:
 
 
 def _is_nonempty_string(value: Any) -> bool:
-    return isinstance(value, str) and bool(value)
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in value)
+    )
 
 
 def _raise_for_issues(issues: tuple[str, ...]) -> None:
