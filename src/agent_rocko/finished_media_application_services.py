@@ -218,8 +218,12 @@ def build_finished_media_application_service_bindings(
                 generation=_optional_text(payload, "generation"),
             )
             delivered = 0
+            truncated = False
+            next_cursor = page.after_cursor
             if page.replacement_snapshot is not None:
-                if emit(
+                if context.cancelled() or context.deadline_expired():
+                    truncated = True
+                elif emit(
                     ApplicationServiceStreamEvent(
                         1,
                         "media.finish.snapshot_replaced",
@@ -227,19 +231,28 @@ def build_finished_media_application_service_bindings(
                     )
                 ):
                     delivered = 1
+                else:
+                    truncated = True
             else:
                 for sequence, event in enumerate(page.events, 1):
+                    if context.cancelled() or context.deadline_expired():
+                        truncated = True
+                        break
                     if not emit(
                         ApplicationServiceStreamEvent(
                             sequence, "media.finish.event", event.as_dict()
                         )
                     ):
+                        truncated = True
                         break
                     delivered = sequence
+                    next_cursor = event.cursor
+            if not truncated:
+                next_cursor = page.next_cursor
             return {
                 "generation": page.generation,
-                "next_cursor": page.next_cursor,
-                "has_more": page.has_more,
+                "next_cursor": next_cursor,
+                "has_more": page.has_more or truncated,
                 "delivered_events": delivered,
             }
         except ApplicationServiceError:
