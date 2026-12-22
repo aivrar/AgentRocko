@@ -332,6 +332,71 @@ def _apply_event(
             grants=tuple(updated if item.grant_id == grant_id else item for item in snapshot.grants),
         )
 
+    if event_type == "agent_graph.visibility_granted_batch":
+        raw_grants = payload.get("grants")
+        raw_revocations = payload.get("revocations", ())
+        if not isinstance(raw_grants, (list, tuple)) or not 1 <= len(raw_grants) <= 4:
+            raise DurableAgentGraphConflict("visibility grant batch must contain 1-4 grants")
+        if not isinstance(raw_revocations, (list, tuple)) or len(raw_revocations) > 4:
+            raise DurableAgentGraphConflict("visibility revocation batch must contain at most 4 revocations")
+        capsules = _index(snapshot.capsules, "capsule_id")
+        grants_by_id = dict(_index(snapshot.grants, "grant_id"))
+        updated_grants: dict[str, AgentVisibilityGrant] = {}
+        for rev in raw_revocations:
+            if not isinstance(rev, Mapping):
+                raise DurableAgentGraphConflict("invalid batch revocation entry")
+            gid = rev.get("grant_id")
+            existing = grants_by_id.get(gid)
+            if existing is None or not existing.active:
+                raise DurableAgentGraphConflict("grant in batch revocation is missing or already revoked")
+            if rev.get("expected_grant_revision") != existing.revision:
+                raise DurableAgentGraphConflict("batch revocation grant revision mismatch")
+            revoked_at_ns = rev.get("revoked_at_ns")
+            if isinstance(revoked_at_ns, bool) or not isinstance(revoked_at_ns, int) or revoked_at_ns < existing.created_at_ns:
+                raise DurableAgentGraphConflict("batch revoked_at_ns is invalid")
+            revoked_obj = replace(existing, revoked_at_ns=revoked_at_ns, revision=existing.revision + 1)
+            updated_grants[gid] = revoked_obj
+            grants_by_id[gid] = revoked_obj
+        new_grants: list[AgentVisibilityGrant] = []
+        for raw in raw_grants:
+            grant = AgentVisibilityGrant.from_dict(raw)
+            if grant.graph_id != snapshot.graph_id or grant.revision != 0:
+                raise DurableAgentGraphIntegrityError("new grant identity is invalid")
+            if grant.subject_capsule_id not in capsules:
+                raise DurableAgentGraphConflict("subject capsule does not exist")
+            if grant.grantee_kind == "capsule" and grant.grantee_id not in capsules:
+                raise DurableAgentGraphConflict("grantee capsule does not exist")
+            if grant.grant_id in grants_by_id:
+                raise DurableAgentGraphConflict("grant_id already exists")
+            grants_by_id[grant.grant_id] = grant
+            new_grants.append(grant)
+        next_grants = tuple(updated_grants.get(item.grant_id, item) for item in snapshot.grants) + tuple(new_grants)
+        return _replace_snapshot(snapshot, last_event_hash=event_hash, grants=next_grants)
+
+    if event_type == "agent_graph.visibility_revoked_batch":
+        raw_revocations = payload.get("revocations")
+        if not isinstance(raw_revocations, (list, tuple)) or not 1 <= len(raw_revocations) <= 4:
+            raise DurableAgentGraphConflict("visibility revocation batch must contain 1-4 revocations")
+        grants_by_id = _index(snapshot.grants, "grant_id")
+        updated_grants: dict[str, AgentVisibilityGrant] = {}
+        for rev in raw_revocations:
+            if not isinstance(rev, Mapping):
+                raise DurableAgentGraphConflict("invalid batch revocation entry")
+            gid = rev.get("grant_id")
+            if gid in updated_grants:
+                raise DurableAgentGraphConflict("duplicate grant_id in revocation batch")
+            existing = grants_by_id.get(gid)
+            if existing is None or not existing.active:
+                raise DurableAgentGraphConflict("grant in batch revocation is missing or already revoked")
+            if rev.get("expected_grant_revision") != existing.revision:
+                raise DurableAgentGraphConflict("batch revocation grant revision mismatch")
+            revoked_at_ns = rev.get("revoked_at_ns")
+            if isinstance(revoked_at_ns, bool) or not isinstance(revoked_at_ns, int) or revoked_at_ns < existing.created_at_ns:
+                raise DurableAgentGraphConflict("batch revoked_at_ns is invalid")
+            updated_grants[gid] = replace(existing, revoked_at_ns=revoked_at_ns, revision=existing.revision + 1)
+        next_grants = tuple(updated_grants.get(item.grant_id, item) for item in snapshot.grants)
+        return _replace_snapshot(snapshot, last_event_hash=event_hash, grants=next_grants)
+
     if event_type == "agent_graph.team_created":
         team = AgentTeam.from_dict(payload.get("team"))
         if team.team_id in _index(snapshot.teams, "team_id"):
@@ -1429,6 +1494,44 @@ class DurableAgentGraphAuthority:
                 "grant_id": grant_id,
                 "expected_grant_revision": expected_grant_revision,
                 "revoked_at_ns": revoked_at_ns,
+            },
+        )
+
+    def create_visibility_grants_atomic(
+        self,
+        grants: Sequence[AgentVisibilityGrant],
+        *,
+        revocations: Sequence[Mapping[str, Any]] = (),
+        expected_graph_revision: int,
+        command_id: str,
+    ) -> DurableAgentGraphResult:
+        if not 1 <= len(grants) <= 4:
+            raise ValueError("Atomic visibility grant batch requires 1-4 grants")
+        return self._commit(
+            command_id=command_id,
+            event_type="agent_graph.visibility_granted_batch",
+            payload={
+                "expected_graph_revision": expected_graph_revision,
+                "grants": [grant.as_dict() for grant in grants],
+                "revocations": [dict(rev) for rev in revocations],
+            },
+        )
+
+    def revoke_visibility_grants_atomic(
+        self,
+        revocations: Sequence[Mapping[str, Any]],
+        *,
+        expected_graph_revision: int,
+        command_id: str,
+    ) -> DurableAgentGraphResult:
+        if not 1 <= len(revocations) <= 4:
+            raise ValueError("Atomic visibility revocation batch requires 1-4 revocations")
+        return self._commit(
+            command_id=command_id,
+            event_type="agent_graph.visibility_revoked_batch",
+            payload={
+                "expected_graph_revision": expected_graph_revision,
+                "revocations": [dict(rev) for rev in revocations],
             },
         )
 

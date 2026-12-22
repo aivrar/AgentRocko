@@ -2102,6 +2102,10 @@ class OrchestratorFabric:
                                if "capsule_ids" in payload else (payload_id("capsule_id"),)):
                 require_branch(capsule_id)
             return
+        if action in {"connect_roles", "disconnect_roles"}:
+            require_branch(payload_id("capsule_a"))
+            require_branch(payload_id("capsule_b"))
+            return
         if action == "grant":
             require_branch(payload_id("subject_capsule_id"))
             grantee_kind = payload.get("grantee_kind")
@@ -3387,6 +3391,214 @@ class OrchestratorFabric:
                 f"{100 * verified // max(total, 1)}%); ask again.")
         return RoutingStatusUnfinished(
             "Still checking this agent's history (verified; reading its unfinished work); ask again.")
+
+    def connect_roles(
+        self,
+        *,
+        capsule_a: str,
+        capsule_b: str,
+        preset: str = "message",
+        command_id: str,
+    ) -> dict[str, Any]:
+        """Atomically create a two-way least-privilege communication link between two active roles."""
+        from .role_links import (
+            connect_grant_id,
+            is_connect_grant_id,
+            ordered_pair,
+            permissions_for_preset,
+        )
+
+        a = _identifier(capsule_a, "capsule_a")
+        b = _identifier(capsule_b, "capsule_b")
+        lo, hi = ordered_pair(a, b)
+        perms = permissions_for_preset(preset)
+        cmd = _identifier(command_id, "command_id", maximum=128)
+
+        snapshot = self.agent_graph.snapshot()
+        by_id = {item.capsule_id: item for item in snapshot.capsules}
+        for cid in (lo, hi):
+            cap = by_id.get(cid)
+            if cap is None:
+                raise KeyError(cid)
+            if cap.status in {"archived", "terminated", "failed", "completed"}:
+                raise ValueError(f"Cannot connect archived or terminal role '{cid}'")
+
+        now_ns = max(time.time_ns(), 1)
+        existing_connect = [
+            g for g in snapshot.grants
+            if g.active
+            and is_connect_grant_id(g.grant_id)
+            and g.grantee_kind == "capsule"
+            and g.scope_kind == "capsule"
+            and {g.subject_capsule_id, g.grantee_id} == {lo, hi}
+        ]
+        # Idempotent no-op if both legs already exist with exact requested permissions
+        if (
+            len(existing_connect) == 2
+            and all(frozenset(g.permissions) == frozenset(perms) for g in existing_connect)
+        ):
+            return {
+                "schema_version": 1,
+                "pair": [lo, hi],
+                "preset": preset,
+                "permissions": list(perms),
+                "grants": [g.as_dict() for g in sorted(existing_connect, key=lambda x: x.grant_id)],
+                "graph_revision": snapshot.revision,
+                "already_connected": True,
+            }
+
+        revocations = [
+            {
+                "grant_id": g.grant_id,
+                "expected_grant_revision": g.revision,
+                "revoked_at_ns": max(now_ns, g.created_at_ns),
+            }
+            for g in existing_connect
+        ]
+        # If exact grant_ids were previously revoked (re-connecting with same preset), salt deterministically with revision
+        existing_all_ids = {g.grant_id for g in snapshot.grants}
+        legs: list[AgentVisibilityGrant] = []
+        for subject, grantee in ((hi, lo), (lo, hi)):
+            gid = connect_grant_id(lo, hi, subject_capsule_id=subject, grantee_id=grantee, preset=preset)
+            if gid in existing_all_ids:
+                gid = connect_grant_id(
+                    lo, hi, subject_capsule_id=subject, grantee_id=grantee, preset=preset
+                ) + f"-r{snapshot.revision}"
+            legs.append(
+                AgentVisibilityGrant(
+                    AGENT_GRAPH_SCHEMA_VERSION,
+                    AGENT_ROCKO_GRAPH_ID,
+                    gid,
+                    subject,
+                    "capsule",
+                    grantee,
+                    "capsule",
+                    subject,
+                    perms,
+                    now_ns,
+                    None,
+                    None,
+                    0,
+                )
+            )
+
+        result = self.agent_graph.create_visibility_grants_atomic(
+            legs,
+            revocations=revocations,
+            expected_graph_revision=snapshot.revision,
+            command_id=cmd,
+        )
+        self._emit(
+            level="INFO",
+            event_type="orchestrator.roles.connected",
+            message="Connected two roles atomically with least-privilege two-way grants.",
+            details={
+                "pair": [lo, hi],
+                "preset": preset,
+                "permissions": list(perms),
+                "grant_ids": [g.grant_id for g in legs],
+                "graph_revision": result.snapshot.revision,
+            },
+            outcome="connected",
+        )
+        return {
+            "schema_version": 1,
+            "pair": [lo, hi],
+            "preset": preset,
+            "permissions": list(perms),
+            "grants": [g.as_dict() for g in legs],
+            "graph_revision": result.snapshot.revision,
+            "already_connected": False,
+        }
+
+    def disconnect_roles(
+        self,
+        *,
+        capsule_a: str,
+        capsule_b: str,
+        command_id: str,
+    ) -> dict[str, Any]:
+        """Atomically revoke ONLY connect- grants between two roles, preserving all other grants."""
+        from .role_links import is_connect_grant_id, ordered_pair
+
+        a = _identifier(capsule_a, "capsule_a")
+        b = _identifier(capsule_b, "capsule_b")
+        lo, hi = ordered_pair(a, b)
+        cmd = _identifier(command_id, "command_id", maximum=128)
+
+        snapshot = self.agent_graph.snapshot()
+        active_connect = [
+            g for g in snapshot.grants
+            if g.active
+            and is_connect_grant_id(g.grant_id)
+            and g.grantee_kind == "capsule"
+            and g.scope_kind == "capsule"
+            and {g.subject_capsule_id, g.grantee_id} == {lo, hi}
+        ]
+        if not active_connect:
+            return {
+                "schema_version": 1,
+                "pair": [lo, hi],
+                "revoked_grant_ids": [],
+                "graph_revision": snapshot.revision,
+            }
+        now_ns = max(time.time_ns(), 1)
+        revocations = [
+            {
+                "grant_id": g.grant_id,
+                "expected_grant_revision": g.revision,
+                "revoked_at_ns": max(now_ns, g.created_at_ns),
+            }
+            for g in active_connect
+        ]
+        result = self.agent_graph.revoke_visibility_grants_atomic(
+            revocations,
+            expected_graph_revision=snapshot.revision,
+            command_id=cmd,
+        )
+        revoked_ids = sorted(g.grant_id for g in active_connect)
+        self._emit(
+            level="INFO",
+            event_type="orchestrator.roles.disconnected",
+            message="Disconnected two roles by revoking their two-way connect grants.",
+            details={
+                "pair": [lo, hi],
+                "revoked_grant_ids": revoked_ids,
+                "graph_revision": result.snapshot.revision,
+            },
+            outcome="disconnected",
+        )
+        return {
+            "schema_version": 1,
+            "pair": [lo, hi],
+            "revoked_grant_ids": revoked_ids,
+            "graph_revision": result.snapshot.revision,
+        }
+
+    def role_links(
+        self,
+        *,
+        principal_id: str,
+        capsule_id: str | None = None,
+    ) -> dict[str, Any]:
+        """List active inter-role communication links visible to this caller (no message content)."""
+        from .role_links import summarize_role_links
+
+        snapshot = self.agent_graph.snapshot()
+        if principal_id.startswith("first-party-ui:") or principal_id in {"user", "system"}:
+            readable = frozenset(item.capsule_id for item in snapshot.capsules)
+        else:
+            readable = frozenset(self._readable_capsule_ids(snapshot, principal_id))
+        if capsule_id is not None:
+            capsule_id = _identifier(capsule_id, "capsule_id")
+            if capsule_id not in readable:
+                raise PermissionError("Role links are not readable for the selected orchestrator")
+        return summarize_role_links(
+            snapshot,
+            capsule_id=capsule_id,
+            readable_capsule_ids=readable,
+            now_ns=max(time.time_ns(), 1),
+        )
 
     def grant_visibility(
         self,

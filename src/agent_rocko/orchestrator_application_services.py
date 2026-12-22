@@ -404,6 +404,8 @@ ORCHESTRATOR_MANAGEMENT_ACTIONS = (
     "profiles_save",
     "dispatch_schedules",
     "grant",
+    "connect_roles",
+    "disconnect_roles",
     "goal_transition",
     "message",
     "message_transition",
@@ -1294,6 +1296,13 @@ def build_orchestrator_application_service_bindings(
                     permission="read_content",
                 )
                 return fabric.capsule(capsule_id, include_mailbox=view == "full")
+            if action == "role_links":
+                _fields(payload, {"action", "capsule_id"})
+                return fabric.role_links(
+                    principal_id=context.principal.principal_id,
+                    capsule_id=_text(payload["capsule_id"], "capsule_id")
+                    if payload.get("capsule_id") is not None else None,
+                )
             if action == "capsule_directory":
                 # Wave 17: a compact, paged list of the agents this caller may read.
                 _fields(payload, {"action", "capsule_kind", "status", "parent_capsule_id", "include_archived",
@@ -2867,6 +2876,29 @@ def build_orchestrator_application_service_bindings(
                                  _array(payload.get("capsule_ids"), "capsule_ids", maximum=128)],
                     include_descendants=_boolean(payload.get("include_descendants"), "include_descendants",
                                                  default=True),
+                    command_id=_text(payload.get("command_id"), "command_id", maximum=128),
+                )
+            if action == "connect_roles":
+                _fields(payload, {"action", "capsule_a", "capsule_b", "preset", "command_id"})
+                if context.coordination_action is not None:
+                    raise PermissionError("Connecting roles requires person approval, not coordination authority")
+                if not _person_call(context) and not approved_model_call(context):
+                    raise PermissionError("Connecting roles requires an approved Approval Card or direct local UI action")
+                return fabric.connect_roles(
+                    capsule_a=_text(payload.get("capsule_a"), "capsule_a"),
+                    capsule_b=_text(payload.get("capsule_b"), "capsule_b"),
+                    preset=_text(payload.get("preset", "message"), "preset", maximum=32),
+                    command_id=_text(payload.get("command_id"), "command_id", maximum=128),
+                )
+            if action == "disconnect_roles":
+                _fields(payload, {"action", "capsule_a", "capsule_b", "command_id"})
+                if context.coordination_action is not None:
+                    raise PermissionError("Disconnecting roles requires person approval, not coordination authority")
+                if not _person_call(context) and not approved_model_call(context):
+                    raise PermissionError("Disconnecting roles requires an approved Approval Card or direct local UI action")
+                return fabric.disconnect_roles(
+                    capsule_a=_text(payload.get("capsule_a"), "capsule_a"),
+                    capsule_b=_text(payload.get("capsule_b"), "capsule_b"),
                     command_id=_text(payload.get("command_id"), "command_id", maximum=128),
                 )
             if action == "grant":

@@ -17,6 +17,7 @@ const MESSAGE_STATES = new Set(["delivered", "acknowledged", "rejected", "expire
 const OPERATION_CONTROLS = new Set(["pause", "resume", "cancel", "steer"]);
 const WORKLOAD_ROLES = new Set(["worker", "reviewer"]);
 const CHECKPOINT_TRIGGERS = new Set(["manual", "high_watermark", "provider_switch", "passivation", "handoff", "recovery"]);
+const ROLE_LINK_PRESETS = new Set(["message", "message_read", "message_read_archive"]);
 const GRANTEE_KINDS = new Set(["user", "capsule"]);
 const VISIBILITY_SCOPE_KINDS = new Set(["capsule", "project", "operation", "artifact"]);
 const VISIBILITY_PERMISSIONS = new Set([
@@ -76,6 +77,8 @@ const ORCHESTRATOR_ACTION_FIELDS = Object.freeze({
   context_checkpoint: ["capsule_id", "checkpoint_id", "trigger", "summary", "max_projected_bytes", "observed_at_ns", "command_id"],
   routing_rebind: ["capsule_id", "expected_previous_policy_sha256", "observed_at_ns", "command_id"],
   grant: ["grant_id", "subject_capsule_id", "grantee_kind", "grantee_id", "scope_kind", "scope_id", "permissions", "expires_at_ns", "command_id"],
+  connect_roles: ["capsule_a", "capsule_b", "preset", "command_id"],
+  disconnect_roles: ["capsule_a", "capsule_b", "command_id"],
   revoke: ["grant_id", "command_id"],
   reconcile: ["reason"],
   create_operation: ["operation_id", "owner_capsule_id", "workloads", "attached_client_ids", "command_id"],
@@ -372,6 +375,19 @@ function validateOrchestratorAction(payload) {
   if ("visibility" in source && !MESSAGE_VISIBILITY.has(source.visibility)) throw new TypeError("visibility is unsupported");
   if (action === "message_transition" && !MESSAGE_STATES.has(source.state)) throw new TypeError("message state is unsupported");
   if (action === "context_checkpoint" && !CHECKPOINT_TRIGGERS.has(source.trigger)) throw new TypeError("checkpoint trigger is unsupported");
+  if (action === "connect_roles") {
+    identifier(source.capsule_a, "capsule_a");
+    identifier(source.capsule_b, "capsule_b");
+    if (source.capsule_a === source.capsule_b) throw new TypeError("Cannot connect a role to itself");
+    if (!ROLE_LINK_PRESETS.has(source.preset)) throw new TypeError("preset is unsupported");
+    identifier(source.command_id, "command_id");
+  }
+  if (action === "disconnect_roles") {
+    identifier(source.capsule_a, "capsule_a");
+    identifier(source.capsule_b, "capsule_b");
+    if (source.capsule_a === source.capsule_b) throw new TypeError("Cannot disconnect a role from itself");
+    identifier(source.command_id, "command_id");
+  }
   if (action === "grant") {
     if (!GRANTEE_KINDS.has(source.grantee_kind)) throw new TypeError("grantee_kind is unsupported");
     if (!VISIBILITY_SCOPE_KINDS.has(source.scope_kind)) throw new TypeError("scope_kind is unsupported");

@@ -66,6 +66,7 @@ READ_ACTIONS = (
     ReadAction("pending_approvals", "the approval cards waiting now across your chats: which chat and request, "
                                     "held or paused", people_only=True),
     ReadAction("capsule_directory", "browse agent capsules you may see, filtered by kind, status or parent, paged"),
+    ReadAction("role_links", "active two-way inter-role communication links (no message content)"),
 )
 ORCHESTRATOR_READ_ACTIONS = tuple(action.name for action in READ_ACTIONS)
 PEOPLE_ONLY_READ_ACTIONS = frozenset(action.name for action in READ_ACTIONS if action.people_only)
