@@ -1470,8 +1470,12 @@ class HarnessEventStore:
         self._sync_branch_routes()
         return bool(self._branch_routes)
 
-    def _store_for_stream(self, stream_id: Any, *, sync: bool = True) -> "HarnessEventStore":
-        """The store holding this stream. `sync=False` only right after the caller synced (a batch of streams)."""
+    def _store_for_stream(
+        self, stream_id: Any, *, sync: bool = True, create: bool = True
+    ) -> "HarnessEventStore | None":
+        """The store holding this stream. `sync=False` only right after the caller synced (a batch of streams).
+        When `create=False`, a stream routed to an unopened, non-purged branch with no database file on disk yet
+        returns None instead of creating an empty branch file during a read-only call."""
         if self._is_branch or not isinstance(stream_id, str):
             return self
         if sync:
@@ -1479,6 +1483,13 @@ class HarnessEventStore:
         branch_id = self._branch_routes.get(stream_id)
         if branch_id is None:
             return self
+        if (
+            not create
+            and branch_id not in self._branch_stores
+            and branch_id not in self._purged_branches
+            and self._branch_file_missing(branch_id)
+        ):
+            return None
         return self._open_branch(branch_id)
 
     def is_stream_purged(self, stream_id: str) -> bool:
@@ -1562,7 +1573,9 @@ class HarnessEventStore:
         stream_id = _opaque_id(stream_id, "stream_id")
         if self.is_stream_purged(stream_id):
             return None
-        store = self._store_for_stream(stream_id, sync=False)
+        store = self._store_for_stream(stream_id, sync=False, create=False)
+        if store is None:
+            return None
         core = self.context_history_revision()
         if store is self:
             return core
@@ -3049,8 +3062,8 @@ class HarnessEventStore:
         and during decoding) with ``HarnessStreamReadCancelled``.
         """
 
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store.read_stream(stream_id, limit=limit, cancellation=cancellation)
         stream_id = _opaque_id(stream_id, "stream_id")
         if limit is not None:
@@ -3062,6 +3075,10 @@ class HarnessEventStore:
         def check_cancelled() -> None:
             if cancellation is not None and cancellation.is_set():
                 raise HarnessStreamReadCancelled("stream read cancelled")
+
+        if store is None:
+            check_cancelled()
+            return ()
 
         check_cancelled()
         connection = self._connect()
@@ -3433,8 +3450,8 @@ class HarnessEventStore:
     ) -> HarnessEventPage:
         """Read one verified page without imposing a lifetime 10k-event ceiling."""
 
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store.read_stream_page(stream_id, after_sequence=after_sequence, limit=limit)
         stream_id = _opaque_id(stream_id, "stream_id")
         if (
@@ -3447,6 +3464,18 @@ class HarnessEventStore:
             raise ValueError("limit must be a positive integer")
         if limit > MAX_HARNESS_REPLAY_EVENTS:
             raise ValueError("limit exceeds the harness replay bound")
+        if store is None:
+            if after_sequence:
+                raise ValueError("after_sequence exceeds the missing stream")
+            return HarnessEventPage(
+                stream_id=stream_id,
+                after_sequence=0,
+                events=(),
+                next_sequence=0,
+                has_more=False,
+                stream_sequence=0,
+                stream_head_hash=None,
+            )
         connection = self._connect()
         try:
             connection.execute("BEGIN")
@@ -3538,8 +3567,8 @@ class HarnessEventStore:
         *,
         limit: int = MAX_HARNESS_CORRELATION_EVENTS,
     ) -> tuple[HarnessEvent, ...]:
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store.read_correlation(stream_id, correlation_id, limit=limit)
         stream_id = _opaque_id(stream_id, "stream_id")
         correlation_id = _opaque_id(correlation_id, "correlation_id")
@@ -3552,6 +3581,8 @@ class HarnessEventStore:
                 "correlation limit must be between 1 and "
                 f"{MAX_HARNESS_CORRELATION_EVENTS}"
             )
+        if store is None:
+            return ()
         connection = self._connect()
         try:
             connection.execute("BEGIN")
@@ -3582,13 +3613,10 @@ class HarnessEventStore:
         """Wave 10 (boot): the stream's recorded (sequence, head_hash), or None for an unknown stream. One lookup in
         the stream directory's covering index: no event row is read. Borrows an active read_snapshot().
         Wave 19: a stream routed to an unopened branch with no database file yet is unknown; no file is created."""
-        if not self._is_branch and isinstance(stream_id, str):
-            self._sync_branch_routes()
-            branch_id = self._branch_routes.get(stream_id)
-            if (branch_id is not None and branch_id not in self._branch_stores
-                    and branch_id not in self._purged_branches and self._branch_file_missing(branch_id)):
-                return None
-        store = self._store_for_stream(stream_id, sync=False)
+        store = self._store_for_stream(stream_id, create=False)
+        if store is None:
+            _opaque_id(stream_id, "stream_id")
+            return None
         if store is not self:
             return store.read_stream_head(stream_id)
         stream_id = _opaque_id(stream_id, "stream_id")
@@ -3627,8 +3655,8 @@ class HarnessEventStore:
         hash-chain, predecessor and stream-head verification as read_correlation(). A correlation holding more than
         limit_per_correlation events fails closed. cancel_check, when given, is asked before each chunk and before
         decoding; True raises HarnessStreamReadCancelled. Borrows an active read_snapshot()."""
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store.read_correlations(stream_id, correlation_ids, limit_per_correlation=limit_per_correlation,
                                            cancel_check=cancel_check)
         stream_id = _opaque_id(stream_id, "stream_id")
@@ -3654,6 +3682,8 @@ class HarnessEventStore:
         check_cancelled()
         if not unique_ids:
             return {}
+        if store is None:
+            return {value: () for value in unique_ids}
         connection = self._connect()
         try:
             connection.execute("BEGIN")
@@ -3739,8 +3769,8 @@ class HarnessEventStore:
 
     def read_events(self, stream_id: str, event_ids) -> tuple[HarnessEvent, ...]:
         """Resolve bounded checkpoint references in one verified SQLite snapshot."""
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store.read_events(stream_id, event_ids)
         stream_id = _opaque_id(stream_id, "stream_id")
         if isinstance(event_ids, (str, bytes)):
@@ -3751,7 +3781,7 @@ class HarnessEventStore:
             if index >= 8192:
                 raise ValueError("event reference batch exceeds its bound")
         identities = tuple(unique)
-        if not identities:
+        if not identities or store is None:
             return ()
         connection = self._connect()
         try:
@@ -3785,10 +3815,12 @@ class HarnessEventStore:
         return self._read_exact_event(stream_id, event_hash, by_hash=True)
 
     def _read_exact_event(self, stream_id, identity, *, by_hash):
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store._read_exact_event(stream_id, identity, by_hash=by_hash)
         stream_id = _opaque_id(stream_id, "stream_id")
+        if store is None:
+            return None
         query = ("SELECT * FROM harness_events WHERE event_hash=? AND stream_id=?" if by_hash else
                  "SELECT * FROM harness_events WHERE event_id=? AND stream_id=?")
         connection = self._connect()
@@ -3832,8 +3864,8 @@ class HarnessEventStore:
         each complete correlation through :meth:`read_correlation`.
         """
 
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store.read_stream_events_by_type(stream_id, event_type, before_sequence=before_sequence,
                                                     after_sequence=after_sequence, limit=limit, newest=newest)
         stream_id = _opaque_id(stream_id, "stream_id")
@@ -3852,6 +3884,10 @@ class HarnessEventStore:
             raise ValueError("event-type page limit must be between 1 and 1000")
         if not isinstance(newest, bool):
             raise TypeError("newest must be a boolean")
+        if store is None:
+            if before_sequence not in {None, 0} or after_sequence not in {None, 0}:
+                raise ValueError("sequence cursor exceeds the missing stream")
+            return ()
 
         conditions = ["stream_id=?", "event_type=?"]
         parameters: list[str | int] = [stream_id, event_type]
@@ -3903,8 +3939,8 @@ class HarnessEventStore:
         and pages newest-first). Source272: one equality range per type on the (stream_id, event_type, sequence)
         index, merged by sequence. One IN list over the types took the primary-key range instead (no ANALYZE
         statistics) and fetched every row in it, 45 s cold on a long chat."""
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store.read_stream_events_of_types(stream_id, event_types, after_sequence=after_sequence,
                                                      before_sequence=before_sequence, limit=limit)
         stream_id = _opaque_id(stream_id, "stream_id")
@@ -3916,6 +3952,8 @@ class HarnessEventStore:
                 raise ValueError(f"{name} must be a nonnegative integer")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1_000:
             raise ValueError("event-type page limit must be between 1 and 1000")
+        if store is None:
+            return ()
         connection = self._connect()
         try:
             connection.execute("BEGIN")
@@ -3975,8 +4013,8 @@ class HarnessEventStore:
         """Source272: how many events of these types lie at or before through_sequence, counted one type at a time on
         the (stream_id, event_type, sequence) index (a covering search; it reads no event rows). Like
         read_stream_events_of_types it refuses rows past the stream head."""
-        store = self._store_for_stream(stream_id)
-        if store is not self:
+        store = self._store_for_stream(stream_id, create=False)
+        if store is not None and store is not self:
             return store.count_stream_events_of_types(stream_id, event_types, through_sequence=through_sequence)
         stream_id = _opaque_id(stream_id, "stream_id")
         types = sorted({_event_type(item) for item in event_types})
@@ -3984,6 +4022,8 @@ class HarnessEventStore:
             raise ValueError("event types must be between 1 and 64")
         if isinstance(through_sequence, bool) or not isinstance(through_sequence, int) or through_sequence < 0:
             raise ValueError("through_sequence must be a nonnegative integer")
+        if store is None:
+            return 0
         connection = self._connect()
         try:
             connection.execute("BEGIN")
@@ -4028,7 +4068,11 @@ class HarnessEventStore:
         """
         normalized_session = _session(session)
         stream_id = session_stream_id(normalized_session)
-        store = self._store_for_stream(stream_id)
+        store = self._store_for_stream(stream_id, create=False)
+        if store is None:
+            revision = self.context_history_revision()
+            ops_digest = hashlib.sha256(b"count=0\n").hexdigest() if include_operations else None
+            return (revision, 0, None, ops_digest)
         if store is not self:
             # Wave 18: heads and operations come from the branch file; the revision stays the core one every other
             # caller compares against (branch-kept proofs fold the branch revision in themselves).
@@ -4102,8 +4146,10 @@ class HarnessEventStore:
             groups: dict[int, tuple[HarnessEventStore, list[str]]] = {}
             for item in streams:
                 try:
-                    store = self._store_for_stream(item, sync=False)
+                    store = self._store_for_stream(item, sync=False, create=False)
                 except HarnessBranchPurgedError:
+                    continue
+                if store is None:
                     continue
                 groups.setdefault(id(store), (store, []))[1].append(item)
             if not groups:
@@ -4192,7 +4238,9 @@ class HarnessEventStore:
         Wave 19: a purged stream has none (checked before its branch is resolved)."""
         if self.is_stream_purged(stream_id):
             return None
-        store = self._store_for_stream(stream_id, sync=False)
+        store = self._store_for_stream(stream_id, sync=False, create=False)
+        if store is None:
+            return None
         if store is not self:
             routed = self._routed_revision(store, revision)
             return None if routed is None else store.verified_prefix(stream_id, routed)
@@ -4297,8 +4345,10 @@ class HarnessEventStore:
             groups: dict[int, tuple[HarnessEventStore, list[str]]] = {}
             for item in streams:
                 try:
-                    store = self._store_for_stream(item, sync=False)
+                    store = self._store_for_stream(item, sync=False, create=False)
                 except HarnessBranchPurgedError:
+                    continue
+                if store is None:
                     continue
                 groups.setdefault(id(store), (store, []))[1].append(item)
             if not groups:
