@@ -57,12 +57,14 @@ def _digest(*parts):
     return hashlib.sha256("\0".join(str(part) for part in parts).encode("utf-8")).hexdigest()
 
 
-def _rows(memory_store, sql, parameters, check):
-    """Read-only rows from the memory database; none when it was never created."""
+def _rows(memory_store, sql, parameters, check, *, capsule_id=None):
+    """Read-only rows from the capsule's memory database; none when it was never created."""
     check()
-    if not memory_store.database_path.exists():
-        return []
-    with memory_store._connect() as connection:
+    if capsule_id is None and parameters and isinstance(parameters[0], str):
+        capsule_id = parameters[0]
+    with memory_store._connect(capsule_id=capsule_id, create=False) as connection:
+        if connection is None:
+            return []
         return connection.execute(sql, parameters).fetchall()
 
 

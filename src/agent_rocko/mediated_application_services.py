@@ -330,7 +330,10 @@ def _reads_without_card(definition):
     return ((_tool_definition(definition, effect="read_only", allowed_actions=reads), reads, default),
             (_tool_definition(definition, effect="external_effect", allowed_actions=effects, split_effect=True),
              effects, None))
-_HISTORY_READ_ACTIONS = frozenset({"capabilities", "recall", "search", "status", "memory_search", "memory_get"})
+_HISTORY_READ_ACTIONS = frozenset({
+    "capabilities", "recall", "search", "status", "memory_search", "memory_get",
+    "shared_lessons_search", "shared_lessons_facets", "shared_lessons_policy",
+})
 _ORCHESTRATOR_READ_ACTIONS = frozenset(
     {
         "capabilities",

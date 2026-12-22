@@ -86,6 +86,9 @@ HISTORY_READ_ACTIONS = (
     "memory_usage",
     "memory_cleanup_preview",
     "memory_cleanup_policy",
+    "shared_lessons_search",
+    "shared_lessons_facets",
+    "shared_lessons_policy",
 )
 
 

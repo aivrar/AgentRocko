@@ -63,7 +63,7 @@ def cleanup_archive(*, store, capsule_id, policy, selections, command_id, actor,
     prefix = "memory-cleanup/" + _digest(command_id.encode("utf-8")) + "/"
     check()
     owns_transaction = _connection is None
-    with (store._connect() if owns_transaction else nullcontext(_connection)) as connection:
+    with (store._connect(capsule_id=capsule_id, create=True) if owns_transaction else nullcontext(_connection)) as connection:
         if owns_transaction:
             connection.execute("BEGIN IMMEDIATE")
         elif not connection.in_transaction:

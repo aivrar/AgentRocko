@@ -146,6 +146,7 @@ class CapsuleMemoryStore:
         self,
         database_path: str | Path,
         *,
+        per_capsule_dir: str | Path | None = None,
         max_retained_bytes=MAX_RETAINED_BYTES,
         max_capsule_bytes=MAX_CAPSULE_BYTES,
         max_capsule_records=MAX_CAPSULE_RECORDS,
@@ -153,11 +154,116 @@ class CapsuleMemoryStore:
         unlimited_capsule_ids=DEFAULT_UNLIMITED_CAPSULE_IDS,
     ):
         self.database_path = Path(database_path)
+        self.per_capsule_dir = Path(per_capsule_dir) if per_capsule_dir is not None else None
         self.max_retained_bytes = _integer(max_retained_bytes, "max_retained_bytes", 1, MAX_RETAINED_BYTES)
         self.max_capsule_bytes = _integer(max_capsule_bytes, "max_capsule_bytes", 1, MAX_RETAINED_BYTES)
         self.max_capsule_records = _integer(max_capsule_records, "max_capsule_records", 1, MAX_RECORDS)
         self.max_capsule_revisions = _integer(max_capsule_revisions, "max_capsule_revisions", 1, MAX_REVISIONS)
         self.unlimited_capsule_ids = frozenset(unlimited_capsule_ids)
+
+    def capsule_db_path(self, capsule_id: str) -> Path:
+        """Return the standalone SQLite DB path for one capsule (or shared DB when sharding is off)."""
+        capsule_id = _id(capsule_id, "capsule_id")
+        if self.per_capsule_dir is None:
+            return self.database_path
+        digest = hashlib.sha256(capsule_id.encode("utf-8")).hexdigest()[:32]
+        return self.per_capsule_dir / f"{digest}.sqlite3"
+
+    def list_capsule_dbs(self) -> list[dict[str, object]]:
+        """List all standalone per-capsule memory DB files and their byte sizes."""
+        if self.per_capsule_dir is None or not self.per_capsule_dir.exists():
+            return []
+        result = []
+        for candidate in sorted(self.per_capsule_dir.glob("*.sqlite3")):
+            if candidate.is_file() and not candidate.is_symlink():
+                result.append({"path": str(candidate), "name": candidate.name, "size_bytes": candidate.stat().st_size})
+        return result
+
+    def _capsule_has_db(self, capsule_id: str) -> bool:
+        if self.per_capsule_dir is not None:
+            if self.capsule_db_path(capsule_id).exists():
+                return True
+        return self.database_path.exists()
+
+    def _migrate_legacy_capsule_if_needed(self, capsule_id: str, target_path: Path, *, check: Callable[[], None] | None) -> None:
+        """One-time lossless copy of pre-sharding legacy memory.sqlite3 rows into capsule's own standalone DB."""
+        if target_path.exists() or not self.database_path.exists():
+            return
+        with self._connect_path(self.database_path, check=check) as legacy:
+            has_any = legacy.execute("SELECT 1 FROM records WHERE capsule_id=? LIMIT 1", (capsule_id,)).fetchone()
+            has_pol = legacy.execute("SELECT 1 FROM cleanup_policies WHERE capsule_id=? LIMIT 1", (capsule_id,)).fetchone()
+            if has_any is None and has_pol is None:
+                return
+            records = legacy.execute(
+                "SELECT capsule_id,memory_id,revision,kind,title,content,tags,archived,attributes FROM records WHERE capsule_id=?",
+                (capsule_id,),
+            ).fetchall()
+            revisions = legacy.execute(
+                "SELECT capsule_id,memory_id,revision,command_id,request_sha256,document,sha256 FROM revisions WHERE capsule_id=?",
+                (capsule_id,),
+            ).fetchall()
+            pol_revs = legacy.execute(
+                "SELECT capsule_id,revision,command_id,request_sha256,document,sha256 FROM cleanup_policy_revisions WHERE capsule_id=?",
+                (capsule_id,),
+            ).fetchall()
+            pols = legacy.execute(
+                "SELECT capsule_id,revision,next_due_ms,last_run,last_run_sha256 FROM cleanup_policies WHERE capsule_id=?",
+                (capsule_id,),
+            ).fetchall()
+            runs = legacy.execute(
+                "SELECT capsule_id,policy_revision,due_ms,document,sha256 FROM cleanup_runs WHERE capsule_id=?",
+                (capsule_id,),
+            ).fetchall()
+        with self._connect_path(target_path, check=check) as dest:
+            dest.execute("BEGIN IMMEDIATE")
+            try:
+                if dest.execute("SELECT COUNT(*) FROM revisions").fetchone()[0] > 0:
+                    dest.commit()
+                    return
+                total_bytes = 0
+                for row in revisions:
+                    dest.execute("INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?)", tuple(row))
+                    total_bytes += len(row["document"])
+                for row in records:
+                    dest.execute(
+                        "INSERT OR IGNORE INTO records(capsule_id,memory_id,revision,kind,title,content,tags,archived,attributes) VALUES(?,?,?,?,?,?,?,?,?)",
+                        tuple(row),
+                    )
+                    rid = dest.execute("SELECT rowid FROM records WHERE capsule_id=? AND memory_id=?", (row["capsule_id"], row["memory_id"])).fetchone()[0]
+                    indexed_content = row["content"]
+                    dest.execute("INSERT INTO memory_search(rowid,title,content,tags) VALUES(?,?,?,?)", (rid, row["title"], indexed_content, row["tags"]))
+                for row in pol_revs:
+                    dest.execute("INSERT OR IGNORE INTO cleanup_policy_revisions VALUES(?,?,?,?,?,?)", tuple(row))
+                    total_bytes += len(row["document"])
+                for row in pols:
+                    dest.execute("INSERT OR IGNORE INTO cleanup_policies VALUES(?,?,?,?,?)", tuple(row))
+                for row in runs:
+                    dest.execute("INSERT OR IGNORE INTO cleanup_runs(capsule_id,policy_revision,due_ms,document,sha256) VALUES(?,?,?,?,?)", tuple(row))
+                    total_bytes += len(row["document"])
+                rec_cnt = dest.execute("SELECT COUNT(*) FROM records").fetchone()[0]
+                rev_cnt = (
+                    dest.execute("SELECT COUNT(*) FROM revisions").fetchone()[0]
+                    + dest.execute("SELECT COUNT(*) FROM cleanup_policy_revisions").fetchone()[0]
+                    + dest.execute("SELECT COUNT(*) FROM cleanup_runs").fetchone()[0]
+                )
+                dest.execute("UPDATE capacity SET bytes=?,records=?,revisions=? WHERE singleton=1", (total_bytes, rec_cnt, rev_cnt))
+                dest.commit()
+            except BaseException:
+                dest.rollback()
+                raise
+
+    def _resolve_db_path(self, capsule_id: str | None, *, create: bool, check: Callable[[], None] | None) -> Path | None:
+        if self.per_capsule_dir is None or capsule_id is None:
+            if not create and not self.database_path.exists():
+                return None
+            return self.database_path
+        cap_path = self.capsule_db_path(capsule_id)
+        if cap_path.exists():
+            return cap_path
+        if not create:
+            return self.database_path if self.database_path.exists() else None
+        self._migrate_legacy_capsule_if_needed(capsule_id, cap_path, check=check)
+        return cap_path
 
     @staticmethod
     def _exec_checked(connection: sqlite3.Connection, sql: str, check: Callable[[], None] | None):
@@ -175,8 +281,16 @@ class CapsuleMemoryStore:
                     raise
 
     @contextmanager
-    def _connect(self, *, check: Callable[[], None] | None = None):
-        path = self.database_path
+    def _connect(self, *, check: Callable[[], None] | None = None, capsule_id: str | None = None, create: bool = True):
+        path = self._resolve_db_path(capsule_id, create=create, check=check)
+        if path is None:
+            yield None
+            return
+        with self._connect_path(path, check=check) as connection:
+            yield connection
+
+    @contextmanager
+    def _connect_path(self, path: Path, *, check: Callable[[], None] | None = None):
         path.parent.mkdir(parents=True, exist_ok=True)
         _regular(path.parent, directory=True)
         for candidate in (path, Path(str(path) + "-journal")):
@@ -342,7 +456,7 @@ class CapsuleMemoryStore:
             hash_data["source"] = None
         request_hash = _digest(_encoded(hash_data))
         check()
-        with self._connect(check=check) as connection:
+        with self._connect(check=check, capsule_id=capsule_id, create=True) as connection:
             self._begin_immediate(connection, check)
             try:
                 old_command = connection.execute(f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE command_id=?", (command_id,)).fetchone()
@@ -385,7 +499,9 @@ class CapsuleMemoryStore:
                         if check_source is None:
                             raise PermissionError("Source block needs explicit read authority")
                         check_source(source_block["capsule_id"])
-                        source = self._current_record(connection, **source_block)
+                        source = self._current_record_for_capsule(
+                            source_block["capsule_id"], source_block["memory_id"], fallback_connection=connection
+                        )
                         if source["kind"] != "block" or "source_block" in source.get("attributes", {}):
                             raise ValueError("Choose a direct block; inherited-block chains are not supported")
                 elif not content.strip():
@@ -476,28 +592,187 @@ class CapsuleMemoryStore:
         connection.execute("UPDATE capacity SET bytes=bytes+?,records=records+?,revisions=revisions+1 WHERE singleton=1", (len(encoded), int(is_new)))
         return content_hash
 
-    def purge_capsule(self, capsule_id: str) -> dict[str, int]:
-        """Wave 22: atomically reclaim all unreferenced memory rows owned by one capsule.
+    def _current_record_for_capsule(self, source_capsule_id: str, source_memory_id: str, *, fallback_connection=None):
+        """Read a direct source block across either the same DB or another capsule's standalone DB."""
+        if self.per_capsule_dir is None:
+            return self._current_record(fallback_connection, capsule_id=source_capsule_id, memory_id=source_memory_id)
+        with self._connect(capsule_id=source_capsule_id, create=False) as conn:
+            if conn is None:
+                raise KeyError("Source block was not found")
+            return self._current_record(conn, capsule_id=source_capsule_id, memory_id=source_memory_id)
 
-        Any block still inherited as a ``source_block`` by another capsule is preserved
-        intact so live sibling/parent blocks never lose their source. Global capacity
-        counters are recomputed from retained rows inside the same write transaction.
+    def _protected_source_block_ids(self, capsule_id: str) -> set[str]:
+        """Collect memory_ids owned by capsule_id still inherited as source_block by any other live DB."""
+        protected: set[str] = set()
+        paths: list[Path] = []
+        if self.database_path.exists():
+            paths.append(self.database_path)
+        if self.per_capsule_dir is not None and self.per_capsule_dir.exists():
+            own = self.capsule_db_path(capsule_id)
+            for cand in sorted(self.per_capsule_dir.glob("*.sqlite3")):
+                if cand != own and cand.is_file() and not cand.is_symlink():
+                    paths.append(cand)
+        for db_path in paths:
+            with self._connect_path(db_path) as conn:
+                for row in conn.execute(
+                    "SELECT attributes FROM records WHERE capsule_id<>? AND kind='block'",
+                    (capsule_id,),
+                ).fetchall():
+                    try:
+                        attrs = json.loads(row["attributes"] or "{}")
+                    except (TypeError, ValueError):
+                        continue
+                    src = attrs.get("source_block") if isinstance(attrs, dict) else None
+                    if (
+                        isinstance(src, dict)
+                        and src.get("capsule_id") == capsule_id
+                        and isinstance(src.get("memory_id"), str)
+                    ):
+                        protected.add(src["memory_id"])
+        return protected
+
+    def purge_capsule(self, capsule_id: str) -> dict[str, int]:
+        """Wave 22 + Per-Capsule DB: atomically reclaim all unreferenced memory for one capsule.
+
+        When per-capsule memory DBs are enabled and no other live capsule inherits a
+        ``source_block`` from this capsule, its standalone SQLite DB file (and sidecars)
+        is completely unlinked from disk.
         """
         capsule_id = _id(capsule_id, "capsule_id")
-        if not self.database_path.exists():
+        protected_external = self._protected_source_block_ids(capsule_id)
+        total_result = {
+            "purged_records": 0,
+            "purged_revisions": 0,
+            "preserved_referenced_records": 0,
+            "reclaimed_bytes": 0,
+            "deleted_capsule_db": False,
+        }
+        if self.per_capsule_dir is not None:
+            cap_path = self.capsule_db_path(capsule_id)
+            if cap_path.exists():
+                if not protected_external:
+                    with self._connect_path(cap_path) as conn:
+                        rec_cnt = int(conn.execute("SELECT COUNT(*) FROM records WHERE capsule_id=?", (capsule_id,)).fetchone()[0])
+                        rev_cnt = int(conn.execute("SELECT COUNT(*) FROM revisions WHERE capsule_id=?", (capsule_id,)).fetchone()[0])
+                        cap_bytes = int(conn.execute("SELECT bytes FROM capacity WHERE singleton=1").fetchone()[0])
+                    file_bytes = cap_path.stat().st_size
+                    for suffix in ("", "-journal", "-wal", "-shm"):
+                        target = Path(str(cap_path) + suffix)
+                        try:
+                            target.unlink()
+                        except FileNotFoundError:
+                            pass
+                    total_result["purged_records"] += rec_cnt
+                    total_result["purged_revisions"] += rev_cnt
+                    total_result["reclaimed_bytes"] += max(cap_bytes, file_bytes)
+                    total_result["deleted_capsule_db"] = True
+                else:
+                    sub = self._purge_in_db(cap_path, capsule_id, extra_protected=protected_external)
+                    for k in ("purged_records", "purged_revisions", "preserved_referenced_records", "reclaimed_bytes"):
+                        total_result[k] += sub[k]
+        if self.database_path.exists():
+            sub = self._purge_in_db(self.database_path, capsule_id, extra_protected=protected_external)
+            for k in ("purged_records", "purged_revisions", "preserved_referenced_records", "reclaimed_bytes"):
+                total_result[k] += sub[k]
+        return total_result
+
+    def clone_capsule_db(
+        self,
+        source_capsule_id: str,
+        target_capsule_id: str,
+        *,
+        actor: str = "system:clone",
+        include_archived: bool = False,
+        check: Callable[[], None] = lambda: None,
+        check_source: Callable[[str], None] | None = None,
+    ) -> dict[str, int]:
+        """Copy all retained memories/auto-lessons from source_capsule_id into target_capsule_id's own DB."""
+        source_capsule_id = _id(source_capsule_id, "source_capsule_id")
+        target_capsule_id = _id(target_capsule_id, "target_capsule_id")
+        if source_capsule_id == target_capsule_id:
+            raise ValueError("source_capsule_id and target_capsule_id must differ")
+        if not self._capsule_has_db(source_capsule_id):
+            return {"cloned_records": 0}
+        with self._connect(capsule_id=source_capsule_id, create=False) as conn:
+            if conn is None:
+                return {"cloned_records": 0}
+            where = "WHERE capsule_id=?" if include_archived else "WHERE capsule_id=? AND archived=0"
+            rows = conn.execute(f"SELECT memory_id, revision FROM records {where} ORDER BY memory_id", (source_capsule_id,)).fetchall()
+            docs = []
+            for row in rows:
+                rev_row = conn.execute(
+                    f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE capsule_id=? AND memory_id=? AND revision=?",
+                    (source_capsule_id, row["memory_id"], row["revision"]),
+                ).fetchone()
+                docs.append(self._document(rev_row))
+        cloned = 0
+        for doc in docs:
+            attrs = dict(doc.get("attributes") or {})
+            if attrs.get("source_block") == {"capsule_id": target_capsule_id, "memory_id": doc["memory_id"]}:
+                attrs.pop("source_block", None)
+            cmd_id = "clone-" + hashlib.sha256(
+                f"{source_capsule_id}\0{target_capsule_id}\0{doc['memory_id']}\0{doc['revision']}".encode("utf-8")
+            ).hexdigest()[:40]
+            self.save(
+                capsule_id=target_capsule_id,
+                memory_id=doc["memory_id"],
+                expected_revision=0,
+                kind=doc["kind"],
+                title=doc["title"],
+                content=doc["content"],
+                tags=doc["tags"],
+                source=doc.get("source", ""),
+                outcome=doc["outcome"],
+                archived=doc["archived"],
+                command_id=cmd_id,
+                actor=actor,
+                check=check,
+                check_source=check_source,
+                attributes=attrs if "attributes" in doc else None,
+                episode=doc.get("episode"),
+            )
+            cloned += 1
+        return {"cloned_records": cloned}
+
+    def transfer_capsule_db(self, capsule_id: str, destination_dir: str | Path, *, move: bool = False) -> dict[str, object]:
+        """Copy or move one capsule's standalone SQLite DB to destination_dir (for promotion or transfer)."""
+        import shutil
+        capsule_id = _id(capsule_id, "capsule_id")
+        if self.per_capsule_dir is None:
+            raise ValueError("Per-capsule memory DB sharding is not enabled")
+        src = self.capsule_db_path(capsule_id)
+        if not src.exists():
+            self._migrate_legacy_capsule_if_needed(capsule_id, src, check=None)
+        if not src.exists():
+            return {"transferred": False, "path": None}
+        dest_dir = Path(destination_dir)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / src.name
+        shutil.copy2(src, dest)
+        if move:
+            for suffix in ("", "-journal", "-wal", "-shm"):
+                p = Path(str(src) + suffix)
+                try:
+                    p.unlink()
+                except FileNotFoundError:
+                    pass
+        return {"transferred": True, "path": str(dest), "moved": move, "size_bytes": dest.stat().st_size}
+
+    def _purge_in_db(self, db_path: Path, capsule_id: str, *, extra_protected: set[str] | None = None) -> dict[str, int]:
+        if not db_path.exists():
             return {
                 "purged_records": 0,
                 "purged_revisions": 0,
                 "preserved_referenced_records": 0,
                 "reclaimed_bytes": 0,
             }
-        with self._connect() as connection:
+        with self._connect_path(db_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 before_bytes = int(
                     connection.execute("SELECT bytes FROM capacity WHERE singleton=1").fetchone()[0]
                 )
-                protected_ids: set[str] = set()
+                protected_ids: set[str] = set(extra_protected or ())
                 for row in connection.execute(
                     "SELECT attributes FROM records WHERE capsule_id<>? AND kind='block'",
                     (capsule_id,),
@@ -628,7 +903,9 @@ class CapsuleMemoryStore:
         if revision is not None:
             _integer(revision, "revision", 1, MAX_REVISIONS)
         check()
-        with self._connect() as connection:
+        with self._connect(capsule_id=capsule_id, create=False) as connection:
+            if connection is None:
+                raise KeyError("Memory record was not found")
             sql = f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE capsule_id=? AND memory_id=?"
             parameters = [capsule_id, memory_id]
             if revision is not None:
@@ -685,7 +962,7 @@ class CapsuleMemoryStore:
         _text(prompt, "prompt", 256 * 1024)
         _integer(observed_at_ms, "observed_at_ms", 0, 253402300799999)
         check()
-        if not self.database_path.exists():
+        if not self._capsule_has_db(capsule_id):
             return None
         # The prompt is already bounded. Limit both FTS input and candidate count.
         words = list(dict.fromkeys(re.findall(r"[^\W_]{2,64}", prompt[:2048], flags=re.UNICODE)))[:16]
@@ -703,7 +980,9 @@ class CapsuleMemoryStore:
         result = {"schema_version": 1, "capsule_id": capsule_id, "observed_at_ms": observed_at_ms,
                   "instruction_authority": False, "selection": "pinned_then_keyword_relevance",
                   "records": [], "omitted": False, "max_bytes": MAX_RECALL_BYTES}
-        with self._connect() as connection:
+        with self._connect(capsule_id=capsule_id, create=False) as connection:
+            if connection is None:
+                return None
             connection.execute("BEGIN")
             source_scopes = set()
             rows = list(connection.execute(base + where + " ORDER BY r.memory_id LIMIT ?",
@@ -737,7 +1016,9 @@ class CapsuleMemoryStore:
                         if check_source is None:
                             raise PermissionError("Source read is unavailable")
                         check_source(source_block["capsule_id"])
-                        source = self._current_record(connection, **source_block)
+                        source = self._current_record_for_capsule(
+                            source_block["capsule_id"], source_block["memory_id"], fallback_connection=connection
+                        )
                         attrs = source.get("attributes", {})
                         if source["kind"] != "block" or "source_block" in attrs:
                             reason = "not_a_direct_block"
@@ -809,7 +1090,20 @@ class CapsuleMemoryStore:
         if query and (not terms or len(terms) > 16 or any(len(term) > 64 for term in terms)):
             raise ValueError("Search needs 1–16 bounded words")
         check()
-        with self._connect() as connection:
+        with self._connect(capsule_id=capsule_id, create=False) as connection:
+            if connection is None:
+                return {
+                    "schema_version": 1, "capsule_id": capsule_id, "hits": [],
+                    "next_after_id": None,
+                    **({"truncated": False} if order != "id" else {}),
+                    "instruction_authority": False,
+                    "search_mode": "keyword_relevance" if order == "relevance" else "matching_words",
+                    "capacity": {"bytes": 0, "records": 0, "revisions": 0,
+                                 "reserved_bytes": 0, "reserved_revisions": 0,
+                                 "max_bytes": self.max_retained_bytes,
+                                 "max_records": MAX_RECORDS, "max_revisions": MAX_REVISIONS,
+                                 "automatic_deletion": False},
+                }
             joins = " JOIN memory_search ON memory_search.rowid=r.rowid" if terms else ""
             if order == "recent":
                 joins += " JOIN revisions latest ON latest.capsule_id=r.capsule_id AND latest.memory_id=r.memory_id AND latest.revision=r.revision"

@@ -111,7 +111,11 @@ def _current(connection, capsule_id):
 def read_policy(*, store, capsule_id, check, before_sequence=0):
     _id(capsule_id,'capsule_id'); check()
     _integer(before_sequence,'before_sequence',0,MAX_REVISIONS)
-    with store._connect(check=check) as connection:
+    with store._connect(check=check, capsule_id=capsule_id, create=False) as connection:
+        if connection is None:
+            return dict(schema_version=1,capsule_id=capsule_id,record=None,
+                policy=dict(DEFAULT_POLICY),revision=0,next_due_ms=None,
+                last_run=None,runs=[],next_before_sequence=None,automatic_deletion=False)
         connection.execute('BEGIN')
         try:
             state,record=_current(connection,capsule_id)
@@ -154,7 +158,7 @@ def save_policy(*, store, capsule_id, policy, expected_revision, command_id, act
     now_ms=time.time_ns()//1000000 if now_ms is None else _integer(now_ms,'now_ms',0,253402300799999)
     request_hash=_digest(_encoded(dict(capsule_id=capsule_id,policy=policy,expected_revision=expected_revision,actor=actor)))
     check()
-    with store._connect(check=check) as connection:
+    with store._connect(check=check, capsule_id=capsule_id, create=True) as connection:
         store._begin_immediate(connection, check)
         try:
             old=connection.execute('SELECT * FROM cleanup_policy_revisions WHERE command_id=?',(command_id,)).fetchone()
@@ -216,11 +220,25 @@ def _retain_run(connection, store, record, now_ms, due_ms, result):
 def run_due(*, store, now_ms, check):
     """One policy per clock pass; no catch-up burst and no work when disabled."""
     _integer(now_ms,'now_ms',0,253402300799999)
-    if not store.database_path.exists():return None
+    db_paths = []
+    if store.database_path.exists():
+        db_paths.append(store.database_path)
+    if getattr(store, 'per_capsule_dir', None) is not None and store.per_capsule_dir.exists():
+        db_paths.extend(p for p in sorted(store.per_capsule_dir.glob('*.sqlite3')) if p.is_file() and not p.is_symlink())
+    if not db_paths:
+        return None
+    for db_path in db_paths:
+        res = _run_due_in_db(store=store, db_path=db_path, now_ms=now_ms, check=check)
+        if res is not None:
+            return res
+    return None
+
+
+def _run_due_in_db(*, store, db_path, now_ms, check):
     record=None
     due_ms=None
     try:
-        with store._connect() as connection:
+        with store._connect_path(db_path) as connection:
             # Skip the writer lock unless the indexed read finds work due.
             due=connection.execute('SELECT capsule_id FROM cleanup_policies WHERE next_due_ms<=? ORDER BY next_due_ms,capsule_id LIMIT 1',(now_ms,)).fetchone()
             if due is None:return None
@@ -263,7 +281,7 @@ def run_due(*, store, now_ms, check):
         # Keep failed attempts visible and back off without blocking other schedules.
         if record is None:raise
         result=dict(status='blocked',reason=type(error).__name__,records=[],more_pending=False)
-        with store._connect() as connection:
+        with store._connect_path(db_path) as connection:
             connection.execute('BEGIN IMMEDIATE')
             try:
                 updated=_finish(connection,record,now_ms,result,expected_due_ms=due_ms)

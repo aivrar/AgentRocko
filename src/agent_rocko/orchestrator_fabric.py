@@ -110,6 +110,7 @@ from .harness_tool_source_library import HarnessToolSourceLibrary
 from .donor_feature_dispositions import DonorFeatureDispositionLedger
 from .donor_source_archive import DonorSourceArchive
 from .capsule_memory import CapsuleMemoryStore
+from .shared_lessons import SharedLessonsStore
 from .historical_archive import (
     HistoricalArchiveIndex,
     MAX_HISTORICAL_CONTENT_BYTES,
@@ -936,7 +937,13 @@ class OrchestratorFabric:
             self.event_store, self.artifact_store, awareness_root / "history.sqlite3",
             on_recovery=self._history_index_recovered,
         )
-        self.memory = CapsuleMemoryStore(self.state_root / "harness" / "memory.sqlite3")
+        self.memory = CapsuleMemoryStore(
+            self.state_root / "harness" / "memory.sqlite3",
+            per_capsule_dir=self.state_root / "harness" / "memory_capsules",
+        )
+        self.shared_lessons = SharedLessonsStore(
+            self.state_root / "harness" / "shared-lessons.sqlite3"
+        )
         startup_stage("archive_indexes")
         self._last_implementation_refresh: Mapping[str, Any] | None = None
         self._implementation_refresh_error: str | None = None

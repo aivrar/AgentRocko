@@ -411,6 +411,10 @@ ORCHESTRATOR_MANAGEMENT_ACTIONS = (
     "memory_archive",
     "memory_cleanup",
     "memory_cleanup_configure",
+    "memory_clone_capsule",
+    "shared_lessons_publish",
+    "shared_lessons_mark_helpful",
+    "shared_lessons_policy_save",
     "run_operation",
     "transition",
     "retire_capsules",
@@ -1819,6 +1823,74 @@ def build_orchestrator_application_service_bindings(
                     memory_id=payload.get("memory_id"), expected_revision=payload.get("expected_revision"),
                     command_id=payload.get("command_id"), actor=context.principal.principal_id,
                     check=lambda: memory_access(context, capsule_id, write=True))
+            if action == "memory_clone_capsule":
+                if context.coordination_action is not None:
+                    raise PermissionError("Memory clone requires effect approval, not coordination authority")
+                _fields(payload, {"action", "source_capsule_id", "target_capsule_id", "include_archived"})
+                src_cid = _text(payload.get("source_capsule_id"), "source_capsule_id")
+                dst_cid = _text(payload.get("target_capsule_id"), "target_capsule_id")
+                memory_access(context, src_cid)
+                memory_access(context, dst_cid, write=True)
+                def clone_source_access(block_owner_id):
+                    memory_access(context, block_owner_id)
+                inc_arch = payload.get("include_archived", False)
+                if type(inc_arch) is not bool:
+                    raise ValueError("include_archived must be boolean")
+                return fabric.memory.clone_capsule_db(
+                    src_cid, dst_cid,
+                    actor=context.principal.principal_id,
+                    include_archived=inc_arch,
+                    check=lambda: memory_access(context, dst_cid, write=True),
+                    check_source=clone_source_access,
+                )
+            if action == "shared_lessons_publish":
+                if context.coordination_action is not None:
+                    raise PermissionError("Shared lesson publishing requires effect approval")
+                _fields(payload, {
+                    "action", "lesson_id", "role_id", "topic", "category", "title", "summary",
+                    "lesson", "tags", "source_capsule_id", "source_orq_id", "scope", "archived",
+                })
+                is_user_caller = (
+                    context.principal.principal_id == "user"
+                    or context.principal.principal_id.startswith("first-party-ui:")
+                )
+                arch_val = payload.get("archived", False)
+                if type(arch_val) is not bool:
+                    raise ValueError("archived must be boolean")
+                return fabric.shared_lessons.publish(
+                    lesson_id=payload.get("lesson_id"),
+                    role_id=_text(payload.get("role_id"), "role_id"),
+                    topic=_text(payload.get("topic"), "topic"),
+                    category=payload.get("category", "pattern"),
+                    title=_text(payload.get("title"), "title"),
+                    summary=_text(payload.get("summary"), "summary"),
+                    lesson=_text(payload.get("lesson"), "lesson"),
+                    tags=payload.get("tags", ()),
+                    source_capsule_id=_text(payload.get("source_capsule_id"), "source_capsule_id"),
+                    source_orq_id=_text(payload.get("source_orq_id", "rocko"), "source_orq_id"),
+                    scope=payload.get("scope", "global"),
+                    archived=arch_val,
+                    enforce_policy=True,
+                    caller_is_user=is_user_caller,
+                )
+            if action == "shared_lessons_mark_helpful":
+                _fields(payload, {"action", "lesson_id", "delta"})
+                return fabric.shared_lessons.mark_helpful(
+                    _text(payload.get("lesson_id"), "lesson_id"),
+                    delta=_integer(payload.get("delta", 1), "delta", minimum=-1, maximum=1),
+                )
+            if action == "shared_lessons_policy_save":
+                _fields(payload, {"action", "policy", "expected_revision"})
+                if not isinstance(payload.get("policy"), Mapping):
+                    raise ValueError("policy must be an object")
+                exp_rev = payload.get("expected_revision")
+                if exp_rev is not None:
+                    exp_rev = _integer(exp_rev, "expected_revision", minimum=0, maximum=1_000_000)
+                return fabric.shared_lessons.save_policy(
+                    dict(payload["policy"]),
+                    actor=context.principal.principal_id,
+                    expected_revision=exp_rev,
+                )
             if action == "memory_save":
                 if context.coordination_action is not None:
                     raise PermissionError("Memory writes require effect approval, not coordination authority")
@@ -3674,6 +3746,42 @@ def build_orchestrator_application_service_bindings(
     ) -> Mapping[str, Any]:
         try:
             action = _text(payload.get("action", "status"), "action", maximum=32)
+            if action in {"shared_lessons_search", "shared_lessons_facets", "shared_lessons_policy"}:
+                if action == "shared_lessons_policy":
+                    _fields(payload, {"action"})
+                    return fabric.shared_lessons.get_policy()
+                if action == "shared_lessons_facets":
+                    _fields(payload, {"action", "include_archived"})
+                    inc_arch = payload.get("include_archived", False)
+                    if type(inc_arch) is not bool:
+                        raise ValueError("include_archived must be boolean")
+                    return fabric.shared_lessons.facets(include_archived=inc_arch)
+                _fields(payload, {
+                    "action", "query", "role_id", "topic", "category", "tag",
+                    "source_orq_id", "scope", "min_helpful", "include_archived",
+                    "order", "limit", "offset", "caller_role_id", "caller_orq_id",
+                })
+                is_agent = context.principal.principal_id.startswith("capsule/")
+                inc_arch = payload.get("include_archived", False)
+                if type(inc_arch) is not bool:
+                    raise ValueError("include_archived must be boolean")
+                return fabric.shared_lessons.search(
+                    query=payload.get("query", ""),
+                    role_id=payload.get("role_id", ""),
+                    topic=payload.get("topic", ""),
+                    category=payload.get("category", ""),
+                    tag=payload.get("tag", ""),
+                    source_orq_id=payload.get("source_orq_id", ""),
+                    scope=payload.get("scope", ""),
+                    min_helpful=_integer(payload.get("min_helpful", 0), "min_helpful", minimum=0, maximum=1_000_000),
+                    include_archived=inc_arch,
+                    order=payload.get("order", "usefulness"),
+                    limit=_integer(payload.get("limit", 20), "limit", minimum=1, maximum=100),
+                    offset=_integer(payload.get("offset", 0), "offset", minimum=0, maximum=4096),
+                    caller_role_id=payload.get("caller_role_id"),
+                    caller_orq_id=payload.get("caller_orq_id"),
+                    enforce_read_policy=is_agent,
+                )
             if action in {"memory_search", "memory_get", "memory_usage", "memory_cleanup_preview", "memory_cleanup_policy"}:
                 capsule_id = _text(payload.get("capsule_id"), "capsule_id")
                 check = lambda: memory_access(context, capsule_id)
