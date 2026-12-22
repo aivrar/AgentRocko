@@ -58,7 +58,8 @@ export function normalizeTextStyle(style = {}) {
 export function textClipCommand(clip, { text, style }) {
   const value = String(text ?? "").trim();
   if (!value) throw new TypeError("Text clips need some text.");
-  if (value.length > MAX_TEXT_CHARS) throw new RangeError(`Text is limited to ${MAX_TEXT_CHARS} characters.`);
+  const existing = String(clip?.text ?? "").trim();
+  if (value.length > MAX_TEXT_CHARS && value !== existing) throw new RangeError(`Text is limited to ${MAX_TEXT_CHARS} characters.`);
   return { type: "update_clip", clip_id: clip.id, patch: { text: value, text_style: normalizeTextStyle(style) } };
 }
 
