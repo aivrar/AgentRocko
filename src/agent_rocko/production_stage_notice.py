@@ -19,7 +19,7 @@ def validate_stage(value):
     if (type(value) is not dict or set(value) != {'schema_version', 'production_id',
             'owner_capsule_id', 'root_id', 'occurrence_id', 'state', 'snapshot'}
             or type(value['schema_version']) is not int or value['schema_version'] != 1
-            or value['state'] not in STATES):
+            or type(value['state']) is not str or value['state'] not in STATES):
         raise ValueError('Invalid production stage fields')
     for key in ('production_id', 'owner_capsule_id', 'root_id', 'occurrence_id'):
         item = value[key]
