@@ -101,10 +101,19 @@ def build_model_hub_application_service_bindings(
                     manager.hugging_face_access.token()
                     if manager.hugging_face_access is not None else None
                 )
+                query = payload.get("query", "")
+                model_type = payload.get("model_type", "gguf")
+                sort = payload.get("sort", "downloads")
+                if not isinstance(query, str):
+                    raise ValueError("query must be a string")
+                if not isinstance(model_type, str):
+                    raise ValueError("model_type must be a string")
+                if not isinstance(sort, str):
+                    raise ValueError("sort must be a string")
                 return search_models(
-                    str(payload.get("query", "")),
-                    model_type=str(payload.get("model_type", "gguf")),
-                    sort=str(payload.get("sort", "downloads")),
+                    query,
+                    model_type=model_type,
+                    sort=sort,
                     limit=payload.get("limit", 20),
                     **({"token": token} if token is not None else {}),
                 )

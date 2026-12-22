@@ -163,19 +163,24 @@ class CanvasAuthority:
         self._prepare_path()
         self._initialize()
         if self.artifact_store is not None:
-            for _batch in range(
-                (MAX_CANVAS_OUTBOX_ROWS + MAX_CANVAS_OUTBOX_RECONCILE - 1)
-                // MAX_CANVAS_OUTBOX_RECONCILE
-            ):
-                outcome = self.reconcile_artifact_outbox(
-                    limit=MAX_CANVAS_OUTBOX_RECONCILE
-                )
-                if outcome["remaining"] == 0:
-                    break
-                if outcome["completed"] == 0:
-                    raise CanvasError("Canvas artifact recovery made no progress")
-            else:
-                raise CanvasError("Canvas artifact recovery exceeded its durable bound")
+            self._drain_artifact_outbox()
+
+    def _drain_artifact_outbox(self) -> None:
+        if self.artifact_store is None:
+            return
+        for _batch in range(
+            (MAX_CANVAS_OUTBOX_ROWS + MAX_CANVAS_OUTBOX_RECONCILE - 1)
+            // MAX_CANVAS_OUTBOX_RECONCILE
+        ):
+            outcome = self.reconcile_artifact_outbox(
+                limit=MAX_CANVAS_OUTBOX_RECONCILE
+            )
+            if outcome["remaining"] == 0:
+                break
+            if outcome["completed"] == 0:
+                raise CanvasError("Canvas artifact recovery made no progress")
+        else:
+            raise CanvasError("Canvas artifact recovery exceeded its durable bound")
 
     def _prepare_path(self) -> None:
         self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1337,11 +1342,11 @@ class CanvasAuthority:
         command_id: str,
         request_sha256: str,
         additions: Sequence[tuple[str, str, str]],
-    ) -> None:
+    ) -> int | None:
         if not additions:
-            return
+            return None
         command = connection.execute(
-            "SELECT canvas_id,action,request_sha256,status FROM canvas_commands "
+            "SELECT canvas_id,action,request_sha256,status,created_at_ns FROM canvas_commands "
             "WHERE command_id=?",
             (command_id,),
         ).fetchone()
@@ -1367,6 +1372,7 @@ class CanvasAuthority:
         )
         if observed != tuple(sorted(additions)):
             raise CanvasError("prepared Canvas artifact outbox is inconsistent")
+        return int(command["created_at_ns"])
 
     def _add_artifact_references(
         self,
@@ -1677,14 +1683,18 @@ class CanvasAuthority:
                 with self._connection() as publication_connection:
                     publication_connection.execute("BEGIN IMMEDIATE")
                     try:
-                        self._verify_prepared_artifact_adds(
+                        prepared_at = self._verify_prepared_artifact_adds(
                             publication_connection,
                             canvas_id=canvas_id,
                             command_id=command_id,
                             request_sha256=digest,
                             additions=additions,
                         )
-                        self._add_artifact_references(canvas_id, additions, observed_at)
+                        self._add_artifact_references(
+                            canvas_id,
+                            additions,
+                            observed_at if prepared_at is None else prepared_at,
+                        )
                         if rewrite_records:
                             receipt = self._publish_candidate(
                                 candidate,
@@ -1718,7 +1728,7 @@ class CanvasAuthority:
                             publication_connection.execute("ROLLBACK")
                         raise
             except BaseException:
-                self.reconcile_artifact_outbox(limit=MAX_CANVAS_OUTBOX_RECONCILE)
+                self._drain_artifact_outbox()
                 raise
             self._finish_removals(command_id)
             return receipt

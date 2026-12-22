@@ -180,6 +180,7 @@ def run_login(command, environment, home, directory, transport, *, seconds=TIMEO
         output = bytearray()
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
+            stdout_open = True
             while True:
                 if time.monotonic() >= deadline:
                     phase = "timeout"
@@ -198,7 +199,21 @@ def run_login(command, environment, home, directory, transport, *, seconds=TIMEO
                     prompt = {**prompt, "requires_code": False}
                     write_document(status_path, {"phase": "running", **prompt})
                     del code, payload
-                chunk = os.read(process.stdout.fileno(), 4096) if selector.select(0.1) else b""
+                if stdout_open:
+                    if selector.select(0.1):
+                        chunk = os.read(process.stdout.fileno(), 4096)
+                        if not chunk:
+                            unregister = getattr(selector, "unregister", None)
+                            if unregister is not None:
+                                unregister(process.stdout)
+                            stdout_open = False
+                    else:
+                        chunk = b""
+                else:
+                    chunk = b""
+                    remaining = deadline - time.monotonic()
+                    if remaining > 0:
+                        time.sleep(min(0.1, remaining))
                 if chunk:
                     output.extend(chunk)
                     if len(output) > MAX_OUTPUT:
