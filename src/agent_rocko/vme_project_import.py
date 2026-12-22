@@ -25,11 +25,13 @@ DONOR_PROJECT_MEDIA_TYPE = "application/vnd.agent-rocko.vme-donor-project+json"
 
 
 def _number(value, label):
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-    ):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} must be a finite number")
+    try:
+        numeric = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{label} must be a finite number") from exc
+    if not math.isfinite(numeric):
         raise ValueError(f"{label} must be a finite number")
     return value
 

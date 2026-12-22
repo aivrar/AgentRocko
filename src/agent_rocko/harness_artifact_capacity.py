@@ -245,9 +245,8 @@ class HarnessArtifactCapacity:
             db.execute('UPDATE totals SET bytes=bytes+?,files=files+1 WHERE singleton=1', (size,))
             db.commit()
         with self._cache_lock:
-            # This process's own commit keeps the held total current. A commit by another process in the moment
-            # between this commit and the key read is missed until the next change: one file, inside the bound.
-            self._cache = (self._ledger_key(), total + size)
+            # Invalidate rather than pairing total + size with a post-commit key that another writer may have advanced.
+            self._cache = None
 
     def status(self) -> dict:
         failure = self._checked()
