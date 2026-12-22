@@ -204,11 +204,26 @@ def main(argv=None):
         if args.input.is_symlink():
             raise ValueError('input must be a regular file, not a symlink')
         limit = budget if args.action == 'save' else MAX_HARNESS_ARTIFACT_BYTES
-        with args.input.open('rb') as source:
-            metadata = os.fstat(source.fileno())
+
+        def validate_input(fd):
+            metadata = os.fstat(fd)
             if not stat.S_ISREG(metadata.st_mode) or not 1 <= metadata.st_size <= limit:
                 raise ValueError('input file exceeds its size or type bound')
-            data = source.read(limit + 1)
+
+        if hasattr(os, 'O_NOFOLLOW') and hasattr(os, 'O_NONBLOCK'):
+            fd = os.open(args.input, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                validate_input(fd)
+                source = os.fdopen(fd, 'rb')
+            except BaseException:
+                os.close(fd)
+                raise
+            with source:
+                data = source.read(limit + 1)
+        else:
+            with args.input.open('rb') as source:
+                validate_input(source.fileno())
+                data = source.read(limit + 1)
         document = loads_bounded_json(data, max_bytes=limit)
         if args.action != 'save' and not args.archive_root.is_dir():
             raise ValueError('archive root is missing')
