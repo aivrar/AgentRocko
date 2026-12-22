@@ -25,6 +25,7 @@ def _automatic_name_available(packages, name):
 
 def permits_task_capture(fabric, context, payload, origin):
     """New finite grants may save one own-coordinator proposal, never activate it."""
+    from .skill_learning_policy import has_explicit_policy, load_policy
     from .workflow_delivery_origin import permits_own_capsule_management
     fields = {"action", "capsule_id", "workflow_id", "expected_revision", "workload_id",
               "expected_output_sha256", "name", "description", "procedure"}
@@ -35,6 +36,10 @@ def permits_task_capture(fabric, context, payload, origin):
         return False
     if fabric._retained_capsule(target).capsule_kind not in {"master_orchestrator", "sub_orchestrator"}:
         return False
+    if fabric.skill_packages is not None and has_explicit_policy(fabric.skill_packages.root):
+        policy = load_policy(fabric.skill_packages.root)
+        if policy["mode"] == "strict_ui":
+            return False
     validate_candidate_name(payload["name"])
     return _automatic_name_available(fabric.skill_packages, payload["name"])
 
@@ -49,7 +54,8 @@ def validate_candidate_name(name):
 
 def capture_candidate(controller, *, packages, principal_id, capsule_id,
                       workflow_id, expected_revision, workload_id,
-                      expected_output_sha256, name, description, procedure, check, task_grant=None):
+                      expected_output_sha256, name, description, procedure, check, task_grant=None,
+                      value_check=None):
     """Import proposed text and its evidence; never qualify, publish or activate it."""
     if packages is None:
         raise ValueError("Skill candidate storage is unavailable")
@@ -147,7 +153,7 @@ def capture_candidate(controller, *, packages, principal_id, capsule_id,
                 imported_at_ns=max(time.time_ns(), 1), candidate_owner=owner)
     publication = packages.resolve_published_metadata(package.skill_name)
     currently_published = publication is not None and publication.package_id == package.package_id
-    return {"schema_version": 1, "package_id": package.package_id,
+    result = {"schema_version": 1, "package_id": package.package_id,
             "package_sha256": package.package_manifest_sha256, "skill_name": package.skill_name,
             "importer_id": package.importer_id,
             "status": "candidate_saved", "replayed": replayed, "activation_performed": False,
@@ -157,3 +163,8 @@ def capture_candidate(controller, *, packages, principal_id, capsule_id,
             "workload_id": workload_id, "output_sha256": expected_output_sha256,
             "evidence_sha256": metadata["evidence_sha256"],
             "next_step": "Held-out qualification, failure replay, canary and independent publication review are required before routing this skill."}
+    if value_check is not None:
+        result["value_check"] = value_check
+        result["warning_text"] = value_check["warning_text"]
+        result["mandatory_user_warning"] = True
+    return result
