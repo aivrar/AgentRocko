@@ -763,6 +763,12 @@ class Activation:
             except (OSError, ValueError):
                 record = None
             if isinstance(record, dict) and isinstance(record.get("groups"), list):
+                if (
+                    folder is not None
+                    and isinstance(record.get("name"), str)
+                    and environments_root(self.environ) / record["name"] != folder
+                ):
+                    return
                 self._row("repair", "Repairing the selected Python environment once",
                           {"groups": record["groups"], "code": problem}, level="warning")
                 self._run_locked(lock_path, {}, groups=[group for group in record["groups"]
