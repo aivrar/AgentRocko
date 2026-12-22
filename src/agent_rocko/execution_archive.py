@@ -234,6 +234,10 @@ class ExecutionArchiveIndex:
         stream. Deferred records rotate through the remaining shared read budget;
         only a fresh successful verification can publish their metadata.
         """
+        result, _, _ = self._refresh_pass(operation_id=operation_id)
+        return result
+
+    def _refresh_pass(self, *, operation_id: str | None = None) -> tuple[dict[str, Any], bool, bool]:
         reader = ExecutionSourceReader(self.events, self.artifacts)
         if operation_id is not None:
             self._filters({"operation_id": operation_id})
@@ -292,7 +296,7 @@ class ExecutionArchiveIndex:
                 db.execute("INSERT INTO execution_archive_targets VALUES(?,?) ON CONFLICT(operation_id) "
                            "DO UPDATE SET after_stream_id=excluded.after_stream_id", (operation_id, last_stream))
             db.execute("UPDATE execution_archive_meta SET generation=generation+? WHERE singleton=1", (int(changed),))
-        return {**self.status(), "refresh": "bounded_pass_finished", "changed": changed, "caught_up": reached_end}
+        return {**self.status(), "refresh": "bounded_pass_finished"}, changed, reached_end
 
     def backfill_fts(self, *, max_records: int = 64) -> int:
         """Incrementally index execution_archive_records rows into the sibling FTS5 sidecar DB."""
@@ -344,9 +348,8 @@ class ExecutionArchiveIndex:
             caught_up = False
             for _ in range(max_passes):
                 passes += 1
-                res = self.refresh(operation_id=operation_id)
-                caught_up = bool(res.get("caught_up"))
-                if caught_up and not res.get("changed"):
+                _, changed, caught_up = self._refresh_pass(operation_id=operation_id)
+                if caught_up and not changed:
                     break
             backfilled = self.backfill_fts(max_records=64)
             return {"passes": passes, "caught_up": caught_up, "busy": False, "fts_backfilled": backfilled}

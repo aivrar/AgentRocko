@@ -1198,7 +1198,15 @@ class OrchestratorFabric:
         if role not in {"worker", "reviewer"}:
             raise ValueError("model execution role must be worker or reviewer")
         dispatch_id = _identifier(dispatch_id, "dispatch_id")
-        effective_route_ref = self.resolve_inherited_model_route_ref(capsule)
+        effective_route_ref = (
+            capsule.model_route_ref
+            if capsule.model_route_ref is not None
+            else (
+                self.resolve_inherited_model_route_ref(capsule)
+                if hasattr(self, "resolve_inherited_model_route_ref")
+                else None
+            )
+        )
         if effective_route_ref is None:
             executor = (
                 self.harness.runtime.worker
@@ -2231,10 +2239,6 @@ class OrchestratorFabric:
                 f"{sorted(parent.capability_ids)}. Ask only for capabilities the parent has, or use a parent that has them.")
         if not isinstance(can_create_children, bool):
             raise TypeError("can_create_children must be boolean")
-        if capsule_kind in {"worker", "verifier", "reviewer"} and (
-            can_create_children or max_descendant_depth != 0
-        ):
-            raise ValueError("Only an orchestrator capsule may create children")
         if (
             isinstance(max_descendant_depth, bool)
             or not isinstance(max_descendant_depth, int)

@@ -160,22 +160,23 @@ def test_nesting_guards_depth_narrowing_and_replay_idempotence(tmp_path: Path):
             max_descendant_depth=2,
             command_id="bad-depth-1",
         )
-    # Worker with can_create_children=True refused
+    # Worker profile with can_create_children=True refused by agent_profiles.validate_profile
+    from agent_rocko.agent_profiles import validate_profile
     with pytest.raises(ValueError, match="Only an orchestrator"):
-        fabric.create_capsule(
-            capsule_id="bad-worker-parent",
-            parent_capsule_id="sub-depth-2",
-            capsule_kind="worker",
-            origin="delegated",
-            name="Bad Worker",
-            objective="Fail.",
-            isolation_level="logical",
-            project_ids=(),
-            capability_ids=(),
-            can_create_children=True,
-            max_descendant_depth=1,
-            command_id="bad-worker-1",
-        )
+        validate_profile({
+            "profile_id": "bad-worker-parent",
+            "description": "Invalid worker profile",
+            "template": {
+                "name": "Bad Worker",
+                "objective": "Fail.",
+                "capsule_kind": "worker",
+                "project_ids": [],
+                "capability_ids": [],
+                "can_create_children": True,
+                "max_descendant_depth": 1,
+                "model_route_ref": None,
+            },
+        })
     # Replay of same command_id is idempotent
     first = fabric.create_capsule(
         capsule_id="subsub-ok",

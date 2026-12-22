@@ -28,6 +28,8 @@ LOGIN = "stand-in.hosted"
 
 @pytest.fixture
 def record(tmp_path, monkeypatch):
+    from agent_rocko import harness_settings_live
+    harness_settings_live.use_root(None)
     for name in ("_rows", "_last_failure", "_ceilings"):
         monkeypatch.setattr(cooling, name, {})
     path = tmp_path / "route-state.json"
