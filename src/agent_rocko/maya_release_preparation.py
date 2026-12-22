@@ -219,7 +219,8 @@ class MayaReleasePreparer:
                 rel = item.relative_to(payload).as_posix()
                 mode = 0o755 if rel.startswith("bin/") or rel.endswith(".so") or ".so." in rel else 0o644
                 with item.open("rb") as stream:
-                    reader = _HashingReader(stream)
+                    _check(cancelled, deadline)
+                    reader = _HashingReader(stream, cancelled, deadline)
                     info = tarfile.TarInfo(rel)
                     info.size = item.stat().st_size
                     info.mode = mode
@@ -227,7 +228,7 @@ class MayaReleasePreparer:
                     info.uname = info.gname = ""
                     info.mtime = 0
                     out.addfile(info, reader)
-                members.append({"source": rel, "path": rel, "bytes": info.size, "sha256": reader.hexdigest(), "mode": mode})
+                members.append({"source": rel, "path": rel, "bytes": info.size, "sha256": reader.digest.hexdigest(), "mode": mode})
 
         inputs = directory / "inputs"
         inputs.mkdir()
