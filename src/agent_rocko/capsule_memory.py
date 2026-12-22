@@ -233,7 +233,9 @@ class CapsuleMemoryStore:
                     connection.rollback()
                     raise
             from .memory_maintenance import migrate
-            migrate(connection)
+            migrate(connection, begin_immediate=(
+                (lambda conn: self._begin_immediate(conn, check)) if check is not None else None
+            ))
             yield connection
         except sqlite3.OperationalError as error:
             if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
