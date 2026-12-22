@@ -1324,12 +1324,38 @@ class CreativeResourceLeaseAuthority:
             connection.close()
         return tuple(checks)
 
+    def _all_active_checks(self) -> list[CreativeResourceRecordCheck]:
+        checks: list[CreativeResourceRecordCheck] = []
+        after_rowid: int | None = None
+        while True:
+            page = self.active_record_page_checked(after_rowid=after_rowid, limit=512)
+            if not page:
+                break
+            checks.extend(page)
+            if len(page) < 512 or page[-1].rowid is None:
+                break
+            after_rowid = page[-1].rowid
+        return checks
+
     def shutdown(self) -> Mapping[str, Any]:
         """Release logical jobs after private-worker participants have stopped."""
 
         released: list[str] = []
         errors: list[dict[str, str]] = []
-        for record in self.active_records():
+        for check in self._all_active_checks():
+            if check.error is not None or check.record is None:
+                errors.append(
+                    {
+                        "operation_id": check.operation_id,
+                        "error_type": (
+                            type(check.error).__name__
+                            if check.error is not None
+                            else "InvalidRecord"
+                        ),
+                    }
+                )
+                continue
+            record = check.record
             try:
                 self.release(
                     record.operation_id,
@@ -1353,7 +1379,7 @@ class CreativeResourceLeaseAuthority:
                         "error_type": type(exc).__name__,
                     }
                 )
-        remaining = [record.operation_id for record in self.active_records()]
+        remaining = [check.operation_id for check in self._all_active_checks()]
         if errors or remaining:
             raise CreativeResourceLeaseError(
                 "creative resource shutdown left active activity leases"

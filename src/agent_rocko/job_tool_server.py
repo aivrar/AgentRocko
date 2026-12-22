@@ -1103,7 +1103,7 @@ def _write(copy: Path, parts: tuple[str, ...], data: bytes) -> None:
                                "not_a_file")
         except FileNotFoundError:
             pass
-        temporary = f".{name[:200]}.ar-{uuid.uuid4().hex[:12]}.tmp"
+        temporary = f".ar-{uuid.uuid4().hex}.tmp"
         handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644,
                          dir_fd=folder)
         try:

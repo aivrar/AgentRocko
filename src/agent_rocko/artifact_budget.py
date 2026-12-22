@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import tempfile
 
 from .artifact_staging import _entries, _guard, _locked_owner, _OWNER, _regular
@@ -113,8 +114,10 @@ def _reservations(store):
 
 
 def _usage(store, cancel_check=None):
+    from .product_artifacts import ProductArtifactCancellationError
+
     if cancel_check and cancel_check():
-        raise ValueError('Budget inspection cancelled')
+        raise ProductArtifactCancellationError('Budget inspection cancelled')
     used = dict.fromkeys(CATEGORIES, 0)
     # One existing immutable manifest snapshot; no filesystem/tree walk.
     sql = """SELECT CASE
@@ -125,11 +128,28 @@ def _usage(store, cancel_check=None):
       WHEN json_extract(manifest_json,'$.media_type') LIKE 'video/%' THEN 'video'
       ELSE 'other' END AS category, SUM(size_bytes) AS total
       FROM product_artifacts GROUP BY category"""
+    interrupted = False
+
+    def _progress():
+        nonlocal interrupted
+        if cancel_check and cancel_check():
+            interrupted = True
+            return 1
+        return 0
+
     with store._connection() as connection:
         if cancel_check:
-            connection.set_progress_handler(lambda: int(bool(cancel_check())), 1000)
-        for row in connection.execute(sql):
-            used[row['category']] = int(row['total'])
+            connection.set_progress_handler(_progress, 1000)
+        try:
+            for row in connection.execute(sql):
+                used[row['category']] = int(row['total'])
+        except sqlite3.OperationalError as error:
+            if interrupted or (cancel_check and cancel_check()):
+                raise ProductArtifactCancellationError('Budget inspection cancelled') from error
+            raise
+        finally:
+            if cancel_check:
+                connection.set_progress_handler(None, 0)
     return used
 
 
@@ -186,7 +206,8 @@ def budget_update(store, policy, *, expected_policy_sha256, cancel_check=None):
         if current['free_bytes'] - current['unwritten_reserved_bytes'] < policy['minimum_free_bytes']:
             raise ValueError('The requested recovery reserve exceeds currently available disk space')
         if cancel_check and cancel_check():
-            raise ValueError('Budget update cancelled')
+            from .product_artifacts import ProductArtifactCancellationError
+            raise ProductArtifactCancellationError('Budget update cancelled')
         if policy != current['policy']:
             descriptor, name = tempfile.mkstemp(prefix='.storage-budget-', suffix='.tmp', dir=store.root)
             try:
