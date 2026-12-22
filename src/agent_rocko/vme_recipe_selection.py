@@ -17,7 +17,7 @@ def select_recipe(options: Any, seed: int, recipes: Mapping, *, allow_fluidsynth
     dials = {}
     for name in ("mood", "energy", "brightness"):
         value = options.get(name, 0.5)
-        if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value) or not 0 <= value <= 1:
+        if isinstance(value, bool) or not isinstance(value, (float, int)) or not 0 <= value <= 1 or not math.isfinite(value):
             raise ValueError(f"random.{name} must be between 0 and 1")
         dials[name] = float(value)
     mood = ({"dark", "tense", "melancholic", "sad"} if dials["mood"] < .35 else
