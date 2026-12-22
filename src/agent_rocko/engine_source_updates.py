@@ -101,7 +101,7 @@ def verified_engine_source_base_identities(component_request, observed, receipt,
         engine_source_require(isinstance(row, dict) and set(row) == {
             'entry_id', 'source', 'base_sha256', 'current_sha256'}, 'invalid source override')
         owner = row['entry_id']
-        engine_source_require(owner in roots and owner not in replacements, 'unknown or duplicate source owner')
+        engine_source_require(isinstance(owner, str) and owner in roots and owner not in replacements, 'unknown or duplicate source owner')
         base = roots[owner]
         engine_source_require(row['source'] == base['source'] and row['base_sha256'] == base['sha256']
             and engine_source_sha(row['current_sha256']), 'override does not bind the immutable source')
