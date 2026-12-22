@@ -986,7 +986,7 @@ class MediatedGitPublicationRunner:
             expected_message += f"\n\n{plan.commit_body}"
         if (
             parent.casefold() != plan.base_head
-            or message.rstrip("\r\n") != expected_message
+            or message.rstrip("\r\n") != expected_message.rstrip("\r\n")
             or self._zpaths(changed) != plan.files
         ):
             raise MediatedGitPublicationError(
