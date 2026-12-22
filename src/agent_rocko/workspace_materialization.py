@@ -986,6 +986,9 @@ def _write_back_plan(authority, experiment_id, cancel_check, capsule_id=None):
             conflicts.append({"path": item["path"], "reason": "a submodule or a link in the repo"})
             continue
         working = _working_bytes(git, path)
+        if working is _OBSTRUCTED:
+            conflicts.append({"path": item["path"], "reason": "a parent path in the working folder is not a directory"})
+            continue
         if item["change"] == "added":
             if entry is not None:
                 conflicts.append({"path": item["path"], "reason": "already in the repo's last commit"})
@@ -1043,11 +1046,13 @@ def _write_back_plan(authority, experiment_id, cancel_check, capsule_id=None):
 
 
 _ABSENT = object()
+_OBSTRUCTED = object()
 
 
 def _working_bytes(git, repo_path):
-    """The real working-tree bytes of one repo path, read only: _ABSENT when nothing is there, or a marker that never
-    equals file bytes when a link, a folder or an oversized file is there (a conflict either way)."""
+    """The real working-tree bytes of one repo path, read only: _ABSENT when nothing is there, _OBSTRUCTED when an
+    ancestor path is not a directory, or a marker that never equals file bytes when a link, a folder or an oversized
+    file is there (a conflict either way)."""
     top = Path(git.command[2])
     current = top
     for part in repo_path.split("/"):
@@ -1056,6 +1061,8 @@ def _working_bytes(git, repo_path):
             info = os.lstat(current)
         except FileNotFoundError:
             return _ABSENT
+        except NotADirectoryError:
+            return _OBSTRUCTED
         if stat.S_ISLNK(info.st_mode):
             return "a link"
     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_WORKSPACE_FILE_BYTES:
