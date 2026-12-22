@@ -365,7 +365,9 @@ def _paths_overlap(left: EvidencePath, right: EvidencePath) -> bool:
         return True
     if not left or not right:
         return False
-    return left.startswith(f"{right}/") or right.startswith(f"{left}/")
+    left_prefix = left if left.endswith("/") else f"{left}/"
+    right_prefix = right if right.endswith("/") else f"{right}/"
+    return left.startswith(right_prefix) or right.startswith(left_prefix)
 
 
 def _ordered_unique_paths(
