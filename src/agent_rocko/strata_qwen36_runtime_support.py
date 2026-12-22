@@ -177,9 +177,18 @@ def prepare_tokenizer(native, cache, source, source_identity, helper_sha256, *, 
             shutil.rmtree(stage)
         if shutil.disk_usage(cache).free < MAX_PREPARED_BYTES + 1024**3:
             raise ValueError('Qwen36 tokenizer preparation needs its bounded space and disk reserve')
-        stage.mkdir(mode=0o700)
-        (stage/'.owner.json').write_text(json.dumps({'key': key}))
+        cleanup_stage = False
         try:
+            try:
+                stage.mkdir(mode=0o700)
+                cleanup_stage = True
+            except InterruptedError:
+                # The signal handler can run just after mkdir succeeds.
+                cleanup_stage = True
+                raise
+            owner_tmp = stage/'.owner.json.tmp'
+            owner_tmp.write_text(json.dumps({'key': key}))
+            os.replace(owner_tmp, stage/'.owner.json')
             print('AR Strata Qwen36: preparing tokenizer only; weights stay in the model store', flush=True)
             run([sys.executable, '-I', '-B', str(source/'tools/strata_tokenizer.py'),
                  '--gguf', str(native), '--out', str(stage)], check=True, timeout=120,
@@ -194,7 +203,7 @@ def prepare_tokenizer(native, cache, source, source_identity, helper_sha256, *, 
             os.replace(stage, target)
             return target
         finally:
-            if stage.exists():
+            if cleanup_stage and stage.exists():
                 if stage.is_symlink() or stage.resolve().parent != cache.resolve():
                     raise ValueError('Qwen36 stage cleanup escaped its owned directory')
                 shutil.rmtree(stage)
