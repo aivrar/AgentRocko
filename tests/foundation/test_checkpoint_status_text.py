@@ -1,3 +1,5 @@
+import pytest
+
 from agent_rocko.checkpoint_status_text import render_status_text
 
 
@@ -68,3 +70,25 @@ def test_render_status_text_boundary_progress_is_rendered_deterministically():
         ["Operation status: completed", "Progress: 1.0%", "Resumable: False"]
     )
     assert render_status_text(dict(reversed(status.items()))) == render_status_text(status)
+
+
+def test_render_status_text_rejects_non_sequence_lists_and_legacy_adapter_validates(tmp_path):
+    import json
+    from agent_rocko.checkpoint_status import CheckpointMalformedError, CheckpointStatusAdapter
+
+    for field in ("inspected_paths", "receipt_ids"):
+        for bad in ("a/b", {"k": 1}, 42, True):
+            with pytest.raises(ValueError, match=field):
+                render_status_text({"operation_status": "ok", field: bad})
+
+    cp = tmp_path / "legacy.json"
+    cp.write_text(json.dumps({
+        "session_id": "s1",
+        "operation_type": "op",
+        "work_path": "/tmp/w",
+        "assignment": {},
+        "receipt_ids": [],
+        "inspected_paths": "not/a/list",
+    }), encoding="utf-8")
+    with pytest.raises(CheckpointMalformedError, match="inspected_paths"):
+        CheckpointStatusAdapter(cp).load()

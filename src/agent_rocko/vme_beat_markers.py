@@ -16,8 +16,17 @@ def analyzed_beat_markers(
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_EDIT_BEAT_MARKERS:
         raise ValueError("Beat marker limit must be between 1 and 20000")
     timeline = project.get("timeline", {})
-    sources = [s for s in timeline.get("beat_sources", []) if s.get("id") == source_id]
-    if len(sources) != 1 or sources[0].get("mode") not in {"audio_clip", "audio_track"}:
+    raw_sources = timeline.get("beat_sources") if isinstance(timeline, Mapping) else None
+    sources = (
+        [s for s in raw_sources if isinstance(s, Mapping) and s.get("id") == source_id]
+        if isinstance(raw_sources, (list, tuple))
+        else []
+    )
+    if (
+        len(sources) != 1
+        or not isinstance(sources[0].get("mode"), str)
+        or sources[0]["mode"] not in {"audio_clip", "audio_track"}
+    ):
         raise ValueError("Choose one analyzed audio clip or audio track beat source")
     # Read only the selected source; an unrelated unfinished attachment must not
     # block it. The existing qualifier still checks all selected members, CAS

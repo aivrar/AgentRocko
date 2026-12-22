@@ -85,3 +85,36 @@ def test_layout_selectors_cross_the_immutable_application_boundary(tmp_path, mon
             "selectors": ["main", "a"], "max_matches": 4})]
     finally:
         runtime.stop_all()
+
+
+def test_layout_inspect_js_resists_form_dom_clobbering():
+    import subprocess
+    from agent_rocko.browser_layout import LAYOUT_INSPECT_JS
+
+    script = (
+        "const fn = " + LAYOUT_INSPECT_JS + ";\n"
+        "globalThis.innerWidth = 1280; globalThis.innerHeight = 720; globalThis.devicePixelRatio = 1;\n"
+        "class FakeElement {\n"
+        "  get tagName() { return this._tag; }\n"
+        "  getAttribute(name) { return this._attrs[name] ?? null; }\n"
+        "  getBoundingClientRect() { return {x:1,y:2,width:10,height:20,top:2,right:11,bottom:22,left:1}; }\n"
+        "}\n"
+        "globalThis.Element = FakeElement;\n"
+        "globalThis.getComputedStyle = () => ({display:'block'});\n"
+        "const clobbered = new FakeElement();\n"
+        "clobbered._tag = 'FORM'; clobbered._attrs = {id: 'signup-form'};\n"
+        "clobbered.id = {clobbered: true};\n"
+        "clobbered.tagName = {clobbered: true};\n"
+        "globalThis.document = { querySelectorAll(sel) {\n"
+        "  if (sel === '::bad') throw new Error('syntax');\n"
+        "  return [clobbered];\n"
+        "} };\n"
+        "console.log(JSON.stringify(fn({selectors: ['form', '::bad'], maxMatches: 5})));\n"
+    )
+    proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    payload = json.loads(proc.stdout)
+    assert payload["results"][0]["match_count"] == 1
+    assert payload["results"][0]["elements"][0]["tag"] == "form"
+    assert payload["results"][0]["elements"][0]["id"] == "signup-form"
+    assert "error" not in payload["results"][0]
+    assert payload["results"][1]["error"] == "Invalid or unsupported CSS selector"

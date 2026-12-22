@@ -98,6 +98,14 @@ class CheckpointStatusAdapter:
                 raise CheckpointMalformedError(
                     self.checkpoint_path, "assignment must be an object and receipt_ids must be an array"
                 )
+            if (
+                "inspected_paths" in raw_data
+                and raw_data["inspected_paths"] is not None
+                and not isinstance(raw_data["inspected_paths"], list)
+            ):
+                raise CheckpointMalformedError(
+                    self.checkpoint_path, "inspected_paths must be an array"
+                )
             self._data = raw_data
             return True
         repository_fields = {

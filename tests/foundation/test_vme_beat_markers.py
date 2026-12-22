@@ -100,3 +100,13 @@ def test_marker_read_rechecks_revision_after_verification(tmp_path, monkeypatch)
     with pytest.raises(ApplicationServiceError) as error:
         read_markers(authority, bindings, context)
     assert error.value.code == "vme.project_conflict"
+
+
+def test_analyzed_beat_markers_rejects_malformed_timeline_shapes(tmp_path):
+    artifacts, project, _, _, _ = _fixture(tmp_path)
+    for bad_timeline in (None, "bad", {"beat_sources": None}, {"beat_sources": "bad"},
+                         {"beat_sources": ["not-a-mapping", 42]},
+                         {"beat_sources": [{"id": "s1", "mode": ["unhashable"]}]}):
+        bad_project = {**project, "timeline": bad_timeline}
+        with pytest.raises(ValueError, match="audio clip or audio track beat source"):
+            analyzed_beat_markers(bad_project, artifacts, "s1")
