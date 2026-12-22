@@ -2937,9 +2937,9 @@ class ObservabilityAuthority:
         if event_type is not None:
             event_type = _lower_identifier(event_type, "event_type")
         if since_ns is not None:
-            _positive(since_ns, "since_ns")
+            _positive(since_ns, "since_ns", maximum=2**63 - 1)
         if until_ns is not None:
-            _positive(until_ns, "until_ns")
+            _positive(until_ns, "until_ns", maximum=2**63 - 1)
         if since_ns and until_ns and until_ns < since_ns:
             raise ValueError("query time interval is reversed")
         normalized_identities = _identities(identities or {})
@@ -3175,7 +3175,7 @@ class ObservabilityAuthority:
         since = (
             max(1, time.time_ns() - 86_400_000_000_000)
             if since_ns is None
-            else _positive(since_ns, "since_ns")
+            else _positive(since_ns, "since_ns", maximum=2**63 - 1)
         )
         with self._connection() as connection:
             connection.execute('BEGIN')
