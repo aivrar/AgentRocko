@@ -4,7 +4,7 @@ export function installImageNavigation(viewport, image, imageState, applyTransfo
         viewport.tabIndex = 0; viewport.setAttribute("aria-label", "Image viewer. Drag to pan, scroll to zoom; arrow keys pan, Home resets.");
         image.draggable = false;
         let drag = null;
-        const reset = () => { imageState.fit = true; imageState.scale = 1; imageState.x = 0; imageState.y = 0; applyTransform(); };
+        const reset = () => { imageState.fit = true; imageState.scale = 1; imageState.x = 0; imageState.y = 0; imageState.rotation = 0; applyTransform(); };
         const move = (x, y) => { imageState.x = Math.max(-100000, Math.min(100000, x)); imageState.y = Math.max(-100000, Math.min(100000, y)); applyTransform(); };
         viewport.addEventListener("pointerdown", event => {
           if (event.button !== 0 || drag) return; event.preventDefault(); viewport.focus();

@@ -295,6 +295,12 @@ def _write_state(area: Path, state: dict) -> None:
         raise
 
 
+def _next_run_number(state: dict) -> int:
+    runs = state.get("runs") or ()
+    highest = max((r.get("run") for r in runs if isinstance(r, dict) and type(r.get("run")) is int), default=0)
+    return max(len(runs), highest) + 1
+
+
 def _write_state_locked(area: Path, state: dict) -> None:
     """wave8: _write_state under the area's lock, so a job's own write never lands in the middle of a recovery's
     read and write of the same record. The lock is not reentrant: never call this while holding _area_lock(area)."""
@@ -4092,7 +4098,7 @@ def _not_started(area: Path, role: str, provider: str, workload_id: str, error) 
         with held.lock:
             state = _read_state(area)
             now = time.time_ns()
-            state["runs"].append({"run": len(state["runs"]) + 1, "provider": provider, "tools": "own", "role": role,
+            state["runs"].append({"run": _next_run_number(state), "provider": provider, "tools": "own", "role": role,
                                   "ok": False, "code": error.code, "stopped_by": None, "patch": None,
                                   "not_started": True, "no_job_ran": not getattr(error, "ran", False),
                                   "ended": True, "started_at_ns": now, "ended_at_ns": now, "operation": workload_id})
@@ -4359,7 +4365,7 @@ def _worker_job(fabric, *, cli, area, capsule_id: str, spec, request, prompt: st
         kept = None if last is None else last.get("copy")
         state["copy"] = kept if isinstance(kept, str) and Path(kept).is_dir() else None
         state["base_tree"] = None if last is None else last.get("base_tree")
-    number = len(state["runs"]) + 1
+    number = _next_run_number(state)
     job_root = _fresh(area, "run", number)
     show = _Activity(on_stream_event, "worker", provider)
     show({"state": "preparing the copy"})
@@ -4918,7 +4924,7 @@ def _reviewer_job(fabric, *, cli, area, capsule_id: str, workload_id: str, reque
     pictures = [item["path"] for item in changes if item.get("image") and item["new"] is not None]
     problem, outcome = None, None
     for attempt in (1, 2):  # One fresh retry when the judgment does not parse, then the usual backup.
-        number = len(state["runs"]) + 1
+        number = _next_run_number(state)
         show({"state": "preparing the copy"})
         copy = _prepare(lambda: make_job_copy(project, _fresh(area, "review", number), lay=lay,
                                                 cache_root=_cache_root(cli)))
@@ -5476,7 +5482,7 @@ def _author_job(fabric, *, cli, area, capsule_id: str, request, prompt: str, job
     context, _binding = job_context
     workload_id = context.workload.request.workload_id
     assembler = fabric.self_build.assembler
-    number = len(state["runs"]) + 1
+    number = _next_run_number(state)
     show = _Activity(on_stream_event, "author", provider)
     show({"state": "preparing the copy"})
     copy = _fresh(area, "copy", number)
