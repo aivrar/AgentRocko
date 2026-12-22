@@ -187,13 +187,13 @@ class TelemetryWriter:
                                 self.failed += len(batch)
                                 break
                     else:
-                        sink, item, _queued = batch[0]
-                        try:
-                            sink(item)
-                            self.written += 1
-                        except Exception as error:
-                            self.failed += 1
-                            self._log_failure("A telemetry row could not be written", error)
+                        for sink, item, _queued in batch:
+                            try:
+                                sink(item)
+                                self.written += 1
+                            except Exception as error:
+                                self.failed += 1
+                                self._log_failure("A telemetry row could not be written", error)
                 finally:
                     with self._ready:
                         self._in_flight -= len(batch)
