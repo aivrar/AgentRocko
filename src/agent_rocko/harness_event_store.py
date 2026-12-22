@@ -1714,6 +1714,89 @@ class HarnessEventStore:
         self._settle_route_generation()
         return purged_streams, operations, filename, bound, db_removed, indexes_cleaned, complete
 
+    def copy_branch_database(
+        self,
+        source_branch_id: str,
+        target_branch_id: str,
+    ) -> dict[str, Any]:
+        """Create an independent SQLite online-backup copy of a branch database under a new branch id."""
+        if self._is_branch:
+            raise HarnessEventStoreError("only the core event store copies branch databases")
+        if not self._routing_enabled:
+            raise HarnessEventStoreError("this event store can't route streams to branches")
+        source_branch_id = _branch_id(source_branch_id)
+        target_branch_id = _branch_id(target_branch_id)
+        if source_branch_id == target_branch_id:
+            raise ValueError("source and target branch ids must differ")
+        self._sync_branch_routes()
+        if source_branch_id in self._purged_branches:
+            raise HarnessBranchPurgedError("source branch was purged")
+        if target_branch_id in self._purged_branches:
+            raise HarnessBranchPurgedError("target branch was purged and can't be reopened")
+        first, second = sorted((source_branch_id, target_branch_id))
+        with self._branch_io_lock(first), self._branch_io_lock(second):
+            if self._purge_recorded(source_branch_id):
+                raise HarnessBranchPurgedError("source branch was purged")
+            if self._purge_recorded(target_branch_id):
+                raise HarnessBranchPurgedError("target branch was purged and can't be reopened")
+            source_file = self._mapped_branch_file(source_branch_id) or self._legacy_branch_file(source_branch_id)
+            if source_file is None:
+                return {"copied": False, "source_branch_id": source_branch_id,
+                        "target_branch_id": target_branch_id, "reason": "source_unmaterialized"}
+            root = self._branch_root()
+            source_path = root / source_file
+            if not source_path.is_file():
+                return {"copied": False, "source_branch_id": source_branch_id,
+                        "target_branch_id": target_branch_id, "reason": "source_unmaterialized"}
+            if self._mapped_branch_file(target_branch_id) is not None:
+                raise HarnessEventStoreError("target branch database already exists")
+            target_filename = branch_file_name(target_branch_id)
+            target_path = root / target_filename
+            if any(os.path.lexists(str(target_path) + suffix) for suffix in _BRANCH_FILE_SUFFIXES):
+                raise HarnessEventStoreIntegrityError("target branch database file is already in the way")
+            target_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.close(os.open(target_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600))
+            try:
+                source_store = self._open_branch(source_branch_id)
+                src_conn = source_store._connect()
+                try:
+                    dst_conn = sqlite3.connect(
+                        f"{target_path.as_uri()}?mode=rw",
+                        uri=True,
+                        timeout=self.busy_timeout_ms / 1000,
+                        isolation_level=None,
+                    )
+                    try:
+                        src_conn.backup(dst_conn)
+                        dst_conn.execute("BEGIN IMMEDIATE")
+                        dst_conn.execute(
+                            "CREATE TABLE IF NOT EXISTS harness_branch_identity ("
+                            "singleton INTEGER PRIMARY KEY CHECK(singleton=1), branch_id TEXT NOT NULL)"
+                        )
+                        dst_conn.execute(
+                            "INSERT OR REPLACE INTO harness_branch_identity VALUES (1, ?)",
+                            (target_branch_id,),
+                        )
+                        events_copied = int(
+                            dst_conn.execute("SELECT COUNT(*) FROM harness_events").fetchone()[0]
+                        )
+                        dst_conn.execute("COMMIT")
+                    finally:
+                        dst_conn.close()
+                finally:
+                    src_conn.close()
+                self._record_branch_file(target_branch_id, target_filename)
+            except BaseException:
+                self._discard_new_branch_file(target_path)
+                raise
+            return {
+                "copied": True,
+                "source_branch_id": source_branch_id,
+                "target_branch_id": target_branch_id,
+                "target_path": str(target_path),
+                "events_copied": events_copied,
+            }
+
     def _unlink_branch_files(self, branch_id: str, filename: str | None, routed: set[str]) -> None:
         """Wave 19 (the caller holds the branch lock and the file's exclusive guard): unlink a purged branch's file
         and sidecars by their recorded name, after checking the file records this branch (or, a Wave 18 raw-id file

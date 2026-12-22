@@ -2320,20 +2320,15 @@ class OrchestratorFabric:
 
     @staticmethod
     def _branch_owner(by_id: Mapping[str, Any], capsule_id: str) -> str | None:
-        """Wave 18: the top-level sub-orchestrator (directly under the master) that owns this capsule, or None."""
+        """Every non-master capsule (every sub-orchestrator, sub-sub-orchestrator, worker, and reviewer at any depth)
+        owns its own isolated SQLite branch DB; only the master orchestrator stays in the core file. Because ownership
+        is keyed by capsule_id itself (not parent_capsule_id), promoting or transferring a capsule keeps its DB intact."""
         current = by_id.get(capsule_id)
-        seen: set[str] = set()
-        while current is not None and current.capsule_id not in seen:
-            seen.add(current.capsule_id)
-            if current.capsule_kind == "master_orchestrator" or current.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
-                return None
-            parent = by_id.get(current.parent_capsule_id) if current.parent_capsule_id else None
-            if parent is None:
-                return None
-            if parent.capsule_kind == "master_orchestrator" or parent.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
-                return current.capsule_id if current.capsule_kind == "sub_orchestrator" else None
-            current = parent
-        return None
+        if current is None:
+            return None
+        if current.capsule_kind == "master_orchestrator" or current.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
+            return None
+        return current.capsule_id
 
     def _branch_id_for_capsule(self, snapshot, capsule_id: str, *, pending=None, register: bool = False) -> str | None:
         """Wave 18: the event branch of a capsule: its top-level sub-orchestrator's, or None (core file) for the
@@ -2438,6 +2433,49 @@ class OrchestratorFabric:
         """Read-only twin of _bind_workflow_branch."""
         branch_id = self._workflow_route_branch(owner_capsule_id, workflow_id)
         self.event_store.check_stream_route(stream_id, branch_id)
+
+    def clone_capsule_database(self, source_capsule_id: str, target_capsule_id: str) -> dict[str, Any]:
+        """Clone a capsule's session event history into a newly created target capsule's own isolated branch DB,
+        preserving cryptographic stream hash integrity so both capsules can evolve and be deleted independently."""
+        source_capsule_id = _identifier(source_capsule_id, "source_capsule_id")
+        target_capsule_id = _identifier(target_capsule_id, "target_capsule_id")
+        if source_capsule_id == target_capsule_id:
+            raise ValueError("source and target capsule ids must differ")
+        snapshot = self.agent_graph.snapshot()
+        by_id = {item.capsule_id: item for item in snapshot.capsules}
+        source = by_id.get(source_capsule_id)
+        target = by_id.get(target_capsule_id)
+        if source is None or target is None:
+            raise KeyError("source and target capsules must exist")
+        target_branch = self._branch_id_for_capsule(snapshot, target_capsule_id, register=True)
+        if target_branch is None:
+            raise ValueError("only non-master capsules with isolated branch databases can receive cloned history")
+        source_stream = session_stream_id(source.session)
+        target_stream = session_stream_id(target.session)
+        if self.event_store.stream_branch(target_stream) is None:
+            self.event_store.bind_stream_branch(target_stream, target_branch)
+        events = self.event_store.read_stream(source_stream)
+        copied = 0
+        for event in events:
+            self.event_store.append_command(
+                command_id=f"clone-{target_capsule_id}-{event.sequence}-{event.event_hash[:16]}",
+                command={"kind": "capsule_clone", "source_capsule_id": source_capsule_id,
+                         "source_sequence": event.sequence},
+                stream_id=target_stream,
+                stream_kind="session",
+                session=target.session,
+                operation_id=None,
+                correlation_id=event.correlation_id,
+                events=(HarnessEventSpec(event.event_type, dict(event.payload)),),
+            )
+            copied += 1
+        return {
+            "copied": True,
+            "source_capsule_id": source_capsule_id,
+            "target_capsule_id": target_capsule_id,
+            "target_branch_id": target_branch,
+            "events_copied": copied,
+        }
 
     def _bind_owner_branch(self, stream_id: str, owner_capsule_id: str) -> str | None:
         """Wave 19: route a new operation or workflow stream of a branch-owned capsule to that branch's file before
@@ -8410,18 +8448,26 @@ class OrchestratorFabric:
                         "workflow-" + hashlib.sha256(wf_id.encode("utf-8")).hexdigest()[:32],
                     )
                     wf_branch = self.event_store.stream_branch(wf_journal_stream)
+                graph_snapshot = self.agent_graph.snapshot()
                 if wf_branch is not None:
                     self.event_store.bind_stream_branch(authority.stream_id, wf_branch)
-                    bound_streams = {authority.stream_id}
-                    for spec in specs:
-                        worker_stream = operation_stream_id(
-                            capsules[spec["capsule_id"]].session, operation_id
-                        )
-                        if worker_stream not in bound_streams:
-                            self.event_store.bind_stream_branch(worker_stream, wf_branch)
-                            bound_streams.add(worker_stream)
                 else:
-                    self._bind_owner_branch(authority.stream_id, owner_capsule_id)
+                    wf_branch = self._bind_owner_branch(authority.stream_id, owner_capsule_id)
+                bound_streams = {authority.stream_id}
+                for spec in specs:
+                    worker_capsule = capsules[spec["capsule_id"]]
+                    worker_stream = operation_stream_id(
+                        worker_capsule.session, operation_id
+                    )
+                    if worker_stream in bound_streams:
+                        continue
+                    worker_branch = self._branch_id_for_capsule(
+                        graph_snapshot, worker_capsule.capsule_id, register=True
+                    )
+                    target_branch = worker_branch if worker_branch is not None else wf_branch
+                    if target_branch is not None:
+                        self.event_store.bind_stream_branch(worker_stream, target_branch)
+                    bound_streams.add(worker_stream)
             created = authority.create(
                 graph,
                 owner_capsule_id=owner_capsule_id,

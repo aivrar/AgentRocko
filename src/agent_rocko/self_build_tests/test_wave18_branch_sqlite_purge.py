@@ -104,21 +104,27 @@ class BranchWriteIsolation(_Fabric, unittest.TestCase):
     def test_branch_streams_are_bound_and_written_only_to_the_branch_file(self):
         sub_stream = session_stream_id(self.session('i-sub'))
         worker_stream = session_stream_id(self.session('i-sub-w'))
+        direct_stream = session_stream_id(self.session('i-direct-w'))
         self.assertEqual(self.store.stream_branch(sub_stream), 'i-sub')
-        self.assertEqual(self.store.stream_branch(worker_stream), 'i-sub')
+        self.assertEqual(self.store.stream_branch(worker_stream), 'i-sub-w')
+        self.assertEqual(self.store.stream_branch(direct_stream), 'i-direct-w')
         self.assertIsNone(self.store.stream_branch(session_stream_id(self.session('rocko'))))
-        self.assertIsNone(self.store.stream_branch(session_stream_id(self.session('i-direct-w'))))
         self.assertIsNone(self.fabric._branch_id_for_capsule(self.fabric.agent_graph.snapshot(), 'rocko'))
 
         (event,) = self.append('i-sub', 'hello from the branch')
         self.append('i-sub-w', 'worker note')
+        self.append('i-direct-w', 'direct worker note')
         self.append('rocko', 'hello from the core', tag='core')
         core_path = self.store.database_path
         self.assertTrue(self.branch_path('i-sub').is_file())
+        self.assertTrue(self.branch_path('i-sub-w').is_file())
+        self.assertTrue(self.branch_path('i-direct-w').is_file())
         self.assertEqual(self.rows_in(core_path, sub_stream), 0)
         self.assertEqual(self.rows_in(core_path, worker_stream), 0)
+        self.assertEqual(self.rows_in(core_path, direct_stream), 0)
         self.assertEqual(self.rows_in(self.branch_path('i-sub'), sub_stream), 1)
-        self.assertEqual(self.rows_in(self.branch_path('i-sub'), worker_stream), 1)
+        self.assertEqual(self.rows_in(self.branch_path('i-sub-w'), worker_stream), 1)
+        self.assertEqual(self.rows_in(self.branch_path('i-direct-w'), direct_stream), 1)
         self.assertEqual(self.rows_in(core_path, session_stream_id(self.session('rocko'))), 1)
 
         self.assertEqual([item.event_hash for item in self.store.read_stream(sub_stream)], [event.event_hash])
@@ -149,17 +155,21 @@ class BranchWriteIsolation(_Fabric, unittest.TestCase):
             command_id='w18-op-1', command={'op': 1}, stream_id=stream, stream_kind='operation', session=session,
             operation_id='w18-op', correlation_id='w18-op-1',
             events=(HarnessEventSpec('workflow.created', {'workflow_id': 'w18-op'}),))
-        self.assertEqual(self.store.stream_branch(stream), 'i-sub')
+        self.assertEqual(self.store.stream_branch(stream), 'i-sub-w')
         self.assertEqual(self.rows_in(self.store.database_path, stream), 0)
-        self.assertEqual(self.rows_in(self.branch_path('i-sub'), stream), 1)
+        self.assertEqual(self.rows_in(self.branch_path('i-sub-w'), stream), 1)
         self.assertEqual(len(self.store.read_stream(stream)), 1)
         creations = self.store.enumerate_workflow_creations(session=session)
         self.assertEqual([descriptor.stream_id for descriptor, _ in creations], [stream])
 
     def test_a_legacy_core_stream_is_never_moved(self):
-        session = self.session('i-direct-w')
-        legacy = session_stream_id(session)
-        self.append('i-direct-w', 'already in the core file', tag='legacy')
+        session = self.session('rocko')
+        legacy = operation_stream_id(session, 'w18-legacy-core-op')
+        self.store.append_command(
+            command_id='w18-legacy-core-1', command={'text': 'already in core'}, stream_id=legacy,
+            stream_kind='operation', session=session, operation_id='w18-legacy-core-op',
+            correlation_id='w18-legacy-core-1',
+            events=(HarnessEventSpec('orchestrator.operation.note', {'text': 'legacy'}),))
         self.store.bind_stream_branch(legacy, 'i-sub')
         self.assertIsNone(self.store.stream_branch(legacy))
         self.assertEqual(len(self.store.read_stream(legacy)), 1)
@@ -247,7 +257,7 @@ class RetirePurgesTheBranch(_Fabric, unittest.TestCase):
 
         self.assertEqual(result['retired'], ['p-sub', 'p-sub-w'])
         self.assertEqual(result['rolled_up_lessons'], 1)
-        self.assertEqual(result['purged_branches'], ['p-sub'])
+        self.assertEqual(result['purged_branches'], ['p-sub', 'p-sub-w'])
         self.assertEqual(result['purged_workspaces'], 2)  # Neither subtree capsule has a private workspace left.
         statuses = {item.capsule_id: item.status for item in self.fabric.agent_graph.snapshot().capsules}
         self.assertEqual((statuses['p-sub'], statuses['p-sub-w'], statuses['p-keep']),
