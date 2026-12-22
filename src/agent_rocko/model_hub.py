@@ -1288,7 +1288,7 @@ class ModelHubDownloadManager:
         return {"removed": removed, "reclaimed_bytes": reclaimed, "scanned": scanned}
 
     def shutdown(self) -> dict[str, Any]:
-        with self._lock:
+        with self._submit_lock, self._lock:
             if self._shutdown:
                 return {"status": "stopped", "workers": 0, "processes": 0}
             self._shutdown = True

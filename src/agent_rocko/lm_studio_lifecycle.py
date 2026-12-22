@@ -879,7 +879,8 @@ class LMStudioLifecycle:
         """
         if confirmed_remote_stop is not True:
             raise ValueError("Confirm that the remote load stopped before releasing its reservation")
-        for name, value, maximum in (("operator_id", operator_id, 256),
+        for name, value, maximum in (("instance_id", instance_id, 96),
+                                     ("operator_id", operator_id, 256),
                                      ("reason", reason, 512),
                                      ("expected_command_key", expected_command_key, 128)):
             if (not isinstance(value, str) or not value.strip() or len(value) > maximum
