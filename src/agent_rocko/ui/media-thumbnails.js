@@ -87,7 +87,14 @@ export function createMediaThumbnails({ contentPath, documentRef = document,
         remember(item.artifact.artifact_id, value); apply(item.node, value);
       }
     } catch { /* Keep the type icon; decorative preview failures never block Media. */ }
-    finally { if (current === controller) current = null; pump(); }
+    finally {
+      if (controller.signal.aborted || generation !== epoch) {
+        attempted.delete(item.artifact.artifact_id);
+        sourceBytes = Math.max(0, sourceBytes - item.artifact.size_bytes);
+      }
+      if (current === controller) current = null;
+      pump();
+    }
   }
   const observer = Observer ? new Observer(entries => {
     for (const entry of entries) {
