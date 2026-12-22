@@ -59,6 +59,12 @@ def test_initial_catalog_cas_idempotency_provenance_and_events(tmp_path) -> None
         "appearance.theme",
         "appearance.density",
         "appearance.motion",
+        "appearance.dashboard_level",
+        "appearance.show_sidebar",
+        "appearance.show_workspace_header",
+        "appearance.show_secondary_tabs",
+        "appearance.compact_composer",
+        "appearance.canvas_layout",
     }
 
     result = authority.apply(

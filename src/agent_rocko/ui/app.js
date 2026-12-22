@@ -28,6 +28,18 @@ import { activityHistory, conversationWaitState, conversationModelMetadata, conv
 import { ApiClient } from "./api-client.js";
 import { CanvasClient } from "./canvas-client.js";
 import { mountChatCanvas } from "./chat-canvas.js";
+import {
+  DASHBOARD_LEVELS,
+  VISIBILITY_CHOICES,
+  COMPOSER_BAR_CHOICES,
+  CANVAS_LAYOUT_CHOICES,
+  DEFAULT_DASHBOARD_PREFS,
+  normalizeDashboardPrefs,
+  dashboardPreferencesFromSnapshot,
+  resolveDashboardLayout,
+  dashboardLevelBadgeLabel,
+  applyDashboardLayoutToDocument
+} from "./dashboard-layout.js";
 import { chatStartersFromSettings, createChatStarterRow, renderChatStarterSettings } from "./chat-starters.js";
 import { renderChatCliAuthCard } from "./chat-cli-auth-card.js";
 import { ComfyClient } from "./comfy-client.js";
@@ -297,6 +309,7 @@ const uiState = {
   density: "comfortable",
   motion: "full",
   sidebar: "expanded",
+  dashboard: { ...DEFAULT_DASHBOARD_PREFS },
   settingsReady: false,
   settingsSaving: false,
   settingsSnapshot: null,
@@ -444,6 +457,81 @@ function currentTheme() {
   return THEMES.some((theme) => theme.id === selected) ? selected : "midnight";
 }
 
+function saveDashboardPref(settingKey, stateField, value, feedbackMessage) {
+  uiState.dashboard = { ...normalizeDashboardPrefs({ ...uiState.dashboard, [stateField]: value }) };
+  try { localStorage.setItem(`ar.dashboard.${stateField}`, String(value)); } catch (_error) { /* Local convenience only. */ }
+  applyPreferences();
+  if (uiState.settingsReady && !uiState.settingsSaving) {
+    writeSettingsChanges([{ operation: "set", key: settingKey, value }], feedbackMessage);
+  }
+}
+
+function renderDashboardSwitcher(resolved) {
+  const label = document.getElementById("dashboard-level-label");
+  if (label) label.textContent = dashboardLevelBadgeLabel(resolved);
+  const menu = document.getElementById("dashboard-switcher-menu");
+  if (!menu) return;
+  menu.replaceChildren();
+  const quickToggle = element(
+    "button",
+    "button primary dashboard-quick-toggle",
+    resolved.effectiveLevel === "full" ? "Switch to Focus view" : "Expand Full Workbench"
+  );
+  quickToggle.type = "button";
+  quickToggle.addEventListener("click", () => {
+    const next = resolved.effectiveLevel === "full" ? "focus" : "full";
+    saveDashboardPref("appearance.dashboard_level", "dashboardLevel", next, `Switched to ${next === "full" ? "Full Workbench" : "Focus"} view.`);
+    const details = document.getElementById("dashboard-switcher");
+    if (details) details.open = false;
+  });
+  menu.append(quickToggle);
+
+  const levelHeading = element("span", "dashboard-menu-heading", "Dashboard level");
+  const levelRow = element("div", "dashboard-menu-row");
+  for (const level of DASHBOARD_LEVELS) {
+    const btn = element("button", "choice-button dashboard-menu-choice", level.label);
+    btn.type = "button";
+    btn.title = level.note;
+    btn.setAttribute("aria-pressed", String(uiState.dashboard.dashboardLevel === level.id));
+    btn.addEventListener("click", () => {
+      saveDashboardPref("appearance.dashboard_level", "dashboardLevel", level.id, `Dashboard level set to ${level.label}.`);
+    });
+    levelRow.append(btn);
+  }
+  menu.append(levelHeading, levelRow);
+
+  const visHeading = element("span", "dashboard-menu-heading", "Visible panels");
+  menu.append(visHeading);
+  const toggleSpecs = [
+    ["Sidebar", "appearance.show_sidebar", "showSidebar", VISIBILITY_CHOICES],
+    ["Page header", "appearance.show_workspace_header", "showWorkspaceHeader", VISIBILITY_CHOICES],
+    ["Section tabs", "appearance.show_secondary_tabs", "showSecondaryTabs", VISIBILITY_CHOICES],
+    ["Permissions bar", "appearance.compact_composer", "compactComposer", COMPOSER_BAR_CHOICES]
+  ];
+  for (const [titleText, key, field, choices] of toggleSpecs) {
+    const group = element("div", "dashboard-menu-toggle-row");
+    group.append(element("span", "dashboard-menu-label", titleText));
+    const pills = element("div", "dashboard-menu-pills");
+    for (const ch of choices) {
+      const btn = element("button", "choice-button dashboard-menu-mini", ch.label);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(uiState.dashboard[field] === ch.id));
+      btn.addEventListener("click", () => saveDashboardPref(key, field, ch.id, `${titleText} updated.`));
+      pills.append(btn);
+    }
+    group.append(pills);
+    menu.append(group);
+  }
+
+  const moreLink = element("a", "dashboard-menu-link", "All Appearance & Layout settings \u2192");
+  moreLink.href = "#/settings/appearance";
+  moreLink.addEventListener("click", () => {
+    const details = document.getElementById("dashboard-switcher");
+    if (details) details.open = false;
+  });
+  menu.append(moreLink);
+}
+
 function applyPreferences() {
   const theme = currentTheme();
   const density = uiState.density === "compact"
@@ -452,11 +540,15 @@ function applyPreferences() {
   const motion = uiState.motion === "reduced"
     ? "reduced"
     : "full";
+  const resolved = resolveDashboardLayout(uiState.dashboard, window.innerWidth);
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.density = density;
   document.documentElement.dataset.motion = motion;
-  document.documentElement.dataset.sidebar = uiState.sidebar;
+  applyDashboardLayoutToDocument(document, resolved);
+  const effectiveSidebar = resolved.sidebarMode === "collapsed" ? "collapsed" : uiState.sidebar;
+  document.documentElement.dataset.sidebar = effectiveSidebar;
   syncSidebarControl();
+  renderDashboardSwitcher(resolved);
   const themeColor = document.querySelector('meta[name="theme-color"]');
   if (themeColor) {
     // Match the browser bar to every theme's page background, not only the light ones.
@@ -838,6 +930,7 @@ function applySettingsSnapshot(snapshot, { rerender = true } = {}) {
   uiState.theme = preferences.theme;
   uiState.density = preferences.density;
   uiState.motion = preferences.motion;
+  uiState.dashboard = { ...dashboardPreferencesFromSnapshot(snapshot) };
   applyPreferences();
   renderPrimaryNavigation();
   setActiveNavigation(uiState.route.workspaceId);
@@ -8316,23 +8409,82 @@ function renderAppearance() {
     )
   );
 
+  const dashboardSection = element("div", "preference-grid");
+  dashboardSection.append(
+    preferencePanel(
+      "DASHBOARD",
+      "Dashboard level",
+      "Auto switches to Focus in smaller windows and Full Workbench on wide monitors. You can also ask Rocko in chat to change any of these.",
+      DASHBOARD_LEVELS.map((l) => ({ id: l.id, label: l.label })),
+      uiState.dashboard.dashboardLevel,
+      (choice) => saveDashboardPref("appearance.dashboard_level", "dashboardLevel", choice, "Dashboard level updated.")
+    ),
+    preferencePanel(
+      "CANVAS",
+      "Canvas / Browser layout",
+      "Choose how Canvas and Live Browser share space with Chat (Canvas-first 70/30 gives you a full usable preview + slim Chat rail).",
+      CANVAS_LAYOUT_CHOICES.map((c) => ({ id: c.id, label: c.label })),
+      uiState.dashboard.canvasLayout,
+      (choice) => saveDashboardPref("appearance.canvas_layout", "canvasLayout", choice, "Canvas layout updated.")
+    ),
+    preferencePanel(
+      "SIDEBAR",
+      "Navigation sidebar",
+      "Show or hide the left workspace sidebar independently of the dashboard level.",
+      VISIBILITY_CHOICES,
+      uiState.dashboard.showSidebar,
+      (choice) => saveDashboardPref("appearance.show_sidebar", "showSidebar", choice, "Sidebar visibility updated.")
+    ),
+    preferencePanel(
+      "HEADER",
+      "Workspace header banner",
+      "Show or hide the top workspace title and description bar to free vertical space.",
+      VISIBILITY_CHOICES,
+      uiState.dashboard.showWorkspaceHeader,
+      (choice) => saveDashboardPref("appearance.show_workspace_header", "showWorkspaceHeader", choice, "Workspace header visibility updated.")
+    ),
+    preferencePanel(
+      "TABS",
+      "Secondary workspace tabs",
+      "Hide extra section tabs in Focus mode or keep them visible at all times.",
+      VISIBILITY_CHOICES,
+      uiState.dashboard.showSecondaryTabs,
+      (choice) => saveDashboardPref("appearance.show_secondary_tabs", "showSecondaryTabs", choice, "Secondary tabs visibility updated.")
+    ),
+    preferencePanel(
+      "COMPOSER",
+      "Chat permissions & options bar",
+      "Collapse the permissions and options controls into a 1-click clickable pill in the composer, or keep them expanded.",
+      COMPOSER_BAR_CHOICES,
+      uiState.dashboard.compactComposer,
+      (choice) => saveDashboardPref("appearance.compact_composer", "compactComposer", choice, "Chat permissions bar updated.")
+    )
+  );
+
   const actions = element("div", "appearance-actions");
   const reset = element("button", "button secondary", "Reset appearance");
   reset.type = "button";
   reset.dataset.focusKey = "settings.appearance-reset";
   reset.disabled = !uiState.settingsReady || uiState.settingsSaving;
   reset.addEventListener("click", () => {
+    uiState.dashboard = { ...DEFAULT_DASHBOARD_PREFS };
     writeSettingsChanges(
       [
         { operation: "set", key: "appearance.theme", value: "midnight" },
         { operation: "set", key: "appearance.density", value: "comfortable" },
-        { operation: "set", key: "appearance.motion", value: "full" }
+        { operation: "set", key: "appearance.motion", value: "full" },
+        { operation: "set", key: "appearance.dashboard_level", value: "auto" },
+        { operation: "set", key: "appearance.show_sidebar", value: "auto" },
+        { operation: "set", key: "appearance.show_workspace_header", value: "auto" },
+        { operation: "set", key: "appearance.show_secondary_tabs", value: "auto" },
+        { operation: "set", key: "appearance.compact_composer", value: "auto" },
+        { operation: "set", key: "appearance.canvas_layout", value: "canvas_focus" }
       ],
-      "Appearance reset to Rocko Midnight."
+      "Appearance and dashboard layout reset to defaults."
     );
   });
   actions.append(reset);
-  stack.append(themes, preferences, actions);
+  stack.append(themes, dashboardSection, preferences, actions);
   elements.workspacePanel.replaceChildren(stack);
 }
 
@@ -9349,7 +9501,12 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const pasteToken = element("button", "button secondary", "Paste token");
   pasteToken.type = "button";
   pasteToken.dataset.focusKey = "conversation.paste-token";
-  composerFooter.append(help, byteCount, pasteToken, send);
+  const controlsPill = element("button", "button secondary conversation-controls-pill", "");
+  controlsPill.type = "button";
+  controlsPill.setAttribute("aria-expanded", "false");
+  controlsPill.setAttribute("aria-controls", "conversation-controls-drawer");
+  controlsPill.dataset.focusKey = "conversation.controls-pill";
+  composerFooter.append(controlsPill, help, byteCount, pasteToken, send);
   const vaultStatus = element("p", "conversation-help chat-token-vault-status");
   vaultStatus.setAttribute("role", "status");
   vaultStatus.setAttribute("aria-live", "polite");
@@ -9560,9 +9717,28 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     executionGrants.refreshStanding?.();
     executionOptions.append(executionGrants.standingButton);
   }
-  executionOptions.append(requestOptions, composerFooter);
+  executionOptions.append(requestOptions);
+  // Focus-mode clickable status pill: collapses permissions & message options into 1 slim pill until clicked.
+  const controlsDrawer = element("div", "conversation-controls-drawer");
+  controlsDrawer.id = "conversation-controls-drawer";
+  controlsDrawer.append(executionOptions, executionNotice);
+  let controlsExpanded = false;
+  const syncControlsPill = () => {
+    const selectedLabel = executionMode.selectedOptions?.[0]?.textContent
+      || Array.from(executionMode.options || []).find((opt) => opt.value === executionMode.value)?.textContent
+      || "Permissions";
+    controlsPill.textContent = `${selectedLabel} · Options ${controlsExpanded ? "\u25b4" : "\u25be"}`;
+    controlsPill.setAttribute("aria-expanded", String(controlsExpanded));
+    composer.classList?.toggle?.("controls-expanded", controlsExpanded);
+  };
+  controlsPill.addEventListener("click", () => {
+    controlsExpanded = !controlsExpanded;
+    syncControlsPill();
+  });
+  executionMode.addEventListener("change", syncControlsPill);
+  syncControlsPill();
   const starterRow = createChatStarterRow(element, prompt => sendPrompt(prompt, true));
-  composer.append(starterRow.element, composerLabel, input, setupNotice, tokenVault.element, vaultStatus, executionOptions, executionNotice, executionGrants.banner, error);
+  composer.append(starterRow.element, composerLabel, input, setupNotice, tokenVault.element, vaultStatus, controlsDrawer, composerFooter, executionGrants.banner, error);
   const activity = conversationActivity(isMounted, () => {
     if (!cardOpen(latest)) return false;
     openApprovalReview();
@@ -10836,7 +11012,9 @@ function renderConversationFoundation() {
       return module.createCanvasWorkspaceRenderer(canvasWorkspaceDependencies);
     },
     openWorkspace: () => navigate("chat", "canvas"),
-    storage: globalThis.localStorage
+    storage: globalThis.localStorage,
+    initialLayout: uiState.dashboard.canvasLayout,
+    onLayoutChange: (mode) => saveDashboardPref("appearance.canvas_layout", "canvasLayout", mode, "Canvas layout updated.")
   });
   const loading = element("section", "conversation-panel conversation-loading");
   loading.append(
@@ -12065,6 +12243,24 @@ function start() {
     ? "reduced"
     : "full";
   uiState.sidebar = safeStorageGet("ar.sidebar", "expanded") === "collapsed" ? "collapsed" : "expanded";
+  uiState.dashboard = {
+    ...normalizeDashboardPrefs({
+      dashboardLevel: safeStorageGet("ar.dashboard.dashboardLevel", DEFAULT_DASHBOARD_PREFS.dashboardLevel),
+      showSidebar: safeStorageGet("ar.dashboard.showSidebar", DEFAULT_DASHBOARD_PREFS.showSidebar),
+      showWorkspaceHeader: safeStorageGet("ar.dashboard.showWorkspaceHeader", DEFAULT_DASHBOARD_PREFS.showWorkspaceHeader),
+      showSecondaryTabs: safeStorageGet("ar.dashboard.showSecondaryTabs", DEFAULT_DASHBOARD_PREFS.showSecondaryTabs),
+      compactComposer: safeStorageGet("ar.dashboard.compactComposer", DEFAULT_DASHBOARD_PREFS.compactComposer),
+      canvasLayout: safeStorageGet("ar.dashboard.canvasLayout", DEFAULT_DASHBOARD_PREFS.canvasLayout)
+    })
+  };
+  let resizeFrame = 0;
+  window.addEventListener("resize", () => {
+    if (resizeFrame) return;
+    resizeFrame = window.requestAnimationFrame(() => {
+      resizeFrame = 0;
+      if (uiState.dashboard.dashboardLevel === "auto") applyPreferences();
+    });
+  });
   applyPreferences();
   renderPrimaryNavigation();
   syncNavigationAccessibility();
