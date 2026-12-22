@@ -3,6 +3,16 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.45] - 2026-12-22
+
+### Added
+- **Per-Capsule Memory DBs & FTS5 Shared Lessons Library (Step A):** Sharded `CapsuleMemoryStore` into per-capsule SQLite databases (`memory_capsules/<sha256>.sqlite3`) with lazy creation, legacy fallback/migration, whole-file retirement purge, and clone/transfer support. Added `shared_lessons.py` (FTS5 `porter unicode61` + BM25 Shared Lessons Library) with role/topic/category/tag/scope filters, multi-sort (`relevance`, `recent`, `usefulness`, `title`), facets, and user-configurable sharing/trigger policy.
+- **Fast FTS5/BM25 Execution Archives, Skill Mining & Role Archive Access (Step B):** Added a derived sibling FTS5 sidecar (`*.fts.sqlite3`) with secret guarding, BM25 ranking + porter stemming, bounded non-blocking `ensure_fresh()`, pure `mine_skills` pattern mining (`execution_archive_mining.py`), default own-archive `history.read` for new roles, and cross-role `capsule_ids` reads under explicit `read_content` grants.
+- **Formal Learned Skills & Mandatory Value Check Gate (Step C):** Added `skill_learning_policy.py` (`strict_ui` / `ask_card` / `free_reign`, atomic UTC-day auto-trigger cap), `skill_value_check.py` (non-bypassable novelty, redundancy, clarity, secret, and prompt-injection check emitting a mandatory user warning on every trigger including `free_reign`), `skill_auto_trigger.py`, and `skill_promotion.py` for chat-driven promotion of auto-lessons and mined archive patterns into inert skill candidates.
+- **UI ↔ Master Rocko Parity & Chat-Driven Permissions (Step D):** Added `permission_blend_plan.py` (`strict`, `blended`, `full_auto_free_reign`), `settings_plan_hash` / `standing_grant_plan_hash`, approved-card paths in `endpoint_configuration_service.py` (`endpoints.harness_save`) and `standing_autonomous_grants.py` (`grant_from_card`), and matching card formatters in `ui/conversation-client.js`, while keeping raw secret/token/auth surfaces UI-only.
+- **Role Isolation 10/10 & Atomic Two-Way Connect Roles (Step E):** Added `role_links.py`, atomic batch graph events (`agent_graph.visibility_granted_batch` / `visibility_revoked_batch`), `connect_roles` / `disconnect_roles` / `role_links` with least-privilege presets (`message`, `message_read`, `message_read_archive`), non-transitivity, preservation of parent/child & user grants, and `ui/role-links-panel.js`.
+- **Sub-Sub-Orchestrators & Multi-Level Tree UI (Step F):** Full multi-level nesting (`Master → Sub-Orq → Sub-Sub-Orq → Workers`) with per-capsule isolated event + memory DBs at every depth, ancestor `model_route_ref` inheritance (`resolve_inherited_model_route_ref`), optional local-person `private_to_user` sub-orchestrators, and recursive cycle-guarded `ui/capsule-tree.js`.
+
 ## [Unreleased]
 
 Changes on `main` since `v0.2.0` (`baca987`), up to `5d68ed4`.
