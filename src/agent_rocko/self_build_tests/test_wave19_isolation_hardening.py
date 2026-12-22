@@ -221,8 +221,11 @@ class OwnerWorkRoutesToItsBranch(_Fabric, unittest.TestCase):
     def test_operation_workflow_and_delivery_streams_live_in_the_owner_branch_and_purge_with_it(self):
         master = self.session('rocko')
         op_stream = operation_stream_id(master, 'w19-owned-op')
-        self.assertEqual(self.fabric._bind_owner_branch(op_stream, 'o-nest-w'), 'o-sub')
+        self.assertEqual(self.fabric._bind_owner_branch(op_stream, 'o-sub'), 'o-sub')
         self.append_operation('w19-owned-op', 'first')
+        worker_op_stream = operation_stream_id(master, 'w19-worker-owned-op')
+        self.assertEqual(self.fabric._bind_owner_branch(worker_op_stream, 'o-nest-w'), 'o-nest-w')
+        self.append_operation('w19-worker-owned-op', 'worker-first')
         journal = WorkflowJournal(self.store, self.fabric.artifact_store, session=master, workflow_id='w19-owned-wf')
         self.assertEqual(self.fabric._bind_owner_branch(journal.stream_id, 'o-sub'), 'o-sub')
         journal.create({'workflow_id': 'w19-owned-wf', 'policy': {'max_repair_rounds': 1}},
@@ -238,34 +241,39 @@ class OwnerWorkRoutesToItsBranch(_Fabric, unittest.TestCase):
         delivery_stream = delivery._stream('delivery', 'w19-owned-wf')[1]
         self.assertIsNone(self.store.stream_branch(delivery._stream('root', 'w19-root')[1]))
         branch_file = self.store.branch_database_path('o-sub')
+        worker_branch_file = self.store.branch_database_path('o-nest-w')
         self.assertRegex(self.rel(branch_file), _HASHED)
+        self.assertRegex(self.rel(worker_branch_file), _HASHED)
         for stream in (op_stream, journal.stream_id, delivery_stream):
             self.assertEqual(self.store.stream_branch(stream), 'o-sub')
             self.assertEqual(self.rows_in(self.store.database_path, stream), 0)
             self.assertEqual(self.rows_in(branch_file, stream), 1)
+        self.assertEqual(self.rows_in(self.store.database_path, worker_op_stream), 0)
+        self.assertEqual(self.rows_in(worker_branch_file, worker_op_stream), 1)
         self.assertEqual(journal.snapshot()['config']['workflow_id'], 'w19-owned-wf')
         self.assertEqual(delivery.delivery('w19-owned-wf')['state'], 'pending')
         # Master-owned work stays in the core file.
         self.assertIsNone(self.fabric._bind_owner_branch(operation_stream_id(master, 'w19-core-op'), 'rocko'))
 
-        # A nested sub-orchestrator's retirement removes its own and its workers' private workspaces; the branch
-        # file stays with its live top-level owner.
+        # A nested sub-orchestrator's retirement deletes its own and its worker's DBs and private workspaces;
+        # the parent sub-orchestrator's DB stays intact.
         nest_ws, worker_ws = private_workspace(self.fabric, 'o-nest'), private_workspace(self.fabric, 'o-nest-w')
         (worker_ws / 'scratch.txt').write_text('temporary', encoding='utf-8')
         nested = self.retire('o-nest')
         self.assertEqual((nested['retired'], nested['purged_branches'], nested['purged_workspaces']),
-                         (['o-nest', 'o-nest-w'], [], 2))
+                         (['o-nest', 'o-nest-w'], ['o-nest', 'o-nest-w'], 2))
         self.assertFalse(nest_ws.exists())
         self.assertFalse(worker_ws.exists())
+        self.assertFalse(worker_branch_file.exists())
         self.assertTrue(branch_file.is_file())
 
         result = self.retire('o-sub')
-        self.assertEqual(result['purged_branches'], ['o-sub'])
+        self.assertEqual(result['purged_branches'], ['o-nest', 'o-nest-w', 'o-sub'])
         self.assertFalse(branch_file.exists())
         manifest = self.store.branch_purge_status('o-sub')
         self.assertTrue(manifest['complete'])
         self.assertEqual((manifest['status'], manifest['command_id'], manifest['capsule_ids']),
-                         ('purging', 'w19-retire-o-sub', ['o-nest', 'o-nest-w', 'o-sub']))
+                         ('purging', 'w19-retire-o-sub', ['o-sub']))
         self.assertEqual(manifest['filename'], self.rel(branch_file))
         self.assertIn('w19-owned-op', manifest['purged_operations'])
         self.assertTrue({op_stream, journal.stream_id, delivery_stream} <= set(manifest['purged_streams']))
@@ -1094,7 +1102,7 @@ class RetirementAdmission(_Fabric, unittest.TestCase):
         self.assertTrue(self.store.branch_database_path('g-sub').parent.is_dir())
         self.assertIsNone(self.store.branch_purge_status('g-sub'))
         result = self.retire('g-sub')
-        self.assertEqual((result['retired'], result['purged_branches']), (['g-one', 'g-sub', 'g-two'], ['g-sub']))
+        self.assertEqual((result['retired'], result['purged_branches']), (['g-one', 'g-sub', 'g-two'], ['g-one', 'g-sub', 'g-two']))
 
     def test_only_a_retirement_of_the_whole_branch_authorizes_its_disposal(self):
         self._make('v-sub', 'rocko', 'sub_orchestrator', depth=1)
@@ -1111,7 +1119,7 @@ class RetirementAdmission(_Fabric, unittest.TestCase):
         # Retiring the subtree (all archived already) records the intent and disposes of the branch.
         result = self.retire('v-sub', 'w19-retire-v-sub-all')
         self.assertEqual((result['retired'], result['already_archived'], result['purged_branches']),
-                         ([], ['v-sub', 'v-w'], ['v-sub']))
+                         ([], ['v-sub', 'v-w'], ['v-sub', 'v-w']))
         status = self.store.branch_purge_status('v-sub')
         self.assertEqual((status['complete'], status['command_id']), (True, 'w19-retire-v-sub-all'))
         self.assertFalse(branch_file.exists())
@@ -1141,17 +1149,18 @@ class RetirementAdmission(_Fabric, unittest.TestCase):
                 self.retire('i-sub', 'w19-retire-i-2')
         status = self.store.branch_purge_status('i-sub')
         self.assertEqual((status['status'], status['command_id'], status['capsule_ids'], status['filename']),
-                         ('authorized', 'w19-retire-i-2', ['i-sub', 'i-w'], self.rel(branch_file)))
+                         ('authorized', 'w19-retire-i-2', ['i-sub'], self.rel(branch_file)))
         self.assertEqual((self.status('i-sub'), self.status('i-w')), ('active', 'archived'))
         # An intent is not a tombstone: the branch is untouched and readable until its disposal starts.
         self.assertFalse(self.store.is_stream_purged(stream))
         self.assertEqual(len(self.store.read_stream(stream)), 1)
-        # Maintenance finishes the authorized archival (same step ids) and then the disposal.
-        self.assertEqual(self.fabric._resume_incomplete_branch_purges(force=True, now_ms=FAR_FUTURE_MS), 1)
+        # Maintenance finishes the authorized archival (same step ids) and then the disposal of both branches.
+        self.assertEqual(self.fabric._resume_incomplete_branch_purges(force=True, now_ms=FAR_FUTURE_MS), 2)
         self.assertEqual(self.status('i-sub'), 'archived')
         archive_step = self.fabric._retire_step_ids('w19-retire-i-2', 'i-sub')[1]
         self.assertTrue(self.store.read_correlation(self.fabric.agent_graph.stream_id, archive_step))
         self.assertTrue(self.store.branch_purge_status('i-sub')['complete'])
+        self.assertTrue(self.store.branch_purge_status('i-w')['complete'])
         self.assertFalse(branch_file.exists())
 
     def test_a_failure_before_the_manifest_backs_off_and_starves_no_other_branch(self):
@@ -1212,12 +1221,12 @@ class RetirementAdmission(_Fabric, unittest.TestCase):
         # An intent left for maintenance waits while an archived member is still busy, then finishes.
         with mock.patch.object(self.fabric, '_reclaim_retired_branches', return_value=([], 0)):
             self.retire('z-sub', 'w19-retire-z-3')
-        with self.registry.turn('z-w', 'w19-held-again'):
+        with self.registry.turn('z-sub', 'w19-held-again'), self.registry.turn('z-w', 'w19-held-w'):
             self.assertEqual(self.fabric._resume_incomplete_branch_purges(force=True, now_ms=FAR_FUTURE_MS), 0)
             self.assertTrue(branch_file.is_file())
         self.assertEqual(self.store.branch_purge_status('z-sub')['attempts'], 1)
         self.assertEqual(self.fabric._retiring_capsules, set())
-        self.assertEqual(self.fabric._resume_incomplete_branch_purges(force=True, now_ms=FAR_FUTURE_MS), 1)
+        self.assertEqual(self.fabric._resume_incomplete_branch_purges(force=True, now_ms=FAR_FUTURE_MS), 2)
         self.assertFalse(branch_file.exists())
 
     def test_a_failed_intent_withdraws_every_intent_its_call_recorded(self):
@@ -1653,7 +1662,7 @@ class OrdinaryArchiveKeepsStorage(_Fabric, unittest.TestCase):
         self.assertTrue(branch_file.is_file())
         self.assertFalse(self.store.is_stream_purged(stream))
         self.assertEqual(len(self.store.read_stream(stream)), 1)
-        self.assertEqual(self.rows_in(branch_file, session_stream_id(self.session('k-w'))), 1)
+        self.assertEqual(self.rows_in(self.store.branch_database_path('k-w'), session_stream_id(self.session('k-w'))), 1)
         with closing(sqlite3.connect(self.fabric.historical_archive.database_path)) as db:
             self.assertIsNotNone(db.execute('SELECT 1 FROM historical_streams WHERE stream_id=?', (stream,)).fetchone())
         for workspace in workspaces:
@@ -1661,12 +1670,12 @@ class OrdinaryArchiveKeepsStorage(_Fabric, unittest.TestCase):
 
         # Only retire_capsules (its authorized intent) disposes of the branch.
         result = self.retire('k-sub')
-        self.assertEqual((result['already_archived'], result['purged_branches']), (['k-sub', 'k-w'], ['k-sub']))
+        self.assertEqual((result['already_archived'], result['purged_branches']), (['k-sub', 'k-w'], ['k-sub', 'k-w']))
         self.assertFalse(branch_file.exists())
         self.assertTrue(all(not workspace.exists() for workspace in workspaces))
         status = self.store.branch_purge_status('k-sub')
         self.assertEqual((status['complete'], status['command_id'], status['capsule_ids']),
-                         (True, 'w19-retire-k-sub', ['k-sub', 'k-w']))
+                         (True, 'w19-retire-k-sub', ['k-sub']))
 
 
 class LazyBranchSnapshots(_Fabric, unittest.TestCase):
