@@ -799,7 +799,7 @@ class QualifiedNativeArchiveInstallDriver(ManagedTreeInstallDriver):
                 raise QualifiedNativeComponentError("qualified source must be a directory")
             try:
                 self._verify_locked_tree(self.qualified_source)
-            except QualifiedNativeComponentError:
+            except ComponentDriverError:
                 # Rebuild the extracted cache from the verified archive.
                 pass
             else:
