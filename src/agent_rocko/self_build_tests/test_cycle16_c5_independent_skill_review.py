@@ -28,7 +28,7 @@ UI_ID = "first-party-ui:owner-" + "0" * 32
 UI = NS(coordination_action=None, operation_id=None, mediated_tool_call=False,
         principal=NS(principal_id=UI_ID, authenticated=True, remote=False))
 EVALUATE, QUALIFY, PUBLISH = "evaluate_skill_candidate", "qualify_skill_candidate", "publish_active_skill"
-PACKAGES_SHA256 = "ae377660fdf4bf3992e2e8faefade56ff8cb5a6fddeb742d6ede588cbd7655a3"
+PACKAGES_SHA256 = "0e77d81cb3b852edbc1fb24a5b79be0b747f76ccaa8555818f095309a04c06c2"
 DENIED = "orchestrators.manage.permission_denied"
 Q_TOKEN, P_TOKEN = "approve-qualify:", "approve-publish:"
 
