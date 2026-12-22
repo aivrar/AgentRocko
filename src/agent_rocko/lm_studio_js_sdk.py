@@ -97,8 +97,16 @@ class LMStudioJavaScriptSDK:
             # Once bytes may reach the child, a lost reply cannot prove that the
             # remote load was never dispatched. Only its explicit refusal can.
             dispatched = True
-            process.stdin.write(payload)
-            process.stdin.flush()
+            try:
+                process.stdin.write(payload)
+                process.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError) as exc:
+                raise PublicSDKError(
+                    "LM Studio SDK is stopping"
+                    if self._closing
+                    else f"LM Studio SDK failed to send request: {exc}",
+                    dispatched=dispatched,
+                ) from exc
             events = queue.Queue(64)
             eof = threading.Event()
             progress_lock = threading.Lock()

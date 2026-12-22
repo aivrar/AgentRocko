@@ -37,7 +37,10 @@ class CapabilityInvocation:
     payload: dict[str, Any]
 
     def __post_init__(self) -> None:
-        issues = validate_capability_invocation(self)
+        raw_fields = {
+            field: getattr(self, field) for field in _CAPABILITY_INVOCATION_FIELDS
+        }
+        issues = validate_capability_invocation(raw_fields)
         _raise_for_issues(issues)
         if self.schema_version == CAPABILITY_INVOCATION_SCHEMA_VERSION:
             object.__setattr__(self, "schema_version", int(self.schema_version))

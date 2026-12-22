@@ -237,7 +237,7 @@ class RuntimeUpdateJobs:
         owner_id, operation_id = identity(owner_id), identity(operation_id)
         if action not in {'check', 'cli_update', 'cli_switch_back', 'native_install'}:
             raise ValueError('Unsupported runtime update action')
-        if (not isinstance(component_ids, (list, tuple)) or len(component_ids) > 3
+        if (not isinstance(component_ids, (list, tuple)) or len(component_ids) > len(STARTUP_COMPONENTS)
                 or any(not isinstance(item, str) or item not in STARTUP_COMPONENTS for item in component_ids)
                 or len(set(component_ids)) != len(component_ids)
                 or (action in {'cli_update', 'cli_switch_back'} and (not component_ids or confirmed is not True))
