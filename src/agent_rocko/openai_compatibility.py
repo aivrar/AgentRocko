@@ -689,7 +689,7 @@ def _inference_payload(
     if (
         isinstance(temperature, bool)
         or not isinstance(temperature, (int, float))
-        or not 0 <= float(temperature) <= 2
+        or not 0 <= temperature <= 2
     ):
         raise OpenAICompatibilityError(
             "invalid_parameter", "temperature must be between 0 and 2", status=400, param="temperature"
