@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import base64
 import io
+import threading
 import warnings
 from collections.abc import Callable
 
 from .product_artifacts import ProductArtifactStore
+
+_WARNINGS_LOCK = threading.Lock()
 
 MAX_IMAGE_SOURCE_BYTES = 25 * 1024 * 1024
 MAX_IMAGE_SOURCE_PIXELS = 16_000_000
@@ -44,7 +47,7 @@ def prepare_model_image(store: ProductArtifactStore, artifact_id: str, *, check_
     if manifest.media_type not in {"image/png", "image/jpeg", "image/webp"} or not 1 <= manifest.size_bytes <= MAX_IMAGE_SOURCE_BYTES:
         raise ValueError("Vision requires a PNG, JPEG or WebP artifact up to 25 MiB")
     _, path = store.resolve_verified_path(artifact_id)
-    with warnings.catch_warnings():
+    with _WARNINGS_LOCK, warnings.catch_warnings():
         warnings.simplefilter("error", Image.DecompressionBombWarning)
         with Image.open(path) as opened:
             if (opened.format not in {"PNG", "JPEG", "WEBP"} or getattr(opened, "n_frames", 1) != 1

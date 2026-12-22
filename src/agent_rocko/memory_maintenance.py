@@ -32,14 +32,17 @@ def check_capacity(connection, store, additional_bytes, *, enabled_delta=0):
         raise MemoryCapacityError('Memory retention is full; space for stopping enabled policies remains reserved')
 
 
-def migrate(connection):
+def migrate(connection, *, begin_immediate=None):
     # Additive private tables leave the base memory schema readable by rollback
     # versions. They never reinterpret or rewrite a retained note revision.
     count = connection.execute("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('cleanup_policies','cleanup_policy_revisions','cleanup_runs')").fetchone()[0]
     if count == 3:
         return
     if count != 0:raise RuntimeError('Cleanup policy schema is incomplete')
-    connection.execute('BEGIN IMMEDIATE')
+    if begin_immediate is not None:
+        begin_immediate(connection)
+    else:
+        connection.execute('BEGIN IMMEDIATE')
     try:
         count = connection.execute("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('cleanup_policies','cleanup_policy_revisions','cleanup_runs')").fetchone()[0]
         if count == 0:
@@ -108,30 +111,37 @@ def _current(connection, capsule_id):
 def read_policy(*, store, capsule_id, check, before_sequence=0):
     _id(capsule_id,'capsule_id'); check()
     _integer(before_sequence,'before_sequence',0,MAX_REVISIONS)
-    with store._connect() as connection:
-        state,record=_current(connection,capsule_id)
-        last=None
-        if state is not None and state['last_run'] is not None:
-            raw=state['last_run']
-            if type(raw) is not bytes or len(raw)>8192 or _digest(raw)!=state['last_run_sha256']:
-                raise RuntimeError('Cleanup result failed integrity verification')
-            last=json.loads(raw)
-        rows=connection.execute('''SELECT sequence,policy_revision,due_ms,
-            CASE WHEN length(document)<=8192 THEN document END AS document,sha256 FROM cleanup_runs
-            WHERE capsule_id=? AND sequence<? ORDER BY sequence DESC LIMIT 9''',
-            (capsule_id,before_sequence or MAX_REVISIONS+1)).fetchall()
-        runs=[]
-        for row in rows[:8]:
-            raw=row['document']
-            if type(raw) is not bytes or _digest(raw)!=row['sha256']:raise RuntimeError('Cleanup run failed integrity verification')
-            run=json.loads(raw)
-            if (run['capsule_id']!=capsule_id or run['policy_revision']!=row['policy_revision'] or run['due_ms']!=row['due_ms']
-                    or _encoded(run)!=raw):raise RuntimeError('Cleanup run identity differs')
-            authority = _record(connection.execute('SELECT * FROM cleanup_policy_revisions WHERE capsule_id=? AND revision=?',
-                (capsule_id, row['policy_revision'])).fetchone())
-            if run['policy_sha256'] != authority['sha256']:raise RuntimeError('Cleanup run policy identity differs')
-            runs.append(dict(sequence=row['sequence'],sha256=row['sha256'],**run))
-        check()
+    with store._connect(check=check) as connection:
+        connection.execute('BEGIN')
+        try:
+            state,record=_current(connection,capsule_id)
+            last=None
+            if state is not None and state['last_run'] is not None:
+                raw=state['last_run']
+                if type(raw) is not bytes or len(raw)>8192 or _digest(raw)!=state['last_run_sha256']:
+                    raise RuntimeError('Cleanup result failed integrity verification')
+                last=json.loads(raw)
+            rows=connection.execute('''SELECT sequence,policy_revision,due_ms,
+                CASE WHEN length(document)<=8192 THEN document END AS document,sha256 FROM cleanup_runs
+                WHERE capsule_id=? AND sequence<? ORDER BY sequence DESC LIMIT 9''',
+                (capsule_id,before_sequence or MAX_REVISIONS+1)).fetchall()
+            runs=[]
+            for row in rows[:8]:
+                raw=row['document']
+                if type(raw) is not bytes or _digest(raw)!=row['sha256']:raise RuntimeError('Cleanup run failed integrity verification')
+                run=json.loads(raw)
+                if (run['capsule_id']!=capsule_id or run['policy_revision']!=row['policy_revision'] or run['due_ms']!=row['due_ms']
+                        or _encoded(run)!=raw):raise RuntimeError('Cleanup run identity differs')
+                authority = _record(connection.execute('SELECT * FROM cleanup_policy_revisions WHERE capsule_id=? AND revision=?',
+                    (capsule_id, row['policy_revision'])).fetchone())
+                if run['policy_sha256'] != authority['sha256']:raise RuntimeError('Cleanup run policy identity differs')
+                runs.append(dict(sequence=row['sequence'],sha256=row['sha256'],**run))
+            check()
+            connection.commit()
+        except BaseException:
+            if connection.in_transaction:
+                connection.rollback()
+            raise
         return dict(schema_version=1,capsule_id=capsule_id,record=record,
             policy=dict(DEFAULT_POLICY) if record is None else record['policy'],
             revision=0 if record is None else record['revision'], next_due_ms=None if state is None else state['next_due_ms'],
@@ -144,8 +154,8 @@ def save_policy(*, store, capsule_id, policy, expected_revision, command_id, act
     now_ms=time.time_ns()//1000000 if now_ms is None else _integer(now_ms,'now_ms',0,253402300799999)
     request_hash=_digest(_encoded(dict(capsule_id=capsule_id,policy=policy,expected_revision=expected_revision,actor=actor)))
     check()
-    with store._connect() as connection:
-        connection.execute('BEGIN IMMEDIATE')
+    with store._connect(check=check) as connection:
+        store._begin_immediate(connection, check)
         try:
             old=connection.execute('SELECT * FROM cleanup_policy_revisions WHERE command_id=?',(command_id,)).fetchone()
             if old is not None:

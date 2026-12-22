@@ -3430,7 +3430,7 @@ function createCapacityRenderer(context, shared) {
       const copy = el("div");
       copy.append(el("span", "panel-kicker", "CAPACITY SNAPSHOT"), el("h2", "", "Resources reserved by Agent Rocko"), el("p", "", "These are scheduler reservations. Open Operations › Observe for live hardware usage. Connection health and unavailable queues are shown as unknown until checked."));
       const refresh = makeButton(el, state.status === "loading" ? "Reading..." : "Refresh capacity", "button secondary");
-      refresh.disabled = state.status === "loading";
+      refresh.disabled = state.status === "loading" || state.teamAction !== "idle";
       refresh.setAttribute("aria-busy", String(state.status === "loading"));
       refresh.addEventListener("click", reload);
       heading.append(copy, refresh);
@@ -3575,7 +3575,7 @@ function createCapacityRenderer(context, shared) {
     }
 
     function reload() {
-      if (!lifecycle.active || state.status === "loading") return Promise.resolve(null);
+      if (!lifecycle.active || state.status === "loading" || state.teamAction !== "idle") return Promise.resolve(null);
       const request = lifecycle.begin();
       state.status = "loading";
       state.error = null;
