@@ -2407,6 +2407,38 @@ class OrchestratorFabric:
             return {"purged_records": 0, "purged_revisions": 0, "preserved_referenced_records": 0, "reclaimed_bytes": 0}
         return self.memory.purge_capsule(capsule_id)
 
+    @staticmethod
+    def _workflow_branch_id(workflow_id: str) -> str:
+        """Per-workflow branch DB id for core-owned workflows: own SQLite file, write lock, WAL, and whole-file purge."""
+        return "wf-" + hashlib.sha256(("workflow-v1:" + workflow_id).encode("utf-8")).hexdigest()[:32]
+
+    def _workflow_route_branch(
+        self, owner_capsule_id: str, workflow_id: str, *, register: bool = False
+    ) -> str | None:
+        branch_id = self._branch_id_for_capsule(
+            self.agent_graph.snapshot(), owner_capsule_id, register=register
+        )
+        if branch_id is not None:
+            return branch_id
+        if not getattr(self.event_store, "_routing_enabled", False):
+            return None
+        return self._workflow_branch_id(workflow_id)
+
+    def _bind_workflow_branch(self, stream_id: str, owner_capsule_id: str, workflow_id: str) -> str | None:
+        """Route a new workflow journal stream: branch-owned capsules stay in their owner branch; core-owned
+        workflows get their own per-workflow branch DB so concurrent workflows never share one SQLite write lock."""
+        branch_id = self._workflow_route_branch(owner_capsule_id, workflow_id, register=True)
+        if branch_id is None:
+            self.event_store.claim_core_stream(stream_id)
+            return None
+        self.event_store.bind_stream_branch(stream_id, branch_id)
+        return branch_id
+
+    def _check_workflow_branch(self, stream_id: str, owner_capsule_id: str, workflow_id: str) -> None:
+        """Read-only twin of _bind_workflow_branch."""
+        branch_id = self._workflow_route_branch(owner_capsule_id, workflow_id)
+        self.event_store.check_stream_route(stream_id, branch_id)
+
     def _bind_owner_branch(self, stream_id: str, owner_capsule_id: str) -> str | None:
         """Wave 19: route a new operation or workflow stream of a branch-owned capsule to that branch's file before
         its first event (these streams use the master's session, so the session route alone never moved them). A
@@ -8365,7 +8397,31 @@ class OrchestratorFabric:
         participants = (owner_capsule_id, *(spec["capsule_id"] for spec in specs))
         with self._admit_capsules(participants, refuse_archived=new_operation):
             if new_operation:
-                self._bind_owner_branch(authority.stream_id, owner_capsule_id)
+                wf_id = (
+                    workflow_context.get("workflow_id")
+                    if isinstance(workflow_context, Mapping)
+                    and isinstance(workflow_context.get("workflow_id"), str)
+                    else None
+                )
+                wf_branch = None
+                if wf_id is not None:
+                    wf_journal_stream = operation_stream_id(
+                        authority.session,
+                        "workflow-" + hashlib.sha256(wf_id.encode("utf-8")).hexdigest()[:32],
+                    )
+                    wf_branch = self.event_store.stream_branch(wf_journal_stream)
+                if wf_branch is not None:
+                    self.event_store.bind_stream_branch(authority.stream_id, wf_branch)
+                    bound_streams = {authority.stream_id}
+                    for spec in specs:
+                        worker_stream = operation_stream_id(
+                            capsules[spec["capsule_id"]].session, operation_id
+                        )
+                        if worker_stream not in bound_streams:
+                            self.event_store.bind_stream_branch(worker_stream, wf_branch)
+                            bound_streams.add(worker_stream)
+                else:
+                    self._bind_owner_branch(authority.stream_id, owner_capsule_id)
             created = authority.create(
                 graph,
                 owner_capsule_id=owner_capsule_id,
