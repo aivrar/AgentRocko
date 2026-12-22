@@ -234,8 +234,9 @@ def project(manual, catalog, prefs, defaults, login_key, profiles=(), primary=No
                     row.update({k: legacy[k] for k in LIMITS if k != "capacity" and legacy[k] not in (None, "")})
                 if automatic or key == primary_key:
                     generated[identity] = dict(row)
-                    row.update(prefs["edits"].get(setting_id, {}))
-                    add(row, key, setting_id)
+                    row_setting_id = identity if identity != setting_id else setting_id
+                    row.update(prefs["edits"].get(row_setting_id, {}))
+                    add(row, key, row_setting_id)
                     metadata[identity]["aliases"].extend(prior_ids)
                     if use_legacy:
                         metadata[identity]["legacy_id"] = legacy["id"]
