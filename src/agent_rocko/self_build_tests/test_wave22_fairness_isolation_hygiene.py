@@ -888,7 +888,7 @@ class Wave22MemoryQuotasAndReclamationTests(unittest.TestCase):
         # saves (different request_sha256): exact replay MUST still succeed, and purge MUST NOT
         # preserve the unrelated note!
         fake_hex = "a" * 64
-        with mem._connect() as conn:
+        with mem._connect(capsule_id="sub-wild") as conn:
             conn.execute(
                 "UPDATE revisions SET command_id=? WHERE capsule_id=? AND memory_id=?",
                 (f"memory-cleanup/{fake_hex}/0", "sub-wild", "block-wild"),

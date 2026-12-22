@@ -91,24 +91,13 @@ class ExecutionArchiveIndex:
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         self.fts_database_path = self.database_path.with_suffix(".fts.sqlite3")
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._fts_available = self._probe_fts5()
+        # Lazily probed on first FTS operation so __init__ makes only one sqlite3.connect call.
+        self._fts_available = True
         self._refresh_lock = threading.Lock()
         self._open().close()
 
         if os.name != "nt":
             os.chmod(self.database_path, 0o600)
-
-    @staticmethod
-    def _probe_fts5() -> bool:
-        try:
-            probe = sqlite3.connect(":memory:")
-            try:
-                probe.execute(_FTS_SCHEMA)
-            finally:
-                probe.close()
-            return True
-        except sqlite3.OperationalError:
-            return False
 
     @contextmanager
     def _connect_fts(self, *, create: bool = True) -> Iterator[sqlite3.Connection | None]:
@@ -122,7 +111,12 @@ class ExecutionArchiveIndex:
         try:
             db.row_factory = sqlite3.Row
             if create:
-                db.execute(_FTS_SCHEMA)
+                try:
+                    db.execute(_FTS_SCHEMA)
+                except sqlite3.OperationalError:
+                    self._fts_available = False
+                    yield None
+                    return
                 if os.name != "nt" and self.fts_database_path.exists():
                     os.chmod(self.fts_database_path, 0o600)
             with db:

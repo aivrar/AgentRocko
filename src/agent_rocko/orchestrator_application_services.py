@@ -1775,6 +1775,58 @@ def build_orchestrator_application_service_bindings(
                     review_operation_id=saved_review[0], review_workload_id=saved_review[1],
                     review_reader=lambda *ref: read_saved_review(fabric, context.principal.principal_id, *ref),
                     **publish_request)
+            if action == "capture_skill_candidate":
+                from .skill_learning_policy import has_explicit_policy, load_policy
+                from .skill_value_check import evaluate_skill_value
+                from .workflow_skill_candidates import capture_candidate
+                if context.coordination_action is not None:
+                    raise PermissionError("Saving a skill candidate requires exact effect approval")
+                _fields(payload, {"action", "capsule_id", "workflow_id", "expected_revision", "workload_id",
+                                  "expected_output_sha256", "name", "description", "procedure"})
+                def check_candidate():
+                    if context.cancelled() or context.deadline_expired():
+                        raise ApplicationServiceError("orchestrators.cancelled", "Skill capture cancelled or deadline expired", status=409)
+                vc = None
+                if fabric.skill_packages is not None:
+                    policy = load_policy(fabric.skill_packages.root)
+                    explicit_policy = has_explicit_policy(fabric.skill_packages.root)
+                    vc = evaluate_skill_value(
+                        fabric.skill_packages,
+                        name=payload.get("name"),
+                        description=payload.get("description"),
+                        procedure=payload.get("procedure"),
+                        policy_mode=policy["mode"],
+                        allow_existing_name_replay=_person_call(context),
+                    )
+                    if vc["verdict"] == "reject":
+                        raise ValueError(vc["warning_text"])
+                    if explicit_policy and not _person_call(context):
+                        if policy["mode"] == "strict_ui":
+                            raise PermissionError(
+                                "Skill learning policy is strict_ui; only the person in the UI may capture a formal skill"
+                            )
+                        if policy["mode"] == "ask_card" and not approved_model_call(context):
+                            return {
+                                "schema_version": 1,
+                                "status": "approval_card_required",
+                                "skill_name": payload.get("name"),
+                                "activation_performed": False,
+                                "qualification_performed": False,
+                                "value_check": vc,
+                                "warning_text": vc["warning_text"],
+                                "mandatory_user_warning": True,
+                                "next_step": "Review the Skill Value Check warning and approve the card to save this inert candidate.",
+                            }
+                return capture_candidate(workflow_controller, packages=fabric.skill_packages,
+                    principal_id=context.principal.principal_id,
+                    capsule_id=_text(payload.get("capsule_id"), "capsule_id"),
+                    workflow_id=_text(payload.get("workflow_id"), "workflow_id"),
+                    expected_revision=payload.get("expected_revision"),
+                    workload_id=_text(payload.get("workload_id"), "workload_id"),
+                    expected_output_sha256=payload.get("expected_output_sha256"),
+                    name=payload.get("name"), description=payload.get("description"),
+                    procedure=payload.get("procedure"), check=check_candidate, task_grant=context.task_grant,
+                    value_check=vc)
             if action == "get_skill_learning_policy":
                 from .skill_learning_policy import load_policy
                 _fields(payload, {"action"})
@@ -1834,58 +1886,6 @@ def build_orchestrator_application_service_bindings(
                     is_person=_person_call(context),
                     approved_card=approved_model_call(context),
                 )
-            if action == "capture_skill_candidate":
-                from .skill_learning_policy import has_explicit_policy, load_policy
-                from .skill_value_check import evaluate_skill_value
-                from .workflow_skill_candidates import capture_candidate
-                if context.coordination_action is not None:
-                    raise PermissionError("Saving a skill candidate requires exact effect approval")
-                _fields(payload, {"action", "capsule_id", "workflow_id", "expected_revision", "workload_id",
-                                  "expected_output_sha256", "name", "description", "procedure"})
-                def check_candidate():
-                    if context.cancelled() or context.deadline_expired():
-                        raise ApplicationServiceError("orchestrators.cancelled", "Skill capture cancelled or deadline expired", status=409)
-                vc = None
-                if fabric.skill_packages is not None:
-                    policy = load_policy(fabric.skill_packages.root)
-                    explicit_policy = has_explicit_policy(fabric.skill_packages.root)
-                    vc = evaluate_skill_value(
-                        fabric.skill_packages,
-                        name=payload.get("name"),
-                        description=payload.get("description"),
-                        procedure=payload.get("procedure"),
-                        policy_mode=policy["mode"],
-                        allow_existing_name_replay=_person_call(context),
-                    )
-                    if vc["verdict"] == "reject":
-                        raise ValueError(vc["warning_text"])
-                    if explicit_policy and not _person_call(context):
-                        if policy["mode"] == "strict_ui":
-                            raise PermissionError(
-                                "Skill learning policy is strict_ui; only the person in the UI may capture a formal skill"
-                            )
-                        if policy["mode"] == "ask_card" and not approved_model_call(context):
-                            return {
-                                "schema_version": 1,
-                                "status": "approval_card_required",
-                                "skill_name": payload.get("name"),
-                                "activation_performed": False,
-                                "qualification_performed": False,
-                                "value_check": vc,
-                                "warning_text": vc["warning_text"],
-                                "mandatory_user_warning": True,
-                                "next_step": "Review the Skill Value Check warning and approve the card to save this inert candidate.",
-                            }
-                return capture_candidate(workflow_controller, packages=fabric.skill_packages,
-                    principal_id=context.principal.principal_id,
-                    capsule_id=_text(payload.get("capsule_id"), "capsule_id"),
-                    workflow_id=_text(payload.get("workflow_id"), "workflow_id"),
-                    expected_revision=payload.get("expected_revision"),
-                    workload_id=_text(payload.get("workload_id"), "workload_id"),
-                    expected_output_sha256=payload.get("expected_output_sha256"),
-                    name=payload.get("name"), description=payload.get("description"),
-                    procedure=payload.get("procedure"), check=check_candidate, task_grant=context.task_grant,
-                    value_check=vc)
             if action == "profiles_save":
                 _fields(payload, {"action", "profiles", "default_profile_id", "expected_revision", "command_id", "preserve_existing"})
                 if context.coordination_action is not None:
