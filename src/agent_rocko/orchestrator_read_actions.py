@@ -89,6 +89,7 @@ HISTORY_READ_ACTIONS = (
     "shared_lessons_search",
     "shared_lessons_facets",
     "shared_lessons_policy",
+    "mine_skills",
 )
 
 

@@ -21,7 +21,7 @@ from .application_services import (
     approved_model_call,
 )
 from .orchestrator_fabric import (ChatForegroundCleanupPending, MissingWorkloadCapsuleError, OrchestratorFabric,
-                                  RoutingStatusUnfinished)
+                                  RoutingStatusUnfinished, capsule_has_capability)
 from .orchestration_workflow import OrchestrationWorkflowController, RepeatedTargetRefused, WorkflowStatusBusyError
 from .orchestration_workflow_runtime import BoundedWorkflowRuntime
 from .workflow_delivery_origin import resolve_workflow_continuation
@@ -2339,7 +2339,11 @@ def build_orchestrator_application_service_bindings(
                 )
             if action == "create":
                 creation = decode_orchestrator_creation_envelope(payload)
-                if not any(item.capsule_id == creation["parent_capsule_id"] for item in fabric.agent_graph.snapshot().capsules):
+                parent_capsule = next(
+                    (item for item in fabric.agent_graph.snapshot().capsules if item.capsule_id == creation["parent_capsule_id"]),
+                    None,
+                )
+                if parent_capsule is None:
                     raise ApplicationServiceError(
                         "orchestrators.not_found",
                         f"No agent has the ID '{creation['parent_capsule_id']}', so nothing was created. parent_capsule_id "
@@ -2347,6 +2351,12 @@ def build_orchestrator_application_service_bindings(
                         'orchestrators.read {"action":"project_agents","experiment_id":"<project ID>"}.',
                         status=404,
                     )
+                if (
+                    "capability_ids" not in payload
+                    and creation.get("capsule_kind") in {"worker", "reviewer", "verifier"}
+                    and capsule_has_capability(fabric, parent_capsule, "history.read")
+                ):
+                    creation["capability_ids"] = ("history.read",)
                 model_route_ref = payload.get("model_route_ref")
                 if model_route_ref is not None:
                     if not isinstance(model_route_ref, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}", model_route_ref):
@@ -3883,11 +3893,39 @@ def build_orchestrator_application_service_bindings(
                     raise PermissionError("History permissions changed during history read")
                 return result
             authority = fabric.history_authority(context.principal.principal_id)
-            if action in {"search_execution", "recall_execution", "refresh_execution", "execution_status"}:
+            if action in {"search_execution", "recall_execution", "refresh_execution", "execution_status", "mine_skills"}:
                 # Execution streams may contain records owned by different capsules.
                 # Never extend the conversation stream grant to those records.
                 if not authority.readable_capsule_ids:
                     raise PermissionError("No execution history is readable")
+                if action == "mine_skills":
+                    _fields(payload, {"action", "capsule_id", "capsule_ids", "window_limit", "min_support", "status", "refresh"})
+                    if payload.get("refresh", True) is True:
+                        fabric.execution_archive.ensure_fresh(max_passes=2)
+                    scoped_auth = authority
+                    if payload.get("capsule_id") is not None:
+                        cid = _text(payload["capsule_id"], "capsule_id")
+                        if cid not in authority.readable_capsule_ids:
+                            raise PermissionError("Execution history is not readable for the selected orchestrator")
+                        scoped_auth = type(authority)(authority.caller_id, (cid,), authority.readable_stream_ids)
+                    elif payload.get("capsule_ids") is not None:
+                        cids = _array(payload["capsule_ids"], "capsule_ids")
+                        if not 1 <= len(cids) <= 16:
+                            raise ValueError("capsule_ids must contain 1-16 capsule IDs")
+                        for cid in cids:
+                            if cid not in authority.readable_capsule_ids:
+                                raise PermissionError("Execution history is not readable for the selected orchestrator")
+                        scoped_auth = type(authority)(authority.caller_id, tuple(cids), authority.readable_stream_ids)
+                    mined = fabric.execution_archive.mine_tool_patterns(
+                        authority=scoped_auth,
+                        window_limit=_integer(payload.get("window_limit", 200), "window_limit", minimum=1, maximum=500),
+                        min_support=_integer(payload.get("min_support", 3), "min_support", minimum=2, maximum=50),
+                        status=_text(payload["status"], "status", maximum=32) if "status" in payload else None,
+                    )
+                    current = fabric.history_authority(context.principal.principal_id)
+                    if not set(scoped_auth.readable_capsule_ids).issubset(current.readable_capsule_ids):
+                        raise PermissionError("Execution history permissions changed during the read")
+                    return mined
                 if action in {"refresh_execution", "execution_status"}:
                     if action == "execution_status":
                         _fields(payload, {"action"})
@@ -3907,18 +3945,29 @@ def build_orchestrator_application_service_bindings(
                         sequence=_integer(payload["sequence"], "sequence", minimum=1, maximum=2**63 - 1) if "sequence" in payload else None,
                     )
                 names = {"operation_id", "workload_id", "tool_id", "selector", "status"}
-                _fields(payload, {"action", "capsule_id", "cursor", "limit", "query", *names})
+                _fields(payload, {"action", "capsule_id", "capsule_ids", "cursor", "limit", "query", "mode", "refresh", *names})
+                if payload.get("refresh") is True:
+                    fabric.execution_archive.ensure_fresh(max_passes=2)
                 if payload.get("capsule_id") is not None:
                     capsule_id = _text(payload["capsule_id"], "capsule_id")
                     if capsule_id not in authority.readable_capsule_ids:
                         raise PermissionError("Execution history is not readable for the selected orchestrator")
                     authority = type(authority)(authority.caller_id, (capsule_id,), authority.readable_stream_ids)
+                elif payload.get("capsule_ids") is not None:
+                    cids = _array(payload["capsule_ids"], "capsule_ids")
+                    if not 1 <= len(cids) <= 16:
+                        raise ValueError("capsule_ids must contain 1-16 capsule IDs")
+                    for cid in cids:
+                        if cid not in authority.readable_capsule_ids:
+                            raise PermissionError("Execution history is not readable for the selected orchestrator")
+                    authority = type(authority)(authority.caller_id, tuple(cids), authority.readable_stream_ids)
                 page = fabric.execution_archive.search(
                     authority=authority,
                     query=_text(payload["query"], "query", maximum=4096) if "query" in payload else None,
                     filters={key: _text(payload[key], key, maximum=192) for key in names if key in payload},
                     cursor=payload.get("cursor"),
                     limit=_integer(payload.get("limit", 16), "limit", minimum=1, maximum=32),
+                    mode=_text(payload.get("mode", "literal"), "mode", maximum=16),
                 )
                 current = fabric.history_authority(context.principal.principal_id)
                 if not set(authority.readable_capsule_ids).issubset(current.readable_capsule_ids):
@@ -3927,8 +3976,14 @@ def build_orchestrator_application_service_bindings(
             if action == "search":
                 _fields(
                     payload,
-                    {"action", "query", "limit", "cursor", "event_types", "capsule_id"},
+                    {"action", "query", "limit", "cursor", "event_types", "capsule_id", "capsule_ids", "auto_refresh"},
                 )
+                if payload.get("auto_refresh") is True:
+                    fabric.refresh_history(
+                        authority=authority,
+                        capsule_id=_text(payload["capsule_id"], "capsule_id")
+                        if payload.get("capsule_id") is not None else None,
+                    )
                 if payload.get("capsule_id") is not None:
                     capsule_id = _text(payload["capsule_id"], "capsule_id")
                     if capsule_id not in authority.readable_capsule_ids:
@@ -3938,6 +3993,20 @@ def build_orchestrator_application_service_bindings(
                     authority = type(authority)(
                         authority.caller_id,
                         (capsule_id,),
+                        authority.readable_stream_ids,
+                    )
+                elif payload.get("capsule_ids") is not None:
+                    cids = _array(payload["capsule_ids"], "capsule_ids")
+                    if not 1 <= len(cids) <= 16:
+                        raise ValueError("capsule_ids must contain 1-16 capsule IDs")
+                    for cid in cids:
+                        if cid not in authority.readable_capsule_ids:
+                            raise PermissionError(
+                                "History is not readable for the selected orchestrator"
+                            )
+                    authority = type(authority)(
+                        authority.caller_id,
+                        tuple(cids),
                         authority.readable_stream_ids,
                     )
                 page = fabric.historical_archive.search(

@@ -109,10 +109,11 @@ def test_settings_read_capabilities_and_authorization() -> None:
 
 
 def test_history_artifacts_settings_openapi_and_manifest_parity() -> None:
-    assert len(HISTORY_READ_ACTIONS) == 18
+    assert len(HISTORY_READ_ACTIONS) == 19
     assert {
         "memory_usage", "memory_cleanup_preview", "memory_cleanup_policy",
         "shared_lessons_search", "shared_lessons_facets", "shared_lessons_policy",
+        "mine_skills",
     } <= set(HISTORY_READ_ACTIONS)
 
     openapi = generate_openapi_document()

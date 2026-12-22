@@ -332,7 +332,7 @@ def _reads_without_card(definition):
              effects, None))
 _HISTORY_READ_ACTIONS = frozenset({
     "capabilities", "recall", "search", "status", "memory_search", "memory_get",
-    "shared_lessons_search", "shared_lessons_facets", "shared_lessons_policy",
+    "shared_lessons_search", "shared_lessons_facets", "shared_lessons_policy", "mine_skills",
 })
 _ORCHESTRATOR_READ_ACTIONS = frozenset(
     {

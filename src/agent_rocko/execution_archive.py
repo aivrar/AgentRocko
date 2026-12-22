@@ -35,6 +35,43 @@ _TOMBSTONE_SCHEMA = """
                 CREATE TABLE IF NOT EXISTS execution_archive_purged_capsules (
                     capsule_id TEXT PRIMARY KEY
                 )"""
+_FTS_SCHEMA = """
+                CREATE VIRTUAL TABLE IF NOT EXISTS execution_archive_fts USING fts5(
+                    record_id UNINDEXED, capsule_id UNINDEXED, text, tokenize='porter unicode61'
+                )"""
+_FTS_MAX_TEXT_BYTES = 64 * 1024
+
+
+def _safe_fts_query(query: str) -> str:
+    import re
+    terms = re.findall(r"[^\W_]+", query, flags=re.UNICODE)
+    if not terms or len(terms) > 16 or any(len(t) > 64 for t in terms):
+        raise ValueError("Execution FTS query needs 1-16 bounded words")
+    return " OR ".join('"' + t + '"' for t in terms)
+
+
+def _fts_index_text(record: dict[str, Any], body_bytes: bytes | None) -> str:
+    parts = [
+        str(record.get("tool_id") or ""),
+        str(record.get("selector") or ""),
+        str(record.get("status") or ""),
+        str(record.get("workload_id") or ""),
+    ]
+    if body_bytes:
+        try:
+            decoded = body_bytes[:_FTS_MAX_TEXT_BYTES].decode("utf-8", errors="ignore")
+        except Exception:
+            decoded = ""
+        if decoded:
+            try:
+                from .chat_secret_guard import detect_unvaulted_secret
+                if detect_unvaulted_secret(decoded):
+                    decoded = ""
+            except Exception:
+                pass
+            if decoded:
+                parts.append(decoded)
+    return "\n".join(p for p in parts if p)[:_FTS_MAX_TEXT_BYTES]
 
 
 class ExecutionArchiveIndex:
@@ -47,15 +84,51 @@ class ExecutionArchiveIndex:
 
     def __init__(self, events: HarnessEventStore, artifacts: ImmutableHarnessArtifactStore,
                  database_path: str | Path, *, on_recovery=None) -> None:
+        import threading
         self.on_recovery = on_recovery
         self.events = events
         self.artifacts = artifacts
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
+        self.fts_database_path = self.database_path.with_suffix(".fts.sqlite3")
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self._fts_available = self._probe_fts5()
+        self._refresh_lock = threading.Lock()
         self._open().close()
 
         if os.name != "nt":
             os.chmod(self.database_path, 0o600)
+
+    @staticmethod
+    def _probe_fts5() -> bool:
+        try:
+            probe = sqlite3.connect(":memory:")
+            try:
+                probe.execute(_FTS_SCHEMA)
+            finally:
+                probe.close()
+            return True
+        except sqlite3.OperationalError:
+            return False
+
+    @contextmanager
+    def _connect_fts(self, *, create: bool = True) -> Iterator[sqlite3.Connection | None]:
+        if not self._fts_available:
+            yield None
+            return
+        if not create and not self.fts_database_path.exists():
+            yield None
+            return
+        db = sqlite3.connect(self.fts_database_path, timeout=5)
+        try:
+            db.row_factory = sqlite3.Row
+            if create:
+                db.execute(_FTS_SCHEMA)
+                if os.name != "nt" and self.fts_database_path.exists():
+                    os.chmod(self.fts_database_path, 0o600)
+            with db:
+                yield db
+        finally:
+            db.close()
 
     @staticmethod
     def _initialize(db):
@@ -196,7 +269,8 @@ class ExecutionArchiveIndex:
                         event = reader.event(stream.stream_id, number)
                         if event.event_type in EXECUTION_EVENT_TYPES:
                             try:
-                                record = reader.resolve(stream.stream_id, number).metadata
+                                resolved = reader.resolve(stream.stream_id, number)
+                                record = resolved.metadata
                             except ExecutionArchiveIntegrityError:
                                 db.execute("INSERT OR IGNORE INTO execution_archive_deferred VALUES(?,?,?,?)",
                                            (stream.stream_id, number, event.operation_id, event.event_hash))
@@ -224,7 +298,109 @@ class ExecutionArchiveIndex:
                 db.execute("INSERT INTO execution_archive_targets VALUES(?,?) ON CONFLICT(operation_id) "
                            "DO UPDATE SET after_stream_id=excluded.after_stream_id", (operation_id, last_stream))
             db.execute("UPDATE execution_archive_meta SET generation=generation+? WHERE singleton=1", (int(changed),))
-        return {**self.status(), "refresh": "bounded_pass_finished"}
+        return {**self.status(), "refresh": "bounded_pass_finished", "changed": changed, "caught_up": reached_end}
+
+    def backfill_fts(self, *, max_records: int = 64) -> int:
+        """Incrementally index execution_archive_records rows into the sibling FTS5 sidecar DB."""
+        if not self._fts_available:
+            return 0
+        if type(max_records) is not int or not 1 <= max_records <= 256:
+            raise ValueError("max_records must be between 1 and 256")
+        reader = ExecutionSourceReader(self.events, self.artifacts)
+        with self._connect_fts(create=True) as fts_db:
+            if fts_db is None:
+                return 0
+            existing_ids = {
+                row[0] for row in fts_db.execute("SELECT record_id FROM execution_archive_fts").fetchall()
+            }
+            with self._connect() as db:
+                candidates = db.execute(
+                    "SELECT record_id, capsule_id, stream_id, sequence, tool_id, selector, status, workload_id "
+                    "FROM execution_archive_records ORDER BY record_id"
+                ).fetchall()
+            missing = [row for row in candidates if row["record_id"] not in existing_ids][:max_records]
+            if not missing:
+                return 0
+            indexed = 0
+            fts_db.execute("BEGIN IMMEDIATE")
+            for row in missing:
+                body_bytes = None
+                try:
+                    resolved = reader.resolve(row["stream_id"], row["sequence"])
+                    body_bytes = reader.content(resolved)
+                except (ExecutionArchiveBudgetExhausted, ExecutionArchiveIntegrityError):
+                    body_bytes = None
+                text = _fts_index_text(dict(row), body_bytes)
+                fts_db.execute("DELETE FROM execution_archive_fts WHERE record_id=?", (row["record_id"],))
+                fts_db.execute(
+                    "INSERT INTO execution_archive_fts(record_id, capsule_id, text) VALUES(?, ?, ?)",
+                    (row["record_id"], row["capsule_id"], text),
+                )
+                indexed += 1
+        return indexed
+
+    def ensure_fresh(self, *, max_passes: int = 4, operation_id: str | None = None) -> dict[str, Any]:
+        """Bounded non-blocking incremental refresh + FTS backfill to eliminate index_behind lag."""
+        if type(max_passes) is not int or not 1 <= max_passes <= 8:
+            raise ValueError("max_passes must be between 1 and 8")
+        if not self._refresh_lock.acquire(blocking=False):
+            return {"passes": 0, "caught_up": False, "busy": True, "fts_backfilled": 0}
+        try:
+            passes = 0
+            caught_up = False
+            for _ in range(max_passes):
+                passes += 1
+                res = self.refresh(operation_id=operation_id)
+                caught_up = bool(res.get("caught_up"))
+                if caught_up and not res.get("changed"):
+                    break
+            backfilled = self.backfill_fts(max_records=64)
+            return {"passes": passes, "caught_up": caught_up, "busy": False, "fts_backfilled": backfilled}
+        finally:
+            self._refresh_lock.release()
+
+    def mine_tool_patterns(
+        self,
+        *,
+        authority: HistoricalRecallAuthority,
+        window_limit: int = 200,
+        min_support: int = 3,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        """Extract recurring multi-step tool sequences from owner-verified execution archive metadata."""
+        from .execution_archive_mining import mine_tool_patterns as _mine
+        if type(window_limit) is not int or not 1 <= window_limit <= 500:
+            raise ValueError("window_limit must be between 1 and 500")
+        if status is not None and status not in {"succeeded", "failed"}:
+            raise ValueError("status must be succeeded or failed")
+        owners = tuple(sorted(authority.readable_capsule_ids))
+        if not owners:
+            return {"schema_version": 1, "patterns": [], "records_scanned": 0, "instruction_authority": False}
+        owner_slots = ",".join("?" for _ in owners)
+        clauses = [f"capsule_id IN ({owner_slots})", "tool_id IS NOT NULL"]
+        params: list[Any] = [*owners]
+        if status is not None:
+            clauses.append("status=?")
+            params.append(status)
+        params.append(window_limit)
+        with self._connect() as db:
+            rows = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT record_id, capsule_id, stream_id, sequence, operation_id, workload_id, tool_id, status "
+                    "FROM execution_archive_records WHERE " + " AND ".join(clauses)
+                    + " ORDER BY record_id DESC LIMIT ?",
+                    params,
+                ).fetchall()
+            ]
+        patterns = _mine(rows, min_support=min_support)
+        return {
+            "schema_version": 1,
+            "patterns": patterns,
+            "records_scanned": len(rows),
+            "min_support": min_support,
+            "instruction_authority": False,
+        }
 
     MAX_PURGE_IDS = 4_096
 
@@ -248,14 +424,25 @@ class ExecutionArchiveIndex:
                 raise ValueError("purge identifiers must be bounded strings")
         if not capsules and not streams and not operations:
             return 0
+        removed_record_ids: list[str] = []
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             removed = 0
             for capsule_id in capsules:
                 db.execute("INSERT OR IGNORE INTO execution_archive_purged_capsules VALUES(?)", (capsule_id,))
+                removed_record_ids.extend(
+                    r[0] for r in db.execute(
+                        "SELECT record_id FROM execution_archive_records WHERE capsule_id=?", (capsule_id,)
+                    ).fetchall()
+                )
                 removed += db.execute("DELETE FROM execution_archive_records WHERE capsule_id=?",
                                       (capsule_id,)).rowcount
             for stream_id in streams:
+                removed_record_ids.extend(
+                    r[0] for r in db.execute(
+                        "SELECT record_id FROM execution_archive_records WHERE stream_id=?", (stream_id,)
+                    ).fetchall()
+                )
                 removed += db.execute("DELETE FROM execution_archive_records WHERE stream_id=?",
                                       (stream_id,)).rowcount
                 db.execute("DELETE FROM execution_archive_streams WHERE stream_id=?", (stream_id,))
@@ -267,6 +454,14 @@ class ExecutionArchiveIndex:
                 db.execute("DELETE FROM execution_archive_targets WHERE operation_id=?", (operation_id,))
                 db.execute("DELETE FROM execution_archive_retry_cursors WHERE scope=?", (operation_id,))
             db.execute("UPDATE execution_archive_meta SET generation=generation+1 WHERE singleton=1")
+        if capsules or removed_record_ids:
+            with self._connect_fts(create=False) as fts_db:
+                if fts_db is not None:
+                    fts_db.execute("BEGIN IMMEDIATE")
+                    for capsule_id in capsules:
+                        fts_db.execute("DELETE FROM execution_archive_fts WHERE capsule_id=?", (capsule_id,))
+                    for rid in removed_record_ids:
+                        fts_db.execute("DELETE FROM execution_archive_fts WHERE record_id=?", (rid,))
         return removed
 
     @staticmethod
@@ -369,13 +564,18 @@ class ExecutionArchiveIndex:
         return dict(value)
 
     def search(self, *, authority: HistoricalRecallAuthority, filters: dict[str, Any] | None = None,
-               cursor: str | None = None, limit: int = 16, query: str | None = None) -> dict[str, Any]:
+               cursor: str | None = None, limit: int = 16, query: str | None = None,
+               mode: str = "literal") -> dict[str, Any]:
         if type(limit) is not int or not 1 <= limit <= 32:
             raise ValueError("Execution search limit must be between 1 and 32")
+        if mode not in ("literal", "fts"):
+            raise ValueError("Execution search mode must be literal or fts")
         filters = self._filters(filters)
         if query is not None and (not isinstance(query, str) or not query.strip()
                                   or len(query.encode("utf-8")) > 4096):
             raise ValueError("Execution content query must contain 1-4096 UTF-8 bytes")
+        if mode == "fts" and query is not None and self._fts_available:
+            return self._search_fts(authority=authority, filters=filters, limit=limit, query=query)
         needle = None if query is None else query.casefold()
         owners = tuple(sorted(authority.readable_capsule_ids))
         reader = ExecutionSourceReader(self.events, self.artifacts)
@@ -440,6 +640,91 @@ class ExecutionArchiveIndex:
         return {"schema_version": EXECUTION_SOURCE_VERSION, "hits": hits, "next_cursor": next_cursor,
                 "records_checked": scanned,
                 "coverage": self.status()}
+
+    def _search_fts(
+        self,
+        *,
+        authority: HistoricalRecallAuthority,
+        filters: dict[str, str],
+        limit: int,
+        query: str,
+    ) -> dict[str, Any]:
+        """BM25-ranked FTS5 candidate search over sibling FTS DB with canonical ownership verification."""
+        fts_expr = _safe_fts_query(query)
+        owners = tuple(sorted(authority.readable_capsule_ids))
+        if not owners:
+            return {
+                "schema_version": EXECUTION_SOURCE_VERSION,
+                "hits": [],
+                "next_cursor": None,
+                "records_checked": 0,
+                "search_mode": "fts5_bm25_verified",
+                "coverage": self.status(),
+            }
+        # Ensure sibling FTS DB has indexed existing records
+        self.backfill_fts(max_records=64)
+        ranked_ids: list[str] = []
+        with self._connect_fts(create=False) as fts_db:
+            if fts_db is not None:
+                owner_slots = ",".join("?" for _ in owners)
+                ranked_rows = fts_db.execute(
+                    f"SELECT record_id FROM execution_archive_fts "
+                    f"WHERE text MATCH ? AND capsule_id IN ({owner_slots}) "
+                    f"ORDER BY bm25(execution_archive_fts), record_id LIMIT ?",
+                    (fts_expr, *owners, max(limit * 4, 64)),
+                ).fetchall()
+                ranked_ids = [r[0] for r in ranked_rows]
+        if not ranked_ids:
+            return {
+                "schema_version": EXECUTION_SOURCE_VERSION,
+                "hits": [],
+                "next_cursor": None,
+                "records_checked": 0,
+                "search_mode": "fts5_bm25_verified",
+                "coverage": self.status(),
+            }
+        reader = ExecutionSourceReader(self.events, self.artifacts)
+        with self._connect() as db:
+            db.execute("BEGIN")
+            owner_slots = ",".join("?" for _ in owners)
+            id_slots = ",".join("?" for _ in ranked_ids)
+            clauses = [f"record_id IN ({id_slots})", f"capsule_id IN ({owner_slots})"]
+            params: list[Any] = [*ranked_ids, *owners]
+            for key in sorted(filters):
+                clauses.append(f"{key}=?")
+                params.append(filters[key])
+            rows_by_id = {
+                row["record_id"]: row
+                for row in db.execute(
+                    "SELECT * FROM execution_archive_records WHERE " + " AND ".join(clauses),
+                    params,
+                ).fetchall()
+            }
+            hits = []
+            scanned = 0
+            for rid in ranked_ids:
+                row = rows_by_id.get(rid)
+                if row is None:
+                    continue
+                if len(hits) >= limit:
+                    break
+                try:
+                    record = reader.resolve(row["stream_id"], row["sequence"])
+                    self._verify_projection(row, record.metadata)
+                    if record.metadata["capsule_id"] not in owners:
+                        raise PermissionError("Execution record is not readable")
+                except ExecutionArchiveBudgetExhausted:
+                    break
+                hits.append(record.metadata)
+                scanned += 1
+        return {
+            "schema_version": EXECUTION_SOURCE_VERSION,
+            "hits": hits,
+            "next_cursor": None,
+            "records_checked": scanned,
+            "search_mode": "fts5_bm25_verified",
+            "coverage": self.status(),
+        }
 
     @staticmethod
     def _verify_projection(row: sqlite3.Row, metadata: dict[str, Any]) -> None:
