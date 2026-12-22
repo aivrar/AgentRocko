@@ -50,7 +50,8 @@ def read_project_guidance(fabric, capsule_id):
         if truncated:
             data = data[:MAX_GUIDANCE_BYTES]
             end = data.rfind(b"\n")
-            data = data[:end + 1] if end > 0 else data
-        return {"path": name, "sha256": hashlib.sha256(data).hexdigest(), "size_bytes": info.st_size,
-                "text": data.decode("utf-8", errors="replace"), "truncated": truncated}
+            data = data[:end + 1] if end >= 0 else data
+        text = data.decode("utf-8", errors="replace")
+        return {"path": name, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "size_bytes": info.st_size,
+                "text": text, "truncated": truncated}
     return None
