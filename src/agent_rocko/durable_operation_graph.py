@@ -1018,17 +1018,31 @@ class DurableOperationGraphAuthority:
             raise DurableOperationGraphConflict(
                 "ready admission requires the global resource broker"
             )
-        if max_admissions < 1 or max_admissions > MAX_OPERATION_ADMISSIONS_PER_PASS:
+        if (
+            isinstance(max_admissions, bool)
+            or not isinstance(max_admissions, int)
+            or max_admissions < 1
+            or max_admissions > MAX_OPERATION_ADMISSIONS_PER_PASS
+        ):
             raise ValueError("max_admissions is outside its operation bound")
+        now_ns = _positive_ns(now_ns, "now_ns")
         with self.event_store.acquire_execution_lease(self.stream_id):
             snapshot = self.snapshot()
             if snapshot is None:
                 raise DurableOperationGraphConflict("operation graph is missing")
-            if snapshot.revision != expected_operation_revision:
+            if (
+                isinstance(expected_operation_revision, bool)
+                or not isinstance(expected_operation_revision, int)
+                or snapshot.revision != expected_operation_revision
+            ):
                 raise DurableOperationGraphConflict("operation graph revision mismatch")
             if snapshot.status != "active":
                 raise DurableOperationGraphConflict(
                     "only an active operation can admit ready work"
+                )
+            if now_ns < snapshot.updated_at_ns:
+                raise DurableOperationGraphConflict(
+                    "operation graph timestamp cannot move backward"
                 )
             completed = {
                 item.workload_id

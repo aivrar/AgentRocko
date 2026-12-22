@@ -1211,6 +1211,7 @@ class HistoricalArchiveIndex:
         scope = None if stream_ids is None else _stream_scope(stream_ids)
         connection = self._connect()
         try:
+            connection.execute("BEGIN")
             if scope == ():
                 return {"ok": True, "generation": self._generation(connection),
                         "streams": 0, "documents": 0}

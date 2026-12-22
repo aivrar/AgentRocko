@@ -199,7 +199,7 @@ def _source_context(fabric, source, config, budget):
     # Keep newest complete messages. A single oversized message is an explicit excerpt.
     for message in reversed(messages):
         candidate = [message, *selected_messages]
-        if len(_json({"messages": candidate, "truncated": True}).encode()) > budget:
+        if len(_json({"messages": candidate, "truncated": False}).encode()) > budget:
             omitted = True
             if not selected_messages:
                 message = dict(message)
