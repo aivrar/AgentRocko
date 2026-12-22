@@ -49,7 +49,8 @@ def adapter_paths(state_root, options):
         view = Path(state_root) / 'component-pack-views' / 'components' / component
         manifest = read_bounded_json(view / 'pack-manifest.json', max_bytes=524288)
         path = view / 'adapters' / filename
-        if (manifest.get('entry_id') != component or not path.is_file() or path.is_symlink()
+        if (not isinstance(manifest, dict) or manifest.get('entry_id') != component
+                or not path.is_file() or path.is_symlink()
                 or not path.resolve().is_relative_to(view.resolve())):
             raise ValueError('Install the selected YuE2 adapter pack first')
         selected[name] = path
@@ -188,7 +189,7 @@ class Yue2Session:
                 raise ValueError('Install the selected YuE2 model and its sidecars first')
         from .yue2_budget import Yue2Budget
         self.budget = Yue2Budget(root)
-        load_options = validate_load_options(load_options or {})
+        load_options = validate_load_options({} if load_options is None else load_options)
         selected_adapters = adapter_paths(Path(os.environ['AR_STATE_ROOT']), load_options)
         self.api = api = NativeApi(audio_cpp_library())
         options = None
