@@ -1877,7 +1877,7 @@ class GitHubAdapter(ProviderAdapter):
             return {"updated": True, "issue": issue_summary(data, detailed=True)}
         if operation == "comment_issue":
             owner, repo = required_repo(args)
-            number = int(args.get("issue_number") or 0)
+            number = required_positive_int(args, "issue_number")
             body = _clip(args.get("body"), 50000).strip()
             if number < 1 or not body:
                 raise ConnectorError("issue_number and body are required")
@@ -3458,18 +3458,18 @@ def _github_topics(value: Any) -> list[str]:
 
 
 def required_pull_number(args: dict) -> int:
-    try:
-        number = int(args.get("pull_number") or 0)
-    except (TypeError, ValueError) as exc:
-        raise ConnectorError("A valid pull_number is required") from exc
+    number = required_positive_int(args, "pull_number")
     if number < 1 or number > 2_147_483_647:
         raise ConnectorError("A valid pull_number is required")
     return number
 
 
 def required_positive_int(args: dict, key: str) -> int:
+    raw = args.get(key)
+    if type(raw) is not int and not (isinstance(raw, str) and raw.isdecimal()):
+        raise ConnectorError(f"A valid {key} is required")
     try:
-        value = int(args.get(key) or 0)
+        value = int(raw)
     except (TypeError, ValueError) as exc:
         raise ConnectorError(f"A valid {key} is required") from exc
     if value < 1 or value > 9_223_372_036_854_775_807:
