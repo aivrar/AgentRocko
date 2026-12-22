@@ -1588,7 +1588,13 @@ class SelfBuildWorkspaceAssembler:
                 sealed_at_ns,
             )
             temporary_receipt = temporary / "candidate-build.json"
-            temporary_receipt.write_bytes(_canonical_json(build.as_dict()))
+            receipt_bytes = _canonical_json(build.as_dict())
+            if len(receipt_bytes) > MAX_SELF_BUILD_RECEIPT_BYTES:
+                raise SelfBuildWorkspaceError(
+                    f"candidate receipt size {len(receipt_bytes)} exceeds "
+                    f"{MAX_SELF_BUILD_RECEIPT_BYTES} byte limit"
+                )
+            temporary_receipt.write_bytes(receipt_bytes)
             os.replace(temporary, candidate_path)
             self._emit(
                 level="INFO",
