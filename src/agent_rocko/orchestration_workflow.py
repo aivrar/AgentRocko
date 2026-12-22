@@ -1323,6 +1323,10 @@ class OrchestrationWorkflowController:
     def _check_journal_owner(self, journal, owner_capsule_id):
         """Wave 19: before reserve_workflow can spend a slot, refuse (read-only, nothing bound) a journal stream
         _settle_journal_owner would refuse: bound to another owner, claimed for core work, or tombstoned."""
+        check_wf = getattr(self.fabric, "_check_workflow_branch", None)
+        if callable(check_wf):
+            check_wf(journal.stream_id, owner_capsule_id, journal.workflow_id)
+            return
         check = getattr(self.fabric, "_check_owner_branch", None)
         if callable(check):
             check(journal.stream_id, owner_capsule_id)
@@ -1330,8 +1334,12 @@ class OrchestrationWorkflowController:
     def _settle_journal_owner(self, journal, owner_capsule_id):
         """Wave 19: settle a new workflow journal stream's ownership after every validation (and after a continuation's
         reserve_workflow succeeded) and before its first event: a branch owner's journal is routed to its branch file
-        (the workflow's delivery records follow it there), a core owner's is claimed for the core file, and a stream
-        bound to another owner or tombstoned is refused. An invalid or refused request never claims the id."""
+        and a core-owned workflow gets its own per-workflow branch DB (delivery and round operation streams follow it
+        there), while a stream bound to another owner or tombstoned is refused."""
+        bind_wf = getattr(self.fabric, "_bind_workflow_branch", None)
+        if callable(bind_wf):
+            bind_wf(journal.stream_id, owner_capsule_id, journal.workflow_id)
+            return
         bind = getattr(self.fabric, "_bind_owner_branch", None)
         if callable(bind):
             bind(journal.stream_id, owner_capsule_id)
