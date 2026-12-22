@@ -135,7 +135,11 @@ def _identity_fields(
 
 
 def _validate_opaque_id(value: Any, field: str) -> tuple[str, ...]:
-    if isinstance(value, str) and bool(value):
+    if (
+        isinstance(value, str)
+        and bool(value)
+        and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in value)
+    ):
         return ()
     return (f"$.{field}: must be a nonempty string",)
 

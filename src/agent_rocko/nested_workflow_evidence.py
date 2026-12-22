@@ -84,6 +84,17 @@ def _model_trace(fabric, operation_id, workload_id, attempt, request_id, complet
         # Reuse the archive's exact preparation/terminal validation. Each lookup
         # is bounded to one invocation (at most eight events), at most 64 calls.
         reader = ExecutionSourceReader(fabric.event_store, fabric.artifact_store)
+        if terminal.payload.get('decision') == 'deny' and len(reader._correlation(terminal)) == 1:
+            actual = reader._input_rejection(terminal)
+            _require({**actual.as_dict(), 'replayed': receipt.replayed} == receipt.as_dict()
+                     and actual.operation_id == operation_id
+                     and actual.workload_id == workload_id and actual.workload_attempt == attempt
+                     and terminal.sequence < final.sequence)
+            calls.append({'tool_id': None, 'status': actual.status,
+                          'error_code': actual.error_code, 'coordination_options': {},
+                          'invocation_sha256': actual.invocation_sha256,
+                          'prepared': None, 'terminal': _reference(terminal)})
+            continue
         prepared, invocation, actual = reader._tool(terminal)
         _require(actual is not None and
                  {**actual.as_dict(), 'replayed': receipt.replayed} == receipt.as_dict()

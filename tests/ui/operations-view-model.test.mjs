@@ -355,6 +355,14 @@ test("host resources preserve available and explicitly unavailable shapes", () =
   assert.deepEqual(validateHostResources({ state: "unavailable", freshness: "unknown" }), {
     state: "unavailable", freshness: "unknown"
   });
+  const liveAvailable = { ...available, linux_distro: "linbox-Agent_Rocko", state_filesystem_free_bytes: 500_000_000 };
+  assert.equal(validateHostResources(liveAvailable), liveAvailable);
+  const liveUnavailable = { state: "unavailable", freshness: "unknown", linux_distro: null, state_filesystem_free_bytes: null };
+  assert.equal(validateHostResources(liveUnavailable), liveUnavailable);
+  assert.throws(
+    () => validateHostResources({ ...available, unexpected_key: 1 }),
+    /fields are invalid/
+  );
   assert.throws(
     () => validateHostResources({ ...available, ram_available_bytes: 65_000 }),
     /exceeds total RAM/

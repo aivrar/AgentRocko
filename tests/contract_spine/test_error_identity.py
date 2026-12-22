@@ -241,3 +241,18 @@ class ErrorIdentityContractTests(unittest.TestCase):
         self.assertIs(ErrorIdentity, ContractErrorIdentity)
         self.assertEqual(exported_validate_error_identity, contract_validate_error_identity)
         self.assertEqual(ERROR_IDENTITY_SCHEMA_VERSION, ContractErrorIdentitySchemaVersion)
+
+    def test_from_json_preserves_exact_large_decimal_and_rejects_fractional_and_surrogates(self) -> None:
+        exact = ErrorIdentity.from_json(
+            '{"service_id":"tq","error_code":9007199254740993.0,"context_id":"ctx"}'
+        )
+        self.assertEqual(exact.error_code, 9007199254740993)
+        for bad_json in (
+            '{"service_id":"tq","error_code":1.0000000000000001}',
+            '{"service_id":"tq","error_code":NaN}',
+            '{"service_id":"tq","error_code":Infinity}',
+            '{"service_id":"tq","error_code":1,"context_id":"bad\\ud800id"}',
+        ):
+            with self.subTest(bad_json=bad_json):
+                with self.assertRaises(ValueError):
+                    ErrorIdentity.from_json(bad_json)

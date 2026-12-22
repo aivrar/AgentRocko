@@ -126,6 +126,8 @@ def validate_project_revision_identity(value: Any) -> tuple[str, ...]:
 
 def _validate_id_no_outer_whitespace(value: Any, field: str) -> tuple[str, ...]:
     if isinstance(value, str) and value:
+        if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+            return (f"$.{field}: must be a valid UTF-8 string",)
         if value == value.strip():
             if _IDENTIFIER_WITHOUT_NEWLINE_PATTERN.fullmatch(value):
                 return ()

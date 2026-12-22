@@ -756,17 +756,35 @@ class AgentSkillPackageAuthority:
         if existing is not None:
             return existing.artifact_id
         artifact_id = f"skill.{skill_name}.absent"
-        record, _ = self.learned_artifacts.propose(
-            artifact_id=artifact_id,
-            artifact_type="skill",
-            scope_id=skill_name,
-            version=1,
-            content=_canonical_json({"skill_name": skill_name, "status": "absent"}),
-            proposer_id=proposer_id,
-            provenance_sha256=(hashlib.sha256(skill_name.encode()).hexdigest(),),
-            baseline_artifact_id=None,
-            created_at_ns=observed_at_ns,
-        )
+        content = _canonical_json({"skill_name": skill_name, "status": "absent"})
+        content_sha256 = hashlib.sha256(content).hexdigest()
+        provenance_sha256 = (hashlib.sha256(skill_name.encode()).hexdigest(),)
+        try:
+            record = self.learned_artifacts.state(artifact_id)
+        except KeyError:
+            record, _ = self.learned_artifacts.propose(
+                artifact_id=artifact_id,
+                artifact_type="skill",
+                scope_id=skill_name,
+                version=1,
+                content=content,
+                proposer_id=proposer_id,
+                provenance_sha256=provenance_sha256,
+                baseline_artifact_id=None,
+                created_at_ns=observed_at_ns,
+            )
+        else:
+            candidate = record.candidate
+            if (
+                record.status not in {"shadow", "active"}
+                or candidate.artifact_type != "skill"
+                or candidate.scope_id != skill_name
+                or candidate.version != 1
+                or candidate.baseline_artifact_id is not None
+                or candidate.content_sha256 != content_sha256
+                or candidate.provenance_sha256 != provenance_sha256
+            ):
+                raise AgentSkillPackageConflict("absent baseline identity collision")
         self.learned_artifacts.bootstrap_active(
             record.candidate.artifact_id, observed_at_ns=observed_at_ns
         )

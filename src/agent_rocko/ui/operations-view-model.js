@@ -663,17 +663,29 @@ export function validateOperationsSupplementalSnapshot(
 
 export function validateHostResources(value) {
   const host = plainObject(value, "host resources");
+  const validateOptionalHostFields = (obj) => {
+    if ("linux_distro" in obj && obj.linux_distro !== null) {
+      boundedText(obj.linux_distro, "host.linux_distro", 128);
+    }
+    if ("state_filesystem_free_bytes" in obj && obj.state_filesystem_free_bytes !== null) {
+      boundedInteger(obj.state_filesystem_free_bytes, "host.state_filesystem_free_bytes", 0, 1e18);
+    }
+  };
+  const optionalHostFields = ["linux_distro", "state_filesystem_free_bytes"].filter((key) => key in host);
   if (host.state === "unavailable") {
-    exactFields(host, ["state", "freshness"], "host resources");
+    exactFields(host, ["state", "freshness", ...optionalHostFields], "host resources");
     if (host.freshness !== "unknown") fail("unavailable host resources must have unknown freshness");
+    validateOptionalHostFields(host);
     return host;
   }
   const available = exactFields(host, [
     "state", "freshness", "observed_at_ns", "logical_cpu_count", "ram_total_bytes",
     "ram_available_bytes", "process_count", "disk_read_bytes_cumulative",
     "disk_write_bytes_cumulative", "network_receive_bytes_cumulative",
-    "network_send_bytes_cumulative", "vram_used_bytes_by_device"
+    "network_send_bytes_cumulative", "vram_used_bytes_by_device",
+    ...optionalHostFields
   ], "host resources");
+  validateOptionalHostFields(available);
   if (available.state !== "available" || available.freshness !== "fresh") fail("host resource availability truth is invalid");
   timestamp(available.observed_at_ns, "host.observed_at_ns");
   boundedInteger(available.logical_cpu_count, "host.logical_cpu_count", 1, 65536);

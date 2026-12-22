@@ -501,3 +501,23 @@ def test_h5_qualified_skill_publication_routes_then_disappears_on_rollback(
             ).read_text()
         )
     ).validate(publication_review.as_dict())
+
+
+def test_ensure_absent_baseline_resumes_interrupted_shadow_retry(tmp_path: Path, monkeypatch):
+    artifacts = LearnedArtifactAuthority(tmp_path / "state")
+    authority = AgentSkillPackageAuthority(tmp_path / "state", artifacts)
+
+    def fail_once(*_args, **_kwargs):
+        raise RuntimeError("simulated interruption before bootstrap commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(artifacts, "bootstrap_active", fail_once)
+        with pytest.raises(RuntimeError, match="simulated interruption"):
+            authority.ensure_absent_baseline("retry-skill", proposer_id="operator", observed_at_ns=100)
+
+    assert artifacts.state("skill.retry-skill.absent").status == "shadow"
+    baseline_id = authority.ensure_absent_baseline(
+        "retry-skill", proposer_id="operator", observed_at_ns=200
+    )
+    assert baseline_id == "skill.retry-skill.absent"
+    assert artifacts.resolve("skill", "retry-skill").artifact_id == baseline_id
