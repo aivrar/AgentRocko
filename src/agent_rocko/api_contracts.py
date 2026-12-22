@@ -1198,7 +1198,12 @@ def build_api_contract_application_service_binding() -> ApplicationServiceBindin
         if action == "guide":
             # Source189: task guidance read on demand instead of riding on every call; never permission.
             from .task_execution_authorization import GUIDES
-            if set(payload) != {"action", "guide_id"} or payload.get("guide_id") not in GUIDES:
+            guide_id = payload.get("guide_id")
+            if (
+                set(payload) != {"action", "guide_id"}
+                or not isinstance(guide_id, str)
+                or guide_id not in GUIDES
+            ):
                 raise ApplicationServiceError(
                     "contracts.invalid_request",
                     'Guides accept only {"action":"guide","guide_id":<id>} with guide_id '
