@@ -243,10 +243,10 @@ class HarnessArtifactCapacity:
                 raise HarnessArtifactCapacityError(STORE_FULL)
             db.execute('INSERT INTO allocations VALUES (?,?)', (digest, size))
             db.execute('UPDATE totals SET bytes=bytes+?,files=files+1 WHERE singleton=1', (size,))
-            db.commit()
-        with self._cache_lock:
-            # Invalidate rather than pairing total + size with a post-commit key that another writer may have advanced.
-            self._cache = None
+            with self._cache_lock:
+                db.commit()
+                # Serialized with commit so no concurrent thread in this process can advance the key between commit and cache update.
+                self._cache = (self._ledger_key(), total + size)
 
     def status(self) -> dict:
         failure = self._checked()
