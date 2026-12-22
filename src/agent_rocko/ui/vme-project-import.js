@@ -10,13 +10,13 @@ export function createDonorProjectImport({state,busy,onReview,onImport,onSelect,
   const panel=node("details","","vme-import-section");panel.open=state.open===true;
   panel.addEventListener("toggle",()=>{state.open=panel.open;});
   panel.append(node("summary","Import a project file (JSON)"),node("p","Choose the JSON file from an existing project folder. The original JSON is preserved. Import media separately, then relink missing clips in the editor.","creator-field-help"));
-  const file=control("input","Project file (JSON)");file.type="file";file.accept=".json,application/json";file.disabled=busy;
+  const file=control("input","Project file (JSON)");file.type="file";file.accept=".json,application/json";file.disabled=busy||!!state.pending;
   file.addEventListener("change",()=>{const selected=file.files?.[0];if(selected)onSelect(selected);});
   const name=control("input","Imported project name");name.value=state.name||"";name.maxLength=96;name.disabled=busy||!!state.pending;
   name.addEventListener("input",()=>{state.name=name.value;});
   panel.append(field("Project JSON",file),field("New project name",name));
   if(state.fileName)panel.append(node("p",state.fileName,"creator-field-help"));
-  const review=node("button","Review import","button secondary");review.type="button";review.disabled=busy||!state.sourceText;review.addEventListener("click",onReview);panel.append(review);
+  const review=node("button","Review import","button secondary");review.type="button";review.disabled=busy||!!state.pending||!state.sourceText;review.addEventListener("click",onReview);panel.append(review);
   if(state.review) {
     panel.append(node("p",`${state.review.project.timeline.clips.length} clips; ${state.review.missing_count} missing media sources. Nothing is overwritten.`,"inline-notice"));
     for(const row of state.review.sources.filter(row=>row.missing).slice(0,30))panel.append(node("p",`${row.label} - ${row.clip_ids.length} clips`,"creator-field-help"));

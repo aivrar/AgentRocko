@@ -60,14 +60,22 @@ export function endpointKeySpans(prompt) {
 }
 export function maskEndpointKeys(prompt) {
   const values = new Set();
-  for (const m of prompt.matchAll(new RegExp(KEY.source, "gi"))) values.add(m[1]);
+  const addValue = (raw) => {
+    if (!raw) return;
+    values.add(raw);
+    let end = raw.length;
+    while (end && TRAIL.includes(raw[end - 1])) end--;
+    const trimmed = raw.slice(0, end);
+    if (trimmed) values.add(trimmed);
+  };
+  for (const m of prompt.matchAll(new RegExp(KEY.source, "gi"))) addValue(m[1]);
   for (const m of prompt.matchAll(new RegExp(ENV.source, "g"))) {
     const value = m[1].trim().replace(/^["']+|["']+$/g, "");
-    if (value) values.add(value);
+    addValue(value);
   }
   const forms = newForms(prompt);
   for (const {token} of forms) values.add(token);
-  if (CUE().test(prompt)) for (const m of prompt.matchAll(COLON())) values.add(m[1]);
+  if (CUE().test(prompt)) for (const m of prompt.matchAll(COLON())) addValue(m[1]);
   const PLACE = "[saving API key]";
   let text = prompt.replace(new RegExp(KEY.source, "gi"), match => match.slice(0, match.indexOf(":") + 1) + " " + PLACE)
     .replace(new RegExp(ENV.source, "g"), match => match.slice(0, match.indexOf("=") + 1) + PLACE)

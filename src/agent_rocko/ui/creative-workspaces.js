@@ -5361,7 +5361,7 @@ function createWorkflowsRenderer(deps) {
       const analyze = button("Analyze graph", "button secondary");
       const submit = button("Run workflow", "button primary");
       analyze.disabled = state.busy;
-      submit.disabled = state.busy || state.analysisSignature === null;
+      submit.disabled = state.busy || state.supervisorBusy || state.analysisSignature === null;
       analyze.addEventListener("click", () => {
         try {
           const workflow = parsedWorkflow();
@@ -5378,6 +5378,7 @@ function createWorkflowsRenderer(deps) {
         }
       });
       submit.addEventListener("click", () => {
+        if (state.busy || state.supervisorBusy) return;
         try {
           const workflow = parsedWorkflow();
           const inputArtifacts = comfyInputArtifacts(workflow);
