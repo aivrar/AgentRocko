@@ -185,7 +185,7 @@ class SelfIndexMonitor:
                 or graph.observed_changed_generation == generation):
             return True
         notification = graph.notification_state(generation)
-        if notification is False or (notification is None and time.monotonic() < self.next_metadata):
+        if notification in (False, None) and time.monotonic() < self.next_metadata:
             return False
         self.next_metadata = time.monotonic() + self.metadata_interval
         try:
