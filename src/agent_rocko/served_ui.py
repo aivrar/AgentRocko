@@ -235,6 +235,18 @@ _UI_ASSET_SPECS = {
         "chat-canvas.js",
         "text/javascript; charset=utf-8",
     ),
+    "/ui/dashboard-layout.js": (
+        "dashboard-layout.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/ui/role-links-panel.js": (
+        "role-links-panel.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/ui/capsule-tree.js": (
+        "capsule-tree.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/ui/chat-markdown.js": (
         "chat-markdown.js",
         "text/javascript; charset=utf-8",
