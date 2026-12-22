@@ -475,6 +475,8 @@ def decode_orchestrator_creation_envelope(payload: Mapping[str, Any]) -> dict[st
     # The published envelope participates in saved tool fingerprints. Keep its
     # historical bytes; this opt-in API field is validated separately below.
     allowed = set(spec["allowed"])
+    if payload.get('action') == 'create':
+        allowed.add('private_to_user')
     if payload.get('action') == 'create_workflow':
         allowed.add('project_evidence')
         allowed.add('reason')  # Source309a
@@ -2521,8 +2523,15 @@ def build_orchestrator_application_service_bindings(
                     from .cli_route_spread import route_for_new_agent
                     model_route_ref = route_for_new_agent(fabric, creation)
                 grantees = set()
+                private_to_user = _boolean(payload.get('private_to_user', False), 'private_to_user')
                 share_with_creator = _boolean(payload.get('share_with_creator', False), 'share_with_creator')
-                if share_with_creator:
+                if private_to_user:
+                    if not _person_call(context):
+                        raise PermissionError("Only the local person may create a user-private sub-orchestrator")
+                    if share_with_creator:
+                        raise ValueError("private_to_user cannot be combined with share_with_creator")
+                    grantees.add(('user', 'user'))
+                elif share_with_creator:
                     principal = context.principal.principal_id
                     creator = ('capsule', principal.removeprefix('capsule/')) if principal.startswith('capsule/') else (
                         'user', 'user' if principal.startswith('first-party-ui:') else principal)
@@ -2536,7 +2545,7 @@ def build_orchestrator_application_service_bindings(
                 creation.update(
                     model_route_ref=model_route_ref,
                     _initial_grantees=tuple(sorted(grantees)),
-                    _reciprocal_parent_messaging=share_with_creator,
+                    _reciprocal_parent_messaging=(share_with_creator and not private_to_user),
                 )
                 admission = None
                 if context.coordination_action == 'create':

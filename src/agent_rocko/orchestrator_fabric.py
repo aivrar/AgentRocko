@@ -1159,6 +1159,30 @@ class OrchestratorFabric:
         ref = spec.get("model_route_ref")
         return capsule if ref is None else replace(capsule, model_route_ref=ref)
 
+    def resolve_inherited_model_route_ref(
+        self, capsule: AgentCapsule, *, snapshot: Any | None = None
+    ) -> str | None:
+        """Resolve a capsule's explicit model_route_ref or inherit from its nearest ancestor."""
+        if capsule.model_route_ref is not None:
+            return capsule.model_route_ref
+        if capsule.parent_capsule_id is None:
+            return None
+        snap = snapshot if snapshot is not None else self.agent_graph.snapshot()
+        by_id = {item.capsule_id: item for item in snap.capsules}
+        seen = {capsule.capsule_id}
+        parent_id = capsule.parent_capsule_id
+        for _ in range(32):
+            if parent_id is None or parent_id in seen:
+                break
+            seen.add(parent_id)
+            parent = by_id.get(parent_id)
+            if parent is None:
+                break
+            if parent.model_route_ref is not None:
+                return parent.model_route_ref
+            parent_id = parent.parent_capsule_id
+        return None
+
     def _capsule_model_executor(
         self,
         capsule: AgentCapsule,
@@ -1174,7 +1198,8 @@ class OrchestratorFabric:
         if role not in {"worker", "reviewer"}:
             raise ValueError("model execution role must be worker or reviewer")
         dispatch_id = _identifier(dispatch_id, "dispatch_id")
-        if capsule.model_route_ref is None:
+        effective_route_ref = self.resolve_inherited_model_route_ref(capsule)
+        if effective_route_ref is None:
             executor = (
                 self.harness.runtime.worker
                 if role == "worker"
@@ -1200,12 +1225,12 @@ class OrchestratorFabric:
             )
         try:
             cli = getattr(resolver, "cli_routes", None)
-            if request_id and capsule.model_route_ref.startswith("model-route:cli/") and hasattr(cli, "request_executor"):
+            if request_id and effective_route_ref.startswith("model-route:cli/") and hasattr(cli, "request_executor"):
                 from .model_route_switching import read_pin
-                executor = cli.request_executor(capsule.model_route_ref, read_pin(self, capsule, request_id),
+                executor = cli.request_executor(effective_route_ref, read_pin(self, capsule, request_id),
                     owner=capsule.capsule_id, recheck=capsule.capsule_kind in _CHAT_CAPSULE_KINDS)
             else:
-                executor = resolver.resolve(capsule.model_route_ref, capsule_id=capsule.capsule_id, dispatch_id=dispatch_id)
+                executor = resolver.resolve(effective_route_ref, capsule_id=capsule.capsule_id, dispatch_id=dispatch_id)
         except ModelRouteExecutionUnavailable:
             raise
         except Exception as exc:
@@ -2206,13 +2231,20 @@ class OrchestratorFabric:
                 f"{sorted(parent.capability_ids)}. Ask only for capabilities the parent has, or use a parent that has them.")
         if not isinstance(can_create_children, bool):
             raise TypeError("can_create_children must be boolean")
+        if capsule_kind in {"worker", "verifier", "reviewer"} and (
+            can_create_children or max_descendant_depth != 0
+        ):
+            raise ValueError("Only an orchestrator capsule may create children")
         if (
             isinstance(max_descendant_depth, bool)
             or not isinstance(max_descendant_depth, int)
             or max_descendant_depth < 0
             or max_descendant_depth >= parent.max_descendant_depth
         ):
-            raise ValueError("child descendant authority must be narrower than parent")
+            raise ValueError(
+                f"child descendant authority must be narrower than parent "
+                f"(parent max_descendant_depth={parent.max_descendant_depth})"
+            )
         command_id = _identifier(command_id, 'command_id', maximum=128)
         saved = self.event_store.read_correlation(self.agent_graph.stream_id, command_id)
         if saved and saved[0].event_type != 'agent_graph.capsule_created':
@@ -2276,8 +2308,9 @@ class OrchestratorFabric:
                     now_ns, None, None, 0,
                 ))
             grants = tuple(grant_rows)
-        # Wave 18: a top-level sub-orchestrator and all its descendants keep their events in one branch file. Wave 19:
-        # its owner's branch id is recorded exactly (an ambiguous one is refused before anything is published).
+        # Every non-master capsule (sub-orchestrators, sub-sub-orchestrators, workers, reviewers)
+        # owns its own isolated SQLite branch DB keyed by capsule_id. Wave 19: its owner's branch id
+        # is recorded exactly (an ambiguous one is refused before anything is published).
         branch_id = self._branch_id_for_capsule(snapshot, capsule.capsule_id, pending=capsule, register=not saved)
 
         def before_publish(replayed):

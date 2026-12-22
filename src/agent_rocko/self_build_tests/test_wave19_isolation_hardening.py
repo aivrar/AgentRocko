@@ -1836,7 +1836,7 @@ class ArchiveTombstonesAndLessonRollup(_Fabric, unittest.TestCase):
         from agent_rocko import capsule_memory
         self._keep_full('f-dst')
         self._lesson('f-src', 'auto-lesson-f')
-        with closing(sqlite3.connect(self.fabric.memory.database_path)) as db:
+        with closing(sqlite3.connect(self.fabric.memory.capsule_db_path('f-dst'))) as db:
             used = db.execute('SELECT revisions FROM capacity WHERE singleton=1').fetchone()[0]
         with mock.patch.object(capsule_memory, 'MAX_REVISIONS', used + 1), \
                 mock.patch('agent_rocko.auto_lesson_learning.MAX_REVISIONS', used + 1), \

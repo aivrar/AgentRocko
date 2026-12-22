@@ -135,12 +135,12 @@ def enforce_auto_lesson_cap(memory_store, *, capsule_id, now_ms, actor, check,
 _LESSON_DOCUMENT_MARGIN_BYTES = 768
 
 
-def _retained_headroom(memory_store, check) -> tuple[int, int]:
+def _retained_headroom(memory_store, capsule_id, check) -> tuple[int, int]:
     """Wave 19: how many more revisions and bytes the memory store accepts (its caps less the cleanup policies' stop
     reserve)."""
     from .memory_maintenance import STOP_RESERVE_BYTES
     rows = _rows(memory_store, "SELECT revisions, bytes, (SELECT COUNT(*) FROM cleanup_policies WHERE next_due_ms "
-                 "IS NOT NULL) AS reserved FROM capacity WHERE singleton=1", (), check)
+                 "IS NOT NULL) AS reserved FROM capacity WHERE singleton=1", (), check, capsule_id=capsule_id)
     if not rows:
         return MAX_REVISIONS, memory_store.max_retained_bytes
     reserved = int(rows[0]["reserved"])
@@ -233,7 +233,7 @@ def save_bounded_auto_lesson(memory_store, *, capsule_id, memory_id, title, cont
                   if lesson["memory_id"] != memory_id]
         over = len(others) - (MAX_AUTO_LESSONS_PER_CAPSULE - 1)
         if over > 0:
-            revisions_left, bytes_left = _retained_headroom(memory_store, check)
+            revisions_left, bytes_left = _retained_headroom(memory_store, capsule_id, check)
             payload_bytes = len(_encoded({"capsule_id": capsule_id, "memory_id": memory_id, "title": title,
                                           "content": content, "tags": tags, "source": source, "actor": actor,
                                           "attributes": attributes, "episode": {"score": score, "learnings": learnings,
