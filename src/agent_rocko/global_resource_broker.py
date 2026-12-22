@@ -2955,7 +2955,7 @@ class GlobalResourceBroker:
                      WHERE lease_id=? AND status<>'stopped'
                     UNION ALL
                     SELECT 1 FROM global_provider_quota_reservations
-                     WHERE lease_id=? AND (status<>'settled' OR window_end_ns>?)
+                     WHERE lease_id=? AND window_end_ns>?
                     LIMIT 1
                     """,
                     (lease_id, lease_id, lease_id, now_ns),

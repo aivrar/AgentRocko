@@ -50,8 +50,9 @@ export function createOnDemandSetup({invoke,makeIdentity,getRecipe,documentRef=d
     const current={...getRecipe(),idle_seconds:Number(idle.value)};
     if(canonical({name:name.value.trim(),recipe:current})!==reviewedForm){invalidate();throw Error('Load settings changed. Review the setup again.');}
     pending||={name:plan.name,recipe:plan.recipe,reviewed_sha256:plan.reviewed_sha256,expected_revision:snapshot.revision,command_id:makeIdentity('on-demand-save'),confirmed:true};
-    const saved=await call('save',pending);pending=null;await show();feedback.textContent='Enabled. Choose this setup in New agent or Change model. Nothing has been loaded.';confirmation.checked=false;
+    const saved=await call('save',pending);pending=null;plan=null;confirmation.checked=false;
     root.dispatchEvent(new CustomEvent('on-demand-saved',{bubbles:true,detail:{route_ref:saved.route_ref}}));
+    try{await show();feedback.textContent='Enabled. Choose this setup in New agent or Change model. Nothing has been loaded.';}catch(refreshError){feedback.textContent='Enabled. Choose this setup in New agent or Change model. Could not refresh list: '+refreshError.message;}
   }catch(error){feedback.textContent=error.message;}finally{busy=false;ready();}});
   return root;
 }

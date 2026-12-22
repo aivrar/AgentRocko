@@ -8,8 +8,9 @@ export function validateASRRequest(size, task = "transcribe", language = null) {
   if (task === "translate" && profile.translate === false) {
     throw new TypeError(`${size} cannot translate. Choose a Whisper size other than Turbo.`);
   }
-  const code = String(language || "").toLowerCase().replaceAll("_", "-").split("-")[0];
-  if (code && code !== "auto" && profile.languages?.length && !profile.languages.includes(code)) {
+  const raw = String(language || "").trim().toLowerCase().replaceAll("_", "-");
+  const code = raw.split("-")[0];
+  if (raw && raw !== "auto" && profile.languages?.length && (!code || !profile.languages.includes(code))) {
     throw new TypeError(`${size} supports ${profile.languages.join(", ")} only. Choose Whisper for this language.`);
   }
 }
