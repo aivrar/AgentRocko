@@ -1530,11 +1530,15 @@ class AgentRockoVmeProjectStore:
             ("current", "current", self.current_path)
         ]
         for name in entries[:MAX_VME_PROJECTS]:
+            bounded_name = None
             try:
+                bounded_name = _bounded_inventory_name(name)
                 path: Path | None = self._named_path(name)
             except ValueError:
                 path = None
-            specs.append(("named", _bounded_inventory_name(name), path))
+                if bounded_name is None:
+                    bounded_name = "invalid-" + hashlib.sha256(os.fsencode(name)).hexdigest()[:32]
+            specs.append(("named", bounded_name, path))
         return specs, truncated
 
     def _reconcile_inventory(self, namespace: bytes) -> dict[str, Any]:
