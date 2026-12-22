@@ -462,6 +462,71 @@ class StandingAutonomousGrantAuthority:
             },
         }
 
+    def grant_from_card(
+        self,
+        principal: Any,
+        *,
+        approval: Any,
+        capsule_id: str,
+        grant_id: str | None = None,
+        max_daily_effects: int = DEFAULT_MAX_DAILY_EFFECTS,
+        max_effects_per_wake: int | None = None,
+        lifetime_seconds: int | None = None,
+        expires_at_ns: int | None = None,
+        allowed_trigger_kinds: Sequence[str] = ("schedule", "agent"),
+        allowed_sender_ids: Sequence[str] = (),
+        allowed_tools: Sequence[str] = (),
+        note: str = "",
+        command_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a standing autonomous grant from an explicit person-approved chat Approval Card.
+
+        Requires local_ui_approved=True, no task_grant, and expected_plan_hash equal to the
+        canonical hash of all grant parameters. Mailbox-wake or unapproved callers are refused.
+        """
+        from .permission_blend_plan import standing_grant_plan_hash
+
+        if getattr(approval, "local_ui_approved", False) is not True:
+            raise PermissionError("Standing autonomous grant creation requires a person-approved Approval Card")
+        if getattr(approval, "task_grant", None) is not None:
+            raise PermissionError("A task grant cannot approve a standing autonomous grant")
+        expected_hash = getattr(approval, "expected_plan_hash", None)
+        computed = standing_grant_plan_hash(
+            capsule_id=capsule_id,
+            max_daily_effects=max_daily_effects,
+            max_effects_per_wake=max_effects_per_wake,
+            lifetime_seconds=lifetime_seconds,
+            expires_at_ns=expires_at_ns,
+            allowed_trigger_kinds=allowed_trigger_kinds,
+            allowed_sender_ids=allowed_sender_ids,
+            allowed_tools=allowed_tools,
+            note=note,
+        )
+        if not isinstance(expected_hash, str) or expected_hash != computed:
+            raise PermissionError("Standing autonomous grant plan_hash mismatch; review and approve the updated card")
+        # Delegate through an explicit local-operator principal bound to the person's card approval.
+        from .application_services import ApplicationPrincipal
+
+        card_principal = (
+            principal
+            if getattr(principal, "principal_id", "").startswith("first-party-ui:")
+            else ApplicationPrincipal.internal("first-party-ui:approved-card", ("orchestrators:manage",))
+        )
+        return self.grant(
+            card_principal,
+            capsule_id=capsule_id,
+            grant_id=grant_id,
+            max_daily_effects=max_daily_effects,
+            max_effects_per_wake=max_effects_per_wake,
+            lifetime_seconds=lifetime_seconds,
+            expires_at_ns=expires_at_ns,
+            allowed_trigger_kinds=allowed_trigger_kinds,
+            allowed_sender_ids=allowed_sender_ids,
+            allowed_tools=allowed_tools,
+            note=note,
+            command_id=command_id,
+        )
+
     def grant(
         self,
         principal: Any,

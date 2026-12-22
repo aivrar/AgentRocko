@@ -55,6 +55,11 @@ PERSON_ONLY_SETTINGS = {
     "payload_folder": "Rocko changes the AR payload folder" + _ASK_AGAIN,
     "payload_address": "Rocko changes the AR payload address" + _ASK_AGAIN,
 }
+from .permission_blend_plan import (  # noqa: E402, F401
+    PERMISSION_BLENDS,
+    apply_permission_blend,
+    permission_blend_diff,
+)
 OPTIONAL_FIELDS = {"lm_studio", "model_timeout_seconds", "model_temperature", "primary_route_ref",
                    "chat_max_output_tokens", "chat_history_budget", "self_index", "chat_earlier_tool_results", "primary_local_setup", "backup_held_providers",
                    "manual_routing_updates", "paid_reviewer_backups", "safety_self_install", "cli_cache_sessions",

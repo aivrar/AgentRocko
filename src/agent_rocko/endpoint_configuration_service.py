@@ -637,6 +637,8 @@ def _handle_endpoint_configuration(manager, context, payload):
         allowed = fields.get(action)
         if action == "endpoints.models" and "transport" in payload:
             allowed = allowed | {"transport"}
+        if action == "endpoints.harness_save":
+            allowed = allowed | (set(payload) & {"permission_blend", "expected_plan_hash"})
         if allowed is None or set(payload) != allowed:
             raise ValueError("Unsupported endpoint settings action or fields")
         # GC (baby step 7): the Windows guardian's two options. Only the person asks for a change, in the local
@@ -678,7 +680,17 @@ def _handle_endpoint_configuration(manager, context, payload):
                     return discover_endpoint_models(manager.credentials, context, local_transport=transport, **arguments)
             return discover_endpoint_models(manager.credentials, context, **arguments)
         if action == "endpoints.harness_save":
-            settings = normalize_settings(payload["settings"])
+            from .permission_blend_plan import apply_permission_blend, settings_plan_hash
+            raw_settings = payload["settings"]
+            if "permission_blend" in payload:
+                blend_name = payload["permission_blend"]
+                base = manager.harness_settings.snapshot()["settings"]
+                blended = apply_permission_blend(base, blend_name)
+                if isinstance(raw_settings, dict):
+                    blended.update(raw_settings)
+                raw_settings = blended
+            settings = normalize_settings(raw_settings)
+            expected_plan_hash = payload.get("expected_plan_hash")
             caution = None
             def validate_settings():
                 nonlocal caution
@@ -686,8 +698,42 @@ def _handle_endpoint_configuration(manager, context, payload):
                     raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
                 from . import orchestrator_levels as levels
                 recheck_raise = None
+                approved_card_save = False
+                if (
+                    getattr(context, "local_ui_approved", False) is True
+                    and getattr(context, "task_grant", None) is None
+                    and ("expected_plan_hash" in payload or "permission_blend" in payload)
+                ):
+                    if not isinstance(expected_plan_hash, str) or not expected_plan_hash:
+                        raise ApplicationServiceError(
+                            "models.endpoints.preview_required",
+                            "Review and approve the exact permission blend card with expected_plan_hash first.",
+                            status=409,
+                        )
+                    current = manager.harness_settings.snapshot()
+                    if current["revision"] == payload["expected_revision"]:
+                        computed = settings_plan_hash(
+                            expected_revision=payload["expected_revision"],
+                            before=current["settings"],
+                            after=settings,
+                        )
+                        if expected_plan_hash != computed:
+                            raise ApplicationServiceError(
+                                "models.endpoints.preview_required",
+                                "Permission plan hash mismatch; reload settings and approve the updated card.",
+                                status=409,
+                            )
+                        approved_card_save = True
+                elif "expected_plan_hash" in payload and not getattr(context, "local_ui_approved", False):
+                    raise ApplicationServiceError(
+                        "models.endpoints.preview_required",
+                        "An approved local UI card is required to apply a permission blend plan.",
+                        status=409,
+                    )
                 # Direct in-process callers may supply only a principal_id.
-                if getattr(context.principal, "transport", "internal") != "internal":
+                if approved_card_save:
+                    pass
+                elif getattr(context.principal, "transport", "internal") != "internal":
                     current = manager.harness_settings.snapshot()
                     before = current["settings"]
                     if current["revision"] == payload["expected_revision"] and (levels.turns_confirm_off(before, settings)
@@ -719,6 +765,10 @@ def _handle_endpoint_configuration(manager, context, payload):
                             if levels.needs_confirm(before, settings):
                                 raise ApplicationServiceError("models.endpoints.person_approval_required",
                                     levels.NEEDS_CONFIRM_WORDS, status=403)
+                        elif "permission_blend" in payload and person_only_changes(before, settings):
+                            changed = person_only_changes(before, settings)
+                            raise ApplicationServiceError("models.endpoints.person_approval_required",
+                                PERSON_ONLY_SETTINGS[changed[0]], status=403)
                         if scoped and context.permission_save_approver is None:
                             raise ApplicationServiceError("models.endpoints.live_message_required",
                                 "Changing permission settings needs a live message from the person.", status=403)

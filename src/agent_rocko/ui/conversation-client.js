@@ -454,7 +454,36 @@ export function personOnlySettingLines(saved, proposed) {
 // perm-levels: the permission levels a settings save changes, one plain line each, for the card.
 export const PERMISSION_LEVELS = Object.freeze([["read_only", "Read only"], ["ask", "Ask before actions"],
   ["ask_risky", "Ask only for risky actions"], ["full_auto", "Full auto"]]);
+export const PERMISSION_BLENDS = Object.freeze([
+  ["strict", "Strict (ask before actions)"],
+  ["blended", "Blended (ask only for risky actions)"],
+  ["full_auto_free_reign", "Full auto free reign (never asks)"]
+]);
 const levelLabel = (value) => PERMISSION_LEVELS.find(([key]) => key === value)?.[1] ?? "not set";
+const blendLabel = (value) => PERMISSION_BLENDS.find(([key]) => key === value)?.[1] ?? value;
+
+export function permissionBlendLines(saved, proposed, blendName, planHash) {
+  const lines = [];
+  if (blendName) lines.push(`Permission preset: ${blendLabel(blendName)}`);
+  lines.push(...permissionLevelLines(saved, proposed));
+  lines.push(...personOnlySettingLines(saved, proposed));
+  if (planHash) lines.push(`Plan hash: ${planHash}`);
+  return lines;
+}
+
+export function standingGrantCardLines(grantParams, planHash) {
+  const g = grantParams ?? {};
+  const lines = [
+    `Standing autonomous grant for: ${g.capsule_id ?? "unknown"}`,
+    `Limits: up to ${g.max_daily_effects ?? "?"}/day, ${g.max_effects_per_wake ?? "default"}/wake`,
+    `Triggers: ${(g.allowed_trigger_kinds ?? []).join(", ") || "none"}`,
+    `Allowed tools: ${(g.allowed_tools ?? []).join(", ") || "default bounded set"}`
+  ];
+  if (g.lifetime_seconds) lines.push(`Lifetime: ${g.lifetime_seconds}s`);
+  if (g.note) lines.push(`Note: ${g.note}`);
+  if (planHash) lines.push(`Plan hash: ${planHash}`);
+  return lines;
+}
 
 export function permissionLevelLines(saved, proposed) {
   const before = saved ?? {}, after = proposed ?? {};
