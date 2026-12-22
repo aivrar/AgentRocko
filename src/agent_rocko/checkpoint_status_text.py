@@ -29,12 +29,18 @@ def render_status_text(status: Mapping[str, Any]) -> str:
         assignment = status["assignment"]
         rendered = json.dumps(assignment, ensure_ascii=False, sort_keys=True, separators=(", ", ": "))
         lines.append(f"Assignment: {rendered}")
-    if status.get("inspected_paths"):
-        lines.append("Inspection paths:")
-        lines.extend(f"- {path}" for path in status["inspected_paths"])
-    if status.get("receipt_ids"):
-        lines.append("Completion receipt IDs:")
-        lines.extend(f"- {receipt_id}" for receipt_id in status["receipt_ids"])
+    for key, heading in (
+        ("inspected_paths", "Inspection paths:"),
+        ("receipt_ids", "Completion receipt IDs:"),
+    ):
+        items = status.get(key)
+        if items is None:
+            continue
+        if not isinstance(items, (list, tuple)):
+            raise ValueError(f"{key} must be a list or tuple")
+        if items:
+            lines.append(heading)
+            lines.extend(f"- {item}" for item in items)
 
     return "\n".join(lines)
 
