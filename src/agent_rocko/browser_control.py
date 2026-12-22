@@ -2722,7 +2722,10 @@ class BrowserControlRuntime:
                 context, viewport=viewport, device=device, preview_policy=None,
                 unrestricted_policy=unrestricted_policy,
             )
-        preview_policy = self.navigation_policy.for_preview(preview_origins) if preview_origins else None
+        try:
+            preview_policy = self.navigation_policy.for_preview(preview_origins) if preview_origins else None
+        except ValueError as exc:
+            raise BrowserControlInvalidRequest(str(exc)) from exc
         return self._open_session(context, viewport=viewport, device=device, preview_policy=preview_policy)
 
     def open_managed_preview(self, context, *, origin, viewport):
