@@ -218,14 +218,18 @@ class NativePackReleasePreparer:
         version_raw = read_bounded_bytes(Path(run.log_path), max_bytes=65536)
         text = binary_identity(version_raw)
         api_version = json.loads(version_raw).get('api_version', 1)
+        _check(cancelled, deadline)
         help_run = self.runner.run('help-probe', [str(tree/'bin/magnitude-inference'), 'serve', '--help'], cwd=tree,
             timeout_seconds=max(1,min(30,int(deadline-time.monotonic()))),cancellation=cancellation,
             environment_overrides={'LD_LIBRARY_PATH':str(tree/'runtime')})
+        _check(cancelled, deadline)
+        if help_run.status != 'completed' or help_run.returncode != 0:
+            raise ValueError('Current Magnitude release lacks AR required headless launch controls')
         help_text = read_bounded_bytes(Path(help_run.log_path), max_bytes=256*1024)
         required_flags = (b'--bind', b'--instance-id', b'--installation', b'--model-store', b'--cache-root')
         if api_version == 1:
             required_flags = (*required_flags, b'--hf-cache')
-        if help_run.status != 'completed' or help_run.returncode != 0 or any(flag not in help_text for flag in required_flags):
+        if any(flag not in help_text for flag in required_flags):
             raise ValueError('Current Magnitude release lacks AR required headless launch controls')
         inputs = directory / 'inputs'; inputs.mkdir()
         files, paths = [], {}

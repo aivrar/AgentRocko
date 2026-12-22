@@ -37,6 +37,33 @@ _VIDEO_MIMES = {
 }
 
 
+def _is_loopback_host(host: str) -> bool:
+    lowered = host.lower()
+    if lowered in {"localhost", "127.0.0.1", "::1"}:
+        return True
+    try:
+        return ipaddress.ip_address(lowered).is_loopback
+    except ValueError:
+        return False
+
+
+def _reject_control_port(parsed) -> None:
+    if parsed.hostname and _is_loopback_host(parsed.hostname) and parsed.port in {10190}:
+        raise ValueError("Local media API cannot target Agent Rocko's own control port")
+
+
+class _SafeMediaRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlsplit(newurl)
+        if parsed.scheme.lower() not in _ALLOWED_SCHEMES or not parsed.hostname:
+            raise ValueError("Media URL must use http:// or https://")
+        _reject_control_port(parsed)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and not _is_loopback_host(parsed.hostname):
+            redirected.remove_header("Authorization")
+        return redirected
+
+
 def validate_loopback_base_url(base_url: str) -> str:
     if not isinstance(base_url, str):
         raise ValueError("Local media endpoint must be text")
@@ -46,17 +73,9 @@ def validate_loopback_base_url(base_url: str) -> str:
     parsed = urlsplit(cleaned)
     if parsed.scheme.lower() != "http" or not parsed.hostname:
         raise ValueError("Local media endpoint must use http:// on loopback")
-    host = parsed.hostname.lower()
-    is_loopback = host in {"localhost", "127.0.0.1", "::1"}
-    if not is_loopback:
-        try:
-            is_loopback = ipaddress.ip_address(host).is_loopback
-        except ValueError:
-            is_loopback = False
-    if not is_loopback:
+    if not _is_loopback_host(parsed.hostname):
         raise ValueError("Local media API only permits loopback endpoints (127.0.0.1 / localhost)")
-    if parsed.port in {10190}:
-        raise ValueError("Local media API cannot target Agent Rocko's own control port")
+    _reject_control_port(parsed)
     return cleaned
 
 
@@ -98,9 +117,10 @@ def _http_call(url: str, *, method: str = "GET", token: str = "", body: bytes | 
     parsed = urlsplit(url)
     if parsed.scheme.lower() not in _ALLOWED_SCHEMES or not parsed.hostname:
         raise ValueError("Media URL must use http:// or https://")
+    _reject_control_port(parsed)
     use_win_curl = (
         os.name == "posix"
-        and parsed.hostname.lower() in {"127.0.0.1", "localhost", "::1"}
+        and _is_loopback_host(parsed.hostname)
         and Path("/mnt/c/Windows/System32/curl.exe").is_file()
     )
     if use_win_curl:
@@ -149,12 +169,13 @@ def _http_call(url: str, *, method: str = "GET", token: str = "", body: bytes | 
         return raw, ctype
 
     headers = {"User-Agent": "AgentRocko/1.0"}
-    if token and parsed.hostname.lower() in {"127.0.0.1", "localhost", "::1"}:
+    if token and _is_loopback_host(parsed.hostname):
         headers["Authorization"] = f"Bearer {token}"
     if body is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    opener = urllib.request.build_opener(_SafeMediaRedirectHandler())
+    with opener.open(req, timeout=timeout) as resp:
         raw = resp.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise ValueError("Media item exceeds size limit")

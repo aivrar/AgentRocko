@@ -124,8 +124,10 @@ def _snapshot(list_bytes, map_bytes, *, check_active):
                 raise ComfyCatalogError('Extension catalog exceeds its node-name limit')
             if isinstance(name, str) and 0 < len(name) <= 240 and not any(ord(c) < 32 for c in name):
                 names.append(name)
-        old = mapped.get(repository.casefold(), ())
-        mapped[repository.casefold()] = tuple(dict.fromkeys((*old, *names)))
+        if names:
+            bucket = mapped.setdefault(repository.casefold(), {})
+            for name in names:
+                bucket.setdefault(name, None)
     rows = {}
     skipped = 0
     projected_names = 0

@@ -61,6 +61,7 @@ class BoundedSubprocessLogFile:
         self.check_interval_seconds = float(check_interval_seconds)
         self._lock = threading.RLock()
         self._lifecycle_lock = threading.Lock()
+        self._rotation_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_error: str | None = None
@@ -89,10 +90,11 @@ class BoundedSubprocessLogFile:
     def open_for_child(self) -> IO[bytes]:
         """Open the exact append target that may be inherited by a child."""
 
-        self._prepare_path()
-        if self.path.exists() and self.path.stat().st_size > self.max_file_bytes:
-            self._retain_and_truncate()
-        return self.path.open("ab", buffering=0)
+        with self._rotation_lock:
+            self._prepare_path()
+            if self.path.exists() and self.path.stat().st_size > self.max_file_bytes:
+                self._retain_and_truncate()
+            return self.path.open("ab", buffering=0)
 
     def start(self) -> None:
         with self._lifecycle_lock, self._lock:
@@ -163,11 +165,12 @@ class BoundedSubprocessLogFile:
         """Apply one size check; return whether the file was rotated."""
 
         try:
-            self._prepare_path()
-            if not self.path.exists() or self.path.stat().st_size <= self.max_file_bytes:
-                return False
-            self._retain_and_truncate()
-            return True
+            with self._rotation_lock:
+                self._prepare_path()
+                if not self.path.exists() or self.path.stat().st_size <= self.max_file_bytes:
+                    return False
+                self._retain_and_truncate()
+                return True
         except (OSError, BoundedSubprocessOutputError) as error:
             with self._lock:
                 self._last_error = f"{type(error).__name__}: {str(error)[:512]}"

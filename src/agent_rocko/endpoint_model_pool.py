@@ -488,7 +488,9 @@ class _PoolExecutor:
             return self.adapter.execute(request, **kwargs)
         except ModelProviderError as error:
             if error.status_code == 429:
-                observed = getattr(self.adapter, 'rate_limit_observation', {})
+                observed = getattr(error, 'rate_limit_observation', None)
+                if observed is None:
+                    observed = getattr(self.adapter, 'rate_limit_observation', {})
                 delay = _rate_limit_wait(observed)
                 with self._permits.lock:
                     self._permits.cooldown_until = max(self._permits.cooldown_until, time.monotonic() + delay)

@@ -1602,7 +1602,8 @@ class OpenAICompatibleModelAdapter:
                 if control.watch is not None:
                     control.watch.alive()  # A reply of any kind proves the connection, and a 429 wait follows.
                 from .endpoint_quota import response_limits
-                self.rate_limit_observation = response_limits(response)
+                observed_rate_limits = response_limits(response)
+                self.rate_limit_observation = observed_rate_limits
                 if response.status != 429 or attempt == self.max_rate_limit_retries:
                     break
                 hint = response.getheader("Retry-After", "")
@@ -1681,7 +1682,8 @@ class OpenAICompatibleModelAdapter:
                 )
                 if response.status == 429:  # Source332a (item 3): the provider's own reset, for the cooling record.
                     from .endpoint_quota import reset_seconds
-                    wait = reset_seconds(self.rate_limit_observation)
+                    refused.rate_limit_observation = observed_rate_limits
+                    wait = reset_seconds(observed_rate_limits)
                     if wait is not None and wait > 0:  # Review F6: no wait named is none known (growing wait).
                         refused.reset_at = time.time() + wait
                 raise refused
