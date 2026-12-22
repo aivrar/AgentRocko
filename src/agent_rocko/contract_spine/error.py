@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 import json
 import math
 from collections.abc import Mapping
@@ -28,6 +29,8 @@ class ErrorIdentity:
             raise ValueError("; ".join(issues))
         if isinstance(self.error_code, float):
             object.__setattr__(self, "error_code", int(self.error_code))
+        elif isinstance(self.error_code, Decimal):
+            object.__setattr__(self, "error_code", _decimal_to_exact_int(self.error_code))
 
     @property
     def id(self) -> str:
@@ -76,7 +79,11 @@ class ErrorIdentity:
     @classmethod
     def from_json(cls, data: bytes | str) -> "ErrorIdentity":
         decoded = data.decode("utf-8") if isinstance(data, bytes) else data
-        payload = json.loads(decoded)
+        payload = json.loads(
+            decoded,
+            parse_float=Decimal,
+            parse_constant=_reject_json_constant,
+        )
         if not isinstance(payload, Mapping):
             raise ValueError("$: error identity must be a JSON object")
 
@@ -141,13 +148,45 @@ def _validate_service_id(value: Any) -> tuple[str, ...]:
     return (f"$.service_id: must be one of {allowed_services}",)
 
 
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"$: non-finite JSON constant is not allowed: {token}")
+
+
+def _decimal_to_exact_int(value: Decimal) -> int | None:
+    if not value.is_finite():
+        return None
+    sign, digits, exponent = value.as_tuple()
+    if not isinstance(exponent, int):
+        return None
+    if not digits:
+        return 0
+    if exponent >= 0:
+        magnitude = int("".join(str(d) for d in digits)) * (10 ** exponent)
+    else:
+        frac_len = -exponent
+        if frac_len >= len(digits):
+            if any(d != 0 for d in digits):
+                return None
+            magnitude = 0
+        else:
+            if any(d != 0 for d in digits[-frac_len:]):
+                return None
+            magnitude = int("".join(str(d) for d in digits[:-frac_len]))
+    return -magnitude if sign else magnitude
+
+
 def _validate_error_code(value: Any) -> tuple[str, ...]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return ("$.error_code: must be an integer",)
     if isinstance(value, float):
         if not math.isfinite(value) or not value.is_integer():
             return ("$.error_code: must be an integer",)
         normalized = int(value)
+    elif isinstance(value, Decimal):
+        exact = _decimal_to_exact_int(value)
+        if exact is None:
+            return ("$.error_code: must be an integer",)
+        normalized = exact
     else:
         normalized = value
     if normalized < 0:
@@ -158,7 +197,11 @@ def _validate_error_code(value: Any) -> tuple[str, ...]:
 def _validate_context_id(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
-    if isinstance(value, str) and value:
+    if (
+        isinstance(value, str)
+        and value
+        and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in value)
+    ):
         return ()
     return ("$.context_id: must be a nonempty string",)
 

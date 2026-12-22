@@ -296,3 +296,44 @@ def test_history_contract_validates_binding_search_page_and_exact_document(
     validator.validate(binding.as_dict())
     validator.validate(page.as_dict())
     validator.validate(document.as_dict())
+
+
+def test_open_history_index_rolls_back_sidecars_and_notifies_only_after_open(tmp_path: Path, monkeypatch):
+    from agent_rocko.history_index_recovery import open_history_index
+
+    db = tmp_path / "idx.sqlite3"
+    wal = tmp_path / "idx.sqlite3-wal"
+    db.write_bytes(b"corrupt")
+    wal.write_bytes(b"wal-data")
+    notified = []
+
+    def make_corrupt():
+        err = sqlite3.DatabaseError("file is not a database")
+        err.sqlite_errorcode = sqlite3.SQLITE_NOTADB
+        return err
+
+    orig_rename = Path.rename
+
+    def fail_db_rename(self, target):
+        if self == db:
+            raise OSError("simulated rename failure")
+        return orig_rename(self, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", fail_db_rename)
+        with pytest.raises(OSError, match="simulated rename failure"):
+            open_history_index(db, lambda: (_ for _ in ()).throw(make_corrupt()), notified.append)
+    assert db.exists() and wal.exists() and wal.read_bytes() == b"wal-data"
+    assert notified == []
+
+    calls = {"n": 0}
+
+    def fail_replacement_open():
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise make_corrupt()
+        raise RuntimeError("replacement init failed")
+
+    with pytest.raises(RuntimeError, match="replacement init failed"):
+        open_history_index(db, fail_replacement_open, notified.append)
+    assert notified == []
