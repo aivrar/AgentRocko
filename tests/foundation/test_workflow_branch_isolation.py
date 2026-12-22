@@ -175,3 +175,41 @@ def test_every_orchestrator_subsub_and_worker_owns_deletable_and_cloneable_db(tm
     assert not paths["direct-w1"].exists()
     assert clone_path.is_file()
     assert store.read_stream(clone_stream)[0].payload["content"] == "hello direct-w1"
+
+
+def test_readonly_branch_reads_never_create_empty_branch_db_files(tmp_path):
+    """Read-only lookups on a capsule whose isolated branch DB has never been written must not create files."""
+    scenario = _Scenario(tmp_path, mode="approved", create_capsules=False)
+    fabric = scenario.fabric
+    store = fabric.event_store
+    fabric.create_capsule(
+        capsule_id="fresh-ro-worker", parent_capsule_id="rocko", capsule_kind="worker", origin="delegated",
+        name="fresh-ro-worker", objective="Read-only lazy branch test.", isolation_level="logical", project_ids=(),
+        capability_ids=(), can_create_children=False, max_descendant_depth=0, command_id="create-fresh-ro-worker",
+    )
+    fresh = {item.capsule_id: item for item in fabric.agent_graph.snapshot().capsules}["fresh-ro-worker"]
+    stream = session_stream_id(fresh.session)
+    branch_path = store.branch_database_path("fresh-ro-worker")
+    assert not branch_path.exists()
+
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file() and not p.name.endswith("-shm")}
+    assert store.read_stream_head(stream) is None
+    assert store.read_stream(stream) == ()
+    assert store.read_stream_page(stream).events == ()
+    assert store.read_stream_events_by_type(stream, "chat.user.message") == ()
+    assert store.read_stream_events_of_types(
+        stream, ("chat.user.message",), after_sequence=0, before_sequence=10
+    ) == ()
+    assert store.count_stream_events_of_types(stream, ("chat.user.message",), through_sequence=0) == 0
+    assert store.read_correlation(stream, "corr-none") == ()
+    assert store.read_correlations(stream, ("corr-none",)) == {"corr-none": ()}
+    assert store.read_events(stream, ("evt-none",)) == ()
+    assert store.read_event(stream, "evt-none") is None
+    assert store.stream_history_revision(stream) is None
+    assert store.verified_prefix(stream, store.context_history_revision()) is None
+    assert store.newest_event_times((stream,), ("chat.user.message",)) == {}
+    fp = store.session_routing_fingerprint(fresh.session, include_operations=True)
+    assert fp[1] == 0 and fp[2] is None and isinstance(fp[3], str)
+    assert not branch_path.exists()
+    after = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file() and not p.name.endswith("-shm")}
+    assert after == before
