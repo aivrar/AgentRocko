@@ -112,6 +112,7 @@ class HarnessBootstrap:
                     "available_capacity": available if published else 0,
                     "capacity_state": ("not_accepting" if not published else
                                        "saturated" if available == 0 else "available"),
+                    "request_context_tokens": executor.configuration.request_context_tokens,
                     "local_model_admission": native,
                     "effective_available_capacity": effective if published else 0,
                 }
