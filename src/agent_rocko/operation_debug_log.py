@@ -1036,35 +1036,44 @@ class OperationDebugLog:
         # Called with self._lock held.
         self._sync_requests += 1
         self._sync_wanted.set()
-        if self._sync_thread is None:
+        if self._sync_thread is None or not self._sync_thread.is_alive():
             self._sync_thread = threading.Thread(target=self._sync_loop, name="ar-operation-log-sync", daemon=True)
             self._sync_thread.start()
 
     def _sync_loop(self) -> None:
         flags = os.O_RDWR if sys.platform == "win32" else os.O_RDONLY
-        while True:
-            if not self._sync_wanted.wait(60):
-                with self._lock:
-                    if not self._sync_wanted.is_set():
-                        self._sync_thread = None
-                        return
-                continue
-            with self._lock:
-                self._sync_wanted.clear()
-                covered = self._sync_requests
-            # A renamed log not yet compressed may hold rows a caller asked to be durable.
-            for path in (self.path, *self.log_root.glob("operations.*.jsonl.pending")):
-                try:
-                    descriptor = os.open(path, flags)
-                except OSError:
+        current = threading.current_thread()
+        try:
+            while True:
+                if not self._sync_wanted.wait(60):
+                    with self._lock:
+                        if not self._sync_wanted.is_set():
+                            return
                     continue
+                with self._lock:
+                    self._sync_wanted.clear()
+                    covered = self._sync_requests
+                # A renamed log not yet compressed may hold rows a caller asked to be durable.
                 try:
-                    os.fsync(descriptor)
+                    pending_paths = tuple(self.log_root.glob("operations.*.jsonl.pending"))
                 except OSError:
-                    pass
-                finally:
-                    os.close(descriptor)
-            self._synced = covered
+                    pending_paths = ()
+                for path in (self.path, *pending_paths):
+                    try:
+                        descriptor = os.open(path, flags)
+                    except OSError:
+                        continue
+                    try:
+                        os.fsync(descriptor)
+                    except OSError:
+                        pass
+                    finally:
+                        os.close(descriptor)
+                self._synced = covered
+        finally:
+            with self._lock:
+                if self._sync_thread is current:
+                    self._sync_thread = None
 
     def settle(self, timeout: float = 10.0) -> bool:
         """Wait until background compression and every requested sync are done. Logging itself never waits."""
@@ -1128,7 +1137,7 @@ class OperationDebugLog:
 
     def _compress_soon(self) -> None:
         # Called with self._lock held.
-        if self._compress_thread is None:
+        if self._compress_thread is None or not self._compress_thread.is_alive():
             self._compress_thread = threading.Thread(target=self._compress_pending, name="ar-operation-log-compress",
                                                      daemon=True)
             self._compress_thread.start()
@@ -1137,24 +1146,35 @@ class OperationDebugLog:
 
     def _compress_pending(self) -> None:
         """Compress every renamed log, oldest first. A start finishes or redoes one a stopped process left half done."""
-        while True:
-            for source in sorted(self.log_root.glob("operations.*.jsonl.pending"), key=self._archive_key):
+        current = threading.current_thread()
+        try:
+            while True:
                 try:
-                    self._compress_one(source)
-                except OSError:
-                    continue  # Left in place: tail still reads it, and the next rotation or start tries again.
-            if self._expire_wanted:
+                    pending = sorted(self.log_root.glob("operations.*.jsonl.pending"), key=self._archive_key)
+                except OSError as error:
+                    self.count_failure("operation_log.compress", error)
+                    pending = []
+                for source in pending:
+                    try:
+                        self._compress_one(source)
+                    except Exception as error:
+                        self.count_failure("operation_log.compress", error)
+                        continue  # Left in place: tail still reads it, and the next rotation or start tries again.
+                if self._expire_wanted:
+                    with self._lock:
+                        self._expire_wanted = False
+                    try:
+                        self._expire_by_rule()
+                    except Exception:
+                        pass  # Expiry is best effort: the next rotation or hourly check tries again.
                 with self._lock:
-                    self._expire_wanted = False
-                try:
-                    self._expire_by_rule()
-                except Exception:
-                    pass  # Expiry is best effort: the next rotation or hourly check tries again.
+                    if not self._compress_again:
+                        return
+                    self._compress_again = False
+        finally:
             with self._lock:
-                if not self._compress_again:
+                if self._compress_thread is current:
                     self._compress_thread = None
-                    return
-                self._compress_again = False
 
     def _expire_by_rule(self) -> None:
         """Source340a: on the compress thread, no lock held; a log write never waits on it. The folder's rule file

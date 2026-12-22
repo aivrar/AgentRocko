@@ -381,7 +381,10 @@ def validate_portable_rootfs_build_request(value: Any) -> dict[str, Any]:
     """Validate and detach one fixed portable builder request."""
 
     request = _mapping(value, _BUILD_REQUEST_FIELDS, "portable rootfs build request")
-    if request["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION:
+    if (
+        type(request["schema_version"]) is not int
+        or request["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION
+    ):
         raise ValueError("portable rootfs build request version is unsupported")
     component = validate_rootfs_component_replacement_request(
         request["component_request"]
@@ -429,7 +432,10 @@ def validate_portable_rootfs_build_receipt(value: Any) -> dict[str, Any]:
     """Validate the fixed builder's claimed receipt without trusting its files yet."""
 
     receipt = _mapping(value, _BUILD_RECEIPT_FIELDS, "portable rootfs build receipt")
-    if receipt["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION:
+    if (
+        type(receipt["schema_version"]) is not int
+        or receipt["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION
+    ):
         raise ValueError("portable rootfs build receipt version is unsupported")
     _identifier(receipt["receipt_id"], "receipt_id")
     if receipt["builder_id"] != PORTABLE_ROOTFS_BUILDER_ID:
@@ -610,7 +616,10 @@ def validate_rootfs_component_qualification_evidence(value: Any) -> dict[str, An
         validate_mixed_dependency_observation(evidence["dependency_observation"])
     else:
         evidence = _mapping(value, _QUALIFICATION_FIELDS, "rootfs qualification evidence")
-        if evidence["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION:
+        if (
+            type(evidence["schema_version"]) is not int
+            or evidence["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION
+        ):
             raise ValueError("rootfs qualification evidence version is unsupported")
     _identifier(evidence["evidence_id"], "evidence_id")
     if evidence["qualifier_id"] != ROOTFS_COMPONENT_QUALIFIER_ID:
@@ -1576,7 +1585,10 @@ class RootfsComponentLifecycleAuthority:
 
     def _validate_record(self, value: Any) -> dict[str, Any]:
         record = _mapping(value, _QUALIFIED_RECORD_FIELDS, "qualified projection")
-        if record["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION:
+        if (
+            type(record["schema_version"]) is not int
+            or record["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION
+        ):
             raise ValueError("qualified projection version is unsupported")
         request = validate_portable_rootfs_build_request(record["build_request"])
         receipt = validate_portable_rootfs_build_receipt(record["build_receipt"])
@@ -1761,7 +1773,10 @@ class RootfsComponentLifecycleAuthority:
             max_bytes=MAX_ROOTFS_LIFECYCLE_JSON_BYTES,
         )
         projection = _mapping(value, _ACTIVE_PROJECTION_FIELDS, "active projection")
-        if projection["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION:
+        if (
+            type(projection["schema_version"]) is not int
+            or projection["schema_version"] != ROOTFS_COMPONENT_LIFECYCLE_SCHEMA_VERSION
+        ):
             raise RootfsComponentLifecycleError(
                 "active projection journal version is unsupported"
             )
