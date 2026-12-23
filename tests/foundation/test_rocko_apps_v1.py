@@ -399,6 +399,21 @@ def test_application_service_bindings_and_http_sandbox_headers(tmp_path: Path) -
     assert invoked["actor"] == {"kind": "agent", "id": "rocko", "label": "Rocko"}
     assert invoked["state_revision"] == 2
 
+    # Stale expected_revision translates cleanly to 409 ApplicationServiceError
+    with pytest.raises(ApplicationServiceError) as err_info:
+        bindings["apps.actions"].handler(
+            ctx,
+            {
+                "action": "invoke",
+                "app_id": "rocko-app-manager",
+                "tool": "save_workspace_state",
+                "arguments": {"workspace_note": "stale"},
+                "expected_revision": 1,
+            },
+        )
+    assert err_info.value.status == 409
+    assert err_info.value.code == "apps.revision_conflict"
+
     # Static UI & retention registry contracts
     assert "/ui/apps-panel.js" in _UI_ASSET_SPECS
     assert "apps" in FOLDERS and "apps" in ABOUT

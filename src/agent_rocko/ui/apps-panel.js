@@ -392,23 +392,28 @@ export function mountCanvasAppHost({
         retryable: code === "apps.revision_conflict",
         current_revision: details.current_revision,
       });
-      if (code === "apps.revision_conflict" && details.current_revision) {
-        lastSeenRevision = Number(details.current_revision);
-        const actor = details.actor || { kind: "agent", id: "rocko", label: "Another caller" };
-        updateActorPill(actor, "", lastSeenRevision);
-        noticeEl.textContent = `Updated by ${actor.label || "another caller"} just now. Showing latest state.`;
+      if (code === "apps.revision_conflict") {
+        noticeEl.textContent = "Updated by another caller just now. Showing latest state.";
         noticeEl.hidden = false;
-        postToFrame({
-          protocol: "rocko-app-bridge",
-          version: BRIDGE_VERSION,
-          type: "host.state.changed",
-          app_id: appId,
-          session_nonce: sessionNonce,
-          state_revision: lastSeenRevision,
-          actor,
-          state: details.latest_state || {},
-        });
         if (typeof notify === "function") notify(noticeEl.textContent);
+        fetchDetail({ poll: false }).then((latest) => {
+          if (disposed || !latest) return;
+          lastSeenRevision = Number(latest.state_revision || lastSeenRevision);
+          const actor = latest.last_actor || { kind: "agent", id: "rocko", label: "Another caller" };
+          updateActorPill(actor, latest.last_tool, lastSeenRevision);
+          noticeEl.textContent = `Updated by ${actor.label || "another caller"} just now. Showing latest state.`;
+          postToFrame({
+            protocol: "rocko-app-bridge",
+            version: BRIDGE_VERSION,
+            type: "host.state.changed",
+            app_id: appId,
+            session_nonce: sessionNonce,
+            state_revision: lastSeenRevision,
+            actor,
+            state: latest.state || {},
+            recent_activity: latest.recent_activity || [],
+          });
+        }).catch(() => {});
       }
     } finally {
       inFlightInvokes = Math.max(0, inFlightInvokes - 1);

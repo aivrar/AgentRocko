@@ -23,7 +23,6 @@ def _translate(exc: Exception) -> ApplicationServiceError:
             exc.code,
             exc.message,
             status=exc.status,
-            details=exc.details or None,
         )
     return ApplicationServiceError(
         "apps.invalid_request", str(exc) or "Rocko Apps request failed", status=400
