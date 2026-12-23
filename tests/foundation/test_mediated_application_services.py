@@ -993,7 +993,7 @@ def test_connector_specialist_reads_accounts_but_never_reaches_provider_writes(t
 
     by_tool = {item["tool_id"]: item for item in specialist_read_projection_inventory()}
     projected = set(by_tool["application.connectors.invoke.observe"]["allowed_actions"])
-    assert projected == set(CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS)
+    assert projected == set(CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS - {"github.search_repositories"})
     assert projected.isdisjoint(CONNECTOR_EFFECT_ACTIONS)
 
     context = MediatedToolContext(

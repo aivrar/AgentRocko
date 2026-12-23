@@ -272,7 +272,7 @@ def test_ignored_repository_arguments_cannot_scope_an_account_wide_action(operat
 
 
 def test_new_github_operations_require_a_reviewed_scope_classification():
-    global_ops = {'list_repositories', 'get_notification_thread', 'mark_notification_thread_read',
+    global_ops = {'list_repositories', 'search_repositories', 'get_notification_thread', 'mark_notification_thread_read',
                   'mark_notification_thread_done', 'publish_workspace_changes'}
     assert {op for op, _ in GITHUB_TOOL_OPERATIONS.values()} == GITHUB_REPOSITORY_OPERATIONS | global_ops
 

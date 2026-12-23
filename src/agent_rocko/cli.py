@@ -1134,7 +1134,7 @@ GET_CHANGES_STATE = {
                                       "zone (the page transport's own GET, outside the service catalog)"),
 }
 GET_ONLY_READS = frozenset({
-    "artifacts.content", "artifacts.read", "canvases.read", "capabilities.discover", "contracts.read", "logs.read",
+    "apps.read", "artifacts.content", "artifacts.read", "canvases.read", "capabilities.discover", "contracts.read", "logs.read",
     "models.catalog", "observability.read", "operations.read", "orchestrators.read", "product.state",
     "product.state.supplemental", "publications.read", "resources.read", "server.client", "server.read",
     "settings.read", "skills.routes.read", "system.health", "workspaces.read",

@@ -269,6 +269,8 @@ def test_session_bootstrap_matches_the_browser_contract():
 
 def test_initial_browser_scopes_are_the_exact_ui_foundation_minimum():
     assert FIRST_PARTY_UI_INITIAL_SCOPES == (
+        "apps:manage",
+        "apps:read",
         "artifacts:manage",
         "artifacts:read",
         "browser:control",

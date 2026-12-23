@@ -168,7 +168,7 @@ def _fleet_effects_definition(version, *, contracts=True):
     from agent_rocko.mediated_application_services import _all_tool_projections
     root = Path(__file__).resolve().parents[2]
     definitions = load_application_service_catalog(root / "config/product/application-services.json")
-    assert len(definitions) == 72
+    assert len(definitions) == 74
     ids = frozenset(item.capability_id for item in definitions)
     if not contracts:
         ids -= {"contracts.read"}

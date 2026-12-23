@@ -2165,8 +2165,8 @@ def test_services_expose_graph_awareness_history_and_fail_closed_chat(tmp_path: 
         build_orchestrator_application_service_bindings(fabric)
     )
     reconciliation = fabric.reconcile_capabilities(registry)
-    assert reconciliation["catalog_capability_count"] == 72
-    assert reconciliation["verification"]["capabilities"] == 72
+    assert reconciliation["catalog_capability_count"] == 74
+    assert reconciliation["verification"]["capabilities"] == 74
 
     principal = ApplicationPrincipal.internal(
         "user",

@@ -566,6 +566,7 @@ class CliTests(unittest.TestCase):
             ui_session_audit_sink=make_server.call_args.kwargs["ui_session_audit_sink"],
             tls_context=None,
             connector_oauth_callback=make_server.call_args.kwargs["connector_oauth_callback"],
+            rocko_apps_host=make_server.call_args.kwargs["rocko_apps_host"],
             tts_runtime=make_server.call_args.kwargs["tts_runtime"],
             omni_runtime=make_server.call_args.kwargs["tts_runtime"],
         )

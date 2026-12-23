@@ -91,7 +91,7 @@ def test_row_bound_edges_largest_valid_source_and_first_invalid_one():
 # Captured from the tree before Source284 (S284-golden-probe.py, S284-golden-pre.json, S284-policy-pre.txt).
 GOLDEN_V41_READER = "d775368cd8a758e2bea1ba6cf0db20d606168f4aa092c30e3d118dafef359ab7"
 GOLDEN_V41_PROJECTION = "8e2cf8983d9983894c4233af143dd532b77dece07ec21c1ff8e82d6087c0e4ae"
-GOLDEN_V41_POLICY = "539c9d67b868627580ac008b21f95cbba69804911a05b98e65d5741c8ac678e8"
+GOLDEN_V41_POLICY = "a7d8eb9dd3535623cb7b763803b588cbe456e098da28d85de0d5c8c04d6a51da"
 
 
 def _sha(value):
