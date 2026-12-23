@@ -10101,8 +10101,49 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       const list = element("ul", "");
       for (const capsuleId of retireIds.slice(0, 8)) list.append(element("li", "", capsuleId));
       if (retireIds.length > 8) list.append(element("li", "", `+${retireIds.length - 8} more`));
+      const retireTag = typeof decodedPayload.command_id === "string" && decodedPayload.command_id.trim()
+        ? element("p", "", `Request tag: ${decodedPayload.command_id.trim()}`) : null;
       retireWords.append(element("strong", "", retireTitle),
-        element("p", "", "Archiving is permanent. Their chat history and records are kept."), list);
+        element("p", "", "Archiving is permanent. Their chat history and records are kept."),
+        list, ...(retireTag ? [retireTag] : []));
+    }
+    const scheduleAction = invocation.toolId === "application.orchestrators.manage" && decodedPayload !== null
+      && (decodedPayload.action === "update_schedule" || decodedPayload.action === "create_schedule")
+      ? decodedPayload.action : null;
+    const scheduleWords = element("div", "conversation-approval-changes");
+    let scheduleTitle = null;
+    if (scheduleAction) {
+      const isUpdate = scheduleAction === "update_schedule";
+      const schedId = typeof decodedPayload.schedule_id === "string" && decodedPayload.schedule_id.trim()
+        ? decodedPayload.schedule_id.trim() : "schedule";
+      scheduleTitle = isUpdate ? `Update existing schedule ${schedId}` : `Create new schedule ${schedId}`;
+      const explain = isUpdate
+        ? "Modifies an existing schedule — does not create a new one."
+        : `Adds a new recurring schedule${typeof decodedPayload.owner_capsule_id === "string" && decodedPayload.owner_capsule_id.trim() ? ` for ${decodedPayload.owner_capsule_id.trim()}` : ""}.`;
+      const detailsList = element("ul", "");
+      detailsList.append(element("li", "", `Schedule ID: ${schedId}`));
+      if (typeof decodedPayload.owner_capsule_id === "string" && decodedPayload.owner_capsule_id.trim()) {
+        detailsList.append(element("li", "", `Owner agent: ${decodedPayload.owner_capsule_id.trim()}`));
+      }
+      if (typeof decodedPayload.enabled === "boolean") {
+        detailsList.append(element("li", "", `Status: ${decodedPayload.enabled ? "Enabled" : "Paused"}`));
+      }
+      if (typeof decodedPayload.interval_ns === "number" && decodedPayload.interval_ns > 0) {
+        const secs = Math.round(decodedPayload.interval_ns / 1e9);
+        const cadence = secs % 3600 === 0
+          ? `Every ${secs / 3600} ${secs / 3600 === 1 ? "hour" : "hours"}`
+          : secs % 60 === 0
+            ? `Every ${secs / 60} ${secs / 60 === 1 ? "minute" : "minutes"}`
+            : `Every ${secs} seconds`;
+        detailsList.append(element("li", "", `Cadence: ${cadence}`));
+      }
+      if (typeof decodedPayload.body === "string" && decodedPayload.body.trim()) {
+        const preview = decodedPayload.body.trim().replace(/\s+/g, " ");
+        detailsList.append(element("li", "", `Instructions: ${preview.length > 140 ? `${preview.slice(0, 140)}…` : preview}`));
+      } else if (typeof decodedPayload.subject === "string" && decodedPayload.subject.trim()) {
+        detailsList.append(element("li", "", `Subject: ${decodedPayload.subject.trim()}`));
+      }
+      scheduleWords.append(element("strong", "", scheduleTitle), element("p", "", explain), detailsList);
     }
     if (previewRequest) {
       argumentsPanel.append(element("p", "", "File contents are omitted from this card."));
@@ -10111,6 +10152,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         argumentsPanel.append(
           element("strong", "", "Request details"),
           ...(retireIds ? [retireWords] : []),
+          ...(scheduleAction ? [scheduleWords] : []),
           element("p", "", "Request preview. Open Exact arguments to inspect the original."),
           element("pre", "", JSON.stringify(decodedPayload, null, 2))
         );
@@ -10145,6 +10187,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       approvalTitle = selfBuildTitles[decodedPayload.action];
     }
     if (retireTitle) approvalTitle = retireTitle;
+    if (scheduleTitle) approvalTitle = scheduleTitle;
     // setparity1: a settings save names each setting it changes that only the person's own approval covers.
     const settingsSave = invocation.toolId === "application.models.fleet.effects" && decodedPayload !== null
       && decodedPayload.action === "endpoints.harness_save" && decodedPayload.settings !== null

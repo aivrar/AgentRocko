@@ -495,7 +495,15 @@ def build_workspace_experiment_application_service_bindings(
                             actor, payload['experiment_id'])):
                         _binding(authority, fabric, payload['experiment_id'], actor)
                 elif fabric.capsule_workspace_root(caller) != authority.workspace_root:
-                    raise PermissionError('This agent can read assigned project files and results, not the application-wide snapshot catalog. Use its experiment_id.')
+                    from .workspace_session_bindings import capsule_workspace_reference
+                    caller_capsule = fabric._retained_capsule(caller)
+                    allowed_delegated_checkpoint_read = (
+                        action in {"snapshot", "checkpoint_compare"}
+                        and capsule_workspace_reference(fabric, caller) is None
+                        and caller_capsule.capsule_kind in {"master", "master_orchestrator", "sub_orchestrator"}
+                    )
+                    if not allowed_delegated_checkpoint_read:
+                        raise PermissionError('This agent can read assigned project files and results, not the application-wide snapshot catalog. Use its experiment_id.')
             if action == "capabilities":
                 _fields(payload, {"action"})
                 return {"actions": supported_read_actions}
@@ -660,10 +668,15 @@ def build_workspace_experiment_application_service_bindings(
                 if caller_root != authority.workspace_root:
                     from .workspace_materialization import experiment_root
                     from .workspace_session_bindings import capsule_workspace_reference
+                    caller_capsule = fabric._retained_capsule(caller_id)
                     unbound_external = (
-                        (action == FOLDER_ALLOW_ACTION or (action == 'checkpoint_capture' and 'root' in payload))
+                        (
+                            action == FOLDER_ALLOW_ACTION
+                            or (action == 'checkpoint_capture' and 'root' in payload)
+                            or (action == 'experiment_materialize' and bool(caller_capsule.can_create_children))
+                        )
                         and capsule_workspace_reference(fabric, caller_id) is None
-                        and fabric._retained_capsule(caller_id).capsule_kind in {'master', 'sub_orchestrator'}
+                        and caller_capsule.capsule_kind in {'master', 'master_orchestrator', 'sub_orchestrator'}
                     )
                     if not unbound_external and (
                             action not in {IMAGE_ACTION, 'experiment_run', 'experiment_run_remove', 'experiment_file_write', 'experiment_file_replace', 'experiment_file_append'}

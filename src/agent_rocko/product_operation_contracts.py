@@ -9,16 +9,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import sqlite3
+import stat
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from threading import RLock
 from types import MappingProxyType
 from typing import Any, Protocol
 
+from .contract_spine import SessionIdentity, validate_session_identity
 from .durable_operation_graph import DurableOperationGraphAuthority
 from .global_work_scheduler import project_ready_frontier
 from .harness_artifacts import ImmutableHarnessArtifactStore
@@ -1393,6 +1397,218 @@ class ProductOperationProjectionDirectory:
         )
 
 
+_OPERATION_GRAPH_DIR_CACHE_SCHEMA_VERSION = 1
+_MAX_OPERATION_GRAPH_DIR_CACHE_BYTES = 16 * 1024 * 1024
+
+
+def _operation_graph_directory_cache_path(event_store: HarnessEventStore) -> Path | None:
+    database_path = getattr(event_store, "database_path", None)
+    if database_path is None:
+        return None
+    path = Path(os.fspath(database_path))
+    return path.parent / f"{path.stem}.operation-graph-directory-cache.json"
+
+
+def _stat_file_signature(path: Path) -> list[int] | None:
+    try:
+        st = path.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return [int(st.st_size), int(st.st_mtime_ns)]
+
+
+def _operation_graph_directory_fingerprint(
+    event_store: HarnessEventStore,
+) -> dict[str, Any] | None:
+    """Compute a fast, branch-aware validity token without opening branch DBs."""
+    read_history = getattr(event_store, "context_history_revision", None)
+    if not callable(read_history):
+        return None
+    try:
+        core_token = read_history()
+    except Exception:
+        return None
+    if (
+        not isinstance(core_token, tuple)
+        or len(core_token) != 4
+        or not isinstance(core_token[0], str)
+        or not core_token[0]
+        or any(type(item) is not int for item in core_token[1:])
+    ):
+        return None
+    branch_gen = 0
+    purge_count = 0
+    core_stream_count = 0
+    core_max_event_rowid = 0
+    branch_files: list[list[Any]] = []
+    database_path = getattr(event_store, "database_path", None)
+    if database_path is not None:
+        try:
+            with sqlite3.connect(
+                f"file:{Path(os.fspath(database_path))}?mode=ro", uri=True, timeout=2.0
+            ) as conn:
+                tables = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    )
+                }
+                if "harness_streams" in tables:
+                    row = conn.execute("SELECT count(*) FROM harness_streams").fetchone()
+                    if row is not None:
+                        core_stream_count = int(row[0])
+                if "harness_events" in tables:
+                    row = conn.execute(
+                        "SELECT coalesce(max(rowid), 0) FROM harness_events"
+                    ).fetchone()
+                    if row is not None:
+                        core_max_event_rowid = int(row[0])
+                if "harness_branch_meta" in tables:
+                    row = conn.execute(
+                        "SELECT generation FROM harness_branch_meta WHERE singleton=1"
+                    ).fetchone()
+                    if row is not None:
+                        branch_gen = int(row[0])
+                purged: set[str] = set()
+                if "harness_branch_purges" in tables:
+                    purged = {
+                        str(r[0])
+                        for r in conn.execute(
+                            "SELECT branch_id FROM harness_branch_purges"
+                        )
+                    }
+                    purge_count = len(purged)
+                branch_root = Path(os.fspath(database_path)).parent / "branches"
+                seen_rel: set[str] = set()
+                if "harness_branch_files" in tables:
+                    for branch_id, filename in conn.execute(
+                        "SELECT branch_id, filename FROM harness_branch_files "
+                        "ORDER BY branch_id ASC"
+                    ):
+                        if str(branch_id) in purged:
+                            continue
+                        rel = str(filename)
+                        seen_rel.add(rel)
+                        fpath = branch_root / rel
+                        wal = fpath.with_name(fpath.name + "-wal")
+                        branch_files.append([
+                            str(branch_id),
+                            rel,
+                            _stat_file_signature(fpath),
+                            _stat_file_signature(wal),
+                        ])
+                if branch_root.is_dir():
+                    for name in sorted(os.listdir(branch_root)):
+                        if not name.endswith(".sqlite3") or name in seen_rel:
+                            continue
+                        fpath = branch_root / name
+                        wal = fpath.with_name(fpath.name + "-wal")
+                        branch_files.append([
+                            "",
+                            name,
+                            _stat_file_signature(fpath),
+                            _stat_file_signature(wal),
+                        ])
+        except Exception:
+            return None
+    return {
+        "core": list(core_token),
+        "core_stream_count": core_stream_count,
+        "core_max_event_rowid": core_max_event_rowid,
+        "branch_generation": branch_gen,
+        "purge_count": purge_count,
+        "branches": branch_files,
+    }
+
+
+def _load_operation_graph_directory_cache(
+    cache_path: Path,
+    expected_fingerprint: Mapping[str, Any],
+) -> list[tuple[str, Any]] | None:
+    try:
+        st = cache_path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size <= 0 or st.st_size > _MAX_OPERATION_GRAPH_DIR_CACHE_BYTES:
+            return None
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema_version") != _OPERATION_GRAPH_DIR_CACHE_SCHEMA_VERSION
+        or payload.get("fingerprint") != expected_fingerprint
+    ):
+        return None
+    raw_entries = payload.get("entries")
+    if not isinstance(raw_entries, list):
+        return None
+    parsed: list[tuple[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in raw_entries:
+        if not isinstance(item, list) or len(item) != 2:
+            return None
+        op_id, sess_raw = item
+        if not isinstance(op_id, str) or not op_id or op_id in seen_ids:
+            return None
+        if not isinstance(sess_raw, dict):
+            return None
+        try:
+            if validate_session_identity(sess_raw):
+                return None
+            session = SessionIdentity(
+                int(sess_raw["schema_version"]),
+                str(sess_raw["service_id"]),
+                str(sess_raw["build_id"]),
+                str(sess_raw["instance_id"]),
+                str(sess_raw["session_id"]),
+            )
+        except Exception:
+            return None
+        seen_ids.add(op_id)
+        parsed.append((op_id, session))
+    return parsed
+
+
+def _write_operation_graph_directory_cache(
+    cache_path: Path,
+    fingerprint: Mapping[str, Any],
+    entries: Sequence[tuple[str, Any]],
+) -> None:
+    try:
+        if not os.access(cache_path.parent, os.W_OK):
+            return
+        body = json.dumps(
+            {
+                "schema_version": _OPERATION_GRAPH_DIR_CACHE_SCHEMA_VERSION,
+                "fingerprint": fingerprint,
+                "entries": [
+                    [op_id, session.as_dict() if hasattr(session, "as_dict") else json.loads(session.to_json())]
+                    for op_id, session in entries
+                ],
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        if len(body) > _MAX_OPERATION_GRAPH_DIR_CACHE_BYTES:
+            return
+        tmp_path = cache_path.with_name(f".{cache_path.name}.{secrets.token_hex(6)}.tmp")
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(body)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_path, cache_path)
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+    except Exception:
+        return
+
+
 def restore_durable_graph_projection_sources(
     directory: ProductOperationProjectionDirectory,
     event_store: HarnessEventStore,
@@ -1406,8 +1622,38 @@ def restore_durable_graph_projection_sources(
         raise TypeError("event_store must be HarnessEventStore")
     if not isinstance(artifact_store, ImmutableHarnessArtifactStore):
         raise TypeError("artifact_store must be ImmutableHarnessArtifactStore")
+
+    cache_path = _operation_graph_directory_cache_path(event_store)
+    fingerprint = (
+        _operation_graph_directory_fingerprint(event_store)
+        if cache_path is not None
+        else None
+    )
+    if cache_path is not None and fingerprint is not None:
+        cached = _load_operation_graph_directory_cache(cache_path, fingerprint)
+        if cached is not None:
+            restored_cached: list[str] = []
+            with directory.identity_session():
+                batch_limit = MAX_PRODUCT_OPERATION_IDENTITY_CLAIM_BATCH
+                for start in range(0, len(cached), batch_limit):
+                    chunk = cached[start : start + batch_limit]
+                    sources_chunk: list[DurableGraphProjectionSource] = []
+                    for op_id, session in chunk:
+                        authority = DurableOperationGraphAuthority(
+                            event_store,
+                            artifact_store,
+                            session=session,
+                            operation_id=op_id,
+                        )
+                        sources_chunk.append(DurableGraphProjectionSource(authority))
+                        restored_cached.append(op_id)
+                    if sources_chunk:
+                        directory.register_many(sources_chunk)
+            return tuple(restored_cached)
+
     after_stream_id: str | None = None
     restored: list[str] = []
+    discovered_entries: list[tuple[str, Any]] = []
     # OW34: hold one read snapshot across all restart discovery pages instead of
     # opening/closing a separate SQLite connection and PRAGMA handshake per page.
     # The identity session likewise opens operation-identities.sqlite3 once for
@@ -1437,6 +1683,7 @@ def restore_durable_graph_projection_sources(
                 # restart cost is O(stream count), not O(all historical events).
                 sources.append(DurableGraphProjectionSource(authority))
                 restored.append(descriptor.operation_id)
+                discovered_entries.append((descriptor.operation_id, descriptor.session))
             if sources:
                 directory.register_many(sources)
             if len(page) < MAX_HARNESS_STREAM_DIRECTORY_PAGE:
@@ -1445,6 +1692,10 @@ def restore_durable_graph_projection_sources(
             if next_stream_id == after_stream_id:
                 raise RuntimeError("operation graph restart discovery made no progress")
             after_stream_id = next_stream_id
+    if cache_path is not None and not getattr(event_store, "read_only", False):
+        fresh_fp = _operation_graph_directory_fingerprint(event_store)
+        if fresh_fp is not None:
+            _write_operation_graph_directory_cache(cache_path, fresh_fp, discovered_entries)
     return tuple(restored)
 
 
