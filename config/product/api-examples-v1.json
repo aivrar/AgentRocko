@@ -7916,6 +7916,37 @@
       "stream": false,
       "mapping_status": "native",
       "notes": "Replace connection_id with a ready GitHub account from action accounts, or omit it when exactly one ready visible GitHub connection exists. owner, repo and positive integer run_id are required inside arguments. Optional page defaults to 1; optional limit defaults to 20. Read result.result.has_next_page from the HTTP JSON response and increment arguments.page when true. Query string stays empty; paging is not an HTTP query parameter on this route."
+    },
+    {
+      "id": "apps-list",
+      "category": "apps",
+      "title": "List installed and bundled Rocko Apps",
+      "capability_id": "apps.read",
+      "method": "GET",
+      "path": "/api/v1/apps",
+      "query": {},
+      "payload": {},
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Lists installed self-contained Rocko Apps under AR_APPS_ROOT along with bundled starter apps such as rocko-app-manager. Supply ?app_id=<id> to inspect manifest details, missing Rocko components, tool descriptors, launch URL, and live state."
+    },
+    {
+      "id": "apps-invoke",
+      "category": "apps",
+      "title": "Invoke one tool on an installed Rocko App",
+      "capability_id": "apps.actions",
+      "method": "POST",
+      "path": "/api/v1/apps/actions",
+      "query": {},
+      "payload": {
+        "action": "invoke",
+        "app_id": "rocko-app-manager",
+        "tool": "get_workspace_state",
+        "arguments": {}
+      },
+      "stream": false,
+      "mapping_status": "native",
+      "notes": "Routes human Canvas bridge actions and agent tool invocations through the same handler, stamping verified actor attribution and monotonic state_revision."
     }
   ]
 }

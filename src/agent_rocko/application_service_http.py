@@ -59,6 +59,7 @@ _SECURITY_HEADERS = (
 APPLICATION_SERVICE_QUERY_PARAMETER_TYPES: Mapping[tuple[str, str], str] = (
     MappingProxyType(
         {
+            ("apps.read", "since_revision"): "integer",
             ("artifacts.content", "end_exclusive"): "integer",
             ("artifacts.content", "start"): "integer",
             ("artifacts.read", "expected_artifact_inventory_revision"): "integer",

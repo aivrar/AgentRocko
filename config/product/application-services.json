@@ -2095,6 +2095,63 @@
       "supports_cancellation": false,
       "supports_idempotency": false,
       "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "apps.read",
+      "summary": "List installed and bundled Rocko Apps or inspect one app's manifest, component readiness, tool descriptors, and live state.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/apps"
+        }
+      ],
+      "required_scopes": [
+        "apps:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 16384,
+      "response_max_bytes": 1048576,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "apps.actions",
+      "summary": "Preflight, install, scaffold, wrap, enable, remove, search, publish, and co-drive self-contained Rocko Apps.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/apps/actions"
+        }
+      ],
+      "required_scopes": [
+        "apps:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 262144,
+      "response_max_bytes": 1048576,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": true
     }
   ]
 }

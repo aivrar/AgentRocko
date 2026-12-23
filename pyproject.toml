@@ -46,7 +46,7 @@ agent-rocko-acp = "agent_rocko.protocol_stdio:acp_stdio_main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agent_rocko = ["ui/*.html", "ui/*.css", "ui/*.js", "self_build_tests/*.mjs", "*.cjs", "vendor/*.cjs", "vendor/*.json", "vendor/*.txt", "creator_data/*.json", "creator_data/component-packs/*.json", "creator_data/component-pack-assets/*.json", "python_set/*.json"]
+agent_rocko = ["ui/*.html", "ui/*.css", "ui/*.js", "bundled_apps/rocko-app-manager/*.json", "bundled_apps/rocko-app-manager/*.md", "bundled_apps/rocko-app-manager/ui/*.html", "bundled_apps/rocko-app-manager/ui/*.js", "self_build_tests/*.mjs", "*.cjs", "vendor/*.cjs", "vendor/*.json", "vendor/*.txt", "creator_data/*.json", "creator_data/component-packs/*.json", "creator_data/component-pack-assets/*.json", "python_set/*.json"]
 audiogen = ["data/*.json"]
 vme_core = ["contracts/*.json"]
 

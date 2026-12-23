@@ -4,6 +4,7 @@ import {configureAgentPicker, rememberAgentVisit,readAgentVisits,agentPickerRows
 import { iconMarkup, applyRockoBrand, decorateAvatar, homeWorkspace, mediaTypeIcon, artifactTitle, artifactTypeLabel, artifactProducerLabel, renderCleanupCandidates } from "./ui-presentation.js";
 import { createMediaThumbnails } from "./media-thumbnails.js";
 import {createServerAccessPanel} from "./server-access-panel.js";
+import {createAppsPanel, APP_ID_PATTERN} from "./apps-panel.js";
 import {createModelSwitchDialog} from "./model-switch-dialog.js";
 import {createNewAgentDialog} from "./new-agent-dialog.js";
 import {createConversationRoutingPreflight} from "./conversation-routing-preflight.js";
@@ -218,6 +219,18 @@ const NAVIGATION = [
           { id: "all", label: "All Projects", title: "Your projects", description: "Open an existing project or create one, then add media and edit its timeline. Saved renders and source files remain distinct.", includes: ["Project list", "Recent revisions", "Save and recovery status"] },
           { id: "video", label: "Video Editor", title: "Edit a video", description: "Add media to tracks, move the playhead and review a render. Focus editor gives the timeline more space. Live preview is an editing view; the saved render is the exported result.", includes: ["Media bin and preview", "Tracks, clips, transitions, and markers", "Render queue and revisions"] },
           { id: "deliverables", label: "Deliverables", title: "Finished project outputs", description: "Open saved renders and project media. Reports contain technical confirmation; playable media opens in Media.", includes: ["Output versions", "Technical verification", "Export and delivery records"] }
+        ]
+      },
+      {
+        id: "apps",
+        short: "AP",
+        label: "Apps",
+        eyebrow: "EXTENSIONS",
+        description: "Install, launch, wrap, and share self-contained Rocko Apps.",
+        tabs: [
+          { id: "installed", label: "Installed", title: "Installed Rocko Apps", description: "Launch self-contained apps inside Canvas or co-drive them with Rocko and sub-orchestrators.", includes: ["Sandboxed Canvas host", "Isolated per-app SQLite", "1-click clean removal"] },
+          { id: "discover", label: "Discover", title: "Discover & Wrap GitHub Apps", description: "Search topic:agent-rocko-app repositories, paste a GitHub URL for pre-flight review, or wrap an external repo in an isolated overlay.", includes: ["GitHub topic search", "Pre-flight permission preview", "External repo wrapper"] },
+          { id: "publish", label: "Publish", title: "Publish to GitHub", description: "Share an installed Rocko App on GitHub with secret scanning, topic agent-rocko-app, and clean commit attribution.", includes: ["Distributable files only", "Automatic secret scan", "Clean commit attribution"] }
         ]
       }
     ]
@@ -644,6 +657,12 @@ function navigate(workspaceId, tabId, context = null) {
       if (!NAV_CAPABILITY_ID.test(componentId)) throw new TypeError("navigation componentId is invalid");
       contextChanged = uiState.selectedInstallComponent !== componentId || contextChanged;
       uiState.selectedInstallComponent = componentId;
+    }
+    if (Object.hasOwn(context, "appId")) {
+      const appId = String(context.appId || "");
+      if (!APP_ID_PATTERN.test(appId)) throw new TypeError("navigation appId is invalid");
+      contextChanged = uiState.selectedAppId !== appId || contextChanged;
+      uiState.selectedAppId = appId;
     }
     if (Object.hasOwn(context, "modelSearch")) {
       const query = context.modelSearch;
@@ -11537,6 +11556,9 @@ const MOUNTED_WORKSPACE_RENDERERS = new Map([
   ["projects.all", projectWorkspaceRenderers.all],
   ["projects.video", projectWorkspaceRenderers.video],
   ["projects.deliverables", projectWorkspaceRenderers.deliverables],
+  ["apps.installed", () => renderAppsWorkspace("installed")],
+  ["apps.discover", () => renderAppsWorkspace("discover")],
+  ["apps.publish", () => renderAppsWorkspace("publish")],
   ["settings.general", renderGeneralSettings],
   ["settings.appearance", renderAppearance],
   ["settings.intelligence", settingsWorkspaceRenderers.intelligence],
@@ -11552,6 +11574,24 @@ MOUNTED_WORKSPACE_RENDERERS.set("chat.context", orchestratorWorkspaceRenderers.c
 MOUNTED_WORKSPACE_RENDERERS.set("chat.artifacts", orchestratorWorkspaceRenderers.artifacts);
 MOUNTED_WORKSPACE_RENDERERS.set("chat.evidence", orchestratorWorkspaceRenderers.evidence);
 MOUNTED_WORKSPACE_RENDERERS.set("chat.manage", orchestratorWorkspaceRenderers.manage);
+
+function renderAppsWorkspace(initialTab) {
+  const panel = createAppsPanel({
+    client: applicationClient,
+    initialTab,
+    initialAppId: uiState.selectedAppId || null,
+    navigate,
+    notify(message) {
+      if (elements.routeAnnouncer && message) elements.routeAnnouncer.textContent = String(message);
+    },
+  });
+  elements.workspacePanel.replaceChildren(panel.element);
+  return {
+    suspend: () => panel.suspend(),
+    resume: () => panel.resume(),
+    dispose: () => panel.dispose(),
+  };
+}
 
 function renderWorkspace(workspace, tab) {
   disposeActiveMount();

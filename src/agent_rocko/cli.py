@@ -3392,6 +3392,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                       storage_cleanup.speech_batch_owner_state(vme_speech_runtime)))
                 except Exception:  # noqa: BLE001 - left unbound: the registry answers capability.unavailable
                     storage_bindings, storage_service = (), None
+                try:
+                    from .rocko_apps_host import RockoAppsHost
+                    from .rocko_apps_application_services import build_rocko_apps_application_service_bindings
+                    _apps_root_env = os.environ.get("AR_APPS_ROOT", "").strip()
+                    rocko_apps_host = RockoAppsHost(
+                        Path(_apps_root_env) if _apps_root_env else (composition.state_root / "apps"),
+                        state_root=composition.state_root,
+                        component_state=optional_component_state,
+                        auto_seed_manager=True,
+                    )
+                    rocko_apps_bindings = build_rocko_apps_application_service_bindings(rocko_apps_host)
+                except Exception:  # noqa: BLE001 - left unbound: the registry answers capability.unavailable
+                    rocko_apps_host, rocko_apps_bindings = None, ()
                 application_services = build_core_product_application_services(
                     _health,
                     shutdown_provider=_shutdown_components,
@@ -3406,6 +3419,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             scope_authorizer=first_party_scope_authorizer,  # parity-1
                         ),
                         *storage_bindings,
+                        *rocko_apps_bindings,
                         *build_canvas_application_service_bindings(canvas_authority, workspace=workspace_experiments, fabric=orchestrator_fabric, previews=canvas_preview_runtime),
                         *comfy_application_bindings,
                         build_omni_management_application_service_binding(
@@ -3550,6 +3564,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 _startup_milestone("capability_recovery_and_schedulers")
                 server_arguments["application_services"] = application_services
                 server_arguments["artifact_store"] = product_artifacts
+                if rocko_apps_host is not None:
+                    server_arguments["rocko_apps_host"] = rocko_apps_host
                 if connector_manager is not None:
                     server_arguments["connector_oauth_callback"] = connector_manager.oauth_callback
             if args.command == "serve" or runtime is not None or harness is not None:

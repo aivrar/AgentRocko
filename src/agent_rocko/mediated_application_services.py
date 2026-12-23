@@ -114,6 +114,7 @@ MAX_APPLICATION_SERVICE_TOOL_DEADLINE_SECONDS = 60 * 60
 # read-only merely because its identifier happens to contain a familiar word.
 READ_ONLY_APPLICATION_SERVICE_CAPABILITIES = frozenset(
     {
+        "apps.read",
         "artifacts.content",
         "artifacts.read",
         "capabilities.discover",
@@ -144,6 +145,8 @@ READ_ONLY_APPLICATION_SERVICE_CAPABILITIES = frozenset(
 # multiplexing: approval attaches to an exact mediated tool invocation, so the
 # read and effect action sets are projected as separate tools.  Keep this map
 # explicit and fail closed when another mixed capability is introduced.
+_ROCKO_APPS_CONNECTOR_READ_ACTIONS = frozenset({"github.search_repositories"})
+
 MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES = {
     "media.hosted": {
         "default_action": "capabilities",
@@ -181,7 +184,7 @@ MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES = {
     # and each account's own write policy.
     "connectors.invoke": {
         "default_action": "accounts",
-        "read_only": CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS,
+        "read_only": CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS - _ROCKO_APPS_CONNECTOR_READ_ACTIONS,
         "external_effect": CONNECTOR_EFFECT_ACTIONS - UPSTREAM_EFFECT_ACTIONS,
     },
     "browser.control": {
@@ -636,7 +639,7 @@ _SPECIALIST_READ_PROJECTIONS = (
     _SpecialistReadProjection(
         capability_id="connectors.invoke",
         tool_id="application.connectors.invoke.observe",
-        allowed_actions=CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS,
+        allowed_actions=CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS - _ROCKO_APPS_CONNECTOR_READ_ACTIONS,
         default_action="accounts",
         required_authorities=("connectors.observe", "tool.invoke"),
         required_skill_ids=("connectors.observe",),
@@ -838,8 +841,13 @@ def _read_projections(discovery_version: int) -> tuple[_SpecialistReadProjection
             for item in projections
         )
     if discovery_version >= UPSTREAM_CONTRIBUTION_DISCOVERY:
+        connector_reads = (
+            CONNECTOR_READ_ACTIONS
+            if discovery_version >= ROCKO_APPS_DISCOVERY
+            else CONNECTOR_READ_ACTIONS - _ROCKO_APPS_CONNECTOR_READ_ACTIONS
+        )
         projections = tuple(
-            replace(item, allowed_actions=CONNECTOR_READ_ACTIONS)
+            replace(item, allowed_actions=connector_reads)
             if item.tool_id == "application.connectors.invoke.observe" else item
             for item in projections
         )
@@ -1644,7 +1652,11 @@ def _tool_projections(
     connector_guidance = (definition.capability_id == "connectors.invoke"
                           and discovery_version >= UPSTREAM_CONTRIBUTION_DISCOVERY)
     if connector_guidance:
-        read_actions = CONNECTOR_READ_ACTIONS
+        read_actions = (
+            CONNECTOR_READ_ACTIONS
+            if discovery_version >= ROCKO_APPS_DISCOVERY
+            else CONNECTOR_READ_ACTIONS - _ROCKO_APPS_CONNECTOR_READ_ACTIONS
+        )
         effect_actions = CONNECTOR_EFFECT_ACTIONS
     if definition.capability_id == "storage.manage" and discovery_version >= STORAGE_SHRINK_DISCOVERY:
         read_actions = read_actions | {"shrink_status"}
@@ -1738,6 +1750,7 @@ UPSTREAM_CONTRIBUTION_DISCOVERY = 139
 ENGINE_RELEASE_TOOLS_DISCOVERY = 140
 # Wave 17: the generic orchestrators.manage tool accepts retire_capsules (one approval card retires idle agents).
 RETIRE_CAPSULES_DISCOVERY = 141
+ROCKO_APPS_DISCOVERY = 142
 # parity-1 (the owner, 2026-11-24: what the person can do on a page, a model can ask for): from this discovery version
 # these page actions are open to a model, behind the approval the tool's other effects have.
 _RETIRE_CAPSULES_WORDS = (
@@ -3142,6 +3155,8 @@ class MediatedApplicationServiceCatalog:
         if capability_id == "self_build.application_update" and self.discovery_version < 77:
             return False
         if capability_id.startswith("server.") and self.discovery_version < 76:
+            return False
+        if capability_id.startswith("apps.") and self.discovery_version < ROCKO_APPS_DISCOVERY:
             return False
         if capability_id in RECURSIVE_CHAT_CAPABILITIES:
             return False

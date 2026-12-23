@@ -215,6 +215,10 @@ _UI_ASSET_SPECS = {
     "/ui/vme-project-import.js": ("vme-project-import.js", "text/javascript; charset=utf-8"),
     "/ui/vme-speech-panel.js": ("vme-speech-panel.js", "text/javascript; charset=utf-8"),
     "/ui/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/ui/apps-panel.js": (
+        "apps-panel.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/ui/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/ui/secondary-tab-visibility.js": ("secondary-tab-visibility.js", "text/javascript; charset=utf-8"),
     "/ui/application-client.js": (
@@ -1054,6 +1058,7 @@ def make_server(
     ui_session_audit_sink: Callable[[Mapping[str, Any]], None] | None = None,
     tls_context: ssl.SSLContext | None = None,
     connector_oauth_callback: Callable[[str, str, str], bool] | None = None,
+    rocko_apps_host: Any | None = None,
 ) -> ThreadingHTTPServer:
     """Create the one AR ingress; the caller owns its lifecycle."""
 
@@ -3070,6 +3075,61 @@ def make_server(
                         max_body_bytes=MAX_UI_ASSET_BYTES,
                         extra_headers=_UI_RESPONSE_HEADERS,
                     )
+                if path.startswith("/apps/"):
+                    if rocko_apps_host is None:
+                        return self._json(
+                            HTTPStatus.NOT_FOUND,
+                            {"error": "Rocko Apps host is not enabled"},
+                        )
+                    remainder = path[len("/apps/"):]
+                    parts = remainder.split("/", 1)
+                    app_id = parts[0]
+                    rel_path = parts[1] if len(parts) > 1 else ""
+                    if not app_id or "/" not in remainder:
+                        return self._json(
+                            HTTPStatus.NOT_FOUND,
+                            {"error": "Use /apps/<app-id>/ to load a Rocko App"},
+                        )
+                    try:
+                        body, content_type = rocko_apps_host.read_public_asset(
+                            app_id, rel_path
+                        )
+                    except Exception as exc:
+                        status_code = getattr(exc, "status", 404)
+                        return self._json(
+                            HTTPStatus(status_code),
+                            {"error": str(exc)},
+                        )
+                    req_host = self.headers.get("Host") or f"{host}:{port}"
+                    scheme = "https" if tls_context is not None else "http"
+                    app_origin = f"{scheme}://{req_host}"
+                    app_prefix = f"{app_origin}/apps/{app_id}/"
+                    app_headers = (
+                        ("Cache-Control", "no-store"),
+                        (
+                            "Content-Security-Policy",
+                            f"default-src 'none'; script-src {app_prefix}; "
+                            f"style-src {app_prefix} 'unsafe-inline'; "
+                            f"img-src {app_prefix} data: blob:; "
+                            f"media-src {app_prefix} blob:; "
+                            f"font-src {app_prefix}; "
+                            "connect-src 'none'; object-src 'none'; "
+                            "base-uri 'none'; frame-ancestors 'self'; form-action 'none'",
+                        ),
+                        ("Cross-Origin-Resource-Policy", "cross-origin"),
+                        ("Access-Control-Allow-Origin", "*"),
+                        ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
+                        ("Referrer-Policy", "no-referrer"),
+                        ("X-Content-Type-Options", "nosniff"),
+                        ("X-Frame-Options", "SAMEORIGIN"),
+                    )
+                    return self._send(
+                        HTTPStatus.OK,
+                        body,
+                        content_type,
+                        max_body_bytes=MAX_UI_ASSET_BYTES,
+                        extra_headers=app_headers,
+                    )
                 if not self._allow_legacy_request(
                     mutation=False,
                     guardian_identity_probe=path == "/api/runtime-identity",
@@ -3599,6 +3659,7 @@ def make_server_from_checkpoint(
     ui_session_audit_sink: Callable[[Mapping[str, Any]], None] | None = None,
     tls_context: ssl.SSLContext | None = None,
     connector_oauth_callback: Callable[[str, str, str], bool] | None = None,
+    rocko_apps_host: Any | None = None,
 ) -> ThreadingHTTPServer:
     """Reconstruct the authoritative repository snapshot before serving it."""
 
@@ -3624,6 +3685,7 @@ def make_server_from_checkpoint(
         ui_session_audit_sink=ui_session_audit_sink,
         tls_context=tls_context,
         connector_oauth_callback=connector_oauth_callback,
+        rocko_apps_host=rocko_apps_host,
     )
 
 

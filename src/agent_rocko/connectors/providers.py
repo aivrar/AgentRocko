@@ -47,6 +47,7 @@ GITHUB_TOOL_OPERATIONS: dict[str, tuple[str, str]] = {
     "github_list_commits": ("list_commits", "read"),
     "github_list_releases": ("list_releases", "read"),
     "github_search_code": ("search_code", "read"),
+    "github_search_repositories": ("search_repositories", "read"),
     "github_get_content": ("get_content", "read"),
     "github_list_issues": ("list_issues", "read"),
     "github_get_issue": ("get_issue", "read"),
@@ -1336,6 +1337,51 @@ class GitHubAdapter(ProviderAdapter):
                     "html_url": item.get("html_url"), "sha": item.get("sha"),
                 } for item in items[:limit]],
                 "total_count": data.get("total_count", len(items)),
+                "incomplete_results": bool(data.get("incomplete_results")),
+                "page": page,
+                "has_next_page": 'rel="next"' in response_headers.get("link", ""),
+            })
+        if operation == "search_repositories":
+            query = str(args.get("query") or "").strip()
+            topic = str(args.get("topic") or "").strip().lower()
+            if len(query) > 256:
+                raise ConnectorError("query exceeds 256 characters")
+            if topic:
+                if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,49}", topic):
+                    raise ConnectorError("topic must be a valid GitHub topic slug")
+                q_expr = f"topic:{topic}" + (f" {query}" if query else "")
+            else:
+                if not query:
+                    raise ConnectorError("query or topic is required")
+                q_expr = query
+            page = _page(args.get("page"))
+            q = urllib.parse.urlencode({"q": q_expr, "per_page": limit, "page": page})
+            _, data, response_headers = self.api.request(
+                "GET", f"{self.API}/search/repositories?{q}", headers=headers
+            )
+            items = data.get("items") if isinstance(data.get("items"), list) else []
+            results = []
+            for item in items[:limit]:
+                if not isinstance(item, dict):
+                    continue
+                topics = [str(t).lower() for t in (item.get("topics") or [])]
+                if topic and topic not in topics:
+                    continue
+                lic = item.get("license")
+                results.append({
+                    "full_name": item.get("full_name"),
+                    "description": item.get("description") or "",
+                    "html_url": item.get("html_url"),
+                    "default_branch": item.get("default_branch") or "main",
+                    "topics": topics,
+                    "stars": int(item.get("stargazers_count") or 0),
+                    "license": lic.get("spdx_id") if isinstance(lic, dict) else None,
+                    "updated_at": item.get("updated_at"),
+                    "archived": bool(item.get("archived")),
+                })
+            return _untrusted({
+                "results": results,
+                "total_count": data.get("total_count", len(results)),
                 "incomplete_results": bool(data.get("incomplete_results")),
                 "page": page,
                 "has_next_page": 'rel="next"' in response_headers.get("link", ""),

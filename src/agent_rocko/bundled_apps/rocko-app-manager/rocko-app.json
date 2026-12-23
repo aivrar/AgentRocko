@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "app_id": "rocko-app-manager",
+  "name": "Rocko App Manager",
+  "version": "1.0.0",
+  "description": "ComfyUI-Manager-style workspace hub for pinning Rocko Apps, tracking GitHub repos to wrap, and co-driving app notes with Rocko.",
+  "tier": 0,
+  "uses_rocko_components": [],
+  "isolate_from_shared": false,
+  "ui": {
+    "entrypoint": "ui/index.html"
+  },
+  "permissions": [
+    "data.read",
+    "data.write"
+  ],
+  "tools": [
+    {
+      "name": "get_workspace_state",
+      "description": "Read pinned apps, workspace notes, and tracked GitHub repositories from Rocko App Manager.",
+      "handler": "state.get",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "permissions": [
+        "data.read"
+      ]
+    },
+    {
+      "name": "save_workspace_state",
+      "description": "Persist pinned apps, workspace notes, or GitHub repository bookmarks in Rocko App Manager.",
+      "handler": "state.put",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "pinned_apps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "maxItems": 64
+          },
+          "bookmarks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "rocko-app",
+                    "wrap-candidate"
+                  ]
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "repo",
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 64
+          },
+          "workspace_note": {
+            "type": "string",
+            "maxLength": 4000
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "permissions": [
+        "data.write"
+      ]
+    },
+    {
+      "name": "reset_workspace_state",
+      "description": "Clear all saved pins, bookmarks, and notes from Rocko App Manager.",
+      "handler": "state.delete",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "permissions": [
+        "data.write"
+      ]
+    }
+  ],
+  "source": {
+    "kind": "bundled"
+  }
+}

@@ -1,0 +1,1473 @@
+"""Self-contained Rocko Apps v1 host: registry, isolated SQLite, Canvas assets, GitHub, and invoke."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import threading
+import time
+from typing import Any, Callable, Mapping
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+from .git_attribution_filter import strip_ai_contributor_trailers
+from .rocko_apps_contracts import (
+    APP_ID_PATTERN,
+    DEFAULT_GITHUB_TOPIC,
+    MAX_ARCHIVE_COMPRESSED_BYTES,
+    PRIVATE_TOP_LEVEL_DIRS,
+    RockoAppError,
+    RockoAppManifest,
+    collect_distributable_files,
+    compute_directory_digest,
+    extract_safe_archive,
+    load_manifest_file,
+    parse_github_app_url,
+    scan_distributable_files_for_secrets,
+    validate_manifest_dict,
+    validate_safe_relative_path,
+    validate_tool_arguments,
+)
+from .rocko_apps_venv import RockoAppsRuntimeResolver
+
+MAX_PUBLIC_ASSET_BYTES = 2 * 1024 * 1024
+MAX_INVOKE_STDOUT_BYTES = 40_960
+MAX_INVOKE_STDERR_BYTES = 16_384
+DEFAULT_INVOKE_TIMEOUT_S = 30.0
+PLAN_TTL_SECONDS = 900
+ALLOWED_ASSET_EXTENSIONS: dict[str, str] = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+}
+ALLOWED_GITHUB_DOWNLOAD_HOSTS = frozenset(
+    {"github.com", "api.github.com", "codeload.github.com"}
+)
+
+
+class _AllowedHostRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urllib.parse.urlsplit(newurl)
+        if parsed.scheme != "https" or parsed.hostname not in ALLOWED_GITHUB_DOWNLOAD_HOSTS:
+            raise RockoAppError(
+                "apps.unsafe_source",
+                f"Blocked redirect to untrusted host: {parsed.hostname}",
+                status=400,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _bundled_apps_dir() -> Path:
+    return Path(__file__).resolve().parent / "bundled_apps"
+
+
+def _directory_size_bytes(root: Path) -> int:
+    total = 0
+    if not root.exists():
+        return 0
+    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
+        for fname in filenames:
+            fp = Path(dirpath) / fname
+            try:
+                if not fp.is_symlink():
+                    total += fp.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def _init_app_sqlite(db_path: Path) -> None:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(db_path))
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA synchronous=NORMAL")
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                state_json TEXT NOT NULL,
+                state_revision INTEGER NOT NULL DEFAULT 1,
+                updated_at_ns INTEGER NOT NULL,
+                last_actor_kind TEXT NOT NULL DEFAULT 'system',
+                last_actor_id TEXT NOT NULL DEFAULT 'host',
+                last_actor_label TEXT NOT NULL DEFAULT 'Host',
+                last_tool TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_activity (
+                revision INTEGER PRIMARY KEY,
+                occurred_at_ns INTEGER NOT NULL,
+                actor_kind TEXT NOT NULL,
+                actor_id TEXT NOT NULL,
+                actor_label TEXT NOT NULL,
+                tool TEXT NOT NULL,
+                summary TEXT NOT NULL
+            )
+            """
+        )
+        row = con.execute("SELECT id FROM app_state WHERE id = 1").fetchone()
+        if row is None:
+            con.execute(
+                """
+                INSERT INTO app_state (
+                    id, state_json, state_revision, updated_at_ns,
+                    last_actor_kind, last_actor_id, last_actor_label, last_tool
+                ) VALUES (1, '{}', 1, ?, 'system', 'host', 'Host', 'init')
+                """,
+                (time.time_ns(),),
+            )
+        con.commit()
+    finally:
+        con.close()
+
+
+def _read_app_state(db_path: Path) -> dict[str, Any]:
+    if not db_path.is_file():
+        _init_app_sqlite(db_path)
+    con = sqlite3.connect(str(db_path))
+    try:
+        row = con.execute(
+            """
+            SELECT state_json, state_revision, updated_at_ns,
+                   last_actor_kind, last_actor_id, last_actor_label, last_tool
+            FROM app_state WHERE id = 1
+            """
+        ).fetchone()
+        recent = con.execute(
+            """
+            SELECT revision, occurred_at_ns, actor_kind, actor_id, actor_label, tool, summary
+            FROM app_activity ORDER BY revision DESC LIMIT 10
+            """
+        ).fetchall()
+    finally:
+        con.close()
+    if row is None:
+        return {
+            "state": {},
+            "state_revision": 1,
+            "updated_at_ns": 0,
+            "last_actor": {"kind": "system", "id": "host", "label": "Host"},
+            "last_tool": "",
+            "recent_activity": [],
+        }
+    try:
+        parsed_state = json.loads(row[0])
+    except Exception:
+        parsed_state = {}
+    return {
+        "state": parsed_state if isinstance(parsed_state, dict) else {},
+        "state_revision": int(row[1]),
+        "updated_at_ns": int(row[2]),
+        "last_actor": {"kind": row[3], "id": row[4], "label": row[5]},
+        "last_tool": row[6],
+        "recent_activity": [
+            {
+                "revision": int(r[0]),
+                "occurred_at_ns": int(r[1]),
+                "actor": {"kind": r[2], "id": r[3], "label": r[4]},
+                "tool": r[5],
+                "summary": r[6],
+            }
+            for r in recent
+        ],
+    }
+
+
+def _mutate_app_state(
+    db_path: Path,
+    *,
+    new_state: dict[str, Any],
+    actor: Mapping[str, str],
+    tool: str,
+    summary: str,
+    expected_revision: int | None = None,
+) -> dict[str, Any]:
+    if not db_path.is_file():
+        _init_app_sqlite(db_path)
+    encoded = json.dumps(new_state, separators=(",", ":"), ensure_ascii=False)
+    if len(encoded.encode("utf-8")) > 256 * 1024:
+        raise RockoAppError("apps.too_large", "App state document exceeds 256 KiB limit", status=413)
+    now_ns = time.time_ns()
+    con = sqlite3.connect(str(db_path))
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute(
+            "SELECT state_revision, state_json, last_actor_kind, last_actor_id, last_actor_label FROM app_state WHERE id = 1"
+        ).fetchone()
+        current_rev = int(row[0]) if row else 1
+        if expected_revision is not None and current_rev != expected_revision:
+            try:
+                latest_state = json.loads(row[1]) if row else {}
+            except Exception:
+                latest_state = {}
+            con.rollback()
+            raise RockoAppError(
+                "apps.revision_conflict",
+                f"State revision changed ({current_rev} != {expected_revision})",
+                status=409,
+                details={
+                    "current_revision": current_rev,
+                    "latest_state": latest_state,
+                    "actor": {
+                        "kind": row[2] if row else "system",
+                        "id": row[3] if row else "host",
+                        "label": row[4] if row else "Host",
+                    },
+                },
+            )
+        next_rev = current_rev + 1
+        akind = str(actor.get("kind") or "human")
+        aid = str(actor.get("id") or "local")
+        alabel = str(actor.get("label") or "You")
+        con.execute(
+            """
+            UPDATE app_state
+            SET state_json = ?, state_revision = ?, updated_at_ns = ?,
+                last_actor_kind = ?, last_actor_id = ?, last_actor_label = ?, last_tool = ?
+            WHERE id = 1
+            """,
+            (encoded, next_rev, now_ns, akind, aid, alabel, tool),
+        )
+        con.execute(
+            """
+            INSERT INTO app_activity (revision, occurred_at_ns, actor_kind, actor_id, actor_label, tool, summary)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (next_rev, now_ns, akind, aid, alabel, tool, summary[:240]),
+        )
+        con.commit()
+    finally:
+        con.close()
+    return _read_app_state(db_path)
+
+
+@dataclass
+class _StagedPlan:
+    plan_id: str
+    app_id: str
+    principal_id: str
+    source_kind: str
+    source_label: str
+    source_commit: str | None
+    staging_dir: Path
+    manifest: RockoAppManifest
+    content_sha256: str
+    download_bytes: int | None
+    component_resolution: dict[str, Any]
+    created_at: float
+    expires_at: float
+
+
+class RockoAppsHost:
+    """Authoritative local host for Rocko Apps v1 under <AR_STATE_ROOT>/apps."""
+
+    def __init__(
+        self,
+        apps_root: Path,
+        *,
+        state_root: Path | None = None,
+        component_state: Any | None = None,
+        resolver: RockoAppsRuntimeResolver | None = None,
+        bundled_root: Path | None = None,
+        github_fetcher: Callable[[str], tuple[bytes, str, str | None]] | None = None,
+        github_searcher: Callable[[str, int, int], dict[str, Any]] | None = None,
+        github_publisher: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        auto_seed_manager: bool = False,
+    ) -> None:
+        self.apps_root = Path(apps_root).resolve()
+        self.state_root = Path(state_root).resolve() if state_root is not None else self.apps_root.parent
+        self.bundled_root = Path(bundled_root).resolve() if bundled_root is not None else _bundled_apps_dir()
+        self.resolver = resolver or RockoAppsRuntimeResolver(
+            state_root=self.state_root,
+            component_state=component_state,
+        )
+        self._github_fetcher = github_fetcher
+        self._github_searcher = github_searcher
+        self._github_publisher = github_publisher
+        self._lock = threading.RLock()
+        self._plans: dict[str, _StagedPlan] = {}
+        self.apps_root.mkdir(parents=True, exist_ok=True)
+        self._recover_interrupted_transactions()
+        if auto_seed_manager:
+            self.ensure_bundled_app_installed("rocko-app-manager")
+
+    @property
+    def _staging_root(self) -> Path:
+        return self.apps_root / ".staging"
+
+    @property
+    def _trash_root(self) -> Path:
+        return self.apps_root / ".trash"
+
+    @property
+    def _tx_root(self) -> Path:
+        return self.apps_root / ".transactions"
+
+    def _recover_interrupted_transactions(self) -> None:
+        """Clean up abandoned staging/trash directories left by crashes."""
+        for folder in (self._trash_root, self._staging_root):
+            if folder.is_dir():
+                for child in list(folder.iterdir()):
+                    try:
+                        if child.is_symlink() or child.is_file():
+                            child.unlink(missing_ok=True)
+                        elif child.is_dir():
+                            shutil.rmtree(child, ignore_errors=True)
+                    except OSError:
+                        pass
+
+    def _app_dir(self, app_id: str) -> Path:
+        if not isinstance(app_id, str) or not APP_ID_PATTERN.fullmatch(app_id):
+            raise RockoAppError("apps.invalid_request", f"Invalid app_id: {app_id!r}")
+        target = (self.apps_root / app_id).resolve()
+        if target.parent != self.apps_root:
+            raise RockoAppError("apps.invalid_request", "app_id escapes apps root")
+        return target
+
+    def _read_install_receipt(self, app_dir: Path) -> dict[str, Any]:
+        p = app_dir / ".rocko" / "install.json"
+        if p.is_file():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+        return {
+            "schema_version": 1,
+            "enabled": True,
+            "revision": 1,
+            "content_sha256": compute_directory_digest(app_dir),
+            "installed_at_ns": 0,
+        }
+
+    def _write_install_receipt(self, app_dir: Path, receipt: Mapping[str, Any]) -> None:
+        rocko_dir = app_dir / ".rocko"
+        rocko_dir.mkdir(parents=True, exist_ok=True)
+        (rocko_dir / "install.json").write_text(
+            json.dumps(dict(receipt), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+    def _summarize_installed_app(
+        self, app_dir: Path, *, include_state: bool = False
+    ) -> dict[str, Any]:
+        manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_dir.name)
+        receipt = self._read_install_receipt(app_dir)
+        comp_res = self.resolver.resolve_components(manifest).as_dict()
+        db_path = app_dir / "data" / "app.sqlite3"
+        state_info = _read_app_state(db_path) if (include_state or db_path.is_file()) else None
+        status = (
+            "disabled"
+            if not receipt.get("enabled", True)
+            else ("needs_component" if comp_res["missing_components"] else "ready")
+        )
+        summary: dict[str, Any] = {
+            "app_id": manifest.app_id,
+            "name": manifest.name,
+            "title": manifest.name,
+            "version": manifest.version,
+            "description": manifest.description,
+            "tier": manifest.tier,
+            "isolate_from_shared": manifest.isolate_from_shared,
+            "uses_rocko_components": list(manifest.uses_rocko_components),
+            "permissions": list(manifest.permissions),
+            "source": manifest.source.as_dict(),
+            "enabled": bool(receipt.get("enabled", True)),
+            "revision": int(receipt.get("revision", 1)),
+            "content_sha256": str(receipt.get("content_sha256") or ""),
+            "status": status,
+            "missing_components": comp_res["missing_components"],
+            "installed_components": comp_res["installed_components"],
+            "venv_present": (app_dir / ".venv").is_dir(),
+            "data_size_bytes": _directory_size_bytes(app_dir / "data"),
+            "total_size_bytes": _directory_size_bytes(app_dir),
+            "launch_url": f"/apps/{manifest.app_id}/",
+            "ui_entrypoint": manifest.ui_entrypoint,
+            "tools": [t.as_dict() for t in manifest.tools],
+            "state_revision": state_info["state_revision"] if state_info else 1,
+            "last_actor": state_info["last_actor"] if state_info else None,
+            "last_tool": state_info["last_tool"] if state_info else "",
+        }
+        if include_state and state_info is not None:
+            summary["state"] = state_info["state"]
+            summary["recent_activity"] = state_info["recent_activity"]
+            summary["updated_at_ns"] = state_info["updated_at_ns"]
+        return summary
+
+    def list_bundled_apps(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        if not self.bundled_root.is_dir():
+            return items
+        for child in sorted(self.bundled_root.iterdir()):
+            if not child.is_dir() or child.name.startswith("."):
+                continue
+            manifest_file = child / "rocko-app.json"
+            if not manifest_file.is_file():
+                continue
+            try:
+                manifest = load_manifest_file(manifest_file, expected_app_id=child.name)
+            except RockoAppError:
+                continue
+            installed = (self.apps_root / manifest.app_id / "rocko-app.json").is_file()
+            items.append(
+                {
+                    "app_id": manifest.app_id,
+                    "name": manifest.name,
+                    "version": manifest.version,
+                    "description": manifest.description,
+                    "tier": manifest.tier,
+                    "permissions": list(manifest.permissions),
+                    "uses_rocko_components": list(manifest.uses_rocko_components),
+                    "installed": installed,
+                    "bundled": True,
+                }
+            )
+        return items
+
+    def list_apps(self) -> dict[str, Any]:
+        with self._lock:
+            apps: list[dict[str, Any]] = []
+            if self.apps_root.is_dir():
+                for child in sorted(self.apps_root.iterdir()):
+                    if not child.is_dir() or child.is_symlink() or child.name.startswith("."):
+                        continue
+                    if not (child / "rocko-app.json").is_file():
+                        continue
+                    try:
+                        apps.append(self._summarize_installed_app(child, include_state=False))
+                    except RockoAppError:
+                        apps.append(
+                            {
+                                "app_id": child.name,
+                                "name": child.name,
+                                "title": child.name,
+                                "status": "error",
+                                "enabled": False,
+                                "revision": 0,
+                                "error": "Invalid rocko-app.json manifest",
+                            }
+                        )
+            return {
+                "apps_root": str(self.apps_root),
+                "apps": apps,
+                "bundled_apps": self.list_bundled_apps(),
+                "next_cursor": None,
+            }
+
+    def get_app(self, app_id: str, *, since_revision: int | None = None) -> dict[str, Any]:
+        with self._lock:
+            app_dir = self._app_dir(app_id)
+            if not (app_dir / "rocko-app.json").is_file():
+                raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+            detail = self._summarize_installed_app(app_dir, include_state=True)
+            if since_revision is not None and detail["state_revision"] <= since_revision:
+                detail["unchanged"] = True
+            else:
+                detail["unchanged"] = False
+            return detail
+
+    def ensure_bundled_app_installed(self, app_id: str) -> dict[str, Any] | None:
+        """Install a bundled starter app if it exists and is not yet installed."""
+        bundled_dir = self.bundled_root / app_id
+        if not (bundled_dir / "rocko-app.json").is_file():
+            return None
+        with self._lock:
+            target = self._app_dir(app_id)
+            if (target / "rocko-app.json").is_file():
+                return self._summarize_installed_app(target, include_state=False)
+            plan = self.preflight(source_kind="bundled", bundled_app_id=app_id, principal_id="system")
+            return self.install(plan_id=plan["plan_id"], principal_id="system")
+
+    def _prune_expired_plans(self) -> None:
+        now = time.time()
+        expired = [pid for pid, plan in self._plans.items() if plan.expires_at <= now]
+        for pid in expired:
+            plan = self._plans.pop(pid, None)
+            if plan is not None and plan.staging_dir.exists():
+                shutil.rmtree(plan.staging_dir, ignore_errors=True)
+
+    def _copy_distributable_tree(self, src_dir: Path, dst_dir: Path) -> int:
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        total = 0
+        for rel_posix, raw in collect_distributable_files(src_dir):
+            out = dst_dir / rel_posix
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(raw)
+            total += len(raw)
+        return total
+
+    def _default_github_fetch(
+        self, repo_url: str, ref: str | None
+    ) -> tuple[bytes, str, str]:
+        owner, repo, parsed_ref = parse_github_app_url(repo_url, ref_override=ref)
+        opener = urllib.request.build_opener(_AllowedHostRedirectHandler())
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "Agent-Rocko-Apps/1",
+        }
+        # 1. Resolve ref -> exact 40-char commit SHA
+        ref_query = parsed_ref
+        if not ref_query:
+            meta_req = urllib.request.Request(
+                f"https://api.github.com/repos/{owner}/{repo}", headers=headers
+            )
+            with opener.open(meta_req, timeout=20) as resp:
+                meta = json.loads(resp.read(1024 * 1024).decode("utf-8"))
+                ref_query = str(meta.get("default_branch") or "main")
+        commit_req = urllib.request.Request(
+            f"https://api.github.com/repos/{owner}/{repo}/commits/{urllib.parse.quote(ref_query, safe='')}",
+            headers=headers,
+        )
+        with opener.open(commit_req, timeout=20) as resp:
+            commit_data = json.loads(resp.read(1024 * 1024).decode("utf-8"))
+            sha = str(commit_data.get("sha") or "").lower()
+        if len(sha) != 40:
+            raise RockoAppError("apps.unsafe_source", "Could not resolve commit SHA from GitHub")
+        # 2. Download exact-SHA tarball with streaming ceiling
+        tar_url = f"https://api.github.com/repos/{owner}/{repo}/tarball/{sha}"
+        tar_req = urllib.request.Request(tar_url, headers=headers)
+        buf = bytearray()
+        with opener.open(tar_req, timeout=60) as resp:
+            while True:
+                chunk = resp.read(65_536)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                if len(buf) > MAX_ARCHIVE_COMPRESSED_BYTES:
+                    raise RockoAppError(
+                        "apps.too_large",
+                        "Repository archive exceeds 50 MiB limit",
+                        status=413,
+                    )
+        return bytes(buf), f"{owner}/{repo}", sha
+
+    def preflight(
+        self,
+        *,
+        source_kind: str,
+        principal_id: str,
+        bundled_app_id: str | None = None,
+        local_path: str | None = None,
+        repo_url: str | None = None,
+        ref: str | None = None,
+    ) -> dict[str, Any]:
+        """Stage and validate a candidate app without running any app code."""
+        with self._lock:
+            self._prune_expired_plans()
+            op_id = f"plan-{uuid.uuid4().hex[:16]}"
+            staging_dir = self._staging_root / op_id
+            staging_dir.mkdir(parents=True, exist_ok=True)
+            download_bytes: int | None = None
+            source_commit: str | None = None
+            source_label = ""
+            try:
+                if source_kind == "bundled":
+                    if not bundled_app_id or not APP_ID_PATTERN.fullmatch(bundled_app_id):
+                        raise RockoAppError("apps.invalid_request", "Valid bundled app_id is required")
+                    src = self.bundled_root / bundled_app_id
+                    if not (src / "rocko-app.json").is_file():
+                        raise RockoAppError(
+                            "apps.not_found", f"Bundled app '{bundled_app_id}' not found", status=404
+                        )
+                    download_bytes = self._copy_distributable_tree(src, staging_dir)
+                    source_label = f"bundled:{bundled_app_id}"
+                elif source_kind == "local":
+                    if not local_path:
+                        raise RockoAppError("apps.invalid_request", "local_path is required")
+                    src = Path(local_path).resolve()
+                    if not (src / "rocko-app.json").is_file():
+                        raise RockoAppError(
+                            "apps.invalid_manifest", "No rocko-app.json found in local_path"
+                        )
+                    download_bytes = self._copy_distributable_tree(src, staging_dir)
+                    source_label = str(src)
+                elif source_kind == "github":
+                    if not repo_url:
+                        raise RockoAppError("apps.invalid_request", "repo_url is required")
+                    parse_github_app_url(repo_url, ref_override=ref)
+                    if self._github_fetcher is not None:
+                        archive_bytes, slug, sha = self._github_fetcher(repo_url)
+                        source_label = slug
+                        source_commit = sha
+                    else:
+                        try:
+                            archive_bytes, slug, sha = self._default_github_fetch(repo_url, ref)
+                        except RockoAppError:
+                            raise
+                        except urllib.error.HTTPError as exc:
+                            raise RockoAppError(
+                                "apps.github_error",
+                                f"GitHub request failed with HTTP {exc.code}",
+                                status=502 if exc.code >= 500 else 400,
+                            ) from exc
+                        except Exception as exc:
+                            raise RockoAppError(
+                                "apps.github_error", f"Could not fetch GitHub repository: {exc}", status=502
+                            ) from exc
+                        source_label = slug
+                        source_commit = sha
+                    download_bytes = len(archive_bytes)
+                    extract_safe_archive(archive_bytes, staging_dir, kind="tar.gz")
+                else:
+                    raise RockoAppError("apps.invalid_request", f"Unsupported source_kind: {source_kind}")
+
+                manifest = load_manifest_file(staging_dir / "rocko-app.json")
+                ui_target = (staging_dir / manifest.ui_entrypoint).resolve()
+                if staging_dir.resolve() not in ui_target.parents or not ui_target.is_file():
+                    raise RockoAppError(
+                        "apps.invalid_manifest",
+                        f"Declared UI entrypoint '{manifest.ui_entrypoint}' is missing",
+                    )
+                if manifest.python is not None:
+                    py_target = (staging_dir / manifest.python.entrypoint).resolve()
+                    if staging_dir.resolve() not in py_target.parents or not py_target.is_file():
+                        raise RockoAppError(
+                            "apps.invalid_manifest",
+                            f"Declared Python entrypoint '{manifest.python.entrypoint}' is missing",
+                        )
+                digest = compute_directory_digest(staging_dir)
+                comp_res = self.resolver.resolve_components(manifest).as_dict()
+                now = time.time()
+                plan = _StagedPlan(
+                    plan_id=op_id,
+                    app_id=manifest.app_id,
+                    principal_id=principal_id,
+                    source_kind=source_kind,
+                    source_label=source_label,
+                    source_commit=source_commit,
+                    staging_dir=staging_dir,
+                    manifest=manifest,
+                    content_sha256=digest,
+                    download_bytes=download_bytes,
+                    component_resolution=comp_res,
+                    created_at=now,
+                    expires_at=now + PLAN_TTL_SECONDS,
+                )
+                self._plans[op_id] = plan
+                already_installed = (self.apps_root / manifest.app_id / "rocko-app.json").is_file()
+                return {
+                    "plan_id": op_id,
+                    "app_id": manifest.app_id,
+                    "name": manifest.name,
+                    "version": manifest.version,
+                    "description": manifest.description,
+                    "schema_version": manifest.schema_version,
+                    "tier": manifest.tier,
+                    "isolate_from_shared": manifest.isolate_from_shared,
+                    "permissions": list(manifest.permissions),
+                    "uses_rocko_components": list(manifest.uses_rocko_components),
+                    "installed_components": comp_res["installed_components"],
+                    "missing_components": comp_res["missing_components"],
+                    "python_requirements": (
+                        list(manifest.python.requirements) if manifest.python else []
+                    ),
+                    "tools": [t.as_dict() for t in manifest.tools],
+                    "source_kind": source_kind,
+                    "source_label": source_label,
+                    "source_commit": source_commit,
+                    "content_sha256": digest,
+                    "download_bytes": download_bytes,
+                    "already_installed": already_installed,
+                    "expires_at": int(plan.expires_at),
+                }
+            except Exception:
+                shutil.rmtree(staging_dir, ignore_errors=True)
+                raise
+
+    def install(
+        self,
+        *,
+        plan_id: str,
+        principal_id: str,
+        install_packages: bool = True,
+    ) -> dict[str, Any]:
+        """Atomically install a preflighted plan into <apps_root>/<app_id>."""
+        with self._lock:
+            self._prune_expired_plans()
+            plan = self._plans.get(plan_id)
+            if plan is None:
+                raise RockoAppError(
+                    "apps.conflict", "Install plan was not found or has expired; run preflight again", status=409
+                )
+            if plan.principal_id != principal_id:
+                raise RockoAppError("apps.forbidden", "Install plan belongs to another principal", status=403)
+            target = self._app_dir(plan.app_id)
+            if target.exists():
+                raise RockoAppError(
+                    "apps.conflict",
+                    f"App '{plan.app_id}' is already installed; remove it first before reinstalling",
+                    status=409,
+                )
+
+            self._tx_root.mkdir(parents=True, exist_ok=True)
+            tx_file = self._tx_root / f"{plan.plan_id}.json"
+            tx_file.write_text(
+                json.dumps(
+                    {
+                        "operation": "install",
+                        "plan_id": plan.plan_id,
+                        "app_id": plan.app_id,
+                        "content_sha256": plan.content_sha256,
+                        "started_at_ns": time.time_ns(),
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            try:
+                # Provision isolated SQLite DB & runtime inside staging before atomic rename
+                _init_app_sqlite(plan.staging_dir / "data" / "app.sqlite3")
+                runtime_lock = self.resolver.provision_runtime(
+                    plan.staging_dir, plan.manifest, install_packages=install_packages
+                )
+                receipt = {
+                    "schema_version": 1,
+                    "app_id": plan.app_id,
+                    "version": plan.manifest.version,
+                    "revision": 1,
+                    "enabled": True,
+                    "content_sha256": plan.content_sha256,
+                    "source_kind": plan.source_kind,
+                    "source_label": plan.source_label,
+                    "source_commit": plan.source_commit,
+                    "installed_by": principal_id,
+                    "installed_at_ns": time.time_ns(),
+                    "runtime_tier": plan.manifest.tier,
+                    "venv_created": bool(runtime_lock.get("venv_created")),
+                }
+                self._write_install_receipt(plan.staging_dir, receipt)
+                os.replace(plan.staging_dir, target)
+                self._plans.pop(plan_id, None)
+            finally:
+                tx_file.unlink(missing_ok=True)
+            return self._summarize_installed_app(target, include_state=False)
+
+    def enable(
+        self,
+        *,
+        app_id: str,
+        enabled: bool,
+        expected_revision: int | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            app_dir = self._app_dir(app_id)
+            if not (app_dir / "rocko-app.json").is_file():
+                raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+            receipt = self._read_install_receipt(app_dir)
+            current_rev = int(receipt.get("revision", 1))
+            if expected_revision is not None and current_rev != expected_revision:
+                raise RockoAppError(
+                    "apps.conflict",
+                    f"App revision mismatch ({current_rev} != {expected_revision})",
+                    status=409,
+                )
+            receipt["enabled"] = bool(enabled)
+            receipt["revision"] = current_rev + 1
+            self._write_install_receipt(app_dir, receipt)
+            return self._summarize_installed_app(app_dir, include_state=False)
+
+    def remove(
+        self,
+        *,
+        app_id: str,
+        expected_revision: int | None = None,
+    ) -> dict[str, Any]:
+        """Atomically move apps/<app_id>/ into .trash and delete it cleanly. Never touches shared components."""
+        with self._lock:
+            app_dir = self._app_dir(app_id)
+            if not app_dir.is_dir():
+                raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+            receipt = self._read_install_receipt(app_dir)
+            current_rev = int(receipt.get("revision", 1))
+            if expected_revision is not None and current_rev != expected_revision:
+                raise RockoAppError(
+                    "apps.conflict",
+                    f"App revision mismatch ({current_rev} != {expected_revision})",
+                    status=409,
+                )
+            data_bytes = _directory_size_bytes(app_dir / "data")
+            total_bytes = _directory_size_bytes(app_dir)
+            self._trash_root.mkdir(parents=True, exist_ok=True)
+            op_id = f"rm-{app_id}-{uuid.uuid4().hex[:10]}"
+            trash_dir = self._trash_root / op_id
+            os.replace(app_dir, trash_dir)
+            shutil.rmtree(trash_dir, ignore_errors=False)
+            return {
+                "removed": True,
+                "app_id": app_id,
+                "deleted_data_bytes": data_bytes,
+                "deleted_total_bytes": total_bytes,
+                "shared_components_untouched": True,
+            }
+
+    def scaffold_app(
+        self,
+        *,
+        app_id: str,
+        name: str,
+        description: str = "A custom Rocko App.",
+        tier: int = 0,
+        uses_rocko_components: list[str] | None = None,
+        python_requirements: list[str] | None = None,
+        isolate_from_shared: bool = False,
+        principal_id: str = "local",
+    ) -> dict[str, Any]:
+        """Create a ready-to-run local starter Rocko App under apps/<app_id>/."""
+        if not APP_ID_PATTERN.fullmatch(app_id):
+            raise RockoAppError("apps.invalid_request", "app_id must match ^[a-z0-9][a-z0-9-]{1,63}$")
+        if tier not in (0, 1, 2):
+            raise RockoAppError("apps.invalid_request", "tier must be 0, 1, or 2")
+        comps = list(uses_rocko_components or [])
+        reqs = list(python_requirements or [])
+        perms = ["data.read", "data.write"]
+        if comps:
+            perms.append("component.use")
+        manifest_obj: dict[str, Any] = {
+            "schema_version": 1,
+            "app_id": app_id,
+            "name": name.strip() or app_id,
+            "version": "0.1.0",
+            "description": description.strip() or "A custom Rocko App.",
+            "tier": tier,
+            "uses_rocko_components": comps,
+            "isolate_from_shared": bool(isolate_from_shared),
+            "ui": {"entrypoint": "ui/index.html"},
+            "permissions": perms,
+            "tools": [
+                {
+                    "name": "get_state",
+                    "description": "Read the app's persisted JSON state.",
+                    "handler": "state.get",
+                    "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "permissions": ["data.read"],
+                },
+                {
+                    "name": "save_state",
+                    "description": "Update the app's persisted JSON state.",
+                    "handler": "state.put",
+                    "input_schema": {
+                        "type": "object",
+                        "properties": {
+                            "state": {"type": "object", "properties": {}, "additionalProperties": False}
+                        },
+                        "additionalProperties": False,
+                    },
+                    "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "permissions": ["data.write"],
+                },
+            ],
+            "source": {"kind": "local"},
+        }
+        if tier in (1, 2):
+            manifest_obj["python"] = {
+                "version": "3.14.7",
+                "entrypoint": "src/main.py",
+                "requirements": reqs,
+            }
+            manifest_obj["tools"].append(
+                {
+                    "name": "run_action",
+                    "description": "Execute a custom Python tool inside the isolated app runtime.",
+                    "handler": "python",
+                    "input_schema": {
+                        "type": "object",
+                        "properties": {"payload": {"type": "string", "maxLength": 4000}},
+                        "additionalProperties": False,
+                    },
+                    "output_schema": {
+                        "type": "object",
+                        "properties": {"echo": {"type": "string"}},
+                        "additionalProperties": False,
+                    },
+                    "permissions": ["data.read"],
+                }
+            )
+        validate_manifest_dict(manifest_obj, expected_app_id=app_id)
+        with self._lock:
+            staging = self._staging_root / f"scaffold-{uuid.uuid4().hex[:12]}"
+            staging.mkdir(parents=True, exist_ok=True)
+            try:
+                (staging / "rocko-app.json").write_text(
+                    json.dumps(manifest_obj, indent=2) + "\n", encoding="utf-8"
+                )
+                (staging / "ui").mkdir(parents=True, exist_ok=True)
+                (staging / "ui" / "index.html").write_text(
+                    _default_starter_html(app_id, name.strip() or app_id), encoding="utf-8"
+                )
+                (staging / "ui" / "app.js").write_text(_default_starter_js(app_id), encoding="utf-8")
+                if tier in (1, 2):
+                    (staging / "src").mkdir(parents=True, exist_ok=True)
+                    (staging / "src" / "main.py").write_text(_default_starter_py(), encoding="utf-8")
+                (staging / "README.md").write_text(
+                    f"# {name.strip() or app_id}\n\n{description.strip()}\n", encoding="utf-8"
+                )
+                plan = self.preflight(
+                    source_kind="local", local_path=str(staging), principal_id=principal_id
+                )
+                return self.install(
+                    plan_id=plan["plan_id"],
+                    principal_id=principal_id,
+                    install_packages=False,
+                )
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
+
+    def wrap_github_repo(
+        self,
+        *,
+        app_id: str,
+        name: str,
+        repo_url: str,
+        upstream_commit: str | None = None,
+        isolate_from_shared: bool = True,
+        python_requirements: list[str] | None = None,
+        principal_id: str = "local",
+    ) -> dict[str, Any]:
+        """Create an isolated Rocko App wrapper around an external GitHub repository."""
+        owner, repo, _ref = parse_github_app_url(repo_url)
+        slug = f"{owner}/{repo}"
+        commit = (upstream_commit or ("0" * 40)).lower()
+        if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+            raise RockoAppError("apps.invalid_request", "upstream_commit must be 40 hex chars")
+        reqs = list(python_requirements or [])
+        tier = 2 if reqs else 0
+        manifest_obj: dict[str, Any] = {
+            "schema_version": 1,
+            "app_id": app_id,
+            "name": name.strip() or repo,
+            "version": "0.1.0",
+            "description": f"Isolated Rocko App wrapper for {slug}.",
+            "tier": tier,
+            "uses_rocko_components": [],
+            "isolate_from_shared": bool(isolate_from_shared) if tier == 2 else False,
+            "ui": {"entrypoint": "ui/index.html"},
+            "permissions": ["data.read", "data.write"],
+            "tools": [
+                {
+                    "name": "get_wrapper_state",
+                    "description": "Read wrapper configuration and saved job notes.",
+                    "handler": "state.get",
+                    "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "permissions": ["data.read"],
+                },
+                {
+                    "name": "save_wrapper_state",
+                    "description": "Save wrapper configuration and job notes.",
+                    "handler": "state.put",
+                    "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "permissions": ["data.write"],
+                },
+            ],
+            "source": {
+                "kind": "wrapped",
+                "upstream_repository": slug,
+                "upstream_commit": commit,
+            },
+        }
+        if tier == 2:
+            manifest_obj["python"] = {
+                "version": "3.14.7",
+                "entrypoint": "src/main.py",
+                "requirements": reqs,
+            }
+        validate_manifest_dict(manifest_obj, expected_app_id=app_id)
+        with self._lock:
+            staging = self._staging_root / f"wrap-{uuid.uuid4().hex[:12]}"
+            staging.mkdir(parents=True, exist_ok=True)
+            try:
+                (staging / "rocko-app.json").write_text(
+                    json.dumps(manifest_obj, indent=2) + "\n", encoding="utf-8"
+                )
+                (staging / "ui").mkdir(parents=True, exist_ok=True)
+                (staging / "ui" / "index.html").write_text(
+                    _default_starter_html(app_id, f"{name.strip() or repo} (Wrapped)"),
+                    encoding="utf-8",
+                )
+                (staging / "ui" / "app.js").write_text(_default_starter_js(app_id), encoding="utf-8")
+                (staging / "upstream").mkdir(parents=True, exist_ok=True)
+                (staging / "upstream" / "UPSTREAM.json").write_text(
+                    json.dumps({"repository": slug, "commit": commit, "url": f"https://github.com/{slug}"}, indent=2)
+                    + "\n",
+                    encoding="utf-8",
+                )
+                if tier == 2:
+                    (staging / "src").mkdir(parents=True, exist_ok=True)
+                    (staging / "src" / "main.py").write_text(_default_starter_py(), encoding="utf-8")
+                plan = self.preflight(
+                    source_kind="local", local_path=str(staging), principal_id=principal_id
+                )
+                return self.install(
+                    plan_id=plan["plan_id"],
+                    principal_id=principal_id,
+                    install_packages=False,
+                )
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
+
+    def invoke(
+        self,
+        *,
+        app_id: str,
+        tool: str,
+        arguments: Mapping[str, Any] | None = None,
+        actor: Mapping[str, str] | None = None,
+        expected_revision: int | None = None,
+        timeout_seconds: float = DEFAULT_INVOKE_TIMEOUT_S,
+    ) -> dict[str, Any]:
+        """Single shared execution path for Canvas UI and Rocko/sub-orq/worker agents."""
+        args = dict(arguments) if isinstance(arguments, Mapping) else {}
+        actor_info = {
+            "kind": str((actor or {}).get("kind") or "human"),
+            "id": str((actor or {}).get("id") or "local"),
+            "label": str((actor or {}).get("label") or "You"),
+        }
+        with self._lock:
+            app_dir = self._app_dir(app_id)
+            if not (app_dir / "rocko-app.json").is_file():
+                raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+            receipt = self._read_install_receipt(app_dir)
+            if not receipt.get("enabled", True):
+                raise RockoAppError("apps.conflict", f"App '{app_id}' is disabled", status=409)
+            manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_id)
+            tool_spec = manifest.tool_by_name(tool)
+            if tool_spec is None:
+                raise RockoAppError("apps.not_found", f"Tool '{tool}' is not declared by '{app_id}'", status=404)
+            db_path = app_dir / "data" / "app.sqlite3"
+            if not db_path.is_file():
+                _init_app_sqlite(db_path)
+
+            if tool_spec.handler == "state.get":
+                state_info = _read_app_state(db_path)
+                return {
+                    "ok": True,
+                    "app_id": app_id,
+                    "tool": tool,
+                    "actor": actor_info,
+                    "state_revision": state_info["state_revision"],
+                    "result": state_info["state"],
+                    "recent_activity": state_info["recent_activity"],
+                }
+
+            if tool_spec.handler == "state.put":
+                current = _read_app_state(db_path)
+                if "state" in args and isinstance(args["state"], Mapping):
+                    merged = dict(args["state"])
+                elif "patch" in args and isinstance(args["patch"], Mapping):
+                    merged = {**current["state"], **args["patch"]}
+                else:
+                    merged = {**current["state"], **args}
+                updated = _mutate_app_state(
+                    db_path,
+                    new_state=merged,
+                    actor=actor_info,
+                    tool=tool,
+                    summary=f"{actor_info['label']} called {tool}",
+                    expected_revision=expected_revision,
+                )
+                return {
+                    "ok": True,
+                    "app_id": app_id,
+                    "tool": tool,
+                    "actor": actor_info,
+                    "state_revision": updated["state_revision"],
+                    "result": updated["state"],
+                    "recent_activity": updated["recent_activity"],
+                }
+
+            if tool_spec.handler == "state.delete":
+                updated = _mutate_app_state(
+                    db_path,
+                    new_state={},
+                    actor=actor_info,
+                    tool=tool,
+                    summary=f"{actor_info['label']} cleared state via {tool}",
+                    expected_revision=expected_revision,
+                )
+                return {
+                    "ok": True,
+                    "app_id": app_id,
+                    "tool": tool,
+                    "actor": actor_info,
+                    "state_revision": updated["state_revision"],
+                    "result": updated["state"],
+                    "recent_activity": updated["recent_activity"],
+                }
+
+            # Python handler (Tiers 1 & 2)
+            validated_args = validate_tool_arguments(tool_spec.input_schema, args)
+            comp_res = self.resolver.resolve_components(manifest)
+            if comp_res.missing:
+                raise RockoAppError(
+                    "apps.missing_components",
+                    "Install required Rocko components before running this app",
+                    status=409,
+                    details={"missing_components": list(comp_res.missing)},
+                )
+            job_id = f"job-{uuid.uuid4().hex[:12]}"
+            cmd, env = self.resolver.build_python_launch(
+                app_dir,
+                manifest,
+                db_path=db_path,
+                job_id=job_id,
+                read_only=tool_spec.read_only,
+            )
+            stdin_payload = (
+                json.dumps(
+                    {"protocol": 1, "job_id": job_id, "tool": tool, "arguments": validated_args},
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                )
+                + "\n"
+            ).encode("utf-8")
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    input=stdin_payload,
+                    cwd=str(app_dir),
+                    env=env,
+                    capture_output=True,
+                    timeout=max(1.0, min(60.0, float(timeout_seconds))),
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise RockoAppError(
+                    "apps.timeout", f"App tool '{tool}' exceeded timeout", status=504
+                ) from exc
+            if len(proc.stdout) > MAX_INVOKE_STDOUT_BYTES:
+                raise RockoAppError("apps.too_large", "App tool stdout exceeded 40 KiB limit", status=502)
+            lines = [ln for ln in proc.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+            if len(lines) != 1:
+                raise RockoAppError(
+                    "apps.protocol_error",
+                    f"App tool '{tool}' returned malformed protocol output (exit={proc.returncode})",
+                    status=502,
+                )
+            try:
+                resp = json.loads(lines[0])
+            except json.JSONDecodeError as exc:
+                raise RockoAppError("apps.protocol_error", "App tool returned invalid JSON", status=502) from exc
+            if not isinstance(resp, dict) or resp.get("protocol") != 1 or resp.get("job_id") != job_id:
+                raise RockoAppError("apps.protocol_error", "App tool response header mismatch", status=502)
+            if not resp.get("ok"):
+                err = resp.get("error") or {}
+                raise RockoAppError(
+                    str(err.get("code") or "apps.tool_error"),
+                    str(err.get("message") or "App tool failed"),
+                    status=400,
+                )
+            state_info = _read_app_state(db_path)
+            return {
+                "ok": True,
+                "app_id": app_id,
+                "tool": tool,
+                "job_id": job_id,
+                "actor": actor_info,
+                "state_revision": state_info["state_revision"],
+                "result": resp.get("result"),
+                "recent_activity": state_info["recent_activity"],
+            }
+
+    def read_public_asset(self, app_id: str, relative_path: str) -> tuple[bytes, str]:
+        """Safely read an allowlisted static asset beneath apps/<app_id>/ui/."""
+        app_dir = self._app_dir(app_id)
+        if not (app_dir / "rocko-app.json").is_file():
+            raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+        manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_id)
+        ui_root = (app_dir / "ui").resolve()
+        cleaned = (relative_path or "").lstrip("/")
+        if not cleaned:
+            target = (app_dir / manifest.ui_entrypoint).resolve()
+        else:
+            safe_rel = validate_safe_relative_path(cleaned, field="asset_path", max_len=256)
+            target = (ui_root / safe_rel).resolve()
+        if target != ui_root and ui_root not in target.parents:
+            raise RockoAppError("apps.forbidden", "Asset path escapes ui/ root", status=403)
+        if target.is_symlink() or not target.is_file():
+            raise RockoAppError("apps.not_found", "App asset not found", status=404)
+        ext = target.suffix.lower()
+        mime = ALLOWED_ASSET_EXTENSIONS.get(ext)
+        if mime is None:
+            raise RockoAppError("apps.unsupported_media_type", f"Asset type '{ext}' is not allowlisted", status=415)
+        size = target.stat().st_size
+        if size > MAX_PUBLIC_ASSET_BYTES:
+            raise RockoAppError("apps.too_large", "App asset exceeds 2 MiB limit", status=413)
+        return target.read_bytes(), mime
+
+    def search_github_apps(
+        self,
+        *,
+        query: str = "",
+        topic: str = DEFAULT_GITHUB_TOPIC,
+        page: int = 1,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Search GitHub repositories tagged with topic:agent-rocko-app (untrusted metadata)."""
+        cleaned_query = str(query or "").strip()[:200]
+        cleaned_topic = str(topic or DEFAULT_GITHUB_TOPIC).strip().lower()
+        if not cleaned_topic or not APP_ID_PATTERN.fullmatch(cleaned_topic):
+            cleaned_topic = DEFAULT_GITHUB_TOPIC
+        safe_page = max(1, min(100, int(page)))
+        safe_limit = max(1, min(50, int(limit)))
+        if self._github_searcher is not None:
+            return self._github_searcher(cleaned_query, safe_page, safe_limit)
+        q_expr = f"topic:{cleaned_topic}" + (f" {cleaned_query}" if cleaned_query else "")
+        params = urllib.parse.urlencode(
+            {"q": q_expr, "sort": "updated", "order": "desc", "per_page": safe_limit, "page": safe_page}
+        )
+        req = urllib.request.Request(
+            f"https://api.github.com/search/repositories?{params}",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "Agent-Rocko-Apps/1",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            raise RockoAppError(
+                "apps.github_rate_limited" if exc.code in (403, 429) else "apps.github_error",
+                f"GitHub search failed with HTTP {exc.code}",
+                status=429 if exc.code in (403, 429) else 502,
+                details={"retry_after": retry_after} if retry_after else None,
+            ) from exc
+        except Exception as exc:
+            raise RockoAppError("apps.github_error", f"GitHub search failed: {exc}", status=502) from exc
+        raw_items = data.get("items") if isinstance(data, Mapping) else []
+        filtered: list[dict[str, Any]] = []
+        for item in raw_items or []:
+            if not isinstance(item, Mapping):
+                continue
+            topics = [str(t).lower() for t in (item.get("topics") or [])]
+            if cleaned_topic not in topics:
+                continue
+            filtered.append(
+                {
+                    "full_name": item.get("full_name"),
+                    "description": item.get("description") or "",
+                    "html_url": item.get("html_url"),
+                    "default_branch": item.get("default_branch") or "main",
+                    "topics": topics,
+                    "stars": int(item.get("stargazers_count") or 0),
+                    "license": (item.get("license") or {}).get("spdx_id")
+                    if isinstance(item.get("license"), Mapping)
+                    else None,
+                    "updated_at": item.get("updated_at"),
+                    "archived": bool(item.get("archived")),
+                }
+            )
+        return {
+            "untrusted": True,
+            "topic": cleaned_topic,
+            "query": cleaned_query,
+            "items": filtered[:safe_limit],
+            "total_count": int(data.get("total_count", len(filtered))) if isinstance(data, Mapping) else len(filtered),
+            "incomplete_results": bool(data.get("incomplete_results")) if isinstance(data, Mapping) else False,
+            "page": safe_page,
+            "has_next_page": len(filtered) >= safe_limit,
+        }
+
+    def publish_preview(
+        self,
+        *,
+        app_id: str,
+        repo_name: str | None = None,
+        description: str | None = None,
+        visibility: str = "public",
+    ) -> dict[str, Any]:
+        """Collect distributable files, scan for secrets, and preview a GitHub publish."""
+        with self._lock:
+            app_dir = self._app_dir(app_id)
+            manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_id)
+            files = collect_distributable_files(app_dir)
+            secret_findings = scan_distributable_files_for_secrets(files)
+            clean_repo = (repo_name or app_id).strip()
+            clean_desc = strip_ai_contributor_trailers(
+                (description if description is not None else manifest.description) or manifest.name
+            ).strip()
+            commit_msg = strip_ai_contributor_trailers(
+                f"Publish Rocko App {manifest.name} v{manifest.version}"
+            ).strip()
+            return {
+                "app_id": manifest.app_id,
+                "name": manifest.name,
+                "version": manifest.version,
+                "repo_name": clean_repo,
+                "description": clean_desc,
+                "visibility": "private" if visibility == "private" else "public",
+                "topic": DEFAULT_GITHUB_TOPIC,
+                "commit_message": commit_msg,
+                "files": [{"path": p, "bytes": len(b)} for p, b in files],
+                "excluded_private_dirs": sorted(PRIVATE_TOP_LEVEL_DIRS),
+                "secret_findings": secret_findings,
+                "publish_blocked": len(secret_findings) > 0,
+                "attribution_clean": True,
+            }
+
+    def publish(
+        self,
+        *,
+        app_id: str,
+        repo_name: str | None = None,
+        description: str | None = None,
+        visibility: str = "public",
+    ) -> dict[str, Any]:
+        """Publish distributable app files via the configured GitHub publisher (blocks on secrets)."""
+        preview = self.publish_preview(
+            app_id=app_id,
+            repo_name=repo_name,
+            description=description,
+            visibility=visibility,
+        )
+        if preview["publish_blocked"]:
+            raise RockoAppError(
+                "apps.secret_detected",
+                "Publish blocked: potential secret found in distributable files",
+                status=400,
+                details={"secret_findings": preview["secret_findings"]},
+            )
+        app_dir = self._app_dir(app_id)
+        files = collect_distributable_files(app_dir)
+        payload = {
+            **preview,
+            "file_contents": [
+                {"path": p, "content_bytes": b} for p, b in files
+            ],
+        }
+        if self._github_publisher is None:
+            raise RockoAppError(
+                "apps.github_not_connected",
+                "Connect a GitHub account in Settings -> Connections before publishing apps",
+                status=503,
+            )
+        receipt = self._github_publisher(payload)
+        return {
+            "published": True,
+            "app_id": app_id,
+            "topic": DEFAULT_GITHUB_TOPIC,
+            "attribution_clean": True,
+            **receipt,
+        }
+
+
+def _default_starter_html(app_id: str, title: str) -> str:
+    safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>{safe_title}</title>
+  <style>
+    body {{ font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 16px; background: #0f141d; color: #e8eef7; }}
+    .card {{ background: #161d29; border: 1px solid #2a3548; border-radius: 10px; padding: 14px; max-width: 720px; }}
+    h1 {{ font-size: 18px; margin: 0 0 8px; }}
+    textarea {{ width: 100%; min-height: 120px; background: #0b1018; color: #e8eef7; border: 1px solid #2a3548; border-radius: 6px; padding: 8px; box-sizing: border-box; }}
+    button {{ margin-top: 8px; background: #2f6feb; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 600; }}
+    .meta {{ font-size: 12px; color: #96a5bc; margin-top: 8px; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>{safe_title}</h1>
+    <textarea id="note" placeholder="Shared notes editable by you and Rocko..."></textarea>
+    <div><button id="save-btn" type="button">Save state</button></div>
+    <div class="meta" id="status">Connecting to Rocko bridge...</div>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
+"""
+
+
+def _default_starter_js(app_id: str) -> str:
+    return f"""const APP_ID = {json.dumps(app_id)};
+let sessionNonce = null;
+let hostOrigin = "*";
+let stateRevision = 1;
+const noteEl = document.getElementById("note");
+const statusEl = document.getElementById("status");
+const saveBtn = document.getElementById("save-btn");
+
+window.addEventListener("message", (event) => {{
+  const msg = event.data;
+  if (!msg || msg.protocol !== "rocko-app-bridge" || msg.version !== 1 || msg.app_id !== APP_ID) return;
+  if (msg.type === "host.init") {{
+    sessionNonce = msg.session_nonce;
+    hostOrigin = msg.host_origin || "*";
+    stateRevision = msg.state_revision || 1;
+    noteEl.value = (msg.initial_state && msg.initial_state.note) || "";
+    statusEl.textContent = `Connected · rev ${{stateRevision}}`;
+  }} else if (msg.type === "host.state.changed") {{
+    stateRevision = msg.state_revision || stateRevision;
+    if (msg.state && typeof msg.state.note === "string") noteEl.value = msg.state.note;
+    const who = (msg.actor && msg.actor.label) || "Host";
+    statusEl.textContent = `Updated by ${{who}} · rev ${{stateRevision}}`;
+  }} else if (msg.type === "host.invoke.result") {{
+    stateRevision = msg.state_revision || stateRevision;
+    statusEl.textContent = `Saved · rev ${{stateRevision}}`;
+  }} else if (msg.type === "host.invoke.error") {{
+    statusEl.textContent = `Error: ${{msg.message || msg.code}}`;
+  }}
+}});
+
+saveBtn.addEventListener("click", () => {{
+  if (!sessionNonce) return;
+  window.parent.postMessage({{
+    protocol: "rocko-app-bridge",
+    version: 1,
+    type: "app.invoke",
+    app_id: APP_ID,
+    session_nonce: sessionNonce,
+    request_id: `req-${{Date.now()}}`,
+    tool: "save_state",
+    arguments: {{ note: noteEl.value }},
+    expected_revision: stateRevision,
+  }}, hostOrigin);
+}});
+
+window.parent.postMessage({{ protocol: "rocko-app-bridge", version: 1, type: "app.ready", app_id: APP_ID }}, "*");
+"""
+
+
+def _default_starter_py() -> str:
+    return """\"\"\"Starter isolated Python tool handler for a Rocko App.\"\"\"
+from __future__ import annotations
+
+def invoke(tool: str, arguments: dict, context: dict) -> dict:
+    if tool == "run_action":
+        return {"echo": str(arguments.get("payload", ""))}
+    raise ValueError(f"Unsupported tool: {tool}")
+"""
+
+
+__all__ = [
+    "ALLOWED_ASSET_EXTENSIONS",
+    "MAX_PUBLIC_ASSET_BYTES",
+    "RockoAppsHost",
+]

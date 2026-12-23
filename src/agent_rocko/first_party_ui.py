@@ -103,6 +103,8 @@ def _page_poll(marked: bool, method: str, path: str, query: str) -> bool:
     except Exception:
         return False
 FIRST_PARTY_UI_INITIAL_SCOPES = (
+    "apps:manage",
+    "apps:read",
     "artifacts:manage",
     "artifacts:read",
     "browser:control",

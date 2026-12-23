@@ -935,7 +935,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.166.0",  # Discovery 141: orchestrators.manage retire_capsules (Wave 17).
+        version="2.167.0",  # Discovery 142: Rocko Apps v1 (apps.read, apps.actions).
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",

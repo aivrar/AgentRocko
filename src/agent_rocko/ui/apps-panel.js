@@ -1,0 +1,1253 @@
+import { emptyState, errorState, loadingState } from "./ui-states.js";
+
+export const APP_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/;
+export const BRIDGE_VERSION = 1;
+export const APPS_PANEL_LIMITS = Object.freeze({
+  maxSearchQueryChars: 200,
+  maxUrlChars: 2048,
+  maxAppMessageBytes: 262_144,
+  maxHostMessageBytes: 1_048_576,
+  maxMessageDepth: 16,
+  maxConcurrentInvokes: 4,
+  maxQueuedInvokes: 16,
+  minFrameHeightPx: 180,
+  maxFrameHeightPx: 2400,
+  pollActiveMs: 2000,
+  pollIdleMs: 8000,
+});
+
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+
+export function validateAppId(value) {
+  return typeof value === "string" && APP_ID_PATTERN.test(value);
+}
+
+export function validateGithubRepoUrl(raw) {
+  if (typeof raw !== "string") return { ok: false, error: "Enter an HTTPS GitHub URL." };
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > APPS_PANEL_LIMITS.maxUrlChars) {
+    return { ok: false, error: "GitHub URL is empty or too long." };
+  }
+  let url;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return { ok: false, error: "Enter a valid https://github.com/owner/repo URL." };
+  }
+  if (url.protocol !== "https:" || (url.hostname !== "github.com" && url.hostname !== "www.github.com")) {
+    return { ok: false, error: "Only https://github.com/owner/repo URLs are allowed." };
+  }
+  if (url.username || url.password || url.search || url.hash || (url.port && url.port !== "443")) {
+    return { ok: false, error: "Remove credentials, query strings, ports, or fragments from the URL." };
+  }
+  const segs = url.pathname.split("/").filter(Boolean);
+  if (segs.length < 2) {
+    return { ok: false, error: "Include both owner and repository name." };
+  }
+  if (segs[1].toLowerCase().endsWith(".git")) {
+    return { ok: false, error: "Remove the trailing .git suffix from the URL." };
+  }
+  if (segs.length > 2 && !(segs.length >= 4 && segs[2] === "tree")) {
+    return { ok: false, error: "Use https://github.com/owner/repo or .../tree/ref." };
+  }
+  return { ok: true, owner: segs[0], repo: segs[1], url: trimmed };
+}
+
+function measureDepth(value, limit, depth = 0) {
+  if (depth > limit) return depth;
+  if (value && typeof value === "object") {
+    let maxD = depth;
+    const entries = Array.isArray(value) ? value : Object.values(value);
+    for (const child of entries) {
+      const d = measureDepth(child, limit, depth + 1);
+      if (d > maxD) maxD = d;
+      if (maxD > limit) return maxD;
+    }
+    return maxD;
+  }
+  return depth;
+}
+
+export function validateBridgeMessage(raw, expectedAppId, expectedNonce) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, reason: "Message must be an object" };
+  }
+  if (raw.protocol !== "rocko-app-bridge" || raw.version !== BRIDGE_VERSION) {
+    return { ok: false, reason: "Unsupported bridge protocol or version" };
+  }
+  if (raw.app_id !== expectedAppId) {
+    return { ok: false, reason: "Mismatched app_id" };
+  }
+  if (measureDepth(raw, APPS_PANEL_LIMITS.maxMessageDepth) > APPS_PANEL_LIMITS.maxMessageDepth) {
+    return { ok: false, reason: "Message nesting depth exceeded" };
+  }
+  let serialized = "";
+  try {
+    serialized = JSON.stringify(raw);
+  } catch {
+    return { ok: false, reason: "Message is not serializable" };
+  }
+  if (new TextEncoder().encode(serialized).length > APPS_PANEL_LIMITS.maxAppMessageBytes) {
+    return { ok: false, reason: "Message exceeds 256 KiB bridge limit" };
+  }
+  if (raw.type === "app.ready") {
+    return { ok: true, message: raw };
+  }
+  if (typeof raw.session_nonce !== "string" || raw.session_nonce !== expectedNonce) {
+    return { ok: false, reason: "Invalid session_nonce" };
+  }
+  if (raw.type === "app.invoke") {
+    if (typeof raw.request_id !== "string" || !REQUEST_ID_PATTERN.test(raw.request_id)) {
+      return { ok: false, reason: "Invalid request_id" };
+    }
+    if (typeof raw.tool !== "string" || !raw.tool) {
+      return { ok: false, reason: "Missing tool name" };
+    }
+    return { ok: true, message: raw };
+  }
+  if (raw.type === "app.state.request" || raw.type === "app.resize") {
+    return { ok: true, message: raw };
+  }
+  return { ok: false, reason: "Unsupported bridge message type" };
+}
+
+function generateNonce() {
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 18)}`;
+}
+
+function formatBytes(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "Unknown";
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+function tierBadgeLabel(tier, isolate) {
+  if (tier === 0) return "Tier 0 · Canvas";
+  if (tier === 1) return "Tier 1 · Shared";
+  return isolate ? "Tier 2 · Full Isolation" : "Tier 2 · Overlay";
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function unwrapResult(response) {
+  if (response && typeof response === "object" && "result" in response && response.result !== undefined) {
+    return response.result;
+  }
+  return response;
+}
+
+function apiCall(client, path, options = {}) {
+  if (typeof client?.invoke === "function") {
+    return client.invoke(path, options);
+  }
+  return client.request(path, options);
+}
+
+export function mountCanvasAppHost({
+  host,
+  app,
+  client,
+  theme = "dark",
+  density = "standard",
+  dashboardLevel = "standard",
+  onClose = null,
+  onOpenManager = null,
+  notify = null,
+}) {
+  const appId = typeof app === "string" ? app : app?.app_id;
+  if (!validateAppId(appId)) {
+    throw new TypeError("mountCanvasAppHost requires a valid app_id");
+  }
+  const appName = (typeof app === "object" && app?.name) || appId;
+  const sessionNonce = generateNonce();
+  let disposed = false;
+  let suspended = false;
+  let lastSeenRevision = (typeof app === "object" && Number(app?.state_revision)) || 0;
+  let lastChangeMs = Date.now();
+  let inFlightInvokes = 0;
+  let pollTimer = null;
+  const abortController = new AbortController();
+
+  const root = el("section", "apps-canvas-host");
+  root.setAttribute("aria-label", `${appName} app stage`);
+
+  const toolbar = el("div", "apps-canvas-toolbar");
+  const titleWrap = el("div", "apps-canvas-title-wrap");
+  const titleEl = el("strong", "apps-canvas-title", appName);
+  const actorPill = el("span", "apps-codrive-pill", "Connecting…");
+  actorPill.setAttribute("role", "status");
+  actorPill.setAttribute("aria-live", "polite");
+  actorPill.setAttribute("aria-atomic", "true");
+  titleWrap.append(titleEl, actorPill);
+
+  const actions = el("div", "apps-canvas-actions");
+  const returnFocusBtn = el("button", "apps-skip-btn", "Return to Rocko toolbar");
+  returnFocusBtn.type = "button";
+  const reloadBtn = el("button", "button secondary compact", "Reload");
+  reloadBtn.type = "button";
+  actions.append(reloadBtn);
+  if (typeof onOpenManager === "function") {
+    const mgrBtn = el("button", "button secondary compact", "Apps");
+    mgrBtn.type = "button";
+    mgrBtn.addEventListener("click", () => onOpenManager());
+    actions.append(mgrBtn);
+  }
+  if (typeof onClose === "function") {
+    const closeBtn = el("button", "button secondary compact", "Close");
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", () => onClose());
+    actions.append(closeBtn);
+  }
+  toolbar.append(titleWrap, actions);
+
+  const noticeEl = el("div", "apps-codrive-notice");
+  noticeEl.hidden = true;
+  noticeEl.setAttribute("role", "status");
+
+  const iframe = document.createElement("iframe");
+  iframe.className = "apps-canvas-iframe";
+  iframe.title = `${appName} — Rocko App`;
+  iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-downloads");
+  iframe.referrerPolicy = "no-referrer";
+  iframe.setAttribute("allow", "camera 'none'; microphone 'none'; geolocation 'none'");
+  iframe.src = `/apps/${encodeURIComponent(appId)}/`;
+
+  returnFocusBtn.addEventListener("click", () => reloadBtn.focus());
+  root.append(toolbar, noticeEl, iframe, returnFocusBtn);
+  if (host) {
+    host.replaceChildren(root);
+  }
+
+  function postToFrame(payload) {
+    if (disposed || !iframe.contentWindow) return;
+    iframe.contentWindow.postMessage(payload, "*");
+  }
+
+  function updateActorPill(actor, tool, rev) {
+    const who = (actor && actor.label) || "Ready";
+    const t = tool ? ` · ${tool}` : "";
+    actorPill.textContent = `${who}${t} · rev ${rev || 1}`;
+  }
+
+  async function fetchDetail({ poll = false } = {}) {
+    if (disposed) return null;
+    const qs = new URLSearchParams({ app_id: appId });
+    if (poll && lastSeenRevision > 0) qs.set("since_revision", String(lastSeenRevision));
+    const res = await apiCall(client, `/apps?${qs.toString()}`, {
+      method: "GET",
+      signal: abortController.signal,
+      poll,
+    });
+    return unwrapResult(res);
+  }
+
+  async function sendHostInit() {
+    try {
+      const detail = await fetchDetail({ poll: false });
+      if (disposed || !detail) return;
+      lastSeenRevision = Number(detail.state_revision || 1);
+      updateActorPill(detail.last_actor, detail.last_tool, lastSeenRevision);
+      postToFrame({
+        protocol: "rocko-app-bridge",
+        version: BRIDGE_VERSION,
+        type: "host.init",
+        app_id: appId,
+        session_nonce: sessionNonce,
+        host_origin: window.location.origin,
+        theme,
+        density,
+        dashboard_level: dashboardLevel,
+        tools: detail.tools || [],
+        state_revision: lastSeenRevision,
+        initial_state: detail.state || {},
+        recent_activity: detail.recent_activity || [],
+      });
+    } catch (err) {
+      if (!disposed) {
+        actorPill.textContent = "Could not load app state";
+        noticeEl.textContent = err?.message || "Failed to initialize app state.";
+        noticeEl.hidden = false;
+      }
+    }
+  }
+
+  function schedulePoll() {
+    if (disposed || suspended) return;
+    clearTimeout(pollTimer);
+    const delay =
+      Date.now() - lastChangeMs < 30_000
+        ? APPS_PANEL_LIMITS.pollActiveMs
+        : APPS_PANEL_LIMITS.pollIdleMs;
+    pollTimer = setTimeout(async () => {
+      if (disposed || suspended) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        schedulePoll();
+        return;
+      }
+      try {
+        const detail = await fetchDetail({ poll: true });
+        if (!disposed && detail && Number(detail.state_revision || 0) > lastSeenRevision) {
+          lastSeenRevision = Number(detail.state_revision);
+          lastChangeMs = Date.now();
+          updateActorPill(detail.last_actor, detail.last_tool, lastSeenRevision);
+          postToFrame({
+            protocol: "rocko-app-bridge",
+            version: BRIDGE_VERSION,
+            type: "host.state.changed",
+            app_id: appId,
+            session_nonce: sessionNonce,
+            state_revision: lastSeenRevision,
+            changed_at_ns: detail.updated_at_ns || 0,
+            actor: detail.last_actor || { kind: "system", id: "host", label: "Host" },
+            tool: detail.last_tool || "",
+            summary: "",
+            state: detail.state || {},
+            recent_activity: detail.recent_activity || [],
+          });
+        }
+      } catch {
+        // Silent backoff on transient poll failure; no retry storm.
+      } finally {
+        schedulePoll();
+      }
+    }, delay);
+  }
+
+  async function handleAppInvoke(msg) {
+    if (inFlightInvokes >= APPS_PANEL_LIMITS.maxConcurrentInvokes) {
+      postToFrame({
+        protocol: "rocko-app-bridge",
+        version: BRIDGE_VERSION,
+        type: "host.invoke.error",
+        app_id: appId,
+        session_nonce: sessionNonce,
+        request_id: msg.request_id,
+        ok: false,
+        code: "bridge.rate_limited",
+        message: "Too many concurrent app calls; wait a moment and retry.",
+        retryable: true,
+      });
+      return;
+    }
+    inFlightInvokes += 1;
+    try {
+      const body = {
+        action: "invoke",
+        app_id: appId,
+        tool: msg.tool,
+        arguments: msg.arguments && typeof msg.arguments === "object" ? msg.arguments : {},
+      };
+      if (msg.expected_revision != null) {
+        body.expected_revision = msg.expected_revision;
+      }
+      const res = await apiCall(client, "/apps/actions", {
+        method: "POST",
+        body,
+        signal: abortController.signal,
+      });
+      const data = unwrapResult(res);
+      if (disposed) return;
+      noticeEl.hidden = true;
+      lastSeenRevision = Math.max(lastSeenRevision, Number(data?.state_revision || 1));
+      lastChangeMs = Date.now();
+      updateActorPill(data?.actor, msg.tool, lastSeenRevision);
+      postToFrame({
+        protocol: "rocko-app-bridge",
+        version: BRIDGE_VERSION,
+        type: "host.invoke.result",
+        app_id: appId,
+        session_nonce: sessionNonce,
+        request_id: msg.request_id,
+        ok: true,
+        result: data?.result,
+        state_revision: lastSeenRevision,
+        actor: data?.actor || { kind: "human", id: "local", label: "You" },
+        recent_activity: data?.recent_activity || [],
+      });
+    } catch (err) {
+      if (disposed) return;
+      const details = err?.details || {};
+      const code = err?.code || "apps.invoke_failed";
+      postToFrame({
+        protocol: "rocko-app-bridge",
+        version: BRIDGE_VERSION,
+        type: "host.invoke.error",
+        app_id: appId,
+        session_nonce: sessionNonce,
+        request_id: msg.request_id,
+        ok: false,
+        code,
+        message: err?.message || "App call failed.",
+        retryable: code === "apps.revision_conflict",
+        current_revision: details.current_revision,
+      });
+      if (code === "apps.revision_conflict" && details.current_revision) {
+        lastSeenRevision = Number(details.current_revision);
+        const actor = details.actor || { kind: "agent", id: "rocko", label: "Another caller" };
+        updateActorPill(actor, "", lastSeenRevision);
+        noticeEl.textContent = `Updated by ${actor.label || "another caller"} just now. Showing latest state.`;
+        noticeEl.hidden = false;
+        postToFrame({
+          protocol: "rocko-app-bridge",
+          version: BRIDGE_VERSION,
+          type: "host.state.changed",
+          app_id: appId,
+          session_nonce: sessionNonce,
+          state_revision: lastSeenRevision,
+          actor,
+          state: details.latest_state || {},
+        });
+        if (typeof notify === "function") notify(noticeEl.textContent);
+      }
+    } finally {
+      inFlightInvokes = Math.max(0, inFlightInvokes - 1);
+    }
+  }
+
+  function onWindowMessage(event) {
+    if (disposed) return;
+    if (event.source !== iframe.contentWindow) return;
+    if (event.origin !== "null") return;
+    const verdict = validateBridgeMessage(event.data, appId, sessionNonce);
+    if (!verdict.ok) return;
+    const msg = verdict.message;
+    if (msg.type === "app.ready") {
+      sendHostInit();
+      schedulePoll();
+    } else if (msg.type === "app.invoke") {
+      handleAppInvoke(msg);
+    } else if (msg.type === "app.state.request") {
+      sendHostInit();
+    }
+  }
+
+  window.addEventListener("message", onWindowMessage);
+  reloadBtn.addEventListener("click", () => {
+    iframe.src = `/apps/${encodeURIComponent(appId)}/?r=${Date.now()}`;
+  });
+
+  return {
+    element: root,
+    suspend() {
+      suspended = true;
+      clearTimeout(pollTimer);
+    },
+    resume() {
+      if (disposed) return;
+      suspended = false;
+      schedulePoll();
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(pollTimer);
+      abortController.abort();
+      window.removeEventListener("message", onWindowMessage);
+      root.remove();
+    },
+  };
+}
+
+export function createAppsPanel({
+  client,
+  initialTab = "installed",
+  initialAppId = null,
+  navigate = null,
+  notify = null,
+  openInCanvas = null,
+}) {
+  let disposed = false;
+  let suspended = false;
+  let busy = false;
+  let currentTab = ["installed", "discover", "publish"].includes(initialTab) ? initialTab : "installed";
+  let installedApps = [];
+  let bundledApps = [];
+  let appsRootPath = "";
+  let searchResults = [];
+  let searchStatus = "idle";
+  let searchError = null;
+  let activeCanvasHost = null;
+  let activeStageAppId = initialAppId && validateAppId(initialAppId) ? initialAppId : null;
+  let preflightData = null;
+  let publishPreviewData = null;
+  const abortController = new AbortController();
+
+  const root = el("div", "apps-workspace");
+
+  // Focus-mode inline tabs (visible when global secondary tabs are hidden)
+  const focusTabs = el("div", "apps-focus-tabs");
+  focusTabs.setAttribute("role", "tablist");
+  focusTabs.setAttribute("aria-label", "Apps sections");
+  const focusButtons = {};
+  for (const [id, label] of [
+    ["installed", "Installed"],
+    ["discover", "Discover & Wrap"],
+    ["publish", "Publish"],
+  ]) {
+    const btn = el("button", "apps-focus-tab", label);
+    btn.type = "button";
+    btn.setAttribute("role", "tab");
+    btn.addEventListener("click", () => switchTab(id));
+    focusTabs.append(btn);
+    focusButtons[id] = btn;
+  }
+
+  const offlineBanner = el(
+    "div",
+    "apps-offline-banner",
+    "You are offline. Installed apps still run locally; GitHub search, install, and publish are unavailable."
+  );
+  offlineBanner.setAttribute("role", "status");
+  offlineBanner.hidden = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+
+  const stageWrap = el("div", "apps-stage-wrap");
+  stageWrap.hidden = true;
+
+  const bodyEl = el("div", "apps-panel-body");
+
+  // Dialogs
+  const preflightDialog = document.createElement("dialog");
+  preflightDialog.className = "apps-dialog";
+  const removeDialog = document.createElement("dialog");
+  removeDialog.className = "apps-dialog";
+
+  root.append(focusTabs, offlineBanner, stageWrap, bodyEl, preflightDialog, removeDialog);
+
+  function isOffline() {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+  }
+
+  function syncFocusTabs() {
+    for (const [id, btn] of Object.entries(focusButtons)) {
+      btn.setAttribute("aria-selected", String(id === currentTab));
+    }
+  }
+
+  function switchTab(tabId) {
+    currentTab = tabId;
+    syncFocusTabs();
+    renderBody();
+  }
+
+  function openStage(app) {
+    if (typeof openInCanvas === "function") {
+      openInCanvas(app.app_id, app);
+      return;
+    }
+    if (activeCanvasHost) {
+      activeCanvasHost.dispose();
+      activeCanvasHost = null;
+    }
+    activeStageAppId = app.app_id;
+    stageWrap.hidden = false;
+    activeCanvasHost = mountCanvasAppHost({
+      host: stageWrap,
+      app,
+      client,
+      notify,
+      onClose() {
+        if (activeCanvasHost) {
+          activeCanvasHost.dispose();
+          activeCanvasHost = null;
+        }
+        activeStageAppId = null;
+        stageWrap.hidden = true;
+      },
+    });
+  }
+
+  async function loadInstalled() {
+    if (disposed) return;
+    bodyEl.replaceChildren(loadingState("Loading installed apps…"));
+    try {
+      const res = await apiCall(client, "/apps", { method: "GET", signal: abortController.signal });
+      const data = unwrapResult(res) || {};
+      if (disposed) return;
+      installedApps = Array.isArray(data.apps) ? data.apps : [];
+      bundledApps = Array.isArray(data.bundled_apps) ? data.bundled_apps : [];
+      appsRootPath = data.apps_root || "";
+      renderBody();
+      if (activeStageAppId) {
+        const match = installedApps.find((a) => a.app_id === activeStageAppId);
+        if (match && !activeCanvasHost) openStage(match);
+      }
+    } catch (err) {
+      if (!disposed) {
+        bodyEl.replaceChildren(
+          errorState(err, { fallback: "Could not load installed Rocko Apps.", readOnly: true })
+        );
+      }
+    }
+  }
+
+  function showPreflightModal(preview) {
+    preflightData = preview;
+    preflightDialog.replaceChildren();
+    const box = el("div", "apps-dialog-card");
+    box.append(el("h3", "apps-dialog-title", `Install ${preview.name || preview.app_id}?`));
+
+    const meta = el("dl", "apps-meta-list");
+    const addRow = (k, v) => {
+      meta.append(el("dt", "", k), el("dd", "apps-wrap-value", v));
+    };
+    addRow("App ID", `${preview.app_id} (schema v${preview.schema_version || 1})`);
+    addRow("Version", preview.version || "—");
+    addRow("Runtime tier", tierBadgeLabel(preview.tier, preview.isolate_from_shared));
+    addRow("Download size", formatBytes(preview.download_bytes));
+    addRow("Source", preview.source_label || preview.source_kind || "—");
+    if (preview.source_commit) addRow("Verified commit", preview.source_commit);
+    addRow(
+      "Permissions",
+      Array.isArray(preview.permissions) && preview.permissions.length
+        ? preview.permissions.join(", ")
+        : "None declared"
+    );
+    box.append(meta);
+
+    if (Array.isArray(preview.missing_components) && preview.missing_components.length) {
+      const warn = el("div", "apps-component-warn");
+      warn.append(
+        el(
+          "p",
+          "",
+          "This app uses optional Rocko components that are not installed yet. Install them once into Rocko's shared store on E: so every app can reuse them:"
+        )
+      );
+      for (const comp of preview.missing_components) {
+        const row = el("div", "apps-component-row");
+        row.append(el("span", "", `${comp.component_id} — Missing (install required)`));
+        if (typeof navigate === "function") {
+          const btn = el("button", "button secondary compact", "Install component");
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            preflightDialog.close();
+            navigate("settings", "components", { componentId: comp.component_id });
+          });
+          row.append(btn);
+        }
+        warn.append(row);
+      }
+      box.append(warn);
+    }
+
+    const statusLine = el("div", "apps-dialog-status");
+    box.append(statusLine);
+
+    const footer = el("div", "apps-dialog-actions");
+    const cancelBtn = el("button", "button secondary", "Cancel");
+    cancelBtn.type = "button";
+    const confirmBtn = el("button", "button primary", "Confirm & install");
+    confirmBtn.type = "button";
+    confirmBtn.disabled = Boolean(preview.already_installed);
+    if (preview.already_installed) {
+      statusLine.textContent = "This app is already installed. Remove it first to reinstall.";
+    }
+
+    cancelBtn.addEventListener("click", () => {
+      if (!busy) preflightDialog.close();
+    });
+    confirmBtn.addEventListener("click", async () => {
+      if (busy) return;
+      busy = true;
+      cancelBtn.disabled = true;
+      confirmBtn.disabled = true;
+      statusLine.textContent = `Installing ${preview.name || preview.app_id}…`;
+      try {
+        await apiCall(client, "/apps/actions", {
+          method: "POST",
+          body: { action: "install", plan_id: preview.plan_id },
+          signal: abortController.signal,
+        });
+        preflightDialog.close();
+        if (typeof notify === "function") notify(`Installed ${preview.name || preview.app_id}.`);
+        currentTab = "installed";
+        syncFocusTabs();
+        await loadInstalled();
+      } catch (err) {
+        statusLine.replaceChildren(
+          errorState(err, {
+            fallback: "Could not install this app. Nothing was added to Core Rocko.",
+            readOnly: false,
+          })
+        );
+        cancelBtn.disabled = false;
+        confirmBtn.disabled = false;
+      } finally {
+        busy = false;
+      }
+    });
+
+    footer.append(cancelBtn, confirmBtn);
+    box.append(footer);
+    preflightDialog.append(box);
+    if (typeof preflightDialog.showModal === "function") {
+      preflightDialog.showModal();
+    } else {
+      preflightDialog.setAttribute("open", "");
+    }
+  }
+
+  function showRemoveModal(app) {
+    removeDialog.replaceChildren();
+    const box = el("div", "apps-dialog-card");
+    const titleId = `remove-app-title-${app.app_id}`;
+    const descId = `remove-app-desc-${app.app_id}`;
+    const heading = el("h3", "apps-dialog-title", `Remove ${app.name || app.app_id}?`);
+    heading.id = titleId;
+    const warning = el(
+      "p",
+      "apps-danger-copy",
+      `This deletes apps/${app.app_id}/ and permanently removes this app's saved database (data/app.sqlite3, ${formatBytes(
+        app.data_size_bytes
+      )}) and local overlay. Core Rocko, shared Rocko components, and other apps are not affected.`
+    );
+    warning.id = descId;
+    removeDialog.setAttribute("aria-labelledby", titleId);
+    removeDialog.setAttribute("aria-describedby", descId);
+
+    const statusLine = el("div", "apps-dialog-status");
+    const footer = el("div", "apps-dialog-actions");
+    const cancelBtn = el("button", "button secondary", "Cancel");
+    cancelBtn.type = "button";
+    const deleteBtn = el("button", "button danger", "Delete app and data");
+    deleteBtn.type = "button";
+
+    cancelBtn.addEventListener("click", () => {
+      if (!busy) removeDialog.close();
+    });
+    deleteBtn.addEventListener("click", async () => {
+      if (busy) return;
+      busy = true;
+      cancelBtn.disabled = true;
+      deleteBtn.disabled = true;
+      statusLine.textContent = `Removing ${app.name || app.app_id} and deleting app data…`;
+      try {
+        await apiCall(client, "/apps/actions", {
+          method: "POST",
+          body: { action: "remove", app_id: app.app_id, expected_revision: app.revision },
+          signal: abortController.signal,
+        });
+        if (activeStageAppId === app.app_id && activeCanvasHost) {
+          activeCanvasHost.dispose();
+          activeCanvasHost = null;
+          activeStageAppId = null;
+          stageWrap.hidden = true;
+        }
+        removeDialog.close();
+        if (typeof notify === "function") notify(`Removed ${app.name || app.app_id}.`);
+        await loadInstalled();
+      } catch (err) {
+        statusLine.replaceChildren(
+          errorState(err, { fallback: "Could not remove this app.", readOnly: false })
+        );
+        cancelBtn.disabled = false;
+        deleteBtn.disabled = false;
+      } finally {
+        busy = false;
+      }
+    });
+
+    footer.append(cancelBtn, deleteBtn);
+    box.append(heading, warning, statusLine, footer);
+    removeDialog.append(box);
+    if (typeof removeDialog.showModal === "function") {
+      removeDialog.showModal();
+    } else {
+      removeDialog.setAttribute("open", "");
+    }
+  }
+
+  async function runPreflight(payload) {
+    if (busy) return;
+    busy = true;
+    try {
+      const res = await apiCall(client, "/apps/actions", {
+        method: "POST",
+        body: { action: "preflight", ...payload },
+        signal: abortController.signal,
+      });
+      const preview = unwrapResult(res);
+      if (!disposed && preview) showPreflightModal(preview);
+    } catch (err) {
+      if (typeof notify === "function") notify(err?.message || "Pre-flight check failed.");
+    } finally {
+      busy = false;
+    }
+  }
+
+  function renderInstalledTab() {
+    const wrap = el("div", "apps-section");
+    const hdr = el("div", "apps-section-header");
+    hdr.append(
+      el("h2", "", "Installed Rocko Apps"),
+      el("span", "apps-root-badge", appsRootPath ? `Root: ${appsRootPath}` : "Self-contained apps")
+    );
+    const refreshBtn = el("button", "button secondary compact", "Refresh");
+    refreshBtn.type = "button";
+    refreshBtn.addEventListener("click", () => loadInstalled());
+    hdr.append(refreshBtn);
+    wrap.append(hdr);
+
+    if (!installedApps.length) {
+      const emp = emptyState(
+        "No apps installed",
+        "Install the bundled Rocko App Manager, browse agent-rocko-app repositories, or paste a GitHub URL."
+      );
+      const discoverBtn = el("button", "button primary", "Discover apps");
+      discoverBtn.type = "button";
+      discoverBtn.addEventListener("click", () => switchTab("discover"));
+      emp.append(discoverBtn);
+      wrap.append(emp);
+    } else {
+      const grid = el("div", "apps-card-grid");
+      for (const app of installedApps) {
+        const card = el("article", "apps-card");
+        const top = el("div", "apps-card-top");
+        top.append(
+          el("h3", "apps-card-title", app.name || app.app_id),
+          el("span", "apps-tier-badge", tierBadgeLabel(app.tier, app.isolate_from_shared))
+        );
+        const sub = el(
+          "div",
+          "apps-card-sub",
+          `${app.app_id} · v${app.version || "0.0.0"} · ${app.status === "ready" ? "Ready" : app.status}`
+        );
+        const desc = el("p", "apps-card-desc", app.description || "Self-contained Rocko App.");
+        const acts = el("div", "apps-card-actions");
+
+        const openBtn = el("button", "button primary compact", "Open in Canvas");
+        openBtn.type = "button";
+        openBtn.disabled = app.status === "error" || !app.enabled;
+        openBtn.addEventListener("click", () => openStage(app));
+
+        const pubBtn = el("button", "button secondary compact", "Publish");
+        pubBtn.type = "button";
+        pubBtn.disabled = isOffline();
+        pubBtn.addEventListener("click", () => {
+          currentTab = "publish";
+          syncFocusTabs();
+          renderBody(app.app_id);
+        });
+
+        const rmBtn = el("button", "button danger compact", "Remove");
+        rmBtn.type = "button";
+        rmBtn.addEventListener("click", () => showRemoveModal(app));
+
+        acts.append(openBtn, pubBtn, rmBtn);
+        card.append(top, sub, desc, acts);
+        grid.append(card);
+      }
+      wrap.append(grid);
+    }
+
+    const uninstalledBundled = bundledApps.filter((b) => !b.installed);
+    if (uninstalledBundled.length) {
+      const bWrap = el("div", "apps-bundled-strip");
+      bWrap.append(el("h3", "", "Bundled Starter Apps"));
+      for (const b of uninstalledBundled) {
+        const row = el("div", "apps-bundled-row");
+        row.append(el("span", "", `${b.name} (${b.app_id}) — ${b.description}`));
+        const installBtn = el("button", "button primary compact", "Preview & install");
+        installBtn.type = "button";
+        installBtn.addEventListener("click", () =>
+          runPreflight({ source_kind: "bundled", bundled_app_id: b.app_id })
+        );
+        row.append(installBtn);
+        bWrap.append(row);
+      }
+      wrap.append(bWrap);
+    }
+
+    return wrap;
+  }
+
+  function renderDiscoverTab() {
+    const wrap = el("div", "apps-section");
+
+    // 1. GitHub topic search
+    const searchCard = el("section", "apps-form-card");
+    searchCard.append(el("h3", "", "Search Community Apps (topic:agent-rocko-app)"));
+    const sForm = el("form", "apps-inline-form");
+    const sInput = document.createElement("input");
+    sInput.type = "search";
+    sInput.placeholder = "Search DAW, dashboard, notes, audio…";
+    sInput.maxLength = APPS_PANEL_LIMITS.maxSearchQueryChars;
+    sInput.setAttribute("aria-label", "Search agent-rocko-app repositories");
+    const sBtn = el("button", "button primary", "Search GitHub");
+    sBtn.type = "submit";
+    sBtn.disabled = isOffline();
+    sForm.append(sInput, sBtn);
+
+    const resultsWrap = el("div", "apps-search-results");
+    sForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy || isOffline()) return;
+      busy = true;
+      searchStatus = "loading";
+      resultsWrap.replaceChildren(loadingState("Searching GitHub for agent-rocko-app…"));
+      try {
+        const res = await apiCall(client, "/apps/actions", {
+          method: "POST",
+          body: { action: "search_github", query: sInput.value.trim(), topic: "agent-rocko-app" },
+          signal: abortController.signal,
+        });
+        const data = unwrapResult(res) || {};
+        searchResults = Array.isArray(data.items) ? data.items : [];
+        searchStatus = "ready";
+        searchError = null;
+        renderSearchResults(resultsWrap);
+      } catch (err) {
+        searchStatus = "error";
+        searchError = err;
+        resultsWrap.replaceChildren(
+          errorState(err, { fallback: "GitHub search failed.", readOnly: true })
+        );
+      } finally {
+        busy = false;
+      }
+    });
+    if (searchStatus === "ready") renderSearchResults(resultsWrap);
+    else if (searchStatus === "error" && searchError) {
+      resultsWrap.replaceChildren(errorState(searchError, { fallback: "GitHub search failed.", readOnly: true }));
+    }
+    searchCard.append(sForm, resultsWrap);
+
+    // 2. Paste GitHub URL install
+    const urlCard = el("section", "apps-form-card");
+    urlCard.append(el("h3", "", "Install from GitHub URL (Pre-Flight Checked)"));
+    const uForm = el("form", "apps-inline-form");
+    const uInput = document.createElement("input");
+    uInput.type = "url";
+    uInput.placeholder = "https://github.com/owner/repo";
+    uInput.maxLength = APPS_PANEL_LIMITS.maxUrlChars;
+    uInput.setAttribute("aria-label", "GitHub repository URL");
+    const refInput = document.createElement("input");
+    refInput.type = "text";
+    refInput.placeholder = "Branch or SHA (optional)";
+    refInput.maxLength = 128;
+    const uBtn = el("button", "button primary", "Check app");
+    uBtn.type = "submit";
+    uBtn.disabled = isOffline();
+    const uErr = el("div", "apps-field-error");
+    uForm.append(uInput, refInput, uBtn);
+    uForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const check = validateGithubRepoUrl(uInput.value);
+      if (!check.ok) {
+        uErr.textContent = check.error;
+        return;
+      }
+      uErr.textContent = "";
+      await runPreflight({
+        source_kind: "github",
+        repo_url: check.url,
+        ref: refInput.value.trim() || undefined,
+      });
+    });
+    urlCard.append(uForm, uErr);
+
+    // 3. Wrap External GitHub Repo or Create Local Starter App
+    const wrapCard = el("section", "apps-form-card");
+    wrapCard.append(el("h3", "", "Create New App or Wrap an External GitHub Repo"));
+    const wForm = el("form", "apps-stack-form");
+    const wId = document.createElement("input");
+    wId.placeholder = "app-id (lowercase, e.g. my-daw)";
+    wId.maxLength = 64;
+    wId.required = true;
+    const wName = document.createElement("input");
+    wName.placeholder = "Display name (e.g. My Rocko DAW)";
+    wName.maxLength = 80;
+    wName.required = true;
+    const wRepo = document.createElement("input");
+    wRepo.placeholder = "Optional external GitHub repo URL to wrap (leave blank for new local app)";
+    wRepo.maxLength = 2048;
+    const wStatus = el("div", "apps-field-error");
+    const wBtn = el("button", "button secondary", "Create / Wrap app");
+    wBtn.type = "submit";
+    wForm.append(wId, wName, wRepo, wBtn, wStatus);
+    wForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const appId = wId.value.trim().toLowerCase();
+      if (!validateAppId(appId)) {
+        wStatus.textContent = "app_id must be lowercase letters, numbers, and hyphens (2–64 chars).";
+        return;
+      }
+      const repoRaw = wRepo.value.trim();
+      if (repoRaw) {
+        const check = validateGithubRepoUrl(repoRaw);
+        if (!check.ok) {
+          wStatus.textContent = check.error;
+          return;
+        }
+      }
+      wStatus.textContent = "";
+      busy = true;
+      try {
+        if (repoRaw) {
+          await apiCall(client, "/apps/actions", {
+            method: "POST",
+            body: {
+              action: "wrap_github",
+              app_id: appId,
+              name: wName.value.trim() || appId,
+              repo_url: repoRaw,
+              isolate_from_shared: true,
+            },
+            signal: abortController.signal,
+          });
+        } else {
+          await apiCall(client, "/apps/actions", {
+            method: "POST",
+            body: {
+              action: "scaffold",
+              app_id: appId,
+              name: wName.value.trim() || appId,
+              tier: 0,
+            },
+            signal: abortController.signal,
+          });
+        }
+        if (typeof notify === "function") notify(`Created app ${appId}.`);
+        currentTab = "installed";
+        syncFocusTabs();
+        await loadInstalled();
+      } catch (err) {
+        wStatus.textContent = err?.message || "Could not create app.";
+      } finally {
+        busy = false;
+      }
+    });
+    wrapCard.append(wForm);
+
+    wrap.append(searchCard, urlCard, wrapCard);
+    return wrap;
+  }
+
+  function renderSearchResults(container) {
+    container.replaceChildren();
+    if (!searchResults.length) {
+      container.append(
+        emptyState(
+          "No matching apps found",
+          "Try another keyword or paste a GitHub repository URL below."
+        )
+      );
+      return;
+    }
+    for (const item of searchResults) {
+      const row = el("div", "apps-search-row");
+      const info = el("div", "apps-search-info");
+      info.append(
+        el("strong", "", item.full_name || "Repository"),
+        el("p", "", item.description || "No description"),
+        el("span", "apps-card-sub", `★ ${item.stars || 0} · ${item.license || "No license"}`)
+      );
+      const btn = el("button", "button primary compact", "Preview & install");
+      btn.type = "button";
+      btn.addEventListener("click", () =>
+        runPreflight({ source_kind: "github", repo_url: item.html_url })
+      );
+      row.append(info, btn);
+      container.append(row);
+    }
+  }
+
+  function renderPublishTab(selectedAppId = null) {
+    const wrap = el("div", "apps-section");
+    if (!installedApps.length) {
+      wrap.append(
+        emptyState(
+          "Nothing to publish yet",
+          "Build or install a local app first, then publish it to GitHub."
+        )
+      );
+      return wrap;
+    }
+    const card = el("section", "apps-form-card");
+    card.append(
+      el("h3", "", "Publish Rocko App to GitHub"),
+      el(
+        "p",
+        "apps-card-desc",
+        "Publishes with topic agent-rocko-app and clean commit attribution (no Co-Authored-By trailers). Private data/, .venv/, and .rocko/ are excluded and files are scanned for secrets."
+      )
+    );
+    const form = el("form", "apps-stack-form");
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "Select app to publish");
+    for (const app of installedApps) {
+      const opt = document.createElement("option");
+      opt.value = app.app_id;
+      opt.textContent = `${app.name || app.app_id} (${app.app_id})`;
+      if (selectedAppId && app.app_id === selectedAppId) opt.selected = true;
+      select.append(opt);
+    }
+    const repoInput = document.createElement("input");
+    repoInput.placeholder = "GitHub repository name";
+    repoInput.value = selectedAppId || installedApps[0].app_id;
+    select.addEventListener("change", () => {
+      repoInput.value = select.value;
+    });
+    const visSelect = document.createElement("select");
+    visSelect.setAttribute("aria-label", "Visibility");
+    for (const v of ["public", "private"]) {
+      const opt = document.createElement("option");
+      opt.value = v;
+      opt.textContent = v === "public" ? "Public" : "Private";
+      visSelect.append(opt);
+    }
+    const previewBtn = el("button", "button secondary", "Preview files & secret scan");
+    previewBtn.type = "submit";
+    previewBtn.disabled = isOffline();
+
+    const previewBox = el("div", "apps-publish-preview");
+    form.append(select, repoInput, visSelect, previewBtn);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      busy = true;
+      previewBox.replaceChildren(loadingState("Scanning distributable files for secrets…"));
+      try {
+        const res = await apiCall(client, "/apps/actions", {
+          method: "POST",
+          body: {
+            action: "publish_preview",
+            app_id: select.value,
+            repo_name: repoInput.value.trim() || select.value,
+            visibility: visSelect.value,
+          },
+          signal: abortController.signal,
+        });
+        publishPreviewData = unwrapResult(res);
+        previewBox.replaceChildren();
+        if (publishPreviewData.publish_blocked) {
+          previewBox.append(
+            el(
+              "p",
+              "apps-danger-copy",
+              `Publish blocked: detected ${publishPreviewData.secret_findings.length} potential secret(s). Remove them before publishing.`
+            )
+          );
+        } else {
+          previewBox.append(
+            el(
+              "p",
+              "",
+              `Ready: ${publishPreviewData.files.length} distributable file(s), 0 secrets detected, topic: ${publishPreviewData.topic}, clean attribution verified.`
+            )
+          );
+          const pubBtn = el("button", "button primary", "Publish to GitHub");
+          pubBtn.type = "button";
+          pubBtn.disabled = isOffline();
+          pubBtn.addEventListener("click", async () => {
+            if (busy) return;
+            busy = true;
+            pubBtn.disabled = true;
+            try {
+              const pRes = await apiCall(client, "/apps/actions", {
+                method: "POST",
+                body: {
+                  action: "publish",
+                  app_id: select.value,
+                  repo_name: repoInput.value.trim() || select.value,
+                  visibility: visSelect.value,
+                },
+                signal: abortController.signal,
+              });
+              const receipt = unwrapResult(pRes);
+              previewBox.append(
+                el("p", "", `Published: ${receipt.html_url || receipt.repository || "done"}`)
+              );
+            } catch (err) {
+              previewBox.append(
+                errorState(err, { fallback: "Could not publish app to GitHub.", readOnly: false })
+              );
+              pubBtn.disabled = false;
+            } finally {
+              busy = false;
+            }
+          });
+          previewBox.append(pubBtn);
+        }
+      } catch (err) {
+        previewBox.replaceChildren(
+          errorState(err, { fallback: "Could not prepare publish preview.", readOnly: true })
+        );
+      } finally {
+        busy = false;
+      }
+    });
+    card.append(form, previewBox);
+    wrap.append(card);
+    return wrap;
+  }
+
+  function renderBody(selectedPublishId = null) {
+    if (disposed) return;
+    syncFocusTabs();
+    if (currentTab === "installed") {
+      bodyEl.replaceChildren(renderInstalledTab());
+    } else if (currentTab === "discover") {
+      bodyEl.replaceChildren(renderDiscoverTab());
+    } else {
+      bodyEl.replaceChildren(renderPublishTab(selectedPublishId));
+    }
+  }
+
+  function onOnlineChange() {
+    offlineBanner.hidden = !isOffline();
+    renderBody();
+  }
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", onOnlineChange);
+    window.addEventListener("offline", onOnlineChange);
+  }
+  syncFocusTabs();
+  loadInstalled();
+
+  return {
+    element: root,
+    mount(container) {
+      if (container) container.replaceChildren(root);
+    },
+    unmount() {
+      root.remove();
+    },
+    suspend() {
+      suspended = true;
+      activeCanvasHost?.suspend();
+    },
+    resume() {
+      if (disposed) return;
+      suspended = false;
+      activeCanvasHost?.resume();
+    },
+    dispose() {
+      disposed = true;
+      abortController.abort();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", onOnlineChange);
+        window.removeEventListener("offline", onOnlineChange);
+      }
+      if (activeCanvasHost) {
+        activeCanvasHost.dispose();
+        activeCanvasHost = null;
+      }
+      if (preflightDialog.open) preflightDialog.close();
+      if (removeDialog.open) removeDialog.close();
+      root.remove();
+    },
+  };
+}
