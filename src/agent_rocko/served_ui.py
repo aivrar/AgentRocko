@@ -239,6 +239,10 @@ _UI_ASSET_SPECS = {
         "dashboard-layout.js",
         "text/javascript; charset=utf-8",
     ),
+    "/ui/consensus-controls.js": (
+        "consensus-controls.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/ui/role-links-panel.js": (
         "role-links-panel.js",
         "text/javascript; charset=utf-8",

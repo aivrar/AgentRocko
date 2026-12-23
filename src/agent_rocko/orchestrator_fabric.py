@@ -6331,6 +6331,9 @@ class OrchestratorFabric:
             if isinstance(reasoning, Mapping):  # Saved since Source129. Older replies have none, and none is shown.
                 result_summary.update(
                     {key: reasoning.get(key) for key in ("reasoning_effort", "reasoning_source")})
+            consensus_receipt = completed.payload.get("consensus_receipt")
+            if isinstance(consensus_receipt, Mapping):
+                result_summary["consensus_receipt"] = dict(consensus_receipt)
 
         if completed is not None and assistant is not None:
             status = "completed"
@@ -7302,6 +7305,145 @@ class OrchestratorFabric:
     def completed_chat_reply(self, capsule_id: str, request_id: str, prompt: str) -> dict[str, Any] | None:
         return _chat_lifecycle.completed_chat_reply(self, capsule_id, request_id, prompt)
 
+    def _resolve_consensus_policy(
+        self,
+        capsule: AgentCapsule,
+        request_id: str,
+        *,
+        override: Mapping[str, Any] | None = None,
+    ):
+        from .multi_head_consensus import CONSENSUS_SETTING_KEYS, ConsensusPolicy
+        values: dict[str, Any] = {}
+        try:
+            from .settings_authority import SettingsAuthority
+            authority = SettingsAuthority(self.state_root)
+            scopes = ["app:agent-rocko", "user:user", f"capsule:{capsule.capsule_id}"]
+            snap = authority.read(scopes)
+            for item in snap.get("items", ()):
+                defn = item.get("definition") if isinstance(item, Mapping) else None
+                key = defn.get("key") if isinstance(defn, Mapping) else None
+                if key in CONSENSUS_SETTING_KEYS:
+                    values[key] = item.get("effective_value")
+        except Exception:
+            pass
+        return ConsensusPolicy.from_values(
+            values,
+            override=override,
+            capsule_id=capsule.capsule_id,
+            parent_request_id=request_id,
+        )
+
+    def _consensus_route_slots(
+        self,
+        capsule: AgentCapsule,
+        primary_provider: ModelExecutor,
+    ):
+        from .multi_head_consensus import RouteSlotInfo
+        slots: list[RouteSlotInfo] = []
+        seen: set[str] = set()
+        primary_ref = capsule.model_route_ref or getattr(primary_provider.route, "model", None) or "configured-default"
+        primary_cap = max(1, int(getattr(primary_provider, "capacity", 1) or 1))
+        slots.append(
+            RouteSlotInfo(
+                route_ref=str(primary_ref),
+                provider_id=str(getattr(primary_provider.route, "provider_id", "default") or "default"),
+                model_name=str(getattr(primary_provider.route, "model", "") or ""),
+                privacy=str(getattr(primary_provider.route, "privacy", "remote_allowed") or "remote_allowed"),
+                capacity=primary_cap,
+                available_capacity=primary_cap,
+            )
+        )
+        seen.add(str(primary_ref))
+        resolver = self.model_route_execution_resolver
+        list_routes = getattr(resolver, "list_routes", None) if resolver is not None else None
+        if callable(list_routes):
+            try:
+                for entry in list_routes():
+                    rref = str(getattr(entry, "route_ref", None) or (entry.get("route_ref") if isinstance(entry, Mapping) else "") or "")
+                    if not rref or rref in seen:
+                        continue
+                    published = getattr(entry, "published", True) if not isinstance(entry, Mapping) else entry.get("published", True)
+                    if not published:
+                        continue
+                    cap = int(getattr(entry, "capacity", 1) if not isinstance(entry, Mapping) else entry.get("capacity", 1) or 1)
+                    avail = int(getattr(entry, "available_capacity", cap) if not isinstance(entry, Mapping) else entry.get("available_capacity", cap) or cap)
+                    prov = str(getattr(entry, "provider_id", "default") if not isinstance(entry, Mapping) else entry.get("provider_id", "default") or "default")
+                    mod = str(getattr(entry, "model", "") if not isinstance(entry, Mapping) else entry.get("model", "") or "")
+                    priv = str(getattr(entry, "privacy", "remote_allowed") if not isinstance(entry, Mapping) else entry.get("privacy", "remote_allowed") or "remote_allowed")
+                    slots.append(
+                        RouteSlotInfo(
+                            route_ref=rref,
+                            provider_id=prov,
+                            model_name=mod,
+                            privacy=priv,
+                            capacity=max(1, cap),
+                            available_capacity=max(1, avail),
+                        )
+                    )
+                    seen.add(rref)
+            except Exception:
+                pass
+        return tuple(slots), str(primary_ref)
+
+    def _build_consensus_chat_execution(
+        self,
+        capsule: AgentCapsule,
+        request_id: str,
+        provider: ModelExecutor,
+        policy: Any,
+    ):
+        from .multi_head_consensus import MultiHeadConsensusRunner
+
+        runner = MultiHeadConsensusRunner()
+        route_slots, default_ref = self._consensus_route_slots(capsule, provider)
+
+        def _execute_consensus(
+            request: ModelRequest,
+            binding: Any,
+            *,
+            cancellation: CancellationSignal | None = None,
+            on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
+        ) -> ModelExecutionResult:
+            def _execute_head(
+                head_req: ModelRequest,
+                route_ref: str,
+                head_cancel: CancellationSignal | None,
+            ) -> ModelExecutionResult:
+                head_executor = provider
+                if route_ref != default_ref and self.model_route_execution_resolver is not None:
+                    resolve = getattr(self.model_route_execution_resolver, "resolve", None)
+                    if callable(resolve):
+                        try:
+                            resolved = resolve(
+                                route_ref,
+                                role="worker",
+                                request_id=head_req.request_id,
+                                dispatch_id=self._model_dispatch_id("chat", capsule.capsule_id, head_req.request_id),
+                            )
+                            if resolved is not None:
+                                head_executor = resolved
+                        except Exception:
+                            head_executor = provider
+                # Candidate heads run without side-effecting tools so no tool action is ever duplicated across heads.
+                safe_req = replace(head_req, tools=())
+                return head_executor.execute(safe_req, cancellation=head_cancel)
+
+            winner, receipt = runner.execute(
+                request,
+                policy=policy,
+                execute_head=_execute_head,
+                available_routes=route_slots,
+                default_route_ref=default_ref,
+                cancellation=cancellation,
+                on_stream_event=on_stream_event,
+            )
+            if receipt is not None:
+                _execute_consensus.consensus_receipt = receipt.as_dict()
+            return winner
+
+        _execute_consensus.consensus_receipt = None
+        return _execute_consensus
+
     @using_primary
     @_admitted_turn()
     def chat(
@@ -7313,6 +7455,7 @@ class OrchestratorFabric:
         cancellation: Any = None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
         prepare_task: Callable[[HarnessExecutionLease], None] | None = None,
+        consensus_override: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
         if self.harness is None:
@@ -7422,6 +7565,31 @@ class OrchestratorFabric:
                     cli_pool = getattr(self.model_route_execution_resolver, "cli_routes", None)
                     if capsule.capsule_kind == "master_orchestrator" and hasattr(cli_pool, "master_turn"):
                         rate_scope.enter_context(cli_pool.master_turn(provider, capsule.capsule_id))
+                    consensus_policy = (
+                        None
+                        if saved_reply_only or provider is None
+                        else self._resolve_consensus_policy(capsule, request_id, override=consensus_override)
+                    )
+                    use_consensus = consensus_policy is not None and consensus_policy.enabled
+                    model_exec_cb = (
+                        self._build_consensus_chat_execution(capsule, request_id, provider, consensus_policy)
+                        if use_consensus
+                        else (
+                            None
+                            if not mediated
+                            else lambda request, binding, *, cancellation=None, on_stream_event=None: (
+                                self._execute_mediated_chat(
+                                    capsule,
+                                    request_id,
+                                    request,
+                                    binding,
+                                    provider,
+                                    cancellation=cancellation,
+                                    on_stream_event=on_stream_event,
+                                )
+                            )
+                        )
+                    )
                     outcome = self.harness.runtime.chat(
                         capsule.session,
                         request_id=request_id,
@@ -7436,21 +7604,7 @@ class OrchestratorFabric:
                             explicit_cancellation,
                         ),
                         on_stream_event=on_stream_event,
-                        model_execution=(
-                            None
-                            if not mediated
-                            else lambda request, binding, *, cancellation=None, on_stream_event=None: (
-                                self._execute_mediated_chat(
-                                    capsule,
-                                    request_id,
-                                    request,
-                                    binding,
-                                    provider,
-                                    cancellation=cancellation,
-                                    on_stream_event=on_stream_event,
-                                )
-                            )
-                        ),
+                        model_execution=model_exec_cb,
                         executor=provider,
                     )
                     if direct_fallback_notice:

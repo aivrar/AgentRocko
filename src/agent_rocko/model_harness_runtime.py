@@ -5381,9 +5381,17 @@ class ModelHarnessRuntime:
                 raise_model_cancellation(chat_cancellation)
             try:
                 completed_payload["result"] = result.as_dict()
+                extra_completed: dict[str, Any] = {"reasoning": reply_reasoning(executor, result)}
+                consensus_receipt = (
+                    getattr(model_execution, "consensus_receipt", None)
+                    if model_execution is not None
+                    else None
+                )
+                if isinstance(consensus_receipt, Mapping):
+                    extra_completed["consensus_receipt"] = dict(consensus_receipt)
                 try:  # The level rides along only when it fits, so a maximal result still completes (Source129).
                     completed_spec = HarnessEventSpec("model.execution.completed",
-                        {**completed_payload, "reasoning": reply_reasoning(executor, result)})
+                        {**completed_payload, **extra_completed})
                 except ValueError:
                     completed_spec = HarnessEventSpec("model.execution.completed", completed_payload)
                 completion_events = (

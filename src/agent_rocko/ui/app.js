@@ -40,6 +40,19 @@ import {
   dashboardLevelBadgeLabel,
   applyDashboardLayoutToDocument
 } from "./dashboard-layout.js";
+import {
+  CONSENSUS_MODES,
+  CONSENSUS_WIDTHS,
+  CONSENSUS_POOL_SCOPES,
+  CONSENSUS_TIE_BREAKERS,
+  CONSENSUS_RETENTION_CHOICES,
+  CONSENSUS_MESSAGE_OVERRIDES,
+  DEFAULT_CONSENSUS_PREFS,
+  normalizeConsensusPrefs,
+  consensusSettingsFromSnapshot,
+  consensusRequestOverride,
+  createConsensusReceiptNode
+} from "./consensus-controls.js";
 import { chatStartersFromSettings, createChatStarterRow, renderChatStarterSettings } from "./chat-starters.js";
 import { renderChatCliAuthCard } from "./chat-cli-auth-card.js";
 import { ComfyClient } from "./comfy-client.js";
@@ -310,6 +323,7 @@ const uiState = {
   motion: "full",
   sidebar: "expanded",
   dashboard: { ...DEFAULT_DASHBOARD_PREFS },
+  consensus: { ...DEFAULT_CONSENSUS_PREFS },
   settingsReady: false,
   settingsSaving: false,
   settingsSnapshot: null,
@@ -455,6 +469,13 @@ function safeStorageGet(key, fallback) {
 function currentTheme() {
   const selected = uiState.theme;
   return THEMES.some((theme) => theme.id === selected) ? selected : "midnight";
+}
+
+function saveConsensusPref(settingKey, stateField, value, feedbackMessage) {
+  uiState.consensus = { ...normalizeConsensusPrefs({ ...uiState.consensus, [stateField]: value }) };
+  if (uiState.settingsReady && !uiState.settingsSaving) {
+    writeSettingsChanges([{ operation: "set", key: settingKey, value }], feedbackMessage);
+  }
 }
 
 function saveDashboardPref(settingKey, stateField, value, feedbackMessage) {
@@ -931,6 +952,7 @@ function applySettingsSnapshot(snapshot, { rerender = true } = {}) {
   uiState.density = preferences.density;
   uiState.motion = preferences.motion;
   uiState.dashboard = { ...dashboardPreferencesFromSnapshot(snapshot) };
+  uiState.consensus = { ...consensusSettingsFromSnapshot(snapshot) };
   applyPreferences();
   renderPrimaryNavigation();
   setActiveNavigation(uiState.route.workspaceId);
@@ -8458,6 +8480,46 @@ function renderAppearance() {
       COMPOSER_BAR_CHOICES,
       uiState.dashboard.compactComposer,
       (choice) => saveDashboardPref("appearance.compact_composer", "compactComposer", choice, "Chat permissions bar updated.")
+    ),
+    preferencePanel(
+      "MULTI-HEAD CONSENSUS",
+      "Parallel thinking heads (1 agent, 1 DB)",
+      "Fan one agent's turn out across parallel pool slots (Finder + Skeptic or Best-of-N); only the 1 accepted winner writes to the agent's DB.",
+      CONSENSUS_MODES.map((m) => ({ id: m.id, label: m.label })),
+      uiState.consensus.mode,
+      (choice) => saveConsensusPref("consensus.mode", "mode", choice, "Multi-head consensus mode updated.")
+    ),
+    preferencePanel(
+      "CONSENSUS WIDTH",
+      "Parallel head count",
+      "Number of thinking heads (2–4) fanned out across available parallel model slots; single-slot local endpoints queue sequentially.",
+      CONSENSUS_WIDTHS.map((w) => ({ id: String(w.id), label: w.label })),
+      String(uiState.consensus.width),
+      (choice) => saveConsensusPref("consensus.width", "width", Number(choice), "Consensus head count updated.")
+    ),
+    preferencePanel(
+      "CONSENSUS POOL",
+      "Model pool scope",
+      "Choose whether heads use any eligible pool route, local-only ($0) routes, or diverse model families.",
+      CONSENSUS_POOL_SCOPES.map((p) => ({ id: p.id, label: p.label })),
+      uiState.consensus.poolScope,
+      (choice) => saveConsensusPref("consensus.pool_scope", "poolScope", choice, "Consensus pool scope updated.")
+    ),
+    preferencePanel(
+      "TIE-BREAKER",
+      "Disagreement arbitration",
+      "Choose when a tie-breaker/judge head arbitrates across parallel heads.",
+      CONSENSUS_TIE_BREAKERS.map((t) => ({ id: t.id, label: t.label })),
+      uiState.consensus.tieBreaker,
+      (choice) => saveConsensusPref("consensus.tie_breaker", "tieBreaker", choice, "Consensus tie-breaker updated.")
+    ),
+    preferencePanel(
+      "REJECTED DRAFTS",
+      "Rejected candidate handling",
+      "Keep only a lightweight receipt tag on the winning turn (cleanest) or attach bounded previews in a collapsed drawer (never added to memory/archive).",
+      CONSENSUS_RETENTION_CHOICES.map((r) => ({ id: r.id, label: r.label })),
+      uiState.consensus.rejectedRetention,
+      (choice) => saveConsensusPref("consensus.rejected_retention", "rejectedRetention", choice, "Rejected draft retention updated.")
     )
   );
 
@@ -8808,6 +8870,10 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       artifactNavigation,
       turn.result?.observedModel
     ));
+    const consensusNode = typeof createConsensusReceiptNode === "function"
+      ? createConsensusReceiptNode(turn.result?.consensusReceipt, element)
+      : null;
+    if (consensusNode !== null) item.append(consensusNode);
     if (turn.toolFallback) item.append(element("p", "execution-history-note", turn.toolFallback));
   }
   if (turn.status !== "completed") {
@@ -9709,9 +9775,21 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const executionGrants = createExecutionGrantPanel({client:conversationClient, handle, isMounted});
   if (executionMode.value === "full_auto") executionGrants.checkUnlocked();  // Source218: the warning banner.
   const workspacePermissions = createWorkspaceTaskPermissions({client:conversationClient, handle, isMounted});
+  const consensusOverrideSelect = element("select");
+  consensusOverrideSelect.setAttribute("aria-label", "Multi-head consensus for this message");
+  consensusOverrideSelect.dataset.focusKey = "conversation.consensus";
+  const consensusOverrideChoices = typeof CONSENSUS_MESSAGE_OVERRIDES !== "undefined" ? CONSENSUS_MESSAGE_OVERRIDES : [];
+  for (const choice of consensusOverrideChoices) {
+    const opt = element("option", "", choice.label);
+    opt.value = choice.id;
+    consensusOverrideSelect.append(opt);
+  }
+  consensusOverrideSelect.value = "inherit";
+  const consensusOverrideLabel = element("label", "conversation-help", "Multi-head consensus ");
+  consensusOverrideLabel.append(consensusOverrideSelect);
   const requestOptions = element("details", "conversation-request-options");
   requestOptions.open = allowBuild.checked || initialState.workspaceTaskDraft?.enabled === true || allowResearch.checked || Boolean(previewOrigins.value);
-  requestOptions.append(element("summary", "", "Message options"), researchLabel, previewLabel, modeHelp, executionGrants.element, codeOptions, workspacePermissions.element);
+  requestOptions.append(element("summary", "", "Message options"), researchLabel, previewLabel, consensusOverrideLabel, modeHelp, executionGrants.element, codeOptions, workspacePermissions.element);
   if (executionGrants.standingButton) {
     executionGrants.onOpenStanding?.(() => { requestOptions.open = true; });
     executionGrants.refreshStanding?.();
@@ -10756,10 +10834,17 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const supersede = mode === "send" && ["queued", "held"].includes(before.followUp?.state) ? before.followUp.slotId : null;
     const keptSlot = typeof slotRec === "undefined" ? null : slotRec;
     if (supersede && typeof slotRec !== "undefined") slotRec = null;
+    const consensusOverridePayload = typeof consensusRequestOverride === "function" && typeof consensusOverrideSelect !== "undefined"
+      ? consensusRequestOverride(consensusOverrideSelect.value)
+      : null;
     const sendOpts = {
       ...(reviewedDigests.length ? { reviewedSecretSha256: reviewedDigests } : {}),
       ...(supersede !== null ? { supersedeSlotId: supersede } : {}),
+      ...(consensusOverridePayload !== null ? { consensus: consensusOverridePayload } : {}),
     };
+    if (consensusOverridePayload !== null && typeof consensusOverrideSelect !== "undefined") {
+      consensusOverrideSelect.value = "inherit";
+    }
     const operation = mode === "queue"
       ? conversationClient.queueFollowUp(handle, renderState, prompt, afterIntake, {
         ...(reviewedDigests.length ? { reviewedSecretSha256: reviewedDigests } : {}),

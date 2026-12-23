@@ -3291,7 +3291,11 @@ def build_orchestrator_application_service_bindings(
         if action != "send":
             raise ValueError("orchestrator chat action is unsupported")
         _fields(payload, {"action", "capsule_id", "request_id", "prompt", "stream", "isolated_builds", "workspace_task", "execution_policy",
-                          "follow_up_suggestion", "permission_level", "reviewed_secret_sha256"})
+                          "follow_up_suggestion", "permission_level", "reviewed_secret_sha256", "consensus"})
+        consensus_override = None
+        if "consensus" in payload:
+            from .multi_head_consensus import validate_consensus_override
+            consensus_override = validate_consensus_override(payload["consensus"])
         reviewed = payload.get("reviewed_secret_sha256", ())
         if not isinstance(reviewed, (list, tuple)) or any(
             not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None for digest in reviewed
@@ -3326,7 +3330,7 @@ def build_orchestrator_application_service_bindings(
             # Source309b: the person pressed Start it. The page sends only the suggestion's id with the saved
             # message; the server checks it here, and records the press after the chat admits the message.
             pressed_id = _text(payload.get("follow_up_suggestion"), "follow_up_suggestion", maximum=64)
-            if set(payload) & {"isolated_builds", "workspace_task", "execution_policy", "reviewed_secret_sha256"}:
+            if set(payload) & {"isolated_builds", "workspace_task", "execution_policy", "reviewed_secret_sha256", "consensus"}:
                 raise ValueError("a follow-up press carries no options of its own")
             from .task_workspace_authorization import _local_user
             _local_user(context.principal)  # A press is the person's own act, never a model's.
@@ -3427,6 +3431,7 @@ def build_orchestrator_application_service_bindings(
                 prompt=prompt,
                 cancellation=context.effective_cancellation,
                 on_stream_event=stream_event if emit is not None else None,
+                **({'consensus_override': consensus_override} if consensus_override is not None else {}),
                 **({'prepare_task': prepare_task} if 'workspace_task' in payload or 'isolated_builds' in payload or "execution_policy" in payload or pressed_id is not None else {}),
             )
         except Exception as exc:

@@ -337,6 +337,9 @@ function validateResult(value, field) {
   // The model the call asked for, kept only when the provider named no answering model.
   const requested = value !== null && typeof value === "object" && Object.hasOwn(value, "requested_model")
     ? ["requested_model"] : [];
+  // Optional compact Multi-Head Consensus metadata (absent when off or on legacy turns).
+  const consensus = value !== null && typeof value === "object" && Object.hasOwn(value, "consensus_receipt")
+    ? ["consensus_receipt"] : [];
   const result = exactFields(
     value,
     [
@@ -348,7 +351,8 @@ function validateResult(value, field) {
       "response_sha256",
       ...reasoning,
       ...provider,
-      ...requested
+      ...requested,
+      ...consensus
     ],
     field
   );
@@ -386,7 +390,10 @@ function validateResult(value, field) {
     reasoningEffort: reasoning.length ? result.reasoning_effort : null,
     reasoningSource: reasoning.length ? result.reasoning_source : null,
     providerId: provider.length ? requireNullableText(result.provider_id, `${field}.provider_id`, 256) : null,
-    requestedModel: requested.length ? requireNullableText(result.requested_model, `${field}.requested_model`, 512) : null
+    requestedModel: requested.length ? requireNullableText(result.requested_model, `${field}.requested_model`, 512) : null,
+    ...(consensus.length && result.consensus_receipt && typeof result.consensus_receipt === "object"
+      ? { consensusReceipt: Object.freeze({ ...result.consensus_receipt }) }
+      : {})
   });
 }
 
@@ -2794,7 +2801,7 @@ export class ConversationClient {
     }
   }
 
-  async _executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds = null, reviewCandidateIds = [], qualifyCandidateIds = [], workspaceTask = null, executionPolicy = null, followUpSuggestion = null, afterIntake = [], reviewedSecretSha256 = [], { beforePost = null, onDefiniteRejection = null, permissionLevel = selected.permissionLevel } = {}) {
+  async _executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds = null, reviewCandidateIds = [], qualifyCandidateIds = [], workspaceTask = null, executionPolicy = null, followUpSuggestion = null, afterIntake = [], reviewedSecretSha256 = [], { beforePost = null, onDefiniteRejection = null, permissionLevel = selected.permissionLevel, consensus = null } = {}) {
     this._ensureCurrentUi();
     const controller = new AbortController();
     const epoch = ++selected.epoch;
@@ -2873,6 +2880,7 @@ export class ConversationClient {
           ...(executionPolicy === null || !permissionLevel ? {} : { permission_level: permissionLevel }),
           ...(followUpSuggestion === null ? {} : { follow_up_suggestion: followUpSuggestion }),
           ...(reviewedSecretSha256.length ? { reviewed_secret_sha256: reviewedSecretSha256 } : {}),
+          ...(consensus === null ? {} : { consensus }),
           ...(isolatedBuilds === null ? {} : { isolated_builds: { max_candidates: isolatedBuilds,
             ...(reviewCandidateIds.length ? { review_candidate_ids: reviewCandidateIds } : {}),
             ...(qualifyCandidateIds.length ? { qualify_candidate_ids: qualifyCandidateIds } : {}) } }),
@@ -2980,7 +2988,7 @@ export class ConversationClient {
       card.suggestionId);
   }
 
-  async send(handle, prompt, afterIntake = [], { reviewedSecretSha256 = [], supersedeSlotId = null, queueIntent = false, queueOwner = null, isOwnerActive = null } = {}) {
+  async send(handle, prompt, afterIntake = [], { reviewedSecretSha256 = [], supersedeSlotId = null, queueIntent = false, queueOwner = null, isOwnerActive = null, consensus = null } = {}) {
     this._ensureLive();
     this._ensureCurrentUi();
     const selected = this._resolveHandle(handle);
@@ -3034,6 +3042,7 @@ export class ConversationClient {
       workspaceTask,
       executionPolicy: selected.executionPolicyDraft,
       permissionLevel: selected.permissionLevel ?? null,
+      consensus: consensus && typeof consensus === "object" ? Object.freeze({ ...consensus }) : null,
       afterIntake: frozenIntake,
       reviewed,
       recovery: Object.freeze({
@@ -3084,7 +3093,7 @@ export class ConversationClient {
     return this._executeTurn(
       selected, prep.requestId, prep.prompt, prep.isolatedBuilds, prep.review, prep.qualify,
       prep.workspaceTask, prep.executionPolicy, null, prep.afterIntake, prep.reviewed,
-      { beforePost, onDefiniteRejection, permissionLevel: prep.permissionLevel }
+      { beforePost, onDefiniteRejection, permissionLevel: prep.permissionLevel, consensus: prep.consensus ?? null }
     );
   }
 

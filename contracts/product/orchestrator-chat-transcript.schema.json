@@ -135,6 +135,78 @@
         "requested_model": {
           "description": "The model the reply's call asked for, kept when the provider did not name the model that answered. Absent from servers before it was kept and when the call asked for the account default.",
           "oneOf": [{"type": "string", "minLength": 1, "maxLength": 512}, {"type": "null"}]
+        },
+        "consensus_receipt": {
+          "description": "Compact multi-head consensus metadata when a turn ran with consensus enabled; absent when off or on legacy replies.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schema_version",
+            "mode",
+            "width",
+            "pool_scope",
+            "tie_breaker",
+            "rejected_retention",
+            "head_count",
+            "agreeing_heads",
+            "winner_head_id",
+            "winner_route_ref",
+            "winner_content_sha256",
+            "decision",
+            "tie_breaker_used",
+            "rejected_count",
+            "models_used",
+            "latency_ms",
+            "sequential_fallback"
+          ],
+          "properties": {
+            "schema_version": {"const": 1},
+            "mode": {"enum": ["finder_skeptic", "best_of_n"]},
+            "width": {"type": "integer", "minimum": 2, "maximum": 4},
+            "pool_scope": {"enum": ["any_pool", "local_only", "diverse_families"]},
+            "tie_breaker": {"enum": ["none", "on_disagreement", "always"]},
+            "rejected_retention": {"enum": ["receipt_only", "save_for_review"]},
+            "head_count": {"type": "integer", "minimum": 1, "maximum": 8},
+            "agreeing_heads": {"type": "integer", "minimum": 0, "maximum": 8},
+            "winner_head_id": {"type": "string", "minLength": 1, "maxLength": 64},
+            "winner_route_ref": {"type": "string", "minLength": 1, "maxLength": 160},
+            "winner_content_sha256": {"$ref": "#/$defs/sha256"},
+            "decision": {
+              "enum": [
+                "unanimous",
+                "majority",
+                "skeptic_upheld",
+                "skeptic_revised",
+                "verifier",
+                "judge",
+                "tie_breaker",
+                "fallback"
+              ]
+            },
+            "tie_breaker_used": {"type": "boolean"},
+            "rejected_count": {"type": "integer", "minimum": 0, "maximum": 8},
+            "models_used": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {"type": "string", "minLength": 1, "maxLength": 256}
+            },
+            "latency_ms": {"type": "number", "minimum": 0},
+            "sequential_fallback": {"type": "boolean"},
+            "rejected_drafts": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["head_id", "route_ref", "preview"],
+                "properties": {
+                  "head_id": {"type": "string", "minLength": 1, "maxLength": 64},
+                  "route_ref": {"type": "string", "minLength": 1, "maxLength": 160},
+                  "preview": {"type": "string", "maxLength": 4000}
+                }
+              }
+            }
+          }
         }
       }
     },
