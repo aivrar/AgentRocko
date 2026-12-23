@@ -464,3 +464,53 @@ def test_github_adapter_search_repositories() -> None:
     assert res["untrusted_external_content"] is True
     assert len(res["results"]) == 1
     assert res["results"][0]["full_name"] == "aivrar/rocko-daw"
+
+
+def test_connector_github_publisher_creates_uploads_and_tags_topic(tmp_path: Path) -> None:
+    from agent_rocko.rocko_apps_host import build_connector_github_publisher
+
+    calls: list[tuple[str, dict]] = []
+
+    class _FakeAdapter:
+        def identity(self, _token: str) -> dict:
+            return {"login": "aivrar"}
+
+        def execute(self, operation: str, _token: str, args: dict) -> dict:
+            calls.append((operation, dict(args)))
+            if operation == "get_repository":
+                return {"found": False}
+            if operation == "create_repository":
+                return {"repository": {"default_branch": "main", "html_url": "https://github.com/aivrar/rocko-app-manager"}}
+            if operation == "create_or_update_file":
+                return {"commit_sha": "a" * 40}
+            if operation == "update_repository":
+                return {"updated": True, "topics_updated": True}
+            raise AssertionError(operation)
+
+    class _FakeManager:
+        def _select_connection(self, provider: str, _cid: str) -> dict:
+            assert provider == "github"
+            return {"id": "gh-1"}
+
+        def _access_token(self, _conn: dict) -> str:
+            return "tok"
+
+        def _adapter(self, provider: str):
+            assert provider == "github"
+            return _FakeAdapter()
+
+    host = RockoAppsHost(
+        tmp_path / "apps",
+        state_root=tmp_path,
+        github_publisher=build_connector_github_publisher(_FakeManager()),
+        auto_seed_manager=True,
+    )
+    receipt = host.publish(app_id="rocko-app-manager", repo_name="rocko-app-manager", visibility="public")
+    assert receipt["published"] is True
+    assert receipt["repository"] == "aivrar/rocko-app-manager"
+    assert receipt["topics"] == ["agent-rocko-app"]
+    ops = [op for op, _ in calls]
+    assert "create_repository" in ops
+    assert "create_or_update_file" in ops
+    assert ops[-1] == "update_repository"
+    assert calls[-1][1]["topics"] == ["agent-rocko-app"]

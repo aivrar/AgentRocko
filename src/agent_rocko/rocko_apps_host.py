@@ -1242,7 +1242,9 @@ class RockoAppsHost:
         safe_page = max(1, min(100, int(page)))
         safe_limit = max(1, min(50, int(limit)))
         if self._github_searcher is not None:
-            return self._github_searcher(cleaned_query, safe_page, safe_limit)
+            res = self._github_searcher(cleaned_query, safe_page, safe_limit)
+            if res is not None:
+                return res
         q_expr = f"topic:{cleaned_topic}" + (f" {cleaned_query}" if cleaned_query else "")
         params = urllib.parse.urlencode(
             {"q": q_expr, "sort": "updated", "order": "desc", "per_page": safe_limit, "page": safe_page}
@@ -1475,8 +1477,158 @@ def invoke(tool: str, arguments: dict, context: dict) -> dict:
 """
 
 
+def build_connector_github_publisher(
+    connector_manager: Any,
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Build a GitHub app publisher backed by the user's connected GitHub account."""
+
+    def _publish(payload: dict[str, Any]) -> dict[str, Any]:
+        if connector_manager is None:
+            raise RockoAppError(
+                "apps.github_not_connected",
+                "Connect a GitHub account in Settings -> Connections before publishing apps",
+                status=503,
+            )
+        try:
+            conn = connector_manager._select_connection("github", "")
+            token = connector_manager._access_token(conn)
+            adapter = connector_manager._adapter("github")
+        except Exception as exc:
+            raise RockoAppError(
+                "apps.github_not_connected",
+                f"No ready GitHub account is connected: {exc}",
+                status=503,
+            ) from exc
+
+        identity = adapter.identity(token)
+        owner = str(identity.get("login") or identity.get("account_id") or "").strip()
+        if not owner:
+            raise RockoAppError(
+                "apps.github_error",
+                "Could not determine authenticated GitHub username",
+                status=502,
+            )
+        repo_name = str(payload.get("repo_name") or payload["app_id"]).strip()
+        private = payload.get("visibility") == "private"
+        description = strip_ai_contributor_trailers(
+            str(payload.get("description") or "")
+        ).strip()
+        commit_message = strip_ai_contributor_trailers(
+            str(payload.get("commit_message") or f"Publish Rocko App {repo_name}")
+        ).strip()
+        topic = str(payload.get("topic") or DEFAULT_GITHUB_TOPIC).strip().lower()
+
+        existing = adapter.execute("get_repository", token, {"owner": owner, "repo": repo_name})
+        if existing.get("found") is False or not existing.get("full_name"):
+            created = adapter.execute(
+                "create_repository",
+                token,
+                {
+                    "owner": owner,
+                    "repo": repo_name,
+                    "private": private,
+                    "description": description,
+                    "initialize": True,
+                },
+            )
+            repo_meta = created.get("repository") if isinstance(created.get("repository"), Mapping) else created
+            default_branch = str(repo_meta.get("default_branch") or "main")
+            html_url = str(repo_meta.get("html_url") or f"https://github.com/{owner}/{repo_name}")
+        else:
+            default_branch = str(existing.get("default_branch") or "main")
+            html_url = str(existing.get("html_url") or f"https://github.com/{owner}/{repo_name}")
+
+        last_sha = ""
+        uploaded_paths: list[str] = []
+        for entry in payload.get("file_contents") or []:
+            rel_path = str(entry["path"])
+            raw_bytes: bytes = entry["content_bytes"]
+            try:
+                text = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            res = adapter.execute(
+                "create_or_update_file",
+                token,
+                {
+                    "owner": owner,
+                    "repo": repo_name,
+                    "path": rel_path,
+                    "content": text,
+                    "message": strip_ai_contributor_trailers(
+                        f"{commit_message}: {rel_path}"
+                    ).strip(),
+                    "branch": default_branch,
+                },
+            )
+            if res.get("commit_sha"):
+                last_sha = str(res["commit_sha"])
+            uploaded_paths.append(rel_path)
+
+        adapter.execute(
+            "update_repository",
+            token,
+            {
+                "owner": owner,
+                "repo": repo_name,
+                "description": description,
+                "topics": [topic],
+            },
+        )
+        return {
+            "repository": f"{owner}/{repo_name}",
+            "html_url": html_url,
+            "default_branch": default_branch,
+            "commit_sha": last_sha,
+            "uploaded_files": uploaded_paths,
+            "topics": [topic],
+        }
+
+    return _publish
+
+
+def build_connector_github_searcher(
+    connector_manager: Any,
+) -> Callable[[str, int, int], dict[str, Any] | None]:
+    """Search topic:agent-rocko-app via connected GitHub account when available, returning None for public fallback."""
+
+    def _search(query: str, page: int, limit: int) -> dict[str, Any] | None:
+        if connector_manager is not None:
+            try:
+                conn = connector_manager._select_connection("github", "")
+                token = connector_manager._access_token(conn)
+                adapter = connector_manager._adapter("github")
+                res = adapter.execute(
+                    "search_repositories",
+                    token,
+                    {
+                        "topic": DEFAULT_GITHUB_TOPIC,
+                        "query": query,
+                        "page": page,
+                        "limit": limit,
+                    },
+                )
+                return {
+                    "untrusted": True,
+                    "topic": DEFAULT_GITHUB_TOPIC,
+                    "query": query,
+                    "items": list(res.get("results") or []),
+                    "total_count": int(res.get("total_count") or 0),
+                    "incomplete_results": bool(res.get("incomplete_results")),
+                    "page": int(res.get("page") or page),
+                    "has_next_page": bool(res.get("has_next_page")),
+                }
+            except Exception:
+                return None
+        return None
+
+    return _search
+
+
 __all__ = [
     "ALLOWED_ASSET_EXTENSIONS",
     "MAX_PUBLIC_ASSET_BYTES",
     "RockoAppsHost",
+    "build_connector_github_publisher",
+    "build_connector_github_searcher",
 ]

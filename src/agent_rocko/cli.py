@@ -3393,13 +3393,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 except Exception:  # noqa: BLE001 - left unbound: the registry answers capability.unavailable
                     storage_bindings, storage_service = (), None
                 try:
-                    from .rocko_apps_host import RockoAppsHost
+                    from .rocko_apps_host import (
+                        RockoAppsHost,
+                        build_connector_github_publisher,
+                        build_connector_github_searcher,
+                    )
                     from .rocko_apps_application_services import build_rocko_apps_application_service_bindings
                     _apps_root_env = os.environ.get("AR_APPS_ROOT", "").strip()
                     rocko_apps_host = RockoAppsHost(
                         Path(_apps_root_env) if _apps_root_env else (composition.state_root / "apps"),
                         state_root=composition.state_root,
                         component_state=optional_component_state,
+                        github_publisher=(
+                            build_connector_github_publisher(connector_manager)
+                            if connector_manager is not None
+                            else None
+                        ),
+                        github_searcher=(
+                            build_connector_github_searcher(connector_manager)
+                            if connector_manager is not None
+                            else None
+                        ),
                         auto_seed_manager=True,
                     )
                     rocko_apps_bindings = build_rocko_apps_application_service_bindings(rocko_apps_host)
