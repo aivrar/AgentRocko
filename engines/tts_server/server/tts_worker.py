@@ -906,7 +906,7 @@ def _teardown_model_obj() -> None:
     locals/_model_obj and never freed, so a later /load stacks a second copy on
     top of the leaked first and accelerates OOM).
     """
-    global _model_obj, _loaded
+    global _model_obj, _chatterbox_vc_obj, _loaded
 
     # Model-specific cleanup before releasing reference
     if _adapter is not None and _model_obj is not None:
@@ -928,6 +928,7 @@ def _teardown_model_obj() -> None:
         omni, _ = _model_obj
         omni.shutdown()
     _model_obj = None
+    _chatterbox_vc_obj = None
     if _model_name == "whisper":
         _whisper_access_times.clear()  # unload clears LRU timestamps (donor F041)
     _loaded = False
@@ -1334,8 +1335,90 @@ def _infer_bark(text: str, params: dict) -> tuple:
     return data, 24000, bark_history
 
 
+_chatterbox_vc_obj = None
+
+
+def _get_chatterbox_vc():
+    global _chatterbox_vc_obj
+    if _chatterbox_vc_obj is None:
+        from chatterbox.vc import ChatterboxVC
+        chatterbox_dir = MODELS_DIR / "chatterbox"
+        required = ("s3gen.safetensors", "conds.pt")
+        missing = [name for name in required if not (chatterbox_dir / name).is_file()]
+        if missing:
+            raise FileNotFoundError(
+                "Chatterbox VC assets are missing: " + ", ".join(missing)
+            )
+        _chatterbox_vc_obj = ChatterboxVC.from_local(chatterbox_dir, device=_device)
+    return _chatterbox_vc_obj
+
+
+def _infer_chatterbox_vc(params: dict) -> tuple:
+    import numpy as np
+
+    descriptors = params.get("reference_artifacts")
+    source_path: str | None = None
+    target_path: str | None = None
+    if descriptors is not None:
+        job_dir = params.get("_reference_job_dir")
+        job_id = params.get("_reference_job_id")
+        if not isinstance(job_dir, str) or not isinstance(job_id, str):
+            raise ValueError("job-owned Chatterbox VC reference identity is missing")
+        resolved = [
+            str(path)
+            for path in _vibevoice_reference_cache.resolve(
+                Path(job_dir),
+                descriptors,
+                jobs_root=JOBS_DIR,
+                expected_job_id=job_id,
+            )
+        ]
+        if not resolved:
+            raise ValueError("Chatterbox VC requires source audio")
+        source_path = resolved[0]
+        if len(resolved) >= 2:
+            target_path = resolved[1]
+    elif params.get("source_audio"):
+        source_path = _resolve_reference_audio_path(str(params["source_audio"]))
+
+    if not source_path:
+        raise ValueError("Chatterbox voice_conversion requires source audio")
+
+    if target_path is None:
+        voice = params.get("voice") or params.get("reference_audio") or ""
+        if voice:
+            target_path = _resolve_reference_audio_path(voice)
+
+    _tmp_target = None
+    if target_path:
+        trimmed, was_trimmed = _trim_ref_audio_path(target_path, max_seconds=30.0)
+        target_path = trimmed
+        if was_trimmed:
+            _tmp_target = trimmed
+
+    try:
+        vc_model = _get_chatterbox_vc()
+        wav = vc_model.generate(audio=source_path, target_voice_path=target_path)
+        if hasattr(wav, "cpu"):
+            wav = wav.cpu()
+        if hasattr(wav, "numpy"):
+            wav = wav.numpy()
+        data = np.array(wav, dtype=np.float32).squeeze()
+        del wav
+        return data, int(getattr(vc_model, "sr", 24000))
+    finally:
+        if _tmp_target:
+            try:
+                os.unlink(_tmp_target)
+            except OSError:
+                pass
+
+
 def _infer_chatterbox(text: str, params: dict) -> tuple:
     import numpy as np
+
+    if params.get("mode") == "voice_conversion":
+        return _infer_chatterbox_vc(params)
 
     exaggeration = float(0.5 if params.get("exaggeration") is None else params["exaggeration"])
     cfg_weight = float(0.5 if params.get("cfg_weight") is None else params["cfg_weight"])

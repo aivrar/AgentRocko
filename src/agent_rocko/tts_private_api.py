@@ -638,6 +638,7 @@ class TtsPrivateApiClient:
         artifacts: Sequence[TtsPrivateReferenceArtifact],
         *,
         lifetime: TtsPrivateUploadLifetime | None = None,
+        model: str = "vibevoice",
     ) -> Mapping[str, Any]:
         """Stream ordered CAS references through one fixed private submission."""
 
@@ -694,7 +695,9 @@ class TtsPrivateApiClient:
             sort_keys=True,
             separators=(",", ":"),
         ).encode("utf-8")
-        path = "/api/tts/vibevoice/artifacts/submit"
+        if model not in {"vibevoice", "chatterbox"}:
+            raise ValueError(f"Unsupported artifact reference submission model: {model}")
+        path = f"/api/tts/{model}/artifacts/submit"
         boundary = "ar-tts-vibevoice-" + secrets.token_hex(24)
 
         def field(name: str, value: bytes) -> bytes:

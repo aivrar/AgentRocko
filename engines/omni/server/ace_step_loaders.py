@@ -170,6 +170,16 @@ def _replace_link_or_copy(src: Path, dst: Path) -> None:
 def _ace_v15_config_name(variant_id: str, info: dict, weights_dir: Path) -> str:
     if variant_id in _ACE_V15_CONFIG_NAMES:
         return _ACE_V15_CONFIG_NAMES[variant_id]
+    if variant_id.startswith("custom:"):
+        raw_name = variant_id.split(":", 1)[1].strip().lower()
+        if raw_name in _ACE_V15_CONFIG_NAMES:
+            return _ACE_V15_CONFIG_NAMES[raw_name]
+        if raw_name in _ACE_V15_CONFIG_NAMES.values():
+            return raw_name
+        if "xl" in raw_name and "base" in raw_name:
+            return "acestep-v15-xl-base"
+        if "base" in raw_name:
+            return "acestep-v15-base"
     repo = (info or {}).get("repo") or ""
     tail = repo.rsplit("/", 1)[-1]
     if tail in _ACE_V15_CONFIG_NAMES.values():
@@ -335,8 +345,23 @@ def _resolve_model_variant(variant_id: str) -> tuple[dict, Any, str]:
         profile = get_ace_step_model(variant_id) or {}
         if profile and profile["format"] != fmt:
             raise ValueError("Registered ACE snapshot format differs from its known checkpoint")
-        return ({**profile, "display": f"Custom: {name}", "weights_dir": f"custom/model/{name}",
-                 "format": fmt, "tier": "custom"}, path, fmt)
+        inferred_tasks = profile.get("supported_tasks")
+        if not inferred_tasks:
+            lowered = name.lower()
+            if "base" in lowered:
+                inferred_tasks = ["text2music", "cover", "repaint", "extract", "lego", "complete"]
+            elif any(token in lowered for token in ("turbo", "sft")):
+                inferred_tasks = ["text2music", "cover", "repaint"]
+        resolved_profile = {
+            **profile,
+            "display": f"Custom: {name}",
+            "weights_dir": f"custom/model/{name}",
+            "format": fmt,
+            "tier": "custom",
+        }
+        if inferred_tasks:
+            resolved_profile["supported_tasks"] = list(inferred_tasks)
+        return (resolved_profile, path, fmt)
 
     info = get_ace_step_model(variant_id)
     if not info:
@@ -1857,7 +1882,8 @@ def _generate_v15_common(state: _AceStepState, req: dict, *, mode: str,
             raise NotImplementedError(
                 f"Loaded model '{state.model_variant}' supports {sorted(supported)}, "
                 f"but mode '{mode}' requires upstream task '{task_type}'. "
-                "Load an ACE-Step base checkpoint for extract/lego/complete-style modes."
+                "Load an ACE-Step Base checkpoint ('ace-base' 2B or 'ace-xl-base' XL, "
+                "or a registered custom Base checkpoint) for extract/lego/complete/vocal_to_bgm modes."
             )
 
         params = _build_generation_params({
@@ -2432,3 +2458,209 @@ def analyze_audio(state: _AceStepState, audio_b64: str, sample_rate: int | None)
         out["loudness_error"] = str(e)
 
     return out
+
+
+# ---------------------------------------------------------------------------
+# LoRA training — bounded single-worker PEFT training saved to custom/lora/<name>
+# ---------------------------------------------------------------------------
+def infer_train_lora(state: _AceStepState, req: dict) -> dict:
+    """Train a PEFT LoRA adapter on the loaded ACE-Step checkpoint.
+
+    Saves adapter_config.json and adapter_model.safetensors atomically under
+    ACE_STEP_ROOT/custom/lora/<adapter_name>/ so it can immediately be attached
+    via `custom:<adapter_name>`.
+    """
+    adapter_name = _validate_name_segment(str(req.get("adapter_name") or ""), "LoRA adapter")
+    audio_b64 = str(req.get("audio_base64") or "")
+    if not audio_b64:
+        raise ValueError("train_lora requires audio_base64")
+    prompt = str(req.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("train_lora requires a non-empty prompt")
+    lyrics = str(req.get("lyrics") or "[Instrumental]")
+    rank = int(req.get("rank") or 8)
+    alpha = int(req.get("alpha") or max(16, rank * 2))
+    steps = int(req.get("steps") or 100)
+    learning_rate = float(req.get("learning_rate") or 1e-4)
+    seed = int(req.get("seed") if req.get("seed") is not None else 42)
+    sample_rate = req.get("sample_rate")
+
+    if not 2 <= rank <= 64:
+        raise ValueError("rank must be between 2 and 64")
+    if not 1 <= alpha <= 128:
+        raise ValueError("alpha must be between 1 and 128")
+    if not 1 <= steps <= 2000:
+        raise ValueError("steps must be between 1 and 2000")
+    if not (1e-6 <= learning_rate <= 1e-2):
+        raise ValueError("learning_rate must be between 1e-6 and 1e-2")
+
+    out_dir = _ensure_within_root(
+        ACE_STEP_ROOT / "custom" / "lora" / adapter_name,
+        ACE_STEP_ROOT / "custom" / "lora",
+        "custom LoRA",
+    )
+
+    with state.lock:
+        if state.model_pipe is None:
+            raise RuntimeError("Load an ACE-Step model before training a LoRA adapter.")
+        if state.lora_stack:
+            raise ValueError("Detach active inference LoRAs before starting LoRA training.")
+        state.cancel_event.clear()
+
+        import torch
+        from peft import LoraConfig, get_peft_model
+
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+
+        waveform, sr = _decode_audio_b64(audio_b64, sample_rate)
+        duration_s = float(waveform.shape[-1]) / float(sr) if hasattr(waveform, "shape") else 0.0
+
+        upstream_trainer = None
+        try:
+            import acestep.training as _ace_training
+            upstream_trainer = getattr(_ace_training, "train_lora_from_waveform", None)
+        except ImportError:
+            upstream_trainer = None
+
+        out_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging_dir = Path(tempfile.mkdtemp(prefix=f".train-{adapter_name}-", dir=str(out_dir.parent)))
+        try:
+            if callable(upstream_trainer):
+                train_metrics = upstream_trainer(
+                    handler=state.model_pipe,
+                    waveform=waveform,
+                    sample_rate=sr,
+                    prompt=prompt,
+                    lyrics=lyrics,
+                    output_dir=str(staging_dir),
+                    rank=rank,
+                    alpha=alpha,
+                    steps=steps,
+                    learning_rate=learning_rate,
+                    seed=seed,
+                    cancel_event=state.cancel_event,
+                )
+                steps_completed = int((train_metrics or {}).get("steps_completed", steps))
+                final_loss = float((train_metrics or {}).get("final_loss", 0.0))
+            else:
+                model = getattr(state.model_pipe, "model", None)
+                decoder = getattr(model, "decoder", None) if model is not None else getattr(state.model_pipe, "transformer", None)
+                if decoder is None:
+                    raise RuntimeError("Loaded ACE-Step pipeline does not expose a trainable decoder module.")
+                target_modules = _discover_lora_linear_targets(decoder)
+                if not target_modules:
+                    raise RuntimeError("Loaded ACE-Step decoder exposes no supported Linear attention projections for LoRA.")
+                lora_cfg = LoraConfig(
+                    r=rank,
+                    lora_alpha=alpha,
+                    target_modules=target_modules,
+                    lora_dropout=0.05,
+                    bias="none",
+                )
+                peft_decoder = get_peft_model(decoder, lora_cfg)
+                peft_decoder.train()
+                trainable_params = [p for p in peft_decoder.parameters() if p.requires_grad]
+                optimizer = torch.optim.AdamW(trainable_params, lr=learning_rate)
+
+                vae = getattr(state.model_pipe, "vae", None) or getattr(model, "vae", None)
+                audio_tensor = waveform if isinstance(waveform, torch.Tensor) else torch.as_tensor(waveform, dtype=torch.float32)
+                if audio_tensor.ndim == 1:
+                    audio_tensor = audio_tensor.unsqueeze(0)
+                if audio_tensor.ndim == 2:
+                    audio_tensor = audio_tensor.unsqueeze(0)
+                device = next(peft_decoder.parameters()).device
+                dtype = next(peft_decoder.parameters()).dtype
+                audio_tensor = audio_tensor.to(device=device, dtype=dtype)
+
+                with torch.no_grad():
+                    if vae is not None and hasattr(vae, "encode"):
+                        encoded = vae.encode(audio_tensor)
+                        target_latents = encoded.latent_dist.sample() if hasattr(encoded, "latent_dist") else encoded
+                    else:
+                        target_latents = audio_tensor
+
+                steps_completed = 0
+                final_loss = 0.0
+                try:
+                    for step_idx in range(steps):
+                        if state.cancel_event.is_set():
+                            raise RuntimeError(f"ACE-Step LoRA training cancelled at step {step_idx}")
+                        optimizer.zero_grad(set_to_none=True)
+                        noise = torch.randn_like(target_latents)
+                        t = torch.rand((target_latents.shape[0],), device=device, dtype=dtype)
+                        view_shape = (target_latents.shape[0],) + (1,) * (target_latents.ndim - 1)
+                        noisy = (1.0 - t.view(view_shape)) * target_latents + t.view(view_shape) * noise
+                        target_velocity = noise - target_latents
+                        pred = _ace_decoder_training_forward(peft_decoder, noisy, t)
+                        loss = torch.nn.functional.mse_loss(pred.float(), target_velocity.float())
+                        loss.backward()
+                        torch.nn.utils.clip_grad_norm_(trainable_params, 1.0)
+                        optimizer.step()
+                        steps_completed = step_idx + 1
+                        final_loss = float(loss.detach().item())
+                    peft_decoder.save_pretrained(str(staging_dir), safe_serialization=True)
+                finally:
+                    base_decoder = peft_decoder.unload() if hasattr(peft_decoder, "unload") else decoder
+                    if hasattr(base_decoder, "eval"):
+                        base_decoder.eval()
+                    if model is not None and hasattr(model, "decoder"):
+                        model.decoder = base_decoder
+                    elif hasattr(state.model_pipe, "transformer"):
+                        state.model_pipe.transformer = base_decoder
+                    del optimizer, peft_decoder
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+
+            if out_dir.exists():
+                shutil.rmtree(out_dir)
+            os.replace(staging_dir, out_dir)
+        except Exception:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+            raise
+
+    return {
+        "trained": True,
+        "adapter_name": f"custom:{adapter_name}",
+        "base_model": state.model_variant,
+        "steps_completed": steps_completed,
+        "final_loss": round(final_loss, 6),
+        "rank": rank,
+        "alpha": alpha,
+        "learning_rate": learning_rate,
+        "duration_s": round(duration_s, 3),
+        "seed": seed,
+    }
+
+
+def _discover_lora_linear_targets(module: Any) -> list[str]:
+    """Identify standard attention projection Linear leaf names on an ACE decoder."""
+    import torch.nn as nn
+
+    preferred = {"q_proj", "k_proj", "v_proj", "o_proj", "to_q", "to_k", "to_v", "to_out"}
+    found_preferred: set[str] = set()
+    found_any: set[str] = set()
+    for full_name, child in module.named_modules():
+        if isinstance(child, nn.Linear):
+            leaf = full_name.rsplit(".", 1)[-1]
+            found_any.add(leaf)
+            if leaf in preferred:
+                found_preferred.add(leaf)
+    return sorted(found_preferred or found_any)
+
+
+def _ace_decoder_training_forward(peft_decoder: Any, noisy: Any, timesteps: Any) -> Any:
+    """Invoke an ACE-Step decoder with standard flow-matching signatures."""
+    for call in (
+        lambda: peft_decoder(hidden_states=noisy, timestep=timesteps),
+        lambda: peft_decoder(noisy, timesteps),
+        lambda: peft_decoder(noisy),
+    ):
+        try:
+            out = call()
+            return out.sample if hasattr(out, "sample") else (out[0] if isinstance(out, tuple) else out)
+        except TypeError:
+            continue
+    raise RuntimeError("Loaded ACE-Step decoder forward signature is incompatible with PEFT LoRA training.")

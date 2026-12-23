@@ -37,6 +37,7 @@
         "repaint",
         "simple",
         "text2samples",
+        "train_lora",
         "understand",
         "vocal_to_bgm"
       ],

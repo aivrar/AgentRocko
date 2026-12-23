@@ -2143,6 +2143,10 @@ class _AudioLabGenRequest(BaseModel):
     sampler: str | None = Field(default=None, max_length=64)
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
     num_waveforms_per_prompt: int = Field(default=1, ge=1, le=16)
+    control_audio_base64: str | None = Field(default=None, min_length=8, max_length=AUDIO_LAB_MAX_BASE64_CHARS)
+    control_sample_rate: int | None = Field(default=None, ge=8000, le=192000)
+    control_type: str | None = Field(default=None, pattern="^(melody|rhythm|dynamics|audio)$")
+    control_strength: float | None = Field(default=None, ge=0.0, le=2.0)
 
 
 class _AudioLabA2ARequest(_AudioLabGenRequest):
@@ -2434,7 +2438,7 @@ class _AceStepGenRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=INFER_MAX_TEXT_CHARS)
     lyrics: str | None = Field(default=None, max_length=INFER_MAX_TEXT_CHARS * 4)
     negative_prompt: str | None = Field(default=None, max_length=INFER_MAX_TEXT_CHARS)
-    duration_s: float = Field(default=60.0, ge=1.0, le=600.0)
+    duration_s: float = Field(default=60.0, ge=1.0, le=240.0)
     steps: int | None = Field(default=None, ge=2, le=200)
     cfg_scale: float | None = Field(default=None, ge=0.0, le=20.0)
     guidance_interval: list[float] | None = Field(default=None, min_length=2, max_length=2)
@@ -2462,8 +2466,8 @@ class _AceStepSimpleRequest(_AceStepGenRequest):
 class _AceStepRepaintRequest(_AceStepGenRequest):
     init_audio_base64: str = Field(min_length=8, max_length=ACE_STEP_MAX_BASE64_CHARS)
     init_sample_rate: int | None = Field(default=None, ge=8000, le=192000)
-    mask_start_s: float = Field(ge=0.0, le=600.0)
-    mask_end_s: float = Field(ge=0.0, le=600.0)
+    mask_start_s: float = Field(ge=0.0, le=240.0)
+    mask_end_s: float = Field(ge=0.0, le=240.0)
 
     @model_validator(mode="after")
     def _check_mask_order(self):
@@ -2498,7 +2502,7 @@ class _AceStepVocal2BGMRequest(BaseModel):
     prompt: str | None = Field(default=None, max_length=INFER_MAX_TEXT_CHARS)
     init_audio_base64: str = Field(min_length=8, max_length=ACE_STEP_MAX_BASE64_CHARS)
     init_sample_rate: int | None = Field(default=None, ge=8000, le=192000)
-    duration_s: float | None = Field(default=None, ge=1.0, le=600.0)
+    duration_s: float | None = Field(default=None, ge=1.0, le=240.0)
     steps: int | None = Field(default=None, ge=2, le=200)
     cfg_scale: float | None = Field(default=None, ge=0.0, le=20.0)
     scheduler: str = Field(default="euler", pattern="^(euler|heun|dpmpp)$")
@@ -2508,6 +2512,19 @@ class _AceStepVocal2BGMRequest(BaseModel):
 class _AceStepAnalyzeRequest(BaseModel):
     audio_base64: str = Field(min_length=8, max_length=ACE_STEP_MAX_BASE64_CHARS)
     sample_rate: int | None = Field(default=None, ge=8000, le=192000)
+
+
+class _AceStepTrainLoraRequest(BaseModel):
+    adapter_name: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
+    audio_base64: str = Field(min_length=8, max_length=ACE_STEP_MAX_BASE64_CHARS)
+    sample_rate: int | None = Field(default=None, ge=8000, le=192000)
+    prompt: str = Field(min_length=1, max_length=INFER_MAX_TEXT_CHARS)
+    lyrics: str | None = Field(default=None, max_length=INFER_MAX_TEXT_CHARS * 4)
+    rank: int = Field(default=8, ge=2, le=64)
+    alpha: int = Field(default=16, ge=1, le=128)
+    steps: int = Field(default=100, ge=1, le=2000)
+    learning_rate: float = Field(default=1e-4, ge=1e-6, le=1e-2)
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
 
 
 class _AceStepLooseRequest(BaseModel):
@@ -2768,6 +2785,11 @@ def infer_ace_lyric2vocal(req: _AceStepGenRequest):
 @app.post("/infer/ace_text2samples")
 def infer_ace_text2samples(req: _AceStepGenRequest):
     return _ace_call("infer_text2samples", req.model_dump(), "ace_text2samples")
+
+
+@app.post("/infer/ace_train_lora")
+def infer_ace_train_lora(req: _AceStepTrainLoraRequest):
+    return _ace_call("infer_train_lora", req.model_dump(exclude_none=True), "ace_train_lora")
 
 
 @app.post("/infer/ace_extract")

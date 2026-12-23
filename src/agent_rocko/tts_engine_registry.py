@@ -106,7 +106,7 @@ TTS_ENGINES: dict[str, dict[str, Any]] = {
         'kind': 'synthesis_engine',
         'setup': {
             'display': 'Chatterbox',
-            'desc': 'Emotion control, voice cloning',
+            'desc': 'Emotion control, voice cloning, voice conversion',
             'weights_repo': 'ResembleAI/chatterbox',
             'weights_dir': 'chatterbox',
             'required_weight_files': [
@@ -126,8 +126,11 @@ TTS_ENGINES: dict[str, dict[str, Any]] = {
         'text_limit': 250,
         'infer_timeout_sec': 600.0,
         'defaults': {'temperature': 0.8, 'repetition_penalty': 1.2, 'exaggeration': 0.5, 'cfg_weight': 0.5},
-        'catalog_field_overrides': {'temperature': {'exclusive_minimum': 0.0}},
-        'params': ['temperature', 'speed', 'repetition_penalty', 'exaggeration', 'cfg_weight'],
+        'catalog_field_overrides': {
+            'temperature': {'exclusive_minimum': 0.0},
+            'mode': {'values': ['tts', 'voice_conversion'], 'label': 'Mode'},
+        },
+        'params': ['temperature', 'speed', 'repetition_penalty', 'exaggeration', 'cfg_weight', 'mode'],
         'audio_profile': {
             'clipping': 0.95,
             'lufs': -23.0,
@@ -141,9 +144,10 @@ TTS_ENGINES: dict[str, dict[str, Any]] = {
             'sample_rate': 24000,
         },
         'voice_note': (
-            'Chatterbox uses reference audio for voice cloning. Upload WAV files via the '
-            'Voices tab. Adjustable parameters: exaggeration (0-2, default 0.5), cfg_weight '
-            '(0-1, default 0.5).'
+            'Chatterbox uses reference audio for voice cloning and audio-to-audio voice conversion '
+            '(mode="voice_conversion" with reference_artifact_ids=[source_audio] + voice, or '
+            '[source_audio, target_voice]). Upload WAV files via the Voices tab. Adjustable '
+            'parameters: exaggeration (0-2, default 0.5), cfg_weight (0-1, default 0.5).'
         ),
     },
     'dia': {

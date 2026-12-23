@@ -4,7 +4,7 @@
     "repository": "Omni_Studio",
     "commit": "0d03820f443e74b34fae5b604a1924157ba80505"
   },
-  "worker_route_count": 51,
+  "worker_route_count": 52,
   "engine_ids": [
     "ace_step",
     "anygpt",
@@ -29,19 +29,19 @@
     {
       "path": "engines/omni/server/ace_step_loaders.py",
       "donor_sha256": "adc1417e6e77b5c61cfe930714c7d5e1aafacc9490678e48d4f6b30c37ca6cd5",
-      "ar_sha256": "1cdc86c80336154a05fd5c6e4a6e7423ac9250598e60e5dbce61595e401a0b32",
+      "ar_sha256": "6663ae32856137cd3d098a0552e02e6ec635578e561695cffce4cbd2f8588322",
       "transfer": "adapted"
     },
     {
       "path": "engines/omni/server/audio_lab_loaders.py",
       "donor_sha256": "3569becc1e50504266281ea25602f757b0028cef3a8d8eb45a07d813a7f24ee2",
-      "ar_sha256": "807de7d88270dc3abceffc03b2dcb6a312b2d02406cae69f97d9219638fdf6fe",
+      "ar_sha256": "9f485cf3573c049b791f52884141969795ce4bb4c81514cc2ef4475500a42bad",
       "transfer": "adapted"
     },
     {
       "path": "engines/omni/server/omni_worker.py",
       "donor_sha256": "52254aef794090ed49d1eda96c99a96726213bb4d868c5012578f5426b9d9fe5",
-      "ar_sha256": "f59163bf8f66a7af9e134160beaf34a184f5721f9fbab712030e53a74dd7396d",
+      "ar_sha256": "c1c168f7b669f567815a359412da12ce10e8bf64f1b988e3c17c252b43563261",
       "transfer": "adapted"
     },
     {

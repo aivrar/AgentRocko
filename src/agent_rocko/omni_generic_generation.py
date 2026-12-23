@@ -261,6 +261,10 @@ _AUDIO_LAB_GENERATE = {
     "sampler": _string(maximum=64, enum=AUDIO_LAB_SAMPLERS),
     "seed": _integer(0, 2**31 - 1),
     "num_waveforms_per_prompt": _integer(1, 16),
+    "control_audio_artifact_id": _artifact("control_audio_base64", "audio/"),
+    "control_sample_rate": _integer(8_000, 192_000),
+    "control_type": _string(maximum=32, enum=("melody", "rhythm", "dynamics", "audio")),
+    "control_strength": _number(0.0, 2.0),
 }
 _AUDIO_LAB_UNCONDITIONAL = {
     key: value
@@ -288,7 +292,7 @@ _ACE_GENERATE = {
     "prompt": _REQUIRED_TEXT,
     "lyrics": _string(maximum=128_000),
     "negative_prompt": _string(maximum=32_000),
-    "duration_s": _number(1.0, 600.0),
+    "duration_s": _number(1.0, 240.0),
     "steps": _integer(2, 200),
     "cfg_scale": _number(0.0, 20.0),
     "guidance_interval": GenericOmniFieldRule("number_list", min_items=2, max_items=2),
@@ -428,10 +432,22 @@ _OPERATION_SCHEMAS: dict[str, dict[str, Mapping[str, GenericOmniFieldRule]]] = {
         "repaint": _ace_with(
             init_audio_artifact_id=_INIT_AUDIO,
             init_sample_rate=_integer(8_000, 192_000),
-            mask_start_s=_number(0.0, 600.0, required=True),
-            mask_end_s=_number(0.0, 600.0, required=True),
+            mask_start_s=_number(0.0, 240.0, required=True),
+            mask_end_s=_number(0.0, 240.0, required=True),
         ),
         "text2samples": _ACE_GENERATE,
+        "train_lora": {
+            "adapter_name": _string(required=True, minimum=2, maximum=64),
+            "audio_artifact_id": _AUDIO_BASE64,
+            "sample_rate": _integer(8_000, 192_000),
+            "prompt": _REQUIRED_TEXT,
+            "lyrics": _string(maximum=128_000),
+            "rank": _integer(2, 64),
+            "alpha": _integer(1, 128),
+            "steps": _integer(1, 2000),
+            "learning_rate": _number(1e-6, 1e-2),
+            "seed": _integer(0, 2**31 - 1),
+        },
         "understand": {
             "audio_codes": _string(required=True, maximum=262_144),
             **_ACE_LM_SAMPLE,
@@ -982,6 +998,17 @@ def prepare_generic_omni_invocation(
             raise ValueError("ACE output exceeds the bounded result transport; use at most 240 total seconds across the batch")
         if worker_payload.get("reference_sample_rate") is not None and not request.get("reference_audio_artifact_id"):
             raise ValueError("reference_sample_rate requires reference_audio_artifact_id")
+    if engine_id == "ace_step" and mode == "train_lora":
+        adapter_name = str(worker_payload.get("adapter_name") or "")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{1,63}", adapter_name) or ".." in adapter_name:
+            raise ValueError("adapter_name must be 2..64 safe identifier characters without path separators or '..'")
+    if engine_id == "audio_lab":
+        has_control_audio = bool(request.get("control_audio_artifact_id"))
+        if not has_control_audio and any(
+            worker_payload.get(field) is not None
+            for field in ("control_sample_rate", "control_type", "control_strength")
+        ):
+            raise ValueError("control_sample_rate, control_type, and control_strength require control_audio_artifact_id")
     return PreparedGenericOmniInvocation(
         engine_id=engine_id,
         mode=mode,

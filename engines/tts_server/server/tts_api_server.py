@@ -2521,6 +2521,83 @@ async def tts_vibevoice_artifact_submit(
     )
 
 
+@app.post("/api/tts/chatterbox/artifacts/submit")
+async def tts_chatterbox_artifact_submit(
+    request_json: str = Form(...),
+    reference_manifest_json: str = Form(...),
+    reference_files: list[UploadFile] = File(...),
+):
+    """Submit CAS-backed source/target audio for Chatterbox Voice Conversion."""
+    _require_runtime_content_http("chatterbox")
+    _require_soundfile()
+    if (
+        not isinstance(request_json, str)
+        or len(request_json.encode("utf-8")) > 16 * 1024 * 1024
+        or not isinstance(reference_manifest_json, str)
+        or len(reference_manifest_json.encode("utf-8")) > 64 * 1024
+    ):
+        raise HTTPException(status_code=413, detail="Chatterbox VC request is too large")
+    try:
+        req = PipelineTTSRequest.model_validate_json(request_json)
+        manifests = json.loads(reference_manifest_json)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Chatterbox VC multipart metadata is invalid") from exc
+    if req.mode != "voice_conversion":
+        raise HTTPException(status_code=400, detail="Chatterbox artifact submit requires mode='voice_conversion'")
+    if not isinstance(manifests, list) or not 1 <= len(manifests) <= 2 or len(reference_files) != len(manifests):
+        raise HTTPException(status_code=400, detail="Chatterbox VC requires 1 ([source]) or 2 ([source, target]) audio files")
+    if req.reference_audio or req.reference_audios or (len(manifests) == 2 and req.voice):
+        raise HTTPException(status_code=400, detail="Chatterbox VC artifact references conflict with legacy/voice fields")
+    expected_keys = {"artifact_id", "filename", "media_type", "size_bytes"}
+    artifact_ids: list[str] = []
+    uploads: list[OrderedReferenceUpload] = []
+    declared_total = 0
+    for manifest, upload in zip(manifests, reference_files, strict=True):
+        if not isinstance(manifest, dict) or set(manifest) != expected_keys:
+            raise HTTPException(status_code=400, detail="Chatterbox VC reference manifest is invalid")
+        artifact_id = manifest.get("artifact_id")
+        filename = manifest.get("filename")
+        media_type = manifest.get("media_type")
+        size_bytes = manifest.get("size_bytes")
+        if (
+            not isinstance(artifact_id, str)
+            or not isinstance(filename, str)
+            or not isinstance(media_type, str)
+            or isinstance(size_bytes, bool)
+            or not isinstance(size_bytes, int)
+            or not 1 <= size_bytes <= MAX_TTS_REFERENCE_ARTIFACT_BYTES
+        ):
+            raise HTTPException(status_code=400, detail="Chatterbox VC reference manifest fields are invalid")
+        declared_total += size_bytes
+        if declared_total > MAX_TTS_REFERENCE_ARTIFACT_TOTAL_BYTES:
+            raise HTTPException(status_code=413, detail="Chatterbox VC audio exceeds size limit")
+        artifact_ids.append(artifact_id)
+        upload.file.seek(0)
+        uploads.append(
+            OrderedReferenceUpload(
+                artifact_id=artifact_id,
+                filename=filename,
+                media_type=media_type,
+                size_bytes=size_bytes,
+                stream=upload.file,
+            )
+        )
+    try:
+        validate_vibevoice_reference_artifact_ids(
+            "chatterbox", artifact_ids, voice=req.voice, mode="voice_conversion"
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Chatterbox VC artifact identities are invalid") from exc
+    if not (req.text or "").strip():
+        req.text = "[voice_conversion]"
+    return await _handle_pipeline_request(
+        "chatterbox",
+        req,
+        async_submit=True,
+        ordered_reference_uploads=tuple(uploads),
+    )
+
+
 @app.post("/api/tts/{model}/upload")
 async def tts_model_upload(
     model: str,
@@ -2854,7 +2931,8 @@ async def _handle_pipeline_request(
                 raise HTTPException(
                     status_code=400, detail="VibeVoice reference staging failed"
                 ) from exc
-            for private_field in ("reference_audio", "reference_audios", "voice"):
+            fields_to_strip = ("reference_audio", "reference_audios") if (model == "chatterbox" and len(ordered_reference_uploads) == 1) else ("reference_audio", "reference_audios", "voice")
+            for private_field in fields_to_strip:
                 persisted_params.pop(private_field, None)
             persisted_params["reference_artifacts"] = [
                 dict(item) for item in reference_descriptors

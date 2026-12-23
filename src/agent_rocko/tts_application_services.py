@@ -2540,6 +2540,7 @@ def build_tts_application_service_bindings(
                             model,
                             request.get("reference_artifact_ids"),
                             voice=voice,
+                            mode=request.get("mode") if model == "chatterbox" else None,
                         )
                     )
                 except TtsStaticPlanningError as exc:
@@ -2665,9 +2666,16 @@ def build_tts_application_service_bindings(
                             cutoff = min(cutoff, now_mono + parent_deadline - time.time_ns())
                         vibevoice_lifetime = TtsPrivateUploadLifetime(cutoff, signal)
                         vibevoice_lifetime.remaining_seconds(submitted=False)
-                        upstream = private_client.submit_vibevoice_reference_artifacts(
-                            private_request, artifacts, lifetime=vibevoice_lifetime
-                        )
+                        if model == "chatterbox":
+                            if not str(private_request.get("text") or "").strip():
+                                private_request["text"] = "[voice_conversion]"
+                            upstream = private_client.submit_vibevoice_reference_artifacts(
+                                private_request, artifacts, lifetime=vibevoice_lifetime, model="chatterbox"
+                            )
+                        else:
+                            upstream = private_client.submit_vibevoice_reference_artifacts(
+                                private_request, artifacts, lifetime=vibevoice_lifetime
+                            )
                     except (TypeError, ValueError) as exc:
                         try:
                             remove_created_vibevoice_references(

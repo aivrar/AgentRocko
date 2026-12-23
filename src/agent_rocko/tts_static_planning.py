@@ -661,8 +661,9 @@ def validate_vibevoice_reference_artifact_ids(
     value: Any,
     *,
     voice: str | None,
+    mode: str | None = None,
 ) -> tuple[str, ...]:
-    """Validate the path-free ordered VibeVoice reference selection."""
+    """Validate path-free ordered audio references (VibeVoice cloning or Chatterbox VC)."""
 
     if value is None:
         references: tuple[str, ...] = ()
@@ -689,10 +690,21 @@ def validate_vibevoice_reference_artifact_ids(
             normalized.append(artifact_id)
         references = tuple(normalized)
 
-    if references and model != "vibevoice":
+    chatterbox_vc = model == "chatterbox" and mode == "voice_conversion"
+    if references and model != "vibevoice" and not chatterbox_vc:
         raise TtsStaticPlanningError(
-            "reference_artifact_ids are supported only by vibevoice"
+            "reference_artifact_ids are supported only by vibevoice or chatterbox voice_conversion"
         )
+    if chatterbox_vc:
+        if len(references) > 2:
+            raise TtsStaticPlanningError(
+                "chatterbox voice_conversion accepts 1 artifact ([source_audio]) or 2 artifacts ([source_audio, target_voice])"
+            )
+        if len(references) == 2 and voice:
+            raise TtsStaticPlanningError(
+                "chatterbox voice_conversion cannot combine voice with a second target_voice artifact"
+            )
+        return references
     if references and voice:
         raise TtsStaticPlanningError(
             "voice and reference_artifact_ids are mutually exclusive"
@@ -994,7 +1006,14 @@ def plan_tts_synthesis(model: str, request: Mapping[str, Any]) -> dict[str, Any]
                 if request.get(name) not in (None, "")]
     if excluded:
         raise TtsStaticPlanningError(f"{model} does not support: " + ", ".join(excluded))
+    chatterbox_mode = request.get("mode") if model == "chatterbox" else None
+    if model == "chatterbox" and chatterbox_mode is not None:
+        if chatterbox_mode not in {"tts", "voice_conversion"}:
+            raise TtsStaticPlanningError("chatterbox mode must be 'tts' or 'voice_conversion'")
+    chatterbox_vc = model == "chatterbox" and chatterbox_mode == "voice_conversion"
     text = request.get("text")
+    if chatterbox_vc and (text is None or (isinstance(text, str) and not text.strip())):
+        text = "[voice_conversion]"
     if not isinstance(text, str) or not text.strip():
         raise TtsStaticPlanningError("text must be a non-empty string")
     if len(text) > MAX_TTS_STATIC_TEXT_CHARS:
@@ -1020,6 +1039,7 @@ def plan_tts_synthesis(model: str, request: Mapping[str, Any]) -> dict[str, Any]
         model,
         request.get("reference_artifact_ids"),
         voice=voice,
+        mode=chatterbox_mode,
     )
     required_fields = _MODEL_REQUIRED_FIELDS[model]
     if "voice" in required_fields and not voice:
@@ -1036,13 +1056,17 @@ def plan_tts_synthesis(model: str, request: Mapping[str, Any]) -> dict[str, Any]
         raise TtsStaticPlanningError(
             "vibevoice requires voice or reference_artifact_ids"
         )
+    if chatterbox_vc and not reference_artifact_ids:
+        raise TtsStaticPlanningError(
+            "chatterbox voice_conversion requires reference_artifact_ids with at least source audio"
+        )
     if reference_artifact_ids and project_name is not None:
         raise TtsStaticPlanningError(
             "project assignment is unavailable with ordered VibeVoice references"
         )
 
     raw_text = text.strip()
-    if reference_artifact_ids:
+    if reference_artifact_ids and model == "vibevoice":
         validate_vibevoice_speaker_bounds(raw_text, len(reference_artifact_ids))
     chunks = chunk_text_for_model(raw_text, model)
     output_format = str(

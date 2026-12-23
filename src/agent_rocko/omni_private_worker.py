@@ -534,6 +534,7 @@ def _runtime_definitions() -> dict[str, OmniWorkerEngineRuntimeDefinition]:
             "mask_end_s",
         ),
         _operation("text2samples", "/infer/ace_text2samples", "prompt"),
+        _operation("train_lora", "/infer/ace_train_lora", "adapter_name", "audio_base64", "prompt"),
         _operation("understand", "/infer/ace_understand", "audio_codes"),
         _operation("vocal_to_bgm", "/infer/ace_vocal2bgm", "init_audio_base64"),
     )
@@ -1022,6 +1023,7 @@ _ALLOWED_PRIVATE_PATHS = frozenset(
         "/infer/ace_vocal2bgm",
         "/infer/ace_lyric2vocal",
         "/infer/ace_text2samples",
+        "/infer/ace_train_lora",
         "/infer/ace_extract",
         "/infer/ace_lego",
         "/infer/ace_complete",

@@ -83,9 +83,10 @@ def test_transferred_worker_preserves_12_engines_and_51_private_routes():
     )
     assert engine_ids == set(manifest["engine_ids"])
     routes = _worker_routes(tree)
-    assert len(routes) == manifest["worker_route_count"] == 51
+    assert len(routes) == manifest["worker_route_count"] == 52
     assert ("POST", "/infer/ace_simple") in routes
     assert ("POST", "/infer/ace_generate") in routes
+    assert ("POST", "/infer/ace_train_lora") in routes
     assert ("POST", "/infer/audio_inpaint") in routes
     assert ("POST", "/infer/tts") in routes
 

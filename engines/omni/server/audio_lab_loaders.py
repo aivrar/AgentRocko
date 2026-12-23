@@ -904,7 +904,8 @@ def _validate_duration(state: _AudioLabState, duration_s: float) -> float:
 
 
 def _native_conditioning(prompt: str, negative_prompt: str | None,
-                         duration_s: float, batch_size: int = 1
+                         duration_s: float, batch_size: int = 1,
+                         control_conditioning: tuple[str, Any, float | None] | None = None,
                          ) -> tuple[list[dict], list[dict] | None]:
     """Build positive and negative conditioning batches for Stable Audio.
 
@@ -915,19 +916,72 @@ def _native_conditioning(prompt: str, negative_prompt: str | None,
     """
     size = max(1, int(batch_size))
 
-    def batch(text: str) -> list[dict]:
-        return [
-            {
+    def batch(text: str, *, include_control: bool = False) -> list[dict]:
+        items: list[dict] = []
+        for _ in range(size):
+            entry: dict[str, Any] = {
                 "prompt": text,
                 "seconds_start": 0,
                 "seconds_total": duration_s,
             }
-            for _ in range(size)
-        ]
+            if include_control and control_conditioning is not None:
+                ctrl_key, ctrl_value, _ctrl_strength = control_conditioning
+                entry[ctrl_key] = ctrl_value
+            items.append(entry)
+        return items
 
-    positive = batch(prompt or "")
-    negative = batch(str(negative_prompt)) if negative_prompt else None
+    positive = batch(prompt or "", include_control=True)
+    negative = batch(str(negative_prompt), include_control=False) if negative_prompt else None
     return positive, negative
+
+
+def _resolve_native_control_key(model_config: dict | None, requested_type: str | None) -> str:
+    """Resolve the conditioning key declared by a native Control-family Stable Audio config."""
+    configs = ((model_config or {}).get("model") or {}).get("conditioning", {}).get("configs") or []
+    base_keys = {"prompt", "seconds_start", "seconds_total"}
+    candidate_ids = [
+        str(cfg.get("id"))
+        for cfg in configs
+        if isinstance(cfg, dict) and cfg.get("id") and str(cfg.get("id")) not in base_keys
+    ]
+    if requested_type:
+        if requested_type in candidate_ids:
+            return requested_type
+        if not candidate_ids:
+            return requested_type
+        for cid in candidate_ids:
+            if requested_type in cid.lower():
+                return cid
+        raise ValueError(
+            f"Loaded Stable Audio model exposes control conditioners {candidate_ids}, "
+            f"not control_type '{requested_type}'"
+        )
+    if candidate_ids:
+        return candidate_ids[0]
+    return "audio"
+
+
+def _prepare_native_control_conditioning(
+    state: _AudioLabState, params: dict
+) -> tuple[str, Any, float | None] | None:
+    """Decode and resample optional control audio for Control-family native Stable Audio models."""
+    ctrl_b64 = params.get("control_audio_base64") or ""
+    if not ctrl_b64:
+        return None
+    if state.sa_format != "native":
+        raise ValueError("control_audio requires a native Stable Audio model (e.g. fundwotsai-control)")
+    if state.sa_pipe is None:
+        raise RuntimeError("No Stable Audio model loaded")
+    _model, model_config = state.sa_pipe
+    ctrl_key = _resolve_native_control_key(model_config, params.get("control_type"))
+    data, in_sr = _decode_audio_base64(ctrl_b64)
+    override_sr = params.get("control_sample_rate")
+    if override_sr:
+        in_sr = int(override_sr)
+    target_sr = state.sa_sample_rate
+    ctrl_tensor = _waveform_to_pipe_tensor(data, in_sr, target_sr, state.device)
+    strength = params.get("control_strength")
+    return ctrl_key, (target_sr, ctrl_tensor.squeeze(0)), (float(strength) if strength is not None else None)
 
 
 def _native_run(state: _AudioLabState, *, prompt: str | None,
@@ -938,7 +992,8 @@ def _native_run(state: _AudioLabState, *, prompt: str | None,
                 batch_size: int = 1,
                 init_audio=None,
                 init_noise_level: float | None = None,
-                mask_args: dict | None = None):
+                mask_args: dict | None = None,
+                control_conditioning: tuple[str, Any, float | None] | None = None):
     """Single call into stable_audio_tools.generate_diffusion_cond.
     Returns the (channels, samples) waveform as a CPU float32 tensor.
 
@@ -954,7 +1009,8 @@ def _native_run(state: _AudioLabState, *, prompt: str | None,
     sample_size = int(sr * duration_s)
 
     conditioning, negative_conditioning = _native_conditioning(
-        prompt or "", negative_prompt, duration_s, batch_size
+        prompt or "", negative_prompt, duration_s, batch_size,
+        control_conditioning=control_conditioning,
     )
     kwargs = {
         "model": model,
@@ -981,8 +1037,17 @@ def _native_run(state: _AudioLabState, *, prompt: str | None,
         kwargs["init_noise_level"] = init_noise_level
     if mask_args is not None:
         kwargs["mask_args"] = mask_args
+    if control_conditioning is not None and control_conditioning[2] is not None:
+        kwargs["control_strength"] = control_conditioning[2]
 
-    audio = generate_diffusion_cond(**kwargs)
+    try:
+        audio = generate_diffusion_cond(**kwargs)
+    except TypeError as exc:
+        if "control_strength" in kwargs and "control_strength" in str(exc):
+            kwargs.pop("control_strength", None)
+            audio = generate_diffusion_cond(**kwargs)
+        else:
+            raise
     if audio is None:
         raise RuntimeError(
             "stable-audio-tools returned no waveform; verify the loaded model's "
@@ -1003,6 +1068,11 @@ def _validate_diffusers_controls(state, params, *, a2a=False):
         return
     if any(params.get(key) is not None for key in ("sampler", "sigma_min", "sigma_max")):
         raise ValueError("sampler and sigma controls require a native Stable Audio model")
+    if any(
+        params.get(key) is not None
+        for key in ("control_audio_base64", "control_sample_rate", "control_type", "control_strength")
+    ):
+        raise ValueError("control_audio requires a native Stable Audio model (e.g. fundwotsai-control)")
     if a2a and params.get("init_noise_level") is not None:
         raise ValueError("init_noise_level requires a native Stable Audio model; omit it for diffusers A2A")
 
@@ -1029,11 +1099,13 @@ def infer_audio_gen(state: _AudioLabState, params: dict) -> dict:
             raise RuntimeError("No Stable Audio model loaded — call /audio_lab/load_sa first")
         duration_s = _validate_duration(state, duration_s)
         if state.sa_format == "native":
+            control_conditioning = _prepare_native_control_conditioning(state, params)
             waveforms = _native_run(state, prompt=prompt, negative_prompt=negative_prompt,
                                      duration_s=duration_s, steps=steps,
                                      cfg_scale=cfg_scale, sampler=sampler,
                                      sigma_min=sigma_min, sigma_max=sigma_max,
-                                     seed=seed, batch_size=num_waveforms)
+                                     seed=seed, batch_size=num_waveforms,
+                                     control_conditioning=control_conditioning)
             if not isinstance(waveforms, list):
                 waveforms = [waveforms]
         else:
@@ -1251,6 +1323,7 @@ def infer_audio_a2a(state: _AudioLabState, params: dict) -> dict:
         init_tensor = _waveform_to_pipe_tensor(data, in_sr, target_sr, state.device)
 
         if state.sa_format == "native":
+            control_conditioning = _prepare_native_control_conditioning(state, params)
             # generate_diffusion_cond takes init_audio as (sample_rate, tensor)
             # at shape (channels, samples). init_tensor here is (1, channels, samples).
             waveform = _native_run(
@@ -1260,6 +1333,7 @@ def infer_audio_a2a(state: _AudioLabState, params: dict) -> dict:
                 seed=seed,
                 init_audio=(target_sr, init_tensor.squeeze(0)),
                 init_noise_level=init_noise,
+                control_conditioning=control_conditioning,
             )
         else:
             import torch
