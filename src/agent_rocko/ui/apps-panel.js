@@ -575,7 +575,11 @@ export function createAppsPanel({
     if (disposed) return;
     bodyEl.replaceChildren(loadingState("Loading installed apps…"));
     try {
-      const res = await apiCall(client, "/apps", { method: "GET", signal: abortController.signal });
+      const res = await apiCall(client, "/apps", {
+        method: "GET",
+        readOnly: true,
+        signal: abortController.signal,
+      });
       const data = unwrapResult(res) || {};
       if (disposed) return;
       installedApps = Array.isArray(data.apps) ? data.apps : [];
@@ -589,7 +593,13 @@ export function createAppsPanel({
     } catch (err) {
       if (!disposed) {
         bodyEl.replaceChildren(
-          errorState(err, { fallback: "Could not load installed Rocko Apps.", readOnly: true })
+          errorState(err, {
+            fallback: "Could not load installed Rocko Apps.",
+            readOnly: true,
+            onRetry: () => {
+              void loadInstalled();
+            },
+          })
         );
       }
     }

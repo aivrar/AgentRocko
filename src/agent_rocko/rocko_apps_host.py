@@ -81,18 +81,49 @@ def _bundled_apps_dir() -> Path:
     return Path(__file__).resolve().parent / "bundled_apps"
 
 
-def _directory_size_bytes(root: Path) -> int:
+_HEAVY_RUNTIME_DIRS = frozenset({
+    ".venv",
+    "venv",
+    "runtime",
+    "node_modules",
+    "__pycache__",
+    ".git",
+    "models",
+    "cache",
+})
+
+
+def _directory_size_bytes(
+    root: Path,
+    *,
+    exclude_dirs: frozenset[str] = frozenset(),
+    max_entries: int | None = None,
+) -> int:
     total = 0
     if not root.exists():
         return 0
-    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
-        for fname in filenames:
-            fp = Path(dirpath) / fname
-            try:
-                if not fp.is_symlink():
-                    total += fp.stat().st_size
-            except OSError:
-                pass
+    stack = [os.fspath(root)]
+    seen = 0
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    if max_entries is not None and seen >= max_entries:
+                        return total
+                    seen += 1
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            if entry.name not in exclude_dirs:
+                                stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
     return total
 
 
@@ -649,8 +680,21 @@ class RockoAppsHost:
             "missing_components": comp_res["missing_components"],
             "installed_components": comp_res["installed_components"],
             "venv_present": (app_dir / ".venv").is_dir(),
-            "data_size_bytes": _directory_size_bytes(app_dir / "data"),
-            "total_size_bytes": _directory_size_bytes(app_dir),
+            "data_size_bytes": _directory_size_bytes(
+                app_dir / "data",
+                exclude_dirs=_HEAVY_RUNTIME_DIRS,
+                max_entries=2000,
+            ),
+            "total_size_bytes": (
+                int(receipt["installed_size_bytes"])
+                if isinstance(receipt.get("installed_size_bytes"), int)
+                and receipt["installed_size_bytes"] >= 0
+                else _directory_size_bytes(
+                    app_dir,
+                    exclude_dirs=_HEAVY_RUNTIME_DIRS,
+                    max_entries=2000,
+                )
+            ),
             "launch_url": f"/apps/{manifest.app_id}/",
             "ui_entrypoint": manifest.ui_entrypoint,
             "tools": [t.as_dict() for t in manifest.tools],
@@ -1005,6 +1049,7 @@ class RockoAppsHost:
                     "installed_at_ns": time.time_ns(),
                     "runtime_tier": plan.manifest.tier,
                     "venv_created": bool(runtime_lock.get("venv_created")),
+                    "installed_size_bytes": _directory_size_bytes(plan.staging_dir),
                 }
                 self._write_install_receipt(plan.staging_dir, receipt)
                 os.replace(plan.staging_dir, target)
@@ -1066,8 +1111,21 @@ class RockoAppsHost:
                     f"App revision mismatch ({current_rev} != {expected_revision})",
                     status=409,
                 )
-            data_bytes = _directory_size_bytes(app_dir / "data")
-            total_bytes = _directory_size_bytes(app_dir)
+            data_bytes = _directory_size_bytes(
+                app_dir / "data",
+                exclude_dirs=_HEAVY_RUNTIME_DIRS,
+                max_entries=2000,
+            )
+            total_bytes = (
+                int(receipt["installed_size_bytes"])
+                if isinstance(receipt.get("installed_size_bytes"), int)
+                and receipt["installed_size_bytes"] >= 0
+                else _directory_size_bytes(
+                    app_dir,
+                    exclude_dirs=_HEAVY_RUNTIME_DIRS,
+                    max_entries=2000,
+                )
+            )
             self._trash_root.mkdir(parents=True, exist_ok=True)
             op_id = f"rm-{app_id}-{uuid.uuid4().hex[:10]}"
             trash_dir = self._trash_root / op_id
