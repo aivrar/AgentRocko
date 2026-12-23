@@ -1501,7 +1501,14 @@ def build_connector_github_publisher(
             ) from exc
 
         identity = adapter.identity(token)
-        owner = str(identity.get("login") or identity.get("account_id") or "").strip()
+        meta_login = (identity.get("metadata") or {}).get("login") if isinstance(identity.get("metadata"), Mapping) else ""
+        owner = str(
+            identity.get("account_label")
+            or meta_login
+            or identity.get("login")
+            or identity.get("account_id")
+            or ""
+        ).strip()
         if not owner:
             raise RockoAppError(
                 "apps.github_error",
@@ -1519,7 +1526,12 @@ def build_connector_github_publisher(
         topic = str(payload.get("topic") or DEFAULT_GITHUB_TOPIC).strip().lower()
 
         existing = adapter.execute("get_repository", token, {"owner": owner, "repo": repo_name})
-        if existing.get("found") is False or not existing.get("full_name"):
+        existing_repo = (
+            existing.get("repository")
+            if isinstance(existing.get("repository"), Mapping)
+            else None
+        )
+        if existing.get("found") is False or not existing_repo:
             created = adapter.execute(
                 "create_repository",
                 token,
@@ -1535,8 +1547,8 @@ def build_connector_github_publisher(
             default_branch = str(repo_meta.get("default_branch") or "main")
             html_url = str(repo_meta.get("html_url") or f"https://github.com/{owner}/{repo_name}")
         else:
-            default_branch = str(existing.get("default_branch") or "main")
-            html_url = str(existing.get("html_url") or f"https://github.com/{owner}/{repo_name}")
+            default_branch = str(existing_repo.get("default_branch") or "main")
+            html_url = str(existing_repo.get("html_url") or f"https://github.com/{owner}/{repo_name}")
 
         last_sha = ""
         uploaded_paths: list[str] = []

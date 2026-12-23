@@ -473,7 +473,7 @@ def test_connector_github_publisher_creates_uploads_and_tags_topic(tmp_path: Pat
 
     class _FakeAdapter:
         def identity(self, _token: str) -> dict:
-            return {"login": "aivrar"}
+            return {"account_label": "aivrar", "metadata": {"login": "aivrar"}}
 
         def execute(self, operation: str, _token: str, args: dict) -> dict:
             calls.append((operation, dict(args)))
