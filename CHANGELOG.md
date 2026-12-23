@@ -3,6 +3,16 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.47] - 2026-12-23
+
+### Added
+- **Hard Code-Level Git/GitHub AI Attribution Filter:** Added `git_attribution_filter.py` wired into both `GitHubAdapter.execute()` (covering all 17 GitHub write operations) and `ReviewedGitPublication` (`mediated_git_publication.py`). Automatically strips AI `Co-Authored-By:` / `Signed-off-by:` trailers (Claude, Anthropic, Codex, OpenAI, Gemini, Grok, Copilot, etc.) and standalone `Generated with Claude Code` footers from commit messages, PR titles/bodies, issues, discussions, and release notes while leaving file contents, normal prose, and human co-authors untouched.
+- **Revision-Validated Operation-Graph Startup Cache:** Added `events.operation-graph-directory-cache.json` in `product_operation_contracts.py` validated against `context_history_revision()`, `harness_streams` count, `max(rowid)` of `harness_events`, and active branch DB `(size, mtime_ns)` + WAL signatures so `restore_durable_graph_projection_sources()` skips scanning hundreds of scattered B-tree pages across large `events.sqlite3` files and branch DBs on cold restarts (~57s → <0.2s on cache hit) while preserving exact page batching and instant invalidation on any write.
+
+### Fixed & Improved
+- **Plain-English Schedule & Retirement Approval Cards:** Updated `ui/app.js` so `update_schedule` clearly displays *"Update existing schedule `<id>`"* (*"Modifies an existing schedule — does not create a new one."* + plain-English cadence/status/instructions preview), `create_schedule` displays *"Create new schedule `<id>`"*, and `retire_capsules` surfaces the `Request tag` (`command_id`) beneath the listed agents.
+- **Workspace Master-Kind Parity:** Included `master_orchestrator` alongside `master` and `sub_orchestrator` in unbound external folder/checkpoint checks in `workspace_experiment_application_services.py` while preserving strict peer snapshot isolation.
+
 ## [0.1.46] - 2026-12-22
 
 ### Added
