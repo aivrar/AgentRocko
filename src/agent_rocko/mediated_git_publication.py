@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterator
 from urllib.parse import urlsplit, urlunsplit
 
 from .bounded_json import BoundedJsonError, read_bounded_json
+from .git_attribution_filter import strip_ai_contributor_trailers
 from .global_resource_broker import GlobalResourceBrokerError
 from .log_failure_note import note_failure
 from .mediated_backend_tools import MediatedBackendToolBinding
@@ -286,19 +287,25 @@ class ReviewedGitPublication:
         object.__setattr__(
             self, "file_sha256", MappingProxyType(dict(sorted(hashes.items())))
         )
+        if not isinstance(self.commit_subject, str):
+            raise ValueError("commit_subject must be one bounded nonempty line")
+        cleaned_subject = strip_ai_contributor_trailers(self.commit_subject)
         if (
-            not isinstance(self.commit_subject, str)
-            or not self.commit_subject.strip()
-            or "\n" in self.commit_subject
-            or len(self.commit_subject) > 256
+            not cleaned_subject.strip()
+            or "\n" in cleaned_subject
+            or len(cleaned_subject) > 256
         ):
             raise ValueError("commit_subject must be one bounded nonempty line")
+        object.__setattr__(self, "commit_subject", cleaned_subject)
         if (
             not isinstance(self.commit_body, str)
             or len(self.commit_body) > MAX_REVIEWED_GIT_COMMIT_TEXT_CHARS
             or "\x00" in self.commit_body
         ):
             raise ValueError("commit_body is invalid")
+        object.__setattr__(
+            self, "commit_body", strip_ai_contributor_trailers(self.commit_body)
+        )
         if not isinstance(self.required_resources, ResourceVector):
             raise TypeError("required_resources must be a ResourceVector")
         if self.required_resources.process_slots < 1:

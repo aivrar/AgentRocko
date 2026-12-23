@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .access_rules import valid_github_repository
+from ..git_attribution_filter import sanitize_github_write_args
 from .core import (
     AuthTokens,
     BoundedHttpClient,
@@ -974,6 +975,7 @@ class GitHubAdapter(ProviderAdapter):
             tree_sha = entry.get("sha")
 
     def execute(self, operation: str, access_token: str, args: dict) -> dict:
+        args = sanitize_github_write_args(operation, args)
         headers = self._headers(access_token)
         limit = _limit(args.get("limit"), 20)
         if operation == "list_repositories":
