@@ -2195,7 +2195,8 @@ def test_services_expose_graph_awareness_history_and_fail_closed_chat(tmp_path: 
     assert services["unified_domain_count"] == 6
     domains = {item["domain_id"]: item for item in services["domains"]}
     assert any("storage.manage" in domain["capability_ids"] for domain in domains.values())
-    assert sum(item["capability_count"] for item in domains.values()) == 72
+    assert any("apps.read" in domain["capability_ids"] for domain in domains.values())
+    assert sum(item["capability_count"] for item in domains.values()) == 74
     assert domains["agent_harness"]["capability_ids"] == (
         "harness.chat",
         "harness.operations",
