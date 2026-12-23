@@ -2019,6 +2019,44 @@ class SharedBlobPackInstallDriver:
         return value
 
 
+class SharedGroupActivationDriver:
+    """Records a shared dependency group AR can activate. Owns no files on disk."""
+
+    def __init__(self, kind: str, evidence_for):
+        self.driver_key = f"dependency-kind:{kind}"
+        self._evidence_for = evidence_for
+
+    def initialize(self, *, transaction_id: str, step: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            "transaction_id": transaction_id,
+            "id": step["id"],
+            "target": dict(step["target"]),
+            "evidence_sha256": None,
+            "status": "initialized",
+        }
+
+    def prepare(self, receipt: Mapping[str, Any]) -> dict[str, Any]:
+        evidence = self._evidence_for(receipt["id"])
+        if evidence is None:
+            raise ComponentDriverError(f"shared group {receipt['id']} cannot be activated here")
+        return {**receipt, "evidence_sha256": evidence["evidence_sha256"], "status": "prepared"}
+
+    def verify_prepared(self, receipt: Mapping[str, Any]) -> None:
+        if not receipt.get("evidence_sha256"):
+            raise ComponentDriverError("shared group activation has no evidence")
+
+    verify_committed = verify_prepared
+
+    def commit(self, receipt: Mapping[str, Any]) -> dict[str, Any]:
+        return {**receipt, "status": "committed"}
+
+    def rollback(self, receipt: Mapping[str, Any]) -> dict[str, Any]:
+        return {**receipt, "status": "rolled_back"}
+
+    def cleanup(self, receipt: Mapping[str, Any]) -> dict[str, Any]:
+        return {**receipt, "status": "cleaned"}
+
+
 class QualifiedComponentPackManager:
     """Review, install, recover, and inspect qualified general component packs."""
 
@@ -2221,12 +2259,55 @@ class QualifiedComponentPackManager:
             artifact_provider=self.artifact_provider,
         )
 
-    def _drivers(self, *, cancellation_requested=lambda: False) -> dict[str, SharedBlobPackInstallDriver]:
-        result: dict[str, SharedBlobPackInstallDriver] = {}
+    def shared_group_activations(self) -> dict[str, dict[str, str]]:
+        """Shared dependency groups this installation can activate on demand."""
+        probe = getattr(getattr(self, "python_environments", None), "available_groups", None)
+        if not callable(probe):
+            return {}  # Not wired: preserve exact fail-closed behaviour.
+        available = probe()
+        result: dict[str, dict[str, str]] = {}
+        for group_id, group in self.planner.groups.items():
+            target = group["target"]
+            if target["qualification_status"] != "qualified":
+                continue
+            if group["kind"] == "python":
+                found = available.get(group_id)
+                if found is None or found["ref"] != target["ref"]:
+                    continue
+                kind, digest = "python_environment", found["evidence_sha256"]
+            elif group_id == "system.media-core":
+                from .mixed_rootfs_runtime import observe_system_media_core
+                try:
+                    digest = observe_system_media_core(
+                        group,
+                        repository_roots=(
+                            Path(__file__).resolve().parents[2],
+                            Path("/usr/local/share/agent-rocko/source"),
+                        ),
+                    )
+                except (OSError, ValueError):
+                    continue
+                kind = "verified_image_tools"
+            else:
+                continue
+            result[group_id] = {
+                "entry_id": group_id,
+                "activation": kind,
+                "evidence_sha256": digest,
+            }
+        return result
+
+    def _drivers(self, *, cancellation_requested=lambda: False) -> dict[str, Any]:
+        result: dict[str, Any] = {}
         for entry_id, lock in self.locks.items():
             category = lock["entry_category"]
             driver_key = f"{category}:{entry_id}"
             result[driver_key] = self._driver(entry_id, cancellation_requested=cancellation_requested)
+        for kind in ("python", "system"):
+            driver = SharedGroupActivationDriver(
+                kind, lambda group_id: self.shared_group_activations().get(group_id)
+            )
+            result[driver.driver_key] = driver
         return result
 
     @staticmethod
@@ -2302,10 +2383,19 @@ class QualifiedComponentPackManager:
         required_acceptances: dict[str, str] = {}
         https_file_count = 0
         bundled_file_count = 0
+        activations = (
+            self.shared_group_activations()
+            if any(row["id"] not in self.locks for row in required_entries)
+            else {}
+        )
+        activated = []
         for row in required_entries:
             lock = self.locks.get(row["id"])
             if lock is None:
-                blockers.append({"entry_id": row["id"], "code": "pack.lock_missing"})
+                if row["id"] in activations:
+                    activated.append(activations[row["id"]])
+                else:
+                    blockers.append({"entry_id": row["id"], "code": "pack.lock_missing"})
                 continue
             if (
                 lock["version"] != row["target"]["version"]
@@ -2437,6 +2527,8 @@ class QualifiedComponentPackManager:
                 [self.locks[pack["entry_id"]] for pack in packs]
             ),
         }
+        if activated:
+            bundle["shared_group_activations"] = activated
         bundle["review_sha256"] = self._bundle_sha256(bundle)
         return bundle
 

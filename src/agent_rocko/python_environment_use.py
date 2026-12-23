@@ -273,18 +273,23 @@ def _graph_python_groups() -> frozenset[str]:
         return frozenset()
 
 
-def _wheel_file(row: Mapping[str, Any]) -> Path:
-    """An AR-built wheel: the image's python-wheels folder, else the payload home; checked by size and sha256."""
+def _image_wheel(row: Mapping[str, Any]) -> Path | None:
+    """An AR-built wheel already sitting in one of the installation's own python-wheels folders."""
     from sysconfig import get_path
     from . import shared_dependency_graph as graph
     relative = PurePosixPath(row["relative_path"])
-    found = None
     for candidate in (graph._SOURCE_ROOT.joinpath(*relative.parts),
                       Path(get_path("data"), "agent_rocko_config", "product", "python-wheels", relative.name),
                       Path(INSTALLED_SOURCE).joinpath(*relative.parts)):
         if candidate.is_file() and not candidate.is_symlink():
-            found = candidate
-            break
+            return candidate
+    return None
+
+
+def _wheel_file(row: Mapping[str, Any]) -> Path:
+    """An AR-built wheel: the image's python-wheels folder, else the payload home; checked by size and sha256."""
+    from . import shared_dependency_graph as graph
+    found = _image_wheel(row)
     if found is None:
         found = graph._payload_wheel(row)
     if found is None:
@@ -539,6 +544,53 @@ class Activation:
         self.restart = restart
         self.state = state  # The installed state, for a repair from the installed groups (F11).
         self._build = build
+
+    def available_groups(self) -> dict[str, dict[str, str]]:
+        """Groups this installation can build now. Stat calls only for wheels; the build still hashes them."""
+        lock_path = set_lock_path(self.environ)
+        if lock_path is None:
+            return {}
+        try:
+            from .payload_home import PayloadFile, PayloadHome
+            from .shared_dependency_graph import SharedPythonGraph
+            lock_id, lock = python_environment.load_lock(lock_path)
+            graph = SharedPythonGraph()
+            home = PayloadHome.from_environment(environ=self.environ)
+            uv = component_root(self.environ) / TOOLS / f"uv-{UV_ARCHIVE[1]}" / "uv"
+            if home is None and not (uv.is_file() and not uv.is_symlink() and os.access(uv, os.X_OK)):
+                return {}
+            rows = {_normal(row["name"]): row for row in lock["packages"]}
+            inputs = {_normal(name): row for name, row in graph.wheel_inputs.items()}
+            checked: dict[str, bool] = {}
+
+            def wheel_ready(name: str) -> bool:
+                if name not in checked:
+                    row = inputs.get(name)
+                    ok = row is not None and row["sha256"] == rows[name]["sha256"]
+                    if ok:
+                        image = _image_wheel(row)
+                        if image is not None:
+                            ok = image.stat().st_size == row["bytes"]
+                        else:
+                            item = PayloadFile.from_product_path(row["relative_path"], row["sha256"], row["bytes"])
+                            ok = home is not None and item is not None and home.state(item) != "missing"
+                    checked[name] = ok
+                return checked[name]
+
+            result: dict[str, dict[str, str]] = {}
+            for group, roots in graph.roots.items():
+                if group not in lock["groups"]:
+                    continue
+                names = {_normal(name) for name in python_environment.selected_names(lock, [group])}
+                if (all(_normal(n) in names and rows[_normal(n)]["version"] == v for n, v in roots.items())
+                        and all(wheel_ready(n) for n in names if "wheel" in rows[n])):
+                    result[group] = {
+                        "ref": "sha256:" + graph.groups[group]["roots_lock_sha256"],
+                        "evidence_sha256": lock_id,
+                    }
+            return result
+        except Exception:
+            return {}  # Fail closed: the existing blocker stays.
 
     def _row(self, stage: str, message: str, details: Mapping[str, Any], *, level: str = "info",
              outcome: str | None = None) -> None:

@@ -101,6 +101,29 @@ def validate_mixed_dependency_observation(value: Any) -> dict[str, Any]:
     return json.loads(encoded)
 
 
+def observe_system_media_core(group: Mapping[str, Any], *, repository_roots) -> str:
+    """Verify system.media-core native executables against their locked digest on Linux x86_64."""
+    target = group['target']
+    if (sys.platform != 'linux' or platform.machine() != 'x86_64' or group['id'] != _NATIVE_ID
+            or group['kind'] != 'system' or target['qualification_status'] != 'qualified'):
+        raise ValueError('unsupported native dependency group')
+    parts = _source(target['source']).split('/')
+    path = next((p for p in (Path(r).resolve().joinpath(*parts) for r in repository_roots) if p.is_file()), None)
+    if path is None:
+        raise ValueError('native lock is unavailable')
+    data = _read(path, _MAX_LOCK_BYTES)
+    digest = hashlib.sha256(data).hexdigest()
+    if target['ref'] != 'sha256:' + digest:
+        raise ValueError('native lock differs from the catalog target')
+    lock = loads_bounded_json(data, max_bytes=_MAX_LOCK_BYTES)
+    _native_lock(lock, target)
+    for row in lock['executables']:
+        found = _read(Path('/usr/bin') / row['name'], _MAX_EXECUTABLE_BYTES)
+        if len(found) != row['size_bytes'] or hashlib.sha256(found).hexdigest() != row['sha256']:
+            raise ValueError('native executable differs from its lock')
+    return digest
+
+
 def _graph_lock(
     root: Path, owner: str, relative: Any, expected_sha256: Any,
 ) -> tuple[dict[str, str], bytes]:

@@ -3,6 +3,16 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.49] - 2026-12-23
+
+### Added
+- **Rocko Apps v1.5 Runner & App Builder v1.2:** Added durable background jobs (`app_jobs` SQLite table + `start_job`/`jobs`/`job`/`cancel_job`), H2 GPU lease hooks (`gpu.use`, `resources.gpu`, `resources.min_vram_mb`, `resources.max_timeout_seconds`), per-app Python runtimes under `<state_root>/apps/.runtimes/python`, `allow_source_builds`, lock-free subprocess execution (`rocko_apps_contracts.py`, `rocko_apps_venv.py`, `rocko_apps_host.py`, `rocko_apps_application_services.py`), and upgraded bundled `rocko-app-manager` to `v1.2.0` with visual App Builder + GPU/VRAM/timeout/Python controls.
+- **Native Creative Engine Completeness (ACE-Step, Stable Audio Control, Chatterbox VC):**
+  - Added path-free, artifact-backed ACE-Step LoRA training (`train_lora` → `/infer/ace_train_lora`), smart custom ACE-Step Base checkpoint resolution (`ace-base` / `ace-xl-base` full `extract`/`lego`/`complete` tasks), and strict `240s` audio-mode duration alignment (`omni_generic_generation.py`, `omni_private_worker.py`, `omni_engine_catalog.py`, `ace_step_loaders.py`, `omni_worker.py`).
+  - Wired optional Stable Audio Lab Control inputs (`control_audio_artifact_id`, `control_sample_rate`, `control_type`, `control_strength`) for native Control-family models (`audio_lab_loaders.py`, `omni_generic_generation.py`, `omni_worker.py`).
+  - Wired native Chatterbox Voice Conversion (`mode: "voice_conversion"` reusing Chatterbox's existing `s3gen.safetensors` + `conds.pt` weights via CAS artifacts, replacing archived `Seed-VC`) across `tts_engine_registry.py`, `tts_static_planning.py`, `tts_private_api.py`, `tts_application_services.py`, `tts_api_server.py`, and `tts_worker.py`.
+- **On-Demand Shared ML Runtime Unblock (Designed by Core Engineering):** Added `Activation.available_groups()` (`python_environment_use.py`), `observe_system_media_core()` (`mixed_rootfs_runtime.py`), `SharedGroupActivationDriver` + `shared_group_activations()` (`component_packs.py`), and `activatable_group_ids` projection (`component_application_services.py`) so native Omni & TTS optional packs recognize on-demand `python-set-cp314.lock.json` groups and verified OS `system.media-core` tools without requiring a full rootfs rebuild.
+
 ## [0.1.48] - 2026-12-23
 
 ### Added

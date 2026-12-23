@@ -466,6 +466,12 @@ def _installed_target_matches(
     )
 
 
+def _activatable_group_ids(pack_manager: Any) -> frozenset[str]:
+    source = getattr(pack_manager, "shared_group_activations", None)
+    found = source() if callable(source) else None
+    return frozenset(found) if isinstance(found, Mapping) else frozenset()
+
+
 def _component_installability_projection(
     catalog: Mapping[str, Any],
     state: Mapping[str, Any],
@@ -476,6 +482,7 @@ def _component_installability_projection(
     native_driver_composed: bool,
     pack_driver_composed: bool,
     isolated_python_driver_composed: bool = False,
+    activatable_group_ids: frozenset[str] = frozenset(),
 ) -> dict[str, dict[str, Any]]:
     """Project executable lifecycle truth without probing or mutating runtimes."""
 
@@ -569,7 +576,11 @@ def _component_installability_projection(
                     blocker("shared_dependency_group_not_in_build_graph", group_id)
                 )
                 continue
-            if not group_satisfied and group_id not in qualified_pack_ids:
+            can_activate = (
+                lifecycle in {"component_pack", "built_in"}
+                and group_id in activatable_group_ids
+            )
+            if not group_satisfied and group_id not in qualified_pack_ids and not can_activate:
                 shared_groups_ready = False
                 blockers.append(
                     blocker("shared_dependency_activation_unavailable", group_id)
@@ -1056,6 +1067,7 @@ def build_component_application_service_bindings(
             native_driver_composed=native_manager is not None,
             pack_driver_composed=pack_manager is not None,
             isolated_python_driver_composed=getattr(pack_manager, "isolated_python_available", False) is True,
+            activatable_group_ids=_activatable_group_ids(pack_manager),
         )
 
     def configured_model_routes() -> list[dict[str, Any]]:
