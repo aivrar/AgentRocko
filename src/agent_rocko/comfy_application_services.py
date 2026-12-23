@@ -233,13 +233,69 @@ def _translate(error: BaseException, context=None, *, step="dispatch", started_n
     )
 
 
+def _probe_seedvr2_instance(runtime: ComfyWorkflowRuntime, requested_instance_id: str | None) -> dict[str, Any]:
+    """Read-only probe for SeedVR2 custom nodes and local weights on a running ComfyUI instance."""
+    try:
+        instances = list(runtime.list_instances())
+    except Exception:
+        instances = []
+    chosen = None
+    if requested_instance_id:
+        for item in instances:
+            if getattr(item, "instance_id", None) == requested_instance_id:
+                chosen = item
+                break
+    elif instances:
+        chosen = instances[0]
+    if chosen is None:
+        return {"available": False, "instance_id": requested_instance_id, "nodes": (), "weights": ()}
+    chosen_id = getattr(chosen, "instance_id", requested_instance_id)
+    found_nodes: list[str] = []
+    try:
+        search = runtime.search_nodes(
+            instance_id=chosen_id,
+            query="SeedVR2",
+            exact=False,
+            include_schema=False,
+            limit=50,
+        )
+        for row in (search.get("nodes") or search.get("matches") or ()):
+            if isinstance(row, Mapping):
+                name = row.get("class_type") or row.get("name") or row.get("id")
+                if isinstance(name, str):
+                    found_nodes.append(name)
+            elif isinstance(row, str):
+                found_nodes.append(row)
+    except Exception:
+        found_nodes = []
+    found_weights: list[str] = []
+    for folder in ("SEEDVR2", "seedvr2", "diffusion_models", "vae"):
+        try:
+            res = runtime.search_models(instance_id=chosen_id, folder=folder, query="", limit=100)
+            for row in (res.get("models") or res.get("matches") or ()):
+                if isinstance(row, Mapping):
+                    mname = row.get("name") or row.get("filename") or row.get("path")
+                    if isinstance(mname, str):
+                        found_weights.append(mname)
+                elif isinstance(row, str):
+                    found_weights.append(row)
+        except Exception:
+            continue
+    return {
+        "available": True,
+        "instance_id": chosen_id,
+        "nodes": tuple(dict.fromkeys(found_nodes)),
+        "weights": tuple(dict.fromkeys(found_weights)),
+    }
+
+
 # The actions workflows() handles, stated once: its own first refusal and the tool check before an approval card (through
 # the service binding's actions) both read this set; test_service_actions_before_card keeps it equal to the dispatcher.
 COMFY_WORKFLOW_ACTIONS = frozenset({
     "analyze", "cancel", "cancel_batch", "catalog_delete", "catalog_events", "catalog_get", "catalog_list",
     "catalog_materialize", "catalog_save", "catalog_search", "clear_pending", "compile", "events",
-    "forget_history", "free_memory", "history", "placement", "preview", "queue", "requirements", "status",
-    "submit", "template_get", "template_list", "wait",
+    "forget_history", "free_memory", "history", "placement", "preview", "queue", "requirements",
+    "seedvr2_plan", "status", "submit", "template_get", "template_list", "wait",
 })
 
 
@@ -910,6 +966,35 @@ def build_comfy_application_service_bindings(
                     ),
                     limit=_integer(payload, "limit", 100, minimum=1, maximum=1000),
                 )
+            if action == "seedvr2_plan":
+                _fields(
+                    payload,
+                    {
+                        "action",
+                        "source_artifact_id",
+                        "media_kind",
+                        "model",
+                        "target_short_edge",
+                        "batch_size",
+                        "max_frames",
+                        "blocks_to_swap",
+                        "seed",
+                        "color_correction",
+                        "tiled_vae",
+                        "instance_id",
+                    },
+                )
+                from .comfy_seedvr2 import plan_seedvr2_upscale
+                requested_instance = _optional_text(payload, "instance_id")
+                probe = _probe_seedvr2_instance(runtime, requested_instance)
+                return plan_seedvr2_upscale(
+                    payload,
+                    artifact_store=getattr(runtime, "artifacts", None),
+                    available_nodes=probe["nodes"],
+                    available_weights=probe["weights"],
+                    instance_id=probe["instance_id"],
+                    instance_available=probe["available"],
+                )
             if action == "submit":
                 _fields(
                     payload,
@@ -961,6 +1046,34 @@ def build_comfy_application_service_bindings(
                     raise ApplicationServiceError(
                         "comfy.bridge_forbidden", "Omni bridge workflows require omni:invoke", status=403,
                     )
+                from .comfy_seedvr2 import (
+                    SEEDVR2_MODEL_PRESETS,
+                    check_seedvr2_readiness,
+                    seedvr2_workflow_nodes,
+                )
+                seedvr2_nodes = seedvr2_workflow_nodes(workflow)
+                if seedvr2_nodes:
+                    probe = _probe_seedvr2_instance(runtime, instance_id)
+                    matched_preset = None
+                    for node in workflow.values():
+                        if isinstance(node, Mapping) and node.get("class_type") == "SeedVR2LoadDiTModel":
+                            mname = str((node.get("inputs") or {}).get("model") or "")
+                            for candidate in SEEDVR2_MODEL_PRESETS.values():
+                                if candidate.dit_filename == mname:
+                                    matched_preset = candidate
+                                    break
+                    blockers = check_seedvr2_readiness(
+                        available_nodes=probe["nodes"],
+                        available_weights=probe["weights"],
+                        preset=matched_preset,
+                        instance_available=probe["available"],
+                    )
+                    if blockers:
+                        raise ApplicationServiceError(
+                            "comfy.seedvr2_not_ready",
+                            blockers[0]["message"],
+                            status=409,
+                        )
                 snapshot = runtime.submit(
                     workflow,
                     operation_id=operation_id,

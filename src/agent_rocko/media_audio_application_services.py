@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import threading
 from collections import OrderedDict
@@ -1094,16 +1095,45 @@ class MediaAudioRuntime:
 
 # The actions handle() handles, stated once: its own first refusal and the tool check before an approval card (through
 # the service binding's actions) both read this set; test_service_actions_before_card keeps it equal to the dispatcher.
-MEDIA_AUDIO_ACTIONS = frozenset({"capabilities", "dry_run", "operation", "peaks", "recover", "render"})
+MEDIA_AUDIO_ACTIONS = frozenset({
+    "capabilities",
+    "dry_run",
+    "operation",
+    "peaks",
+    "recover",
+    "render",
+    "stem_cancel",
+    "stem_capabilities",
+    "stem_dry_run",
+    "stem_recover",
+    "stem_status",
+    "stem_submit",
+})
 
 
 def build_media_audio_application_service_binding(
     runtime: MediaAudioRuntime,
+    *,
+    stem_runtime: Any | None = None,
 ) -> ApplicationServiceBinding:
-    """Expose direct and remote audio editing through one shared AR service."""
+    """Expose direct and remote audio editing (and optional stem separation) through one shared AR service."""
 
     if not isinstance(runtime, MediaAudioRuntime):
         raise TypeError("runtime must be MediaAudioRuntime")
+    if stem_runtime is None:
+        from .media_audio_stem_separation import StemSeparationRuntime
+        db_path = (
+            getattr(runtime.operations, "database_path", None)
+            or getattr(getattr(runtime.operations, "store", None), "database_path", None)
+            or getattr(getattr(runtime.operations, "_store", None), "database_path", None)
+        )
+        db_parent = Path(db_path).parent if db_path is not None else Path(runtime.artifacts.root)
+        state_root_guess = Path(os.environ.get("AR_STATE_ROOT", "")) if os.environ.get("AR_STATE_ROOT") else None
+        stem_runtime = StemSeparationRuntime(
+            artifact_store=runtime.artifacts,
+            work_root=db_parent,
+            state_root=state_root_guess,
+        )
 
     def handle(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
@@ -1153,6 +1183,50 @@ def build_media_audio_application_service_binding(
             if action == "recover":
                 _fields(payload, {"action", "operation_id"}, "Audio request")
                 return runtime.recover(
+                    context,
+                    _text(payload.get("operation_id"), "operation_id", maximum=160),
+                )
+            if action == "stem_capabilities":
+                _fields(payload, {"action"}, "Audio stem request")
+                return stem_runtime.availability()
+            if action == "stem_dry_run":
+                _fields(
+                    payload,
+                    {"action", "source_artifact_id", "model_id", "stems", "output_format", "device"},
+                    "Audio stem request",
+                )
+                return {"plan": stem_runtime.plan(payload), "executes": False}
+            if action == "stem_submit":
+                _fields(
+                    payload,
+                    {
+                        "action",
+                        "source_artifact_id",
+                        "model_id",
+                        "stems",
+                        "output_format",
+                        "device",
+                        "operation_id",
+                        "idempotency_key",
+                    },
+                    "Audio stem request",
+                )
+                return stem_runtime.separate(context, payload)
+            if action == "stem_status":
+                _fields(payload, {"action", "operation_id"}, "Audio stem request")
+                return stem_runtime.status(
+                    context,
+                    _text(payload.get("operation_id"), "operation_id", maximum=160),
+                )
+            if action == "stem_cancel":
+                _fields(payload, {"action", "operation_id"}, "Audio stem request")
+                return stem_runtime.cancel(
+                    context,
+                    _text(payload.get("operation_id"), "operation_id", maximum=160),
+                )
+            if action == "stem_recover":
+                _fields(payload, {"action", "operation_id"}, "Audio stem request")
+                return stem_runtime.recover(
                     context,
                     _text(payload.get("operation_id"), "operation_id", maximum=160),
                 )

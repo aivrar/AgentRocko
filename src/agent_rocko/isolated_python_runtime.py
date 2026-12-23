@@ -32,7 +32,14 @@ ACTIVATION = "isolated_python_runtime"
 MAX_TREE_FILES = 131072
 MAX_TREE_BYTES = 48 * 1024**3
 MAX_MANIFEST_BYTES = 32 * 1024**2
-_MODULES = {"sglang": "sglang", "vllm": "vllm.entrypoints.cli.main", "exllamav3": "exllamav3", "strata": "numpy", "comfyui": "comfy"}
+_MODULES = {
+    "sglang": "sglang",
+    "vllm": "vllm.entrypoints.cli.main",
+    "exllamav3": "exllamav3",
+    "strata": "numpy",
+    "comfyui": "comfy",
+    "audio-separator": "audio_separator",
+}
 _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 _VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,95}\Z")
 _RUNTIME_IDENTITIES_LOCK = threading.Lock()
