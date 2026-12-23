@@ -3,6 +3,16 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.46] - 2026-12-22
+
+### Added
+- **Multi-Head Consensus (One Agent, One DB):** Added `multi_head_consensus.py`, 5 persisted `consensus.*` settings (`consensus.mode`, `consensus.width`, `consensus.pool_scope`, `consensus.tie_breaker`, `consensus.rejected_retention`) across `app`, `user`, and `capsule` scopes with 100% UI ↔ Master Rocko chat parity, and `ui/consensus-controls.js` + Chat Message Options per-message selector + turn receipt pill. Fans one agent's turn across 2–4 parallel thinking heads (Finder + Adversarial Skeptic or Parallel Best-of-N across cloud, multi-slot local, or single-slot local sequential fallback) strictly in memory, committing only the 1 accepted winner to the agent's isolated DB so rejected drafts never pollute chat history, memory, or archive.
+- **Adaptive Dashboard Levels & Upgraded Canvas/Browser Splits:** Added `ui/dashboard-layout.js` and 6 persisted `appearance.*` settings (`appearance.dashboard_level`, `appearance.show_sidebar`, `appearance.show_workspace_header`, `appearance.show_secondary_tabs`, `appearance.compact_composer`, `appearance.canvas_layout`) with automatic window-width adaptation (`Focus` ≤ 1119px, `Standard` 1120–1439px, `Full` ≥ 1440px), a topbar `View` switcher pill/popover, a compact 1-click composer permissions pill in Focus mode, and 4 Canvas/Browser layouts (`Canvas Focus` 70/30, `Balanced` 50/50, `Stacked` top/bottom, and `Full Pane`).
+
+### Fixed & Improved
+- **Eliminated Full-Auto Stops Timeout Banner:** Added a zero-SQLite `stops_only=true` fast path on `orchestrators.read?action=execution_grants` (`task_execution_authorization.py`, `orchestrator_application_services.py`, `application_service_http.py`, `api_contracts.py`) so the Full-auto chat warning banner reads in-memory startup switches in <1 ms instead of scanning `events.sqlite3`, added a per-stream single-flight scan lock and batched `turn_effect_counts()` in `standing_autonomous_grants.py` plus batched `read_correlations()` in `TaskExecutionAuthorization.status()`, and added `fullAutoStopsStatus()` + automatic timeout retry in `ui/execution-grant-panel.js`.
+- **Static UI Asset Allowlist:** Registered `/ui/dashboard-layout.js`, `/ui/consensus-controls.js`, `/ui/role-links-panel.js`, and `/ui/capsule-tree.js` in `served_ui.py`.
+
 ## [0.1.45] - 2026-12-22
 
 ### Added
