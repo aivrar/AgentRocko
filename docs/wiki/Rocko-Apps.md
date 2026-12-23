@@ -1,0 +1,90 @@
+# Rocko Apps (Plug-and-Play Ecosystem)
+
+Rocko Apps keeps **Core Agent Rocko lean** while letting you build, install, wrap, run, share, and cleanly remove specialized tools (DAWs, dashboards, editors, wrappers around external GitHub repos) as self-contained apps under `<AR_STATE_ROOT>/apps/<app-id>/`.
+
+Every Rocko App is:
+- **Self-contained & 1-click removable:** code, private SQLite database (`data/app.sqlite3`), and any app-only `.venv` live strictly inside `apps/<app-id>/`. Removing an app deletes its folder atomically and leaves Core Rocko, shared optional components, and sibling apps untouched.
+- **Dual-controlled (Human + Agent):** renders inside a sandboxed **Canvas** iframe you can click manually AND exposes typed tools that Master Rocko, sub-orchestrators, sub-sub-orchestrators, and workers can drive through the exact same `apps.actions` handler with verified actor labels (`You` vs `Rocko`) and monotonic `state_revision` conflict protection (`409 apps.revision_conflict`).
+- **GitHub-native:** discover community apps tagged `agent-rocko-app`, paste any HTTPS GitHub URL for a pre-flight preview before any code runs, wrap external open-source repos, or publish your own app straight out of Rocko with automatic secret scanning and clean commit attribution (zero `Co-Authored-By:` trailers).
+
+Flagship starter app: **[`aivrar/rocko-app-manager`](https://github.com/aivrar/rocko-app-manager)** (MIT, tagged `agent-rocko-app`, also bundled locally so it is ready on first launch).
+
+---
+
+## How the 3-tier runtime works (zero nesting, zero gigabyte duplication)
+
+"3-tier" does **not** mean nested virtual environments — each app simply picks the lightest of 3 levels (at most **zero or one** `.venv`):
+
+| Tier | `.venv` created? | How it runs | Best for |
+|---|---|---|---|
+| **Tier 0** | **None (`0` bytes)** | Pure Canvas HTML/JS + host-managed isolated SQLite (`state.get` / `state.put` / `state.delete`). | Instant lightweight apps like `Rocko App Manager`, note pads, trackers, WebAudio/WebGL canvases. |
+| **Tier 1** | **None (`0` bytes)** | Reuses Python & heavy optional components Rocko already installed on `E:` (PyTorch/CUDA, audio, TTS, Omni, FFmpeg) via a host-generated, data-only `.rocko/shared.pth`. If a required component isn't installed yet, pre-flight prompts once to install it into Rocko's shared store so future apps reuse it too. | AI/audio/media apps built on Rocko's shared runtime without duplicating multi-GB weights or libraries. |
+| **Tier 2** | **One isolated `.venv`** (`apps/<app-id>/.venv`) | Reuses matching packages from Rocko's shared store and installs **only** the extra pinned packages Rocko doesn't provide — or sets `isolate_from_shared: true` for a 100% separate `.venv` when wrapping an external repo with conflicting package versions. | Apps needing extra PyPI packages or isolated wrappers around external GitHub repos. |
+
+---
+
+## Using Rocko Apps in the UI
+
+Open **Apps** in the left sidebar (under **Create**). It works across all Adaptive Dashboard levels (`Auto`, `Focus`, `Standard`, and `Full`).
+
+### 1. Installed Apps (`#/apps/installed`)
+- View installed apps, runtime tier badge (`Tier 0 · Canvas`, `Tier 1 · Shared`, `Tier 2 · Overlay` / `Full Isolation`), version, and readiness status.
+- Click **Open in Canvas** to launch the app in an opaque-origin sandboxed iframe (`sandbox="allow-scripts allow-forms allow-downloads"`, never `allow-same-origin`).
+- Click **Publish** to jump straight to secret-scanned GitHub publishing.
+- Click **Remove** to open the confirmation dialog showing the app's data size (`data/app.sqlite3`) and delete `apps/<app-id>/` cleanly without touching shared Rocko components.
+
+### 2. Discover, Install & Wrap (`#/apps/discover`)
+- **Community search:** Search GitHub repositories tagged `topic:agent-rocko-app` (uses your connected GitHub account when signed in, with unauthenticated public search fallback).
+- **Paste GitHub URL:** Paste `https://github.com/<owner>/<repo>` (or `.../tree/<ref>`) and click **Check app**.
+- **Mandatory Pre-Flight Preview:** Before any app code or `pip` command runs, Rocko resolves the exact 40-character commit SHA, validates `rocko-app.json` and archive safety (rejecting symlinks, hardlinks, path traversal, and private folders), and shows you:
+  - App ID, version, schema version, verified commit SHA, and download size
+  - Runtime tier and declared permissions
+  - Any missing Rocko optional components (with a 1-click **Install component** link to **Settings → Components**)
+- **Create New App or Wrap an External GitHub Repo:**
+  - Leave the external repo URL blank to scaffold a new local starter app under `apps/<app-id>/`.
+  - Provide an external GitHub URL to generate an isolated wrapper app (`source.kind: "wrapped"`, `upstream/UPSTREAM.json` recorded, optional `isolate_from_shared: true`).
+
+### 3. Publish to GitHub (`#/apps/publish`)
+1. Select an installed app, repository name, and visibility (`Public` or `Private`).
+2. Click **Preview files & secret scan**: Rocko collects **only distributable files** (`rocko-app.json`, `ui/`, `src/`, `LICENSE`, `README.md` — automatically excluding `data/`, `.venv/`, and `.rocko/`) and scans them for leaked tokens/keys (blocking publication if any secret is found).
+3. Click **Publish to GitHub**: creates/updates the repository under your connected GitHub account, uploads every distributable file with clean commit attribution (zero `Co-Authored-By:` trailers), and applies topic `agent-rocko-app`.
+
+---
+
+## Driving Rocko Apps from Chat / Sub-Orchestrators
+
+Agents discover and drive installed apps through the unified application-service API (Discovery `142`, policy `2.167.0`):
+
+- **Read (`application.apps.read` / `GET /api/v1/apps`):**
+  - `{}` — lists installed and bundled apps.
+  - `{"app_id": "rocko-app-manager"}` — returns manifest, permissions, missing components, tool schemas, launch URL, `state_revision`, recent co-drive activity, and current state.
+- **Actions (`application.apps.actions` / `POST /api/v1/apps/actions`):**
+  - `invoke`: `{"action": "invoke", "app_id": "rocko-app-manager", "tool": "save_workspace_state", "arguments": {"workspace_note": "..."}, "expected_revision": 2}`
+  - `search_github`: `{"action": "search_github", "query": "rocko-app-manager", "topic": "agent-rocko-app"}`
+  - `preflight` + `install`, `scaffold`, `wrap_github`, `publish_preview` + `publish`, `enable`, `remove`.
+
+---
+
+## Live Proven Receipts (2026-12-23)
+
+All steps below were executed end-to-end against a live Agent Rocko instance (`http://127.0.0.1:10190/`, commit `987290d0`):
+
+1. **Publish preview & live publish out of Rocko:**
+   - `publish_preview` on `rocko-app-manager` → `200`, `5` distributable files (`LICENSE`, `README.md`, `rocko-app.json`, `ui/app.js`, `ui/index.html`), `publish_blocked: false`.
+   - `publish` → `200`, created **[`aivrar/rocko-app-manager`](https://github.com/aivrar/rocko-app-manager)** (`default_branch: main`, `commit_sha: 8cb6cc7929ba5acfa60695234227d8d182e31220`, `topics: ["agent-rocko-app"]`, `attribution_clean: true`).
+2. **1-click local deletion:**
+   - `remove` on `rocko-app-manager` → `200`, `deleted_data_bytes: 12288`, `deleted_total_bytes: 33345`, `shared_components_untouched: true`; confirmed `/var/lib/agent-rocko/apps/rocko-app-manager` removed and `GET /api/ui/v1/apps` returned `installed: []`.
+3. **Live GitHub discovery (`topic:agent-rocko-app`):**
+   - `search_github` (`query: "rocko-app-manager"`, `topic: "agent-rocko-app"`) → found `aivrar/rocko-app-manager` (`license: MIT`, `topics: ["agent-rocko-app"]`) on attempt 1.
+4. **Pre-flight & reinstall straight from GitHub:**
+   - `preflight` (`source_kind: "github"`, `repo_url: "https://github.com/aivrar/rocko-app-manager"`) → `200`, `plan_id: plan-203ac987fd2d4990`, verified `commit: 8cb6cc7929ba5acfa60695234227d8d182e31220`, `download_bytes: 6244`, `tier: 0`, `permissions: ["data.read", "data.write"]`.
+   - `install` (`plan_id`) → `200`, `status: ready`, `revision: 1`.
+5. **Canvas sandbox, isolated SQLite & conflict guard:**
+   - `GET /apps/rocko-app-manager/` → `200` (`6,749` bytes, `X-Frame-Options: SAMEORIGIN`, app-scoped dynamic-origin CSP); main UI `/ui/apps-panel.js` kept strict `X-Frame-Options: DENY`.
+   - `invoke` `save_workspace_state` → `200` (`rev 1 → 2`, `actor: You`), stale `expected_revision` returned `409 apps.revision_conflict`.
+
+### Not yet proven on live hardware
+
+- End-to-end Tier 1/Tier 2 live `pip` wheel install of a third-party Python package inside a real GitHub-installed app (covered by automated foundation tests in `tests/foundation/test_rocko_apps_v1.py`, not yet exercised against live PyPI).
+
+See [ROCKO-APPS-V1.md](https://github.com/aivrar/AgentRocko/blob/main/docs/ROCKO-APPS-V1.md) for the full manifest schema and security specification.
