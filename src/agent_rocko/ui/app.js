@@ -12390,9 +12390,13 @@ function start() {
       return row ? capsuleLabel(row) : uiState.capsuleNames?.get(capsuleId) || capsuleId;
     },
     onOpen: openPendingApprovalChat,
-    isHidden: () => document.hidden
+    isHidden: () => document.hidden,
+    intervalMs: 4000
   });
   document.querySelector(".topbar-actions")?.prepend(runtime.pendingApprovals.element);
+  window.addEventListener("focus", () => {
+    if (!runtime.disposed && runtime.serverClientsStarted) runtime.pendingApprovals?.refresh();
+  });
   runtime.navigationMedia = window.matchMedia("(max-width: 900px)");
   runtime.navigationMediaListener = () => {
     if (!runtime.navigationMedia.matches) {

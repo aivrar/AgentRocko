@@ -471,16 +471,54 @@ def record_workflow_backup_lesson(fabric, snapshot, public_projection=None):
             f"{workload} {code}" for workload, code, _ in recoveries[:3])
         learnings = (f"This kind of task needed {len(rounds)} rounds. Check up front what the reviewers flagged"
                      + (f": {problems}" if problems else "") + ". Doing that in the first round saves repairs.")
-        return save_bounded_auto_lesson(
+        saved = save_bounded_auto_lesson(
             memory, capsule_id=owner, memory_id="auto-lesson-wf-" + _slug(workflow_id),
             title="Workflow lesson: " + _clip(task, 200), content="\n".join(lines), learnings=learnings,
             tags=(AUTO_LESSON_TAG, "workflow-lesson"), session_id=workflow_id, category="pattern",
             now_ms=_now_ms(), actor=AUTO_LESSON_ACTOR, check=lambda: None, source="auto-lesson-backup:workflow")
+        _maybe_share_workflow_lesson(
+            fabric,
+            owner=owner,
+            workflow_id=workflow_id,
+            title="Workflow lesson: " + _clip(task, 160),
+            summary=_clip(learnings, 400),
+            lesson=_clip("\n".join(lines) + "\n\nKey takeaway: " + learnings, 4096),
+        )
+        return saved
     except Exception as error:
         _noted("auto_lesson.workflow_backup_failed",
                "An accepted workflow's backup lesson could not be saved; the workflow is unaffected.",
                error, {"workflow_id": str((snapshot or {}).get("workflow_id", "")) if isinstance(snapshot, dict) else ""})
         return None
+
+
+def _maybe_share_workflow_lesson(fabric, *, owner: str, workflow_id: str, title: str, summary: str, lesson: str) -> None:
+    """Mirror an accepted workflow's backup lesson into SharedLessonsStore when user policy allows auto-publish."""
+    shared = getattr(fabric, "shared_lessons", None)
+    if shared is None:
+        return
+    try:
+        policy = shared.get_policy().get("policy") or {}
+        if policy.get("shared_lesson_publish_mode") != "auto":
+            return
+        shared.publish(
+            lesson_id="auto-wf-" + _slug(workflow_id, maximum=72),
+            role_id="orchestrator",
+            topic="workflow-lessons",
+            category="pattern",
+            title=title,
+            summary=summary,
+            lesson=lesson,
+            tags=(AUTO_LESSON_TAG, "workflow-lesson", owner),
+            source_capsule_id=owner,
+            source_orq_id=owner,
+            scope="global",
+            enforce_policy=True,
+            caller_is_user=False,
+        )
+    except Exception:
+        # Best-effort promotion only: quota, policy, or storage issues never affect workflow completion.
+        return
 
 
 def record_turn_recovery_backup_lesson(fabric, *, capsule_id, request_id, failed_tools, succeeded_tools,

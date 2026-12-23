@@ -194,3 +194,38 @@ def test_shared_lessons_library_filtering_sorting_facets_and_user_policy(tmp_pat
     assert facets["total"] == 3
     assert any(r["value"] == "reviewer.independent" and r["count"] == 1 for r in facets["roles"])
     assert any(t["value"] == "sqlite" for t in facets["tags"])
+
+
+def test_workflow_backup_lesson_auto_mirrors_to_shared_lessons_only_when_auto(tmp_path: Path):
+    from types import SimpleNamespace
+    from agent_rocko.auto_lesson_learning import record_workflow_backup_lesson
+
+    mem = CapsuleMemoryStore(tmp_path / "memory.sqlite3", per_capsule_dir=tmp_path / "capsules")
+    shared = SharedLessonsStore(tmp_path / "shared-lessons.sqlite3")
+    fabric = SimpleNamespace(memory=mem, shared_lessons=shared)
+
+    snap = {
+        "workflow_id": "wf-mirror-test-1",
+        "status": "accepted",
+        "config": {"owner_capsule_id": "sub-orq-core-eng", "workflow_id": "wf-mirror-test-1"},
+        "rounds": [
+            {"workloads": [{"role": "worker", "prompt": "Build optional MIDI pack"}]},
+            {"workloads": [{"role": "worker", "prompt": "Fix manifest"}]},
+        ],
+    }
+
+    # 1. Under default 'ask' policy, workflow auto-lesson stays in capsule memory only.
+    record_workflow_backup_lesson(fabric, snap, {"status": "accepted"})
+    assert shared.facets()["total"] == 0
+
+    # 2. Under 'auto' policy, workflow auto-lesson mirrors cleanly into shared_lessons!
+    shared.save_policy(
+        {**DEFAULT_LESSON_POLICY, "shared_lesson_publish_mode": "auto"},
+        actor="user",
+        expected_revision=0,
+    )
+    snap2 = {**snap, "workflow_id": "wf-mirror-test-2", "config": {"owner_capsule_id": "sub-orq-core-eng", "workflow_id": "wf-mirror-test-2"}}
+    record_workflow_backup_lesson(fabric, snap2, {"status": "accepted"})
+    found = shared.search(query="MIDI", role_id="all", caller_orq_id="rocko")
+    assert found["total"] == 1
+    assert found["lessons"][0]["lesson_id"] == "auto-wf-wf-mirror-test-2"

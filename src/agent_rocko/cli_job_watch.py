@@ -230,6 +230,13 @@ def _is_multicall_helper(program: str, argv: list[str]) -> bool:
     return False
 
 
+def _is_antigravity_internal_child(argv: list[str]) -> bool:
+    """Return True for Antigravity CLI's bare direct child helper (`agy` with no flags/prompt)."""
+    if len(argv) != 1:
+        return False
+    return os.path.basename(argv[0]) == "agy"
+
+
 def step_key(*parts: object) -> str:
     digest = hashlib.sha256()
     for part in parts:
@@ -861,11 +868,18 @@ class JobWatch:
         except (OSError, ValueError, IndexError):
             return False
 
+    def _read_argv_safe(self, pid: int) -> list[str]:
+        try:
+            return self._read_argv(pid)
+        except OSError:
+            return []
+
     def _check_agents(self, pids):
         detected = [(pid, program) for pid in pids if (program := self._agent_program(pid))]
         by_pid = dict(detected)
         programs = set()
         next_forking: set[tuple[int, int, str]] = set()
+        agy_helpers_per_parent: dict[int, int] = {}
         for pid, program in detected:
             family = "claude" if program == "cli.js" else program.split("_")[0].split(".")[0]
             parent = getattr(self, "_parents", {}).get(pid)
@@ -879,7 +893,18 @@ class JobWatch:
                 if key not in self._forking_agents:
                     next_forking.add(key)
                     continue
-            if self.vendor_started_at is None and program in ("claude", "cli.js", "codex", "grok"):
+            # Antigravity (`agy`) spawns a direct bare internal helper child (`argv == ["agy"]`) whose parent is
+            # the legitimate `antigravity` root process. Allow up to 4 such direct internal helpers per parent;
+            # any prompt/flag invocation, bash-spawned `agy`, or cross-provider CLI still fails closed below.
+            if (self.provider == "antigravity" and program == "antigravity"
+                    and not provider_mismatch and not untrusted_parent
+                    and parent is not None and by_pid.get(parent) == "antigravity"
+                    and _is_antigravity_internal_child(self._read_argv_safe(pid))):
+                count = agy_helpers_per_parent.get(parent, 0) + 1
+                if count <= 4:
+                    agy_helpers_per_parent[parent] = count
+                    continue
+            if self.vendor_started_at is None and program in ("claude", "cli.js", "codex", "grok", "antigravity"):
                 self.vendor_started_at = self.clock()
             if program in programs or provider_mismatch or untrusted_parent:
                 arg0, arg1 = self._cmdline_head(pid)

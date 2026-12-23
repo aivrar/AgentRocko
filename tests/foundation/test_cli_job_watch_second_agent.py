@@ -298,3 +298,69 @@ def test_second_agent_warning_log_sanitizes_cmdline(tmp_path, caplog, argv, expe
     messages = [rec.message for rec in caplog.records]
     assert any(f"arg0={expected_arg0}" in msg and f"arg1={expected_arg1}" in msg for msg in messages)
     assert all(redacted_text not in msg for msg in messages)
+
+
+def test_antigravity_direct_bare_helper_child_passes_check_agents(tmp_path):
+    agy_dir = tmp_path / "agy_bin"
+    agy_dir.mkdir()
+    agy = agy_dir / "agy"
+    agy.write_text("#!/bin/sh\n", encoding="utf-8")
+    agy = agy.resolve()
+
+    proc_root = tmp_path / "proc"
+    _make_proc(proc_root, 2, agy, ["agy", "--output-format", "stream-json", "-p", "build"], nspid="100\t2")
+    _make_proc(proc_root, 3, agy, ["agy"], nspid="100\t3")
+
+    watch = JobWatch(
+        proc_root=str(proc_root),
+        agent_programs=((str(agy), "antigravity"),),
+        program_roots=(str(agy.parent),),
+        provider="antigravity",
+    )
+    watch.root_pid = 1
+    watch._ns_level = 1
+    watch._parents = {2: 1, 3: 2}
+
+    watch._check_agents([2, 3])
+    assert watch.pending is None
+    assert watch.stopped_by is None
+
+
+def test_antigravity_child_with_prompt_or_bash_parent_still_fails_closed(tmp_path):
+    agy_dir = tmp_path / "agy_bin"
+    agy_dir.mkdir()
+    agy = (agy_dir / "agy")
+    agy.write_text("#!/bin/sh\n", encoding="utf-8")
+    agy = agy.resolve()
+    bash = tmp_path / "bash"
+    bash.write_text("#!/bin/sh\n", encoding="utf-8")
+    bash = bash.resolve()
+
+    # 1) Direct child with extra args (second prompt invocation) must still fail closed.
+    proc1 = tmp_path / "proc1"
+    _make_proc(proc1, 2, agy, ["agy", "-p", "main"], nspid="100\t2")
+    _make_proc(proc1, 3, agy, ["agy", "-p", "rogue"], nspid="100\t3")
+    w1 = JobWatch(proc_root=str(proc1), agent_programs=((str(agy), "antigravity"),), program_roots=(str(agy.parent),), provider="antigravity")
+    w1.root_pid = 1
+    w1._ns_level = 1
+    w1._parents = {2: 1, 3: 2}
+    w1._check_agents([2, 3])
+    with pytest.raises(JobStopped) as exc1:
+        w1.named_stop()
+    assert exc1.value.watch_reason == "second_agent"
+    assert w1.stopped_by == "second_agent"
+
+    # 2) Bare `agy` spawned via bash (untrusted parent) must still fail closed.
+    proc2 = tmp_path / "proc2"
+    _make_proc(proc2, 2, agy, ["agy", "-p", "main"], nspid="100\t2")
+    _make_proc(proc2, 3, bash, ["bash", "-lc", "agy"], nspid="100\t3")
+    _make_proc(proc2, 4, agy, ["agy"], nspid="100\t4")
+    w2 = JobWatch(proc_root=str(proc2), agent_programs=((str(agy), "antigravity"),), program_roots=(str(agy.parent),), provider="antigravity")
+    w2.root_pid = 1
+    w2._ns_level = 1
+    w2._parents = {2: 1, 3: 2, 4: 3}
+    w2._check_agents([2, 3, 4])
+    with pytest.raises(JobStopped) as exc2:
+        w2.named_stop()
+    assert exc2.value.watch_reason == "second_agent"
+    assert w2.stopped_by == "second_agent"

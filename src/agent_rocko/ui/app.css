@@ -8881,11 +8881,19 @@ html[data-motion="reduced"] .chat-canvas-resizer::after { transition: none; }
 .conversation-meta-approval { color: var(--warning); font-weight: 600; }
 .conversation-jump-latest { display: block; flex-shrink: 0; margin: 6px auto; }
 .conversation-jump-latest[hidden] { display: none; }
-/* Wave 14 (P1-3): the topbar button for an approval waiting in another chat; (P2-3) the live reply's Review request. */
-.pending-approval-pill { display: inline-block; max-width: min(280px, 40vw); min-height: 28px; padding: 3px 11px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--warning) 42%, var(--border)); border-radius: 14px; background: color-mix(in srgb, var(--warning) 10%, var(--surface)); color: var(--warning); font-family: var(--font-sans); font-size: 0.8125rem; font-weight: 700; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.pending-approval-pill:hover { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 18%, var(--surface)); }
+/* Wave 14 (P1-3) + Global Sub-Orq Approval Visibility: prominent amber indicator visible in all view levels. */
+@keyframes ar-approval-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warning) 45%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--warning) 0%, transparent); }
+}
+.pending-approval-pill { display: inline-flex; align-items: center; gap: 7px; max-width: min(320px, 46vw); min-height: 30px; padding: 4px 12px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--warning) 65%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--warning) 16%, var(--surface)); color: var(--warning); font-family: var(--font-sans); font-size: 0.8125rem; font-weight: 700; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; flex-shrink: 0; animation: ar-approval-pulse 2.2s ease-in-out infinite; }
+.pending-approval-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); flex: 0 0 auto; }
+.pending-approval-pill:hover { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 24%, var(--surface)); }
 .pending-approval-pill:focus-visible { outline: 2px solid var(--warning); outline-offset: 2px; }
 .pending-approval-pill[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .pending-approval-pill { animation: none; }
+}
 .conversation-live-review { justify-self: start; }
 .conversation-live-review[hidden] { display: none; }
 .conversation-approval-details { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -9946,11 +9954,29 @@ html[data-workspace-header="compact"] .workspace-heading > h1 { font-size: 1.125
 /* Secondary tabs visibility */
 html[data-secondary-tabs="hide"] .secondary-tabs { display: none !important; }
 
-/* Slim Focus chrome so Chat and Canvas get maximum vertical & horizontal space */
-html[data-dashboard-level="focus"] .topbar { min-height: 46px; padding-block: 6px; }
-html[data-dashboard-level="focus"] .brand-copy small { display: none; }
-html[data-dashboard-level="focus"] .workspace { padding-block: 8px; padding-inline: 12px; gap: 8px; }
-html[data-dashboard-level="focus"] .conversation-header { padding-block: 8px; gap: 8px; }
+/* Slim Focus & Standard chrome so Chat and Canvas get maximum vertical & horizontal space */
+html[data-dashboard-level="focus"] .topbar,
+html[data-dashboard-level="standard"] .topbar { min-height: 44px; padding-block: 5px; }
+html[data-dashboard-level="focus"] .brand-copy small,
+html[data-dashboard-level="standard"] .brand-copy small { display: none; }
+html[data-dashboard-level="focus"] .workspace { padding-block: 6px; padding-inline: 10px; gap: 6px; }
+html[data-dashboard-level="standard"] .workspace { padding-block: 8px; padding-inline: 14px; gap: 8px; }
+html[data-dashboard-level="focus"] .conversation-header,
+html[data-dashboard-level="standard"] .conversation-header { padding-block: 6px; gap: 6px; }
+html[data-dashboard-level="focus"] .orchestrator-selector-bar,
+html[data-dashboard-level="standard"] .orchestrator-selector-bar { padding-block: 5px; gap: 6px; }
+html[data-dashboard-level="focus"] .secondary-tabs,
+html[data-dashboard-level="standard"] .secondary-tabs { padding-block: 4px; gap: 4px; }
+html[data-dashboard-level="focus"] .conversation-composer-note,
+html[data-dashboard-level="standard"] .conversation-composer-note { display: none; }
+
+@media (max-height: 780px) {
+  .topbar { min-height: 44px; padding-block: 5px; }
+  .workspace { padding-block: 6px; gap: 6px; }
+  .secondary-tabs { padding-block: 4px; }
+  .conversation-header { padding-block: 6px; }
+  .conversation-composer { padding-block: 6px; gap: 6px; }
+}
 
 /* Compact Chat composer bar: permissions & options tucked into a 1-click pill */
 .conversation-controls-drawer { display: grid; gap: 8px; }
