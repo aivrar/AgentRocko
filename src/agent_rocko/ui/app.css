@@ -8883,16 +8883,16 @@ html[data-motion="reduced"] .chat-canvas-resizer::after { transition: none; }
 .conversation-jump-latest[hidden] { display: none; }
 /* Wave 14 (P1-3) + Global Sub-Orq Approval Visibility: prominent amber indicator visible in all view levels. */
 @keyframes ar-approval-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warning) 45%, transparent); }
-  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--warning) 0%, transparent); }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.3); }
 }
-.pending-approval-pill { display: inline-flex; align-items: center; gap: 7px; max-width: min(320px, 46vw); min-height: 30px; padding: 4px 12px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--warning) 65%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--warning) 16%, var(--surface)); color: var(--warning); font-family: var(--font-sans); font-size: 0.8125rem; font-weight: 700; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; flex-shrink: 0; animation: ar-approval-pulse 2.2s ease-in-out infinite; }
-.pending-approval-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); flex: 0 0 auto; }
+.pending-approval-pill { display: inline-flex; align-items: center; gap: 7px; max-width: min(320px, 46vw); min-height: 30px; padding: 4px 12px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--warning) 65%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--warning) 16%, var(--surface)); color: var(--warning); font-family: var(--font-sans); font-size: 0.8125rem; font-weight: 700; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
+.pending-approval-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); flex: 0 0 auto; animation: ar-approval-pulse 2.2s ease-in-out infinite; }
 .pending-approval-pill:hover { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 24%, var(--surface)); }
 .pending-approval-pill:focus-visible { outline: 2px solid var(--warning); outline-offset: 2px; }
 .pending-approval-pill[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .pending-approval-pill { animation: none; }
+  .pending-approval-pill::before { animation: none; }
 }
 .conversation-live-review { justify-self: start; }
 .conversation-live-review[hidden] { display: none; }
