@@ -2280,6 +2280,12 @@ def _all_tool_projections(
                         'already configured loopback origins, e.g. ["http://127.0.0.1:8000"]. The session blocks other '
                         'origins, write-method HTTP, websockets and downloads; it is for testing isolated games/apps. '
                         'Full auto only covers sessions opened by that original task, under its shared action limit.')
+                if discovery_version >= ROCKO_APPS_DISCOVERY:
+                    actions = actions | {"video.export"}
+                    hint += (
+                        ' Video recording: pass record_video=true on session.open to record on Playwright or Camoufox, '
+                        'then call {"action":"video.export","session_id":"...","format":"mp4"} (or "webm") '
+                        'to commit the recorded walkthrough clip into Media for VME.')
                 tool = replace(tool, version="1.2.0" if discovery_version >= 75 else "1.1.0", argument_schema=tool.as_dict()["argument_schema"],
                     description=description + hint,
                     implementation_sha256=hashlib.sha256(_canonical_json({

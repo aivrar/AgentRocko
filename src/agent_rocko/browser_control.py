@@ -28,8 +28,10 @@ import collections
 import mimetypes
 import queue
 import re
+import shutil
 import socket
 import stat
+import subprocess
 import sys
 import threading
 import tempfile
@@ -91,6 +93,8 @@ MAX_BROWSER_SESSION_QUEUE = 16
 MAX_BROWSER_SNAPSHOT_NODES = 500
 MAX_BROWSER_SNAPSHOT_TEXT_BYTES = 64 * 1024
 MAX_BROWSER_SCREENSHOT_BYTES = 25 * 1024 * 1024
+MAX_BROWSER_VIDEO_BYTES = 256 * 1024 * 1024
+BROWSER_VIDEO_FORMATS = ("mp4", "webm")
 MAX_BROWSER_FULL_PAGE_PIXELS = 16_000_000
 MAX_BROWSER_FULL_PAGE_DIMENSION = 16_384
 MAX_BROWSER_URL_BYTES = 2_048
@@ -884,12 +888,17 @@ class _PlaywrightSessionDriver:
         playwright_executable: str | None = None,
         device: str | None = None,
         headless: bool = True,
+        record_video: bool = False,
         startup_trace: BrowserStartupTrace | None = None,
     ) -> None:
         trace = startup_trace or BrowserStartupTrace()
         if type(headless) is not bool:
             raise BrowserControlInvalidRequest("headless must be true or false")
+        if type(record_video) is not bool:
+            raise BrowserControlInvalidRequest("record_video must be true or false")
         self.backend_id = backend_id
+        self._viewport = viewport
+        self._record_video = record_video
         self._policy = navigation_policy
         self._active_policy = "public"
         self._last_blocked: BrowserNavigationRejected | None = None
@@ -905,6 +914,10 @@ class _PlaywrightSessionDriver:
         self._trace_content: bytes | None = None
         self._trace_error: str | None = None
         self._capture_directory = tempfile.TemporaryDirectory(prefix="ar-browser-capture-")
+        self._video_dir: Path | None = None
+        if record_video:
+            self._video_dir = Path(self._capture_directory.name) / "video"
+            self._video_dir.mkdir(parents=True, exist_ok=True)
         if device is not None and backend_id == "camoufox":
             raise BrowserControlInvalidRequest("device emulation requires the Playwright backend")
         self._playwright = None
@@ -912,7 +925,17 @@ class _PlaywrightSessionDriver:
         self._context = None
         self._camoufox_context_manager = None
         self._connection_proxy = None
+        self._page = None
+        self._allowing_new_page = False
         width, height = viewport
+        video_context_args: dict[str, Any] = (
+            {
+                "record_video_dir": str(self._video_dir),
+                "record_video_size": {"width": width, "height": height},
+            }
+            if record_video and self._video_dir is not None
+            else {}
+        )
         try:
             with trace.measure("proxy"):
                 self._connection_proxy = BrowserConnectionProxy(self._policy.connection_addresses)
@@ -945,6 +968,7 @@ class _PlaywrightSessionDriver:
                         viewport={"width": width, "height": height},
                         accept_downloads=False,
                         service_workers="block",
+                        **video_context_args,
                     )
                 with trace.measure("page"):
                     self._page = self._context.new_page()
@@ -976,22 +1000,13 @@ class _PlaywrightSessionDriver:
                         **context_arguments,
                         accept_downloads=False,
                         service_workers="block",
+                        **video_context_args,
                     )
                 with trace.measure("page"):
                     self._page = self._context.new_page()
-            self._page.set_default_timeout(
-                MAX_BROWSER_OPERATION_TIMEOUT_SECONDS * 1_000
-            )
-            self._page.set_default_navigation_timeout(
-                MAX_BROWSER_OPERATION_TIMEOUT_SECONDS * 1_000
-            )
             self._context.route("**/*", self._route_request)
-            self._page.on("dialog", lambda dialog: dialog.dismiss())
-            self._page.on("console", self._record_console)
-            self._page.on("requestfailed", self._record_request_failure)
-            self._page.on("requestfinished", self._record_network)
-            self._page.on("requestfailed", self._record_network)
             self._context.on("page", self._close_unowned_page)
+            self._attach_page_listeners(self._page)
             route_web_socket = getattr(self._context, "route_web_socket", None)
             if callable(route_web_socket):
                 route_web_socket("**/*", self._route_web_socket)
@@ -1004,8 +1019,17 @@ class _PlaywrightSessionDriver:
                 )
             raise
 
+    def _attach_page_listeners(self, page: Any) -> None:
+        page.set_default_timeout(MAX_BROWSER_OPERATION_TIMEOUT_SECONDS * 1_000)
+        page.set_default_navigation_timeout(MAX_BROWSER_OPERATION_TIMEOUT_SECONDS * 1_000)
+        page.on("dialog", lambda dialog: dialog.dismiss())
+        page.on("console", self._record_console)
+        page.on("requestfailed", self._record_request_failure)
+        page.on("requestfinished", self._record_network)
+        page.on("requestfailed", self._record_network)
+
     def _close_unowned_page(self, page: Any) -> None:
-        if page is self._page:
+        if page is self._page or getattr(self, "_allowing_new_page", False):
             return
         try:
             page.close()
@@ -1514,6 +1538,111 @@ class _PlaywrightSessionDriver:
             raise BrowserControlDriverFailure("browser screenshot returned invalid data")
         return content
 
+    def export_video(self, *, format: str = "mp4", timeout_ms: int = 20_000) -> dict[str, Any]:
+        if format not in BROWSER_VIDEO_FORMATS:
+            raise BrowserControlInvalidRequest("video format must be mp4 or webm")
+        if not self._record_video or self._video_dir is None:
+            raise BrowserControlInvalidRequest(
+                "Open the browser session with record_video=true before exporting video"
+            )
+        old_page = self._page
+        video = getattr(old_page, "video", None)
+        if video is None:
+            raise BrowserControlDriverFailure("browser page has no active video recorder")
+        raw_webm = self._video_dir / f"export-{uuid.uuid4().hex}.webm"
+        mp4_path = self._video_dir / f"export-{uuid.uuid4().hex}.mp4"
+        try:
+            # Closing the page flushes and finalizes Playwright's recorded video stream.
+            old_page.close()
+            # Open a fresh page on the same recording context so the session stays reusable for next take.
+            self._allowing_new_page = True
+            try:
+                new_page = self._context.new_page()
+                self._page = new_page
+            finally:
+                self._allowing_new_page = False
+            self._attach_page_listeners(new_page)
+            video.save_as(str(raw_webm))
+            delete_fn = getattr(video, "delete", None)
+            if callable(delete_fn):
+                try:
+                    delete_fn()
+                except Exception:
+                    pass
+            if not raw_webm.is_file() or raw_webm.stat().st_size == 0:
+                raise BrowserControlDriverFailure("browser video recording is empty")
+            if raw_webm.stat().st_size > MAX_BROWSER_VIDEO_BYTES:
+                raise BrowserControlDriverFailure("browser video exceeds its byte bound")
+            actual_format = "webm"
+            media_type = "video/webm"
+            fallback_reason: str | None = None
+            source_path = raw_webm
+            if format == "mp4":
+                ffmpeg_bin = shutil.which("ffmpeg")
+                if ffmpeg_bin:
+                    try:
+                        proc = subprocess.run(
+                            [
+                                ffmpeg_bin,
+                                "-y",
+                                "-hide_banner",
+                                "-loglevel",
+                                "error",
+                                "-threads",
+                                "2",
+                                "-i",
+                                str(raw_webm),
+                                "-c:v",
+                                "libx264",
+                                "-preset",
+                                "veryfast",
+                                "-crf",
+                                "20",
+                                "-pix_fmt",
+                                "yuv420p",
+                                "-movflags",
+                                "+faststart",
+                                str(mp4_path),
+                            ],
+                            check=False,
+                            capture_output=True,
+                            timeout=max(5, int(timeout_ms / 1_000)),
+                        )
+                        if (
+                            proc.returncode == 0
+                            and mp4_path.is_file()
+                            and 0 < mp4_path.stat().st_size <= MAX_BROWSER_VIDEO_BYTES
+                        ):
+                            actual_format = "mp4"
+                            media_type = "video/mp4"
+                            source_path = mp4_path
+                        else:
+                            fallback_reason = "ffmpeg_transcode_failed"
+                    except (OSError, subprocess.SubprocessError):
+                        fallback_reason = "ffmpeg_transcode_failed"
+                else:
+                    fallback_reason = "ffmpeg_unavailable"
+            content = source_path.read_bytes()
+            if not 1 <= len(content) <= MAX_BROWSER_VIDEO_BYTES:
+                raise BrowserControlDriverFailure("browser video exceeds its byte bound")
+            out: dict[str, Any] = {
+                "bytes": content,
+                "format": actual_format,
+                "media_type": media_type,
+                "backend_id": self.backend_id,
+                "viewport": {"width": self._viewport[0], "height": self._viewport[1]},
+            }
+            if fallback_reason is not None:
+                out["fallback_reason"] = fallback_reason
+            return out
+        except BrowserControlError:
+            raise
+        except Exception as exc:
+            raise BrowserControlDriverFailure("browser video export failed") from exc
+        finally:
+            raw_webm.unlink(missing_ok=True)
+            mp4_path.unlink(missing_ok=True)
+
     def vision_capture(self, *, timeout_ms: int) -> dict[str, Any]:
         viewport = self._page.evaluate("() => ({width: innerWidth, height: innerHeight})")
         for name in ("width", "height"):
@@ -1573,7 +1702,8 @@ class _PlaywrightSessionDriver:
             if not proxy.close(timeout=MAX_BROWSER_SESSION_CLOSE_SECONDS):
                 clean = False
             else:
-                self._connection_proxy = None
+                self._page = None
+        self._allowing_new_page = False
         directory = getattr(self, "_capture_directory", None)
         if directory is not None:
             try:
@@ -1797,6 +1927,7 @@ class DefaultBrowserDriverFactory:
         viewport: tuple[int, int],
         navigation_policy: BrowserNavigationPolicy,
         device: str | None = None,
+        record_video: bool = False,
         startup_trace: BrowserStartupTrace | None = None,
     ) -> BrowserSessionDriver:
         trace = startup_trace or BrowserStartupTrace()
@@ -1819,6 +1950,7 @@ class DefaultBrowserDriverFactory:
             ),
             device=device,
             headless=self.headless,
+            record_video=record_video,
             startup_trace=trace,
         )
 
@@ -1877,6 +2009,7 @@ class _BrowserSession:
     browser_closed_cleanly: bool | None = None
     stop_reason: str = "browser_worker_ended"
     device: str | None = None
+    record_video: bool = False
     startup_trace: BrowserStartupTrace = field(default_factory=BrowserStartupTrace)
     preview_policy: BrowserNavigationPolicy | None = None
     unrestricted_policy: BrowserNavigationPolicy | None = None
@@ -2131,6 +2264,18 @@ def _execute_worker_item(state: _WorkerState, item: _WorkItem) -> Any:
             state.invalidate_references()
     if item.operation == "capture":
         return state.driver.capture(str(payload["action"]))
+    if item.operation == "video_export":
+        export_fn = getattr(state.driver, "export_video", None)
+        if not callable(export_fn):
+            raise BrowserControlInvalidRequest("browser backend does not support video export")
+        result = dict(
+            export_fn(
+                format=str(payload.get("format") or "mp4"),
+                timeout_ms=int(payload["timeout_ms"]),
+            )
+        )
+        state.invalidate_references()
+        return result
     if item.operation == "codegen":
         return {"actions": list(state.actions), "actions_dropped": state.actions_dropped}
     if item.operation == "layout":
@@ -2551,6 +2696,7 @@ class BrowserControlRuntime:
                     viewport=session.viewport,
                     navigation_policy=session.preview_policy or session.unrestricted_policy or self.navigation_policy,
                     **({} if session.device is None else {"device": session.device}),
+                    **({} if not session.record_video else {"record_video": True}),
                     **timing,
                 )
             session.backend_id = driver.backend_id
@@ -2706,8 +2852,10 @@ class BrowserControlRuntime:
     def open_session(
         self, context: ApplicationServiceContext, *, viewport: tuple[int, int],
         device: str | None = None, preview_origins: Sequence[str] = (),
-        policy: str | None = None,
+        policy: str | None = None, record_video: bool = False,
     ) -> dict[str, Any]:
+        if type(record_video) is not bool:
+            raise BrowserControlInvalidRequest("record_video must be boolean")
         if policy not in {None, "public", "private_exact", "unrestricted"}:
             raise BrowserControlInvalidRequest("browser session policy is unsupported")
         if policy == "unrestricted":
@@ -2720,13 +2868,16 @@ class BrowserControlRuntime:
             unrestricted_policy = self.navigation_policy.for_unrestricted()
             return self._open_session(
                 context, viewport=viewport, device=device, preview_policy=None,
-                unrestricted_policy=unrestricted_policy,
+                unrestricted_policy=unrestricted_policy, record_video=record_video,
             )
         try:
             preview_policy = self.navigation_policy.for_preview(preview_origins) if preview_origins else None
         except ValueError as exc:
             raise BrowserControlInvalidRequest(str(exc)) from exc
-        return self._open_session(context, viewport=viewport, device=device, preview_policy=preview_policy)
+        return self._open_session(
+            context, viewport=viewport, device=device, preview_policy=preview_policy,
+            record_video=record_video,
+        )
 
     def open_managed_preview(self, context, *, origin, viewport):
         # Internal composition only: the managed static server already owns this
@@ -2760,7 +2911,7 @@ class BrowserControlRuntime:
             raise BrowserControlDriverFailure("Preview frame exceeded its image bound")
         return content
 
-    def _open_session(self, context, *, viewport, device, preview_policy, unrestricted_policy=None):
+    def _open_session(self, context, *, viewport, device, preview_policy, unrestricted_policy=None, record_video=False):
         if device is not None and device not in BROWSER_DEVICE_PRESETS:
             raise BrowserControlInvalidRequest("browser device preset is not reviewed")
         owner_id = self._owner_id(context)
@@ -2789,6 +2940,7 @@ class BrowserControlRuntime:
             now,
             now,
             device=device,
+            record_video=bool(record_video),
             startup_trace=startup_trace,
             preview_policy=preview_policy,
             unrestricted_policy=unrestricted_policy,
@@ -2934,6 +3086,8 @@ class BrowserControlRuntime:
             summary["created_operation_id"] = session.created_operation_id
         else:
             summary["mode"] = "standard"
+        if session.record_video:
+            summary["record_video"] = True
         receipt = session.resource_receipt
         summary["resource_lease"] = (
             None
@@ -3497,6 +3651,76 @@ class BrowserControlRuntime:
             "content_exposed_as_path": False,
         }
 
+    def video_export(
+        self,
+        context: ApplicationServiceContext,
+        *,
+        session_id: str,
+        format: str = "mp4",
+        timeout_seconds: int = MAX_BROWSER_OPERATION_TIMEOUT_SECONDS,
+    ) -> Mapping[str, Any]:
+        if format not in BROWSER_VIDEO_FORMATS:
+            raise BrowserControlInvalidRequest("format must be mp4 or webm")
+        session = self._owned_session(context, session_id)
+        if not session.record_video:
+            raise BrowserControlInvalidRequest(
+                "Open the browser session with record_video=true before exporting video"
+            )
+        exported = self._submit(
+            context,
+            session_id,
+            "video_export",
+            {"format": format, "timeout_ms": timeout_seconds * 1_000},
+            timeout_seconds=timeout_seconds,
+        )
+        content = exported.get("bytes") if isinstance(exported, Mapping) else None
+        actual_format = str(exported.get("format") or "webm") if isinstance(exported, Mapping) else "webm"
+        media_type = str(exported.get("media_type") or "video/webm") if isinstance(exported, Mapping) else "video/webm"
+        if (
+            not isinstance(content, bytes)
+            or not 1 <= len(content) <= MAX_BROWSER_VIDEO_BYTES
+            or actual_format not in BROWSER_VIDEO_FORMATS
+            or media_type not in {"video/mp4", "video/webm"}
+        ):
+            raise BrowserControlDriverFailure("browser video exceeds its byte bound")
+        metadata: dict[str, Any] = {
+            "format": actual_format,
+            "backend_id": str(exported.get("backend_id") or session.backend_id or ""),
+            "viewport": dict(exported.get("viewport") or {"width": session.viewport[0], "height": session.viewport[1]}),
+        }
+        if exported.get("fallback_reason"):
+            metadata["fallback_reason"] = str(exported["fallback_reason"])
+        manifest = self.artifact_store.put_bytes(
+            content,
+            media_type=media_type,
+            producer="browser.control",
+            provenance={"capability_id": "browser.control"},
+            metadata=metadata,
+        )
+        self._emit(
+            "browser.video.committed",
+            outcome="success",
+            details={
+                "session_id": session_id,
+                "artifact_id": manifest.artifact_id,
+                "size_bytes": manifest.size_bytes,
+                "format": actual_format,
+                "media_type": media_type,
+            },
+        )
+        response: dict[str, Any] = {
+            "schema_version": BROWSER_CONTROL_SCHEMA_VERSION,
+            "artifact": manifest.as_dict(),
+            "format": actual_format,
+            "media_type": media_type,
+            "size_bytes": manifest.size_bytes,
+            "refs_invalidated": True,
+            "content_exposed_as_path": False,
+        }
+        if exported.get("fallback_reason"):
+            response["fallback_reason"] = str(exported["fallback_reason"])
+        return response
+
     def stop_all(self) -> Mapping[str, Any]:
         with self._lock:
             self._draining = True
@@ -3725,7 +3949,7 @@ def build_browser_control_application_service_binding(
                 _strict_fields(payload, {"action"})
                 return {"devices": list(BROWSER_DEVICE_PRESETS)}
             if action == "session.open":
-                _strict_fields(payload, {"action", "viewport", "device", "preview_origins", "policy"})
+                _strict_fields(payload, {"action", "viewport", "device", "preview_origins", "policy", "record_video"})
                 viewport = payload.get("viewport", {})
                 if not isinstance(viewport, Mapping):
                     raise BrowserControlInvalidRequest("viewport must be an object")
@@ -3748,9 +3972,13 @@ def build_browser_control_application_service_binding(
                 session_policy = payload.get("policy")
                 if session_policy is not None and session_policy not in {"public", "private_exact", "unrestricted"}:
                     raise BrowserControlInvalidRequest("policy must be public, private_exact, or unrestricted")
+                record_video = payload.get("record_video", False)
+                if type(record_video) is not bool:
+                    raise BrowserControlInvalidRequest("record_video must be boolean")
                 return runtime.open_session(
                     context, viewport=(width, height), device=device,
                     preview_origins=origins, policy=session_policy,
+                    record_video=record_video,
                 )
             if action == "session.close":
                 _strict_fields(payload, {"action", "session_id"})
@@ -3964,6 +4192,20 @@ def build_browser_control_application_service_binding(
                     full_page=full_page,
                     timeout_seconds=timeout_seconds,
                 )
+            if action == "video.export":
+                _strict_fields(
+                    payload,
+                    {"action", "session_id", "format", "timeout_seconds"},
+                )
+                fmt = payload.get("format", "mp4")
+                if not isinstance(fmt, str) or fmt not in BROWSER_VIDEO_FORMATS:
+                    raise BrowserControlInvalidRequest("format must be mp4 or webm")
+                return runtime.video_export(
+                    context,
+                    session_id=session_id,
+                    format=fmt,
+                    timeout_seconds=timeout_seconds,
+                )
             raise BrowserControlInvalidRequest("browser action is unsupported")
         except BrowserControlError as exc:
             raise _map_error(exc) from exc
@@ -4025,6 +4267,7 @@ __all__ = [
     "BrowserSessionDriver",
     "DefaultBrowserDriverFactory",
     "MAX_BROWSER_SCREENSHOT_BYTES",
+    "MAX_BROWSER_VIDEO_BYTES",
     "MAX_BROWSER_SESSIONS",
     "MAX_BROWSER_SNAPSHOT_NODES",
     "MAX_BROWSER_SNAPSHOT_TEXT_BYTES",
