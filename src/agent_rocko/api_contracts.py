@@ -278,6 +278,10 @@ _OPENAPI_QUERY_PARAMETER_SCHEMAS: Mapping[tuple[str, str], Mapping[str, Any]] = 
                 "type": "boolean", "default": False,
                 "description": "For retention_preview: true starts a read-only storage cleanup preview in the background unless one is running. Without it the action returns the status and the last result. Nothing is moved or deleted. A run reads about 2 GB over several minutes and slows other disk work, so start one only when the user asks for it, never in the middle of a task.",
             }),
+            ("orchestrators.read", "stops_only"): MappingProxyType({
+                "type": "boolean", "default": False,
+                "description": "For execution_grants: true returns only the running Full auto stop settings (never_asks, runs_without_asking) without scanning per-message grant history.",
+            }),
             ("orchestrators.read", "view"): MappingProxyType({
                 "type": "string", "enum": ["full", "directory", "identity"], "default": "full",
                 "description": "For snapshot: full requires read_content for every capsule; directory returns authorized metadata and mailbox counts without message bodies. For capsule: full returns scoped details; identity returns authorized capsule identity without mailbox or overview reads. Use paged inbox reads for messages.",

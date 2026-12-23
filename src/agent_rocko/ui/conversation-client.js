@@ -1950,10 +1950,16 @@ export class ConversationClient {
     catch (error) { selected.workspaceTaskDraftError = error.message; throw error; }
   }
 
-  async executionGrantStatus(handle, beforeSequence = null) {
+  async executionGrantStatus(handle, beforeSequence = null, {stopsOnly = false} = {}) {
     const selected = this._resolveHandle(handle);
     if (beforeSequence !== null && (!Number.isSafeInteger(beforeSequence) || beforeSequence < 1)) throw new TypeError('Invalid execution cursor.');
-    const result = await this._applicationClient.invoke(`${ORCHESTRATOR_PATH}?action=execution_grants&capsule_id=${encodeURIComponent(selected.capsule.capsuleId)}${beforeSequence === null ? '' : `&before_sequence=${beforeSequence}`}`, {timeoutMs:10000});
+    const params = [
+      'action=execution_grants',
+      `capsule_id=${encodeURIComponent(selected.capsule.capsuleId)}`,
+    ];
+    if (beforeSequence !== null) params.push(`before_sequence=${beforeSequence}`);
+    if (stopsOnly) params.push('stops_only=true');
+    const result = await this._applicationClient.invoke(`${ORCHESTRATOR_PATH}?${params.join('&')}`, {timeoutMs: stopsOnly ? 10000 : 25000});
     if (!result || result.capsule_id !== selected.capsule.capsuleId || !Array.isArray(result.grants) || result.grants.length > 16 ||
         !(result.next_before_sequence === null || Number.isSafeInteger(result.next_before_sequence) && result.next_before_sequence > 0)) {
       throw new ConversationClientError('Invalid execution permission status', 'conversation.invalid_response');
@@ -1972,6 +1978,10 @@ export class ConversationClient {
     return result;
   }
 
+  async fullAutoStopsStatus(handle) {
+    return this.executionGrantStatus(handle, null, {stopsOnly: true});
+  }
+
   async revokeExecutionGrant(handle, requestId) {
     const selected = this._resolveHandle(handle);
     requireRequestId(requestId, 'request_id');
@@ -1985,7 +1995,7 @@ export class ConversationClient {
 
   async standingGrantStatus(handle, {includeInactive = false} = {}) {
     const selected = this._resolveHandle(handle);
-    const result = await this._applicationClient.invoke(CHAT_PATH, {method:'POST', timeoutMs:10000,
+    const result = await this._applicationClient.invoke(CHAT_PATH, {method:'POST', timeoutMs:25000,
       body:{action:'standing_grants', capsule_id:selected.capsule.capsuleId, include_inactive:Boolean(includeInactive)}});
     if (!result || result.capsule_id !== selected.capsule.capsuleId || !Array.isArray(result.grants)) {
       throw new ConversationClientError('Invalid standing autonomy status', 'conversation.invalid_response');

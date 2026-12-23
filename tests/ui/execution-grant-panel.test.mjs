@@ -223,3 +223,33 @@ test('wakes-only standing grant labels add-chat, places standing controls at top
     assert.equal(made.standingButton.textContent, 'Standing autonomy: ON (2)');
   } finally { globalThis.document = previous; }
 });
+
+test('checkUnlocked prefers fast fullAutoStopsStatus and auto-recovers from transient timeouts', async () => {
+  const previous = globalThis.document; globalThis.document = {createElement: tag => new Node(tag)};
+  let fastCalls = 0;
+  let fullCalls = 0;
+  const client = {
+    async fullAutoStopsStatus() {
+      fastCalls++;
+      if (fastCalls === 1) throw Object.assign(new Error('The request timed out. Review saved activity before retrying.'), {code: 'request.timeout'});
+      return {grants: [], next_before_sequence: null, never_asks: false, runs_without_asking: []};
+    },
+    async executionGrantStatus() {
+      fullCalls++;
+      return {grants: [], next_before_sequence: null, never_asks: false, runs_without_asking: []};
+    },
+  };
+  try {
+    const made = createExecutionGrantPanel({client, handle: 'rocko'});
+    await made.checkUnlocked({retryDelays: [15]});
+    assert.equal(fastCalls, 1);
+    assert.equal(fullCalls, 0);
+    assert.equal(made.banner.hidden, false);
+    assert.match(made.banner.textContent, /timed out/);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(fastCalls, 2);
+    assert.equal(fullCalls, 0);
+    assert.equal(made.banner.hidden, true);
+    assert.equal(made.banner.textContent, '');
+  } finally { globalThis.document = previous; }
+});

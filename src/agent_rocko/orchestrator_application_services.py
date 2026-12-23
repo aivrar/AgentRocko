@@ -985,11 +985,15 @@ def build_orchestrator_application_service_bindings(
         try:
             action = _text(payload.get("action", "snapshot"), "action", maximum=32)
             if action == 'execution_grants':
-                _fields(payload, {'action', 'capsule_id', 'before_sequence'})
+                _fields(payload, {'action', 'capsule_id', 'before_sequence', 'stops_only'})
+                stops_only = payload.get('stops_only', False)
+                if not isinstance(stops_only, bool):
+                    raise ValueError('stops_only must be a boolean')
                 return fabric.task_execution_authority.status(context.principal,
                     capsule_id=_text(payload.get('capsule_id'), 'capsule_id'),
                     before_sequence=None if payload.get('before_sequence') is None else _integer(
-                        payload['before_sequence'], 'before_sequence', minimum=1, maximum=2**63-1))
+                        payload['before_sequence'], 'before_sequence', minimum=1, maximum=2**63-1),
+                    stops_only=stops_only)
             if action == 'workspace_tasks':
                 _fields(payload, {'action', 'capsule_id', 'before_sequence'})
                 return fabric.task_workspace_authority.status(context.principal,

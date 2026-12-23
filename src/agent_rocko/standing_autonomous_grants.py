@@ -234,6 +234,8 @@ class StandingAutonomousGrantAuthority:
         self._cache_lock = threading.Lock()
         # Per-stream incremental replay cache: stream_id -> {"capsule_id", "last_seq", "grants"}
         self._stream_cache: dict[str, dict[str, Any]] = {}
+        # Single-flight scan locks per stream so concurrent chat / grant / wake reads coalesce instead of rescanning SQLite in parallel.
+        self._stream_scan_locks: dict[str, threading.Lock] = {}
 
     @staticmethod
     def _lease_key(capsule_id: str) -> str:
@@ -277,13 +279,27 @@ class StandingAutonomousGrantAuthority:
     def _read_capsule_standing_events(self, capsule: Any) -> dict[str, dict[str, Any]]:
         """Incrementally reconstruct standing grants, revocations, and reservations on capsule.session."""
         stream_id = session_stream_id(capsule.session)
-        head_seq = 0
         read_head = getattr(self.store, "read_stream_head", None)
-        if callable(read_head):
-            head = read_head(stream_id)
-            if head is not None:
-                head_seq = int(head[0]) if isinstance(head, tuple) else int(head.sequence)
 
+        def _current_head_seq() -> int:
+            if callable(read_head):
+                head = read_head(stream_id)
+                if head is not None:
+                    return int(head[0]) if isinstance(head, tuple) else int(head.sequence)
+            return 0
+
+        def _clone_grants(source: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+            return {
+                gid: {
+                    "event": entry["event"],
+                    "payload": entry["payload"],
+                    "revoked_event": entry["revoked_event"],
+                    "reservations": list(entry["reservations"]),
+                }
+                for gid, entry in source.items()
+            }
+
+        head_seq = _current_head_seq()
         with self._cache_lock:
             cached = self._stream_cache.get(stream_id)
             if (
@@ -292,118 +308,110 @@ class StandingAutonomousGrantAuthority:
                 and head_seq > 0
                 and cached["last_seq"] >= head_seq
             ):
-                return {
-                    gid: {
-                        "event": entry["event"],
-                        "payload": entry["payload"],
-                        "revoked_event": entry["revoked_event"],
-                        "reservations": list(entry["reservations"]),
+                return _clone_grants(cached["grants"])
+            scan_lock = self._stream_scan_locks.get(stream_id)
+            if scan_lock is None:
+                scan_lock = threading.Lock()
+                self._stream_scan_locks[stream_id] = scan_lock
+
+        with scan_lock:
+            head_seq = _current_head_seq()
+            with self._cache_lock:
+                cached = self._stream_cache.get(stream_id)
+                if (
+                    cached is not None
+                    and cached["capsule_id"] == capsule.capsule_id
+                    and head_seq > 0
+                    and cached["last_seq"] >= head_seq
+                ):
+                    return _clone_grants(cached["grants"])
+                if (
+                    cached is not None
+                    and cached["capsule_id"] == capsule.capsule_id
+                    and cached["last_seq"] <= head_seq
+                ):
+                    start_after = cached["last_seq"]
+                    grants = _clone_grants(cached["grants"])
+                else:
+                    start_after = 0
+                    grants = {}
+
+            def _scan(event_type: str, after_seq: int) -> list[Any]:
+                collected: list[Any] = []
+                cursor = after_seq
+                while True:
+                    page = self.store.read_stream_events_by_type(
+                        stream_id,
+                        event_type,
+                        after_sequence=cursor,
+                        limit=500,
+                        newest=False,
+                    )
+                    if not page:
+                        break
+                    collected.extend(page)
+                    if len(page) < 500:
+                        break
+                    cursor = page[-1].sequence
+                return collected
+
+            max_seen = start_after
+            new_grants = _scan(STANDING_GRANT_EVENT, start_after)
+            new_revokes = _scan(STANDING_REVOKE_EVENT, start_after)
+            new_reserves = _scan(STANDING_RESERVE_EVENT, start_after)
+            if head_seq > 0:
+                new_grants = [ev for ev in new_grants if ev.sequence <= head_seq]
+                new_revokes = [ev for ev in new_revokes if ev.sequence <= head_seq]
+                new_reserves = [ev for ev in new_reserves if ev.sequence <= head_seq]
+
+            for ev in new_grants:
+                max_seen = max(max_seen, ev.sequence)
+                payload = thaw_json_value(ev.payload)
+                if not isinstance(payload, dict):
+                    continue
+                gid = payload.get("grant_id")
+                if not isinstance(gid, str) or payload.get("capsule_id") != capsule.capsule_id:
+                    continue
+                if gid not in grants:
+                    grants[gid] = {
+                        "event": ev,
+                        "payload": payload,
+                        "revoked_event": None,
+                        "reservations": [],
                     }
-                    for gid, entry in cached["grants"].items()
-                }
-            if (
-                cached is not None
-                and cached["capsule_id"] == capsule.capsule_id
-                and cached["last_seq"] <= head_seq
-            ):
-                start_after = cached["last_seq"]
-                grants: dict[str, dict[str, Any]] = {
-                    gid: {
-                        "event": entry["event"],
-                        "payload": entry["payload"],
-                        "revoked_event": entry["revoked_event"],
-                        "reservations": list(entry["reservations"]),
+            for ev in new_revokes:
+                max_seen = max(max_seen, ev.sequence)
+                payload = thaw_json_value(ev.payload)
+                if not isinstance(payload, dict) or payload.get("capsule_id") != capsule.capsule_id:
+                    continue
+                gid = payload.get("grant_id")
+                entry = grants.get(gid) if isinstance(gid, str) else None
+                if entry is not None and entry["revoked_event"] is None:
+                    entry["revoked_event"] = ev
+            for ev in new_reserves:
+                max_seen = max(max_seen, ev.sequence)
+                payload = thaw_json_value(ev.payload)
+                if not isinstance(payload, dict) or payload.get("capsule_id") != capsule.capsule_id:
+                    continue
+                gid = payload.get("grant_id")
+                entry = grants.get(gid) if isinstance(gid, str) else None
+                if entry is not None:
+                    entry["reservations"].append(ev)
+
+            new_watermark = max(head_seq, max_seen)
+            with self._cache_lock:
+                current = self._stream_cache.get(stream_id)
+                if (
+                    current is None
+                    or current["capsule_id"] != capsule.capsule_id
+                    or new_watermark >= current["last_seq"]
+                ):
+                    self._stream_cache[stream_id] = {
+                        "capsule_id": capsule.capsule_id,
+                        "last_seq": new_watermark,
+                        "grants": _clone_grants(grants),
                     }
-                    for gid, entry in cached["grants"].items()
-                }
-            else:
-                start_after = 0
-                grants = {}
-
-        def _scan(event_type: str, after_seq: int) -> list[Any]:
-            collected: list[Any] = []
-            cursor = after_seq
-            while True:
-                page = self.store.read_stream_events_by_type(
-                    stream_id,
-                    event_type,
-                    after_sequence=cursor,
-                    limit=500,
-                    newest=False,
-                )
-                if not page:
-                    break
-                collected.extend(page)
-                if len(page) < 500:
-                    break
-                cursor = page[-1].sequence
-            return collected
-
-        max_seen = start_after
-        new_grants = _scan(STANDING_GRANT_EVENT, start_after)
-        new_revokes = _scan(STANDING_REVOKE_EVENT, start_after)
-        new_reserves = _scan(STANDING_RESERVE_EVENT, start_after)
-        if head_seq > 0:
-            new_grants = [ev for ev in new_grants if ev.sequence <= head_seq]
-            new_revokes = [ev for ev in new_revokes if ev.sequence <= head_seq]
-            new_reserves = [ev for ev in new_reserves if ev.sequence <= head_seq]
-
-        for ev in new_grants:
-            max_seen = max(max_seen, ev.sequence)
-            payload = thaw_json_value(ev.payload)
-            if not isinstance(payload, dict):
-                continue
-            gid = payload.get("grant_id")
-            if not isinstance(gid, str) or payload.get("capsule_id") != capsule.capsule_id:
-                continue
-            if gid not in grants:
-                grants[gid] = {
-                    "event": ev,
-                    "payload": payload,
-                    "revoked_event": None,
-                    "reservations": [],
-                }
-        for ev in new_revokes:
-            max_seen = max(max_seen, ev.sequence)
-            payload = thaw_json_value(ev.payload)
-            if not isinstance(payload, dict) or payload.get("capsule_id") != capsule.capsule_id:
-                continue
-            gid = payload.get("grant_id")
-            entry = grants.get(gid) if isinstance(gid, str) else None
-            if entry is not None and entry["revoked_event"] is None:
-                entry["revoked_event"] = ev
-        for ev in new_reserves:
-            max_seen = max(max_seen, ev.sequence)
-            payload = thaw_json_value(ev.payload)
-            if not isinstance(payload, dict) or payload.get("capsule_id") != capsule.capsule_id:
-                continue
-            gid = payload.get("grant_id")
-            entry = grants.get(gid) if isinstance(gid, str) else None
-            if entry is not None:
-                entry["reservations"].append(ev)
-
-        new_watermark = max(head_seq, max_seen)
-        with self._cache_lock:
-            current = self._stream_cache.get(stream_id)
-            if (
-                current is None
-                or current["capsule_id"] != capsule.capsule_id
-                or new_watermark >= current["last_seq"]
-            ):
-                self._stream_cache[stream_id] = {
-                    "capsule_id": capsule.capsule_id,
-                    "last_seq": new_watermark,
-                    "grants": {
-                        gid: {
-                            "event": entry["event"],
-                            "payload": entry["payload"],
-                            "revoked_event": entry["revoked_event"],
-                            "reservations": list(entry["reservations"]),
-                        }
-                        for gid, entry in grants.items()
-                    },
-                }
-        return grants
+            return grants
 
     @staticmethod
     def _project_grant(
@@ -918,19 +926,27 @@ class StandingAutonomousGrantAuthority:
         entry, row = self._find_existing_reservation(grants, invocation_sha256)
         return entry is not None and row is not None
 
+    def turn_effect_counts(self, owner: Any, turn_request_ids: Sequence[str]) -> dict[str, int]:
+        """Count distinct standing reservations per user_message turn in one cached standing read."""
+        wanted = {rid for rid in turn_request_ids if isinstance(rid, str) and rid}
+        if not wanted:
+            return {}
+        grants = self._read_capsule_standing_events(owner)
+        seen_by_turn: dict[str, set[str]] = {rid: set() for rid in wanted}
+        for entry in grants.values():
+            for row in entry["reservations"]:
+                rid = row.payload.get("wake_request_id")
+                if rid in seen_by_turn:
+                    digest = row.payload.get("invocation_sha256")
+                    if isinstance(digest, str) and digest:
+                        seen_by_turn[rid].add(digest)
+        return {rid: len(digests) for rid, digests in seen_by_turn.items()}
+
     def turn_effect_count(self, owner: Any, turn_request_id: str) -> int:
         """Count distinct standing reservations charged to one user_message turn across all grants."""
         if not isinstance(turn_request_id, str) or not turn_request_id:
             return 0
-        grants = self._read_capsule_standing_events(owner)
-        seen: set[str] = set()
-        for entry in grants.values():
-            for row in entry["reservations"]:
-                if row.payload.get("wake_request_id") == turn_request_id:
-                    digest = row.payload.get("invocation_sha256")
-                    if isinstance(digest, str) and digest:
-                        seen.add(digest)
-        return len(seen)
+        return self.turn_effect_counts(owner, (turn_request_id,)).get(turn_request_id, 0)
 
     def _grant_matches_wake(
         self,

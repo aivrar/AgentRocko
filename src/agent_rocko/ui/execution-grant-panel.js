@@ -224,18 +224,35 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
     research: 'public web research', runtime_stops: 'stopping runtimes', workspace_edits: 'editing your repo copies'};
   let checked = false;
   let checkFailed = false;
+  let retryTimer = null;
+  let retryCount = 0;
+  const RETRY_DELAYS_MS = [3000, 8000];
+  function clearRetryTimer() {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
   function applyUnlockedBanner(result) {
+    clearRetryTimer();
+    retryCount = 0;
     const running = result.runs_without_asking ?? [];
     banner.textContent = result.never_asks === true
       ? 'Full auto never asks is on in Settings: every stop runs without asking, including downloads, paid services, writing back into your folders and safety self-builds. Revoke, undo and rollback still work.'
       : running.length ? `Settings let Full auto run these without asking: ${running.map(name => names[name] ?? name).join(', ')}.` : '';
     banner.hidden = !banner.textContent;
   }
-  async function checkUnlocked() {
+  async function checkUnlocked({isRetry = false, retryDelays = RETRY_DELAYS_MS} = {}) {
     if (checked || !isMounted()) return;
+    if (!isRetry) {
+      clearRetryTimer();
+      retryCount = 0;
+    }
     checked = true;
     try {
-      const result = await client.executionGrantStatus(handle, null);
+      const result = typeof client.fullAutoStopsStatus === 'function'
+        ? await client.fullAutoStopsStatus(handle)
+        : await client.executionGrantStatus(handle, null);
       if (!isMounted()) return;
       checkFailed = false;
       applyUnlockedBanner(result);
@@ -245,6 +262,16 @@ export function createExecutionGrantPanel({client, handle, isMounted = () => tru
       if (isMounted()) {
         banner.textContent = `Could not read which Full auto stops are on: ${error.message}`;
         banner.hidden = false;
+        const isTimeout = error?.code === 'request.timeout' || /timed out/i.test(String(error?.message || ''));
+        if (isTimeout && retryCount < retryDelays.length && typeof setTimeout === 'function') {
+          const delay = retryDelays[retryCount++];
+          clearRetryTimer();
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            if (!checked && isMounted()) checkUnlocked({isRetry: true, retryDelays});
+          }, delay);
+          retryTimer?.unref?.();
+        }
       }
     }
   }

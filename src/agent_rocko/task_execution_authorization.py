@@ -1360,6 +1360,9 @@ class TaskExecutionAuthorization:
     def _records(self, capsule, request_id):
         rows = self.store.read_correlation(session_stream_id(capsule.session),
             self._correlation(capsule.capsule_id, request_id))
+        return self._validate_records(capsule, request_id, rows)
+
+    def _validate_records(self, capsule, request_id, rows):
         if not rows:
             return rows
         value = rows[0].payload
@@ -1729,29 +1732,67 @@ class TaskExecutionAuthorization:
                     operation_id=None, correlation_id=correlation, events=(HarnessEventSpec(_REVOKE, value),))
         return {'capsule_id': capsule_id, 'request_id': request_id, 'revoked': True}
 
-    def status(self, principal, *, capsule_id, before_sequence=None):
+    def status(self, principal, *, capsule_id, before_sequence=None, stops_only=False):
         _local_user(principal)
         capsule = self.fabric._retained_capsule(capsule_id)
         self.fabric.require_capsule_permission(principal_id=principal.principal_id,
             capsule_id=capsule_id, permission='read_content')
+        if stops_only:
+            # Fast path for the chat Full-auto warning banner: in-memory startup switches only, zero SQLite I/O.
+            return {'capsule_id': capsule_id, 'grants': [], 'next_before_sequence': None,
+                    **full_auto_stops_running()}
         # Pin one SQLite read snapshot across the page and per-grant reads so cold
         # opens share one connection/page-cache and observe a consistent grant view.
         read_snapshot = getattr(self.store, 'read_snapshot', None)
+        stream_id = session_stream_id(capsule.session)
         with read_snapshot() if callable(read_snapshot) else nullcontext():
-            page = tuple(reversed(self.store.read_stream_events_by_type(session_stream_id(capsule.session), _GRANT,
+            page = tuple(reversed(self.store.read_stream_events_by_type(stream_id, _GRANT,
                 before_sequence=before_sequence, newest=True, limit=17)))
+            visible = page[:16]
+            req_ids = [event.payload['request_id'] for event in visible]
+            read_correlations = getattr(self.store, 'read_correlations', None)
+            if callable(read_correlations) and req_ids:
+                grant_corrs = [self._correlation(capsule.capsule_id, rid) for rid in req_ids]
+                raw_grant_rows = read_correlations(stream_id, grant_corrs)
+                records_by_req = {
+                    rid: self._validate_records(capsule, rid, raw_grant_rows.get(corr, ()))
+                    for rid, corr in zip(req_ids, grant_corrs)
+                }
+            else:
+                records_by_req = {rid: self._records(capsule, rid) for rid in req_ids}
+            standing_counts = (
+                self.standing.turn_effect_counts(capsule, req_ids)
+                if req_ids and hasattr(self.standing, 'turn_effect_counts')
+                else {rid: self.standing.turn_effect_count(capsule, rid) for rid in req_ids}
+            )
+            full_auto_req_ids = []
+            for event in visible:
+                rid = event.payload['request_id']
+                rows = records_by_req[rid]
+                value = rows[0].payload
+                if not any(row.event_type == _REVOKE for row in rows) and value['options']['mode'] == 'full_auto':
+                    full_auto_req_ids.append(rid)
+            if callable(read_correlations) and full_auto_req_ids:
+                user_rows_by_req = read_correlations(stream_id, full_auto_req_ids)
+            else:
+                user_rows_by_req = None
             now, grants = time.time_ns(), []
-            for event in page[:16]:
-                rows = self._records(capsule, event.payload['request_id'])
+            for event in visible:
+                rid = event.payload['request_id']
+                rows = records_by_req[rid]
                 value = rows[0].payload
                 used = (sum(row.event_type == _RESERVE for row in rows)
-                        + self.standing.turn_effect_count(capsule, value['request_id']))
+                        + standing_counts.get(rid, 0))
                 maximum = value['options']['max_effects']
                 expires_at_ns = value['expires_at_ns']
                 revoked = any(row.event_type == _REVOKE for row in rows)
                 if not revoked and value['options']['mode'] == 'full_auto':
-                    inputs = [row for row in self.store.read_correlation(event.stream_id, value['request_id'])
-                              if row.event_type == 'chat.user.message']
+                    corr_rows = (
+                        user_rows_by_req.get(rid, ())
+                        if user_rows_by_req is not None
+                        else self.store.read_correlation(event.stream_id, value['request_id'])
+                    )
+                    inputs = [row for row in corr_rows if row.event_type == 'chat.user.message']
                     if len(inputs) == 1:
                         source = inputs[0]
                         origin = {'kind': 'user_message', 'stream_id': source.stream_id, 'event_id': source.event_id,
