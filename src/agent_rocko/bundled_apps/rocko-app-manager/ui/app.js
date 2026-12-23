@@ -1,14 +1,27 @@
 const APP_ID = "rocko-app-manager";
 
+const APP_ID_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
+const TOOL_NAME_RE = /^[a-z][a-z0-9_]{0,47}$/;
+const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const PINNED_REQ_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}==[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+
 let sessionNonce = null;
 let hostOrigin = "*";
 let stateRevision = 1;
 let currentState = {
   pinned_apps: ["rocko-app-manager"],
   bookmarks: [],
+  blueprints: [],
   workspace_note: "",
 };
 let recentActivity = [];
+
+let activeRecipe = "blank-ui";
+let appIdManuallyEdited = false;
+let builderTools = [
+  { name: "get_state", handler: "state.get", description: "Read saved app state." },
+  { name: "save_state", handler: "state.put", description: "Update saved app state." },
+];
 
 const pillEl = document.getElementById("codrive-pill");
 const statusEl = document.getElementById("status-line");
@@ -27,6 +40,43 @@ const bookmarkNoteInput = document.getElementById("bookmark-note-input");
 const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
 const panels = Array.from(document.querySelectorAll("[data-panel]"));
 
+const recipeButtons = Array.from(document.querySelectorAll("[data-recipe]"));
+const bName = document.getElementById("b-name");
+const bAppId = document.getElementById("b-app-id");
+const bVersion = document.getElementById("b-version");
+const bUpstreamWrap = document.getElementById("b-upstream-wrap");
+const bUpstream = document.getElementById("b-upstream");
+const bDesc = document.getElementById("b-desc");
+const bComponentsWrap = document.getElementById("b-components-wrap");
+const bComponentsBox = document.getElementById("b-components");
+const bPythonWrap = document.getElementById("b-python-wrap");
+const bReqs = document.getElementById("b-reqs");
+const bIsolate = document.getElementById("b-isolate");
+const bPermsBox = document.getElementById("b-perms");
+const bToolName = document.getElementById("b-tool-name");
+const bToolHandler = document.getElementById("b-tool-handler");
+const bToolDesc = document.getElementById("b-tool-desc");
+const bAddToolBtn = document.getElementById("b-add-tool-btn");
+const bToolsList = document.getElementById("b-tools-list");
+const bNotes = document.getElementById("b-notes");
+const bChecklistBox = document.getElementById("b-checklist");
+const bIssues = document.getElementById("b-issues");
+const bValidPill = document.getElementById("builder-valid-pill");
+const bManifestPreview = document.getElementById("b-manifest-preview");
+const bSaveBtn = document.getElementById("b-save-btn");
+const bCopyPromptBtn = document.getElementById("b-copy-prompt-btn");
+const bCopyManifestBtn = document.getElementById("b-copy-manifest-btn");
+const bStatusLine = document.getElementById("b-status-line");
+const bSavedList = document.getElementById("b-saved-list");
+
+function slugify(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+}
+
 function normalizeState(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   return {
@@ -36,6 +86,9 @@ function normalizeState(raw) {
     bookmarks: Array.isArray(s.bookmarks)
       ? s.bookmarks.filter((b) => b && typeof b.repo === "string")
       : [],
+    blueprints: Array.isArray(s.blueprints)
+      ? s.blueprints.filter((bp) => bp && typeof bp.app_id === "string")
+      : [],
     workspace_note: typeof s.workspace_note === "string" ? s.workspace_note : "",
   };
 }
@@ -43,9 +96,11 @@ function normalizeState(raw) {
 function invokeTool(tool, args) {
   if (!sessionNonce) {
     statusEl.textContent = "Waiting for Rocko bridge...";
+    bStatusLine.textContent = "Waiting for Rocko bridge...";
     return;
   }
   statusEl.textContent = "Saving...";
+  bStatusLine.textContent = "Saving...";
   window.parent.postMessage(
     {
       protocol: "rocko-app-bridge",
@@ -60,6 +115,344 @@ function invokeTool(tool, args) {
     },
     hostOrigin
   );
+}
+
+function getCheckedValues(container) {
+  return Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map((el) => el.value);
+}
+
+function setCheckedValues(container, values) {
+  const set = new Set(values || []);
+  for (const el of container.querySelectorAll('input[type="checkbox"]')) {
+    el.checked = set.has(el.value);
+  }
+}
+
+function recipeTier(recipe) {
+  if (recipe === "creative-shared") return 1;
+  if (recipe === "wrap-github" || recipe === "custom-python") return 2;
+  return 0;
+}
+
+function parseRequirements(rawText) {
+  return String(rawText || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+}
+
+function buildManifestAndCheck() {
+  const tier = recipeTier(activeRecipe);
+  const appId = bAppId.value.trim().toLowerCase();
+  const name = bName.value.trim() || "My Rocko App";
+  const version = bVersion.value.trim() || "0.1.0";
+  const description = bDesc.value.trim();
+  const upstream = bUpstream.value.trim();
+  const components = tier >= 1 ? getCheckedValues(bComponentsBox) : [];
+  const isolate = tier === 2 ? Boolean(bIsolate.checked) : false;
+  const reqs = tier === 2 ? parseRequirements(bReqs.value) : [];
+  const perms = getCheckedValues(bPermsBox);
+  const checklistDone = getCheckedValues(bChecklistBox);
+
+  const issues = [];
+  if (!APP_ID_RE.test(appId)) {
+    issues.push("App ID must be 2–64 lowercase letters, digits, or hyphens (starting with letter/digit).");
+  }
+  if (!SEMVER_RE.test(version)) {
+    issues.push("Version must be valid semver (e.g. 0.1.0).");
+  }
+  if (activeRecipe === "wrap-github" && (!upstream || !upstream.includes("/"))) {
+    issues.push("Enter an upstream GitHub repo as owner/repo when using the Wrap External GitHub Repo recipe.");
+  }
+  if (activeRecipe === "creative-shared" && !components.length) {
+    issues.push("Select at least one shared Rocko component for a Tier 1 Creative Tool.");
+  }
+  if (components.length && !perms.includes("component.use")) {
+    issues.push("Add the component.use permission when linking shared Rocko components.");
+  }
+  for (const req of reqs) {
+    if (!PINNED_REQ_RE.test(req)) {
+      issues.push(`Requirement "${req}" must be exact-pinned as package==version.`);
+    }
+  }
+  if (!builderTools.length) {
+    issues.push("Add at least one tool so Rocko and Canvas can co-drive this app.");
+  }
+  for (const t of builderTools) {
+    if (t.handler === "python" && tier === 0) {
+      issues.push(`Tool "${t.name}" uses python handler — switch to a Tier 1 or Tier 2 recipe.`);
+    }
+  }
+
+  const toolsSpec = builderTools.map((t) => {
+    let toolPerms = ["data.read"];
+    if (t.handler === "state.put" || t.handler === "state.delete") {
+      toolPerms = ["data.write"];
+    } else if (t.handler === "python") {
+      toolPerms = perms.length ? perms.slice(0, 3) : ["data.read"];
+    }
+    return {
+      name: t.name,
+      description: t.description || `Run ${t.name}.`,
+      handler: t.handler,
+      input_schema: { type: "object", properties: {}, additionalProperties: false },
+      output_schema: { type: "object", properties: {}, additionalProperties: false },
+      permissions: toolPerms,
+    };
+  });
+
+  const manifest = {
+    schema_version: 1,
+    app_id: appId || "my-rocko-app",
+    name,
+    version,
+    description,
+    tier,
+    uses_rocko_components: components,
+    isolate_from_shared: isolate,
+    ui: { entrypoint: "ui/index.html" },
+    permissions: perms,
+    tools: toolsSpec,
+    source: { kind: "local" },
+  };
+
+  if (tier >= 1) {
+    manifest.python = {
+      version: "3.14.0",
+      entrypoint: "src/main.py",
+      requirements: reqs,
+    };
+  }
+
+  return {
+    manifest,
+    manifestJson: JSON.stringify(manifest, null, 2),
+    issues,
+    blueprint: {
+      app_id: manifest.app_id,
+      name: manifest.name,
+      version: manifest.version,
+      description: manifest.description,
+      recipe: activeRecipe,
+      tier,
+      upstream_repo: upstream,
+      uses_rocko_components: components,
+      isolate_from_shared: isolate,
+      requirements: reqs,
+      permissions: perms,
+      tools_summary: builderTools.map((t) => `${t.name} (${t.handler}): ${t.description}`),
+      notes: bNotes.value.trim(),
+      manifest_json: JSON.stringify(manifest, null, 2),
+      checklist_done: checklistDone,
+    },
+  };
+}
+
+function buildHandoffPrompt(bp) {
+  const lines = [
+    `Read my saved Rocko App blueprint "${bp.app_id}" from rocko-app-manager using get_workspace_state.`,
+    `App: ${bp.name} (${bp.app_id}) · Recipe: ${bp.recipe} · Tier ${bp.tier}`,
+  ];
+  if (bp.upstream_repo) lines.push(`Upstream repo to wrap: ${bp.upstream_repo}`);
+  if (bp.uses_rocko_components && bp.uses_rocko_components.length) {
+    lines.push(`Shared Rocko components: ${bp.uses_rocko_components.join(", ")}`);
+  }
+  if (bp.requirements && bp.requirements.length) {
+    lines.push(`Pinned extra packages: ${bp.requirements.join(", ")}`);
+  }
+  if (bp.notes) lines.push(`Notes: ${bp.notes}`);
+  lines.push(
+    bp.recipe === "wrap-github"
+      ? "Wrap the upstream repo into apps/" + bp.app_id + ", wire the sandboxed Canvas UI and tools from manifest_json, test it locally, and run publish_preview when ready."
+      : "Scaffold apps/" + bp.app_id + " using manifest_json, build the sandboxed Canvas UI and tools, verify it live in Canvas + SQLite, and run publish_preview when ready."
+  );
+  return lines.join("\n");
+}
+
+function copyText(text, label) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        bStatusLine.textContent = `Copied ${label} to clipboard.`;
+      })
+      .catch(() => {
+        bStatusLine.textContent = `Could not access clipboard — copy directly from preview.`;
+      });
+  } else {
+    bStatusLine.textContent = `Clipboard unavailable in sandbox — copy directly from preview.`;
+  }
+}
+
+function syncRecipeVisibility() {
+  const tier = recipeTier(activeRecipe);
+  for (const btn of recipeButtons) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.recipe === activeRecipe));
+  }
+  bUpstreamWrap.classList.toggle("hidden", activeRecipe !== "wrap-github");
+  bComponentsWrap.classList.toggle("hidden", tier === 0);
+  bPythonWrap.classList.toggle("hidden", tier !== 2);
+}
+
+function renderBuilderTools() {
+  bToolsList.replaceChildren();
+  if (!builderTools.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No tools defined yet. Add at least one tool above.";
+    bToolsList.append(empty);
+    return;
+  }
+  builderTools.forEach((tool, idx) => {
+    const row = document.createElement("div");
+    row.className = "item";
+    const main = document.createElement("div");
+    main.className = "item-main";
+    const title = document.createElement("div");
+    title.className = "item-title";
+    const badge = document.createElement("span");
+    badge.className = tool.handler === "python" ? "badge tier2" : "badge";
+    badge.textContent = tool.handler;
+    title.append(badge, document.createTextNode(" " + tool.name));
+    const meta = document.createElement("span");
+    meta.className = "item-meta";
+    meta.textContent = tool.description || "Schema-validated app tool";
+    main.append(title, meta);
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "btn secondary";
+    rmBtn.textContent = "Remove";
+    rmBtn.addEventListener("click", () => {
+      builderTools = builderTools.filter((_, i) => i !== idx);
+      renderBuilder();
+    });
+    row.append(main, rmBtn);
+    bToolsList.append(row);
+  });
+}
+
+function renderBuilder() {
+  syncRecipeVisibility();
+  renderBuilderTools();
+  const { manifestJson, issues } = buildManifestAndCheck();
+  bManifestPreview.textContent = manifestJson;
+
+  if (issues.length) {
+    bValidPill.textContent = `${issues.length} issue${issues.length === 1 ? "" : "s"} to fix`;
+    bValidPill.className = "pill warn";
+    bIssues.classList.remove("hidden");
+    bIssues.replaceChildren();
+    for (const msg of issues) {
+      const line = document.createElement("div");
+      line.textContent = "• " + msg;
+      bIssues.append(line);
+    }
+  } else {
+    bValidPill.textContent = `Valid Tier ${recipeTier(activeRecipe)} v1 manifest`;
+    bValidPill.className = "pill ok";
+    bIssues.classList.add("hidden");
+    bIssues.replaceChildren();
+  }
+}
+
+function loadBlueprintIntoEditor(bp) {
+  activeRecipe = bp.recipe || "blank-ui";
+  appIdManuallyEdited = true;
+  bName.value = bp.name || "";
+  bAppId.value = bp.app_id || "";
+  bVersion.value = bp.version || "0.1.0";
+  bDesc.value = bp.description || "";
+  bUpstream.value = bp.upstream_repo || "";
+  setCheckedValues(bComponentsBox, bp.uses_rocko_components || []);
+  bReqs.value = (bp.requirements || []).join("\n");
+  bIsolate.checked = Boolean(bp.isolate_from_shared);
+  setCheckedValues(bPermsBox, bp.permissions || ["data.read", "data.write"]);
+  setCheckedValues(bChecklistBox, bp.checklist_done || []);
+  bNotes.value = bp.notes || "";
+
+  let parsedTools = [];
+  if (bp.manifest_json) {
+    try {
+      const parsed = JSON.parse(bp.manifest_json);
+      if (Array.isArray(parsed.tools)) {
+        parsedTools = parsed.tools.map((t) => ({
+          name: String(t.name || ""),
+          handler: String(t.handler || "state.get"),
+          description: String(t.description || ""),
+        }));
+      }
+    } catch {
+      parsedTools = [];
+    }
+  }
+  builderTools = parsedTools.length
+    ? parsedTools
+    : [
+        { name: "get_state", handler: "state.get", description: "Read saved app state." },
+        { name: "save_state", handler: "state.put", description: "Update saved app state." },
+      ];
+  bStatusLine.textContent = `Loaded blueprint "${bp.app_id}".`;
+  renderBuilder();
+}
+
+function renderSavedBlueprints() {
+  bSavedList.replaceChildren();
+  if (!currentState.blueprints.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No saved blueprints yet. Fill out the builder above and click Save Blueprint for Rocko.";
+    bSavedList.append(empty);
+    return;
+  }
+  currentState.blueprints.forEach((bp, idx) => {
+    const row = document.createElement("div");
+    row.className = "item";
+    const main = document.createElement("div");
+    main.className = "item-main";
+    const title = document.createElement("div");
+    title.className = "item-title";
+    const badge = document.createElement("span");
+    badge.className = bp.tier === 2 ? "badge tier2" : bp.tier === 1 ? "badge tier1" : "badge";
+    badge.textContent = `Tier ${bp.tier}`;
+    title.append(badge, document.createTextNode(` ${bp.name} (${bp.app_id})`));
+    const meta = document.createElement("span");
+    meta.className = "item-meta";
+    const extra = bp.upstream_repo ? ` · wraps ${bp.upstream_repo}` : "";
+    meta.textContent = `${bp.recipe}${extra} · ${bp.description || "Ready for Master Rocko handoff"}`;
+    main.append(title, meta);
+
+    const actions = document.createElement("div");
+    actions.className = "row";
+
+    const loadBtn = document.createElement("button");
+    loadBtn.type = "button";
+    loadBtn.className = "btn secondary";
+    loadBtn.textContent = "Edit";
+    loadBtn.addEventListener("click", () => loadBlueprintIntoEditor(bp));
+
+    const promptBtn = document.createElement("button");
+    promptBtn.type = "button";
+    promptBtn.className = "btn secondary";
+    promptBtn.textContent = "Copy prompt";
+    promptBtn.addEventListener("click", () => copyText(buildHandoffPrompt(bp), `handoff prompt for ${bp.app_id}`));
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "btn secondary";
+    rmBtn.textContent = "Delete";
+    rmBtn.addEventListener("click", () => {
+      const next = {
+        ...currentState,
+        blueprints: currentState.blueprints.filter((_, i) => i !== idx),
+      };
+      invokeTool("save_workspace_state", next);
+    });
+
+    actions.append(loadBtn, promptBtn, rmBtn);
+    row.append(main, actions);
+    bSavedList.append(row);
+  });
 }
 
 function renderPins() {
@@ -125,6 +518,29 @@ function renderBookmarks() {
     meta.textContent = entry.note || "Tracked in isolated app SQLite";
     main.append(title, meta);
 
+    const actions = document.createElement("div");
+    actions.className = "row";
+
+    if (entry.kind === "wrap-candidate") {
+      const wrapBtn = document.createElement("button");
+      wrapBtn.type = "button";
+      wrapBtn.className = "btn secondary";
+      wrapBtn.textContent = "Design wrapper";
+      wrapBtn.addEventListener("click", () => {
+        const repoTail = entry.repo.split("/").pop() || "wrapped-app";
+        activeRecipe = "wrap-github";
+        appIdManuallyEdited = false;
+        bName.value = repoTail.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+        bAppId.value = slugify("rocko-" + repoTail);
+        bUpstream.value = entry.repo;
+        bDesc.value = entry.note || `Isolated Rocko App wrapper for ${entry.repo}.`;
+        setCheckedValues(bPermsBox, ["data.read", "data.write"]);
+        renderBuilder();
+        switchTab("builder");
+      });
+      actions.append(wrapBtn);
+    }
+
     const rmBtn = document.createElement("button");
     rmBtn.type = "button";
     rmBtn.className = "btn secondary";
@@ -136,7 +552,8 @@ function renderBookmarks() {
       };
       invokeTool("save_workspace_state", next);
     });
-    row.append(main, rmBtn);
+    actions.append(rmBtn);
+    row.append(main, actions);
     bookmarksList.append(row);
   });
 }
@@ -171,19 +588,106 @@ function renderActivity() {
 function renderAll() {
   renderPins();
   renderBookmarks();
+  renderSavedBlueprints();
   renderActivity();
+  renderBuilder();
   if (document.activeElement !== noteInput) {
     noteInput.value = currentState.workspace_note;
   }
 }
 
+function switchTab(view) {
+  for (const b of tabButtons) b.setAttribute("aria-selected", String(b.dataset.view === view));
+  for (const p of panels) p.classList.toggle("hidden", p.dataset.panel !== view);
+}
+
 for (const btn of tabButtons) {
+  btn.addEventListener("click", () => switchTab(btn.dataset.view));
+}
+
+for (const btn of recipeButtons) {
   btn.addEventListener("click", () => {
-    const view = btn.dataset.view;
-    for (const b of tabButtons) b.setAttribute("aria-selected", String(b.dataset.view === view));
-    for (const p of panels) p.classList.toggle("hidden", p.dataset.panel !== view);
+    activeRecipe = btn.dataset.recipe;
+    if (activeRecipe === "creative-shared") {
+      const perms = new Set(getCheckedValues(bPermsBox));
+      perms.add("component.use");
+      setCheckedValues(bPermsBox, Array.from(perms));
+      if (!getCheckedValues(bComponentsBox).length) {
+        setCheckedValues(bComponentsBox, ["tts"]);
+      }
+    }
+    renderBuilder();
   });
 }
+
+bName.addEventListener("input", () => {
+  if (!appIdManuallyEdited) {
+    bAppId.value = slugify(bName.value);
+  }
+  renderBuilder();
+});
+bAppId.addEventListener("input", () => {
+  appIdManuallyEdited = true;
+  renderBuilder();
+});
+for (const el of [bVersion, bUpstream, bDesc, bReqs, bIsolate, bNotes]) {
+  el.addEventListener("input", renderBuilder);
+  el.addEventListener("change", renderBuilder);
+}
+for (const box of [bComponentsBox, bPermsBox, bChecklistBox]) {
+  box.addEventListener("change", () => {
+    if (box === bComponentsBox && getCheckedValues(bComponentsBox).length) {
+      const perms = new Set(getCheckedValues(bPermsBox));
+      perms.add("component.use");
+      setCheckedValues(bPermsBox, Array.from(perms));
+    }
+    renderBuilder();
+  });
+}
+
+bAddToolBtn.addEventListener("click", () => {
+  const name = bToolName.value.trim().toLowerCase();
+  if (!TOOL_NAME_RE.test(name)) {
+    bStatusLine.textContent = "Tool name must be snake_case starting with a letter (e.g. render_track).";
+    return;
+  }
+  if (builderTools.some((t) => t.name === name)) {
+    bStatusLine.textContent = `Tool "${name}" already exists.`;
+    return;
+  }
+  builderTools.push({
+    name,
+    handler: bToolHandler.value,
+    description: bToolDesc.value.trim() || `Run ${name}.`,
+  });
+  bToolName.value = "";
+  bToolDesc.value = "";
+  bStatusLine.textContent = `Added tool "${name}".`;
+  renderBuilder();
+});
+
+bSaveBtn.addEventListener("click", () => {
+  const { issues, blueprint } = buildManifestAndCheck();
+  if (issues.length) {
+    bStatusLine.textContent = "Fix validation issues before saving blueprint.";
+    return;
+  }
+  const rest = currentState.blueprints.filter((bp) => bp.app_id !== blueprint.app_id);
+  invokeTool("save_workspace_state", {
+    ...currentState,
+    blueprints: [...rest, blueprint],
+  });
+});
+
+bCopyPromptBtn.addEventListener("click", () => {
+  const { blueprint } = buildManifestAndCheck();
+  copyText(buildHandoffPrompt(blueprint), "handoff prompt for Master Rocko");
+});
+
+bCopyManifestBtn.addEventListener("click", () => {
+  const { manifestJson } = buildManifestAndCheck();
+  copyText(manifestJson, "rocko-app.json");
+});
 
 pinForm.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -234,6 +738,7 @@ window.addEventListener("message", (event) => {
     recentActivity = Array.isArray(msg.recent_activity) ? msg.recent_activity : [];
     pillEl.textContent = `Connected · rev ${stateRevision}`;
     statusEl.textContent = "Ready";
+    bStatusLine.textContent = "Ready";
     renderAll();
   } else if (msg.type === "host.invoke.result") {
     stateRevision = msg.state_revision || stateRevision;
@@ -242,6 +747,7 @@ window.addEventListener("message", (event) => {
     const who = (msg.actor && msg.actor.label) || "You";
     pillEl.textContent = `${who} · rev ${stateRevision}`;
     statusEl.textContent = `Saved (rev ${stateRevision})`;
+    bStatusLine.textContent = `Saved blueprint (rev ${stateRevision})`;
     renderAll();
   } else if (msg.type === "host.state.changed") {
     stateRevision = msg.state_revision || stateRevision;
@@ -250,12 +756,15 @@ window.addEventListener("message", (event) => {
     const who = (msg.actor && msg.actor.label) || "Host";
     pillEl.textContent = `Updated by ${who} · rev ${stateRevision}`;
     statusEl.textContent = `Synced from ${who} (rev ${stateRevision})`;
+    bStatusLine.textContent = `Synced from ${who} (rev ${stateRevision})`;
     renderAll();
   } else if (msg.type === "host.invoke.error") {
     statusEl.textContent = `Error: ${msg.message || msg.code}`;
+    bStatusLine.textContent = `Error: ${msg.message || msg.code}`;
   }
 });
 
+renderBuilder();
 window.parent.postMessage(
   { protocol: "rocko-app-bridge", version: 1, type: "app.ready", app_id: APP_ID },
   "*"

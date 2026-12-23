@@ -2,8 +2,8 @@
   "schema_version": 1,
   "app_id": "rocko-app-manager",
   "name": "Rocko App Manager",
-  "version": "1.0.0",
-  "description": "ComfyUI-Manager-style workspace hub for pinning Rocko Apps, tracking GitHub repos to wrap, and co-driving app notes with Rocko.",
+  "version": "1.1.0",
+  "description": "Official starter app, workspace hub, and visual App Builder helper for Agent Rocko (Rocko Apps v1): pin apps, queue GitHub repos to install or wrap, design valid rocko-app.json blueprints, and hand them off to Rocko.",
   "tier": 0,
   "uses_rocko_components": [],
   "isolate_from_shared": false,
@@ -17,7 +17,7 @@
   "tools": [
     {
       "name": "get_workspace_state",
-      "description": "Read pinned apps, workspace notes, and tracked GitHub repositories from Rocko App Manager.",
+      "description": "Read pinned apps, workspace notes, tracked GitHub repositories, and saved App Builder blueprints from Rocko App Manager.",
       "handler": "state.get",
       "input_schema": {
         "type": "object",
@@ -35,7 +35,7 @@
     },
     {
       "name": "save_workspace_state",
-      "description": "Persist pinned apps, workspace notes, or GitHub repository bookmarks in Rocko App Manager.",
+      "description": "Persist pinned apps, workspace notes, GitHub repository bookmarks, or App Builder blueprints in Rocko App Manager.",
       "handler": "state.put",
       "input_schema": {
         "type": "object",
@@ -77,6 +77,107 @@
             },
             "maxItems": 64
           },
+          "blueprints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "app_id": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "recipe": {
+                  "type": "string",
+                  "enum": [
+                    "blank-ui",
+                    "creative-shared",
+                    "wrap-github",
+                    "custom-python"
+                  ]
+                },
+                "tier": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "upstream_repo": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "uses_rocko_components": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16
+                },
+                "isolate_from_shared": {
+                  "type": "boolean"
+                },
+                "requirements": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "maxItems": 64
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "maxItems": 16
+                },
+                "tools_summary": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 220
+                  },
+                  "maxItems": 32
+                },
+                "notes": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "manifest_json": {
+                  "type": "string",
+                  "maxLength": 16000
+                },
+                "checklist_done": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "maxItems": 12
+                }
+              },
+              "required": [
+                "app_id",
+                "name",
+                "recipe",
+                "tier"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 32
+          },
           "workspace_note": {
             "type": "string",
             "maxLength": 4000
@@ -95,7 +196,7 @@
     },
     {
       "name": "reset_workspace_state",
-      "description": "Clear all saved pins, bookmarks, and notes from Rocko App Manager.",
+      "description": "Clear all saved pins, bookmarks, blueprints, and notes from Rocko App Manager.",
       "handler": "state.delete",
       "input_schema": {
         "type": "object",
