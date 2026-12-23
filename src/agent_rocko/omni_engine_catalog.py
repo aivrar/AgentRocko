@@ -360,6 +360,7 @@ def load_omni_engine_catalog(
     ):
         raise TypeError("Omni engine catalog engines must be an array")
     if path is None:
+        engines = list(engines)
         additions = Path(__file__).with_name('creator_data') / 'omni-engines-additions.json'
         if additions.exists():
             if additions.is_symlink() or additions.parent.is_symlink():
@@ -371,7 +372,6 @@ def load_omni_engine_catalog(
                     or any(not isinstance(item, Mapping) for item in extra['engines'])
                     or len({item.get('engine_id') for item in extra['engines']}) != len(extra['engines'])):
                 raise ValueError('Source-owned creator catalog is invalid')
-            engines = list(engines)
             existing = {item['engine_id']: item for item in engines}
             for item in extra['engines']:
                 identity = item.get('engine_id')
@@ -381,6 +381,18 @@ def load_omni_engine_catalog(
                 else:
                     engines.append(item)
                     existing[identity] = item
+        # Additive source-owned mode updates so older base images gain new modes via pure src/ transactions.
+        source_mode_additions = {"ace_step": ("train_lora",)}
+        merged_engines = []
+        for item in engines:
+            extra_modes = source_mode_additions.get(item.get("engine_id"))
+            if extra_modes and isinstance(item.get("operation_modes"), Sequence):
+                current_modes = list(item["operation_modes"])
+                missing = [m for m in extra_modes if m not in current_modes]
+                if missing:
+                    item = {**item, "operation_modes": sorted({*current_modes, *missing})}
+            merged_engines.append(item)
+        engines = merged_engines
     return OmniEngineCatalog(
         tuple(OmniEngineDefinition.from_dict(item) for item in engines)
     )
