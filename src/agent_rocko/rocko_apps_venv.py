@@ -20,6 +20,8 @@ from .rocko_apps_contracts import (
     normalize_distribution_name,
 )
 
+DEFAULT_ROCKO_PYTHON_VERSION = "3.14.7"
+
 # Inline bootstrap executed under `python -I -B` for Tier 1/2 invocations.
 # Parses host-owned `.rocko/shared.pth` strictly as directory paths (never
 # executing arbitrary `.pth` import statements), loads app entrypoint `invoke`,
@@ -452,14 +454,22 @@ class RockoAppsRuntimeResolver:
 
         # Tier 2: isolated .venv overlay installing ONLY extra packages not already
         # satisfied by linked shared Rocko site-packages (or full closure if isolated
-        # or if the app requests a different Python minor version than AR's host Python).
+        # or if the app requests a non-default Python minor version different from AR's host).
         assert manifest.python is not None
-        base_py, resolved_py_ver, matches_host_minor = self.resolve_python_interpreter(
-            manifest.python.version,
-            allow_install=install_packages,
-            cache_dir=cache_dir,
-            strict_version=bool(manifest.isolate_from_shared and install_packages and self._pip_runner is None),
-        )
+        host_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+        if (
+            not manifest.isolate_from_shared
+            and self._python_resolver is None
+            and manifest.python.version == DEFAULT_ROCKO_PYTHON_VERSION
+        ):
+            base_py, resolved_py_ver, matches_host_minor = Path(sys.executable), host_ver, True
+        else:
+            base_py, resolved_py_ver, matches_host_minor = self.resolve_python_interpreter(
+                manifest.python.version,
+                allow_install=install_packages,
+                cache_dir=cache_dir,
+                strict_version=bool(manifest.isolate_from_shared and install_packages and self._pip_runner is None),
+            )
         effective_isolate = bool(manifest.isolate_from_shared or (not matches_host_minor))
         if effective_isolate:
             shared_paths = ()
