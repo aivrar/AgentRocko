@@ -7,6 +7,7 @@ import importlib.metadata
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -75,11 +76,29 @@ def main() -> int:
     invoke_fn = getattr(mod, "invoke", None)
     if not callable(invoke_fn):
         raise RuntimeError("app entrypoint must define callable invoke(tool, arguments, context)")
+    def _report_progress(percent: float, message: str = "") -> None:
+        try:
+            pct = max(0.0, min(100.0, float(percent)))
+        except (TypeError, ValueError):
+            pct = 0.0
+        ev = {
+            "protocol": 1,
+            "job_id": job_id,
+            "type": "progress",
+            "percent": round(pct, 2),
+            "message": str(message or "")[:240],
+        }
+        sys.stdout.write(json.dumps(ev, separators=(",", ":"), ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
     ctx = {
         "app_id": os.environ.get("ROCKO_APP_ID", ""),
         "db_path": os.environ.get("ROCKO_APP_DB_PATH", ""),
         "read_only": os.environ.get("ROCKO_APP_READ_ONLY", "0") == "1",
         "job_id": job_id,
+        "gpu_device": os.environ.get("ROCKO_APP_GPU_DEVICE", "") or None,
+        "gpu_lease_id": os.environ.get("ROCKO_APP_GPU_LEASE_ID", "") or None,
+        "report_progress": _report_progress,
     }
     result = invoke_fn(tool, arguments, ctx)
     out = {"protocol": 1, "job_id": job_id, "ok": True, "result": result}
@@ -162,11 +181,114 @@ class RockoAppsRuntimeResolver:
         component_state: Any | None = None,
         shared_site_paths: tuple[str, ...] | None = None,
         pip_runner: Callable[[list[str], dict[str, str]], None] | None = None,
+        python_interpreters_root: Path | None = None,
+        python_resolver: Callable[[str, bool, Path], tuple[Path, str, bool]] | None = None,
     ) -> None:
         self.state_root = state_root
         self.component_state = component_state
         self._explicit_shared_site_paths = shared_site_paths
         self._pip_runner = pip_runner
+        self._python_interpreters_root = python_interpreters_root
+        self._python_resolver = python_resolver
+
+    @property
+    def python_interpreters_root(self) -> Path:
+        if self._python_interpreters_root is not None:
+            return self._python_interpreters_root
+        if self.state_root is not None:
+            return self.state_root / "apps" / ".runtimes" / "python"
+        return Path.cwd() / ".rocko_python_runtimes"
+
+    def resolve_python_interpreter(
+        self,
+        requested_version: str,
+        *,
+        allow_install: bool,
+        cache_dir: Path,
+        strict_version: bool = False,
+    ) -> tuple[Path, str, bool]:
+        """Resolve a per-app Python interpreter strictly under E:/state_root when managed.
+
+        Returns (python_executable, resolved_version, matches_host_minor).
+        """
+        if self._python_resolver is not None:
+            return self._python_resolver(requested_version, allow_install, cache_dir)
+        parts = requested_version.split(".")
+        req_major, req_minor = int(parts[0]), int(parts[1])
+        host_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+        if (req_major, req_minor) == (sys.version_info.major, sys.version_info.minor):
+            return Path(sys.executable), host_ver, True
+
+        # 1. Look inside managed per-app Python runtimes on the portable drive
+        runtimes_root = self.python_interpreters_root
+        minor_tag = f"{req_major}.{req_minor}"
+        if runtimes_root.is_dir():
+            for cand_rel in (
+                f"{minor_tag}/bin/python",
+                f"{minor_tag}/bin/python{minor_tag}",
+                f"{minor_tag}/python.exe",
+                f"cpython-{requested_version}/bin/python",
+                f"cpython-{requested_version}/python.exe",
+            ):
+                cand = runtimes_root / cand_rel
+                if cand.is_file():
+                    return cand, requested_version, False
+            for child in sorted(runtimes_root.iterdir()):
+                if child.is_dir() and (minor_tag in child.name):
+                    for bin_rel in ("bin/python3", "bin/python", "python.exe"):
+                        cand = child / bin_rel
+                        if cand.is_file():
+                            return cand, requested_version, False
+
+        # 2. Check existing interpreter on PATH (e.g. python3.11 / python3.12)
+        for name in (f"python{minor_tag}", f"python{req_major}.{req_minor}"):
+            found = shutil.which(name)
+            if found:
+                return Path(found), requested_version, False
+
+        # 3. Provision managed interpreter via uv strictly into state_root/apps/.runtimes/python
+        uv_bin = shutil.which("uv")
+        if allow_install and uv_bin:
+            runtimes_root.mkdir(parents=True, exist_ok=True)
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            uv_env = {
+                "PATH": os.environ.get("PATH", ""),
+                "UV_PYTHON_INSTALL_DIR": str(runtimes_root.resolve()),
+                "UV_CACHE_DIR": str(cache_dir.resolve()),
+                "TEMP": str(cache_dir.resolve()),
+                "TMP": str(cache_dir.resolve()),
+                "TMPDIR": str(cache_dir.resolve()),
+            }
+            inst = subprocess.run(
+                [uv_bin, "python", "install", requested_version],
+                env=uv_env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+            if inst.returncode == 0:
+                finder = subprocess.run(
+                    [uv_bin, "python", "find", "--no-project", requested_version],
+                    env=uv_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                if finder.returncode == 0:
+                    found_path = Path(finder.stdout.strip().splitlines()[-1].strip())
+                    if found_path.is_file():
+                        return found_path, requested_version, False
+
+        if not strict_version:
+            return Path(sys.executable), host_ver, True
+        raise RockoAppError(
+            "apps.python_version_unavailable",
+            f"Requested Python {requested_version} is not installed under {runtimes_root} (and uv auto-install is unavailable). "
+            f"Install Python {minor_tag} or switch python.version to host {host_ver}.",
+            status=409,
+        )
 
     def _discover_installed_component_map(self) -> dict[str, dict[str, Any]]:
         """Read installed optional components without creating storage."""
@@ -329,32 +451,71 @@ class RockoAppsRuntimeResolver:
             return lock
 
         # Tier 2: isolated .venv overlay installing ONLY extra packages not already
-        # satisfied by linked shared Rocko site-packages (or full closure if isolated).
+        # satisfied by linked shared Rocko site-packages (or full closure if isolated
+        # or if the app requests a different Python minor version than AR's host Python).
         assert manifest.python is not None
+        base_py, resolved_py_ver, matches_host_minor = self.resolve_python_interpreter(
+            manifest.python.version,
+            allow_install=install_packages,
+            cache_dir=cache_dir,
+            strict_version=bool(manifest.isolate_from_shared and install_packages and self._pip_runner is None),
+        )
+        effective_isolate = bool(manifest.isolate_from_shared or (not matches_host_minor))
+        if effective_isolate:
+            shared_paths = ()
+            if shared_pth_path.exists():
+                shared_pth_path.unlink()
+
         shared_pkgs = (
-            {} if manifest.isolate_from_shared else _installed_packages_in_paths(shared_paths)
+            {} if effective_isolate else _installed_packages_in_paths(shared_paths)
         )
         reused: list[str] = []
         to_install: list[str] = []
         for req in manifest.python.requirements:
             name, exact_ver = req.split("==", 1)
             norm = normalize_distribution_name(name)
-            if not manifest.isolate_from_shared and shared_pkgs.get(norm) == exact_ver:
+            if not effective_isolate and shared_pkgs.get(norm) == exact_ver:
                 reused.append(req)
             else:
                 to_install.append(req)
 
         venv_dir = app_dir / ".venv"
         venv_created = False
-        if to_install or manifest.isolate_from_shared:
+        if to_install or effective_isolate:
             if not venv_dir.exists():
-                builder = venv.EnvBuilder(
-                    system_site_packages=False,
-                    clear=False,
-                    symlinks=(os.name != "nt"),
-                    with_pip=install_packages and bool(to_install),
-                )
-                builder.create(str(venv_dir))
+                if matches_host_minor:
+                    builder = venv.EnvBuilder(
+                        system_site_packages=False,
+                        clear=False,
+                        symlinks=(os.name != "nt"),
+                        with_pip=install_packages and bool(to_install),
+                    )
+                    builder.create(str(venv_dir))
+                else:
+                    venv_cmd = [str(base_py), "-m", "venv"]
+                    if not (install_packages and bool(to_install)):
+                        venv_cmd.append("--without-pip")
+                    venv_cmd.append(str(venv_dir))
+                    vproc = subprocess.run(
+                        venv_cmd,
+                        env={
+                            "PATH": os.environ.get("PATH", ""),
+                            "TEMP": str(cache_dir),
+                            "TMP": str(cache_dir),
+                            "TMPDIR": str(cache_dir),
+                            "PYTHONDONTWRITEBYTECODE": "1",
+                        },
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                        check=False,
+                    )
+                    if vproc.returncode != 0:
+                        raise RockoAppError(
+                            "apps.venv_create_failed",
+                            f"Failed to create Python {resolved_py_ver} .venv: {(vproc.stderr or vproc.stdout).strip()[:400]}",
+                            status=500,
+                        )
                 venv_created = True
             if install_packages and to_install:
                 vpy = _venv_python_path(venv_dir)
@@ -365,11 +526,10 @@ class RockoAppsRuntimeResolver:
                     "install",
                     "--no-input",
                     "--disable-pip-version-check",
-                    "--only-binary=:all:",
-                    "--cache-dir",
-                    str(cache_dir),
-                    *to_install,
                 ]
+                if not manifest.python.allow_source_builds:
+                    pip_cmd.append("--only-binary=:all:")
+                pip_cmd.extend(["--cache-dir", str(cache_dir), *to_install])
                 pip_env = {
                     "PATH": os.environ.get("PATH", ""),
                     "TEMP": str(cache_dir),
@@ -400,7 +560,11 @@ class RockoAppsRuntimeResolver:
             "schema_version": 1,
             "tier": 2,
             "python_version": manifest.python.version,
-            "isolate_from_shared": manifest.isolate_from_shared,
+            "resolved_python_version": resolved_py_ver,
+            "resolved_python_path": str(base_py),
+            "cross_python_isolated": not matches_host_minor,
+            "allow_source_builds": manifest.python.allow_source_builds,
+            "isolate_from_shared": effective_isolate,
             "venv_created": venv_created or venv_dir.is_dir(),
             "venv_path": ".venv" if venv_dir.is_dir() else None,
             "shared_paths": list(shared_paths),
@@ -428,6 +592,8 @@ class RockoAppsRuntimeResolver:
         db_path: Path,
         job_id: str,
         read_only: bool,
+        gpu_device: str | None = None,
+        gpu_lease_id: str | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         """Build bounded `python -I -B` command and clean env for Tier 1/2 tool execution."""
         if manifest.python is None:
@@ -461,6 +627,14 @@ class RockoAppsRuntimeResolver:
                 else ""
             ),
         }
+        if gpu_device:
+            env["ROCKO_APP_GPU_DEVICE"] = str(gpu_device)
+            # Strip optional "cuda:" prefix when setting CUDA_VISIBLE_DEVICES
+            cuda_idx = str(gpu_device).removeprefix("cuda:").strip()
+            if cuda_idx:
+                env["CUDA_VISIBLE_DEVICES"] = cuda_idx
+        if gpu_lease_id:
+            env["ROCKO_APP_GPU_LEASE_ID"] = str(gpu_lease_id)
         cmd = [str(py_exec), "-I", "-B", "-c", _APP_BOOTSTRAP_CODE]
         return cmd, env
 

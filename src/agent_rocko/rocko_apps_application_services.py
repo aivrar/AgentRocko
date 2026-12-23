@@ -69,11 +69,24 @@ def build_rocko_apps_application_service_bindings(
                 "apps.unavailable", _HOST_UNAVAILABLE_REASON, status=503
             )
         try:
+            action = str(payload.get("action") or "").strip()
             app_id = payload.get("app_id")
+            if action == "jobs":
+                if not app_id:
+                    raise RockoAppError("apps.invalid_request", "app_id is required for action=jobs")
+                return host.list_jobs(
+                    app_id=str(app_id),
+                    limit=_optional_int(payload.get("limit"), "limit") or 25,
+                )
+            if action == "job":
+                job_id = str(payload.get("job_id") or "").strip()
+                if not app_id or not job_id:
+                    raise RockoAppError("apps.invalid_request", "app_id and job_id are required for action=job")
+                return host.get_job(app_id=str(app_id), job_id=job_id)
             if app_id:
                 since_rev = _optional_int(payload.get("since_revision"), "since_revision")
                 return host.get_app(str(app_id), since_revision=since_rev)
-            if payload.get("action") == "bundled":
+            if action == "bundled":
                 return {"bundled_apps": host.list_bundled_apps()}
             return host.list_apps()
         except Exception as exc:
@@ -193,6 +206,29 @@ def build_rocko_apps_application_service_bindings(
                     expected_revision=_optional_int(
                         payload.get("expected_revision"), "expected_revision"
                     ),
+                )
+
+            if action == "start_job":
+                raw_timeout = payload.get("timeout_seconds")
+                timeout_s = float(raw_timeout) if raw_timeout not in (None, "") else None
+                return host.start_job(
+                    app_id=str(payload.get("app_id") or ""),
+                    tool=str(payload.get("tool") or ""),
+                    arguments=payload.get("arguments")
+                    if isinstance(payload.get("arguments"), Mapping)
+                    else {},
+                    actor=_actor_from_context(context),
+                    timeout_seconds=timeout_s,
+                    gpu_device=(
+                        str(payload["gpu_device"]) if payload.get("gpu_device") else None
+                    ),
+                    gpu_vram_mb=_optional_int(payload.get("gpu_vram_mb"), "gpu_vram_mb"),
+                )
+
+            if action == "cancel_job":
+                return host.cancel_job(
+                    app_id=str(payload.get("app_id") or ""),
+                    job_id=str(payload.get("job_id") or ""),
                 )
 
             if action == "search_github":

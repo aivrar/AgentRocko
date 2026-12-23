@@ -40,6 +40,10 @@ MAX_PUBLIC_ASSET_BYTES = 2 * 1024 * 1024
 MAX_INVOKE_STDOUT_BYTES = 40_960
 MAX_INVOKE_STDERR_BYTES = 16_384
 DEFAULT_INVOKE_TIMEOUT_S = 30.0
+DEFAULT_BACKGROUND_JOB_TIMEOUT_S = 3600.0
+MAX_BACKGROUND_JOB_TIMEOUT_S = 86_400.0
+MAX_CONCURRENT_APP_JOBS = 8
+MAX_JOB_LOG_BYTES = 256 * 1024
 PLAN_TTL_SECONDS = 900
 ALLOWED_ASSET_EXTENSIONS: dict[str, str] = {
     ".html": "text/html; charset=utf-8",
@@ -122,6 +126,26 @@ def _init_app_sqlite(db_path: Path) -> None:
                 actor_label TEXT NOT NULL,
                 tool TEXT NOT NULL,
                 summary TEXT NOT NULL
+            )
+            """
+        )
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_jobs (
+                job_id TEXT PRIMARY KEY,
+                tool TEXT NOT NULL,
+                status TEXT NOT NULL,
+                actor_json TEXT NOT NULL,
+                progress_pct REAL NOT NULL DEFAULT 0.0,
+                progress_message TEXT NOT NULL DEFAULT '',
+                gpu_device TEXT,
+                gpu_lease_id TEXT,
+                timeout_seconds REAL NOT NULL,
+                started_at_ns INTEGER NOT NULL,
+                updated_at_ns INTEGER NOT NULL,
+                completed_at_ns INTEGER,
+                result_json TEXT,
+                error_json TEXT
             )
             """
         )
@@ -270,6 +294,216 @@ def _mutate_app_state(
     return _read_app_state(db_path)
 
 
+def _ensure_jobs_table(con: sqlite3.Connection) -> None:
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_jobs (
+            job_id TEXT PRIMARY KEY,
+            tool TEXT NOT NULL,
+            status TEXT NOT NULL,
+            actor_json TEXT NOT NULL,
+            progress_pct REAL NOT NULL DEFAULT 0.0,
+            progress_message TEXT NOT NULL DEFAULT '',
+            gpu_device TEXT,
+            gpu_lease_id TEXT,
+            timeout_seconds REAL NOT NULL,
+            started_at_ns INTEGER NOT NULL,
+            updated_at_ns INTEGER NOT NULL,
+            completed_at_ns INTEGER,
+            result_json TEXT,
+            error_json TEXT
+        )
+        """
+    )
+
+
+def _job_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+    try:
+        actor = json.loads(row[3]) if row[3] else {}
+    except Exception:
+        actor = {}
+    try:
+        result = json.loads(row[12]) if row[12] is not None else None
+    except Exception:
+        result = None
+    try:
+        error = json.loads(row[13]) if row[13] is not None else None
+    except Exception:
+        error = None
+    return {
+        "job_id": row[0],
+        "tool": row[1],
+        "status": row[2],
+        "actor": actor,
+        "progress_pct": float(row[4] or 0.0),
+        "progress_message": str(row[5] or ""),
+        "gpu_device": row[6],
+        "gpu_lease_id": row[7],
+        "timeout_seconds": float(row[8] or DEFAULT_BACKGROUND_JOB_TIMEOUT_S),
+        "started_at_ns": int(row[9]),
+        "updated_at_ns": int(row[10]),
+        "completed_at_ns": int(row[11]) if row[11] is not None else None,
+        "result": result,
+        "error": error,
+    }
+
+
+def _create_job_row(
+    db_path: Path,
+    *,
+    job_id: str,
+    tool: str,
+    actor: Mapping[str, str],
+    gpu_device: str | None,
+    gpu_lease_id: str | None,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    if not db_path.is_file():
+        _init_app_sqlite(db_path)
+    now_ns = time.time_ns()
+    con = sqlite3.connect(str(db_path))
+    try:
+        _ensure_jobs_table(con)
+        con.execute(
+            """
+            INSERT INTO app_jobs (
+                job_id, tool, status, actor_json, progress_pct, progress_message,
+                gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns
+            ) VALUES (?, ?, 'running', ?, 0.0, 'Starting...', ?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                tool,
+                json.dumps(dict(actor), separators=(",", ":")),
+                gpu_device,
+                gpu_lease_id,
+                float(timeout_seconds),
+                now_ns,
+                now_ns,
+            ),
+        )
+        con.commit()
+        row = con.execute(
+            """
+            SELECT job_id, tool, status, actor_json, progress_pct, progress_message,
+                   gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns,
+                   completed_at_ns, result_json, error_json
+            FROM app_jobs WHERE job_id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+    finally:
+        con.close()
+    assert row is not None
+    return _job_row_to_dict(row)
+
+
+def _update_job_row(
+    db_path: Path,
+    job_id: str,
+    *,
+    status: str | None = None,
+    progress_pct: float | None = None,
+    progress_message: str | None = None,
+    completed: bool = False,
+    result: Any = None,
+    set_result: bool = False,
+    error: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if not db_path.is_file():
+        return None
+    now_ns = time.time_ns()
+    sets = ["updated_at_ns = ?"]
+    vals: list[Any] = [now_ns]
+    if status is not None:
+        sets.append("status = ?")
+        vals.append(status)
+    if progress_pct is not None:
+        sets.append("progress_pct = ?")
+        vals.append(max(0.0, min(100.0, float(progress_pct))))
+    if progress_message is not None:
+        sets.append("progress_message = ?")
+        vals.append(str(progress_message)[:240])
+    if completed:
+        sets.append("completed_at_ns = ?")
+        vals.append(now_ns)
+    if set_result:
+        sets.append("result_json = ?")
+        vals.append(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
+    if error is not None:
+        sets.append("error_json = ?")
+        vals.append(json.dumps(dict(error), separators=(",", ":"), ensure_ascii=False))
+    vals.append(job_id)
+    con = sqlite3.connect(str(db_path))
+    try:
+        _ensure_jobs_table(con)
+        con.execute(f"UPDATE app_jobs SET {', '.join(sets)} WHERE job_id = ?", vals)
+        con.commit()
+        row = con.execute(
+            """
+            SELECT job_id, tool, status, actor_json, progress_pct, progress_message,
+                   gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns,
+                   completed_at_ns, result_json, error_json
+            FROM app_jobs WHERE job_id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+    finally:
+        con.close()
+    return _job_row_to_dict(row) if row is not None else None
+
+
+def _read_job_row(db_path: Path, job_id: str) -> dict[str, Any] | None:
+    if not db_path.is_file():
+        return None
+    con = sqlite3.connect(str(db_path))
+    try:
+        _ensure_jobs_table(con)
+        row = con.execute(
+            """
+            SELECT job_id, tool, status, actor_json, progress_pct, progress_message,
+                   gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns,
+                   completed_at_ns, result_json, error_json
+            FROM app_jobs WHERE job_id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+    finally:
+        con.close()
+    return _job_row_to_dict(row) if row is not None else None
+
+
+def _list_job_rows(db_path: Path, limit: int = 25) -> list[dict[str, Any]]:
+    if not db_path.is_file():
+        return []
+    safe_limit = max(1, min(100, int(limit)))
+    con = sqlite3.connect(str(db_path))
+    try:
+        _ensure_jobs_table(con)
+        rows = con.execute(
+            """
+            SELECT job_id, tool, status, actor_json, progress_pct, progress_message,
+                   gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns,
+                   completed_at_ns, result_json, error_json
+            FROM app_jobs ORDER BY started_at_ns DESC LIMIT ?
+            """,
+            (safe_limit,),
+        ).fetchall()
+    finally:
+        con.close()
+    return [_job_row_to_dict(r) for r in rows]
+
+
+@dataclass
+class _RunningJobHandle:
+    app_id: str
+    job_id: str
+    db_path: Path
+    cancel_event: threading.Event
+    proc: subprocess.Popen[bytes] | None = None
+    gpu_lease_id: str | None = None
+
+
 @dataclass
 class _StagedPlan:
     plan_id: str
@@ -301,6 +535,8 @@ class RockoAppsHost:
         github_fetcher: Callable[[str], tuple[bytes, str, str | None]] | None = None,
         github_searcher: Callable[[str, int, int], dict[str, Any]] | None = None,
         github_publisher: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        gpu_lease_acquire: Callable[[str, str, int, str | None], dict[str, Any]] | None = None,
+        gpu_lease_release: Callable[[str], None] | None = None,
         auto_seed_manager: bool = False,
     ) -> None:
         self.apps_root = Path(apps_root).resolve()
@@ -313,7 +549,12 @@ class RockoAppsHost:
         self._github_fetcher = github_fetcher
         self._github_searcher = github_searcher
         self._github_publisher = github_publisher
+        self._gpu_lease_acquire = gpu_lease_acquire
+        self._gpu_lease_release = gpu_lease_release
         self._lock = threading.RLock()
+        self._jobs_lock = threading.RLock()
+        self._active_jobs: dict[str, _RunningJobHandle] = {}
+        self._active_gpu_leases: dict[str, dict[str, Any]] = {}
         self._plans: dict[str, _StagedPlan] = {}
         self.apps_root.mkdir(parents=True, exist_ok=True)
         self._recover_interrupted_transactions()
@@ -807,6 +1048,16 @@ class RockoAppsHost:
             app_dir = self._app_dir(app_id)
             if not app_dir.is_dir():
                 raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+            with self._jobs_lock:
+                running_for_app = [
+                    j.job_id for j in self._active_jobs.values() if j.app_id == app_id
+                ]
+            if running_for_app:
+                raise RockoAppError(
+                    "apps.conflict",
+                    f"Cannot remove '{app_id}' while background job(s) are active: {', '.join(running_for_app)}",
+                    status=409,
+                )
             receipt = self._read_install_receipt(app_dir)
             current_rev = int(receipt.get("revision", 1))
             if expected_revision is not None and current_rev != expected_revision:
@@ -1126,7 +1377,7 @@ class RockoAppsHost:
                     "recent_activity": updated["recent_activity"],
                 }
 
-            # Python handler (Tiers 1 & 2)
+            # Python handler (Tiers 1 & 2) — prepare under lock, then execute WITHOUT holding self._lock
             validated_args = validate_tool_arguments(tool_spec.input_schema, args)
             comp_res = self.resolver.resolve_components(manifest)
             if comp_res.missing:
@@ -1136,13 +1387,32 @@ class RockoAppsHost:
                     status=409,
                     details={"missing_components": list(comp_res.missing)},
                 )
+            wants_gpu = bool(manifest.resources and manifest.resources.gpu) or ("gpu.use" in tool_spec.permissions)
+            min_vram_mb = int(manifest.resources.min_vram_mb) if manifest.resources else 0
             job_id = f"job-{uuid.uuid4().hex[:12]}"
+
+        gpu_device: str | None = None
+        gpu_lease_id: str | None = None
+        if wants_gpu:
+            if "gpu.use" not in manifest.permissions:
+                raise RockoAppError(
+                    "apps.permission_denied",
+                    f"App '{app_id}' must declare 'gpu.use' permission to reserve a GPU",
+                    status=403,
+                )
+            lease = self._acquire_gpu_lease(app_id, job_id, min_vram_mb, None)
+            gpu_device = lease.get("device")
+            gpu_lease_id = lease.get("lease_id")
+
+        try:
             cmd, env = self.resolver.build_python_launch(
                 app_dir,
                 manifest,
                 db_path=db_path,
                 job_id=job_id,
                 read_only=tool_spec.read_only,
+                gpu_device=gpu_device,
+                gpu_lease_id=gpu_lease_id,
             )
             stdin_payload = (
                 json.dumps(
@@ -1168,21 +1438,32 @@ class RockoAppsHost:
                 ) from exc
             if len(proc.stdout) > MAX_INVOKE_STDOUT_BYTES:
                 raise RockoAppError("apps.too_large", "App tool stdout exceeded 40 KiB limit", status=502)
-            lines = [ln for ln in proc.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
-            if len(lines) != 1:
+            raw_lines = [ln for ln in proc.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+            final_resp: dict[str, Any] | None = None
+            for ln in raw_lines:
+                try:
+                    parsed = json.loads(ln)
+                except json.JSONDecodeError as exc:
+                    raise RockoAppError("apps.protocol_error", "App tool returned invalid JSON", status=502) from exc
+                if not isinstance(parsed, dict) or parsed.get("protocol") != 1 or parsed.get("job_id") != job_id:
+                    raise RockoAppError("apps.protocol_error", "App tool response header mismatch", status=502)
+                if parsed.get("type") == "progress":
+                    continue
+                if final_resp is not None:
+                    raise RockoAppError(
+                        "apps.protocol_error",
+                        f"App tool '{tool}' returned multiple final responses",
+                        status=502,
+                    )
+                final_resp = parsed
+            if final_resp is None:
                 raise RockoAppError(
                     "apps.protocol_error",
-                    f"App tool '{tool}' returned malformed protocol output (exit={proc.returncode})",
+                    f"App tool '{tool}' returned no final protocol response (exit={proc.returncode})",
                     status=502,
                 )
-            try:
-                resp = json.loads(lines[0])
-            except json.JSONDecodeError as exc:
-                raise RockoAppError("apps.protocol_error", "App tool returned invalid JSON", status=502) from exc
-            if not isinstance(resp, dict) or resp.get("protocol") != 1 or resp.get("job_id") != job_id:
-                raise RockoAppError("apps.protocol_error", "App tool response header mismatch", status=502)
-            if not resp.get("ok"):
-                err = resp.get("error") or {}
+            if not final_resp.get("ok"):
+                err = final_resp.get("error") or {}
                 raise RockoAppError(
                     str(err.get("code") or "apps.tool_error"),
                     str(err.get("message") or "App tool failed"),
@@ -1194,11 +1475,398 @@ class RockoAppsHost:
                 "app_id": app_id,
                 "tool": tool,
                 "job_id": job_id,
+                "gpu_device": gpu_device,
                 "actor": actor_info,
                 "state_revision": state_info["state_revision"],
-                "result": resp.get("result"),
+                "result": final_resp.get("result"),
                 "recent_activity": state_info["recent_activity"],
             }
+        finally:
+            if gpu_lease_id:
+                self._release_gpu_lease(gpu_lease_id)
+
+    def _acquire_gpu_lease(
+        self,
+        app_id: str,
+        job_id: str,
+        min_vram_mb: int,
+        preferred_device: str | None,
+    ) -> dict[str, Any]:
+        if self._gpu_lease_acquire is not None:
+            lease = self._gpu_lease_acquire(app_id, job_id, int(min_vram_mb), preferred_device)
+            if not isinstance(lease, Mapping) or not lease.get("lease_id"):
+                raise RockoAppError(
+                    "apps.gpu_unavailable",
+                    f"Unable to reserve GPU for app '{app_id}'",
+                    status=409,
+                )
+            lease_dict = {
+                "lease_id": str(lease["lease_id"]),
+                "device": str(lease.get("device") or preferred_device or "cuda:0"),
+                "app_id": app_id,
+                "job_id": job_id,
+                "min_vram_mb": int(min_vram_mb),
+            }
+            with self._jobs_lock:
+                self._active_gpu_leases[lease_dict["lease_id"]] = lease_dict
+            return lease_dict
+        lease_id = f"app-gpu-{uuid.uuid4().hex[:12]}"
+        device = str(preferred_device or "cuda:0")
+        lease_dict = {
+            "lease_id": lease_id,
+            "device": device,
+            "app_id": app_id,
+            "job_id": job_id,
+            "min_vram_mb": int(min_vram_mb),
+        }
+        with self._jobs_lock:
+            self._active_gpu_leases[lease_id] = lease_dict
+        return lease_dict
+
+    def _release_gpu_lease(self, lease_id: str) -> None:
+        with self._jobs_lock:
+            self._active_gpu_leases.pop(lease_id, None)
+        if self._gpu_lease_release is not None:
+            try:
+                self._gpu_lease_release(lease_id)
+            except Exception:
+                pass
+
+    def start_job(
+        self,
+        *,
+        app_id: str,
+        tool: str,
+        arguments: Mapping[str, Any] | None = None,
+        actor: Mapping[str, str] | None = None,
+        timeout_seconds: float | None = None,
+        gpu_device: str | None = None,
+        gpu_vram_mb: int | None = None,
+    ) -> dict[str, Any]:
+        """Launch a long-running Tier 1/2 Python tool as a concurrent background job with optional GPU lease."""
+        args = _thaw_json_value(arguments) if isinstance(arguments, Mapping) else {}
+        actor_info = {
+            "kind": str((actor or {}).get("kind") or "human"),
+            "id": str((actor or {}).get("id") or "local"),
+            "label": str((actor or {}).get("label") or "You"),
+        }
+        with self._lock:
+            app_dir = self._app_dir(app_id)
+            if not (app_dir / "rocko-app.json").is_file():
+                raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+            receipt = self._read_install_receipt(app_dir)
+            if not receipt.get("enabled", True):
+                raise RockoAppError("apps.conflict", f"App '{app_id}' is disabled", status=409)
+            manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_id)
+            tool_spec = manifest.tool_by_name(tool)
+            if tool_spec is None:
+                raise RockoAppError("apps.not_found", f"Tool '{tool}' is not declared by '{app_id}'", status=404)
+            if tool_spec.handler != "python":
+                raise RockoAppError(
+                    "apps.invalid_request",
+                    f"Background jobs require a python handler (tool '{tool}' uses '{tool_spec.handler}')",
+                    status=400,
+                )
+            validated_args = validate_tool_arguments(tool_spec.input_schema, args)
+            comp_res = self.resolver.resolve_components(manifest)
+            if comp_res.missing:
+                raise RockoAppError(
+                    "apps.missing_components",
+                    "Install required Rocko components before running this app",
+                    status=409,
+                    details={"missing_components": list(comp_res.missing)},
+                )
+            db_path = app_dir / "data" / "app.sqlite3"
+            if not db_path.is_file():
+                _init_app_sqlite(db_path)
+
+        with self._jobs_lock:
+            if len(self._active_jobs) >= MAX_CONCURRENT_APP_JOBS:
+                raise RockoAppError(
+                    "apps.busy",
+                    f"Maximum concurrent app jobs ({MAX_CONCURRENT_APP_JOBS}) reached",
+                    status=429,
+                )
+
+        max_allowed_s = float(
+            manifest.resources.max_timeout_seconds
+            if manifest.resources is not None
+            else DEFAULT_BACKGROUND_JOB_TIMEOUT_S
+        )
+        effective_timeout = (
+            max_allowed_s
+            if timeout_seconds is None
+            else max(1.0, min(MAX_BACKGROUND_JOB_TIMEOUT_S, min(max_allowed_s, float(timeout_seconds))))
+        )
+
+        wants_gpu = (
+            bool(manifest.resources and manifest.resources.gpu)
+            or ("gpu.use" in tool_spec.permissions)
+            or bool(gpu_device)
+            or bool(gpu_vram_mb and int(gpu_vram_mb) > 0)
+        )
+        min_vram = int(
+            gpu_vram_mb
+            if gpu_vram_mb is not None
+            else (manifest.resources.min_vram_mb if manifest.resources else 0)
+        )
+        job_id = f"job-{uuid.uuid4().hex[:12]}"
+
+        reserved_device: str | None = None
+        lease_id: str | None = None
+        if wants_gpu:
+            if "gpu.use" not in manifest.permissions:
+                raise RockoAppError(
+                    "apps.permission_denied",
+                    f"App '{app_id}' must declare 'gpu.use' permission to reserve a GPU",
+                    status=403,
+                )
+            lease = self._acquire_gpu_lease(app_id, job_id, min_vram, gpu_device)
+            reserved_device = lease.get("device")
+            lease_id = lease.get("lease_id")
+
+        try:
+            job_row = _create_job_row(
+                db_path,
+                job_id=job_id,
+                tool=tool,
+                actor=actor_info,
+                gpu_device=reserved_device,
+                gpu_lease_id=lease_id,
+                timeout_seconds=effective_timeout,
+            )
+            handle = _RunningJobHandle(
+                app_id=app_id,
+                job_id=job_id,
+                db_path=db_path,
+                cancel_event=threading.Event(),
+                gpu_lease_id=lease_id,
+            )
+            with self._jobs_lock:
+                self._active_jobs[job_id] = handle
+
+            cmd, env = self.resolver.build_python_launch(
+                app_dir,
+                manifest,
+                db_path=db_path,
+                job_id=job_id,
+                read_only=tool_spec.read_only,
+                gpu_device=reserved_device,
+                gpu_lease_id=lease_id,
+            )
+            stdin_payload = (
+                json.dumps(
+                    {"protocol": 1, "job_id": job_id, "tool": tool, "arguments": validated_args},
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                )
+                + "\n"
+            ).encode("utf-8")
+            log_path = app_dir / ".rocko" / "logs" / f"{job_id}.log"
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            with self._jobs_lock:
+                self._active_jobs.pop(job_id, None)
+            if lease_id:
+                self._release_gpu_lease(lease_id)
+            raise
+
+        def _worker() -> None:
+            proc: subprocess.Popen[bytes] | None = None
+            timed_out = False
+            timer: threading.Timer | None = None
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    cwd=str(app_dir),
+                    env=env,
+                )
+                handle.proc = proc
+
+                def _on_timeout() -> None:
+                    nonlocal timed_out
+                    timed_out = True
+                    try:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=3.0)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                    except Exception:
+                        pass
+
+                timer = threading.Timer(effective_timeout, _on_timeout)
+                timer.daemon = True
+                timer.start()
+
+                assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+                try:
+                    proc.stdin.write(stdin_payload)
+                    proc.stdin.close()
+                except BrokenPipeError:
+                    pass
+
+                final_resp: dict[str, Any] | None = None
+                log_bytes = 0
+                with log_path.open("wb") as log_fh:
+                    for raw_line in proc.stdout:
+                        if log_bytes < MAX_JOB_LOG_BYTES:
+                            chunk = raw_line[: MAX_JOB_LOG_BYTES - log_bytes]
+                            log_fh.write(chunk)
+                            log_bytes += len(chunk)
+                        text = raw_line.decode("utf-8", errors="replace").strip()
+                        if not text:
+                            continue
+                        try:
+                            parsed = json.loads(text)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(parsed, dict) or parsed.get("protocol") != 1 or parsed.get("job_id") != job_id:
+                            continue
+                        if parsed.get("type") == "progress":
+                            _update_job_row(
+                                db_path,
+                                job_id,
+                                progress_pct=parsed.get("percent", 0.0),
+                                progress_message=str(parsed.get("message") or ""),
+                            )
+                        else:
+                            final_resp = parsed
+                    stderr_tail = proc.stderr.read(MAX_INVOKE_STDERR_BYTES)
+                    if stderr_tail and log_bytes < MAX_JOB_LOG_BYTES:
+                        log_fh.write(b"\n--- stderr ---\n")
+                        log_fh.write(stderr_tail[: MAX_JOB_LOG_BYTES - log_bytes])
+                proc.wait(timeout=10.0)
+
+                if handle.cancel_event.is_set():
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="cancelled",
+                        progress_message="Cancelled",
+                        completed=True,
+                        error={"code": "apps.cancelled", "message": "Job cancelled"},
+                    )
+                elif timed_out:
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="failed",
+                        progress_message="Timed out",
+                        completed=True,
+                        error={"code": "apps.timeout", "message": f"Job exceeded {effective_timeout:.0f}s timeout"},
+                    )
+                elif final_resp is None:
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="failed",
+                        progress_message="No final response",
+                        completed=True,
+                        error={
+                            "code": "apps.protocol_error",
+                            "message": f"App job exited ({proc.returncode}) without final response",
+                        },
+                    )
+                elif not final_resp.get("ok"):
+                    err = final_resp.get("error") or {}
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="failed",
+                        progress_message=str(err.get("message") or "Job failed")[:240],
+                        completed=True,
+                        error={
+                            "code": str(err.get("code") or "apps.tool_error"),
+                            "message": str(err.get("message") or "Job failed"),
+                        },
+                    )
+                else:
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="succeeded",
+                        progress_pct=100.0,
+                        progress_message="Completed",
+                        completed=True,
+                        result=final_resp.get("result"),
+                        set_result=True,
+                    )
+            except Exception as exc:
+                _update_job_row(
+                    db_path,
+                    job_id,
+                    status="failed",
+                    progress_message=str(exc)[:240],
+                    completed=True,
+                    error={"code": "apps.job_error", "message": str(exc)[:400]},
+                )
+            finally:
+                if timer is not None:
+                    timer.cancel()
+                with self._jobs_lock:
+                    self._active_jobs.pop(job_id, None)
+                if lease_id:
+                    self._release_gpu_lease(lease_id)
+
+        thread = threading.Thread(target=_worker, name=f"rocko-app-{job_id}", daemon=True)
+        thread.start()
+        return {"ok": True, "app_id": app_id, "job": job_row}
+
+    def get_job(self, *, app_id: str, job_id: str) -> dict[str, Any]:
+        app_dir = self._app_dir(app_id)
+        if not (app_dir / "rocko-app.json").is_file():
+            raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+        row = _read_job_row(app_dir / "data" / "app.sqlite3", job_id)
+        if row is None:
+            raise RockoAppError("apps.not_found", f"Job '{job_id}' not found for '{app_id}'", status=404)
+        return {"ok": True, "app_id": app_id, "job": row}
+
+    def list_jobs(self, *, app_id: str, limit: int = 25) -> dict[str, Any]:
+        app_dir = self._app_dir(app_id)
+        if not (app_dir / "rocko-app.json").is_file():
+            raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+        jobs = _list_job_rows(app_dir / "data" / "app.sqlite3", limit=limit)
+        with self._jobs_lock:
+            active_leases = [
+                dict(v) for v in self._active_gpu_leases.values() if v.get("app_id") == app_id
+            ]
+        return {"ok": True, "app_id": app_id, "jobs": jobs, "active_gpu_leases": active_leases}
+
+    def cancel_job(self, *, app_id: str, job_id: str) -> dict[str, Any]:
+        app_dir = self._app_dir(app_id)
+        if not (app_dir / "rocko-app.json").is_file():
+            raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+        with self._jobs_lock:
+            handle = self._active_jobs.get(job_id)
+        if handle is not None and handle.app_id == app_id:
+            handle.cancel_event.set()
+            proc = handle.proc
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3.0)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                except Exception:
+                    pass
+            updated = _update_job_row(
+                app_dir / "data" / "app.sqlite3",
+                job_id,
+                status="cancelled",
+                progress_message="Cancelled",
+                completed=True,
+                error={"code": "apps.cancelled", "message": "Job cancelled"},
+            )
+            return {"ok": True, "app_id": app_id, "cancelled": True, "job": updated}
+        existing = _read_job_row(app_dir / "data" / "app.sqlite3", job_id)
+        if existing is None:
+            raise RockoAppError("apps.not_found", f"Job '{job_id}' not found for '{app_id}'", status=404)
+        return {"ok": True, "app_id": app_id, "cancelled": False, "job": existing}
 
     def read_public_asset(self, app_id: str, relative_path: str) -> tuple[bytes, str]:
         """Safely read an allowlisted static asset beneath apps/<app_id>/ui/."""
@@ -1637,10 +2305,78 @@ def build_connector_github_searcher(
     return _search
 
 
+def build_resource_broker_gpu_hooks(
+    resource_broker: Any,
+) -> tuple[Callable[[str, str, int, str | None], dict[str, Any]], Callable[[str], None]]:
+    """Build GPU lease acquire/release hooks backed by Agent Rocko's ResourceBroker when available."""
+    lock = threading.RLock()
+    active: dict[str, dict[str, Any]] = {}
+
+    def _discover_gpus() -> list[dict[str, Any]]:
+        if resource_broker is None:
+            return []
+        try:
+            snap_fn = getattr(resource_broker, "snapshot", None) or getattr(resource_broker, "status", None)
+            snap = snap_fn() if callable(snap_fn) else None
+            if isinstance(snap, Mapping):
+                gpus = snap.get("gpus") or snap.get("devices") or []
+                if isinstance(gpus, list):
+                    return [dict(g) for g in gpus if isinstance(g, Mapping)]
+        except Exception:
+            return []
+        return []
+
+    def _acquire(app_id: str, job_id: str, min_vram_mb: int, preferred_device: str | None) -> dict[str, Any]:
+        with lock:
+            gpus = _discover_gpus()
+            reserved_by_dev: dict[str, int] = {}
+            for lease in active.values():
+                dev = str(lease.get("device") or "")
+                reserved_by_dev[dev] = reserved_by_dev.get(dev, 0) + int(lease.get("min_vram_mb") or 0)
+            chosen: str | None = preferred_device
+            if gpus:
+                candidates: list[tuple[int, str]] = []
+                for idx, g in enumerate(gpus):
+                    dev_id = str(g.get("id") or f"cuda:{idx}")
+                    free_mb = int(g.get("vram_free_mb") or g.get("memory_free_mb") or 0)
+                    effective_free = max(0, free_mb - reserved_by_dev.get(dev_id, 0))
+                    if preferred_device and dev_id != preferred_device:
+                        continue
+                    if min_vram_mb > 0 and free_mb > 0 and effective_free < min_vram_mb:
+                        continue
+                    candidates.append((effective_free, dev_id))
+                if candidates:
+                    candidates.sort(key=lambda item: item[0], reverse=True)
+                    chosen = candidates[0][1]
+                elif min_vram_mb > 0:
+                    raise RockoAppError(
+                        "apps.gpu_unavailable",
+                        f"No GPU has at least {min_vram_mb} MiB free VRAM available for app '{app_id}'",
+                        status=409,
+                    )
+            lease_id = f"app-gpu-{uuid.uuid4().hex[:12]}"
+            rec = {
+                "lease_id": lease_id,
+                "device": chosen or "cuda:0",
+                "app_id": app_id,
+                "job_id": job_id,
+                "min_vram_mb": int(min_vram_mb),
+            }
+            active[lease_id] = rec
+            return rec
+
+    def _release(lease_id: str) -> None:
+        with lock:
+            active.pop(lease_id, None)
+
+    return _acquire, _release
+
+
 __all__ = [
     "ALLOWED_ASSET_EXTENSIONS",
     "MAX_PUBLIC_ASSET_BYTES",
     "RockoAppsHost",
     "build_connector_github_publisher",
     "build_connector_github_searcher",
+    "build_resource_broker_gpu_hooks",
 ]

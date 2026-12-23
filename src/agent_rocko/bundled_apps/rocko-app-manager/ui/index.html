@@ -130,7 +130,7 @@
   <div class="shell">
     <header class="hdr">
       <div class="hdr-title">
-        <h1>Rocko App Manager <span class="badge">v1.1</span></h1>
+        <h1>Rocko App Manager <span class="badge">v1.2</span></h1>
         <p>Tier 0 Workspace Hub &amp; Visual App Builder · Shared between you (Canvas) and Rocko / Sub-Orqs via isolated SQLite</p>
       </div>
       <span class="pill"><span class="dot"></span><span id="codrive-pill">Connecting to Rocko bridge…</span></span>
@@ -228,15 +228,33 @@
 
       <div id="b-python-wrap" class="grid-2 hidden">
         <div class="field">
+          <label for="b-py-version">Per-App Python Version (managed on E:)</label>
+          <select id="b-py-version" aria-label="Python version">
+            <option value="3.14.7">3.14.7 (Host Rocko Python — shares libs)</option>
+            <option value="3.12.8">3.12.8 (Isolated ML/CUDA .venv on E:)</option>
+            <option value="3.11.11">3.11.11 (Legacy ML/PyTorch .venv on E:)</option>
+          </select>
           <label for="b-reqs">Extra Pinned Python Packages (one pkg==ver per line)</label>
           <textarea id="b-reqs" placeholder="mido==1.3.2&#10;scipy==1.14.1"></textarea>
         </div>
         <div class="field">
-          <label>Environment Isolation</label>
+          <label>Environment Isolation &amp; GPU Resources</label>
           <div class="check-row">
             <label class="check-item"><input id="b-isolate" type="checkbox" /> Strict full isolation (do NOT reuse Rocko's shared libs)</label>
+            <label class="check-item"><input id="b-source-builds" type="checkbox" /> Allow source builds (sdists for pure-Python ML packages)</label>
+            <label class="check-item"><input id="b-gpu" type="checkbox" /> Reserve GPU lease (<code>gpu.use</code> for heavy ML/training)</label>
           </div>
-          <span class="status-line">Leave unchecked to stay lean — your app's <code>.venv</code> only installs packages Rocko doesn't already provide.</span>
+          <div class="grid-2">
+            <div class="field">
+              <label for="b-min-vram">Min Free VRAM (MiB)</label>
+              <input id="b-min-vram" type="number" min="0" max="262144" step="512" value="0" />
+            </div>
+            <div class="field">
+              <label for="b-max-timeout">Max Job Timeout (sec)</label>
+              <input id="b-max-timeout" type="number" min="60" max="86400" step="60" value="3600" />
+            </div>
+          </div>
+          <span class="status-line">Long background jobs run concurrently without blocking Canvas and release GPU leases automatically.</span>
         </div>
       </div>
 
@@ -245,6 +263,7 @@
         <label class="check-item"><input type="checkbox" value="data.read" checked /> data.read</label>
         <label class="check-item"><input type="checkbox" value="data.write" checked /> data.write</label>
         <label class="check-item"><input type="checkbox" value="component.use" /> component.use</label>
+        <label class="check-item"><input type="checkbox" value="gpu.use" /> gpu.use</label>
         <label class="check-item"><input type="checkbox" value="workspace.read" /> workspace.read</label>
         <label class="check-item"><input type="checkbox" value="workspace.write" /> workspace.write</label>
         <label class="check-item"><input type="checkbox" value="network" /> network</label>

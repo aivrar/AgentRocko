@@ -514,3 +514,243 @@ def test_connector_github_publisher_creates_uploads_and_tags_topic(tmp_path: Pat
     assert "create_or_update_file" in ops
     assert ops[-1] == "update_repository"
     assert calls[-1][1]["topics"] == ["agent-rocko-app"]
+
+
+def test_background_jobs_concurrent_progress_gpu_lease_and_cancel(tmp_path: Path) -> None:
+    import sys
+    import time
+
+    from agent_rocko.rocko_apps_host import build_resource_broker_gpu_hooks
+
+    class _FakeBroker:
+        def snapshot(self) -> dict:
+            return {
+                "gpus": [
+                    {"id": "cuda:0", "vram_free_mb": 24000},
+                    {"id": "cuda:1", "vram_free_mb": 9000},
+                ]
+            }
+
+    acq, rel = build_resource_broker_gpu_hooks(_FakeBroker())
+    acquired: list[dict] = []
+    released: list[str] = []
+
+    def _track_acq(app_id: str, job_id: str, min_vram_mb: int, pref: str | None) -> dict:
+        rec = acq(app_id, job_id, min_vram_mb, pref)
+        acquired.append(rec)
+        return rec
+
+    def _track_rel(lease_id: str) -> None:
+        released.append(lease_id)
+        rel(lease_id)
+
+    host_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    src_app = tmp_path / "src_gpu_app"
+    (src_app / "ui").mkdir(parents=True)
+    (src_app / "src").mkdir(parents=True)
+    (src_app / "ui" / "index.html").write_text("<html></html>", encoding="utf-8")
+    (src_app / "src" / "main.py").write_text(
+        "import os, time\n"
+        "def invoke(tool, arguments, context):\n"
+        "    if tool == 'sleep_job':\n"
+        "        context['report_progress'](25, 'Running')\n"
+        "        time.sleep(float(arguments.get('seconds', 0.2)))\n"
+        "        context['report_progress'](90, 'Almost done')\n"
+        "        return {\n"
+        "            'gpu': context.get('gpu_device'),\n"
+        "            'cuda_env': os.environ.get('CUDA_VISIBLE_DEVICES'),\n"
+        "            'tag': arguments.get('tag', ''),\n"
+        "        }\n"
+        "    raise RuntimeError('unknown')\n",
+        encoding="utf-8",
+    )
+    manifest = {
+        "schema_version": 1,
+        "app_id": "gpu-trainer",
+        "name": "GPU Trainer",
+        "version": "0.1.0",
+        "tier": 2,
+        "uses_rocko_components": [],
+        "isolate_from_shared": True,
+        "python": {
+            "version": host_ver,
+            "entrypoint": "src/main.py",
+            "requirements": ["demo-pkg==1.0.0"],
+            "allow_source_builds": True,
+        },
+        "resources": {
+            "gpu": True,
+            "min_vram_mb": 16000,
+            "max_timeout_seconds": 3600,
+        },
+        "ui": {"entrypoint": "ui/index.html"},
+        "permissions": ["data.read", "data.write", "gpu.use"],
+        "tools": [
+            {
+                "name": "sleep_job",
+                "description": "Run a background GPU task.",
+                "handler": "python",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "seconds": {"type": "number", "minimum": 0, "maximum": 30},
+                        "tag": {"type": "string", "maxLength": 32},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                "permissions": ["gpu.use"],
+            }
+        ],
+        "source": {"kind": "local"},
+    }
+    (src_app / "rocko-app.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    host = RockoAppsHost(
+        tmp_path / "apps",
+        state_root=tmp_path,
+        gpu_lease_acquire=_track_acq,
+        gpu_lease_release=_track_rel,
+    )
+    plan = host.preflight(source_kind="local", local_path=str(src_app), principal_id="user")
+    host.install(plan_id=plan["plan_id"], principal_id="user", install_packages=False)
+
+    # Start background job — should select cuda:0 (24 GiB > 16 GiB) and stream progress
+    started = host.start_job(
+        app_id="gpu-trainer",
+        tool="sleep_job",
+        arguments={"seconds": 0.15, "tag": "run-1"},
+    )
+    job_id = started["job"]["job_id"]
+    assert started["job"]["gpu_device"] == "cuda:0"
+
+    # Wait for completion
+    deadline = time.time() + 10.0
+    final = None
+    while time.time() < deadline:
+        info = host.get_job(app_id="gpu-trainer", job_id=job_id)["job"]
+        if info["status"] in {"succeeded", "failed", "cancelled"}:
+            final = info
+            break
+        time.sleep(0.05)
+    assert final is not None and final["status"] == "succeeded", final
+    assert final["result"]["gpu"] == "cuda:0"
+    assert final["result"]["cuda_env"] == "0"
+    assert final["progress_pct"] == 100.0
+    assert len(acquired) == 1 and released == [acquired[0]["lease_id"]]
+
+    # Requesting more VRAM than any GPU has must fail cleanly with 409 apps.gpu_unavailable
+    with pytest.raises(RockoAppError) as vram_exc:
+        host.start_job(
+            app_id="gpu-trainer",
+            tool="sleep_job",
+            arguments={"seconds": 0.1},
+            gpu_vram_mb=32000,
+        )
+    assert vram_exc.value.code == "apps.gpu_unavailable"
+    assert vram_exc.value.status == 409
+
+    # Cancel a long-running background job cleanly and verify GPU lease released
+    long_start = host.start_job(
+        app_id="gpu-trainer",
+        tool="sleep_job",
+        arguments={"seconds": 15.0, "tag": "cancel-me"},
+        gpu_vram_mb=4000,
+    )
+    long_id = long_start["job"]["job_id"]
+    time.sleep(0.15)
+    cancelled = host.cancel_job(app_id="gpu-trainer", job_id=long_id)
+    assert cancelled["cancelled"] is True
+    assert cancelled["job"]["status"] == "cancelled"
+    # Give worker thread a moment to run its finally block
+    deadline = time.time() + 5.0
+    while len(released) < 2 and time.time() < deadline:
+        time.sleep(0.05)
+    assert len(released) == 2
+
+
+def test_per_app_python_version_isolates_shared_and_allows_source_builds(tmp_path: Path) -> None:
+    import sys
+
+    pip_calls: list[list[str]] = []
+    resolver = RockoAppsRuntimeResolver(
+        state_root=tmp_path,
+        shared_site_paths=(str(tmp_path / "shared_site"),),
+        pip_runner=lambda cmd, _env: pip_calls.append(cmd),
+        python_resolver=lambda ver, _allow, _cache: (Path(sys.executable), ver, False),
+    )
+    manifest = validate_manifest_dict(
+        {
+            "schema_version": 1,
+            "app_id": "py311-ml-app",
+            "name": "Py311 ML App",
+            "version": "0.1.0",
+            "tier": 2,
+            "uses_rocko_components": [],
+            "isolate_from_shared": False,
+            "python": {
+                "version": "3.11.11",
+                "entrypoint": "src/main.py",
+                "requirements": ["basic-pitch==0.4.0"],
+                "allow_source_builds": True,
+            },
+            "ui": {"entrypoint": "ui/index.html"},
+            "permissions": ["data.read", "data.write"],
+            "tools": [
+                {
+                    "name": "run_convert",
+                    "description": "Convert audio to MIDI.",
+                    "handler": "python",
+                    "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "permissions": ["data.read"],
+                }
+            ],
+            "source": {"kind": "local"},
+        }
+    )
+    app_dir = tmp_path / "apps" / "py311-ml-app"
+    app_dir.mkdir(parents=True)
+    lock = resolver.provision_runtime(app_dir, manifest, install_packages=True)
+    assert lock["cross_python_isolated"] is True
+    assert lock["isolate_from_shared"] is True
+    assert lock["resolved_python_version"] == "3.11.11"
+    assert lock["allow_source_builds"] is True
+    assert lock["shared_paths"] == []
+    assert not (app_dir / ".rocko" / "shared.pth").exists()
+    assert len(pip_calls) == 1
+    assert "--only-binary=:all:" not in pip_calls[0]
+
+
+def test_gpu_resources_contract_validation() -> None:
+    base = {
+        "schema_version": 1,
+        "app_id": "bad-gpu",
+        "name": "Bad GPU",
+        "version": "0.1.0",
+        "tier": 2,
+        "uses_rocko_components": [],
+        "isolate_from_shared": True,
+        "python": {
+            "version": "3.14.0",
+            "entrypoint": "src/main.py",
+            "requirements": ["foo==1.0.0"],
+        },
+        "resources": {"gpu": True, "min_vram_mb": 4096},
+        "ui": {"entrypoint": "ui/index.html"},
+        "permissions": ["data.read"],
+        "tools": [
+            {
+                "name": "run",
+                "description": "Run",
+                "handler": "python",
+                "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                "permissions": ["data.read"],
+            }
+        ],
+        "source": {"kind": "local"},
+    }
+    with pytest.raises(RockoAppError) as exc:
+        validate_manifest_dict(base)
+    assert "gpu.use" in exc.value.message

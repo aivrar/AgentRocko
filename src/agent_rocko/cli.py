@@ -3397,9 +3397,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         RockoAppsHost,
                         build_connector_github_publisher,
                         build_connector_github_searcher,
+                        build_resource_broker_gpu_hooks,
                     )
                     from .rocko_apps_application_services import build_rocko_apps_application_service_bindings
                     _apps_root_env = os.environ.get("AR_APPS_ROOT", "").strip()
+                    _gpu_acq, _gpu_rel = build_resource_broker_gpu_hooks(
+                        composition.resource_broker
+                    )
                     rocko_apps_host = RockoAppsHost(
                         Path(_apps_root_env) if _apps_root_env else (composition.state_root / "apps"),
                         state_root=composition.state_root,
@@ -3414,6 +3418,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             if connector_manager is not None
                             else None
                         ),
+                        gpu_lease_acquire=_gpu_acq,
+                        gpu_lease_release=_gpu_rel,
                         auto_seed_manager=True,
                     )
                     rocko_apps_bindings = build_rocko_apps_application_service_bindings(rocko_apps_host)

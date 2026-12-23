@@ -705,6 +705,11 @@ def generic_omni_public_schema(engine_id: str, mode: str) -> dict[str, Any]:
                                                  else "0.25 to 4 times normal speed. MOSS applies pitch-preserving FFmpeg retiming.")
     if engine_id == "ace_step" and "batch_size" in properties:
         properties["batch_size"].update(default=1, description="1 to 8 sequential takes on one worker to bound VRAM. Total requested audio must fit the 64 MiB result transport (up to 240 seconds at 48 kHz stereo).")
+        if "duration_s" in properties:
+            properties["duration_s"].update(
+                maximum=240.0,
+                description="1 to 240 seconds per generation call (batch_size * duration_s must be <= 240s to fit the 64 MiB WAV transport; use extend mode to build longer tracks).",
+            )
     if engine_id == "audio_lab" and mode in {"audio_to_audio", "inpaint"}:
         properties["num_waveforms_per_prompt"].update(default=1, description="This editing mode returns one waveform per request.")
     if engine_id == "ace_step" and mode == "create_sample":

@@ -54,6 +54,7 @@ PERMISSION_VOCABULARY = frozenset(
         "workspace.write",
         "network",
         "component.use",
+        "gpu.use",
     }
 )
 HANDLER_VOCABULARY = frozenset({"state.get", "state.put", "state.delete", "python"})
@@ -121,12 +122,30 @@ class RockoAppPythonSpec:
     version: str
     entrypoint: str
     requirements: tuple[str, ...]
+    allow_source_builds: bool = False
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "version": self.version,
             "entrypoint": self.entrypoint,
             "requirements": list(self.requirements),
+        }
+        if self.allow_source_builds:
+            payload["allow_source_builds"] = True
+        return payload
+
+
+@dataclass(frozen=True)
+class RockoAppResourcesSpec:
+    gpu: bool = False
+    min_vram_mb: int = 0
+    max_timeout_seconds: int = 3600
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "gpu": self.gpu,
+            "min_vram_mb": self.min_vram_mb,
+            "max_timeout_seconds": self.max_timeout_seconds,
         }
 
 
@@ -195,6 +214,7 @@ class RockoAppManifest:
     tools: tuple[RockoAppToolSpec, ...]
     permissions: tuple[str, ...]
     source: RockoAppSourceSpec
+    resources: RockoAppResourcesSpec | None = None
 
     def tool_by_name(self, name: str) -> RockoAppToolSpec | None:
         for item in self.tools:
@@ -230,6 +250,8 @@ class RockoAppManifest:
             payload["description"] = self.description
         if self.python is not None:
             payload["python"] = self.python.as_dict()
+        if self.resources is not None:
+            payload["resources"] = self.resources.as_dict()
         return payload
 
 
@@ -406,6 +428,7 @@ def validate_manifest_dict(
         "uses_rocko_components",
         "isolate_from_shared",
         "python",
+        "resources",
         "ui",
         "tools",
         "permissions",
@@ -481,9 +504,16 @@ def validate_manifest_dict(
     else:
         if not isinstance(raw_python, Mapping):
             raise RockoAppError("apps.invalid_manifest", f"Tier {tier} apps must declare python object")
-        unknown_py = sorted(set(raw_python) - {"version", "entrypoint", "requirements"})
+        unknown_py = sorted(
+            set(raw_python) - {"version", "entrypoint", "requirements", "allow_source_builds"}
+        )
         if unknown_py:
             raise RockoAppError("apps.invalid_manifest", f"Unknown python field: {unknown_py[0]}")
+        allow_source_builds = raw_python.get("allow_source_builds", False)
+        if not isinstance(allow_source_builds, bool):
+            raise RockoAppError(
+                "apps.invalid_manifest", "python.allow_source_builds must be a boolean"
+            )
         py_ver = _validate_printable_str(
             raw_python.get("version"), field="python.version", min_len=5, max_len=16
         )
@@ -546,6 +576,43 @@ def validate_manifest_dict(
             version=py_ver,
             entrypoint=py_entry,
             requirements=tuple(reqs),
+            allow_source_builds=allow_source_builds,
+        )
+
+    resources_spec: RockoAppResourcesSpec | None = None
+    raw_resources = data.get("resources")
+    if raw_resources is not None:
+        if not isinstance(raw_resources, Mapping):
+            raise RockoAppError("apps.invalid_manifest", "resources must be an object")
+        unknown_res = sorted(
+            set(raw_resources) - {"gpu", "min_vram_mb", "max_timeout_seconds"}
+        )
+        if unknown_res:
+            raise RockoAppError(
+                "apps.invalid_manifest", f"Unknown resources field: {unknown_res[0]}"
+            )
+        res_gpu = raw_resources.get("gpu", False)
+        if not isinstance(res_gpu, bool):
+            raise RockoAppError("apps.invalid_manifest", "resources.gpu must be a boolean")
+        if res_gpu and tier == 0:
+            raise RockoAppError(
+                "apps.invalid_manifest", "Tier 0 apps cannot request GPU resources"
+            )
+        min_vram_mb = raw_resources.get("min_vram_mb", 0)
+        if isinstance(min_vram_mb, bool) or not isinstance(min_vram_mb, int) or not (0 <= min_vram_mb <= 262_144):
+            raise RockoAppError(
+                "apps.invalid_manifest", "resources.min_vram_mb must be an integer 0..262144"
+            )
+        max_timeout_s = raw_resources.get("max_timeout_seconds", 3600)
+        if isinstance(max_timeout_s, bool) or not isinstance(max_timeout_s, int) or not (1 <= max_timeout_s <= 86_400):
+            raise RockoAppError(
+                "apps.invalid_manifest",
+                "resources.max_timeout_seconds must be an integer 1..86400",
+            )
+        resources_spec = RockoAppResourcesSpec(
+            gpu=res_gpu,
+            min_vram_mb=min_vram_mb,
+            max_timeout_seconds=max_timeout_s,
         )
 
     raw_ui = data.get("ui")
@@ -574,6 +641,11 @@ def validate_manifest_dict(
         raise RockoAppError(
             "apps.invalid_manifest",
             "Apps using Rocko components must declare 'component.use' permission",
+        )
+    if resources_spec is not None and resources_spec.gpu and "gpu.use" not in seen_perms:
+        raise RockoAppError(
+            "apps.invalid_manifest",
+            "Apps requesting GPU resources must declare 'gpu.use' permission",
         )
 
     raw_tools = data.get("tools")
@@ -738,6 +810,7 @@ def validate_manifest_dict(
         tools=tuple(tools),
         permissions=tuple(perms),
         source=source_spec,
+        resources=resources_spec,
     )
 
 

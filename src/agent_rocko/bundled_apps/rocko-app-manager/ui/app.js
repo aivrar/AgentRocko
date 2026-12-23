@@ -50,8 +50,13 @@ const bDesc = document.getElementById("b-desc");
 const bComponentsWrap = document.getElementById("b-components-wrap");
 const bComponentsBox = document.getElementById("b-components");
 const bPythonWrap = document.getElementById("b-python-wrap");
+const bPyVersion = document.getElementById("b-py-version");
 const bReqs = document.getElementById("b-reqs");
 const bIsolate = document.getElementById("b-isolate");
+const bSourceBuilds = document.getElementById("b-source-builds");
+const bGpu = document.getElementById("b-gpu");
+const bMinVram = document.getElementById("b-min-vram");
+const bMaxTimeout = document.getElementById("b-max-timeout");
 const bPermsBox = document.getElementById("b-perms");
 const bToolName = document.getElementById("b-tool-name");
 const bToolHandler = document.getElementById("b-tool-handler");
@@ -149,6 +154,11 @@ function buildManifestAndCheck() {
   const description = bDesc.value.trim();
   const upstream = bUpstream.value.trim();
   const components = tier >= 1 ? getCheckedValues(bComponentsBox) : [];
+  const pyVersion = tier === 2 && bPyVersion ? bPyVersion.value : "3.14.7";
+  const allowSourceBuilds = tier === 2 && bSourceBuilds ? Boolean(bSourceBuilds.checked) : false;
+  const usesGpu = tier >= 1 && bGpu ? Boolean(bGpu.checked) : false;
+  const minVramMb = usesGpu && bMinVram ? Math.max(0, Math.min(262144, parseInt(bMinVram.value || "0", 10) || 0)) : 0;
+  const maxTimeoutS = bMaxTimeout ? Math.max(60, Math.min(86400, parseInt(bMaxTimeout.value || "3600", 10) || 3600)) : 3600;
   const isolate = tier === 2 ? Boolean(bIsolate.checked) : false;
   const reqs = tier === 2 ? parseRequirements(bReqs.value) : [];
   const perms = getCheckedValues(bPermsBox);
@@ -169,6 +179,9 @@ function buildManifestAndCheck() {
   }
   if (components.length && !perms.includes("component.use")) {
     issues.push("Add the component.use permission when linking shared Rocko components.");
+  }
+  if (usesGpu && !perms.includes("gpu.use")) {
+    issues.push("Add the gpu.use permission when reserving GPU resources.");
   }
   for (const req of reqs) {
     if (!PINNED_REQ_RE.test(req)) {
@@ -218,10 +231,20 @@ function buildManifestAndCheck() {
 
   if (tier >= 1) {
     manifest.python = {
-      version: "3.14.0",
+      version: pyVersion,
       entrypoint: "src/main.py",
       requirements: reqs,
     };
+    if (allowSourceBuilds) {
+      manifest.python.allow_source_builds = true;
+    }
+    if (usesGpu || maxTimeoutS !== 3600) {
+      manifest.resources = {
+        gpu: usesGpu,
+        min_vram_mb: minVramMb,
+        max_timeout_seconds: maxTimeoutS,
+      };
+    }
   }
 
   return {
@@ -630,9 +653,17 @@ bAppId.addEventListener("input", () => {
   appIdManuallyEdited = true;
   renderBuilder();
 });
-for (const el of [bVersion, bUpstream, bDesc, bReqs, bIsolate, bNotes]) {
+for (const el of [bVersion, bUpstream, bDesc, bPyVersion, bReqs, bIsolate, bSourceBuilds, bGpu, bMinVram, bMaxTimeout, bNotes]) {
+  if (!el) continue;
   el.addEventListener("input", renderBuilder);
-  el.addEventListener("change", renderBuilder);
+  el.addEventListener("change", () => {
+    if (el === bGpu && bGpu.checked) {
+      const perms = new Set(getCheckedValues(bPermsBox));
+      perms.add("gpu.use");
+      setCheckedValues(bPermsBox, Array.from(perms));
+    }
+    renderBuilder();
+  });
 }
 for (const box of [bComponentsBox, bPermsBox, bChecklistBox]) {
   box.addEventListener("change", () => {
