@@ -1634,7 +1634,10 @@ def restore_durable_graph_projection_sources(
         if cached is not None:
             restored_cached: list[str] = []
             with directory.identity_session():
-                batch_limit = MAX_PRODUCT_OPERATION_IDENTITY_CLAIM_BATCH
+                batch_limit = min(
+                    MAX_HARNESS_STREAM_DIRECTORY_PAGE,
+                    MAX_PRODUCT_OPERATION_IDENTITY_CLAIM_BATCH,
+                )
                 for start in range(0, len(cached), batch_limit):
                     chunk = cached[start : start + batch_limit]
                     sources_chunk: list[DurableGraphProjectionSource] = []
