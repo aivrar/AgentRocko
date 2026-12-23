@@ -3,6 +3,14 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.48] - 2026-12-23
+
+### Added
+- **Rocko Apps v1 Plug-and-Play Ecosystem:** Added isolated workspace apps under `apps/<app-id>/` with closed `rocko-app.json` v1 contracts (`rocko_apps_contracts.py`), a 3-tier shared-base + isolated-`.venv` overlay runtime (`rocko_apps_venv.py` — Tier 0 no venv, Tier 1 read-only shared Rocko component `.pth` links, Tier 2 isolated `apps/<app-id>/.venv` reusing shared heavy libs unless `isolate_from_shared: true`), per-app isolated SQLite (`data/app.sqlite3`), atomic `.staging` installs, 1-click `.trash` uninstalls (`rocko_apps_host.py`), and `apps.read` / `apps.actions` mediated services (`rocko_apps_application_services.py`, discovery `142`, routing policy `2.167.0`).
+- **Sandboxed Canvas Apps UI & Dual Human + Agent Co-Driving:** Added `ui/apps-panel.js` and `/apps/<app-id>/*` dynamic-origin app-scoped CSP routes (`served_ui.py`), running each app inside a strict opaque-origin iframe (`sandbox="allow-scripts allow-forms allow-downloads"`, no `allow-same-origin`) with a `postMessage` bridge so humans and agents co-drive the same app state safely with optimistic revision checks (`409 apps.revision_conflict`).
+- **Connected GitHub App Search, Wrap & Clean Publishing:** Wired `build_connector_github_publisher` and `build_connector_github_searcher` into `RockoAppsHost` + `github_search_repositories` in `connectors/providers.py`, enabling live `topic:agent-rocko-app` search, `wrap_github` repo wrapping, secret-scanned `publish_preview`, and 1-click GitHub publishing with automatic AI `Co-Authored-By:` stripping.
+- **Flagship Starter App (`Rocko App Manager`) & Live Wiki Guide:** Added bundled Tier 0 `rocko-app-manager` (`src/agent_rocko/bundled_apps/rocko-app-manager/`, published live to `https://github.com/aivrar/rocko-app-manager` with `MIT` license and `agent-rocko-app` topic) and proved the full live publish → delete → GitHub search → preflight → re-install → Canvas + SQLite loop, documented in `docs/wiki/Rocko-Apps.md` and the live GitHub Wiki.
+
 ## [0.1.47] - 2026-12-23
 
 ### Added
