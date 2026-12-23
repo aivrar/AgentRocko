@@ -193,6 +193,15 @@ def _read_app_state(db_path: Path) -> dict[str, Any]:
     }
 
 
+def _thaw_json_value(value: Any) -> Any:
+    """Convert frozen MappingProxyType / tuple payloads from ApplicationServiceRegistry to JSON-native types."""
+    if isinstance(value, Mapping):
+        return {str(k): _thaw_json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_thaw_json_value(item) for item in value]
+    return value
+
+
 def _mutate_app_state(
     db_path: Path,
     *,
@@ -204,7 +213,7 @@ def _mutate_app_state(
 ) -> dict[str, Any]:
     if not db_path.is_file():
         _init_app_sqlite(db_path)
-    encoded = json.dumps(new_state, separators=(",", ":"), ensure_ascii=False)
+    encoded = json.dumps(_thaw_json_value(new_state), separators=(",", ":"), ensure_ascii=False)
     if len(encoded.encode("utf-8")) > 256 * 1024:
         raise RockoAppError("apps.too_large", "App state document exceeds 256 KiB limit", status=413)
     now_ns = time.time_ns()
@@ -1039,7 +1048,7 @@ class RockoAppsHost:
         timeout_seconds: float = DEFAULT_INVOKE_TIMEOUT_S,
     ) -> dict[str, Any]:
         """Single shared execution path for Canvas UI and Rocko/sub-orq/worker agents."""
-        args = dict(arguments) if isinstance(arguments, Mapping) else {}
+        args = _thaw_json_value(arguments) if isinstance(arguments, Mapping) else {}
         actor_info = {
             "kind": str((actor or {}).get("kind") or "human"),
             "id": str((actor or {}).get("id") or "local"),

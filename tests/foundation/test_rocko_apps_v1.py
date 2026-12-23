@@ -378,14 +378,23 @@ def test_application_service_bindings_and_http_sandbox_headers(tmp_path: Path) -
     listed = bindings["apps.read"].handler(ctx, {})
     assert any(a["app_id"] == "rocko-app-manager" for a in listed["apps"])
 
+    from types import MappingProxyType
+
     invoked = bindings["apps.actions"].handler(
         ctx,
-        {
-            "action": "invoke",
-            "app_id": "rocko-app-manager",
-            "tool": "save_workspace_state",
-            "arguments": {"workspace_note": "From agent binding"},
-        },
+        MappingProxyType(
+            {
+                "action": "invoke",
+                "app_id": "rocko-app-manager",
+                "tool": "save_workspace_state",
+                "arguments": MappingProxyType(
+                    {
+                        "workspace_note": "From agent binding",
+                        "bookmarks": (MappingProxyType({"repo": "aivrar/AgentRocko", "kind": "rocko-app"}),),
+                    }
+                ),
+            }
+        ),
     )
     assert invoked["actor"] == {"kind": "agent", "id": "rocko", "label": "Rocko"}
     assert invoked["state_revision"] == 2
