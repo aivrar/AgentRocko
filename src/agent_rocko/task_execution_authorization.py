@@ -154,7 +154,7 @@ _FILES_FOR_WORKERS_V76 = (
     'and credential folders are always refused.')
 # Source317a: 80 no longer says "allow a repair in deadline_seconds". The lead then sent a limit with every change,
 # and a sent limit was fixed: in TRIAL17B it cut a working repair round. 79 keeps its text.
-_POLICY_VERSION = 85  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow; Wave 15: 84 memory_save; Wave 7: 85 unrestricted_browser opt-in.
+_POLICY_VERSION = 86  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow; Wave 15: 84 memory_save; Wave 7: 85 unrestricted_browser opt-in; 86 Rocko Apps invoke/preflight.
 # Wave 15: 84 adds one own-capsule memory_save per message and says so in its text.
 # The owner chat turn's bounds have one copy, in mediated_model_tools (which also checks saved turns against them).
 OWNER_CHAT_LIMITS = {'max_turns': MAX_OWNER_CHAT_MODEL_TURNS, 'max_total_tool_calls': MAX_OWNER_CHAT_TOOL_CALLS,
@@ -304,6 +304,9 @@ _POLICY_ACTION_DELTAS = (
     # Wave 15: one own-capsule lesson or note per message (_permits_own_memory_save); inheritance and locks still ask.
     (84, '_ACTIONS_V84', 'add', {'application.orchestrators.manage': {'memory_save'},
                                  _MEMORY_SAVE: {'memory_save'}}),
+    # Rocko Apps v1: allow safe tool invocation and install preflight on already-installed apps under Full auto;
+    # install, remove, scaffold, publish, enable, and disable still require explicit card approval.
+    (86, '_ACTIONS_V86', 'add', {'application.apps.actions': {'invoke', 'preflight', 'install_preview'}}),
 )
 
 
@@ -358,6 +361,7 @@ _ACTIONS_V81 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V81']
 _ACTIONS_V82 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V82']
 _ACTIONS_V83 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V83']
 _ACTIONS_V84 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V84']
+_ACTIONS_V86 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V86']
 
 
 def policy_actions_for_version(policy_version):
@@ -2176,6 +2180,8 @@ class TaskExecutionAuthorization:
                 actions = (actions or frozenset()) | {'model_select', 'capture_skill_candidate', 'message', 'recover_workflow', 'memory_save'}
             if invocation.tool_id == 'application.models.hub.read':
                 actions = _ACTIONS_V42[invocation.tool_id]
+            if invocation.tool_id == 'application.apps.actions':
+                actions = _ACTIONS_V86[invocation.tool_id]
             if invocation.tool_id == 'application.browser.control.effects':
                 from .task_browser_permissions import ACTIONS, UNRESTRICTED_ACTIONS
                 actions = actions | ACTIONS | UNRESTRICTED_ACTIONS
@@ -2185,7 +2191,8 @@ class TaskExecutionAuthorization:
                 actions = (actions | _ACTIONS_V58.get(invocation.tool_id, frozenset())
                            | _ACTIONS_V82.get(invocation.tool_id, frozenset())  # fullread1: own reads.
                            | _ACTIONS_V83.get(invocation.tool_id, frozenset())  # Wave 9: recover_workflow.
-                           | _ACTIONS_V84.get(invocation.tool_id, frozenset()))  # Wave 15: memory_save.
+                           | _ACTIONS_V84.get(invocation.tool_id, frozenset())  # Wave 15: memory_save.
+                           | _ACTIONS_V86.get(invocation.tool_id, frozenset()))  # Rocko Apps invoke/preflight.
             if actions is None:
                 payload, stop = None, 'Execution grant cannot authorize this tool'
             else:

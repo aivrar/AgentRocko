@@ -133,6 +133,7 @@ STANDING_BROWSER_UNRESTRICTED_ACTIONS = frozenset({
     "navigate",
     "snapshot",
     "screenshot",
+    "video.export",
     "interact",
     "download",
     "extract_html",

@@ -11,10 +11,10 @@ from .harness_settings import unrestricted_browser_enabled
 
 
 ACTIONS = frozenset({'session.open', 'session.close', 'navigate', 'snapshot',
-                     'screenshot', 'interact', 'journal'})
+                     'screenshot', 'video.export', 'interact', 'journal'})
 UNRESTRICTED_ACTIONS = frozenset({
     'session.open', 'session.close', 'navigate', 'snapshot',
-    'screenshot', 'interact', 'download', 'extract_html', 'journal',
+    'screenshot', 'video.export', 'interact', 'download', 'extract_html', 'journal',
 })
 
 
