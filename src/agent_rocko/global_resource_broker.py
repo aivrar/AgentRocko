@@ -60,15 +60,22 @@ MAX_RESOURCE_EVENT_PAGE = 1_000
 MAX_PROVIDER_QUOTA_RESERVATIONS = 100_000
 # Terminal history retention. Active, cleanup-required and reserved rows are
 # never pruned; terminal rows go once they are older than the window or beyond
-# the newest-row caps. Each pass deletes at most one batch per table inside one
-# short write transaction so admission never waits behind maintenance.
+# the newest-row caps. Each pass first plans and reads without the write lock, then
+# deletes small chunks in one short, time-bounded write transaction so admission
+# does not wait behind maintenance.
 DEFAULT_RETENTION_DAYS = 7
 DEFAULT_RETAINED_TERMINAL_WORKLOADS = 10_000
 DEFAULT_RETAINED_RESOURCE_EVENTS = 50_000
 DEFAULT_RETAINED_PROVIDER_QUOTA_EVENTS = 50_000
-DEFAULT_RETENTION_BATCH_LIMIT = 500
+DEFAULT_RETENTION_BATCH_LIMIT = 100
 MAX_RETENTION_BATCH_LIMIT = 5_000
 DEFAULT_RETENTION_BUSY_TIMEOUT_MS = 250
+# Longer than SQLite's longest busy-handler sleep (100 ms), so a waiting writer
+# gets the lock between passes.
+DEFAULT_RETENTION_PAUSE_SECONDS = 0.25
+_RETENTION_CHUNK_ROWS = 25
+_RETENTION_WORKLOAD_SCAN = 500
+_RETENTION_LOCK_BUDGET_SECONDS = 0.25
 # Per-connection read speed-ups. A negative cache_size is KiB (16 MiB of page
 # cache). Memory-mapped reads are enabled on POSIX only; Windows keeps
 # ordinary reads.
@@ -237,6 +244,7 @@ class GlobalResourceBroker:
         if pressure_guard is not None and not callable(pressure_guard):
             raise TypeError("pressure_guard must be callable or null")
         self.pressure_guard = pressure_guard
+        self._retention_clock = time.monotonic
         self._released = threading.Condition()
         self._release_count = 0
         self._interactive_waiting = Counter()
@@ -2253,6 +2261,13 @@ class GlobalResourceBroker:
         now_ns = _positive_int(now_ns, "now_ns")
         connection = self._connect()
         try:
+            # An indexed read first: nothing expired means no write lock.
+            if not connection.execute(
+                "SELECT 1 FROM global_resource_workloads "
+                "WHERE status='active' AND expires_at_ns<=? LIMIT 1",
+                (now_ns,),
+            ).fetchall():
+                return ()
             connection.execute("BEGIN IMMEDIATE")
             debug_events = self._expire_locked(connection, now_ns)
             views = tuple(
@@ -2781,7 +2796,7 @@ class GlobalResourceBroker:
         max_passes: int = 1,
         busy_timeout_ms: int = DEFAULT_RETENTION_BUSY_TIMEOUT_MS,
         stop: threading.Event | None = None,
-        pass_pause_seconds: float = 0.05,
+        pass_pause_seconds: float = DEFAULT_RETENTION_PAUSE_SECONDS,
     ) -> dict[str, Any]:
         """Delete bounded batches of old terminal history; never live ownership.
 
@@ -2791,8 +2806,9 @@ class GlobalResourceBroker:
         reservations and the model-load holder are never removed. Events are
         removed only as a contiguous oldest prefix whose boundary is recorded,
         so ``integrity_check`` still proves the retained history is gap-free.
-        Each pass is one short write transaction with at most ``batch_limit``
-        deletions per table; a busy database returns ``status='busy'``.
+        Each pass plans without the write lock, then re-checks and deletes at
+        most ``batch_limit`` rows per table in one time-bounded write
+        transaction; a busy database returns ``status='busy'``.
         """
 
         now_ns = time.time_ns() if now_ns is None else _positive_int(now_ns, "now_ns")
@@ -2837,6 +2853,7 @@ class GlobalResourceBroker:
                     max_quota_events=max_quota_events,
                     batch_limit=batch_limit,
                     busy_timeout_ms=busy_timeout_ms,
+                    stop=stop,
                 )
             except sqlite3.OperationalError as error:
                 text = str(error).lower()
@@ -2867,6 +2884,7 @@ class GlobalResourceBroker:
         max_quota_events: int,
         batch_limit: int,
         busy_timeout_ms: int,
+        stop: threading.Event | None = None,
     ) -> dict[str, int]:
         deleted = {
             "events": 0,
@@ -2879,31 +2897,294 @@ class GlobalResourceBroker:
         connection = self._connect()
         try:
             connection.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+            plan = self._plan_retention(
+                connection,
+                now_ns=now_ns,
+                cutoff_ns=cutoff_ns,
+                max_terminal_workloads=max_terminal_workloads,
+                max_events=max_events,
+                max_quota_events=max_quota_events,
+                batch_limit=batch_limit,
+                stop=stop,
+            )
+            if plan is None:
+                return deleted
             connection.execute("BEGIN IMMEDIATE")
-            head = int(self._meta(connection)["revision"])
+            self._apply_retention_locked(
+                connection,
+                plan,
+                deleted,
+                now_ns=now_ns,
+                cutoff_ns=cutoff_ns,
+                max_events=max_events,
+                stop=stop,
+            )
+            connection.execute("COMMIT")
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+        return deleted
+
+    def _plan_retention(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        now_ns: int,
+        cutoff_ns: int,
+        max_terminal_workloads: int,
+        max_events: int,
+        max_quota_events: int,
+        batch_limit: int,
+        stop: threading.Event | None,
+    ) -> dict[str, Any] | None:
+        """Choose what may be deleted, without the write lock.
+
+        Every statement is autocommit and fully fetched, so no read lock is held
+        between statements. Reading the doomed rows, payloads and index entries
+        here caches their pages before the write transaction starts. Returns
+        ``None`` when nothing is eligible or ``stop`` was set.
+        """
+
+        def read(sql: str, parameters: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+            if stop is not None and stop.is_set():
+                raise InterruptedError
+            return connection.execute(sql, parameters).fetchall()
+
+        def warm(sql: str, lease_id: str) -> None:
+            offset = 0
+            while True:
+                rows = read(sql + " LIMIT ? OFFSET ?",
+                            (lease_id, _RETENTION_CHUNK_ROWS, offset))
+                if len(rows) < _RETENTION_CHUNK_ROWS:
+                    return
+                offset += len(rows)
+
+        try:
+            head = int(read(
+                "SELECT revision FROM global_resource_meta WHERE singleton=1"
+            )[0]["revision"])
+            if stop is not None and stop.is_set():
+                return None
             floor = self._pruned_through_revision(connection)
             retained_events = max(0, head - floor)
+
             next_floor = floor
-            for index, row in enumerate(
-                connection.execute(
+            done = False
+            while not done and next_floor - floor < batch_limit:
+                limit = min(_RETENTION_CHUNK_ROWS, batch_limit - (next_floor - floor))
+                rows = read(
+                    "SELECT sequence,revision,occurred_at_ns,request_id,payload_json "
+                    "FROM global_resource_events WHERE revision>? ORDER BY revision LIMIT ?",
+                    (next_floor, limit),
+                )
+                done = len(rows) < limit
+                for row in rows:
+                    revision = int(row["revision"])
+                    if revision != next_floor + 1 or not (
+                        int(row["occurred_at_ns"]) < cutoff_ns
+                        or retained_events - (next_floor - floor) > max_events
+                    ):
+                        done = True
+                        break
+                    read(
+                        "SELECT sequence FROM global_resource_events "
+                        "WHERE request_id=? AND sequence=?",
+                        (row["request_id"], row["sequence"]),
+                    )
+                    next_floor = revision
+
+            terminal_count = int(read(
+                "SELECT COUNT(*) FROM global_resource_workloads "
+                "WHERE status IN ('released','expired','revoked')"
+            )[0][0])
+            over_cap = max(0, terminal_count - max_terminal_workloads)
+            scanned: list[str] = []
+            workloads: list[tuple[int, str]] = []
+            scan_limit = max(batch_limit, _RETENTION_WORKLOAD_SCAN)
+            done = False
+            while not done and len(scanned) < scan_limit and len(workloads) < batch_limit:
+                limit = min(_RETENTION_CHUNK_ROWS, scan_limit - len(scanned))
+                rows = read(
+                    "SELECT request_id,lease_id,terminal_at_ns FROM global_resource_workloads "
+                    "WHERE status IN ('released','expired','revoked') "
+                    "ORDER BY terminal_at_ns,fencing_token LIMIT ? OFFSET ?",
+                    (limit, len(scanned)),
+                )
+                done = len(rows) < limit
+                for row in rows:
+                    index = len(scanned)
+                    if len(workloads) >= batch_limit or not (
+                        int(row["terminal_at_ns"]) < cutoff_ns or index < over_cap
+                    ):
+                        done = True
+                        break
+                    lease_id, request_id = row["lease_id"], row["request_id"]
+                    scanned.append(lease_id)
+                    if read(
+                        "SELECT 1 FROM global_resource_model_load WHERE lease_id=?",
+                        (lease_id,),
+                    ) or read(
+                        "SELECT 1 FROM global_resource_events "
+                        "WHERE request_id=? AND revision>? LIMIT 1",
+                        (request_id, next_floor),
+                    ) or self._retention_owned(read, lease_id, now_ns):
+                        continue
+                    workloads.append((index, lease_id))
+                    stored = read(
+                        "SELECT * FROM global_resource_workloads WHERE request_id=?",
+                        (request_id,),
+                    )
+                    if stored:
+                        read(
+                            "SELECT fencing_token FROM global_resource_workloads "
+                            "WHERE fencing_token=?",
+                            (stored[0]["fencing_token"],),
+                        )
+                    warm("SELECT * FROM global_resource_processes WHERE lease_id=?", lease_id)
+                    warm("SELECT * FROM global_resource_activities WHERE lease_id=?", lease_id)
+                    warm("SELECT * FROM global_provider_quota_reservations WHERE lease_id=?",
+                         lease_id)
+                    warm("SELECT * FROM global_provider_quota_events WHERE lease_id=?", lease_id)
+
+            quota_count = int(read(
+                "SELECT COUNT(*) FROM global_provider_quota_events"
+            )[0][0])
+            quota_over_cap = max(0, quota_count - max_quota_events)
+            quota: list[int] = []
+            done = False
+            while not done and len(quota) < batch_limit:
+                limit = min(_RETENTION_CHUNK_ROWS, batch_limit - len(quota))
+                rows = read(
+                    "SELECT sequence,occurred_at_ns,lease_id,payload_json "
+                    "FROM global_provider_quota_events WHERE sequence>? "
+                    "ORDER BY sequence LIMIT ?",
+                    (quota[-1] if quota else 0, limit),
+                )
+                done = len(rows) < limit
+                for row in rows:
+                    if not (int(row["occurred_at_ns"]) < cutoff_ns
+                            or len(quota) < quota_over_cap):
+                        done = True
+                        break
+                    read(
+                        "SELECT sequence FROM global_provider_quota_events "
+                        "WHERE lease_id=? AND sequence=?",
+                        (row["lease_id"], row["sequence"]),
+                    )
+                    quota.append(int(row["sequence"]))
+        except InterruptedError:
+            return None
+        if next_floor == floor and not workloads and not quota:
+            return None
+        return {
+            "floor": floor,
+            "next_floor": next_floor,
+            "over_cap": over_cap,
+            "scanned": scanned,
+            "workloads": workloads,
+            "quota": quota,
+            "quota_over_cap": quota_over_cap,
+        }
+
+    @staticmethod
+    def _retention_owned(
+        read: Callable[[str, tuple[Any, ...]], Sequence[Any]],
+        lease_id: str,
+        now_ns: int,
+    ) -> bool:
+        """Live ownership, or a quota window still counting this lease."""
+        return bool(read(
+            """
+            SELECT 1 FROM global_resource_processes
+             WHERE lease_id=? AND status<>'stopped'
+            UNION ALL
+            SELECT 1 FROM global_resource_activities
+             WHERE lease_id=? AND status<>'stopped'
+            UNION ALL
+            SELECT 1 FROM global_provider_quota_reservations
+             WHERE lease_id=? AND window_end_ns>?
+            LIMIT 1
+            """,
+            (lease_id, lease_id, lease_id, now_ns),
+        ))
+
+    def _apply_retention_locked(
+        self,
+        connection: sqlite3.Connection,
+        plan: Mapping[str, Any],
+        deleted: dict[str, int],
+        *,
+        now_ns: int,
+        cutoff_ns: int,
+        max_events: int,
+        stop: threading.Event | None,
+    ) -> None:
+        """Re-check the plan against current rows and delete it in small chunks.
+
+        No chunk starts after the lock budget is spent, except the first. Each
+        chunk leaves the database consistent, so a partial result commits.
+        """
+
+        started = self._retention_clock()
+        chunks = 0
+
+        def may_start() -> bool:
+            if not chunks:
+                return True
+            if stop is not None and stop.is_set():
+                return False
+            return self._retention_clock() - started < _RETENTION_LOCK_BUDGET_SECONDS
+
+        def read(sql: str, parameters: tuple[Any, ...]) -> list[sqlite3.Row]:
+            return connection.execute(sql, parameters).fetchall()
+
+        # A count taken before the lock is stale if another pruner removed rows.
+        over_cap = plan["over_cap"]
+        scanned = plan["scanned"]
+        for offset in range(0, len(scanned) if over_cap else 0, _RETENTION_CHUNK_ROWS):
+            chunk = scanned[offset:offset + _RETENTION_CHUNK_ROWS]
+            marks = ",".join("?" * len(chunk))
+            if len(read(
+                f"SELECT lease_id FROM global_resource_workloads WHERE lease_id IN ({marks})",
+                tuple(chunk),
+            )) != len(chunk):
+                over_cap = 0
+                break
+        quota = plan["quota"]
+        quota_over_cap = plan["quota_over_cap"]
+        if quota and not read(
+            "SELECT 1 FROM global_provider_quota_events WHERE sequence=?", (quota[0],)
+        ):
+            quota_over_cap = 0
+
+        floor = self._pruned_through_revision(connection)
+        if floor == plan["floor"]:
+            retained_events = max(0, int(self._meta(connection)["revision"]) - floor)
+            current = floor
+            while current < plan["next_floor"] and may_start():
+                next_floor = current
+                for row in read(
                     "SELECT revision,occurred_at_ns FROM global_resource_events "
-                    "WHERE revision>? ORDER BY revision LIMIT ?",
-                    (floor, batch_limit),
-                ).fetchall()
-            ):
-                revision = int(row["revision"])
-                if revision != next_floor + 1:
-                    break  # never prune across an unexplained gap
-                if not (
-                    int(row["occurred_at_ns"]) < cutoff_ns
-                    or retained_events - index > max_events
+                    "WHERE revision>? AND revision<=? ORDER BY revision LIMIT ?",
+                    (current, plan["next_floor"], _RETENTION_CHUNK_ROWS),
                 ):
+                    revision = int(row["revision"])
+                    if revision != next_floor + 1:
+                        break  # never prune across an unexplained gap
+                    if not (
+                        int(row["occurred_at_ns"]) < cutoff_ns
+                        or retained_events - (next_floor - floor) > max_events
+                    ):
+                        break
+                    next_floor = revision
+                if next_floor == current:
                     break
-                next_floor = revision
-            if next_floor > floor:
-                deleted["events"] = connection.execute(
+                deleted["events"] += connection.execute(
                     "DELETE FROM global_resource_events WHERE revision>? AND revision<=?",
-                    (floor, next_floor),
+                    (current, next_floor),
                 ).rowcount
                 connection.execute(
                     """
@@ -2916,59 +3197,38 @@ class GlobalResourceBroker:
                     """,
                     (next_floor, now_ns),
                 )
+                current = next_floor
+                chunks += 1
 
-            terminal_count = int(
-                connection.execute(
-                    "SELECT COUNT(*) FROM global_resource_workloads "
-                    "WHERE status IN ('released','expired','revoked')"
-                ).fetchone()[0]
-            )
-            over_cap = max(0, terminal_count - max_terminal_workloads)
-            candidates = connection.execute(
-                """
-                SELECT request_id,lease_id,terminal_at_ns
-                  FROM global_resource_workloads
-                 WHERE status IN ('released','expired','revoked')
-                 ORDER BY terminal_at_ns,fencing_token
-                 LIMIT ?
-                """,
-                (batch_limit,),
-            ).fetchall()
-            for index, row in enumerate(candidates):
-                if not (int(row["terminal_at_ns"]) < cutoff_ns or index < over_cap):
-                    break
-                lease_id = row["lease_id"]
-                request_id = row["request_id"]
-                if self._model_load_row(connection, lease_id) is not None:
+        workloads = plan["workloads"]
+        for offset in range(0, len(workloads), _RETENTION_CHUNK_ROWS):
+            if not may_start():
+                break
+            for index, lease_id in workloads[offset:offset + _RETENTION_CHUNK_ROWS]:
+                row = connection.execute(
+                    "SELECT request_id,status,terminal_at_ns "
+                    "FROM global_resource_workloads WHERE lease_id=?",
+                    (lease_id,),
+                ).fetchone()
+                if (
+                    row is None
+                    or row["status"] not in _TERMINAL_WORKLOAD_STATUSES
+                    or not (int(row["terminal_at_ns"]) < cutoff_ns or index < over_cap)
+                    or self._model_load_row(connection, lease_id) is not None
+                    or read(
+                        "SELECT 1 FROM global_resource_events WHERE request_id=? LIMIT 1",
+                        (row["request_id"],),
+                    )  # its history is still inside the retained window
+                    or self._retention_owned(read, lease_id, now_ns)
+                ):
                     continue
-                if connection.execute(
-                    "SELECT 1 FROM global_resource_events WHERE request_id=? LIMIT 1",
-                    (request_id,),
-                ).fetchone() is not None:
-                    continue  # its history is still inside the retained window
-                if connection.execute(
-                    """
-                    SELECT 1 FROM global_resource_processes
-                     WHERE lease_id=? AND status<>'stopped'
-                    UNION ALL
-                    SELECT 1 FROM global_resource_activities
-                     WHERE lease_id=? AND status<>'stopped'
-                    UNION ALL
-                    SELECT 1 FROM global_provider_quota_reservations
-                     WHERE lease_id=? AND window_end_ns>?
-                    LIMIT 1
-                    """,
-                    (lease_id, lease_id, lease_id, now_ns),
-                ).fetchone() is not None:
-                    continue  # live ownership or a quota window still counting it
-                deleted["processes"] += connection.execute(
-                    "DELETE FROM global_resource_processes WHERE lease_id=?",
-                    (lease_id,),
-                ).rowcount
-                deleted["activities"] += connection.execute(
-                    "DELETE FROM global_resource_activities WHERE lease_id=?",
-                    (lease_id,),
-                ).rowcount
+                for key, table in (
+                    ("processes", "global_resource_processes"),
+                    ("activities", "global_resource_activities"),
+                ):
+                    deleted[key] += connection.execute(
+                        f"DELETE FROM {table} WHERE lease_id=?", (lease_id,)
+                    ).rowcount
                 reservations = connection.execute(
                     "DELETE FROM global_provider_quota_reservations WHERE lease_id=?",
                     (lease_id,),
@@ -2980,45 +3240,37 @@ class GlobalResourceBroker:
                         "SET reservation_count=reservation_count-? WHERE singleton=1",
                         (reservations,),
                     )
-                deleted["provider_quota_events"] += connection.execute(
+                removed = connection.execute(
                     "DELETE FROM global_provider_quota_events WHERE lease_id=?",
                     (lease_id,),
                 ).rowcount
+                deleted["provider_quota_events"] += removed
+                quota_over_cap = max(0, quota_over_cap - removed)
                 deleted["workloads"] += connection.execute(
-                    "DELETE FROM global_resource_workloads WHERE request_id=?",
-                    (request_id,),
+                    "DELETE FROM global_resource_workloads WHERE lease_id=?",
+                    (lease_id,),
                 ).rowcount
+            chunks += 1
 
-            quota_event_count = int(
-                connection.execute(
-                    "SELECT COUNT(*) FROM global_provider_quota_events"
-                ).fetchone()[0]
-            )
-            quota_over_cap = max(0, quota_event_count - max_quota_events)
-            quota_sequences = []
-            for index, row in enumerate(
-                connection.execute(
-                    "SELECT sequence,occurred_at_ns FROM global_provider_quota_events "
-                    "ORDER BY sequence LIMIT ?",
-                    (batch_limit,),
-                ).fetchall()
+        position = 0
+        while quota and may_start():
+            last = None
+            for row in read(
+                "SELECT sequence,occurred_at_ns FROM global_provider_quota_events "
+                "WHERE sequence<=? ORDER BY sequence LIMIT ?",
+                (quota[-1], _RETENTION_CHUNK_ROWS),
             ):
-                if not (int(row["occurred_at_ns"]) < cutoff_ns or index < quota_over_cap):
+                if not (int(row["occurred_at_ns"]) < cutoff_ns
+                        or position < quota_over_cap):
                     break
-                quota_sequences.append(int(row["sequence"]))
-            if quota_sequences:
-                deleted["provider_quota_events"] += connection.execute(
-                    "DELETE FROM global_provider_quota_events WHERE sequence<=?",
-                    (quota_sequences[-1],),
-                ).rowcount
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
-        return deleted
+                last = int(row["sequence"])
+                position += 1
+            if last is None:
+                break
+            deleted["provider_quota_events"] += connection.execute(
+                "DELETE FROM global_provider_quota_events WHERE sequence<=?", (last,)
+            ).rowcount
+            chunks += 1
 
     def _exclusive_workspace_rejection_locked(
         self,

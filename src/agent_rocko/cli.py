@@ -1386,7 +1386,7 @@ def _follow_log_settings(operation_log: OperationDebugLog, history_days: int, st
 RESOURCE_RETENTION_FIRST_DELAY_SECONDS = 60.0
 RESOURCE_RETENTION_INTERVAL_SECONDS = 3600.0
 RESOURCE_RETENTION_BUSY_RETRY_SECONDS = 300.0
-RESOURCE_RETENTION_PASSES = 20
+RESOURCE_RETENTION_PASSES = 100
 
 
 def _start_resource_retention(broker: Any, stop: threading.Event) -> threading.Thread | None:
