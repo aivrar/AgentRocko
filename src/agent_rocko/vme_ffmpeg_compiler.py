@@ -2231,12 +2231,18 @@ def _focus_rect_filters(
     ramp_out = "1" if ease_out <= 0.001 else f"({ramp_out_u}*{ramp_out_u}*(3-2*{ramp_out_u}))"
     prog = f"({ramp_in}*{ramp_out})"
     scale_expr = f"(1+({zoom - 1.0:.6f})*{prog})"
+    scaled_w = f"max({width}\\,trunc({width}*{scale_expr}/2)*2)"
+    scaled_h = f"max({height}\\,trunc({height}*{scale_expr}/2)*2)"
+    # FFmpeg's vf_crop keeps iw/ih fixed to config_input dimensions even when
+    # upstream scale=...:eval=frame changes frame size per frame, which would
+    # clamp min(iw-width, ...) to 0 (top-left). Compute crop offsets against the
+    # animated scaled dimensions directly so focus_rect tracks (cx, cy) cleanly.
     return [
         f"scale=w='max({width}\\,trunc(iw*{scale_expr}/2)*2)':"
         f"h='max({height}\\,trunc(ih*{scale_expr}/2)*2)':flags=lanczos:eval=frame",
         f"crop=w={width}:h={height}:"
-        f"x='max(0\\,min(iw-{width}\\,({cx:.6f}*iw-{width}/2)*{prog}))':"
-        f"y='max(0\\,min(ih-{height}\\,({cy:.6f}*ih-{height}/2)*{prog}))'",
+        f"x='max(0\\,min({scaled_w}-{width}\\,({cx:.6f}*{scaled_w}-{width}/2)*{prog}))':"
+        f"y='max(0\\,min({scaled_h}-{height}\\,({cy:.6f}*{scaled_h}-{height}/2)*{prog}))'",
     ]
 
 
