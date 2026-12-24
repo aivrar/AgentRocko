@@ -348,17 +348,57 @@ class RockoAppsRuntimeResolver:
                 if Path(p).is_dir()
             )
         candidates: list[str] = []
+
+        def _add(path: Path) -> None:
+            if path.is_dir():
+                resolved = str(path.resolve())
+                if resolved not in candidates:
+                    candidates.append(resolved)
+
         if self.state_root is not None:
             comp_root = self.state_root / "components"
             if comp_root.is_dir():
-                for child in sorted(comp_root.rglob("site-packages")):
-                    if child.is_dir():
-                        resolved = str(child.resolve())
-                        if resolved not in candidates:
-                            candidates.append(resolved)
+                # 1. Fast O(1) lookup of Rocko's active shared Python environment via selected.json
+                py_env_root = comp_root / "runtime" / ".python-env"
+                selected_file = py_env_root / "selected.json"
+                if selected_file.is_file():
+                    try:
+                        sel = json.loads(selected_file.read_text(encoding="utf-8"))
+                        env_id = str(sel.get("environment") or "").strip() if isinstance(sel, Mapping) else ""
+                        if env_id and "/" not in env_id and "\\" not in env_id and env_id not in {".", ".."}:
+                            env_dir = py_env_root / env_id
+                            lib_dir = env_dir / "lib"
+                            if lib_dir.is_dir():
+                                py_sites = [
+                                    p for p in sorted(lib_dir.glob("python*/site-packages")) if p.is_dir()
+                                ]
+                                if py_sites:
+                                    for sp in py_sites:
+                                        _add(sp)
+                                else:
+                                    _add(lib_dir)
+                            _add(env_dir / "Lib" / "site-packages")
+                    except Exception:
+                        pass
+
+                # 2. Shallow, bounded check for component-local site-packages (never rglob caches/envs)
+                skip_top = {"runtime", "transactions", "comfyui", "cache", "tmp"}
+                for child in sorted(comp_root.iterdir()):
+                    if not child.is_dir() or child.is_symlink() or child.name.startswith(".") or child.name in skip_top:
+                        continue
+                    _add(child / "site-packages")
+                    _add(child / "Lib" / "site-packages")
+                    _add(child / ".venv" / "Lib" / "site-packages")
+                    for lib_parent in (child / "lib", child / ".venv" / "lib"):
+                        if lib_parent.is_dir():
+                            for py_dir in sorted(lib_parent.iterdir()):
+                                if py_dir.is_dir() and py_dir.name.startswith("python"):
+                                    _add(py_dir / "site-packages")
         return tuple(candidates)
 
-    def resolve_components(self, manifest: RockoAppManifest) -> ComponentResolution:
+    def resolve_components(
+        self, manifest: RockoAppManifest, *, include_site_paths: bool = True
+    ) -> ComponentResolution:
         if manifest.tier == 0 or manifest.isolate_from_shared:
             return ComponentResolution(installed=(), missing=(), shared_site_paths=())
         installed_map = self._discover_installed_component_map()
@@ -379,7 +419,11 @@ class RockoAppsRuntimeResolver:
                         },
                     }
                 )
-        shared_paths = self._discover_shared_site_paths() if installed_list else ()
+        shared_paths = (
+            self._discover_shared_site_paths()
+            if (include_site_paths and installed_list)
+            else ()
+        )
         return ComponentResolution(
             installed=tuple(installed_list),
             missing=tuple(missing_list),

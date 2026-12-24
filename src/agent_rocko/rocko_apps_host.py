@@ -654,7 +654,7 @@ class RockoAppsHost:
     ) -> dict[str, Any]:
         manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_dir.name)
         receipt = self._read_install_receipt(app_dir)
-        comp_res = self.resolver.resolve_components(manifest).as_dict()
+        comp_res = self.resolver.resolve_components(manifest, include_site_paths=False).as_dict()
         db_path = app_dir / "data" / "app.sqlite3"
         state_info = _read_app_state(db_path) if (include_state or db_path.is_file()) else None
         status = (
@@ -940,7 +940,7 @@ class RockoAppsHost:
                             f"Declared Python entrypoint '{manifest.python.entrypoint}' is missing",
                         )
                 digest = compute_directory_digest(staging_dir)
-                comp_res = self.resolver.resolve_components(manifest).as_dict()
+                comp_res = self.resolver.resolve_components(manifest, include_site_paths=False).as_dict()
                 now = time.time()
                 plan = _StagedPlan(
                     plan_id=op_id,
@@ -1437,7 +1437,7 @@ class RockoAppsHost:
 
             # Python handler (Tiers 1 & 2) — prepare under lock, then execute WITHOUT holding self._lock
             validated_args = validate_tool_arguments(tool_spec.input_schema, args)
-            comp_res = self.resolver.resolve_components(manifest)
+            comp_res = self.resolver.resolve_components(manifest, include_site_paths=False)
             if comp_res.missing:
                 raise RockoAppError(
                     "apps.missing_components",
@@ -1626,7 +1626,7 @@ class RockoAppsHost:
                     status=400,
                 )
             validated_args = validate_tool_arguments(tool_spec.input_schema, args)
-            comp_res = self.resolver.resolve_components(manifest)
+            comp_res = self.resolver.resolve_components(manifest, include_site_paths=False)
             if comp_res.missing:
                 raise RockoAppError(
                     "apps.missing_components",

@@ -754,3 +754,65 @@ def test_gpu_resources_contract_validation() -> None:
     with pytest.raises(RockoAppError) as exc:
         validate_manifest_dict(base)
     assert "gpu.use" in exc.value.message
+
+
+def test_discover_shared_site_paths_is_bounded_and_uses_selected_python_env(tmp_path: Path) -> None:
+    """Shared site discovery must resolve selected.json in O(1) and never rglob cache trees."""
+    comp_root = tmp_path / "components"
+    py_env = comp_root / "runtime" / ".python-env" / "envabc123" / "lib"
+    py_env.mkdir(parents=True)
+    (comp_root / "runtime" / ".python-env" / "selected.json").write_text(
+        json.dumps({"environment": "envabc123"}), encoding="utf-8"
+    )
+    # Plant a fake site-packages inside .python-env-cache that an unbounded rglob would hit
+    cache_sp = comp_root / "runtime" / ".python-env-cache" / "wheels" / "site-packages"
+    cache_sp.mkdir(parents=True)
+    # Plant a legitimate component-local site-packages
+    comp_sp = comp_root / "audio-pack" / "lib" / "python3.14" / "site-packages"
+    comp_sp.mkdir(parents=True)
+
+    (comp_root / "installed-state.json").write_text(
+        json.dumps({"components": {"omni.ace-step": {"status": "installed", "version": "1.5"}}}),
+        encoding="utf-8",
+    )
+
+    resolver = RockoAppsRuntimeResolver(state_root=tmp_path)
+    paths = resolver._discover_shared_site_paths()
+    assert str(py_env.resolve()) in paths
+    assert str(comp_sp.resolve()) in paths
+    assert str(cache_sp.resolve()) not in paths
+
+    manifest = validate_manifest_dict(
+        {
+            "schema_version": 1,
+            "app_id": "fast-list-app",
+            "name": "Fast List App",
+            "version": "0.1.0",
+            "description": "Checks include_site_paths=False skips filesystem scan.",
+            "tier": 1,
+            "uses_rocko_components": ["omni.ace-step"],
+            "isolate_from_shared": False,
+            "python": {"version": "3.14.7", "entrypoint": "src/main.py", "requirements": []},
+            "ui": {"entrypoint": "ui/index.html"},
+            "permissions": ["component.use"],
+            "tools": [
+                {
+                    "name": "ping",
+                    "description": "Ping",
+                    "handler": "python",
+                    "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "output_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+                    "permissions": ["component.use"],
+                }
+            ],
+            "source": {"kind": "local"},
+        }
+    )
+    res_fast = resolver.resolve_components(manifest, include_site_paths=False)
+    assert len(res_fast.installed) == 1
+    assert res_fast.missing == ()
+    assert res_fast.shared_site_paths == ()
+
+    res_full = resolver.resolve_components(manifest, include_site_paths=True)
+    assert str(py_env.resolve()) in res_full.shared_site_paths
+
