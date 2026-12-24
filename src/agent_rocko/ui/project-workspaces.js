@@ -920,7 +920,7 @@ export function createKeyColorInspector({ clip, state = {}, busy = false, onPrep
 }
 
 const MANUAL_BEAT_TARGET_LABELS = Object.freeze({
-  "light_flash.strength": "Light flash", "vignette.radius": "Vignette radius",
+  "light_flash.strength": "Light flash", "highlight_pop.strength": "Highlight pop (dark-safe)", "vignette.radius": "Vignette radius",
   "brightness_contrast.strength": "Brightness / contrast", "exposure.strength": "Exposure",
   "saturate.strength": "Saturation", "hue_shift.strength": "Hue shift",
   "strobe.strength": "Strobe", "vignette.strength": "Vignette strength", "rgb_jitter.strength": "RGB jitter",
@@ -936,7 +936,7 @@ const MANUAL_BEAT_TARGET_LABELS = Object.freeze({
   "transform.x": "Horizontal position", "transform.y": "Vertical position", "transform.rotation": "Rotation"
 });
 const BEAT_TARGET_DEFAULTS = Object.freeze({
-  "light_flash.strength": [0, 1, 0, 1.5], "vignette.radius": [0, 1, 0, 2],
+  "light_flash.strength": [0, 1, 0, 1.5], "highlight_pop.strength": [0, 0.55, 0, 1.6], "vignette.radius": [0, 1, 0, 2],
   "brightness_contrast.strength": [1, 0.32, 0, 2], "exposure.strength": [1, 0.35, 0, 2],
   "saturate.strength": [0.2, 0.35, 0, 2], "hue_shift.strength": [1, 0.25, 0, 2],
   "strobe.strength": [0, 1.1, 0, 2], "vignette.strength": [0, 1.1, 0, 2],
@@ -1160,7 +1160,7 @@ export function createClipTransformInspector({ clip, state = {}, busy = false, o
 }
 
 // Whole presets accepted by the compiler; their numeric targets stay server-owned.
-const VISUAL_BEAT_PRESETS = ["club_flash", "club_strobe", "drop_flash", "focus_blur", "grain_kick",
+const VISUAL_BEAT_PRESETS = ["studio_punch", "neon_pop", "smooth_breathe", "club_flash", "club_strobe", "drop_flash", "focus_blur", "grain_kick",
   "soft_pulse", "kick_flash", "bass_bounce", "kick_punch_zoom", "snare_slide", "wobble", "offscreen_hit", "beat_fade"];
 const effectAnimationId = value => String(value?.effect_id ?? value?.effectId ?? value?.id ?? "");
 
