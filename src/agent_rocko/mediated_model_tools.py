@@ -1354,7 +1354,7 @@ class MediatedModelToolTurnRunner:
             expected["same_target_cas_batch_feedback"] = 1
         if "promoted_schema_ceiling" in marker.payload:
             value = marker.payload["promoted_schema_ceiling"]
-            if type(value) is not int or value != 1 or version < 40 or self.native_tool_owner:
+            if type(value) is not int or value != 1 or version < 46 or self.native_tool_owner:
                 raise MediatedModelToolTurnIndeterminate("invalid saved promoted-schema ceiling policy")
             expected["promoted_schema_ceiling"] = value
         if "preferred_tool_ids" in marker.payload:
@@ -1588,7 +1588,7 @@ class MediatedModelToolTurnRunner:
                                      and not self.native_tool_owner
                                      and not isinstance(self.provider, NativeCliModelAdapter) else {}),
                                   **({"promoted_schema_ceiling": 1}
-                                     if CURRENT_CONTEXT_VERSION >= 40 and not self.native_tool_owner else {}),
+                                     if CURRENT_CONTEXT_VERSION >= 46 and not self.native_tool_owner else {}),
                                   "same_target_cas_batch_feedback": 1,
                                   "decode_string_arguments": 1,  # Source248: saved, so older runs replay as they ran.
                                   "empty_response_retries": 1,

@@ -141,7 +141,14 @@ function el(tag, className, text) {
 }
 
 function unwrapResult(response) {
-  if (response && typeof response === "object" && "result" in response && response.result !== undefined) {
+  if (
+    response &&
+    typeof response === "object" &&
+    "result" in response &&
+    response.result !== undefined &&
+    !("app_id" in response) &&
+    !("job_id" in response)
+  ) {
     return response.result;
   }
   return response;
