@@ -300,6 +300,47 @@ class VmeProPromoUpgradesTest(unittest.TestCase):
             self.assertEqual(project["timeline"]["clips"][0]["type"], "image")
             self.assertEqual(inverse["type"], "remove_media")
 
+    def test_studio_beat_presets_ease_out_curve_and_highlight_pop_compile(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_path = Path(td)
+            media_bin = [{"media_id": "m-img", "artifact_id": "sha256:" + "d" * 64, "media_type": "image/png"}]
+            clips = [
+                {
+                    "id": "c1",
+                    "type": "image",
+                    "media_id": "m-img",
+                    "track": 0,
+                    "timeline_start": 0.0,
+                    "in_time": 0.0,
+                    "out_time": 4.0,
+                    "duration": 4.0,
+                }
+            ]
+            project = _dummy_project_with_clips(clips, media_bin, tracks=[{"track": 0, "type": "video", "name": "V"}])
+            project["timeline"]["beat_sources"] = [
+                {"id": "grid", "mode": "manual_bpm", "bpm": 128.0, "offset": 0.0, "duration": 4.0, "time_signature": [4, 4]}
+            ]
+            project["timeline"]["beat_reactors"] = [
+                {
+                    "id": "br_studio",
+                    "enabled": True,
+                    "source_id": "grid",
+                    "scope": "clip",
+                    "target_clip_id": "c1",
+                    "preset": "studio_punch",
+                    "triggers": {"beat_filter": "all", "division": "beat", "phase_offset": 0.0, "min_strength": 0.0},
+                    "response": {"attack": 0.06, "release": 0.28, "smooth": 0.2, "intensity": 1.0, "randomness": 0.0, "curve": "ease_out"},
+                }
+            ]
+            probes = {"m-img": VmeMediaProbe("sha256:" + "d" * 64, True, False, 1920, 1080, None, None)}
+            paths = {"m-img": str(tmp_path / "hero.png")}
+            plan = compile_vme_ffmpeg_plan(project, probes=probes, source_paths=paths, output_path=tmp_path / "out.mp4")
+            fg = plan.filter_complex
+            self.assertIn("eq=gamma='1+0.28*(", fg)
+            self.assertIn("flags=lanczos:eval=frame", fg)
+            self.assertIn("*(3-2*", fg)
+            self.assertNotIn("eq=brightness='min(0.95", fg)
+
 
 if __name__ == "__main__":
     unittest.main()

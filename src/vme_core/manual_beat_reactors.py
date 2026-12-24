@@ -38,6 +38,7 @@ MANUAL_BEAT_EFFECT_TARGETS = frozenset(
     {
         "brightness_contrast.strength",
         "exposure.strength",
+        "highlight_pop.strength",
         "hue_shift.strength",
         "light_flash.strength",
         "rgb_jitter.strength",
@@ -277,6 +278,49 @@ MANUAL_BEAT_PRESETS: dict[str, tuple[dict[str, float | str], ...]] = {
             "max": 2.0,
         },
     ),
+    "studio_punch": (
+        {
+            "property": "transform.scale",
+            "base": 1.0,
+            "amount": 0.042,
+            "min": 0.95,
+            "max": 1.15,
+            "mix_mode": "multiply",
+        },
+        {
+            "property": "highlight_pop.strength",
+            "base": 0.0,
+            "amount": 0.55,
+            "min": 0.0,
+            "max": 1.5,
+        },
+    ),
+    "neon_pop": (
+        {
+            "property": "highlight_pop.strength",
+            "base": 0.0,
+            "amount": 0.72,
+            "min": 0.0,
+            "max": 1.5,
+        },
+    ),
+    "smooth_breathe": (
+        {
+            "property": "transform.scale",
+            "base": 1.0,
+            "amount": 0.028,
+            "min": 0.96,
+            "max": 1.10,
+            "mix_mode": "multiply",
+        },
+        {
+            "property": "highlight_pop.strength",
+            "base": 0.0,
+            "amount": 0.30,
+            "min": 0.0,
+            "max": 1.2,
+        },
+    ),
 }
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$")
@@ -323,7 +367,8 @@ _REACTOR_FIELDS = frozenset(
     }
 )
 _TRIGGER_FIELDS = frozenset({"beat_filter", "division", "phase_offset", "min_strength"})
-_RESPONSE_FIELDS = frozenset({"attack", "release", "smooth", "intensity", "randomness"})
+_RESPONSE_FIELDS = frozenset({"attack", "release", "smooth", "intensity", "randomness", "curve"})
+_RESPONSE_CURVES = frozenset({"linear", "ease_out"})
 _TARGET_FIELDS = frozenset({"property", "base", "amount", "min", "max", "mix_mode"})
 _CANONICAL_FIXED_TARGET_CONTROLS = {
     "rgb_jitter.strength": (0.0, 1.1, 0.0, 1.7, "override"),
@@ -392,6 +437,7 @@ class ManualBeatReactor:
     intensity: float
     targets: tuple[ManualBeatTarget, ...]
     preset: str = ""
+    curve: str = "linear"
 
 
 @dataclass(frozen=True, slots=True)
@@ -914,6 +960,11 @@ def _reactor(raw: Mapping[str, Any], field: str, origin: str) -> ManualBeatReact
         raise ManualBeatReactorError(
             f"{field}.response.randomness is unavailable in deterministic compilation"
         )
+    curve = str(response.get("curve", "linear") or "linear").strip().lower()
+    if curve not in _RESPONSE_CURVES:
+        raise ManualBeatReactorError(
+            f"{field}.response.curve must be one of {sorted(_RESPONSE_CURVES)}"
+        )
     return ManualBeatReactor(
         reactor_id,
         enabled,
@@ -931,6 +982,7 @@ def _reactor(raw: Mapping[str, Any], field: str, origin: str) -> ManualBeatReact
         intensity,
         targets,
         preset,
+        curve,
     )
 
 
@@ -983,8 +1035,14 @@ def _envelope(
         "t" if timeline_time or abs(clip_start) <= 1e-9 else f"(t+{_fmt(clip_start)})"
     )
     position = f"mod({_subtract_time(time_var, offset)}\\,{_fmt(period)})"
-    rise = f"({position})/{_fmt(attack)}"
-    fall = f"1-(({position})-{_fmt(attack)})/{_fmt(release)}"
+    if reactor.curve == "ease_out":
+        rise_u = f"(({position})/{_fmt(attack)})"
+        rise = f"({rise_u}*{rise_u}*(3-2*{rise_u}))"
+        fall_rem = f"(1-(({position})-{_fmt(attack)})/{_fmt(release)})"
+        fall = f"({fall_rem}*{fall_rem})"
+    else:
+        rise = f"({position})/{_fmt(attack)}"
+        fall = f"1-(({position})-{_fmt(attack)})/{_fmt(release)}"
     envelope = (
         f"if(lt({time_var}\\,{_fmt(offset)})\\,0\\,"
         f"if(lt({position}\\,{_fmt(attack)})\\,{rise}\\,"
@@ -1084,10 +1142,16 @@ def _analyzed_envelopes(
         terms: list[str] = []
         for event_time, strength in selected:
             position = f"({time_var}-{_fmt(event_time)})"
-            rise = f"({position})/{_fmt(reactor.attack)}"
-            fall = (
-                f"1-(({position})-{_fmt(reactor.attack)})/{_fmt(reactor.release)}"
-            )
+            if reactor.curve == "ease_out":
+                rise_u = f"(({position})/{_fmt(reactor.attack)})"
+                rise = f"({rise_u}*{rise_u}*(3-2*{rise_u}))"
+                fall_rem = f"(1-(({position})-{_fmt(reactor.attack)})/{_fmt(reactor.release)})"
+                fall = f"({fall_rem}*{fall_rem})"
+            else:
+                rise = f"({position})/{_fmt(reactor.attack)}"
+                fall = (
+                    f"1-(({position})-{_fmt(reactor.attack)})/{_fmt(reactor.release)}"
+                )
             pulse = (
                 f"if(lt({position}\\,0)\\,0\\,"
                 f"if(lt({position}\\,{_fmt(reactor.attack)})\\,{rise}\\,"

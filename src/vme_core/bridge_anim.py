@@ -47,6 +47,7 @@ BEAT_EFFECT_RENDER_TARGETS = {
     "pixelate.strength",
     "echo_trails.strength",
     "light_flash.strength",
+    "highlight_pop.strength",
     "glow.strength",
     "opacity",
 }
@@ -98,6 +99,7 @@ BEAT_TARGET_DEFAULTS: dict[str, dict[str, float | str]] = {
     "pixelate.strength": {"property": "pixelate.strength", "base": 0.0, "amount": 1.0, "min": 0.0, "max": 1.5, "bound_min": 0.0, "bound_max": 2.0},
     "echo_trails.strength": {"property": "echo_trails.strength", "base": 0.0, "amount": 1.0, "min": 0.0, "max": 1.5, "bound_min": 0.0, "bound_max": 2.0},
     "light_flash.strength": {"property": "light_flash.strength", "base": 0.0, "amount": 1.0, "min": 0.0, "max": 1.5, "bound_min": 0.0, "bound_max": 2.0},
+    "highlight_pop.strength": {"property": "highlight_pop.strength", "base": 0.0, "amount": 0.55, "min": 0.0, "max": 1.6, "bound_min": 0.0, "bound_max": 2.0},
     "glow.strength": {"property": "glow.strength", "base": 0.0, "amount": 1.0, "min": 0.0, "max": 1.6, "bound_min": 0.0, "bound_max": 2.0},
     "opacity": {"property": "opacity", "base": 1.0, "amount": -0.18, "min": 0.2, "max": 1.0, "bound_min": 0.0, "bound_max": 1.0},
     "text.scale": {"property": "text.scale", "base": 1.0, "amount": 0.22, "min": 0.5, "max": 1.8, "bound_min": 0.25, "bound_max": 3.0},

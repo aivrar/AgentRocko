@@ -829,6 +829,15 @@ def _manual_beat_effect_filter(
         )
     if property_name == "exposure.strength":
         return f"eq=brightness='0.28*(({value_expression})-1)':eval=frame"
+    if property_name == "highlight_pop.strength":
+        # Multiplicative gamma/contrast/saturation lift: bright highlights & neon
+        # accents bloom smoothly on the beat while dark backgrounds stay deep black.
+        return (
+            "eq="
+            f"gamma='1+0.28*({value_expression})':"
+            f"contrast='1+0.12*({value_expression})':"
+            f"saturation='1+0.24*({value_expression})':eval=frame"
+        )
     if property_name == "saturate.strength":
         return f"eq=saturation='1+({value_expression})':eval=frame"
     if property_name == "hue_shift.strength":
@@ -2216,8 +2225,10 @@ def _focus_rect_filters(
     ease_out = _bounded(rect.get("ease_out_s", min(0.6, duration * 0.2)), 0.5, 0.0, max(0.05, duration * 0.45))
     cx = rx + rw * 0.5
     cy = ry + rh * 0.5
-    ramp_in = "1" if ease_in <= 0.001 else f"min(1\\,max(0\\,t/{ease_in:.6f}))"
-    ramp_out = "1" if ease_out <= 0.001 else f"min(1\\,max(0\\,({duration:.6f}-t)/{ease_out:.6f}))"
+    ramp_in_u = "1" if ease_in <= 0.001 else f"min(1\\,max(0\\,t/{ease_in:.6f}))"
+    ramp_out_u = "1" if ease_out <= 0.001 else f"min(1\\,max(0\\,({duration:.6f}-t)/{ease_out:.6f}))"
+    ramp_in = "1" if ease_in <= 0.001 else f"({ramp_in_u}*{ramp_in_u}*(3-2*{ramp_in_u}))"
+    ramp_out = "1" if ease_out <= 0.001 else f"({ramp_out_u}*{ramp_out_u}*(3-2*{ramp_out_u}))"
     prog = f"({ramp_in}*{ramp_out})"
     scale_expr = f"(1+({zoom - 1.0:.6f})*{prog})"
     return [
@@ -2364,7 +2375,7 @@ def _visual_chain(
         filters.append(
             "scale="
             f"w='max(2\\,trunc(iw*({scale})*({scale_x})/2)*2)':"
-            f"h='max(2\\,trunc(ih*({scale})*({scale_y})/2)*2)':eval=frame"
+            f"h='max(2\\,trunc(ih*({scale})*({scale_y})/2)*2)':flags=lanczos:eval=frame"
         )
     rotation, rotation_dynamic = _curve(
         clip,
