@@ -6504,7 +6504,7 @@
               "params": {
                 "filename_prefix": "agent-rocko/comet-video",
                 "format": "mp4",
-                "codec": "h264"
+                "format.codec": "h264"
               }
             }
           ],

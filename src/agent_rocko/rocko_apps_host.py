@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import stat
 import subprocess
 import threading
 import time
@@ -91,6 +92,22 @@ _HEAVY_RUNTIME_DIRS = frozenset({
     "models",
     "cache",
 })
+
+
+def _valid_installed_size_bytes(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _dir_mtime_ns(path: Path) -> int | None:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISDIR(st.st_mode):
+        return None
+    return st.st_mtime_ns
 
 
 def _directory_size_bytes(
@@ -587,6 +604,8 @@ class RockoAppsHost:
         self._active_jobs: dict[str, _RunningJobHandle] = {}
         self._active_gpu_leases: dict[str, dict[str, Any]] = {}
         self._plans: dict[str, _StagedPlan] = {}
+        self._total_size_cache: dict[str, tuple[int, int]] = {}
+        self._data_size_cache: dict[str, tuple[int, int]] = {}
         self.apps_root.mkdir(parents=True, exist_ok=True)
         self._recover_interrupted_transactions()
         if auto_seed_manager:
@@ -625,7 +644,7 @@ class RockoAppsHost:
             raise RockoAppError("apps.invalid_request", "app_id escapes apps root")
         return target
 
-    def _read_install_receipt(self, app_dir: Path) -> dict[str, Any]:
+    def _read_existing_install_receipt(self, app_dir: Path) -> dict[str, Any] | None:
         p = app_dir / ".rocko" / "install.json"
         if p.is_file():
             try:
@@ -634,6 +653,12 @@ class RockoAppsHost:
                     return data
             except Exception:
                 pass
+        return None
+
+    def _read_install_receipt(self, app_dir: Path) -> dict[str, Any]:
+        existing = self._read_existing_install_receipt(app_dir)
+        if existing is not None:
+            return existing
         return {
             "schema_version": 1,
             "enabled": True,
@@ -649,14 +674,109 @@ class RockoAppsHost:
             json.dumps(dict(receipt), indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
 
+    def _invalidate_size_cache(self, app_id: str) -> None:
+        with self._lock:
+            self._total_size_cache.pop(app_id, None)
+            self._data_size_cache.pop(app_id, None)
+
+    def _cached_data_size_bytes(self, app_id: str, data_dir: Path) -> int:
+        mtime_ns = _dir_mtime_ns(data_dir)
+        if mtime_ns is None:
+            with self._lock:
+                self._data_size_cache.pop(app_id, None)
+            return 0
+        with self._lock:
+            cached = self._data_size_cache.get(app_id)
+            if cached is not None and cached[0] == mtime_ns:
+                return cached[1]
+        size = _directory_size_bytes(
+            data_dir,
+            exclude_dirs=_HEAVY_RUNTIME_DIRS,
+            max_entries=2000,
+        )
+        with self._lock:
+            self._data_size_cache[app_id] = (mtime_ns, size)
+        return size
+
+    def _cached_total_size_bytes(
+        self,
+        app_id: str,
+        app_dir: Path,
+        existing_receipt: dict[str, Any] | None,
+    ) -> int:
+        recorded = (
+            _valid_installed_size_bytes(existing_receipt.get("installed_size_bytes"))
+            if existing_receipt is not None
+            else None
+        )
+        if recorded is not None:
+            return recorded
+        try:
+            mtime_ns: int | None = os.lstat(app_dir).st_mtime_ns
+        except OSError:
+            mtime_ns = None
+        if mtime_ns is not None:
+            with self._lock:
+                cached = self._total_size_cache.get(app_id)
+                if cached is not None and cached[0] == mtime_ns:
+                    return cached[1]
+        size = _directory_size_bytes(
+            app_dir,
+            exclude_dirs=_HEAVY_RUNTIME_DIRS,
+            max_entries=2000,
+        )
+        if existing_receipt is not None:
+            updated = dict(existing_receipt)
+            updated["installed_size_bytes"] = size
+            try:
+                self._write_install_receipt(app_dir, updated)
+            except OSError:
+                pass
+        try:
+            post_mtime_ns: int | None = os.lstat(app_dir).st_mtime_ns
+        except OSError:
+            post_mtime_ns = mtime_ns
+        if post_mtime_ns is not None:
+            with self._lock:
+                self._total_size_cache[app_id] = (post_mtime_ns, size)
+        return size
+
     def _summarize_installed_app(
         self, app_dir: Path, *, include_state: bool = False
     ) -> dict[str, Any]:
         manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_dir.name)
-        receipt = self._read_install_receipt(app_dir)
+        existing_receipt = self._read_existing_install_receipt(app_dir)
+        receipt = (
+            existing_receipt
+            if existing_receipt is not None
+            else self._read_install_receipt(app_dir)
+        )
         comp_res = self.resolver.resolve_components(manifest, include_site_paths=False).as_dict()
-        db_path = app_dir / "data" / "app.sqlite3"
+        data_dir = app_dir / "data"
+        pre_data_mtime_ns = _dir_mtime_ns(data_dir)
+        cached_data_size: int | None = None
+        if pre_data_mtime_ns is not None:
+            with self._lock:
+                cached = self._data_size_cache.get(manifest.app_id)
+                if cached is not None and cached[0] == pre_data_mtime_ns:
+                    cached_data_size = cached[1]
+        db_path = data_dir / "app.sqlite3"
         state_info = _read_app_state(db_path) if (include_state or db_path.is_file()) else None
+        if cached_data_size is not None:
+            post_data_mtime_ns = _dir_mtime_ns(data_dir)
+            if post_data_mtime_ns is not None:
+                with self._lock:
+                    self._data_size_cache[manifest.app_id] = (
+                        post_data_mtime_ns,
+                        cached_data_size,
+                    )
+                data_size_bytes = cached_data_size
+            else:
+                with self._lock:
+                    self._data_size_cache.pop(manifest.app_id, None)
+                data_size_bytes = 0
+        else:
+            data_size_bytes = self._cached_data_size_bytes(manifest.app_id, data_dir)
         status = (
             "disabled"
             if not receipt.get("enabled", True)
@@ -680,20 +800,9 @@ class RockoAppsHost:
             "missing_components": comp_res["missing_components"],
             "installed_components": comp_res["installed_components"],
             "venv_present": (app_dir / ".venv").is_dir(),
-            "data_size_bytes": _directory_size_bytes(
-                app_dir / "data",
-                exclude_dirs=_HEAVY_RUNTIME_DIRS,
-                max_entries=2000,
-            ),
-            "total_size_bytes": (
-                int(receipt["installed_size_bytes"])
-                if isinstance(receipt.get("installed_size_bytes"), int)
-                and receipt["installed_size_bytes"] >= 0
-                else _directory_size_bytes(
-                    app_dir,
-                    exclude_dirs=_HEAVY_RUNTIME_DIRS,
-                    max_entries=2000,
-                )
+            "data_size_bytes": data_size_bytes,
+            "total_size_bytes": self._cached_total_size_bytes(
+                manifest.app_id, app_dir, existing_receipt
             ),
             "launch_url": f"/apps/{manifest.app_id}/",
             "ui_entrypoint": manifest.ui_entrypoint,
@@ -1054,6 +1163,7 @@ class RockoAppsHost:
                 self._write_install_receipt(plan.staging_dir, receipt)
                 os.replace(plan.staging_dir, target)
                 self._plans.pop(plan_id, None)
+                self._invalidate_size_cache(plan.app_id)
             finally:
                 tx_file.unlink(missing_ok=True)
             return self._summarize_installed_app(target, include_state=False)
@@ -1080,6 +1190,7 @@ class RockoAppsHost:
             receipt["enabled"] = bool(enabled)
             receipt["revision"] = current_rev + 1
             self._write_install_receipt(app_dir, receipt)
+            self._invalidate_size_cache(app_id)
             return self._summarize_installed_app(app_dir, include_state=False)
 
     def remove(
@@ -1116,10 +1227,10 @@ class RockoAppsHost:
                 exclude_dirs=_HEAVY_RUNTIME_DIRS,
                 max_entries=2000,
             )
+            recorded_total = _valid_installed_size_bytes(receipt.get("installed_size_bytes"))
             total_bytes = (
-                int(receipt["installed_size_bytes"])
-                if isinstance(receipt.get("installed_size_bytes"), int)
-                and receipt["installed_size_bytes"] >= 0
+                recorded_total
+                if recorded_total is not None
                 else _directory_size_bytes(
                     app_dir,
                     exclude_dirs=_HEAVY_RUNTIME_DIRS,
@@ -1130,6 +1241,7 @@ class RockoAppsHost:
             op_id = f"rm-{app_id}-{uuid.uuid4().hex[:10]}"
             trash_dir = self._trash_root / op_id
             os.replace(app_dir, trash_dir)
+            self._invalidate_size_cache(app_id)
             shutil.rmtree(trash_dir, ignore_errors=False)
             return {
                 "removed": True,

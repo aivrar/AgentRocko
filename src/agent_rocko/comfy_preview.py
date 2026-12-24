@@ -73,10 +73,13 @@ def observe_preview(instance: ComfyPrivateInstance, *, prompt_id: str, client_id
             or not isinstance(prompt_id, str) or not prompt_id
             or not isinstance(client_id, str) or not client_id):
         raise ValueError('invalid preview identity or timeout')
-    from websockets.sync.client import connect
-    from websockets.exceptions import ConnectionClosed, WebSocketException
-
     result = {'reason': 'no_frame', 'node_id': None, 'progress_fraction': None, 'image': None}
+    try:
+        from websockets.sync.client import connect
+        from websockets.exceptions import ConnectionClosed, WebSocketException
+    except ImportError:
+        check_active()
+        return result
     key = (instance.worker_id, instance.generation, client_id)
     with _reader(key) as available:
         if not available:
