@@ -58,9 +58,9 @@ def _same_but_words(new, old):
 
 def test_discovery_124_is_policy_2_149_and_123_still_resolves():
     policy = default_harness_routing_policy()
-    assert policy.version == "2.167.0"  # Rocko Apps v1.
+    assert policy.version == "2.168.0"  # VME projects and timeline 49152-byte payload limit.
     binding = _chat_binding()
-    assert tool_discovery_version_for_binding(binding) == 142  # Rocko Apps v1.
+    assert tool_discovery_version_for_binding(binding) == 143  # VME projects and timeline 49152-byte payload limit.
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.158.0")) == 133
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.150.0")) == 125
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.149.0")) == 124
