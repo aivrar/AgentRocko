@@ -158,6 +158,7 @@ from .model_harness_runtime import (
     RoutingScanYielded,
 )
 from .model_provider import (
+    antigravity_cross_family_review_permitted,
     review_refusal,
     ModelProviderError,
     CancellationSignal,
@@ -289,6 +290,15 @@ def uses_every_capability(fabric: Any, capsule: Any) -> bool:
 
 def capsule_has_capability(fabric: Any, capsule: Any, capability_id: str) -> bool:
     return capability_id in capsule.capability_ids or uses_every_capability(fabric, capsule)
+
+
+def _reviewer_should_move_to_ar(reviewer_identity, author_identity) -> bool:
+    """Keep own-tools mode for permitted Antigravity cross-family pairs; other same-provider pairs move to AR."""
+    from .cli_job_fabric import same_provider
+    return (
+        same_provider(reviewer_identity, author_identity)
+        and not antigravity_cross_family_review_permitted(reviewer_identity, author_identity)
+    )
 
 
 _MODEL_ROUTE_EXECUTION_FAILURE_CODES = frozenset(
@@ -9842,8 +9852,8 @@ class OrchestratorFabric:
                         if refused_reviewer is None:
                             refused_reviewer = review_refusal(reviewer_identity, author_identity)
                         if refused_reviewer is None and tools_mode == "own":
-                            from .cli_job_fabric import same_provider, tool_status
-                            if same_provider(reviewer_identity, author_identity):
+                            from .cli_job_fabric import tool_status
+                            if _reviewer_should_move_to_ar(reviewer_identity, author_identity):
                                 tools_mode = selected_tools = "ar"
                                 tool_status(provider, "ar", "The reviewer shares the author's provider. AR will run this independent review.")
                                 step_routes[context.attempt] = (*step_routes[context.attempt][:2], tools_mode)

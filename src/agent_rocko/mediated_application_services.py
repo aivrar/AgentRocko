@@ -25,8 +25,9 @@ from .application_services import (
     ApplicationServiceRegistry,
 )
 from .structured_application_inputs import (
+    VME_LARGE_PAYLOAD_BYTES,
     project_generic_input, has_structured_payload, legacy_arguments,
-    structured_payload_limit, wrap_validator,
+    structured_payload_limit, uses_utf8_byte_payload_limit, wrap_validator,
 )
 from .mediated_tool_contracts import (
     TOOL_DISCOVERY_SCHEMA_VERSIONS,
@@ -1542,6 +1543,7 @@ def _tool_definition(
     required_authorities: tuple[str, ...] | None = None,
     required_skill_ids: tuple[str, ...] | None = None,
     version: str = APPLICATION_SERVICE_TOOL_VERSION,
+    discovery_version: int = 1,
 ) -> MediatedToolDefinition:
     mixed = MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES.get(definition.capability_id)
     if effect is None:
@@ -1606,11 +1608,20 @@ def _tool_definition(
                 "payload_json": {
                     "type": "string",
                     "description": (
-                        "Finite JSON object for the exact application-service request."
+                        f"Finite JSON object for the exact application-service request "
+                        f"(at most {VME_LARGE_PAYLOAD_BYTES} UTF-8 bytes)."
+                        if uses_utf8_byte_payload_limit(
+                            definition.capability_id, discovery_version=discovery_version
+                        )
+                        else "Finite JSON object for the exact application-service request."
                     ),
                     "minLength": 2,
                     "maxLength": (
-                        32768
+                        VME_LARGE_PAYLOAD_BYTES
+                        if uses_utf8_byte_payload_limit(
+                            definition.capability_id, discovery_version=discovery_version
+                        )
+                        else 32768
                         if definition.capability_id == "self_build.manage"
                         and effect == "external_effect"
                         else MAX_APPLICATION_SERVICE_TOOL_PAYLOAD_CHARS
@@ -1645,7 +1656,7 @@ def _tool_projections(
 ) -> tuple[tuple[MediatedToolDefinition, frozenset[str] | None, str | None], ...]:
     mixed = MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES.get(definition.capability_id)
     if mixed is None:
-        return ((_tool_definition(definition), None, None),)
+        return ((_tool_definition(definition, discovery_version=discovery_version), None, None),)
     default_action = mixed["default_action"]
     read_actions = mixed["read_only"]
     effect_actions = mixed["external_effect"]
@@ -1732,6 +1743,7 @@ def _specialist_tool_projections(
                               discovery_version >= TTS_OBSERVE_READS_DISCOVERY and
                               projection.tool_id == "application.tts.manage.observe")
                               else APPLICATION_SERVICE_TOOL_VERSION),
+                    discovery_version=discovery_version,
                 ),
                 projection.allowed_actions,
                 projection.default_action,
@@ -2882,8 +2894,13 @@ def _all_tool_projections(
                 'start_suggested_description': START_SUGGESTED_DESCRIPTION})).hexdigest()),
             frozenset({'start_suggested'}), 'start_suggested'),)
     if discovery_version >= 72:
-        result = tuple((project_generic_input(tool), actions, default)
-                       for tool, actions, default in result)
+        utf8_byte_limit = uses_utf8_byte_payload_limit(
+            definition.capability_id, discovery_version=discovery_version
+        )
+        result = tuple(
+            (project_generic_input(tool, utf8_byte_limit=utf8_byte_limit), actions, default)
+            for tool, actions, default in result
+        )
     tool_ids = [item[0].tool_id for item in result]
     if len(tool_ids) != len(set(tool_ids)):
         raise RuntimeError("application-service tool projections collide")
@@ -3218,6 +3235,7 @@ class MediatedApplicationServiceCatalog:
         typed_request: Mapping[str, Any] | None = None,
         structured_payload: bool = False,
         payload_limit: int = MAX_APPLICATION_SERVICE_TOOL_PAYLOAD_CHARS,
+        payload_utf8_byte_limit: bool = False,
         alternative_projections: tuple[tuple[str, frozenset[str] | None], ...] = (),
         additional_scopes: tuple[str, ...] = (),
         effect: str | None = None,
@@ -3236,7 +3254,22 @@ class MediatedApplicationServiceCatalog:
             if context.cancellation is not None and context.cancellation.is_set():
                 raise RuntimeError("application-service tool invocation was cancelled")
             if structured_payload:
-                arguments = legacy_arguments(arguments, limit=payload_limit)
+                arguments = legacy_arguments(
+                    arguments,
+                    limit=payload_limit,
+                    utf8_byte_limit=payload_utf8_byte_limit,
+                )
+            elif (
+                payload_utf8_byte_limit
+                and "payload_json" in arguments
+                and isinstance(arguments["payload_json"], str)
+            ):
+                raw_bytes = len(arguments["payload_json"].encode("utf-8"))
+                if raw_bytes > payload_limit:
+                    raise ValueError(
+                        f"application request is {raw_bytes} UTF-8 bytes; "
+                        f"this tool's limit is {payload_limit} UTF-8 bytes"
+                    )
             if typed_request is not None:
                 payload = typed_application_payload(typed_request, arguments, capability_id=capability_id)
             else:
@@ -3502,6 +3535,8 @@ class MediatedApplicationServiceCatalog:
                         additional_scopes=canvas_file_scopes(tool.tool_id, discovery_version=self.discovery_version),
                         payload_limit=structured_payload_limit(
                             capability_id, tool.effect, discovery_version=self.discovery_version),
+                        payload_utf8_byte_limit=uses_utf8_byte_payload_limit(
+                            capability_id, discovery_version=self.discovery_version),
                         effect=tool.effect,
                         typed_request=typed_request,
                     ),

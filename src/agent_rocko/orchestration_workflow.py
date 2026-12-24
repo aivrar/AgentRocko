@@ -699,7 +699,10 @@ class OrchestrationWorkflowController:
         author, reviewer = by_id[pair['workload_id']], by_id[pair['reviewer_workload_id']]
         shared = routes[(author['capsule_id'], author['role'])]
         reviewer_route = routes[(reviewer['capsule_id'], reviewer['role'])]
-        if shared_review_sign_in(shared.review_identity, reviewer_route.review_identity):
+        antigravity_conflict = (
+            shared.review_identity[1][0] == reviewer_route.review_identity[1][0] == "google.antigravity-cli"
+        )
+        if shared_review_sign_in(shared.review_identity, reviewer_route.review_identity) and not antigravity_conflict:
             return "reviewer_not_independent: " + review_refusal(shared.review_identity, reviewer_route.review_identity)
         from .workflow_failure_recovery import reviewed_authors
         authors = []  # every author this reviewer reviews: a listed route must differ from all of them
@@ -711,8 +714,15 @@ class OrchestrationWorkflowController:
         from .workflow_failure_recovery import DEFAULT_RECOVERY
         minimum = (policy.get('failure_recovery') or DEFAULT_RECOVERY)['minimum_context_tokens']
         others = self._independent_reviewer_routes(reviewer, authors, minimum)
-        text = (f"reviewer_not_independent: reviewer {pair['reviewer_workload_id']} uses the same model "
-                f"({shared.model}) as {pair['workload_id']}. ")
+        if antigravity_conflict:
+            text = (
+                f"reviewer_not_independent: reviewer {pair['reviewer_workload_id']} ({reviewer_route.model}) "
+                f"cannot review {pair['workload_id']} ({shared.model}): "
+                f"{review_refusal(shared.review_identity, reviewer_route.review_identity)} "
+            )
+        else:
+            text = (f"reviewer_not_independent: reviewer {pair['reviewer_workload_id']} uses the same model "
+                    f"({shared.model}) as {pair['workload_id']}. ")
         if others:
             text += ("Connected routes on another model: " + ", ".join(f"{ref} ({model})" for ref, model in others)
                      + f". Move the reviewer's agent to one: read application.orchestrators.read with "
@@ -721,6 +731,9 @@ class OrchestrationWorkflowController:
                      "model_route_ref, the returned graph_revision as expected_graph_revision, capsule_revision as "
                      "expected_capsule_revision and observed_at_ns, and a unique command_id. Or choose a reviewer "
                      "agent already on one. ")
+        elif antigravity_conflict:
+            text += ("No connected route on another independent Antigravity model family or provider; "
+                     "add one or run without a separate reviewer. ")
         else:
             text += ("No connected route on another model; add one or run without a separate reviewer. ")
         return text + "No workflow was queued and no provider was called."

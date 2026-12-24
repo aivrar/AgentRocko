@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import Any, Protocol
 from urllib.parse import unquote, urlsplit
 
@@ -270,14 +271,74 @@ class ModelRoute:
                 (self.provider_id, self.endpoint_origin, self.model))
 
 
+_ANTIGRAVITY_PROVIDER_ID = "google.antigravity-cli"
+_ANTIGRAVITY_EFFORT_SUFFIXES = ("-low", "-medium", "-high", "-xhigh")
+_ANTIGRAVITY_MODEL_FAMILIES = MappingProxyType({
+    "gemini-4-neon": "gemini-4-neon",
+    "gemini-helium": "gemini-helium",
+    "gemini-4-carbon": "gemini-4-carbon",
+    "gemini-4-hydrogen": "gemini-4-hydrogen",
+    "claude": "claude",
+})
+_ANTIGRAVITY_CLAUDE_MODEL = re.compile(r"claude-[a-z0-9][a-z0-9._-]*")
+
+
+def antigravity_model_family(model: Any) -> str | None:
+    """Map an explicit Antigravity CLI model ID to its known family, or None if unknown."""
+    if not isinstance(model, str):
+        return None
+    normalized = model.strip().lower()
+    if (
+        not normalized
+        or normalized == "configured-default"
+        or normalized.startswith("gemini-pro-orchestrator")
+    ):
+        return None
+    base = normalized
+    for suffix in _ANTIGRAVITY_EFFORT_SUFFIXES:
+        if base.endswith(suffix):
+            base = base[:-len(suffix)]
+            break
+    family = _ANTIGRAVITY_MODEL_FAMILIES.get(base)
+    if family is not None:
+        return family
+    if _ANTIGRAVITY_CLAUDE_MODEL.fullmatch(base):
+        return _ANTIGRAVITY_MODEL_FAMILIES["claude"]
+    return None
+
+
+def antigravity_cross_family_review_permitted(left, right) -> bool:
+    """Permit Antigravity CLI review pairs only across distinct known model families."""
+    if left[1][0] != _ANTIGRAVITY_PROVIDER_ID or right[1][0] != _ANTIGRAVITY_PROVIDER_ID:
+        return False
+    left_family = antigravity_model_family(left[1][-1])
+    right_family = antigravity_model_family(right[1][-1])
+    return left_family is not None and right_family is not None and left_family != right_family
+
+
 def shared_review_sign_in(left, right):
     """Saved CLI receipts identify the provider, but cannot prove separate subscriptions."""
+    if antigravity_cross_family_review_permitted(left, right):
+        return None
     providers = {"anthropic.claude-sdk": "Claude", "openai.codex-cli": "Codex", "xai.grok-cli": "Grok", "google.antigravity-cli": "Antigravity"}
     return providers.get(left[1][0]) if left[1][0] == right[1][0] else None
 
 
 def review_refusal(left, right):
     if name := shared_review_sign_in(left, right):
+        if left[1][0] == right[1][0] == _ANTIGRAVITY_PROVIDER_ID:
+            left_family = antigravity_model_family(left[1][-1])
+            right_family = antigravity_model_family(right[1][-1])
+            if left_family is not None and left_family == right_family:
+                return (
+                    f"Both Antigravity models belong to the same {left_family} family; "
+                    "choose a different Antigravity model family or another provider for an independent review."
+                )
+            return (
+                "Both models use the same Antigravity sign-in and at least one does not map to a known "
+                "independent Antigravity model family; choose distinct known Antigravity model families "
+                "or connect another provider for an independent review."
+            )
         return f"Both models use the same {name} sign-in; connect another provider for an independent review."
     if review_identities_conflict(left, right):
         return "This reviewer's route is the same model and login as the work it reviews; the review needs another route."
@@ -2281,5 +2342,7 @@ __all__ = [
     "ModelStreamEvent",
     "ModelUsage",
     "OpenAICompatibleModelAdapter",
+    "antigravity_cross_family_review_permitted",
+    "antigravity_model_family",
     "review_identities_conflict",
 ]

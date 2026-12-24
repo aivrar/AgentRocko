@@ -136,6 +136,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
     140: "1.9.0",  # Dynamic latest-upstream engine review and install tools.
     141: "1.9.0",  # Wave 17: orchestrators.manage retire_capsules.
     142: "1.9.0",  # Rocko Apps v1: apps.read and apps.actions.
+    143: "1.9.0",  # VME projects and timeline 49152-byte payload limit.
     137: "1.9.0",  # Caller-scoped memory search default.
     136: "1.9.0",  # Native workers use only one writable tree.
     135: "1.9.0",  # Same schema wire format for sandboxed account agents.

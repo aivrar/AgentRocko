@@ -64,6 +64,7 @@ from .operation_debug_log import OperationDebugLog, OperationDebugLogError
 
 
 _ACTIVE_TOOL_WORKLOAD_STATES = frozenset({"running", "verifying"})
+_COMFY_DRY_RUN_READ_ACTIONS = frozenset({"start", "model_bind"})
 _TERMINAL_EVENT_TYPES = frozenset(
     {
         "mediated_tool.failed",
@@ -71,6 +72,49 @@ _TERMINAL_EVENT_TYPES = frozenset(
         "mediated_tool.succeeded",
     }
 )
+
+
+def _reject_json_constant(_value: str) -> Any:
+    raise ValueError("non-finite JSON constant")
+
+
+def _is_comfy_manage_dry_run_read(
+    definition: MediatedToolDefinition,
+    invocation: MediatedToolInvocation,
+) -> bool:
+    """Host-owned read-path predicate for explicit Comfy manage dry_run=true calls."""
+    if definition.tool_id != "application.comfy.manage" or invocation.tool_id != "application.comfy.manage":
+        return False
+    arguments = invocation.arguments
+    if not isinstance(arguments, Mapping):
+        return False
+    if "payload" in arguments:
+        if "payload_json" in arguments:
+            return False
+        payload = arguments.get("payload")
+    elif "payload_json" in arguments:
+        raw = arguments.get("payload_json")
+        if type(raw) is not str:
+            return False
+        try:
+            payload = json.loads(raw, parse_constant=_reject_json_constant)
+        except (TypeError, ValueError, RecursionError):
+            return False
+    else:
+        return False
+    if not isinstance(payload, Mapping):
+        return False
+    action = payload.get("action")
+    if type(action) is not str or action not in _COMFY_DRY_RUN_READ_ACTIONS:
+        return False
+    return payload.get("dry_run") is True
+
+
+def _invocation_approval_required(
+    definition: MediatedToolDefinition,
+    invocation: MediatedToolInvocation,
+) -> bool:
+    return definition.approval_required and not _is_comfy_manage_dry_run_read(definition, invocation)
 
 
 def _approval_action(arguments: Any) -> str | None:
@@ -616,6 +660,14 @@ class MediatedToolExecutor:
                 raise MediatedToolIndeterminate(
                     f"prepared tool event {field} differs from exact invocation"
                 )
+        decision = payload.get("decision")
+        approval_id = payload.get("approval_id")
+        if decision not in {"allow", "require_approval"} or (
+            decision == "require_approval"
+        ) != (approval_id is not None):
+            raise MediatedToolIndeterminate(
+                "prepared tool event approval does not match decision"
+            )
 
     def approve(
         self,
@@ -654,7 +706,7 @@ class MediatedToolExecutor:
         definition = entry.definition
         routing_sha256 = self._validate_binding(invocation, binding, definition)
         entry.validate_arguments(invocation.arguments)
-        if not definition.approval_required:
+        if not _invocation_approval_required(definition, invocation):
             raise MediatedToolPermissionDenied("tool does not accept approval")
         if approval.invocation_sha256 != invocation.invocation_sha256:
             raise MediatedToolPermissionDenied("approval is bound to another invocation")
@@ -954,6 +1006,18 @@ class MediatedToolExecutor:
                     self.registry.catalog_sha256,
                     routing_sha256,
                 )
+                indeterminate_approval_id = self._approval_id(
+                    events,
+                    invocation,
+                    definition,
+                    routing_sha256,
+                    now_ns,
+                    require_current=False,
+                )
+                if prepared.payload.get("approval_id") != indeterminate_approval_id:
+                    raise MediatedToolIndeterminate(
+                        "prepared tool event approval differs from recorded approval"
+                    )
                 terminal = self._append(
                     invocation,
                     suffix="indeterminate",
@@ -964,17 +1028,10 @@ class MediatedToolExecutor:
                         routing_sha256=routing_sha256,
                         decision=(
                             "require_approval"
-                            if definition.approval_required
+                            if indeterminate_approval_id is not None
                             else "allow"
                         ),
-                        approval_id=self._approval_id(
-                            events,
-                            invocation,
-                            definition,
-                            routing_sha256,
-                            now_ns,
-                            require_current=False,
-                        ),
+                        approval_id=indeterminate_approval_id,
                         status="indeterminate",
                         result_artifact=None,
                         error_code="interrupted_after_prepare",
@@ -999,13 +1056,19 @@ class MediatedToolExecutor:
             # Exact terminal replay and uncertain preparation take precedence.
             if cancellation is not None and cancellation.is_set():
                 raise ModelExecutionCancelled()
-            effectful = definition.effect != "read_only"
-            approval_event = self._approval_event(events)
+            comfy_dry_run_read = _is_comfy_manage_dry_run_read(definition, invocation)
+            approval_required = definition.approval_required and not comfy_dry_run_read
+            effectful = definition.effect != "read_only" and not comfy_dry_run_read
+            approval_event = self._approval_event(events) if approval_required else None
             if effectful and approval_event is not None:
                 self._read_only_level(invocation, definition, routing_sha256, events, now_ns, cancellation)
             try:
-                approval_id = self._approval_id(
-                    events, invocation, definition, routing_sha256, now_ns,
+                approval_id = (
+                    self._approval_id(
+                        events, invocation, definition, routing_sha256, now_ns,
+                    )
+                    if approval_required
+                    else None
                 )
                 run_approval = (None if approval_event is None else
                                 MediatedToolApproval(**dict(approval_event.payload['approval'])))
@@ -1047,8 +1110,8 @@ class MediatedToolExecutor:
                     self._read_only_level(invocation, definition, routing_sha256, events, now_ns, cancellation)
                 if cancellation is not None and cancellation.is_set():
                     raise ModelExecutionCancelled()
-                decision = "require_approval" if definition.approval_required else "allow"
-                if definition.approval_required and approval_id is None:
+                decision = "require_approval" if approval_required else "allow"
+                if approval_required and approval_id is None:
                     required = self._append(
                         invocation,
                         suffix="approval-required",
