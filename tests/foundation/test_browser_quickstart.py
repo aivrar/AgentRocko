@@ -44,7 +44,7 @@ def test_invalid_open_reports_allowed_fields_without_opening_a_session(tmp_path)
     try:
         with pytest.raises(ApplicationServiceError) as error:
             binding.handler(_context(), {'action': 'session.open', 'url': 'http://127.0.0.1:10190'})
-        assert 'allowed fields: action, device, policy, preview_origins, viewport' in str(error.value)
+        assert 'allowed fields: action, device, policy, preview_origins, record_video, viewport' in str(error.value)
         assert runtime.list_sessions(_context())['sessions'] == []
     finally:
         runtime.stop_all()
