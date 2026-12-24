@@ -956,7 +956,7 @@ test("editing and removing an exact manual binding preserves unsupported entries
 test("beat controls expose every qualified color target and preserve each target's draft", t => {
   const clip = beatClip(), before = structuredClone(clip), f = beatFixture(t, clip);
   assert.deepEqual(f.field("Beat effect").children.map(option => option.value), [
-    "light_flash.strength", "vignette.radius", "brightness_contrast.strength", "exposure.strength",
+    "light_flash.strength", "highlight_pop.strength", "vignette.radius", "brightness_contrast.strength", "exposure.strength",
     "saturate.strength", "hue_shift.strength", "strobe.strength", "vignette.strength", "rgb_jitter.strength",
     "blur.strength", "grain.strength", "scanlines.line_opacity", "pixelate.strength", "glow.strength",
     "glitch.strength", "vhs_damage.strength",
