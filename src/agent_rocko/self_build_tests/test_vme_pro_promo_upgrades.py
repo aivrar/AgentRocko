@@ -8,7 +8,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from agent_rocko.product_artifacts import ProductArtifactStore
 from agent_rocko.vme_application_services import _COMMAND_TYPES, _timeline_transform
@@ -38,6 +37,7 @@ def _dummy_project_with_clips(clips, media_bin, *, tracks=None, audio_ducking=No
 
 
 def test_vme_graphics_all_four_templates_and_mascot_composite(tmp_path: Path) -> None:
+    Image = pytest.importorskip("PIL.Image")
     store = _make_store(tmp_path)
     # Create a distinct cobalt/orange mascot test PNG in CAS
     mascot_img = Image.new("RGBA", (256, 256), (49, 89, 255, 255))
@@ -248,6 +248,17 @@ def test_timeline_commands_add_graphic_card_and_set_audio_ducking(tmp_path: Path
 
     store = _make_store(tmp_path)
     project = empty_vme_project()
+    # Toggle audio ducking on and undo it cleanly (does not require PIL)
+    project, affected_d, inv_d = _timeline_transform(
+        {"type": "set_audio_ducking", "enabled": True, "ratio": 7.0},
+        store,
+    )(project)
+    assert project["timeline"]["audio_ducking"]["enabled"] is True
+    assert project["timeline"]["audio_ducking"]["ratio"] == 7.0
+    project, _, _ = _timeline_transform(inv_d, store)(project)
+    assert "audio_ducking" not in project["timeline"]
+
+    pytest.importorskip("PIL")
     # Add a graphic card directly onto timeline
     project, affected, inverse = _timeline_transform(
         {
@@ -266,19 +277,10 @@ def test_timeline_commands_add_graphic_card_and_set_audio_ducking(tmp_path: Path
     assert project["timeline"]["clips"][0]["type"] == "image"
     assert inverse["type"] == "remove_media"
 
-    # Toggle audio ducking on and undo it cleanly
-    project, affected_d, inv_d = _timeline_transform(
-        {"type": "set_audio_ducking", "enabled": True, "ratio": 7.0},
-        store,
-    )(project)
-    assert project["timeline"]["audio_ducking"]["enabled"] is True
-    assert project["timeline"]["audio_ducking"]["ratio"] == 7.0
-    project, _, _ = _timeline_transform(inv_d, store)(project)
-    assert "audio_ducking" not in project["timeline"]
-
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
 def test_real_ffmpeg_end_to_end_render_with_graphic_focus_rect_and_ducking(tmp_path: Path) -> None:
+    pytest.importorskip("PIL")
     store = _make_store(tmp_path)
     # 1. Generate synthetic 4s 640x360 test video, 2s voice tone, 4s music tone
     vid_path = tmp_path / "src.mp4"

@@ -17,9 +17,10 @@ import re
 import textwrap
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+if TYPE_CHECKING:
+    from PIL import ImageDraw
 
 GRAPHIC_TEMPLATES = (
     "lower_third",
@@ -70,7 +71,18 @@ def _hex_to_rgba(value: Any, default: str, alpha: int = 255) -> tuple[int, int, 
     return (r, g, b, max(0, min(255, int(alpha))))
 
 
-def _load_font(size: int, *, bold: bool = False, mono: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _pil():
+    try:
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    except ImportError as exc:
+        raise RuntimeError(
+            "Pillow (PIL) is required to render VME motion-graphic plates"
+        ) from exc
+    return Image, ImageDraw, ImageFilter, ImageFont
+
+
+def _load_font(size: int, *, bold: bool = False, mono: bool = False) -> Any:
+    _, _, _, ImageFont = _pil()
     clamped = max(10, min(400, int(size)))
     for candidate in _FONT_CANDIDATES[(bold, mono)]:
         if os.path.exists(candidate):
@@ -141,7 +153,8 @@ def _wrap_text(draw: ImageDraw.ImageDraw, text: str, font: Any, max_width: int, 
     return lines
 
 
-def _draw_blueprint_grid(img: Image.Image, *, spacing: int, color: tuple[int, int, int, int]) -> None:
+def _draw_blueprint_grid(img: Any, *, spacing: int, color: tuple[int, int, int, int]) -> None:
+    Image, ImageDraw, _, _ = _pil()
     grid = Image.new("RGBA", img.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(grid, "RGBA")
     w, h = img.size
@@ -152,7 +165,8 @@ def _draw_blueprint_grid(img: Image.Image, *, spacing: int, color: tuple[int, in
     img.alpha_composite(grid)
 
 
-def _load_cas_image(artifact_id: str, artifacts: Any) -> Image.Image:
+def _load_cas_image(artifact_id: str, artifacts: Any) -> Any:
+    Image, _, _, _ = _pil()
     if artifacts is None:
         raise ValueError("image_artifact_id requires an artifact store")
     if not isinstance(artifact_id, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", artifact_id):
@@ -163,7 +177,8 @@ def _load_cas_image(artifact_id: str, artifacts: Any) -> Image.Image:
         return loaded.convert("RGBA")
 
 
-def _render_lower_third(spec: Mapping[str, Any], width: int, height: int) -> Image.Image:
+def _render_lower_third(spec: Mapping[str, Any], width: int, height: int) -> Any:
+    Image, ImageDraw, ImageFilter, _ = _pil()
     scale = 2
     sw, sh = width * scale, height * scale
     canvas = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
@@ -268,7 +283,8 @@ def _render_lower_third(spec: Mapping[str, Any], width: int, height: int) -> Ima
     return canvas.resize((width, height), Image.Resampling.LANCZOS)
 
 
-def _render_hero_card(spec: Mapping[str, Any], width: int, height: int, *, artifacts: Any) -> Image.Image:
+def _render_hero_card(spec: Mapping[str, Any], width: int, height: int, *, artifacts: Any) -> Any:
+    Image, ImageDraw, ImageFilter, _ = _pil()
     scale = 2
     sw, sh = width * scale, height * scale
     bg = _hex_to_rgba(spec.get("background_color"), "#0b0d0f", 255)
@@ -382,7 +398,8 @@ def _render_hero_card(spec: Mapping[str, Any], width: int, height: int, *, artif
     return canvas.resize((width, height), Image.Resampling.LANCZOS)
 
 
-def _render_spotlight_frame(spec: Mapping[str, Any], width: int, height: int) -> Image.Image:
+def _render_spotlight_frame(spec: Mapping[str, Any], width: int, height: int) -> Any:
+    Image, ImageDraw, ImageFilter, _ = _pil()
     scale = 2
     sw, sh = width * scale, height * scale
     rect = spec.get("rect")
@@ -448,7 +465,8 @@ def _render_spotlight_frame(spec: Mapping[str, Any], width: int, height: int) ->
     return canvas.resize((width, height), Image.Resampling.LANCZOS)
 
 
-def _render_flow_card(spec: Mapping[str, Any], width: int, height: int) -> Image.Image:
+def _render_flow_card(spec: Mapping[str, Any], width: int, height: int) -> Any:
+    Image, ImageDraw, _, _ = _pil()
     scale = 2
     sw, sh = width * scale, height * scale
     bg_alpha = int(round(_bounded_float(spec.get("background_opacity"), "background_opacity", 0.94, 0.25, 1.0) * 255))
