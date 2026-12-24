@@ -47,9 +47,9 @@ const FORBIDDEN_SOURCE_FIELDS = new Set([
 ]);
 const TIMELINE_COMMAND_TYPES = new Set([
   "register_artifact", "remove_media", "insert_artifact_clip", "add_track",
-  "update_track", "remove_track", "renumber_tracks", "duplicate_track", "add_clip", "update_clip", "move_clip",
+  "update_track", "remove_track", "renumber_tracks", "duplicate_track", "add_clip", "add_graphic_card", "update_clip", "move_clip",
   "remove_clip", "resolve_placeholder", "add_transition", "update_transition",
-  "remove_transition", "replace_timeline", "set_output", "set_subtitle_clips", "compound"
+  "remove_transition", "replace_timeline", "set_audio_ducking", "set_output", "set_subtitle_clips", "compound"
 ]);
 const RENDER_STATES = new Set(["reserved", "completed", "failed", "cancelled", "indeterminate"]);
 const RENDER_PHASES = new Set([

@@ -665,7 +665,20 @@ export function validateHostResources(value) {
   const host = plainObject(value, "host resources");
   const validateOptionalHostFields = (obj) => {
     if ("linux_distro" in obj && obj.linux_distro !== null) {
-      boundedText(obj.linux_distro, "host.linux_distro", 128);
+      if (typeof obj.linux_distro === "string") {
+        boundedText(obj.linux_distro, "host.linux_distro", 128);
+      } else {
+        const distro = plainObject(obj.linux_distro, "host.linux_distro");
+        if (distro.name !== undefined && distro.name !== null) {
+          boundedText(distro.name, "host.linux_distro.name", 128);
+        }
+        if (distro.source !== undefined && distro.source !== null) {
+          boundedText(distro.source, "host.linux_distro.source", 128);
+        }
+        if (distro.state !== undefined && distro.state !== null) {
+          boundedText(distro.state, "host.linux_distro.state", 64);
+        }
+      }
     }
     if ("state_filesystem_free_bytes" in obj && obj.state_filesystem_free_bytes !== null) {
       boundedInteger(obj.state_filesystem_free_bytes, "host.state_filesystem_free_bytes", 0, 1e18);
