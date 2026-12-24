@@ -29,7 +29,7 @@ def test_wan_video_example_connects_installed_weights_to_native_mp4_output():
     assert graph[ids['video']]['inputs']['images'] == [ids['decode'], 0]
     assert graph[ids['save']]['inputs']['video'] == [ids['video'], 0]
     assert graph[ids['save']]['inputs']['format'] == 'mp4'
-    assert graph[ids['save']]['inputs']['codec'] == 'h264'
+    assert graph[ids['save']]['inputs']['format.codec'] == 'h264'
     assert graph[ids['latent']]['inputs']['length'] == 17
     assert graph[ids['video']]['inputs']['fps'] == 16
     assert result['report']['loads_weights'] is False

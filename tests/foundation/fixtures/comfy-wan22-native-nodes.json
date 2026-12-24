@@ -490,7 +490,7 @@
   "SaveVideo": {
     "input": {
       "required": {
-        "codec": [
+        "format.codec": [
           "COMBO",
           {
             "default": "auto",
