@@ -1352,6 +1352,11 @@ class MediatedModelToolTurnRunner:
             if type(value) is not int or value != 1 or self.native_tool_owner:
                 raise MediatedModelToolTurnIndeterminate("invalid saved CAS-batch feedback policy")
             expected["same_target_cas_batch_feedback"] = 1
+        if "promoted_schema_ceiling" in marker.payload:
+            value = marker.payload["promoted_schema_ceiling"]
+            if type(value) is not int or value != 1 or version < 40 or self.native_tool_owner:
+                raise MediatedModelToolTurnIndeterminate("invalid saved promoted-schema ceiling policy")
+            expected["promoted_schema_ceiling"] = value
         if "preferred_tool_ids" in marker.payload:
             expected["preferred_tool_ids"] = self._validated_preferred_tool_ids(marker.payload["preferred_tool_ids"])
         if "ordered_tool_preferences" in marker.payload:
@@ -1582,6 +1587,8 @@ class MediatedModelToolTurnRunner:
                                      and self.routing_binding.phase == "operation.workspace-edit.worker"
                                      and not self.native_tool_owner
                                      and not isinstance(self.provider, NativeCliModelAdapter) else {}),
+                                  **({"promoted_schema_ceiling": 1}
+                                     if CURRENT_CONTEXT_VERSION >= 40 and not self.native_tool_owner else {}),
                                   "same_target_cas_batch_feedback": 1,
                                   "decode_string_arguments": 1,  # Source248: saved, so older runs replay as they ran.
                                   "empty_response_retries": 1,
@@ -2139,7 +2146,7 @@ class MediatedModelToolTurnRunner:
                 "source_sha256": _sha256(context_encoded([message.as_dict() for message in messages])),
                 "projection_sha256": _sha256(context_encoded([message.as_dict() for message in headless]))}
 
-    def _context_messages(self, base, messages, base_request_sha256, turn, promoted_tool_ids, *, context_version=1, host_note=None, system_prefix=False, tail_status=False, final_answer_only=False, exact_catalog_options=None, counted_budget=None, task_source_reader=False, reader_ends=None):
+    def _context_messages(self, base, messages, base_request_sha256, turn, promoted_tool_ids, *, context_version=1, host_note=None, system_prefix=False, tail_status=False, final_answer_only=False, exact_catalog_options=None, counted_budget=None, task_source_reader=False, reader_ends=None, promoted_schema_ceiling=False):
         """Project completed tool exchanges; canonical reconstruction stays exact."""
         graph = self.tool_executor.operation_graph
         key = _hash_id("model-context", graph.stream_id, base.request_id, str(turn))
@@ -2199,12 +2206,14 @@ class MediatedModelToolTurnRunner:
                             promoted_tool_ids, context_read=context_read, context_version=context_version,
                             selection_messages=candidate if tail_status else None,
                             final_answer_only=final_answer_only, counted_budget=counted_budget,
-                            recovers="context_budget_exhausted", **exact_catalog_options)
+                            recovers="context_budget_exhausted", promoted_schema_ceiling=promoted_schema_ceiling,
+                            **exact_catalog_options)
                     except ModelProviderError as error:
                         if error.code != "context_budget_exhausted":
                             raise
                         continue
-                    if reserved is None or not page[2].get("deferred_known_tool_ids"):
+                    if reserved is None or not (page[2].get("deferred_known_tool_ids")
+                                                or page[2].get("promoted_over_target_tool_ids")):
                         if candidate is headless:
                             self._append(base.request_id, suffix=f"turn:{turn}:result-heads-dropped",
                                 event_type=_RESULT_HEADS_DROPPED_EVENT, payload=self._result_heads_binding(
@@ -2224,13 +2233,14 @@ class MediatedModelToolTurnRunner:
                                        base, self._with_host_note(base, messages, host_note, system_prefix=system_prefix, tail_status=tail_status),
                                        promoted_tool_ids, context_read=context_read, context_version=context_version,
                                        selection_messages=messages if tail_status else None, final_answer_only=final_answer_only,
-                                       counted_budget=counted_budget,
+                                       counted_budget=counted_budget, promoted_schema_ceiling=promoted_schema_ceiling,
                                        recovers="context_budget_exhausted")  # sv1 (K2): caught below
                 except ModelProviderError as error:
                     if error.code != "context_budget_exhausted":
                         raise
                 else:
-                    if reserved is None or not page[2].get("deferred_known_tool_ids"):
+                    if reserved is None or not (page[2].get("deferred_known_tool_ids")
+                                                or page[2].get("promoted_over_target_tool_ids")):
                         return messages, context_read
             restore_original_exchanges = True
             tightening_steps = 4 if context_version >= 46 else 0
@@ -2267,7 +2277,8 @@ class MediatedModelToolTurnRunner:
                             system_prefix=system_prefix, tail_status=tail_status),
                         promoted_tool_ids, context_read=True, context_version=context_version,
                         selection_messages=projected if tail_status else None, final_answer_only=final_answer_only,
-                        counted_budget=counted_budget, recovers=recovers, caught_as="fallback_tried")
+                        counted_budget=counted_budget, recovers=recovers, caught_as="fallback_tried",
+                        promoted_schema_ceiling=promoted_schema_ceiling)
                 except ModelProviderError as error:
                     if tightening_steps and isinstance(error, _ContextRequestCapacityError):
                         # Subtract the exact request excess from the bytes actually
@@ -3347,6 +3358,7 @@ class MediatedModelToolTurnRunner:
         selection_messages: Sequence[ModelMessage] | None = None,
         final_answer_only: bool = False,
         counted_budget=None,
+        promoted_schema_ceiling: bool = False,
     ) -> tuple[
         tuple[ModelToolDefinition, ...],
         Mapping[str, MediatedModelToolBinding],
@@ -3666,6 +3678,7 @@ class MediatedModelToolTurnRunner:
                     break
         backtracked = 0
         fit_candidates = set()
+        promoted_over_target: list[str] = []
         if context_version >= 36:
             # A lookup offers a complete schema, not an obligation to retain all
             # discoveries forever. Preserve prior-call schemas for templates
@@ -3734,6 +3747,26 @@ class MediatedModelToolTurnRunner:
                     else:
                         high = middle-1
                 selected, request = best_rows, best_request
+                if promoted_schema_ceiling and int(self.context_ceiling) > context_tokens:
+                    # Discovered tools stay callable in the room the route accepts; ordinary
+                    # optional tools keep the working target. Promoted rows lead `optional`.
+                    promoted = [row for row in optional if row[0].tool_id in promoted_tool_ids]
+                    kept = sum(row[0].tool_id in promoted_tool_ids for row in best_rows
+                               if row[0].tool_id not in forced_ids)
+                    low, high = kept+1, len(promoted)
+                    while low <= high:
+                        middle = (low+high)//2
+                        selected = sorted([*forced_rows, *promoted[:middle]], key=lambda row: row[0].provider_name)
+                        candidate = candidate_page()
+                        raw = self._budget_body(candidate)
+                        fit_candidates.add(_sha256(raw))
+                        if self._request_context_excess(candidate, raw, counted_budget) <= 0:
+                            best_rows, request = list(selected), candidate
+                            promoted_over_target = sorted(row[0].tool_id for row in promoted[kept:middle])
+                            low = middle+1
+                        else:
+                            high = middle-1
+                    selected = best_rows
                 backtracked = original_size-len(selected)
             definitions = request.tools
             selected_names = {binding.provider_name for binding, _ in selected}
@@ -3782,6 +3815,9 @@ class MediatedModelToolTurnRunner:
                     "native_counter_call_count": 0 if counted_budget is None else counted_budget.live_counter_call_count}
                    if context_version >= 36 else {}),
                 **({"task_prerequisite_tool_ids": list(self.required_tool_ids)} if context_version >= 20 else {}),
+                **({"promoted_over_target_tool_ids": promoted_over_target,
+                    "promoted_schema_budget_bytes": max(0, forced_schema_budget)}
+                   if promoted_schema_ceiling else {}),
                 "schema_budget_bytes": required_schema_budget,
                 **({"optional_schema_target_bytes": schema_budget} if context_version >= 6 else {}),
                 **({"preferred_schema_target_bytes": preferred_schema_budget}
@@ -4718,6 +4754,7 @@ class MediatedModelToolTurnRunner:
                     context_sized_tool_preferences=policy is not None and policy.payload.get("context_sized_tool_preferences") == 1,
                     completion_tool_page=policy is not None and policy.payload.get("completion_tool_page") == 1,
                     completion_tool_history=policy is not None and policy.payload.get("completion_tool_history") == 1,
+                    promoted_schema_ceiling=policy is not None and policy.payload.get("promoted_schema_ceiling") == 1,
                     host_asked_tool_ids=() if policy is None else tuple(policy.payload.get("host_asked_tool_ids", ())),
                     recent_schema_page_bytes=24 * 1024 if policy is None else policy.payload.get("recent_schema_page_bytes", 24 * 1024),
                     fresh_result_reply_budget=0 if policy is None else policy.payload.get("fresh_result_reply_budget", 0),
@@ -4885,6 +4922,7 @@ class MediatedModelToolTurnRunner:
         context_sized_tool_preferences: bool = False,
         completion_tool_page: bool = False,
         completion_tool_history: bool = False,
+        promoted_schema_ceiling: bool = False,
         host_asked_tool_ids: Sequence[str] = (),
         recent_schema_page_bytes: int = 24 * 1024,
         fresh_result_reply_budget: int = 0,
@@ -5198,7 +5236,7 @@ class MediatedModelToolTurnRunner:
                          or (context_version >= 45 and self.routing_binding.phase == 'chat'
                              and self.context_ceiling == self.context_tokens) else None),
                     counted_budget=counted_budget, task_source_reader=overflow_heads and bool(task_sources),
-                    reader_ends=reader_ends,
+                    reader_ends=reader_ends, promoted_schema_ceiling=promoted_schema_ceiling,
                 )
                 if projected_messages != messages:
                     archive_incomplete = any(
@@ -5225,6 +5263,7 @@ class MediatedModelToolTurnRunner:
                     context_sized_tool_preferences=context_sized_tool_preferences,
                     completion_tool_page=completion_tool_page,
                     completion_tool_history=completion_tool_history,
+                    promoted_schema_ceiling=promoted_schema_ceiling,
                     recent_schema_page_bytes=recent_schema_page_bytes,
                     fit_leading_tool_schema=fit_leading_tool_schema,
                     schema_lookup_choices=schema_lookup_choices,
