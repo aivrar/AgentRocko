@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from agent_rocko.artifact_budget import budget_status, budget_update
 from agent_rocko.product_artifacts import ProductArtifactStore
 from agent_rocko.vme_application_services import _COMMAND_TYPES, _timeline_transform
 from agent_rocko.vme_ffmpeg_compiler import (
@@ -22,7 +23,14 @@ from agent_rocko.vme_project_store import empty_vme_project
 
 
 def _make_store(tmp_path: Path) -> ProductArtifactStore:
-    return ProductArtifactStore(tmp_path / "artifacts")
+    store = ProductArtifactStore(tmp_path / "artifacts")
+    current = budget_status(store)
+    budget_update(
+        store,
+        {**current["policy"], "minimum_free_bytes": 0},
+        expected_policy_sha256=current["policy_sha256"],
+    )
+    return store
 
 
 def _dummy_project_with_clips(clips, media_bin, *, tracks=None, audio_ducking=None):
