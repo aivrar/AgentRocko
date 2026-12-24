@@ -60,6 +60,7 @@ from .global_resource_contracts import (
     GlobalResourceRequest,
 )
 from .operation_debug_log import OperationDebugLog
+from . import browser_isolated_runtime
 from .browser_download import MAX_DOWNLOAD_BYTES, download_once
 from .browser_capture import MAX_CAPTURE_BYTES, export_har, har_entry, redact_trace
 from .browser_recipes import BrowserRecipeStore
@@ -890,6 +891,7 @@ class _PlaywrightSessionDriver:
         headless: bool = True,
         record_video: bool = False,
         startup_trace: BrowserStartupTrace | None = None,
+        isolated_runtime: browser_isolated_runtime.IsolatedBrowserRuntime | None = None,
     ) -> None:
         trace = startup_trace or BrowserStartupTrace()
         if type(headless) is not bool:
@@ -974,9 +976,12 @@ class _PlaywrightSessionDriver:
                     self._page = self._context.new_page()
             else:
                 with trace.measure("api_start"):
-                    from playwright.sync_api import sync_playwright  # type: ignore
+                    if isolated_runtime is None:
+                        from playwright.sync_api import sync_playwright  # type: ignore
 
-                    self._playwright = sync_playwright().start()
+                        self._playwright = sync_playwright().start()
+                    else:
+                        self._playwright = browser_isolated_runtime.start_playwright(isolated_runtime)
                 launch_arguments: dict[str, Any] = {
                     "headless": headless, "traces_dir": self._capture_directory.name,
                     "proxy": {"server": self._connection_proxy.server, "bypass": "<-loopback>"},
@@ -986,7 +991,11 @@ class _PlaywrightSessionDriver:
                 if playwright_executable is not None:
                     launch_arguments["executable_path"] = playwright_executable
                 from .python_environment_use import environment_without_selection
-                if (outside_environment := environment_without_selection()) is not None:
+                outside_environment = environment_without_selection()
+                if isolated_runtime is not None:
+                    outside_environment = browser_isolated_runtime.launch_environment(
+                        isolated_runtime, outside_environment)
+                if outside_environment is not None:
                     launch_arguments["env"] = outside_environment  # Baby step 8 (F6): only inside an AR environment.
                 with trace.measure("launch"):
                     self._browser = self._playwright.chromium.launch(**launch_arguments)
@@ -1821,6 +1830,25 @@ def _find_playwright_executable(*, headless: bool = True) -> str | None:
     return None
 
 
+def _isolated_playwright(
+    *, headless: bool,
+) -> tuple[browser_isolated_runtime.IsolatedBrowserRuntime | None, str | None, str]:
+    """(runtime, executable, reason) for the opt-in isolated runtime; AR_PLAYWRIGHT_EXECUTABLE still wins."""
+    runtime, reason = browser_isolated_runtime.discover()
+    if runtime is None:
+        return None, None, "" if reason == browser_isolated_runtime.NOT_OPTED_IN else reason
+    executable = _real_executable(os.environ.get("AR_PLAYWRIGHT_EXECUTABLE"))
+    if executable is not None and not headless and Path(executable).name.lower() in {
+        "chrome-headless-shell", "chrome-headless-shell.exe",
+    }:
+        executable = None
+    if executable is None:
+        executable = runtime.chromium or (runtime.headless_shell if headless else None)
+    if executable is None:
+        return None, None, "isolated browser runtime: the full Chromium executable is missing"
+    return runtime, executable, ""
+
+
 class DefaultBrowserDriverFactory:
     """Select one fully installed optional backend without launching it."""
 
@@ -1871,7 +1899,30 @@ class DefaultBrowserDriverFactory:
 
     @staticmethod
     def _playwright_availability(*, headless: bool = True) -> BrowserBackendAvailability:
+        # A working Playwright in AR's own Python keeps priority over the isolated runtime.
+        observed = DefaultBrowserDriverFactory._installed_playwright_availability(headless=headless)
+        if observed.available:
+            return observed
+        runtime, _executable, reason = _isolated_playwright(headless=headless)
+        if runtime is not None:
+            return BrowserBackendAvailability(
+                "playwright", True, runtime.playwright_version, True,
+                "Playwright and Chromium in the isolated browser runtime are verified",
+            )
+        if not reason:
+            return observed
+        return BrowserBackendAvailability(
+            "playwright", False, observed.package_version, observed.executable_verified,
+            f"{observed.reason}; {reason}",
+        )
+
+    @staticmethod
+    def _installed_playwright_availability(*, headless: bool = True) -> BrowserBackendAvailability:
         version = _package_version("playwright")
+        if version is not None:
+            spec = importlib.util.find_spec("playwright")
+            if spec is not None and browser_isolated_runtime.is_loaded_from_here(spec.origin):
+                version = None  # Our own appended site-packages is not an installed Playwright.
         compatible = _supported_package_version(
             version,
             minimum=PLAYWRIGHT_SUPPORTED_MINIMUM,
@@ -1938,16 +1989,28 @@ class DefaultBrowserDriverFactory:
             raise BrowserControlUnavailable(
                 "; ".join(item.reason for item in observed)
             )
+        executable: str | None = None
+        isolated: dict[str, Any] = {}
+        if selected.backend_id == "playwright":
+            runtime = None
+            if not self._installed_playwright_availability(headless=self.headless).available:
+                runtime, executable, _reason = _isolated_playwright(headless=self.headless)
+            if runtime is None:
+                executable = (_find_playwright_executable() if self.headless
+                              else _find_playwright_executable(headless=False))
+            else:
+                if record_video and runtime.ffmpeg is None:
+                    raise BrowserControlUnavailable(
+                        "Video recording needs Playwright's ffmpeg in the isolated browser runtime's "
+                        "browsers folder; open the session without record_video or add it"
+                    )
+                isolated["isolated_runtime"] = runtime
         return _PlaywrightSessionDriver(
+            **isolated,
             backend_id=selected.backend_id,
             viewport=viewport,
             navigation_policy=navigation_policy,
-            playwright_executable=(
-                (_find_playwright_executable() if self.headless
-                 else _find_playwright_executable(headless=False))
-                if selected.backend_id == "playwright"
-                else None
-            ),
+            playwright_executable=executable,
             device=device,
             headless=self.headless,
             record_video=record_video,

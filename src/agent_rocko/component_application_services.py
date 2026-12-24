@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
+from . import browser_isolated_runtime
 from .endpoint_configuration_service import (
     READ_ACTIONS as ENDPOINT_READ_ACTIONS,
     EFFECT_ACTIONS as ENDPOINT_EFFECT_ACTIONS,
@@ -483,6 +484,7 @@ def _component_installability_projection(
     pack_driver_composed: bool,
     isolated_python_driver_composed: bool = False,
     activatable_group_ids: frozenset[str] = frozenset(),
+    isolated_ready_ids: frozenset[str] = frozenset(),
 ) -> dict[str, dict[str, Any]]:
     """Project executable lifecycle truth without probing or mutating runtimes."""
 
@@ -617,6 +619,10 @@ def _component_installability_projection(
             "omitted_blocker_count": omitted_blocker_count,
             "automatic_execution": False,
         }
+        if component_id in isolated_ready_ids:
+            # A verified runtime beside AR serves this component; installed state is left as it is.
+            result.update(status="ready", action_required=False, shared_groups_ready=True,
+                          blockers=[], omitted_blocker_count=0)
         resolving.remove(component_id)
         resolved[component_id] = result
         return result
@@ -624,6 +630,11 @@ def _component_installability_projection(
     for entry_id in components:
         resolve(entry_id)
     return resolved
+
+
+def _isolated_ready_component_ids() -> frozenset[str]:
+    runtime, _reason = browser_isolated_runtime.discover()
+    return frozenset() if runtime is None else frozenset({browser_isolated_runtime.COMPONENT_ID})
 
 
 def _plan_with_installability(
@@ -1068,6 +1079,7 @@ def build_component_application_service_bindings(
             pack_driver_composed=pack_manager is not None,
             isolated_python_driver_composed=getattr(pack_manager, "isolated_python_available", False) is True,
             activatable_group_ids=_activatable_group_ids(pack_manager),
+            isolated_ready_ids=_isolated_ready_component_ids(),
         )
 
     def configured_model_routes() -> list[dict[str, Any]]:
