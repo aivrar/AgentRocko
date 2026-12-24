@@ -132,18 +132,38 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             $isPre = ($env:INPUT_PRERELEASE -eq 'true') -or ($tag -match '-')
-            $notes = @(
-              "Windows x64 native executables built and tested from commit ``$env:GITHUB_SHA``.",
-              "",
-              "### Included binaries",
+            $ver = $tag.TrimStart('v')
+            $changelogSection = ''
+            if (Test-Path -LiteralPath 'CHANGELOG.md') {
+              $clLines = Get-Content -LiteralPath 'CHANGELOG.md'
+              $capturing = $false
+              $buf = @()
+              foreach ($line in $clLines) {
+                if ($line -match "^## \[$([regex]::Escape($ver))\]") {
+                  $capturing = $true
+                  continue
+                }
+                if ($capturing -and $line -match '^## \[') { break }
+                if ($capturing) { $buf += $line }
+              }
+              $changelogSection = ($buf -join "`n").Trim()
+            }
+            $noteParts = @()
+            if ($changelogSection) {
+              $noteParts += $changelogSection
+              $noteParts += ""
+            }
+            $noteParts += @(
+              "### Windows x64 Binaries (commit ``$env:GITHUB_SHA``)",
               "- ``AgentRocko.exe`` — Windows guardian launcher (Rust, reproducible ``/Brepro``, embedded ``agent-rocko-attach.exe``)",
               "- ``AgentRockoRuntime.exe`` + ``webview.dll`` — Native WebView2 desktop host",
               "- ``AgentRockoSetup.exe`` — Staged Windows setup bootstrapper (static CRT)",
               "- ``AgentRocko-windows-x64.zip`` — Combined Windows x64 archive",
               "- ``SHA256SUMS.txt`` — SHA-256 checksums for all release files",
               "",
-              "> Work in progress: see the [README](https://github.com/aivrar/AgentRocko#readme) and [Usage Wiki](https://github.com/aivrar/AgentRocko/wiki) for setup and current limits."
-            ) -join "`n"
+              "See [agentrocko.com](https://agentrocko.com/), the [README](https://github.com/aivrar/AgentRocko#readme), and [CHANGELOG.md](https://github.com/aivrar/AgentRocko/blob/main/CHANGELOG.md) for full setup and release details."
+            )
+            $notes = $noteParts -join "`n"
             $cmd = @('release', 'create', $tag) + $assets + @('--title', "Agent Rocko $tag", '--notes', $notes, '--target', $env:GITHUB_SHA)
             if ($isPre) { $cmd += '--prerelease' }
             & gh @cmd

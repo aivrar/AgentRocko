@@ -1,31 +1,54 @@
 <div align="center">
   <a href="https://agentrocko.com/">
-    <img src="docs/assets/rocko-mascot.png" alt="Agent Rocko — cyborg fluffy-dog mascot" width="210" />
+    <img src="docs/assets/rocko-mascot.png" alt="Agent Rocko — cyborg fluffy-dog mascot" width="200" />
   </a>
 
   <h1>Agent Rocko</h1>
 
-  <p><strong>A portable, local-first Windows &amp; Linux desktop AI workspace and self-building multi-agent harness.</strong></p>
+  <p><strong>Local-first multi-agent AI desktop workspace for Windows &amp; Linux.</strong><br />
+  Run coding agents, local LLMs, creative AI studios, and plug-and-play apps from one portable folder.</p>
 
   <p>
-    <a href="https://agentrocko.com/"><strong>Website (agentrocko.com)</strong></a> ·
+    <a href="https://github.com/aivrar/AgentRocko/releases/latest"><img src="https://img.shields.io/github/v/release/aivrar/AgentRocko?style=flat-square&color=3159ff" alt="Latest Release" /></a>
+    <a href="https://github.com/aivrar/AgentRocko/actions/workflows/linux-foundation.yml"><img src="https://img.shields.io/github/actions/workflow/status/aivrar/AgentRocko/linux-foundation.yml?branch=main&style=flat-square&label=Linux%20CI" alt="Linux CI" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License" /></a>
+    <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-1e293b?style=flat-square" alt="Windows and Linux" />
+    <img src="https://img.shields.io/badge/protocols-MCP%20%7C%20ACP-0ea5e9?style=flat-square" alt="MCP and ACP" />
+  </p>
+
+  <p>
+    <a href="https://agentrocko.com/"><strong>Website</strong></a> ·
     <a href="https://agentrocko.com/manual/"><strong>User Manual</strong></a> ·
-    <a href="https://github.com/aivrar/AgentRocko/releases/latest"><strong>Download Windows <code>.exe</code>s</strong></a> ·
+    <a href="https://github.com/aivrar/AgentRocko/releases/latest"><strong>Download Windows <code>.exe</code></strong></a> ·
     <a href="https://github.com/aivrar/AgentRocko/wiki"><strong>Usage Wiki</strong></a> ·
     <a href="docs/SCREENSHOTS.md"><strong>Screenshots</strong></a> ·
     <a href="https://github.com/aivrar/AgentRocko/discussions/8"><strong>Rocko's Diary</strong></a> ·
-    <a href="https://github.com/aivrar/AgentRocko/actions/workflows/linux-foundation.yml"><strong>Linux CI (18/18)</strong></a> ·
-    <a href="https://github.com/aivrar/AgentRocko/issues"><strong>Issues</strong></a>
+    <a href="CHANGELOG.md"><strong>Changelog</strong></a>
   </p>
 </div>
 
-> ✅ **Ready to run — actively hardened every day.** Agent Rocko (`v0.1.48`, MIT) is a local-first Windows & Linux desktop AI workspace you can install and use today, featuring the **Rocko Apps v1** plug-and-play ecosystem (isolated per-app SQLite + 3-tier shared-base/`.venv` overlays, sandboxed opaque-origin Canvas co-driving, GitHub `topic:agent-rocko-app` search/wrap/publish, and flagship [**Rocko App Manager**](https://github.com/aivrar/rocko-app-manager)), **Multi-Head Consensus** (one agent, one DB with 2–4 parallel Finder + Skeptic or Best-of-N thinking heads across cloud and local endpoints), an **Adaptive Dashboard** (`Auto` / `Focus` / `Standard` / `Full` + Canvas-first 70/30, Stacked, and Full-pane splits), multi-level **Sub-Sub-Orchestrators** (`Master → Sub-Orq → Sub-Sub-Orq → Workers`), full 1-DB-per-capsule event & memory SQLite isolation, a revision-validated **Operation-Graph Startup Cache**, a hard code-level **Git/GitHub AI `Co-Authored-By` Filter**, plain-English schedule & retirement **Approval Cards**, a filterable FTS5 **Shared Lessons Library**, fast FTS5/BM25 archives with `mine_skills`, formal learned skills with a mandatory **Value Check** gate, chat-driven permission blends via `plan_hash` Approval Cards, atomic two-way **Connect roles** (`connect_roles` / `disconnect_roles`), 100% app codebase audit coverage, and 18/18 green Linux CI. Visit [**agentrocko.com**](https://agentrocko.com/) for the interactive overview, fix walkthrough, and 18-chapter [**User Manual**](https://agentrocko.com/manual/), or follow live progress in [**Agent Rocko's Diary (#8)**](https://github.com/aivrar/AgentRocko/discussions/8). See [CHANGELOG.md](CHANGELOG.md) for recent changes.
+---
 
-**A portable, local-first desktop AI workspace.** Agent Rocko runs chat, orchestration, tools and optional creative engines behind one local web UI. Everything is served from a single loopback address, `127.0.0.1:10190`.
+## Why Agent Rocko
 
-## What it looks like
+- **Coordinate full AI teams, not one chat box:** Drive Claude Code, Codex, and local LLMs (vLLM, SGLang, llama.cpp, LM Studio) across parallel specialist roles with cross-model review, Multi-Head Consensus, and human **Approval Cards** before any file, command, or GitHub write lands.
+- **Built-in multi-GPU creative studio:** Generate speech & voice conversion, ComfyUI images/video, AI music, and beat-synced videos from one local loopback UI (`http://127.0.0.1:10190`).
+- **Plug-and-play Rocko Apps:** Drop in isolated Canvas apps (DAW, 3D Studio, LoRA Trainer, Talking-Head Studio) that you and your agents co-drive together — zero bloat added to the core.
+- **Portable & self-fixing:** One movable folder runs on both Windows (WSL2 + WebView2) and Linux (rootless Podman). Rocko can diagnose its own bugs, run tests in an isolated copy, and offer an approval-gated fix PR.
 
-> 📸 **See all 12 annotated screenshots** in the dedicated [**Screenshots Gallery**](docs/SCREENSHOTS.md) (also mirrored on the [GitHub Wiki](https://github.com/aivrar/AgentRocko/wiki/Screenshots)).
+## Quick Start
+
+| Platform | How to run | Requirements |
+| --- | --- | --- |
+| **Windows 10/11 (x64)** | Download [`AgentRockoSetup.exe` or `AgentRocko-windows-x64.zip`](https://github.com/aivrar/AgentRocko/releases/latest) and run `AgentRocko.exe` | Windows 10/11 64-bit, WSL 2 (NVIDIA GPU optional) |
+| **Linux (x86_64)** | `bash ./agent-rocko.sh` (from a portable build folder; `--gpu` for NVIDIA) | Rootless Podman, cgroup v2, Python 3 |
+| **From source (dev/tests)** | `python -m pip install -e ".[test]" && python -m pytest` | Python 3.11+, Node.js (for UI tests) |
+
+Everything runs behind one local address (`127.0.0.1:10190`). Optional creative engines and model weights stay outside the base build and are installed only when you opt in.
+
+## What It Looks Like
+
+> See all 12 annotated screenshots in the [**Screenshots Gallery**](docs/SCREENSHOTS.md) (also mirrored on the [GitHub Wiki](https://github.com/aivrar/AgentRocko/wiki/Screenshots)).
 
 | Welcome & Workspace | Live Multi-Agent Chat |
 | :---: | :---: |
@@ -33,134 +56,83 @@
 | **Workflows & Independent Reviews** | **Creator Studio (Speech, Image, Video, Music)** |
 | ![Multi-agent workflows](docs/screenshots/04-workflows-multi-agent.png) | ![Creator Studio](docs/screenshots/12-create-studio.png) |
 
-## Help improve AR (two ways)
+## Plug-and-Play Rocko Apps
 
-### 1. From inside Agent Rocko (self-repair + connect)
+Install any app directly from **Apps → Discover** inside Agent Rocko (or search `topic:agent-rocko-app` on GitHub). Each app runs in a sandboxed Canvas iframe with its own isolated SQLite database and optional GPU runtime.
 
-AR can diagnose its own bugs, fix them in a private copy, run the tests, and offer the fix back to this repository — always under your review.
+| App | What it does | Repository |
+| --- | --- | --- |
+| **Rocko App Manager** | Official starter hub & visual App Builder — pin apps, wrap GitHub repos, and generate validated `rocko-app.json` blueprints | [aivrar/rocko-app-manager](https://github.com/aivrar/rocko-app-manager) |
+| **Rocko DAW** | AI-native multi-track DAW with Web Audio synth, live piano roll, MIDI import/export, FluidSynth WAV render, and AI music packs | [aivrar/rocko-daw](https://github.com/aivrar/rocko-daw) |
+| **Rocko 3D Studio** | Image-to-3D GLB/PBR asset generator wrapping `microsoft/TRELLIS.2` with interactive Canvas 3D preview | [aivrar/rocko-3d-studio](https://github.com/aivrar/rocko-3d-studio) |
+| **Rocko LoRA Studio** | Flux, Wan 2.1, and SDXL LoRA training studio wrapping `ostris/ai-toolkit` with dataset captioning and GPU jobs | [aivrar/rocko-lora-studio](https://github.com/aivrar/rocko-lora-studio) |
+| **Rocko Talking Studio** | Audio-driven lip-sync talking-head video creator wrapping `TMElyralab/MuseTalk` with native TTS and video editor handoff | [aivrar/rocko-talking-studio](https://github.com/aivrar/rocko-talking-studio) |
 
-1. **Connect GitHub.** Open **Settings → Intelligence**, and in the accounts panel at the top of that tab connect your GitHub account and enable `Allow writes`. In the **Upstream Bugfix PRs** section of the same panel, set `Upstream repository: aivrar/AgentRocko` and mode `Ask before opening PR`.
-2. **Tell Rocko what's broken.** Rocko reproduces the bug, fixes it in its own workspace copy and runs the tests.
-3. **Review the Approval Card.** Before opening a PR (`github.contribute_upstream_fix`), Rocko checks the file allowlist, scans for secrets, scrubs local machine paths, checks open `[ar-fix]` PRs for duplicates, forks/syncs the repo, and shows a plan-bound **Approval Card**. Nothing is posted until you click Approve. Rocko never pushes to `main` and never merges.
-4. **Prefer to just report?** Ask Rocko to file a sanitized `[ar-bug]` issue instead (`github.report_upstream_bug`). It comments on a matching open thread rather than opening a duplicate.
+## What's Inside
 
-### 2. The usual way
-
-Fork `aivrar/AgentRocko`, branch from `main`, keep changes focused (no model weights, caches or secrets), run `pytest` and the UI tests, and open a pull request. Details: [CONTRIBUTING.md](CONTRIBUTING.md).
-
-**Security issues:** never file them publicly — see [SECURITY.md](SECURITY.md).
-
-## Usage wiki (written by Rocko)
-
-[`docs/wiki/`](docs/wiki/) (mirrored live to the [GitHub Wiki](https://github.com/aivrar/AgentRocko/wiki)) is Rocko's own experience log of using AR: how to check itself, read its logs, find tools, use memory, the GitHub connector, hardware/components, and delegating work with independent cross-model review. A step goes in **only after Rocko (or a contributor) has run it and checked the logs**; anything unproven is listed separately as "Not yet proven". Start at [Home](https://github.com/aivrar/AgentRocko/wiki) (or [docs/wiki/Home.md](docs/wiki/Home.md)), and follow Rocko's development journal in [Discussion #8 ("Agent Rocko's Diary")](https://github.com/aivrar/AgentRocko/discussions/8).
-
-Contributions welcome under the same rule: **only document what you have personally run and seen work.**
-
-## What it is
-
-- **One local ingress.** A single loopback HTTP listener (default `127.0.0.1:10190`) serves the first-party web UI, the authenticated `/api/v1` application API, artifacts and media. There is no second public port.
-- **Durable orchestration.** A master orchestrator (`rocko`) coordinates sub-orchestrators and workers. Sessions, schedules, history and recovery are stored durably and survive restarts.
-- **Mediated tools and approvals.** Every effectful action (files, commands, connectors, installs, restarts) goes through mediated tool execution. When a person needs to decide, AR shows an **Approval Card**. Permissions are tracked per orchestrator, and in-chat secrets are detected and vaulted.
-- **Models your way.** It works with local inference engines and hosted model providers, and can drive external coding-agent CLIs through AR's own tools.
+- **Single local ingress:** One loopback HTTP listener (`127.0.0.1:10190`) serves the web UI, authenticated `/api/v1` API, artifacts, and media — no exposed network ports.
+- **Durable multi-agent orchestration:** A master coordinator (`rocko`) dispatches sub-orchestrators and specialist workers with isolated per-agent memory & event stores, schedules, shared lessons, and crash recovery.
+- **Mediated tools & Approval Cards:** Every file write, command, install, restart, or GitHub action goes through mediated execution. Sensitive actions pause for a human **Approval Card**, and pasted tokens are vaulted automatically.
+- **Models your way:** Mix cloud coding agents (Claude Code, Codex) and local inference backends (vLLM, SGLang, llama.cpp, LM Studio) with MCP and ACP support.
 - **Optional creative engines:**
-  - VME: video projects, timeline, rendering and procedural audio.
-  - ComfyUI image and video workflows.
-  - Omni multimodal and music engines.
-  - TTS and speech engines.
-  - Canvas and a Live Browser.
+  - **Video & Motion Editor (VME):** Multi-track timeline, NVENC GPU rendering, smooth beat-reactive effects, broadcast graphics, UI zooms, and sidechain audio ducking.
+  - **ComfyUI:** Multi-GPU image and video workflows with isolated runtimes.
+  - **Music & Audio:** ACE-Step 1.5, Stable Audio, HeartMuLa, stem separation, and procedural audio.
+  - **Speech & TTS:** Multi-engine text-to-speech, voice conversion, and transcription.
+  - **Canvas & Live Browser:** Interactive co-driven UI panes and a built-in Edge WebView2 browser.
+- **GitHub Connector:** Manage repos, branches, files, forks, issues, and PRs with Approval Cards and automatic stripping of AI attribution trailers.
 
-  Each one is an opt-in component, installed from an exact, verified plan.
-- **Connectors.** A GitHub connector covers repositories, branches, files, forks and pull requests, all with Approval Cards. AR can also report bugs and contribute fixes upstream (see above).
+## How It Runs
 
-## How it runs
-
-AR is distributed as a **portable folder**: one folder you can move between drives or machines. The same folder runs on both platforms:
+One portable folder works across Windows and Linux:
 
 | Platform | Launcher | Runtime |
 | --- | --- | --- |
-| Windows 10/11 (64-bit) | `AgentRocko.exe` (native guardian) starts `AgentRockoRuntime.exe` | A WSL 2 Linux runtime imported from `linux/rootfs.tar.gz`, shown in a WebView2 window |
-| 64-bit x86_64 Linux | `bash ./agent-rocko.sh` | The same `linux/rootfs.tar.gz`, run in a **rootless Podman** container (no second image) |
+| Windows 10/11 (64-bit) | `AgentRocko.exe` (native guardian) starts `AgentRockoRuntime.exe` | WSL 2 Linux runtime imported from `linux/rootfs.tar.gz`, shown in a WebView2 window |
+| 64-bit x86_64 Linux | `bash ./agent-rocko.sh` | The same `linux/rootfs.tar.gz` running in a **rootless Podman** container |
 
-Design rules for the runtime:
-
-- The base image is lean.
-- Model weights, optional engines and their Python dependency groups are kept **outside** the base image. They are installed on demand, as exact, hash-checked optional components.
-- User data (settings, chats, logs) lives in its own state area, separate from the replaceable runtime. Source updates are applied as small transactions rather than full image rebuilds.
-
-### Linux launcher
+### Linux launcher commands
 
 ```bash
-bash ./agent-rocko.sh                 # start, open the browser; Ctrl+C stops it
-bash ./agent-rocko.sh status          # whether it runs, its build, runtime folder and address
+bash ./agent-rocko.sh                 # start and open the browser; Ctrl+C stops it
+bash ./agent-rocko.sh status          # check running state, build, runtime folder, and address
 bash ./agent-rocko.sh stop            # stop a running instance cleanly
-bash ./agent-rocko.sh --help          # all commands and options (--port, --runtime-dir, --gpu, --detach, ...)
+bash ./agent-rocko.sh --help          # see all flags (--port, --runtime-dir, --gpu, --detach, ...)
 ```
 
-Requirements: 64-bit x86_64 Linux, rootless Podman (with subuid/subgid ranges), cgroup v2, and `python3`. NVIDIA GPU pass-through is optional (`--gpu`) and needs the NVIDIA Container Toolkit.
+## Help Improve Agent Rocko
 
-### Releases and portable builds
+### 1. From inside Agent Rocko (self-repair + upstream PR)
 
-Windows x64 native executables (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `webview.dll`, `AgentRockoSetup.exe`, combined `AgentRocko-windows-x64.zip`, and `SHA256SUMS.txt`) are built, tested, and published to [GitHub Releases](https://github.com/aivrar/AgentRocko/releases) by [`.github/workflows/release-windows-exes.yml`](.github/workflows/release-windows-exes.yml). Full portable folders (including `linux/rootfs.tar.gz`) are assembled by the packaging scripts under [`packaging/`](packaging/) (for example `packaging/build-portable.ps1` on Windows). The setup bootstrapper is described in [native/bootstrap/README.md](native/bootstrap/README.md).
+1. Open **Settings → Intelligence**, connect your GitHub account, enable `Allow writes`, and set **Upstream Bugfix PRs** to `aivrar/AgentRocko` (`Ask before opening PR`).
+2. Tell Rocko what is broken — it reproduces the issue in an isolated copy and runs the test suite.
+3. Review the **Approval Card** (secret-scanned, path-scrubbed, duplicate-checked). Nothing is posted until you approve; Rocko never pushes to `main` or merges.
+4. Prefer to just report a bug? Ask Rocko to open a sanitized `[ar-bug]` issue instead.
 
-## Development from source
+### 2. Standard pull request
 
-A source checkout is used for development and the deterministic test suites. The full product, with its UI, optional engines and GPU runtimes, runs inside the portable Linux runtime.
+Fork `aivrar/AgentRocko`, branch from `main`, keep changes focused (no model weights, caches, or secrets), run `pytest` and the UI tests, and open a PR. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Requirements: Python **3.11 or newer** (`requires-python = ">=3.11"`). Node.js is needed for the UI tests.
+**Security issues:** never file publicly — see [SECURITY.md](SECURITY.md).
+
+## Usage Wiki & Documentation
+
+- [**User Manual (agentrocko.com/manual)**](https://agentrocko.com/manual/) — 18-chapter walkthrough covering setup, agents, permissions, creative studios, and Rocko Apps.
+- [**GitHub Wiki**](https://github.com/aivrar/AgentRocko/wiki) (mirrored from [`docs/wiki/`](docs/wiki/)) — Rocko's verified operations guide (every step is tested live before being documented).
+- [**Rocko's Diary (Discussion #8)**](https://github.com/aivrar/AgentRocko/discussions/8) — Ongoing build log and progress updates.
+
+## Development From Source
 
 ```bash
 python -m pip install -e ".[test]"         # core package plus test and lint tools
 python -m agent_rocko product validate     # validate the product manifest
 python -m ruff check src tests agent_rocko # lint
-python -m pytest                           # Python suites under tests/
+python -m pytest                           # Python test suites under tests/
 node --test --test-timeout=30000 tests/ui/*.test.mjs  # UI (JavaScript) suites
 ```
 
-CI's blocking UI step runs every `tests/ui/*.test.mjs` file except 10 legacy files that are known to fail or hang (listed in the workflow); those 10 run in a separate non-blocking job. Locally, the command above runs all of them, so expect those 10 to fail or hit the timeout.
-
-Other extras in `pyproject.toml`: `claude`, `browser` and `browser-camoufox`.
-
-The installed package provides these console scripts: `agent-rocko` (product, foundation, operation and UI commands; see `agent-rocko --help`), `agent-rocko-client`, `agent-rocko-api-contracts`, `agent-rocko-mcp` and `agent-rocko-acp`.
-
-CI runs `.github/workflows/linux-foundation.yml` on Linux with Python 3.11, 3.13 and 3.14. The blocking `qualify` job runs product validation, `ruff check src tests agent_rocko` (0 errors), the UI suite without the 10 legacy files, `python -m pytest` over `tests/`, the B8 (UI CSP) and F8 (Comfy damaged-row startup) self-build guards, and the wheel build. A separate non-blocking `self-build-and-legacy-ui` job runs the full `src/agent_rocko/self_build_tests` suite and the 10 legacy UI files so their failures stay visible without turning CI red.
-
-## Repository layout
-
-| Path | Contents |
-| --- | --- |
-| [`src/agent_rocko/`](src/agent_rocko/) | The main application package: ingress and API, orchestrator fabric, mediated tools and authorization, connectors, model routing, component lifecycle, served UI (`ui/`) and self-build tests |
-| [`src/audiogen/`](src/audiogen/) | AR-owned procedural music and SFX composer used by VME audio (NumPy/SciPy loaded lazily) |
-| `src/vme_core/`, `src/tts_audio_core/` | Shared VME contracts and the TTS audio core |
-| `agent_rocko/`, `audiogen/`, `vme_core/`, `tts_audio_core/` (root) | Thin loaders so `python -m agent_rocko` works from the repository root |
-| [`config/`](config/) | Product manifest, optional-component catalog, component locks and shared Python dependency graph |
-| [`contracts/`](contracts/) | JSON schemas for the foundation, product and API spine |
-| [`engines/`](engines/) | Vendored and adapted engine sources (ComfyUI, Omni, TTS server) run as private workers |
-| [`native/`](native/) | Native Windows code: the Rust guardian (`windows_guardian`), the C runtime host (`windows_host`) and the setup bootstrapper (`bootstrap`) |
-| [`packaging/`](packaging/) | Portable build, Linux rootfs and lock files, and Windows packaging |
-| [`tests/`](tests/) | `foundation/`, `packaging/`, `contract_spine/` (pytest), `ui/` (`node --test`), and `browser/` (manual Playwright qualification scripts) |
-| [`docs/`](docs/) | Architecture decisions, foundation notes, qualification records, historical reports, and the usage wiki (`docs/wiki/`) |
-| `agent-rocko.sh` | Linux launcher for the portable folder |
-
-## Documentation
-
-- [Screenshots gallery](docs/SCREENSHOTS.md): 12 annotated screenshots of the chat, dashboards, workflows, canvas, creative studio, and operations views (also on the [GitHub Wiki](https://github.com/aivrar/AgentRocko/wiki/Screenshots)).
-- [Usage wiki](docs/wiki/Home.md): Rocko's proven, hands-on steps for navigating AR.
-- [CHANGELOG.md](CHANGELOG.md): release notes and unreleased changes.
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute, either from inside AR or with a manual GitHub fork and PR.
-- [SECURITY.md](SECURITY.md): supported versions and how to report a vulnerability privately.
-- [User manual](https://agentrocko.com/manual/) on the product website (new readers can begin at [Start here](https://agentrocko.com/manual/start-here/)).
-- Architecture decision records: [`docs/decisions/`](docs/decisions/). Useful starting points:
-  - [ADR 0010: product identity and ingress](docs/decisions/0010-agent-rocko-product-identity-linux-distro-and-ingress.md)
-  - [ADR 0028: application services](docs/decisions/0028-frontend-neutral-application-services-and-capability-catalog.md)
-  - [ADR 0038: lean optional components](docs/decisions/0038-lean-optional-component-product-boundary.md)
-  - [ADR 0041: mediated tools](docs/decisions/0041-unified-mediated-application-service-tools.md)
-- [Foundation notes](docs/foundation/) and [qualification records](docs/qualification/).
-- [Documentation index](docs/README.md) and [workspace navigation](docs/WORKSPACE-NAVIGATION.md). These are historical indexes from the migration era, and some of their entries point at archived files.
+Windows x64 native executables (`AgentRocko.exe`, `AgentRockoRuntime.exe`, `webview.dll`, `AgentRockoSetup.exe`, `AgentRocko-windows-x64.zip`, and `SHA256SUMS.txt`) are built, tested, and published to [GitHub Releases](https://github.com/aivrar/AgentRocko/releases) by [`.github/workflows/release-windows-exes.yml`](.github/workflows/release-windows-exes.yml). Full portable folders are assembled by [`packaging/`](packaging/) (see [native/bootstrap/README.md](native/bootstrap/README.md)).
 
 ## License
 
-Agent Rocko's own source code is licensed under the [MIT License](LICENSE).
-
-Vendored third-party components keep their own licenses — in particular, [`engines/comfy/upstream/`](engines/comfy/upstream/LICENSE) is licensed under GPL-3.0 and [`src/agent_rocko/vendor/lmstudio-sdk-2.1.0.cjs`](src/agent_rocko/vendor/lmstudio-sdk-2.1.0.NOTICES.txt) is Apache-2.0 / MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
-
-<!-- Drafted by Agent Rocko (2026-12-11). Commit together with docs/wiki/*.md so the wiki links resolve. — Agent Rocko -->
+MIT — see [LICENSE](LICENSE).
