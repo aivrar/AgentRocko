@@ -163,6 +163,8 @@ _COMMAND_TYPES = frozenset(
         "replace_timeline",
         "set_output",
         "set_subtitle_clips",
+        "add_graphic_card",
+        "set_audio_ducking",
         "compound",
     }
 )
@@ -2722,6 +2724,145 @@ def _timeline_transform(
                 project,
                 [f"track:{target_track}", *new_ids],
                 {"type": "remove_track", "track": target_track, "cascade": True},
+            )
+
+        if command_type == "set_audio_ducking":
+            _fields(
+                command,
+                {"type", "enabled", "threshold", "ratio", "attack_ms", "release_ms", "makeup"},
+            )
+            previous_ducking = _clone(timeline.get("audio_ducking"))
+            enabled = bool(command.get("enabled", True))
+            if not enabled:
+                timeline.pop("audio_ducking", None)
+            else:
+                duck_cfg: dict[str, Any] = {"enabled": True}
+                for key in ("threshold", "ratio", "attack_ms", "release_ms", "makeup"):
+                    if key in command and command[key] is not None:
+                        duck_cfg[key] = float(command[key])
+                timeline["audio_ducking"] = duck_cfg
+            inverse_cmd: dict[str, Any] = (
+                {"type": "set_audio_ducking", "enabled": False}
+                if not isinstance(previous_ducking, Mapping) or not previous_ducking.get("enabled")
+                else {"type": "set_audio_ducking", **dict(previous_ducking)}
+            )
+            return project, ["timeline:audio_ducking"], inverse_cmd
+
+        if command_type == "add_graphic_card":
+            from .vme_graphics import render_vme_graphic_png
+
+            _fields(
+                command,
+                {
+                    "type",
+                    "template",
+                    "title",
+                    "subtitle",
+                    "kicker",
+                    "badge_text",
+                    "cta",
+                    "position",
+                    "accent_color",
+                    "secondary_color",
+                    "background_color",
+                    "background_opacity",
+                    "text_color",
+                    "subtitle_color",
+                    "image_artifact_id",
+                    "rect",
+                    "dim_opacity",
+                    "steps",
+                    "width",
+                    "height",
+                    "media_id",
+                    "display_name",
+                    "clip_id",
+                    "track",
+                    "timeline_start",
+                    "duration",
+                    "intro",
+                    "outro",
+                    "place_clip",
+                },
+            )
+            output_cfg = project.get("output") if isinstance(project.get("output"), Mapping) else {}
+            spec = dict(command)
+            spec.setdefault("width", int(output_cfg.get("width", 1920)))
+            spec.setdefault("height", int(output_cfg.get("height", 1080)))
+            png_bytes, meta = render_vme_graphic_png(spec, artifacts=artifacts)
+            sha256 = hashlib.sha256(png_bytes).hexdigest()
+            artifact_id = f"sha256:{sha256}"
+            try:
+                manifest = artifacts.put_bytes(
+                    png_bytes,
+                    media_type="image/png",
+                    producer="agent-rocko.vme.graphics",
+                )
+            except ProductArtifactConflict:
+                manifest = artifacts.verify(artifact_id)
+            media_id = _entity(
+                command.get("media_id") or f"graphic-{meta['template']}-{sha256[:12]}",
+                "command.media_id",
+            )
+            display = command.get("display_name") or f"{meta['template']}: {str(command.get('title') or '')[:48]}".strip(": ")
+            try:
+                _idx, existing = _find(media_bin, "media_id", media_id)
+                if existing.get("artifact_id") != manifest.artifact_id:
+                    raise ApplicationServiceError(
+                        "vme.media_conflict",
+                        "media_id belongs to another artifact",
+                        status=409,
+                    )
+            except ApplicationServiceError as exc:
+                if exc.code == "vme.media_conflict":
+                    raise
+                media_bin.append(_public_media(manifest, media_id, str(display)[:120]))
+
+            affected_ids = [media_id, manifest.artifact_id]
+            place_clip = command.get("place_clip")
+            should_place = (
+                bool(place_clip)
+                if place_clip is not None
+                else ("timeline_start" in command or "duration" in command or "track" in command)
+            )
+            if should_place:
+                target_track = command.get("track")
+                if target_track is None:
+                    video_tracks = [int(t["track"]) for t in tracks if t.get("type") == "video"]
+                    target_track = min(video_tracks) if video_tracks else 0
+                if isinstance(target_track, bool) or not isinstance(target_track, int):
+                    raise ApplicationServiceError("vme.invalid_request", "track must be an integer")
+                if not any(int(t["track"]) == target_track for t in tracks):
+                    tracks.append({"track": target_track, "type": "video", "name": f"Graphic {target_track}"})
+                    tracks.sort(key=lambda item: int(item["track"]))
+                t_start = float(command.get("timeline_start", 0.0))
+                t_dur = float(command.get("duration", 4.0))
+                if t_start < 0 or t_dur <= 0:
+                    raise ApplicationServiceError("vme.invalid_request", "timeline_start must be >= 0 and duration > 0")
+                clip_id = _entity(
+                    command.get("clip_id") or f"clip-graphic-{sha256[:12]}-{len(clips)}",
+                    "command.clip_id",
+                )
+                clip_obj: dict[str, Any] = {
+                    "id": clip_id,
+                    "type": "image",
+                    "media_id": media_id,
+                    "track": target_track,
+                    "timeline_start": t_start,
+                    "in_time": 0.0,
+                    "out_time": t_dur,
+                    "duration": t_dur,
+                }
+                if isinstance(command.get("intro"), Mapping):
+                    clip_obj["intro"] = _clone(command["intro"])
+                if isinstance(command.get("outro"), Mapping):
+                    clip_obj["outro"] = _clone(command["outro"])
+                clips.append(clip_obj)
+                affected_ids.append(clip_id)
+            return (
+                project,
+                affected_ids,
+                {"type": "remove_media", "media_id": media_id, "cascade": True},
             )
 
         if command_type == "compound":

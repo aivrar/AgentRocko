@@ -14,11 +14,13 @@ import hashlib
 import json
 import math
 import re
+import textwrap
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from .vme_graphics import GRAPHIC_TEMPLATES
 from .vme_track_mix import apply_track_mix
 from .vme_video_encoders import VideoEncoding, encoding_controls
 from vme_core import bridge_anim
@@ -2168,6 +2170,83 @@ def _video_fps_filters(clip_type: str, output: Mapping[str, Any], fps: float,
             f"trim=duration={duration:.6f}", "setpts=PTS-STARTPTS"]
 
 
+def _clip_speed(clip: Mapping[str, Any]) -> float:
+    raw = clip.get("speed")
+    if raw is None:
+        return 1.0
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(float(raw)):
+        raise VmeFfmpegCompileError("clip speed must be a finite number")
+    speed = float(raw)
+    if speed < 0.25 or speed > 4.0:
+        raise VmeFfmpegCompileError("clip speed must be between 0.25 and 4.0")
+    return speed
+
+
+def _atempo_chain(speed: float) -> str:
+    """Build chained FFmpeg atempo filters (each stage bounded in [0.5, 2.0])."""
+    stages: list[str] = []
+    remaining = float(speed)
+    while remaining > 2.0 + 1e-6:
+        stages.append("atempo=2.0")
+        remaining /= 2.0
+    while remaining < 0.5 - 1e-6:
+        stages.append("atempo=0.5")
+        remaining /= 0.5
+    if abs(remaining - 1.0) > 1e-4:
+        stages.append(f"atempo={remaining:.6f}")
+    return ",".join(stages)
+
+
+def _focus_rect_filters(
+    clip: Mapping[str, Any], *, width: int, height: int, duration: float
+) -> list[str]:
+    rect = clip.get("focus_rect")
+    if rect is None:
+        return []
+    if not isinstance(rect, Mapping):
+        raise VmeFfmpegCompileError("clip focus_rect must be an object")
+    rx = _number(rect.get("x"), "focus_rect.x", 0.0, 0.95)
+    ry = _number(rect.get("y"), "focus_rect.y", 0.0, 0.95)
+    rw = _number(rect.get("w"), "focus_rect.w", 0.15, 1.0)
+    rh = _number(rect.get("h"), "focus_rect.h", 0.15, 1.0)
+    if rx + rw > 1.001 or ry + rh > 1.001:
+        raise VmeFfmpegCompileError("focus_rect must lie within normalized [0, 1] frame bounds")
+    zoom = min(4.0, max(1.05, min(1.0 / rw, 1.0 / rh)))
+    ease_in = _bounded(rect.get("ease_in_s", min(0.6, duration * 0.2)), 0.5, 0.0, max(0.05, duration * 0.45))
+    ease_out = _bounded(rect.get("ease_out_s", min(0.6, duration * 0.2)), 0.5, 0.0, max(0.05, duration * 0.45))
+    cx = rx + rw * 0.5
+    cy = ry + rh * 0.5
+    ramp_in = "1" if ease_in <= 0.001 else f"min(1\\,max(0\\,t/{ease_in:.6f}))"
+    ramp_out = "1" if ease_out <= 0.001 else f"min(1\\,max(0\\,({duration:.6f}-t)/{ease_out:.6f}))"
+    prog = f"({ramp_in}*{ramp_out})"
+    scale_expr = f"(1+({zoom - 1.0:.6f})*{prog})"
+    return [
+        f"scale=w='max({width}\\,trunc(iw*{scale_expr}/2)*2)':"
+        f"h='max({height}\\,trunc(ih*{scale_expr}/2)*2)':flags=lanczos:eval=frame",
+        f"crop=w={width}:h={height}:"
+        f"x='max(0\\,min(iw-{width}\\,({cx:.6f}*iw-{width}/2)*{prog}))':"
+        f"y='max(0\\,min(ih-{height}\\,({cy:.6f}*ih-{height}/2)*{prog}))'",
+    ]
+
+
+def _normalize_audio_ducking(timeline: Mapping[str, Any]) -> dict[str, Any] | None:
+    raw = timeline.get("audio_ducking")
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise VmeFfmpegCompileError("timeline.audio_ducking must be an object")
+    if not bool(raw.get("enabled", False)):
+        return None
+    return {
+        "enabled": True,
+        "threshold": _bounded(raw.get("threshold", 0.03), 0.03, 0.005, 0.5),
+        "ratio": _bounded(raw.get("ratio", 6.0), 6.0, 1.5, 20.0),
+        "attack_ms": _bounded(raw.get("attack_ms", 40.0), 40.0, 5.0, 500.0),
+        "release_ms": _bounded(raw.get("release_ms", 280.0), 280.0, 30.0, 2000.0),
+        "makeup": _bounded(raw.get("makeup", 1.0), 1.0, 1.0, 4.0),
+    }
+
+
 def _visual_chain(
     clip: Mapping[str, Any],
     *,
@@ -2187,6 +2266,7 @@ def _visual_chain(
     beat_projection: ManualBeatClipProjection | None = None,
 ) -> list[str]:
     clip_type = str(clip.get("type", "video") or "video").lower()
+    speed = _clip_speed(clip)
     if clip_type == "image":
         source = f"[{input_index}:v]trim=duration={duration:.6f},setpts=PTS-STARTPTS"
     else:
@@ -2194,6 +2274,8 @@ def _visual_chain(
             f"[{input_index}:v]trim=start={source_start:.6f}:end={source_end:.6f},"
             "setpts=PTS-STARTPTS"
         )
+        if abs(speed - 1.0) > 1e-4:
+            source += f",setpts=PTS/{speed:.6f}"
         if prepad_seconds > 0:
             source += f",tpad=start_mode=clone:start_duration={prepad_seconds:.6f}"
         source += f",trim=duration={duration:.6f},setpts=PTS-STARTPTS"
@@ -2204,6 +2286,7 @@ def _visual_chain(
         for effect in [*(clip.get("track_effects") or []), *(clip.get("effects") or [])]
     )
     fit_filters = _fit_filters(clip, output, width, height)
+    focus_filters = _focus_rect_filters(clip, width=width, height=height, duration=duration)
     effect_filters = _effect_filters(clip, beat_projection)
     padding_index = next(
         (index for index, item in enumerate(fit_filters)
@@ -2212,13 +2295,13 @@ def _visual_chain(
     )
     fps_filters = _video_fps_filters(clip_type, output, fps, source_fps, duration)
     if padding_index is None:
-        filters = [*fps_filters, *fit_filters, "setsar=1", *effect_filters]
+        filters = [*fps_filters, *fit_filters, *focus_filters, "setsar=1", *effect_filters]
     else:
         # Colorkey replaces the incoming alpha, including transparent pad
         # pixels. Key the fitted picture before adding transparent letterbox
         # pixels so lower tracks remain visible outside its aspect ratio.
         filters = [*fps_filters, *fit_filters[:padding_index],
-                   *effect_filters, *fit_filters[padding_index:], "setsar=1"]
+                   *effect_filters, *fit_filters[padding_index:], *focus_filters, "setsar=1"]
     in_type, in_duration = intro
     if in_type != "cut":
         color = {"fadeblack": "black", "fadewhite": "white"}.get(in_type)
@@ -2389,11 +2472,13 @@ def _audio_chain(
     outro: tuple[str, float],
 ) -> list[str]:
     chains: list[str] = []
+    speed = _clip_speed(clip)
     if probe.has_audio:
         source_label = f"[{label}source]"
+        tempo_part = ("," + _atempo_chain(speed)) if abs(speed - 1.0) > 1e-4 else ""
         source = (
             f"[{input_index}:a]atrim=start={source_start:.6f}:end={source_end:.6f},"
-            "asetpts=PTS-STARTPTS,aresample=48000,"
+            f"asetpts=PTS-STARTPTS{tempo_part},aresample=48000,"
             f"aformat=sample_fmts=fltp:channel_layouts=stereo{source_label}"
         )
         chains.append(source)
@@ -2508,17 +2593,30 @@ def _text_chain(
     required_file_bindings: dict[str, str],
     beat_projection: ManualBeatClipProjection | None = None,
 ) -> str:
-    content = str(clip.get("text", "") or "").encode("utf-8")
+    style = clip.get("text_style")
+    if not isinstance(style, Mapping):
+        style = {}
+    raw_text = str(clip.get("text", "") or "")
+    max_chars = style.get("max_chars_per_line")
+    if max_chars is not None:
+        wrap_w = int(_bounded(max_chars, 48, 12, 120))
+        raw_text = "\n".join(
+            textwrap.fill(part, width=wrap_w) if part.strip() else ""
+            for part in raw_text.splitlines()
+        )
+    content = raw_text.encode("utf-8")
     if not content or len(content) > MAX_VME_AUXILIARY_BYTES:
         raise VmeFfmpegCompileError("text clip content is empty or too large")
     token = f"AR_AUX_TEXT_{index:05d}"
     auxiliary_files.append(VmeAuxiliaryFile(token, f"text-{index:05d}.txt", content))
-    style = clip.get("text_style")
-    if not isinstance(style, Mapping):
-        style = {}
     family = str(style.get("font_family", "DejaVu Sans") or "DejaVu Sans")
     if _FONT_FAMILY.fullmatch(family) is None:
         raise VmeFfmpegCompileError("text font family contains unsupported characters")
+    font_weight = str(style.get("font_weight", "normal") or "normal").lower()
+    if font_weight not in {"normal", "bold"}:
+        raise VmeFfmpegCompileError("text font_weight must be normal or bold")
+    if font_weight == "bold" and "bold" not in family.casefold():
+        family = f"{family} Bold"
     font_size = int(
         _bounded(style.get("font_size", max(28, height * 0.07)), 48, 12, 240)
     )
@@ -2608,12 +2706,18 @@ def _text_chain(
         f"alpha='{alpha}'",
         f"enable='between(t\\,{start:.6f}\\,{start + duration:.6f})'",
     ]
+    if style.get("line_spacing") is not None:
+        line_spacing = int(_bounded(style.get("line_spacing"), 8, 0, 48))
+        options.append(f"line_spacing={line_spacing}")
     if bool(style.get("box", False)):
         box_color = str(style.get("box_color", "#000000") or "#000000")
         if _HEX_COLOR.fullmatch(box_color) is None:
             raise VmeFfmpegCompileError("text box color must be a six-digit hex color")
         box_opacity = _bounded(style.get("box_opacity", 0.35), 0.35, 0.0, 1.0)
         options.extend(("box=1", f"boxcolor=0x{box_color[1:]}@{box_opacity:.4f}"))
+        if style.get("box_padding") is not None:
+            box_pad = int(_bounded(style.get("box_padding"), 12, 0, 48))
+            options.append(f"boxborderw={box_pad}")
     if bool(style.get("stroke", False)):
         stroke_color = str(style.get("stroke_color", "#000000") or "#000000")
         if _HEX_COLOR.fullmatch(stroke_color) is None:
@@ -2623,7 +2727,15 @@ def _text_chain(
         stroke_width = int(_bounded(style.get("stroke_width", 2), 2, 1, 16))
         options.extend((f"borderw={stroke_width}", f"bordercolor=0x{stroke_color[1:]}"))
     if bool(style.get("shadow", False)):
-        options.extend(("shadowcolor=0x000000@0.55", "shadowx=2", "shadowy=2"))
+        shadow_offset = int(_bounded(style.get("shadow_offset", 2), 2, 1, 12))
+        shadow_opacity = _bounded(style.get("shadow_opacity", 0.55), 0.55, 0.0, 1.0)
+        options.extend(
+            (
+                f"shadowcolor=0x000000@{shadow_opacity:.2f}",
+                f"shadowx={shadow_offset}",
+                f"shadowy={shadow_offset}",
+            )
+        )
     if not has_rotation:
         return f"{previous}drawtext=" + ":".join(options) + output_label
     layer = f"[textlayer{index}]"
@@ -2680,6 +2792,17 @@ def vme_ffmpeg_compiler_capabilities() -> dict[str, Any]:
         "project_schema": "vme.project/1",
         "render_contract": "vme.render-contract/2",
         "transition_types": 22,
+        "graphics_templates": list(GRAPHIC_TEMPLATES),
+        "text_style_fields": [
+            "align", "box", "box_color", "box_opacity", "box_padding",
+            "color", "font_family", "font_size", "font_weight",
+            "line_spacing", "max_chars_per_line", "shadow",
+            "shadow_offset", "shadow_opacity", "stroke",
+            "stroke_color", "stroke_width", "valign",
+        ],
+        "clip_speed_range": [0.25, 4.0],
+        "focus_rect_supported": True,
+        "audio_ducking_supported": True,
         "effect_types": sorted(_SUPPORTED_EFFECTS),
         "background": {
             "patterns": list(BACKGROUND_PATTERNS),
@@ -3103,7 +3226,8 @@ def compile_vme_ffmpeg_plan(
             raise VmeFfmpegCompileError(
                 f"audio clip {clip.get('id')} has no audio stream"
             )
-        source_end = _clip_in(clip) + durations[index]
+        speed = _clip_speed(clip)
+        source_end = _clip_in(clip) + durations[index] * speed
         if (
             clip_type != "image"
             and probe.duration_seconds is not None
@@ -3152,6 +3276,10 @@ def compile_vme_ffmpeg_plan(
     ]
     visual_layers: list[dict[str, Any]] = []
     audio_labels = ["[abase]"]
+    voice_audio_labels: list[str] = []
+    music_audio_labels: list[str] = []
+    neutral_audio_labels: list[str] = []
+    audio_ducking = _normalize_audio_ducking(timeline)
     visual_count = 0
     audio_count = 0
     auxiliary_files: list[VmeAuxiliaryFile] = []
@@ -3165,8 +3293,9 @@ def compile_vme_ffmpeg_plan(
         media_id = str(clip["media_id"])
         probe = trusted_probes[media_id]
         duration = durations[index]
+        speed = _clip_speed(clip)
         source_start = _clip_in(clip)
-        source_end = source_start + duration
+        source_end = source_start + duration * speed
         intro = _endpoint(
             clip,
             "intro",
@@ -3274,6 +3403,13 @@ def compile_vme_ffmpeg_plan(
                 f"asetpts=PTS-STARTPTS[ao{transition_index}]"
             )
         audio_labels.append(f"[a{index}]")
+        clip_quality = str(clip.get("audio_quality", "neutral") or "neutral").lower()
+        if clip_quality == "voice":
+            voice_audio_labels.append(f"[a{index}]")
+        elif clip_quality == "music":
+            music_audio_labels.append(f"[a{index}]")
+        else:
+            neutral_audio_labels.append(f"[a{index}]")
 
     for transition_index, row in enumerate(transitions):
         incoming_index = int(row["to_index"])
@@ -3367,6 +3503,13 @@ def compile_vme_ffmpeg_plan(
             f"adelay={transition_delay}|{transition_delay}[ax{transition_index}]"
         )
         audio_labels.append(f"[ax{transition_index}]")
+        tx_quality = str(outgoing_clip.get("audio_quality", "neutral") or "neutral").lower()
+        if tx_quality == "voice":
+            voice_audio_labels.append(f"[ax{transition_index}]")
+        elif tx_quality == "music":
+            music_audio_labels.append(f"[ax{transition_index}]")
+        else:
+            neutral_audio_labels.append(f"[ax{transition_index}]")
 
     previous = "[basev0]"
     stage = 0
@@ -3427,12 +3570,43 @@ def compile_vme_ffmpeg_plan(
         )
         previous = next_label
     parts.append(f"{previous}format=yuv420p[vout]")
-    parts.append(
-        "".join(audio_labels)
-        + f"amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=0:normalize=0,"
-        + f"atrim=start=0:end={total:.6f},alimiter=limit=0.95:level=0,"
-        + "aformat=sample_fmts=fltp:channel_layouts=stereo[aout]"
-    )
+    if audio_ducking and voice_audio_labels and music_audio_labels:
+        parts.append(f"anullsrc=r=48000:cl=stereo:d={total:.6f}[abase_v]")
+        parts.append(f"anullsrc=r=48000:cl=stereo:d={total:.6f}[abase_m]")
+        v_inputs = ["[abase_v]", *voice_audio_labels]
+        m_inputs = ["[abase_m]", *music_audio_labels]
+        parts.append(
+            "".join(v_inputs)
+            + f"amix=inputs={len(v_inputs)}:duration=longest:dropout_transition=0:normalize=0,"
+            + f"atrim=start=0:end={total:.6f},asplit=2[avoice_mix][avoice_key]"
+        )
+        parts.append(
+            "".join(m_inputs)
+            + f"amix=inputs={len(m_inputs)}:duration=longest:dropout_transition=0:normalize=0,"
+            + f"atrim=start=0:end={total:.6f}[amusic_sum]"
+        )
+        parts.append(
+            "[amusic_sum][avoice_key]"
+            f"sidechaincompress=threshold={audio_ducking['threshold']:.4f}:"
+            f"ratio={audio_ducking['ratio']:.3f}:"
+            f"attack={audio_ducking['attack_ms']:.2f}:"
+            f"release={audio_ducking['release_ms']:.2f}:"
+            f"makeup={audio_ducking['makeup']:.3f}[amusic_ducked]"
+        )
+        final_audio = ["[abase]", "[avoice_mix]", "[amusic_ducked]", *neutral_audio_labels]
+        parts.append(
+            "".join(final_audio)
+            + f"amix=inputs={len(final_audio)}:duration=longest:dropout_transition=0:normalize=0,"
+            + f"atrim=start=0:end={total:.6f},alimiter=limit=0.95:level=0,"
+            + "aformat=sample_fmts=fltp:channel_layouts=stereo[aout]"
+        )
+    else:
+        parts.append(
+            "".join(audio_labels)
+            + f"amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=0:normalize=0,"
+            + f"atrim=start=0:end={total:.6f},alimiter=limit=0.95:level=0,"
+            + "aformat=sample_fmts=fltp:channel_layouts=stereo[aout]"
+        )
     filter_complex = ";".join(parts)
     if len(filter_complex) > MAX_VME_FILTER_GRAPH_CHARS:
         raise VmeFfmpegCompileError(
