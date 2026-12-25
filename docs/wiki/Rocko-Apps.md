@@ -11,6 +11,22 @@ Flagship starter app: **[`aivrar/rocko-app-manager`](https://github.com/aivrar/r
 
 ---
 
+## Official Rocko Apps Catalog (7 MIT Apps)
+
+Browse the visual showcase at [**agentrocko.com/projects/#rocko-apps**](https://agentrocko.com/projects/#rocko-apps) or install any app directly from **Apps → Discover** inside Agent Rocko:
+
+| App | Version | Tier | What it does | Links |
+|---|---|---|---|---|
+| **Rocko App Manager** | `v1.2.0` | Tier 0 · Canvas | Official starter hub & visual App Builder — pin apps, wrap GitHub repos, and author `rocko-app.json` blueprints | [Repo](https://github.com/aivrar/rocko-app-manager) · [Wiki](https://github.com/aivrar/rocko-app-manager/wiki) · [Release](https://github.com/aivrar/rocko-app-manager/releases/latest) |
+| **Rocko DAW** | `v0.2.3` | Tier 2 · Overlay | AI & MIDI multi-track workstation with 44.1 kHz Web Audio synth, FluidSynth WAV render, stem separation, and ACE Music V1 Flash | [Repo](https://github.com/aivrar/rocko-daw) · [Wiki](https://github.com/aivrar/rocko-daw/wiki) · [Release](https://github.com/aivrar/rocko-daw/releases/latest) |
+| **Rocko 3D Studio** | `v0.1.0` | Tier 2 · Overlay | Image-to-3D GLB/PBR mesh generator wrapping `microsoft/TRELLIS.2` with interactive Canvas 3D preview | [Repo](https://github.com/aivrar/rocko-3d-studio) · [Wiki](https://github.com/aivrar/rocko-3d-studio/wiki) · [Release](https://github.com/aivrar/rocko-3d-studio/releases/latest) |
+| **Rocko LoRA Studio** | `v0.1.0` | Tier 2 · Overlay | Dataset curation and LoRA trainer for Flux, Wan 2.1, and SDXL wrapping `ostris/ai-toolkit` | [Repo](https://github.com/aivrar/rocko-lora-studio) · [Wiki](https://github.com/aivrar/rocko-lora-studio/wiki) · [Release](https://github.com/aivrar/rocko-lora-studio/releases/latest) |
+| **Rocko Talking Studio** | `v0.1.0` | Tier 2 · Overlay | Audio-driven lip-sync & talking-head video creator wrapping `TMElyralab/MuseTalk` with TTS & VME handoff | [Repo](https://github.com/aivrar/rocko-talking-studio) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) |
+| **Rocko Torrent** | `v0.1.0` | Tier 2 · Overlay | BitTorrent & open-weight AI model downloader with multi-source search (PirateFace, NostrFace, AcademicTorrents, Internet Archive, Torznab), magnet/`.torrent` support, optional seeding, and SHA-256 verification | [Repo](https://github.com/aivrar/rocko-torrent) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
+| **Rocko Train Studio** | `v0.1.0` | Tier 2 · Overlay | Full-spectrum local model & adapter trainer (LLM QLoRA/DoRA/DPO/GRPO, VLM, ACE-Step 1.5 music LoRA, TTS, Whisper, diffusion, embeddings) with live VRAM budgets & GGUF LoRA export | [Repo](https://github.com/aivrar/rocko-train-studio) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) |
+
+---
+
 ## How the 3-tier runtime works (zero nesting, zero gigabyte duplication)
 
 "3-tier" does **not** mean nested virtual environments — each app simply picks the lightest of 3 levels (at most **zero or one** `.venv`):

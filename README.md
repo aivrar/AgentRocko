@@ -18,6 +18,7 @@
 
   <p>
     <a href="https://agentrocko.com/"><strong>Website</strong></a> ·
+    <a href="https://agentrocko.com/projects/#rocko-apps"><strong>7 Rocko Apps</strong></a> ·
     <a href="https://agentrocko.com/manual/"><strong>User Manual</strong></a> ·
     <a href="https://github.com/aivrar/AgentRocko/releases/latest"><strong>Download Windows <code>.exe</code></strong></a> ·
     <a href="https://github.com/aivrar/AgentRocko/wiki"><strong>Usage Wiki</strong></a> ·
@@ -33,7 +34,7 @@
 
 - **Coordinate full AI teams, not one chat box:** Drive Claude Code, Codex, and local LLMs (vLLM, SGLang, llama.cpp, LM Studio) across parallel specialist roles with cross-model review, Multi-Head Consensus, and human **Approval Cards** before any file, command, or GitHub write lands.
 - **Built-in multi-GPU creative studio:** Generate speech & voice conversion, ComfyUI images/video, AI music, and beat-synced videos from one local loopback UI (`http://127.0.0.1:10190`).
-- **Plug-and-play Rocko Apps:** Drop in isolated Canvas apps (DAW, 3D Studio, LoRA Trainer, Talking-Head Studio) that you and your agents co-drive together — zero bloat added to the core.
+- **Plug-and-play Rocko Apps:** Drop in **7 official MIT isolated Canvas apps** (App Manager, DAW, 3D Studio, LoRA Studio, Talking Studio, Torrent, and Train Studio) that you and your agents co-drive together — reusing shared GPU libraries with zero bloat added to the core.
 - **Portable & self-fixing:** One movable folder runs on both Windows (WSL2 + WebView2) and Linux (rootless Podman). Rocko can diagnose its own bugs, run tests in an isolated copy, and offer an approval-gated fix PR.
 
 ## Quick Start
@@ -56,17 +57,30 @@ Everything runs behind one local address (`127.0.0.1:10190`). Optional creative 
 | **Workflows & Independent Reviews** | **Creator Studio (Speech, Image, Video, Music)** |
 | ![Multi-agent workflows](docs/screenshots/04-workflows-multi-agent.png) | ![Creator Studio](docs/screenshots/12-create-studio.png) |
 
-## Plug-and-Play Rocko Apps
+## Plug-and-Play Rocko Apps (7 Official MIT Apps)
 
-Install any app directly from **Apps → Discover** inside Agent Rocko (or search `topic:agent-rocko-app` on GitHub). Each app runs in a sandboxed Canvas iframe with its own isolated SQLite database and optional GPU runtime.
+Install any app directly from **Apps → Discover** inside Agent Rocko (or search [`topic:agent-rocko-app`](https://github.com/topics/agent-rocko-app) on GitHub). Each app runs in a sandboxed Canvas iframe with its own isolated SQLite database and optional GPU runtime, and reuses Agent Rocko's shared native libraries without duplicating multi-GB weights. Browse the visual showcase at [**agentrocko.com/projects/#rocko-apps**](https://agentrocko.com/projects/#rocko-apps).
 
-| App | What it does | Repository |
-| --- | --- | --- |
-| **Rocko App Manager** | Official starter hub & visual App Builder — pin apps, wrap GitHub repos, and generate validated `rocko-app.json` blueprints | [aivrar/rocko-app-manager](https://github.com/aivrar/rocko-app-manager) |
-| **Rocko DAW** | AI-native multi-track DAW with Web Audio synth, live piano roll, MIDI import/export, FluidSynth WAV render, and AI music packs | [aivrar/rocko-daw](https://github.com/aivrar/rocko-daw) |
-| **Rocko 3D Studio** | Image-to-3D GLB/PBR asset generator wrapping `microsoft/TRELLIS.2` with interactive Canvas 3D preview | [aivrar/rocko-3d-studio](https://github.com/aivrar/rocko-3d-studio) |
-| **Rocko LoRA Studio** | Flux, Wan 2.1, and SDXL LoRA training studio wrapping `ostris/ai-toolkit` with dataset captioning and GPU jobs | [aivrar/rocko-lora-studio](https://github.com/aivrar/rocko-lora-studio) |
-| **Rocko Talking Studio** | Audio-driven lip-sync talking-head video creator wrapping `TMElyralab/MuseTalk` with native TTS and video editor handoff | [aivrar/rocko-talking-studio](https://github.com/aivrar/rocko-talking-studio) |
+| | |
+| :---: | :---: |
+| <a href="https://github.com/aivrar/rocko-app-manager"><img src="https://raw.githubusercontent.com/aivrar/rocko-app-manager/main/docs/assets/hero.png" alt="Rocko App Manager" width="420" /></a><br />[**Rocko App Manager**](https://github.com/aivrar/rocko-app-manager) (`v1.2.0`) · [Wiki](https://github.com/aivrar/rocko-app-manager/wiki) · [Release](https://github.com/aivrar/rocko-app-manager/releases/latest) | <a href="https://github.com/aivrar/rocko-daw"><img src="https://raw.githubusercontent.com/aivrar/rocko-daw/main/docs/assets/hero.png" alt="Rocko DAW" width="420" /></a><br />[**Rocko DAW**](https://github.com/aivrar/rocko-daw) (`v0.2.3`) · [Wiki](https://github.com/aivrar/rocko-daw/wiki) · [Release](https://github.com/aivrar/rocko-daw/releases/latest) |
+| <a href="https://github.com/aivrar/rocko-3d-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-3d-studio/main/docs/assets/hero.png" alt="Rocko 3D Studio" width="420" /></a><br />[**Rocko 3D Studio**](https://github.com/aivrar/rocko-3d-studio) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-3d-studio/wiki) · [Release](https://github.com/aivrar/rocko-3d-studio/releases/latest) | <a href="https://github.com/aivrar/rocko-lora-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-lora-studio/main/docs/assets/hero.png" alt="Rocko LoRA Studio" width="420" /></a><br />[**Rocko LoRA Studio**](https://github.com/aivrar/rocko-lora-studio) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-lora-studio/wiki) · [Release](https://github.com/aivrar/rocko-lora-studio/releases/latest) |
+| <a href="https://github.com/aivrar/rocko-talking-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-talking-studio/main/docs/assets/hero.png" alt="Rocko Talking Studio" width="420" /></a><br />[**Rocko Talking Studio**](https://github.com/aivrar/rocko-talking-studio) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) | <a href="https://github.com/aivrar/rocko-torrent"><img src="https://raw.githubusercontent.com/aivrar/rocko-torrent/main/docs/assets/hero.png" alt="Rocko Torrent" width="420" /></a><br />[**Rocko Torrent**](https://github.com/aivrar/rocko-torrent) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
+
+<p align="center">
+  <a href="https://github.com/aivrar/rocko-train-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-train-studio/main/docs/assets/hero.png" alt="Rocko Train Studio" width="460" /></a><br />
+  <a href="https://github.com/aivrar/rocko-train-studio"><strong>Rocko Train Studio</strong></a> (<code>v0.1.0</code>) · <a href="https://github.com/aivrar/rocko-train-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-train-studio/releases/latest">Release</a>
+</p>
+
+| App | Version | What it does | Links |
+| --- | --- | --- | --- |
+| **Rocko App Manager** | `v1.2.0` | Official starter hub & visual App Builder — pin apps, wrap GitHub repos, and generate validated `rocko-app.json` blueprints | [Repo](https://github.com/aivrar/rocko-app-manager) · [Wiki](https://github.com/aivrar/rocko-app-manager/wiki) · [Release](https://github.com/aivrar/rocko-app-manager/releases/latest) |
+| **Rocko DAW** | `v0.2.3` | AI-native multi-track DAW with Web Audio synth, live piano roll, MIDI import/export, FluidSynth WAV render, and ACE Music V1 Flash | [Repo](https://github.com/aivrar/rocko-daw) · [Wiki](https://github.com/aivrar/rocko-daw/wiki) · [Release](https://github.com/aivrar/rocko-daw/releases/latest) |
+| **Rocko 3D Studio** | `v0.1.0` | Image-to-3D GLB/PBR asset generator wrapping `microsoft/TRELLIS.2` with interactive Canvas 3D preview | [Repo](https://github.com/aivrar/rocko-3d-studio) · [Wiki](https://github.com/aivrar/rocko-3d-studio/wiki) · [Release](https://github.com/aivrar/rocko-3d-studio/releases/latest) |
+| **Rocko LoRA Studio** | `v0.1.0` | Flux, Wan 2.1, and SDXL LoRA training studio wrapping `ostris/ai-toolkit` with dataset captioning and GPU jobs | [Repo](https://github.com/aivrar/rocko-lora-studio) · [Wiki](https://github.com/aivrar/rocko-lora-studio/wiki) · [Release](https://github.com/aivrar/rocko-lora-studio/releases/latest) |
+| **Rocko Talking Studio** | `v0.1.0` | Audio-driven lip-sync talking-head video creator wrapping `TMElyralab/MuseTalk` with native TTS and video editor handoff | [Repo](https://github.com/aivrar/rocko-talking-studio) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) |
+| **Rocko Torrent** | `v0.1.0` | BitTorrent & open-weight AI model downloader with multi-source search (PirateFace, NostrFace, AcademicTorrents, Internet Archive, Torznab), magnet/`.torrent` support, optional seeding, and SHA-256 verification | [Repo](https://github.com/aivrar/rocko-torrent) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
+| **Rocko Train Studio** | `v0.1.0` | Full-spectrum local model & adapter trainer for LLMs (QLoRA/DoRA/DPO/GRPO), VLMs, ACE-Step 1.5 music LoRA, TTS, Whisper, diffusion, and embeddings with live VRAM budgets and GGUF LoRA export | [Repo](https://github.com/aivrar/rocko-train-studio) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) |
 
 ## What's Inside
 

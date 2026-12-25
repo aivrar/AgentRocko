@@ -3,6 +3,17 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.50] - 2026-12-25
+
+### Added
+- **Rocko Apps Ecosystem Expansion (7 Official MIT Apps):** Published and cross-linked **[Rocko Torrent](https://github.com/aivrar/rocko-torrent)** (`v0.1.0` — BitTorrent & open-weight model downloader with multi-source search, magnet/`.torrent` support, optional seeding, and SHA-256 verification) and **[Rocko Train Studio](https://github.com/aivrar/rocko-train-studio)** (`v0.1.0` — full-spectrum local trainer for LLM QLoRA/DoRA/DPO/GRPO, VLM, ACE-Step 1.5 music LoRA, TTS, Whisper, diffusion, and embeddings with live VRAM budgets and GGUF LoRA export) alongside [App Manager](https://github.com/aivrar/rocko-app-manager) (`v1.2.0`), [Rocko DAW](https://github.com/aivrar/rocko-daw) (`v0.2.3`), [3D Studio](https://github.com/aivrar/rocko-3d-studio) (`v0.1.0`), [LoRA Studio](https://github.com/aivrar/rocko-lora-studio) (`v0.1.0`), and [Talking Studio](https://github.com/aivrar/rocko-talking-studio) (`v0.1.0`) — all with dedicated hero banners, GitHub Wikis, release zips, and `agentrocko.com` interlinking.
+- **Antigravity CLI Worker & Reviewer Transport:** Enabled Antigravity CLI (`agy`) worker and independent reviewer transport in Linux bootstrap (`start.sh`) for Gemini Neon / Helium multi-agent lanes.
+
+### Fixed & Improved
+- **Automatic Crash & Power-Off Recovery + Clean Shutdown:** Added automatic startup release of orphaned `workflow-coordinator` leases via job-lock proof (`orchestration_workflow_runtime.py`), bounded newest-first startup scanning (`_NEWEST_SCAN_PAGES = 4`) honoring foreground chat yield and fresh-work priority, and a 10-second clean-join stop timeout in `SelfIndexMonitor.stop()` (`self_index_monitor.py`) so intentional and ungraceful restarts recover cleanly without manual lease cleanup.
+- **Cold-Boot Startup Speed & Conversation Load Resilience:** Added a schema v2 per-branch `operation_directory` startup cache keyed on `operation_graph.created` (`product_operation_contracts.py` — cutting cold operation-directory restore from ~98s to ~40s), staggered cold-boot background scans (`ar-routing-rebind` 15s, `workflow_completion_delivery` 12s, `schedule_dispatch_service` 20s), and hardened UI cold-boot retries (`SESSION_TIMEOUT_MS = 15000`, 15s authorized-capsule reads, and `openConversationPatiently` retrying cold-boot `502`/`503`/`504`/transport/network errors in `ui/application-client.js` and `ui/app.js`).
+- **Rocko Apps Canvas & Media Reliability:** Allowed opaque-origin sandboxed Canvas iframes to load app CSS and ES modules cleanly (`served_ui.py`), added an O(1) Apps list size cache (`rocko_apps_host.py`), and aligned ComfyUI preview fallbacks and Wan 2.2 `format.codec` outputs.
+
 ## [0.1.49] - 2026-12-23
 
 ### Added
