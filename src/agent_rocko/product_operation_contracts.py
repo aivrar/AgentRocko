@@ -1397,7 +1397,7 @@ class ProductOperationProjectionDirectory:
         )
 
 
-_OPERATION_GRAPH_DIR_CACHE_SCHEMA_VERSION = 1
+_OPERATION_GRAPH_DIR_CACHE_SCHEMA_VERSION = 2
 _MAX_OPERATION_GRAPH_DIR_CACHE_BYTES = 16 * 1024 * 1024
 
 
@@ -1419,10 +1419,17 @@ def _stat_file_signature(path: Path) -> list[int] | None:
     return [int(st.st_size), int(st.st_mtime_ns)]
 
 
-def _operation_graph_directory_fingerprint(
+def _operation_graph_directory_state(
     event_store: HarnessEventStore,
 ) -> dict[str, Any] | None:
-    """Compute a fast, branch-aware validity token without opening branch DBs."""
+    """Compute a fast, per-store validity state without opening branch DBs.
+
+    Core validity depends only on ``operation_graph.created`` rows (via its
+    covering partial index), so unrelated chat/settings/schedule/workflow
+    appends never invalidate the operation-directory cache. Each branch DB is
+    tracked individually by file + WAL signature so adding or updating one
+    branch never forces rescanning unchanged branches.
+    """
     read_history = getattr(event_store, "context_history_revision", None)
     if not callable(read_history):
         return None
@@ -1438,11 +1445,10 @@ def _operation_graph_directory_fingerprint(
         or any(type(item) is not int for item in core_token[1:])
     ):
         return None
-    branch_gen = 0
-    purge_count = 0
-    core_stream_count = 0
-    core_max_event_rowid = 0
+    core_op_graph_count = 0
+    core_op_graph_max_rowid = 0
     branch_files: list[list[Any]] = []
+    has_unmapped_branch = False
     database_path = getattr(event_store, "database_path", None)
     if database_path is not None:
         try:
@@ -1455,22 +1461,14 @@ def _operation_graph_directory_fingerprint(
                         "SELECT name FROM sqlite_master WHERE type='table'"
                     )
                 }
-                if "harness_streams" in tables:
-                    row = conn.execute("SELECT count(*) FROM harness_streams").fetchone()
-                    if row is not None:
-                        core_stream_count = int(row[0])
                 if "harness_events" in tables:
                     row = conn.execute(
-                        "SELECT coalesce(max(rowid), 0) FROM harness_events"
+                        "SELECT count(*), coalesce(max(rowid), 0) "
+                        "FROM harness_events WHERE event_type='operation_graph.created'"
                     ).fetchone()
                     if row is not None:
-                        core_max_event_rowid = int(row[0])
-                if "harness_branch_meta" in tables:
-                    row = conn.execute(
-                        "SELECT generation FROM harness_branch_meta WHERE singleton=1"
-                    ).fetchone()
-                    if row is not None:
-                        branch_gen = int(row[0])
+                        core_op_graph_count = int(row[0])
+                        core_op_graph_max_rowid = int(row[1])
                 purged: set[str] = set()
                 if "harness_branch_purges" in tables:
                     purged = {
@@ -1479,7 +1477,6 @@ def _operation_graph_directory_fingerprint(
                             "SELECT branch_id FROM harness_branch_purges"
                         )
                     }
-                    purge_count = len(purged)
                 branch_root = Path(os.fspath(database_path)).parent / "branches"
                 seen_rel: set[str] = set()
                 if "harness_branch_files" in tables:
@@ -1492,11 +1489,14 @@ def _operation_graph_directory_fingerprint(
                         rel = str(filename)
                         seen_rel.add(rel)
                         fpath = branch_root / rel
+                        db_sig = _stat_file_signature(fpath)
+                        if db_sig is None:
+                            continue
                         wal = fpath.with_name(fpath.name + "-wal")
                         branch_files.append([
                             str(branch_id),
                             rel,
-                            _stat_file_signature(fpath),
+                            db_sig,
                             _stat_file_signature(wal),
                         ])
                 if branch_root.is_dir():
@@ -1504,54 +1504,45 @@ def _operation_graph_directory_fingerprint(
                         if not name.endswith(".sqlite3") or name in seen_rel:
                             continue
                         fpath = branch_root / name
+                        db_sig = _stat_file_signature(fpath)
+                        if db_sig is None:
+                            continue
                         wal = fpath.with_name(fpath.name + "-wal")
+                        has_unmapped_branch = True
                         branch_files.append([
                             "",
                             name,
-                            _stat_file_signature(fpath),
+                            db_sig,
                             _stat_file_signature(wal),
                         ])
         except Exception:
             return None
     return {
-        "core": list(core_token),
-        "core_stream_count": core_stream_count,
-        "core_max_event_rowid": core_max_event_rowid,
-        "branch_generation": branch_gen,
-        "purge_count": purge_count,
+        "core_sig": [core_token[0], core_op_graph_count, core_op_graph_max_rowid],
         "branches": branch_files,
+        "has_unmapped_branch": has_unmapped_branch,
     }
 
 
-def _load_operation_graph_directory_cache(
-    cache_path: Path,
-    expected_fingerprint: Mapping[str, Any],
-) -> list[tuple[str, Any]] | None:
-    try:
-        st = cache_path.lstat()
-        if not stat.S_ISREG(st.st_mode) or st.st_size <= 0 or st.st_size > _MAX_OPERATION_GRAPH_DIR_CACHE_BYTES:
-            return None
-        payload = json.loads(cache_path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    if (
-        not isinstance(payload, dict)
-        or payload.get("schema_version") != _OPERATION_GRAPH_DIR_CACHE_SCHEMA_VERSION
-        or payload.get("fingerprint") != expected_fingerprint
-    ):
-        return None
-    raw_entries = payload.get("entries")
+def _parse_cached_entries(
+    raw_entries: Any,
+) -> list[tuple[str, str, Any]] | None:
     if not isinstance(raw_entries, list):
         return None
-    parsed: list[tuple[str, Any]] = []
-    seen_ids: set[str] = set()
+    parsed: list[tuple[str, str, Any]] = []
+    seen_streams: set[str] = set()
     for item in raw_entries:
-        if not isinstance(item, list) or len(item) != 2:
+        if not isinstance(item, list) or len(item) != 3:
             return None
-        op_id, sess_raw = item
-        if not isinstance(op_id, str) or not op_id or op_id in seen_ids:
-            return None
-        if not isinstance(sess_raw, dict):
+        stream_id, op_id, sess_raw = item
+        if (
+            not isinstance(stream_id, str)
+            or not stream_id
+            or stream_id in seen_streams
+            or not isinstance(op_id, str)
+            or not op_id
+            or not isinstance(sess_raw, dict)
+        ):
             return None
         try:
             if validate_session_identity(sess_raw):
@@ -1565,15 +1556,74 @@ def _load_operation_graph_directory_cache(
             )
         except Exception:
             return None
-        seen_ids.add(op_id)
-        parsed.append((op_id, session))
+        seen_streams.add(stream_id)
+        parsed.append((stream_id, op_id, session))
     return parsed
 
 
-def _write_operation_graph_directory_cache(
+def _load_operation_graph_directory_cache_v2(
     cache_path: Path,
-    fingerprint: Mapping[str, Any],
-    entries: Sequence[tuple[str, Any]],
+) -> dict[str, Any] | None:
+    try:
+        st = cache_path.lstat()
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or st.st_size <= 0
+            or st.st_size > _MAX_OPERATION_GRAPH_DIR_CACHE_BYTES
+        ):
+            return None
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema_version") != _OPERATION_GRAPH_DIR_CACHE_SCHEMA_VERSION
+    ):
+        return None
+    core_sig = payload.get("core_sig")
+    if (
+        not isinstance(core_sig, list)
+        or len(core_sig) != 3
+        or not isinstance(core_sig[0], str)
+        or not core_sig[0]
+        or type(core_sig[1]) is not int
+        or type(core_sig[2]) is not int
+    ):
+        return None
+    core_entries = _parse_cached_entries(payload.get("core_entries"))
+    if core_entries is None:
+        return None
+    raw_branches = payload.get("branches")
+    if not isinstance(raw_branches, dict):
+        return None
+    parsed_branches: dict[str, tuple[list[Any], list[tuple[str, str, Any]]]] = {}
+    for rel, rec in raw_branches.items():
+        if not isinstance(rel, str) or not isinstance(rec, dict):
+            return None
+        sig = rec.get("sig")
+        if not isinstance(sig, list) or len(sig) != 4:
+            return None
+        b_entries = _parse_cached_entries(rec.get("entries"))
+        if b_entries is None:
+            return None
+        parsed_branches[rel] = (sig, b_entries)
+    return {
+        "core_sig": core_sig,
+        "core_entries": core_entries,
+        "branches": parsed_branches,
+    }
+
+
+def _serialize_session(session: Any) -> dict[str, Any]:
+    return session.as_dict() if hasattr(session, "as_dict") else json.loads(session.to_json())
+
+
+def _write_operation_graph_directory_cache_v2(
+    cache_path: Path,
+    core_sig: list[Any],
+    core_entries: Sequence[tuple[str, str, Any]],
+    branch_cache: Mapping[str, tuple[list[Any], Sequence[tuple[str, str, Any]]]],
+    merged_entries: Sequence[tuple[str, Any]],
 ) -> None:
     try:
         if not os.access(cache_path.parent, os.W_OK):
@@ -1581,10 +1631,24 @@ def _write_operation_graph_directory_cache(
         body = json.dumps(
             {
                 "schema_version": _OPERATION_GRAPH_DIR_CACHE_SCHEMA_VERSION,
-                "fingerprint": fingerprint,
+                "core_sig": core_sig,
+                "core_entries": [
+                    [sid, op_id, _serialize_session(sess)]
+                    for sid, op_id, sess in core_entries
+                ],
+                "branches": {
+                    rel: {
+                        "sig": sig,
+                        "entries": [
+                            [sid, op_id, _serialize_session(sess)]
+                            for sid, op_id, sess in b_entries
+                        ],
+                    }
+                    for rel, (sig, b_entries) in branch_cache.items()
+                },
                 "entries": [
-                    [op_id, session.as_dict() if hasattr(session, "as_dict") else json.loads(session.to_json())]
-                    for op_id, session in entries
+                    [op_id, _serialize_session(sess)]
+                    for op_id, sess in merged_entries
                 ],
             },
             separators=(",", ":"),
@@ -1609,6 +1673,70 @@ def _write_operation_graph_directory_cache(
         return
 
 
+def _scan_single_store_operation_graphs(
+    store: HarnessEventStore,
+    *,
+    local_only: bool,
+) -> list[tuple[str, str, Any]]:
+    after_stream_id: str | None = None
+    found: list[tuple[str, str, Any]] = []
+    enum_fn = (
+        store._enumerate_streams_here
+        if local_only and callable(getattr(store, "_enumerate_streams_here", None))
+        else store.enumerate_streams
+    )
+    with store.read_snapshot():
+        while True:
+            page = enum_fn(
+                after_stream_id=after_stream_id,
+                stream_kind="operation",
+                required_event_type="operation_graph.created",
+                limit=MAX_HARNESS_STREAM_DIRECTORY_PAGE,
+            )
+            for descriptor in page:
+                if descriptor.operation_id is None:
+                    raise RuntimeError(
+                        "operation graph stream is missing operation identity"
+                    )
+                found.append((descriptor.stream_id, descriptor.operation_id, descriptor.session))
+            if len(page) < MAX_HARNESS_STREAM_DIRECTORY_PAGE:
+                break
+            next_stream_id = page[-1].stream_id
+            if next_stream_id == after_stream_id:
+                raise RuntimeError("operation graph restart discovery made no progress")
+            after_stream_id = next_stream_id
+    return found
+
+
+def _register_operation_graph_entries(
+    directory: ProductOperationProjectionDirectory,
+    event_store: HarnessEventStore,
+    artifact_store: ImmutableHarnessArtifactStore,
+    entries: Sequence[tuple[str, Any]],
+) -> tuple[str, ...]:
+    restored: list[str] = []
+    batch_limit = min(
+        MAX_HARNESS_STREAM_DIRECTORY_PAGE,
+        MAX_PRODUCT_OPERATION_IDENTITY_CLAIM_BATCH,
+    )
+    with directory.identity_session():
+        for start in range(0, len(entries), batch_limit):
+            chunk = entries[start : start + batch_limit]
+            sources_chunk: list[DurableGraphProjectionSource] = []
+            for op_id, session in chunk:
+                authority = DurableOperationGraphAuthority(
+                    event_store,
+                    artifact_store,
+                    session=session,
+                    operation_id=op_id,
+                )
+                sources_chunk.append(DurableGraphProjectionSource(authority))
+                restored.append(op_id)
+            if sources_chunk:
+                directory.register_many(sources_chunk)
+    return tuple(restored)
+
+
 def restore_durable_graph_projection_sources(
     directory: ProductOperationProjectionDirectory,
     event_store: HarnessEventStore,
@@ -1624,43 +1752,76 @@ def restore_durable_graph_projection_sources(
         raise TypeError("artifact_store must be ImmutableHarnessArtifactStore")
 
     cache_path = _operation_graph_directory_cache_path(event_store)
-    fingerprint = (
-        _operation_graph_directory_fingerprint(event_store)
+    state = (
+        _operation_graph_directory_state(event_store)
         if cache_path is not None
         else None
     )
-    if cache_path is not None and fingerprint is not None:
-        cached = _load_operation_graph_directory_cache(cache_path, fingerprint)
-        if cached is not None:
-            restored_cached: list[str] = []
-            with directory.identity_session():
-                batch_limit = min(
-                    MAX_HARNESS_STREAM_DIRECTORY_PAGE,
-                    MAX_PRODUCT_OPERATION_IDENTITY_CLAIM_BATCH,
+    can_scan_per_store = (
+        state is not None
+        and not state["has_unmapped_branch"]
+        and callable(getattr(event_store, "_enumerate_streams_here", None))
+        and callable(getattr(event_store, "_open_branch", None))
+    )
+    if cache_path is not None and state is not None and can_scan_per_store:
+        cached = _load_operation_graph_directory_cache_v2(cache_path)
+        cache_dirty = cached is None
+        if cached is not None and cached["core_sig"] == state["core_sig"]:
+            core_entries: list[tuple[str, str, Any]] = cached["core_entries"]
+        else:
+            core_entries = _scan_single_store_operation_graphs(event_store, local_only=True)
+            cache_dirty = True
+        cached_branches = cached["branches"] if cached is not None else {}
+        live_branch_cache: dict[str, tuple[list[Any], list[tuple[str, str, Any]]]] = {}
+        live_rels: set[str] = set()
+        for branch_sig in state["branches"]:
+            branch_id, rel, _db_sig, _wal_sig = branch_sig
+            live_rels.add(rel)
+            hit = cached_branches.get(rel)
+            if hit is not None and hit[0] == branch_sig:
+                live_branch_cache[rel] = hit
+                continue
+            cache_dirty = True
+            try:
+                branch_store = event_store._open_branch(branch_id)
+                b_entries = _scan_single_store_operation_graphs(branch_store, local_only=True)
+            except Exception:
+                # Purged or isolated corrupt branch: skip cleanly like _all_stores().
+                continue
+            live_branch_cache[rel] = (branch_sig, b_entries)
+        if cached is not None and set(cached_branches) != live_rels:
+            cache_dirty = True
+        by_stream: dict[str, tuple[str, Any]] = {}
+        for sid, op_id, session in core_entries:
+            by_stream.setdefault(sid, (op_id, session))
+        for _rel, (_sig, b_entries) in live_branch_cache.items():
+            for sid, op_id, session in b_entries:
+                by_stream.setdefault(sid, (op_id, session))
+        merged_entries: list[tuple[str, Any]] = []
+        seen_ops: set[str] = set()
+        for sid in sorted(by_stream):
+            op_id, session = by_stream[sid]
+            if op_id in seen_ops:
+                continue
+            seen_ops.add(op_id)
+            merged_entries.append((op_id, session))
+        if cache_dirty and not getattr(event_store, "read_only", False):
+            fresh_state = _operation_graph_directory_state(event_store)
+            if fresh_state is not None and fresh_state["core_sig"] == state["core_sig"]:
+                _write_operation_graph_directory_cache_v2(
+                    cache_path,
+                    fresh_state["core_sig"],
+                    core_entries,
+                    live_branch_cache,
+                    merged_entries,
                 )
-                for start in range(0, len(cached), batch_limit):
-                    chunk = cached[start : start + batch_limit]
-                    sources_chunk: list[DurableGraphProjectionSource] = []
-                    for op_id, session in chunk:
-                        authority = DurableOperationGraphAuthority(
-                            event_store,
-                            artifact_store,
-                            session=session,
-                            operation_id=op_id,
-                        )
-                        sources_chunk.append(DurableGraphProjectionSource(authority))
-                        restored_cached.append(op_id)
-                    if sources_chunk:
-                        directory.register_many(sources_chunk)
-            return tuple(restored_cached)
+        return _register_operation_graph_entries(
+            directory, event_store, artifact_store, merged_entries
+        )
 
     after_stream_id: str | None = None
     restored: list[str] = []
-    discovered_entries: list[tuple[str, Any]] = []
-    # OW34: hold one read snapshot across all restart discovery pages instead of
-    # opening/closing a separate SQLite connection and PRAGMA handshake per page.
-    # The identity session likewise opens operation-identities.sqlite3 once for
-    # every page's claim batch rather than once per page.
+    # Fallback when unmapped legacy branch files or non-standard stores are present.
     with event_store.read_snapshot(), directory.identity_session():
         while True:
             page = event_store.enumerate_streams(
@@ -1681,12 +1842,8 @@ def restore_durable_graph_projection_sources(
                     session=descriptor.session,
                     operation_id=descriptor.operation_id,
                 )
-                # The exact creation event selected this stream.  Defer full graph
-                # replay and artifact verification until a caller reads it so
-                # restart cost is O(stream count), not O(all historical events).
                 sources.append(DurableGraphProjectionSource(authority))
                 restored.append(descriptor.operation_id)
-                discovered_entries.append((descriptor.operation_id, descriptor.session))
             if sources:
                 directory.register_many(sources)
             if len(page) < MAX_HARNESS_STREAM_DIRECTORY_PAGE:
@@ -1695,10 +1852,6 @@ def restore_durable_graph_projection_sources(
             if next_stream_id == after_stream_id:
                 raise RuntimeError("operation graph restart discovery made no progress")
             after_stream_id = next_stream_id
-    if cache_path is not None and not getattr(event_store, "read_only", False):
-        fresh_fp = _operation_graph_directory_fingerprint(event_store)
-        if fresh_fp is not None:
-            _write_operation_graph_directory_cache(cache_path, fresh_fp, discovered_entries)
     return tuple(restored)
 
 

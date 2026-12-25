@@ -577,7 +577,8 @@ class WorkflowCompletionDelivery:
         return self._cursor is not None
 
     def _loop(self):
-        next_scan = 0.0
+        delay = max(0.0, float(getattr(self, "_startup_scan_delay", 0.0)))
+        next_scan = time.monotonic() + delay if delay > 0.0 else 0.0
         while not self._stop.is_set():
             stage = "scan"
             try:

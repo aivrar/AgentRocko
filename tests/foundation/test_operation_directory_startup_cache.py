@@ -122,6 +122,88 @@ class OperationDirectoryStartupCacheTests(unittest.TestCase):
             healed = json.loads(cache_path.read_text(encoding="utf-8"))
             self.assertEqual(len(healed["entries"]), 3)
 
+    def test_unrelated_core_events_keep_cache_warm_and_branches_update_incrementally(self) -> None:
+        from agent_rocko.harness_event_store import (
+            HarnessEventSpec,
+            operation_stream_id,
+            session_stream_id,
+        )
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            event_store = HarnessEventStore(root / "events.sqlite3")
+            artifact_store = ImmutableHarnessArtifactStore(root / "artifacts")
+            _create_op(event_store, artifact_store, "op-core-1")
+
+            # Seed two branch databases with their own operation graphs.
+            sess = _session()
+            for branch_id, op_id in (("branch-a", "op-branch-a"), ("branch-b", "op-branch-b")):
+                event_store.bind_stream_branch(
+                    operation_stream_id(sess, op_id), branch_id
+                )
+                _create_op(event_store, artifact_store, op_id)
+
+            dir1 = ProductOperationProjectionDirectory()
+            restored1 = restore_durable_graph_projection_sources(
+                dir1, event_store, artifact_store
+            )
+            self.assertEqual(sorted(restored1), ["op-branch-a", "op-branch-b", "op-core-1"])
+
+            # Appending an unrelated session event to core events.sqlite3 must NOT
+            # invalidate the operation-directory cache or open any branch DBs.
+            event_store.append_command(
+                command_id="unrelated-chat-event-1",
+                command={"type": "chat"},
+                stream_id=session_stream_id(sess),
+                stream_kind="session",
+                session=sess,
+                operation_id=None,
+                correlation_id="req-chat-1",
+                events=(HarnessEventSpec("chat.user.message", {"text": "hello"}),),
+            )
+            dir2 = ProductOperationProjectionDirectory()
+            with patch.object(
+                event_store,
+                "_enumerate_streams_here",
+                side_effect=AssertionError("core should not rescan on unrelated chat append"),
+            ), patch.object(
+                event_store,
+                "_open_branch",
+                side_effect=AssertionError("unchanged branches should not be opened"),
+            ):
+                restored2 = restore_durable_graph_projection_sources(
+                    dir2, event_store, artifact_store
+                )
+            self.assertEqual(sorted(restored2), ["op-branch-a", "op-branch-b", "op-core-1"])
+
+            # Adding a second op to branch-b must ONLY open branch-b, leaving core
+            # and branch-a cached without scanning them.
+            event_store.bind_stream_branch(
+                operation_stream_id(sess, "op-branch-b2"), "branch-b"
+            )
+            _create_op(event_store, artifact_store, "op-branch-b2")
+            opened_branches: list[str] = []
+            real_open_branch = event_store._open_branch
+
+            def tracking_open_branch(bid: str):
+                opened_branches.append(bid)
+                return real_open_branch(bid)
+
+            dir3 = ProductOperationProjectionDirectory()
+            with patch.object(
+                event_store,
+                "_enumerate_streams_here",
+                side_effect=AssertionError("core should still hit cache when only branch-b changed"),
+            ), patch.object(event_store, "_open_branch", side_effect=tracking_open_branch):
+                restored3 = restore_durable_graph_projection_sources(
+                    dir3, event_store, artifact_store
+                )
+            self.assertEqual(
+                sorted(restored3),
+                ["op-branch-a", "op-branch-b", "op-branch-b2", "op-core-1"],
+            )
+            self.assertEqual(opened_branches, ["branch-b"])
+
 
 if __name__ == "__main__":
     unittest.main()

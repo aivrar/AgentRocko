@@ -3571,14 +3571,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 _startup_milestone("application_bindings")
                 self_index_monitor = orchestrator_fabric.prepare_self_index(application_services)
-                # Wave 10: hold the first schedule clock tick until AR serves (serving() below the listener).
+                # Wave 10: hold the first schedule clock tick until AR serves (serving() below the listener),
+                # then wait briefly so initial chat loads get uncontested SQLite access.
                 schedule_dispatch_service.hold()
-                schedule_dispatch_service.start()
+                schedule_dispatch_service.start(startup_delay_seconds=20.0)
                 # Wave 20: hold the first mailbox-wake recovery scan until AR serves (serving() below the listener).
                 mailbox_wake_delivery.hold()
                 mailbox_wake_delivery.start()
                 # The historical workflow scan waits until AR serves (serving() below the listener); new
-                # submissions still launch at once.
+                # submissions still launch at once. Stagger historical delivery scanning slightly on cold boot.
+                workflow_runtime.delivery._startup_scan_delay = 12.0
                 workflow_runtime.hold()
                 workflow_runtime.start()
                 _startup_milestone("capability_recovery_and_schedulers")
