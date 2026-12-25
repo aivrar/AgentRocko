@@ -223,3 +223,12 @@ def test_bundled_app_manager_manifest_and_component_ids() -> None:
     assert 'value="tts.core"' in html
     assert 'value="omni.comfyui"' in html
     assert 'value="tts"' not in html
+
+
+def test_sandboxed_canvas_app_assets_allow_opaque_null_origin_not_external() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    src = (repo_root / "src" / "agent_rocko" / "served_ui.py").read_text(encoding="utf-8")
+    assert '("Cross-Origin-Resource-Policy", "cross-origin")' in src
+    assert 'if req_origin == "null":' in src
+    assert '("Access-Control-Allow-Origin", "null")' in src
+    assert "if fetch_dest == \"document\":" in src

@@ -3118,13 +3118,17 @@ def make_server(
                             HTTPStatus(status_code),
                             {"error": safe_msg},
                         )
-                    # SEC-1 & SEC-9: derive canonical bound origin (never reflect Host header) and enforce sandbox CSP
+                    # SEC-1 & SEC-9: derive canonical bound origin (never reflect Host header) and enforce sandbox CSP.
+                    # Sandboxed Canvas iframes run with opaque origin "null" (no allow-same-origin), so
+                    # static subresources under /apps/<app-id>/ need CORP cross-origin and null-origin CORS
+                    # for ES modules while keeping frame-ancestors 'self', connect-src 'none', and Sec-Fetch-Dest=document 403.
                     bound_port = getattr(self.server, "server_port", port)
                     bound_host = host if host not in ("0.0.0.0", "::", "") else "127.0.0.1"
                     scheme = "https" if tls_context is not None else "http"
                     app_origin = f"{scheme}://{bound_host}:{bound_port}"
                     app_prefix = f"{app_origin}/apps/{app_id}/"
-                    app_headers = (
+                    req_origin = (self.headers.get("Origin") or "").strip().lower()
+                    app_headers_list = [
                         ("Cache-Control", "no-store"),
                         (
                             "Content-Security-Policy",
@@ -3137,13 +3141,17 @@ def make_server(
                             "connect-src 'none'; object-src 'none'; "
                             "base-uri 'none'; frame-ancestors 'self'; form-action 'none'",
                         ),
-                        ("Cross-Origin-Resource-Policy", "same-origin"),
+                        ("Cross-Origin-Resource-Policy", "cross-origin"),
                         ("Cross-Origin-Opener-Policy", "same-origin"),
                         ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
                         ("Referrer-Policy", "no-referrer"),
                         ("X-Content-Type-Options", "nosniff"),
                         ("X-Frame-Options", "SAMEORIGIN"),
-                    )
+                        ("Vary", "Origin"),
+                    ]
+                    if req_origin == "null":
+                        app_headers_list.append(("Access-Control-Allow-Origin", "null"))
+                    app_headers = tuple(app_headers_list)
                     return self._send(
                         HTTPStatus.OK,
                         body,
