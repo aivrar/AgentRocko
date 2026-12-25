@@ -886,14 +886,18 @@ class ImplementationGraphIndex:
         if not defer_open:
             self.ensure_open()
 
-    def ensure_open(self, *, retry=False):
+    def ensure_open(self, *, retry=False, stopping=None):
         if self.is_open:
             return
+        if stopping is not None and stopping.is_set():
+            raise ImplementationGraphError("implementation index open stopped")
         if not self._opening.acquire(blocking=False):
             raise ImplementationGraphBusy("implementation index is opening")
         try:
             if self.is_open:
                 return
+            if stopping is not None and stopping.is_set():
+                raise ImplementationGraphError("implementation index open stopped")
             if self.open_error and not retry:
                 raise ImplementationGraphError(self.open_error)
             if self.workspace_root.is_symlink() or not self.workspace_root.is_dir():
@@ -905,13 +909,18 @@ class ImplementationGraphIndex:
             if self.database_path.exists() and (_link(self.database_path.lstat())
                     or not stat.S_ISREG(self.database_path.lstat().st_mode)):
                 raise ImplementationGraphError("index database must be a regular file")
-            open_history_index(self.database_path, self._initialize, self.on_recovery)
+            open_history_index(
+                self.database_path,
+                lambda: self._initialize(stopping=stopping),
+                self.on_recovery,
+            )
             if os.name != "nt":
                 os.chmod(self.database_path, 0o600)
             self.open_error = None
             self.is_open = True
         except Exception as exc:
-            self.open_error = str(exc)[:240]
+            if stopping is None or not stopping.is_set():
+                self.open_error = str(exc)[:240]
             raise
         finally:
             self._opening.release()
@@ -941,14 +950,26 @@ class ImplementationGraphIndex:
         connection.execute("PRAGMA busy_timeout=5000")
         return connection
 
-    def _initialize(self) -> None:
+    def _initialize(self, *, stopping=None) -> None:
         connection = self._raw_connect()
         try:
             connection.execute("PRAGMA busy_timeout=100")
-            mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
-            if str(mode).lower() != "wal":
-                raise ImplementationGraphError("index requires WAL journal mode")
-            check = connection.execute("PRAGMA quick_check").fetchone()[0]
+            if stopping is not None:
+                if stopping.is_set():
+                    raise ImplementationGraphError("implementation index open stopped")
+                connection.set_progress_handler(stopping.is_set, 10_000)
+            try:
+                mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+                if str(mode).lower() != "wal":
+                    raise ImplementationGraphError("index requires WAL journal mode")
+                check = connection.execute("PRAGMA quick_check").fetchone()[0]
+            except sqlite3.OperationalError as exc:
+                if stopping is not None and stopping.is_set():
+                    raise ImplementationGraphError("implementation index open stopped") from exc
+                raise
+            finally:
+                if stopping is not None:
+                    connection.set_progress_handler(None, 0)
             if check != "ok":
                 error = sqlite3.DatabaseError("implementation index failed quick_check")
                 error.sqlite_errorcode = sqlite3.SQLITE_CORRUPT

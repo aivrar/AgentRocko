@@ -414,6 +414,18 @@ def test_application_service_bindings_and_http_sandbox_headers(tmp_path: Path) -
     assert err_info.value.status == 409
     assert err_info.value.code == "apps.revision_conflict"
 
+    # Both action="disable" and action="enable" (with explicit enabled flag) work cleanly.
+    disabled = bindings["apps.actions"].handler(
+        ctx,
+        {"action": "disable", "app_id": "rocko-app-manager"},
+    )
+    assert disabled["enabled"] is False
+    reenabled = bindings["apps.actions"].handler(
+        ctx,
+        {"action": "enable", "enabled": True, "app_id": "rocko-app-manager"},
+    )
+    assert reenabled["enabled"] is True
+
     # Static UI & retention registry contracts
     assert "/ui/apps-panel.js" in _UI_ASSET_SPECS
     assert "apps" in FOLDERS and "apps" in ABOUT

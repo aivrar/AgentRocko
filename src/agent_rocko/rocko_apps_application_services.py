@@ -209,10 +209,13 @@ def build_rocko_apps_application_service_bindings(
                     principal_id=principal_id,
                 )
 
-            if action == "enable":
+            if action in ("enable", "disable"):
+                default_enabled = action == "enable"
                 return host.enable(
                     app_id=str(payload.get("app_id") or ""),
-                    enabled=_strict_bool(payload.get("enabled"), "enabled", default=True),
+                    enabled=_strict_bool(
+                        payload.get("enabled"), "enabled", default=default_enabled
+                    ),
                     expected_revision=_optional_int(
                         payload.get("expected_revision"), "expected_revision"
                     ),

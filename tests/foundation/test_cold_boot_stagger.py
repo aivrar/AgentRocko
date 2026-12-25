@@ -56,3 +56,23 @@ def test_workflow_runtime_hold_post_serve_delay_stops_cleanly():
 
 def test_prewarm_after_page_gives_cold_boot_chat_room():
     assert PREWARM_AFTER_PAGE_SECONDS >= 30.0
+
+
+def test_implementation_graph_ensure_open_honors_stopping_without_latching_error(tmp_path):
+    from agent_rocko.implementation_graph import ImplementationGraphError, ImplementationGraphIndex
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    graph = ImplementationGraphIndex(ws, tmp_path / "impl.sqlite3", defer_open=True)
+    stopping = threading.Event()
+    stopping.set()
+    try:
+        graph.ensure_open(stopping=stopping)
+        raise AssertionError("expected ImplementationGraphError when stopping is set")
+    except ImplementationGraphError:
+        pass
+    assert graph.is_open is False
+    assert graph.open_error is None
+    # Subsequent normal open succeeds cleanly
+    graph.ensure_open()
+    assert graph.is_open is True

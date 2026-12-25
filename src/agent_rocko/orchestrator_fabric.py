@@ -6546,7 +6546,8 @@ class OrchestratorFabric:
         def _read_head_fast() -> tuple[int, str | None] | None:
             if not callable(read_stream_head):
                 return None
-            head = read_stream_head(stream_id)
+            with read_snapshot() if callable(read_snapshot) else nullcontext():
+                head = read_stream_head(stream_id)
             return (0, None) if head is None else (int(head[0]), head[1])
 
         def _finalize_payload(
@@ -6688,8 +6689,12 @@ class OrchestratorFabric:
         inflight_entry: dict[str, Any] | None = None
         is_leader = False
         check_cancelled()
-        fast_head = _read_head_fast()
-        if fast_head is not None and cache_lock is not None and cache_map is not None and inflight_map is not None:
+        fast_head = (
+            _read_head_fast()
+            if (cache_lock is not None and cache_map is not None and inflight_map is not None)
+            else None
+        )
+        if fast_head is not None:
             head_seq, head_hash = fast_head
             if before_sequence is not None and before_sequence > head_seq + 1:
                 raise ValueError("before_sequence exceeds the stream sequence")

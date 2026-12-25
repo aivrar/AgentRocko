@@ -1253,7 +1253,7 @@ def _read_log(operation_log: OperationDebugLog | None) -> OperationDebugLog | No
 LOG_HELPER_STOP_SECONDS = 2.0
 
 
-def _start_log_index(operation_log: OperationDebugLog | None):
+def _start_log_index(operation_log: OperationDebugLog | None, *, post_ready_delay: float = 0.0):
     """Source340a: the retention rule files for the main and read log folders, then the search index over both logs,
     on its own thread. Every row either log writes only wakes it (a flag); it reads the files itself. Its rows
     (started, caught up, trimmed, its failures at most once a minute) go to the main log. The settings in force are
@@ -1307,7 +1307,7 @@ def _start_log_index(operation_log: OperationDebugLog | None):
         read_log = _read_log(operation_log)
         if read_log is not None:
             read_log.add_record_sink(index.wake)
-        index.hold(post_ready_delay=35.0)  # Source342a (X1): hold until AR serves, plus cold-boot chat I/O settle.
+        index.hold(post_ready_delay=post_ready_delay)  # Source342a (X1): hold until AR serves, plus optional cold-boot settle.
         index.start()
         started_index.append(index)
         return index
@@ -2644,7 +2644,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     log_sink_queue = observability_authority.queued_operation_log_event_sink(
                         composition.operation_log.emit)
                     composition.operation_log.add_record_sink(log_sink_queue)
-                log_index = _start_log_index(composition.operation_log)
+                log_index = _start_log_index(composition.operation_log, post_ready_delay=35.0)
                 ingress_policy, tls_context = _remote_ingress_transport(args)
                 ingress_audit_sink = _remote_ingress_audit_sink(
                     composition.operation_log

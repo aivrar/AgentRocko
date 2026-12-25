@@ -881,7 +881,8 @@ export function createAppsPanel({
             await apiCall(client, "/apps/actions", {
               method: "POST",
               body: {
-                action: app.enabled ? "disable" : "enable",
+                action: "enable",
+                enabled: !app.enabled,
                 app_id: app.app_id,
                 expected_revision: app.revision,
               },
