@@ -9384,7 +9384,7 @@ html[data-motion="reduced"] .conversation-inspector { animation: none; }
 .button[aria-busy="true"]::before,
 .status-chip[aria-busy="true"]::before,
 .creator-runtime-status[aria-busy="true"]::before,
-.conversation-loading::before,
+.conversation-loading:not(.conversation-unavailable)::before,
 .creator-loading-panel[aria-busy="true"]::before,
 .project-loading::before {
   content: "";
@@ -9400,7 +9400,7 @@ html[data-motion="reduced"] .conversation-inspector { animation: none; }
   animation: wait-spin 1s linear infinite;
 }
 .conversation-message-waiting { color: var(--accent); }
-.conversation-loading::before { justify-self: center; width: 24px; height: 24px; margin: 0 auto 12px; }
+.conversation-loading:not(.conversation-unavailable)::before { justify-self: center; width: 24px; height: 24px; margin: 0 auto 12px; }
 .workspace-module-loading .activity-indicator { animation: activity-pulse 1.8s ease-in-out infinite; }
 @keyframes wait-spin { to { transform: rotate(360deg); } }
 html[data-motion="reduced"] .conversation-message-waiting::before,
@@ -9408,13 +9408,13 @@ html[data-motion="reduced"] .conversation-current-truth.wait-active::before,
 html[data-motion="reduced"] .button[aria-busy="true"]::before,
 html[data-motion="reduced"] .status-chip[aria-busy="true"]::before,
 html[data-motion="reduced"] .creator-runtime-status[aria-busy="true"]::before,
-html[data-motion="reduced"] .conversation-loading::before,
+html[data-motion="reduced"] .conversation-loading:not(.conversation-unavailable)::before,
 html[data-motion="reduced"] .creator-loading-panel::before,
 html[data-motion="reduced"] .project-loading::before { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .conversation-message-waiting::before, .conversation-current-truth.wait-active::before,
   .button[aria-busy="true"]::before, .status-chip[aria-busy="true"]::before,
-  .creator-runtime-status[aria-busy="true"]::before, .conversation-loading::before,
+  .creator-runtime-status[aria-busy="true"]::before, .conversation-loading:not(.conversation-unavailable)::before,
   .creator-loading-panel::before, .project-loading::before,
   .workspace-module-loading .activity-indicator { animation: none; }
 }

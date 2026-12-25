@@ -11134,6 +11134,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
 // transient startup status (502/503/504). That read changes nothing, so a transient open failure is asked again,
 // a few times, each after a longer wait. Any other failure, or the last retry, is thrown as before.
 const CONVERSATION_OPEN_WAITS_MS = Object.freeze([2000, 5000, 10000]);
+function isTransientConversationOpenError(error) {
+  return error?.name !== "AbortError" && (
+    error?.code === "ui.request_timeout" ||
+    error?.code === "ui.transport_error" ||
+    error?.code === "ui.network_error" ||
+    error?.status === 502 || error?.status === 503 || error?.status === 504
+  );
+}
 async function openConversationPatiently(open, { signal = null, waits = CONVERSATION_OPEN_WAITS_MS,
   wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) } = {}) {
   for (let attempt = 0; ; attempt += 1) {
@@ -11187,6 +11195,7 @@ function renderConversationFoundation() {
   const capsuleId = uiState.selectedCapsuleId;
   const controller = new AbortController();
   let mounted = true;
+  let autoRecoverPending = false;
   let unmountHandle = () => {};
   if (capsuleId === null) {
     loading.querySelector("h2").textContent = "Connecting to Rocko…";
@@ -11195,6 +11204,7 @@ function renderConversationFoundation() {
       { signal: controller.signal })
       .then((handle) => {
         if (!mounted || controller.signal.aborted) return;
+        autoRecoverPending = false;
         unmountHandle = mountConversationHandle(handle, target, () => mounted, companion.toggle);
         if (composerFocus && (!document.activeElement || document.activeElement === document.body)) {
           const prompt = target.querySelector("#conversation-prompt");
@@ -11210,15 +11220,22 @@ function renderConversationFoundation() {
         if (!mounted || controller.signal.aborted || error?.name === "AbortError") return;
         reportBrowserError("conversation activation", error);
         const starting = error?.code === "conversation.capacity_exceeded";
-        const failure = element("section", "conversation-panel conversation-loading");
+        const transient = isTransientConversationOpenError(error);
+        autoRecoverPending = transient;
+        const failure = element("section", "conversation-panel conversation-loading conversation-unavailable");
         const retry = element("button", "button secondary", "Retry conversation");
         retry.type = "button";
         retry.dataset.focusKey = "conversation.retry";
         retry.addEventListener("click", () => rerenderCurrentWorkspace({ focusKey: null }));
+        const detail = starting
+          ? "Your running chats are safe. Try again in a moment."
+          : transient
+            ? `${error instanceof Error ? error.message : "Conversation activation timed out."} Will retry automatically once Rocko finishes warming up.`
+            : (error instanceof Error ? error.message : "Conversation activation failed");
         failure.append(
           element("span", "panel-kicker", "CONVERSATION UNAVAILABLE"),
           element("h2", "", starting ? "Several chats are starting at once." : "This retained conversation could not be opened."),
-          element("p", "", starting ? "Your running chats are safe. Try again in a moment." : error instanceof Error ? error.message : "Conversation activation failed"),
+          element("p", "", detail),
           retry
         );
         target.replaceChildren(failure);
@@ -11226,6 +11243,11 @@ function renderConversationFoundation() {
   }
   return {
     onProductState(state, previous) {
+      if (autoRecoverPending && state.updatedAtMs !== previous?.updatedAtMs) {
+        autoRecoverPending = false;
+        rerenderCurrentWorkspace({ focusKey: null });
+        return;
+      }
       unmountHandle.onProductState?.();
       if (state.updatedAtMs !== previous?.updatedAtMs) companion.onProductState();
     },

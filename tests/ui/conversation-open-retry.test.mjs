@@ -112,4 +112,6 @@ test("the Chat page opens a conversation through it and still ends on Conversati
   assert.equal(body.split("conversationClient.open(").length, 2, "the conversation is opened in one place");
   assert.ok(body.includes('"Opening conversation…"') && body.includes('"CONVERSATION UNAVAILABLE"')
     && body.includes('"Retry conversation"'));
+  assert.ok(body.includes("conversation-unavailable"), "unavailable panel suppresses the infinite loading spinner");
+  assert.ok(body.includes("autoRecoverPending"), "transient open failure auto-retries when product state recovers");
 });
