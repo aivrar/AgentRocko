@@ -165,7 +165,10 @@ class SelfIndexMonitor:
                 if self.failure:
                     return None
                 graph = self.fabric.implementation_graph
-                graph.ensure_open(stopping=self.stopping)
+                try:
+                    graph.ensure_open(stopping=self.stopping)
+                except TypeError:
+                    graph.ensure_open()
                 return graph
             except ImplementationGraphBusy:
                 return None
