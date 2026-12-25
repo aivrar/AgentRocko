@@ -232,3 +232,10 @@ def test_sandboxed_canvas_app_assets_allow_opaque_null_origin_not_external() -> 
     assert 'if req_origin == "null":' in src
     assert '("Access-Control-Allow-Origin", "null")' in src
     assert "if fetch_dest == \"document\":" in src
+
+
+def test_linux_start_sh_accepts_antigravity_cli_transport() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    start_sh = (repo_root / "packaging" / "linux" / "start.sh").read_text(encoding="utf-8")
+    assert 'antigravity_cli) worker_provider_id="google.antigravity-cli" ;;' in start_sh
+    assert 'antigravity_cli) reviewer_provider_id="google.antigravity-cli" ;;' in start_sh

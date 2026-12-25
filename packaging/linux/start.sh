@@ -132,6 +132,7 @@ case "${model_harness_enable,,}" in
       codex_cli) worker_provider_id="openai.codex-cli" ;;
       grok_cli) worker_provider_id="xai.grok-cli" ;;
       claude_agent_sdk) worker_provider_id="anthropic.claude-sdk" ;;
+      antigravity_cli) worker_provider_id="google.antigravity-cli" ;;
       openai_compatible) worker_provider_id="${AR_HARNESS_WORKER_PROVIDER_ID:-worker}" ;;
       *) echo "Refusing unsupported Agent Rocko worker transport." >&2; exit 2 ;;
     esac
@@ -139,6 +140,7 @@ case "${model_harness_enable,,}" in
       codex_cli) reviewer_provider_id="openai.codex-cli" ;;
       grok_cli) reviewer_provider_id="xai.grok-cli" ;;
       claude_agent_sdk) reviewer_provider_id="anthropic.claude-sdk" ;;
+      antigravity_cli) reviewer_provider_id="google.antigravity-cli" ;;
       openai_compatible) reviewer_provider_id="${AR_HARNESS_REVIEWER_PROVIDER_ID:-reviewer}" ;;
       *) echo "Refusing unsupported Agent Rocko reviewer transport." >&2; exit 2 ;;
     esac
