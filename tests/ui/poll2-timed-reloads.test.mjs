@@ -218,7 +218,7 @@ test("app.js: Observe and Inbox reload with the publication's own kind; the name
     assert.match(inbox, /refresh: \(\) => readPage\(\{ replaceActive: true \}\)/, "Refresh stays a person's read");
     assert.doesNotMatch(app, /routingPreflight\.check\(\{/, "the routing check takes no mark");
     assert.match(app,
-      /"\/orchestrators\?action=snapshot&view=directory&time_format=decimal", \{readOnly:true, timeoutMs:5000, poll: poll === true\}/);
+      /"\/orchestrators\?action=snapshot&view=directory&time_format=decimal", \{readOnly:true, timeoutMs:15000, poll: poll === true\}/);
     // The directory gives the names read its own kind (run as poll1 runs it).
     const names = [];
     const uiState = { capsules: [], capsuleNames: new Map(), selectedCapsuleId: null, masterCapsuleId: null,
