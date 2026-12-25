@@ -52,6 +52,7 @@ class NativeProcessAdmissionRejected(RuntimeError):
 
 NATIVE_PROCESS_RESULT_SCHEMA_VERSION = 1
 MAX_NATIVE_PROCESS_ARGUMENTS = 128
+MAX_VME_NATIVE_PROCESS_ARGUMENTS = 512
 MAX_NATIVE_PROCESS_ARGUMENT_CHARS = 32_768
 MAX_NATIVE_PROCESS_TIMEOUT_SECONDS = 86_400.0
 DEFAULT_NATIVE_PROCESS_LOG_BYTES = 64 * 1024 * 1024
@@ -126,13 +127,17 @@ def _canonical_json(value: Mapping[str, Any]) -> bytes:
     return encoded
 
 
-def _command(arguments: Sequence[str]) -> tuple[str, ...]:
+def _command(
+    arguments: Sequence[str],
+    *,
+    max_arguments: int = MAX_NATIVE_PROCESS_ARGUMENTS,
+) -> tuple[str, ...]:
     if isinstance(arguments, (str, bytes, bytearray)) or not isinstance(
         arguments, Sequence
     ):
         raise TypeError("arguments must be a sequence of strings")
-    if not arguments or len(arguments) > MAX_NATIVE_PROCESS_ARGUMENTS:
-        raise ValueError("arguments must contain 1..128 entries")
+    if not arguments or len(arguments) > max_arguments:
+        raise ValueError(f"arguments must contain 1..{max_arguments} entries")
     normalized: list[str] = []
     for argument in arguments:
         if (
@@ -539,7 +544,12 @@ class ResourceGovernedNativeProcessRunner:
             raise ValueError(
                 "resource lease must exceed native timeout by at least five seconds"
             )
-        command = _command(arguments)
+        max_arguments = (
+            MAX_VME_NATIVE_PROCESS_ARGUMENTS
+            if resource_request.workload_kind == "vme"
+            else MAX_NATIVE_PROCESS_ARGUMENTS
+        )
+        command = _command(arguments, max_arguments=max_arguments)
         command_sha256 = hashlib.sha256(
             json.dumps(
                 command,

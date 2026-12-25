@@ -24,9 +24,19 @@ def _translate(exc: Exception) -> ApplicationServiceError:
             exc.message,
             status=exc.status,
         )
-    return ApplicationServiceError(
-        "apps.invalid_request", str(exc) or "Rocko Apps request failed", status=400
-    )
+    if isinstance(exc, (ValueError, TypeError)):
+        return ApplicationServiceError(
+            "apps.invalid_request", str(exc) or "Rocko Apps request failed", status=400
+        )
+    raise exc
+
+
+def _strict_bool(value: Any, field: str, *, default: bool) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    raise RockoAppError("apps.invalid_request", f"{field} must be a boolean")
 
 
 def _actor_from_context(context: ApplicationServiceContext) -> dict[str, str]:
@@ -148,7 +158,24 @@ def build_rocko_apps_application_service_bindings(
                 return host.install(
                     plan_id=plan_id,
                     principal_id=principal_id,
-                    install_packages=bool(payload.get("install_packages", True)),
+                    install_packages=_strict_bool(
+                        payload.get("install_packages"), "install_packages", default=True
+                    ),
+                )
+
+            if action == "update":
+                plan_id = str(payload.get("plan_id") or "").strip()
+                if not plan_id:
+                    raise RockoAppError(
+                        "apps.invalid_request",
+                        "plan_id is required; run preflight before update",
+                    )
+                return host.update(
+                    plan_id=plan_id,
+                    principal_id=principal_id,
+                    install_packages=_strict_bool(
+                        payload.get("install_packages"), "install_packages", default=True
+                    ),
                 )
 
             if action == "scaffold":
@@ -159,7 +186,9 @@ def build_rocko_apps_application_service_bindings(
                     tier=int(payload.get("tier", 0)),
                     uses_rocko_components=list(payload.get("uses_rocko_components") or []),
                     python_requirements=list(payload.get("python_requirements") or []),
-                    isolate_from_shared=bool(payload.get("isolate_from_shared", False)),
+                    isolate_from_shared=_strict_bool(
+                        payload.get("isolate_from_shared"), "isolate_from_shared", default=False
+                    ),
                     principal_id=principal_id,
                 )
 
@@ -173,7 +202,9 @@ def build_rocko_apps_application_service_bindings(
                         if payload.get("upstream_commit")
                         else None
                     ),
-                    isolate_from_shared=bool(payload.get("isolate_from_shared", True)),
+                    isolate_from_shared=_strict_bool(
+                        payload.get("isolate_from_shared"), "isolate_from_shared", default=True
+                    ),
                     python_requirements=list(payload.get("python_requirements") or []),
                     principal_id=principal_id,
                 )
@@ -181,7 +212,7 @@ def build_rocko_apps_application_service_bindings(
             if action == "enable":
                 return host.enable(
                     app_id=str(payload.get("app_id") or ""),
-                    enabled=bool(payload.get("enabled", True)),
+                    enabled=_strict_bool(payload.get("enabled"), "enabled", default=True),
                     expected_revision=_optional_int(
                         payload.get("expected_revision"), "expected_revision"
                     ),
@@ -193,6 +224,7 @@ def build_rocko_apps_application_service_bindings(
                     expected_revision=_optional_int(
                         payload.get("expected_revision"), "expected_revision"
                     ),
+                    keep_data=_strict_bool(payload.get("keep_data"), "keep_data", default=False),
                 )
 
             if action == "invoke":
@@ -250,7 +282,7 @@ def build_rocko_apps_application_service_bindings(
                         if payload.get("description") is not None
                         else None
                     ),
-                    visibility=str(payload.get("visibility") or "public"),
+                    visibility=str(payload.get("visibility") or "private"),
                 )
 
             if action == "publish":
@@ -264,7 +296,7 @@ def build_rocko_apps_application_service_bindings(
                         if payload.get("description") is not None
                         else None
                     ),
-                    visibility=str(payload.get("visibility") or "public"),
+                    visibility=str(payload.get("visibility") or "private"),
                 )
 
             raise RockoAppError("apps.invalid_request", f"Unsupported apps action: {action!r}")

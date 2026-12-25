@@ -2124,7 +2124,13 @@ class GlobalResourceBroker:
         missing = self.reconcile_local_processes(now_ns=now_ns)["missing_process"]
         stopped: list[GlobalResourceProcessBinding] = []
         for binding in missing:
+            observation = observe_process_identity(binding.pid, observed_at_ns=now_ns)
+            reused = (
+                observation.state == "running"
+                and observation.process_start_token != binding.process_start_token
+            )
             if (binding.process_group_id is not None
+                    and not (reused and binding.process_group_id == binding.pid)
                     and not _process_group_absent(binding.process_group_id)):
                 continue
             confirmed, _ = self.confirm_process_stopped(

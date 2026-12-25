@@ -641,6 +641,10 @@ class BrowserNavigationPolicy:
             mapped = getattr(address, "ipv4_mapped", None)
             if mapped is not None:
                 address = mapped
+            if address.is_loopback and port == 10190:
+                raise BrowserNavigationRejected(
+                    "browser navigation cannot target Agent Rocko's local control plane"
+                )
             if policy == "public" and not address.is_global:
                 raise BrowserNavigationRejected(
                     "public browser navigation resolved to a non-global address; "
@@ -681,10 +685,20 @@ class BrowserNavigationPolicy:
             addresses = (str(literal),) if literal is not None else tuple(self._resolver(host, port))
             if not addresses or len(addresses) > MAX_BROWSER_DNS_RESULTS:
                 raise BrowserNavigationRejected("browser target did not resolve safely")
-            try:
-                return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in addresses))
-            except ValueError as exc:
-                raise BrowserNavigationRejected("browser connection address is invalid") from exc
+            resolved: list[str] = []
+            for value in addresses:
+                try:
+                    address = ipaddress.ip_address(value)
+                except ValueError as exc:
+                    raise BrowserNavigationRejected("browser connection address is invalid") from exc
+                mapped = getattr(address, "ipv4_mapped", None)
+                effective = mapped if mapped is not None else address
+                if effective.is_loopback and port == 10190:
+                    raise BrowserNavigationRejected(
+                        "browser connection cannot target Agent Rocko's local control plane"
+                    )
+                resolved.append(str(address))
+            return tuple(dict.fromkeys(resolved))
         if policy != "private_exact":
             raise BrowserNavigationRejected("browser connection policy is unsupported")
         allowed = False

@@ -17,6 +17,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$buildTemp = Join-Path $repoRoot 'build\temp'
+New-Item -ItemType Directory -Force -Path $buildTemp | Out-Null
+$env:TEMP = $buildTemp
+$env:TMP = $buildTemp
 . (Join-Path $PSScriptRoot 'windows/native_source_identity.ps1')
 . (Join-Path $PSScriptRoot 'windows/portable_source_refresh.ps1')
 . (Join-Path $PSScriptRoot 'windows/portable_dependency_update.ps1')
@@ -344,6 +348,13 @@ foreach ($relativePath in @(
     # setup needs the real parent envelope while creating the new image; the
     # newly exported envelope replaces this input only after export completes.
     Copy-Item -LiteralPath (Join-Path $refresh.Base 'artifact-manifest.json') -Destination (Join-Path $stageRoot 'artifact-manifest.json')
+}
+foreach ($noticeFile in @('LICENSE', 'THIRD_PARTY_NOTICES.md')) {
+    $noticeSource = Join-Path $repoRoot $noticeFile
+    if (-not (Test-Path -LiteralPath $noticeSource -PathType Leaf)) {
+        throw "Required license/notice file missing from repository root: $noticeFile"
+    }
+    Copy-Item -LiteralPath $noticeSource -Destination (Join-Path $stageRoot $noticeFile) -Force
 }
 # Per-copy identity is deliberately outside the qualified application envelope.
 $instanceSource = if ($null -eq $refresh) { Join-Path $repoRoot 'packaging/linbox/instance.ini' } else { Join-Path $refresh.Base 'instance.ini' }

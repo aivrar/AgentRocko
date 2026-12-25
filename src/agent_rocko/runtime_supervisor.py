@@ -36,6 +36,7 @@ from .minimax_content import minimax_content_ready
 from .minimax_memory import minimax_memory_estimate
 from .private_worker_lifecycle import (
     DEFAULT_PRIVATE_WORKER_HEARTBEAT_SECONDS,
+    PrivateWorkerError,
     PrivateWorkerHeartbeat,
     PrivateWorkerLifecycleAuthority,
     PrivateWorkerSnapshot,
@@ -425,6 +426,19 @@ class AgentRockoRuntimeSupervisor:
             return []
         now = max(time.time_ns(), 1)
         self.resource_broker.recover_missing_local_processes(now_ns=now)
+        released: list[str] = []
+        for view in self.resource_broker.active_leases():
+            receipt = view.receipt
+            request = receipt.request
+            if request.workload_kind not in {"omni", "tts", "comfy"}:
+                continue
+            try:
+                if self.resource_broker.recover_stopped_local_requests(
+                    receipt, now_ns=max(time.time_ns(), now)
+                ):
+                    released.append(receipt.lease_id)
+            except Exception:
+                continue
         process_lease_ids = {
             binding.lease_id
             for binding in self.resource_broker.process_bindings(active_only=True)
@@ -433,7 +447,6 @@ class AgentRockoRuntimeSupervisor:
             binding.lease_id
             for binding in self.resource_broker.activity_bindings(active_only=True)
         }
-        released = []
         for view in self.resource_broker.active_leases():
             receipt = view.receipt
             request = receipt.request
@@ -462,7 +475,10 @@ class AgentRockoRuntimeSupervisor:
         if self.worker_lifecycle is None:
             return
         if self._heartbeat is not None:
-            self._heartbeat.stop()
+            try:
+                self._heartbeat.stop()
+            except PrivateWorkerError:
+                pass
         self._heartbeat = PrivateWorkerHeartbeat(
             self.worker_lifecycle,
             worker_id=snapshot.worker_id,

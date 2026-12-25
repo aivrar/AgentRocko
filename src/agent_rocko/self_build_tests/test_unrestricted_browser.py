@@ -104,17 +104,23 @@ class UnrestrictedBrowserTests(unittest.TestCase):
         unrestricted = standard.for_unrestricted()
         for url in (
             "https://example.com/docs",
-            "http://127.0.0.1:10190/",
+            "http://127.0.0.1:8080/",
             "http://192.168.1.25:8080/dashboard",
-            "ws://127.0.0.1:10190/ws",
+            "ws://127.0.0.1:8080/ws",
         ):
             decision = unrestricted.validate(url, policy="unrestricted")
             self.assertEqual(decision.policy, "unrestricted")
-        self.assertEqual(unrestricted.connection_addresses("127.0.0.1", 10190, "unrestricted"), ("127.0.0.1",))
+        self.assertEqual(unrestricted.connection_addresses("127.0.0.1", 8080, "unrestricted"), ("127.0.0.1",))
         self.assertEqual(unrestricted.connection_addresses("192.168.1.25", 8080, "unrestricted"), ("192.168.1.25",))
+        # SEC-2: Agent Rocko's own owner UI origin on loopback port 10190 is ALWAYS forbidden.
+        for blocked in ("http://127.0.0.1:10190/", "ws://127.0.0.1:10190/ws", "http://localhost:10190/"):
+            with self.assertRaises(BrowserNavigationRejected):
+                unrestricted.validate(blocked, policy="unrestricted")
+        with self.assertRaises(BrowserNavigationRejected):
+            unrestricted.connection_addresses("127.0.0.1", 10190, "unrestricted")
         # Embedded URL credentials remain forbidden even in unrestricted mode.
         with self.assertRaises(BrowserNavigationRejected):
-            unrestricted.validate("http://user:pass@127.0.0.1:10190/", policy="unrestricted")
+            unrestricted.validate("http://user:pass@127.0.0.1:8080/", policy="unrestricted")
 
         proxy = BrowserConnectionProxy(lambda h, p, pol: unrestricted.connection_addresses(h, p, pol))
         try:
@@ -196,8 +202,11 @@ class UnrestrictedBrowserTests(unittest.TestCase):
             self.assertEqual(opened["created_operation_id"], "op-browser-1")
 
             # Navigate defaults to unrestricted when policy omitted, and accepts policy alias.
-            nav1 = binding.handler(ctx, {"action": "navigate", "session_id": session_id, "url": "http://127.0.0.1:10190/"})
-            self.assertEqual(nav1["url"], "http://127.0.0.1:10190/")
+            nav1 = binding.handler(ctx, {"action": "navigate", "session_id": session_id, "url": "http://127.0.0.1:8080/"})
+            self.assertEqual(nav1["url"], "http://127.0.0.1:8080/")
+            # Agent Rocko's own loopback port 10190 stays blocked even in unrestricted mode.
+            with self.assertRaises(Exception):
+                binding.handler(ctx, {"action": "navigate", "session_id": session_id, "url": "http://127.0.0.1:10190/"})
             nav2 = binding.handler(
                 ctx,
                 {

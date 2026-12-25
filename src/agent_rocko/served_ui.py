@@ -1305,12 +1305,18 @@ def make_server(
             except (TypeError, ValueError):
                 status = HTTPStatus.INTERNAL_SERVER_ERROR
                 body = b'{"error":"invalid projection"}'
+            existing = {name.lower() for name, _ in extra_headers}
+            sec_headers = list(extra_headers)
+            if "content-security-policy" not in existing:
+                sec_headers.append(("Content-Security-Policy", "default-src 'none'; sandbox"))
+            if "cross-origin-opener-policy" not in existing:
+                sec_headers.append(("Cross-Origin-Opener-Policy", "same-origin"))
             self._send(
                 status,
                 body,
                 write_body=write_body,
                 max_body_bytes=max_body_bytes,
-                extra_headers=extra_headers,
+                extra_headers=tuple(sec_headers),
             )
 
         def _tts_status(self) -> dict[str, Any]:
@@ -3081,6 +3087,13 @@ def make_server(
                             HTTPStatus.NOT_FOUND,
                             {"error": "Rocko Apps host is not enabled"},
                         )
+                    # SEC-1: refuse direct top-level browser tab navigation into app pages
+                    fetch_dest = (self.headers.get("Sec-Fetch-Dest") or "").strip().lower()
+                    if fetch_dest == "document":
+                        return self._json(
+                            HTTPStatus.FORBIDDEN,
+                            {"error": "Rocko Apps must be opened inside Agent Rocko Canvas"},
+                        )
                     remainder = path[len("/apps/"):]
                     parts = remainder.split("/", 1)
                     app_id = parts[0]
@@ -3096,18 +3109,26 @@ def make_server(
                         )
                     except Exception as exc:
                         status_code = getattr(exc, "status", 404)
+                        safe_msg = (
+                            "App asset not found"
+                            if status_code == 404
+                            else ("App asset access forbidden" if status_code == 403 else "App asset unavailable")
+                        )
                         return self._json(
                             HTTPStatus(status_code),
-                            {"error": str(exc)},
+                            {"error": safe_msg},
                         )
-                    req_host = self.headers.get("Host") or f"{host}:{port}"
+                    # SEC-1 & SEC-9: derive canonical bound origin (never reflect Host header) and enforce sandbox CSP
+                    bound_port = getattr(self.server, "server_port", port)
+                    bound_host = host if host not in ("0.0.0.0", "::", "") else "127.0.0.1"
                     scheme = "https" if tls_context is not None else "http"
-                    app_origin = f"{scheme}://{req_host}"
+                    app_origin = f"{scheme}://{bound_host}:{bound_port}"
                     app_prefix = f"{app_origin}/apps/{app_id}/"
                     app_headers = (
                         ("Cache-Control", "no-store"),
                         (
                             "Content-Security-Policy",
+                            f"sandbox allow-scripts allow-forms allow-downloads; "
                             f"default-src 'none'; script-src {app_prefix}; "
                             f"style-src {app_prefix} 'unsafe-inline'; "
                             f"img-src {app_prefix} data: blob:; "
@@ -3116,8 +3137,8 @@ def make_server(
                             "connect-src 'none'; object-src 'none'; "
                             "base-uri 'none'; frame-ancestors 'self'; form-action 'none'",
                         ),
-                        ("Cross-Origin-Resource-Policy", "cross-origin"),
-                        ("Access-Control-Allow-Origin", "*"),
+                        ("Cross-Origin-Resource-Policy", "same-origin"),
+                        ("Cross-Origin-Opener-Policy", "same-origin"),
                         ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
                         ("Referrer-Policy", "no-referrer"),
                         ("X-Content-Type-Options", "nosniff"),

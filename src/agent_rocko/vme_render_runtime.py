@@ -60,7 +60,7 @@ from .product_operation_contracts import (
 from .product_operation_identity import ProductOperationIdentityConflict
 from .resource_contracts import AdmissionClass, ResourceVector
 from .resource_governed_native_process import (
-    MAX_NATIVE_PROCESS_ARGUMENTS,
+    MAX_VME_NATIVE_PROCESS_ARGUMENTS,
     NativeProcessAdmissionRejected,
     ResourceGovernedNativeProcessResult,
     ResourceGovernedNativeProcessRunner,
@@ -1560,6 +1560,8 @@ class VmeProjectRenderRuntime:
             blockers.append("vme.render.timeline_empty")
         if len(dependency_artifact_ids) > 256:
             blockers.append("vme.render.cas_parent_limit_exceeded")
+        if len(inputs) * 2 + 48 > MAX_VME_NATIVE_PROCESS_ARGUMENTS:
+            blockers.append("vme.render.argument_limit_exceeded")
         estimated = max(
             VME_RENDER_TEMPORARY_HEADROOM_BYTES,
             sum(
@@ -1819,6 +1821,31 @@ class VmeProjectRenderRuntime:
             except Exception:
                 continue
         return tuple(target for target, _error, _sha in cleanup_failures)
+
+    @staticmethod
+    def _read_log_tail(log_path: str | Path | None, *, max_chars: int = 1500) -> str | None:
+        if not log_path:
+            return None
+        try:
+            path = Path(log_path)
+            if not path.is_file():
+                return None
+            size = path.stat().st_size
+            if size <= 0:
+                return None
+            read_window = min(size, 8192)
+            with path.open("rb") as stream:
+                if size > read_window:
+                    stream.seek(size - read_window)
+                raw_bytes = stream.read(read_window)
+            tail = raw_bytes.decode("utf-8", errors="replace").strip()
+            if not tail:
+                return None
+            if len(tail) > max_chars:
+                tail = tail[-max_chars:]
+            return tail
+        except OSError:
+            return None
 
     @staticmethod
     def _public_process(result: ResourceGovernedNativeProcessResult) -> dict[str, Any]:
@@ -2318,7 +2345,7 @@ class VmeProjectRenderRuntime:
                 "-filter_complex_script",
                 str(graph_path),
             ]
-            if len(arguments) > MAX_NATIVE_PROCESS_ARGUMENTS:
+            if len(arguments) > MAX_VME_NATIVE_PROCESS_ARGUMENTS:
                 raise VmeRenderConflict(
                     "compiled VME render exceeds the bounded native argument inventory"
                 )
@@ -2394,10 +2421,23 @@ class VmeProjectRenderRuntime:
                 return self.operations.project(current)
             if process_result.status != "completed":
                 output.unlink(missing_ok=True)
+                ffmpeg_tail = self._read_log_tail(process_result.log_path)
+                failure_result = (
+                    {
+                        "diagnostic": {
+                            "code": "vme.render.ffmpeg_" + process_result.status,
+                            "returncode": process_result.returncode,
+                            "ffmpeg_error_tail": ffmpeg_tail,
+                        }
+                    }
+                    if ffmpeg_tail
+                    else None
+                )
                 current = self.operations.transition(
                     current,
                     "failed",
                     failure_code="vme.render.ffmpeg_" + process_result.status,
+                    result=failure_result,
                 )
                 return self.operations.project(current)
             if not output.is_file() or output.stat().st_size < 1:

@@ -2537,17 +2537,24 @@ def _audio_chain(
         for item in volume_points:
             if not isinstance(item, Mapping):
                 raise VmeFfmpegCompileError("volume keyframe must be an object")
+            raw_time = _number(item.get("time"), "volume keyframe time", 0.0, 86400.0)
+            clamped_time = min(raw_time, duration)
             normalized.append(
                 {
-                    "time": _number(
-                        item.get("time"), "volume keyframe time", 0.0, duration
-                    ),
+                    "time": clamped_time,
                     "value": _number(
                         item.get("value"), "volume keyframe value", 0.0, 4.0
                     ),
                 }
             )
         normalized.sort(key=lambda item: item["time"])
+        deduped: list[dict[str, float]] = []
+        for point in normalized:
+            if deduped and abs(deduped[-1]["time"] - point["time"]) <= 1e-6:
+                deduped[-1] = point
+            else:
+                deduped.append(point)
+        normalized = deduped
         if len(normalized) >= 2:
             expression = _volume_expression(normalized)
             chain += f",volume='{expression}':eval=frame"
@@ -3179,9 +3186,10 @@ def compile_vme_ffmpeg_plan(
     total = max(
         start + duration for start, duration in zip(starts, durations, strict=True)
     )
+    raw_transition_pairs = timeline.get("transition_pairs")
     transition_plan = plan_transitions(
         list(beat_plan.transition_clips),
-        transition_pairs=list(timeline.get("transition_pairs") or []),
+        transition_pairs=list(raw_transition_pairs) if raw_transition_pairs else None,
         legacy_transitions=list(timeline.get("transitions") or []),
         durations=durations,
         defer_unknown_durations=False,

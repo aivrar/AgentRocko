@@ -395,9 +395,39 @@ function loadBlueprintIntoEditor(bp) {
   bNotes.value = bp.notes || "";
 
   let parsedTools = [];
+  if (bPyVersion) bPyVersion.value = "3.14.7";
+  if (bSourceBuilds) bSourceBuilds.checked = false;
+  if (bGpu) bGpu.checked = false;
+  if (bMinVram) bMinVram.value = "0";
+  if (bMaxTimeout) bMaxTimeout.value = "3600";
+
   if (bp.manifest_json) {
     try {
       const parsed = JSON.parse(bp.manifest_json);
+      if (parsed.python && typeof parsed.python === "object") {
+        if (bPyVersion && typeof parsed.python.version === "string") {
+          const optExists = Array.from(bPyVersion.options).some((o) => o.value === parsed.python.version);
+          if (!optExists) {
+            const opt = document.createElement("option");
+            opt.value = parsed.python.version;
+            opt.textContent = parsed.python.version;
+            bPyVersion.append(opt);
+          }
+          bPyVersion.value = parsed.python.version;
+        }
+        if (bSourceBuilds) {
+          bSourceBuilds.checked = Boolean(parsed.python.allow_source_builds);
+        }
+      }
+      if (parsed.resources && typeof parsed.resources === "object") {
+        if (bGpu) bGpu.checked = Boolean(parsed.resources.gpu);
+        if (bMinVram && parsed.resources.min_vram_mb != null) {
+          bMinVram.value = String(parsed.resources.min_vram_mb);
+        }
+        if (bMaxTimeout && parsed.resources.max_timeout_seconds != null) {
+          bMaxTimeout.value = String(parsed.resources.max_timeout_seconds);
+        }
+      }
       if (Array.isArray(parsed.tools)) {
         parsedTools = parsed.tools.map((t) => ({
           name: String(t.name || ""),
@@ -636,7 +666,7 @@ for (const btn of recipeButtons) {
       perms.add("component.use");
       setCheckedValues(bPermsBox, Array.from(perms));
       if (!getCheckedValues(bComponentsBox).length) {
-        setCheckedValues(bComponentsBox, ["tts"]);
+        setCheckedValues(bComponentsBox, ["tts.core"]);
       }
     }
     renderBuilder();
@@ -735,7 +765,24 @@ saveNoteBtn.addEventListener("click", () => {
   invokeTool("save_workspace_state", { ...currentState, workspace_note: noteInput.value });
 });
 
+let resetArmedUntil = 0;
+let resetTimer = null;
 resetBtn.addEventListener("click", () => {
+  const now = Date.now();
+  if (now > resetArmedUntil) {
+    resetArmedUntil = now + 5000;
+    resetBtn.textContent = "Click again to confirm reset";
+    statusEl.textContent = "Click Reset again within 5 seconds to erase all pins, bookmarks, notes, and blueprints.";
+    clearTimeout(resetTimer);
+    resetTimer = setTimeout(() => {
+      resetArmedUntil = 0;
+      resetBtn.textContent = "Reset all";
+    }, 5200);
+    return;
+  }
+  resetArmedUntil = 0;
+  clearTimeout(resetTimer);
+  resetBtn.textContent = "Reset all";
   invokeTool("reset_workspace_state", {});
 });
 
@@ -757,13 +804,21 @@ bookmarkForm.addEventListener("submit", (e) => {
 });
 
 window.addEventListener("message", (event) => {
+  if (event.source !== window.parent) return;
   const msg = event.data;
   if (!msg || msg.protocol !== "rocko-app-bridge" || msg.version !== 1 || msg.app_id !== APP_ID) {
     return;
   }
   if (msg.type === "host.init") {
+    if (typeof msg.session_nonce !== "string" || !msg.session_nonce) return;
+    if (sessionNonce !== null && hostOrigin !== "*" && event.origin !== hostOrigin) return;
     sessionNonce = msg.session_nonce;
-    hostOrigin = msg.host_origin || "*";
+    hostOrigin =
+      event.origin && event.origin !== "null"
+        ? event.origin
+        : typeof msg.host_origin === "string" && msg.host_origin
+          ? msg.host_origin
+          : "*";
     stateRevision = msg.state_revision || 1;
     currentState = normalizeState(msg.initial_state);
     recentActivity = Array.isArray(msg.recent_activity) ? msg.recent_activity : [];
@@ -771,7 +826,11 @@ window.addEventListener("message", (event) => {
     statusEl.textContent = "Ready";
     bStatusLine.textContent = "Ready";
     renderAll();
-  } else if (msg.type === "host.invoke.result") {
+    return;
+  }
+  if (!sessionNonce || msg.session_nonce !== sessionNonce) return;
+  if (hostOrigin !== "*" && event.origin !== hostOrigin) return;
+  if (msg.type === "host.invoke.result") {
     stateRevision = msg.state_revision || stateRevision;
     currentState = normalizeState(msg.result);
     if (Array.isArray(msg.recent_activity)) recentActivity = msg.recent_activity;

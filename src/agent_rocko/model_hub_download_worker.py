@@ -226,6 +226,26 @@ def _download_once(
     # authenticated against the current response. Restart these small Hub files.
     if expected_sha256 is None:
         offset = 0
+    if expected_size is not None and offset == expected_size and expected_sha256 is not None:
+        _emit(
+            "progress",
+            bytes_downloaded=offset,
+            expected_size=expected_size,
+            phase="verifying_completed_part",
+        )
+        observed_sha256 = _hash_prefix(part, deadline=deadline).hexdigest()
+        if observed_sha256 == expected_sha256:
+            os.replace(part, destination)
+            _emit(
+                "complete",
+                bytes_downloaded=offset,
+                sha256=observed_sha256,
+                final_host=urlsplit(url).hostname,
+            )
+            return offset, observed_sha256
+        # Stale/corrupt completed partial file; discard and re-download cleanly.
+        part.unlink(missing_ok=True)
+        offset = 0
     if offset:
         _emit(
             "progress",
@@ -238,7 +258,17 @@ def _download_once(
     open_kwargs: dict[str, object] = {"offset": offset, "token": token}
     if deadline is not None:
         open_kwargs["deadline"] = deadline
-    response, final_url = _open(url, **open_kwargs)
+    try:
+        response, final_url = _open(url, **open_kwargs)
+    except urllib.error.HTTPError as exc:
+        if offset > 0 and exc.code == 416:
+            offset = 0
+            digest = hashlib.sha256()
+            _remaining_timeout(deadline)
+            open_kwargs["offset"] = 0
+            response, final_url = _open(url, **open_kwargs)
+        else:
+            raise
     status = int(getattr(response, "status", response.getcode()))
     content_range = response.headers.get("Content-Range", "")
     append = offset > 0 and status == 206 and content_range.startswith(f"bytes {offset}-")

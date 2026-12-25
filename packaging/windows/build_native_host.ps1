@@ -7,6 +7,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$buildTemp = Join-Path $repoRoot 'build\temp'
+New-Item -ItemType Directory -Force -Path $buildTemp | Out-Null
+$env:TEMP = $buildTemp
+$env:TMP = $buildTemp
 $sourceRoot = Join-Path $repoRoot 'native\windows_host'
 $buildRoot = Join-Path $repoRoot 'build\windows-host'
 $offline = -not [string]::IsNullOrWhiteSpace($WebViewSource)

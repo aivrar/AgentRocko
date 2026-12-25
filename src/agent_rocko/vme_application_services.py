@@ -2966,10 +2966,11 @@ def _project_render_preflight(
         raise ApplicationServiceError(
             "vme.render_preflight_blocked", "Timeline has no clips", status=409
         )
+    raw_transition_pairs = timeline.get("transition_pairs")
     preflight = build_vme_render_preflight(
         clips,
         dict(project["output"]),
-        transition_pairs=list(timeline.get("transition_pairs") or []),
+        transition_pairs=list(raw_transition_pairs) if raw_transition_pairs else None,
         legacy_transitions=list(timeline.get("transitions") or []),
         intro=timeline.get("intro"),
         outro=timeline.get("outro"),

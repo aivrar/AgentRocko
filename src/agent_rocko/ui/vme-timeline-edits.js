@@ -42,6 +42,38 @@ function durationPatch(timing, inTime, duration) {
     : { out_time: round(inTime + duration) };
 }
 
+function sliceVolumeKeyframes(points, shift, newDuration) {
+  if (!Array.isArray(points)) return null;
+  if (!points.length) return [];
+  const epsilon = 0.001;
+  const start = shift;
+  const end = shift + newDuration;
+  const out = [];
+  let hadAtOrBeforeStart = false;
+  let hadAtOrAfterEnd = false;
+  for (const point of points) {
+    if (typeof point?.value !== "number") continue;
+    const t = finite(point.time, 0);
+    if (t <= start + epsilon) {
+      hadAtOrBeforeStart = true;
+    } else if (t >= end - epsilon) {
+      hadAtOrAfterEnd = true;
+    } else {
+      out.push({ ...point, time: round(t - start) });
+    }
+  }
+  if (hadAtOrBeforeStart) {
+    const startVal = keyframeValueAt(points, start);
+    if (startVal !== null) out.unshift({ time: 0, value: round(startVal) });
+  }
+  if (hadAtOrAfterEnd) {
+    const endVal = keyframeValueAt(points, end);
+    if (endVal !== null) out.push({ time: round(newDuration), value: round(endVal) });
+  }
+  out.sort((a, b) => a.time - b.time);
+  return out;
+}
+
 // Move one edge to `time` (timeline seconds). `sourceDuration` bounds outward
 // trims into real source media when it is known.
 export function trimCommand(clip, edge, time, { sourceDuration = null } = {}) {
@@ -49,6 +81,11 @@ export function trimCommand(clip, edge, time, { sourceDuration = null } = {}) {
   const target = finite(time, NaN);
   if (!Number.isFinite(target)) throw new TypeError("Trim position must be a number.");
   const source = finite(sourceDuration, null);
+  const volKey = Array.isArray(clip.volume_keyframes)
+    ? "volume_keyframes"
+    : Array.isArray(clip.volumeKeyframes)
+      ? "volumeKeyframes"
+      : null;
   if (edge === "start") {
     // The start cannot pass the source beginning or leave less than the minimum.
     const earliest = Math.max(0, timing.start - timing.inTime);
@@ -58,10 +95,13 @@ export function trimCommand(clip, edge, time, { sourceDuration = null } = {}) {
     const inTime = timing.inTime + delta;
     const duration = timing.end - start;
     if (Math.abs(delta) < 1e-9) return null;
-    return {
-      type: "update_clip", clip_id: clip.id,
-      patch: { timeline_start: round(start), in_time: round(inTime), ...durationPatch(timing, inTime, duration) }
+    const patch = {
+      timeline_start: round(start),
+      in_time: round(inTime),
+      ...durationPatch(timing, inTime, duration)
     };
+    if (volKey) patch[volKey] = sliceVolumeKeyframes(clip[volKey], delta, duration);
+    return { type: "update_clip", clip_id: clip.id, patch };
   }
   if (edge === "end") {
     let maxEnd = MAX_SECONDS;
@@ -70,7 +110,9 @@ export function trimCommand(clip, edge, time, { sourceDuration = null } = {}) {
     const end = Math.max(timing.start + MIN_CLIP_SECONDS, Math.min(maxEnd, target));
     const duration = end - timing.start;
     if (Math.abs(duration - timing.duration) < 1e-9) return null;
-    return { type: "update_clip", clip_id: clip.id, patch: durationPatch(timing, timing.inTime, duration) };
+    const patch = durationPatch(timing, timing.inTime, duration);
+    if (volKey) patch[volKey] = sliceVolumeKeyframes(clip[volKey], 0, duration);
+    return { type: "update_clip", clip_id: clip.id, patch };
   }
   throw new TypeError("Trim edge must be start or end.");
 }
@@ -178,6 +220,15 @@ export function splitCommand(project, clip, time, newClipId) {
   if (Array.isArray(clip.keyframes)) {
     right.keyframes = rightKeys;
     leftUpdate.patch.keyframes = leftKeys;
+  }
+  const volKey = Array.isArray(clip.volume_keyframes)
+    ? "volume_keyframes"
+    : Array.isArray(clip.volumeKeyframes)
+      ? "volumeKeyframes"
+      : null;
+  if (volKey) {
+    leftUpdate.patch[volKey] = sliceVolumeKeyframes(clip[volKey], 0, cut);
+    right[volKey] = sliceVolumeKeyframes(clip[volKey], cut, timing.duration - cut);
   }
   if (clip.outro !== undefined) leftUpdate.remove_fields = ["outro"];
   return { type: "compound", commands: [leftUpdate, { type: "add_clip", clip: right }] };

@@ -96,6 +96,8 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
     ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b")),
+    ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35,45}\b")),
 )
 
 
@@ -563,9 +565,9 @@ def validate_manifest_dict(
                     "apps.invalid_manifest", "Tier 1 apps must set isolate_from_shared: false"
                 )
         elif tier == 2:
-            if not reqs:
+            if not reqs and not isolate:
                 raise RockoAppError(
-                    "apps.invalid_manifest", "Tier 2 apps must declare at least one python requirement"
+                    "apps.invalid_manifest", "Tier 2 apps must declare at least one python requirement unless isolate_from_shared is true"
                 )
             if isolate and components:
                 raise RockoAppError(
@@ -901,6 +903,9 @@ def scan_distributable_files_for_secrets(files: list[tuple[str, bytes]]) -> list
     """Scan distributable text files for leaked tokens/keys; blocks publish if non-empty."""
     findings: list[dict[str, str]] = []
     for rel_path, raw in files:
+        base_name = rel_path.rsplit("/", 1)[-1].lower()
+        if base_name == ".env" or base_name.startswith(".env."):
+            findings.append({"path": rel_path, "kind": "dotenv_file"})
         if b"\x00" in raw[:4096]:
             continue
         text = raw.decode("utf-8", errors="ignore")

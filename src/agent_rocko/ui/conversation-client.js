@@ -1538,15 +1538,23 @@ export class ConversationClient {
     if (!allowed?.includes(state)) {
       throw new ConversationClientError(`follow-up cannot ${action} while ${state}`, "conversation.follow_up_state");
     }
-    if (action === "recover" || action === "cancel") return this._recoverFollowUp(selected, slot);
+    if (action === "recover") return this._recoverFollowUp(selected, slot, { forceDiscard: false });
+    if (action === "cancel") return this._recoverFollowUp(selected, slot, { forceDiscard: true });
     slot.state = action === "hold" ? "held" : "queued";
     this._scheduleDrain(selected);
     this._publish(selected, { immediate: true });
     return true;
   }
 
-  _recoverFollowUp(handle, slot) {
+  _recoverFollowUp(handle, slot, { forceDiscard = false } = {}) {
     if (handle.followUp !== slot) return null;
+    const hasDraft = Boolean(String(handle.composerDraft || "").trim());
+    if (hasDraft && !forceDiscard) {
+      // Preserve the queued message instead of silently discarding it when the composer already has text.
+      slot.state = "held";
+      this._publish(handle, { immediate: true });
+      return null;
+    }
     handle.followUp = null;
     handle.reviewedSecretRequests?.delete(slot.slotId);
     const recovery = slot.prep.recovery;
@@ -1559,7 +1567,7 @@ export class ConversationClient {
       handle.executionPolicyDraft = recovery.executionPolicyDraft;
       handle.permissionLevel = recovery.permissionLevel;
     }
-    if (!String(handle.composerDraft || "").trim()) handle.composerDraft = recovery.prompt;
+    if (!hasDraft) handle.composerDraft = recovery.prompt;
     this._publish(handle, { immediate: true });
     return recovery.prompt;
   }

@@ -49,7 +49,7 @@ jobs:
           while IFS= read -r path; do
             [[ -z "$path" ]] && continue
             case "$path" in
-              README.md|docs/*|*.md) ;;
+              README.md|CHANGELOG.md|docs/*) ;;
               *)
                 CODE_CHANGED="true"
                 break
@@ -338,9 +338,44 @@ jobs:
       - name: Run the full self-build tests
         run: python -m pytest src/agent_rocko/self_build_tests
 
+  cli-sandbox-tests:
+    name: CLI job bwrap sandbox (root)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.code_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out Agent Rocko
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
+
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install foundation and qualification tools
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
+
+      - name: Run CLI job sandbox tests under sudo (no skips)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY_BIN="$(which python)"
+          OUT_FILE="${RUNNER_TEMP:-/tmp}/cli-sandbox-pytest.log"
+          sudo -E "$PY_BIN" -m pytest -v -rs -o "cache_dir=${RUNNER_TEMP:-/tmp}/pytest-cache-sandbox" tests/foundation/test_cli_job_sandbox.py | tee "$OUT_FILE"
+          if grep -E " skipped" "$OUT_FILE"; then
+            echo "CLI sandbox tests unexpectedly skipped in CI" >&2
+            exit 1
+          fi
+
   qualification-summary:
     name: Qualification status
-    needs: [detect-changes, qualify-fast, pytest-suite]
+    needs: [detect-changes, qualify-fast, pytest-suite, cli-sandbox-tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -349,12 +384,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "${{ needs.detect-changes.result }}" != "success" ]]; then
+            echo "Change detection job failed (detect-changes=${{ needs.detect-changes.result }})" >&2
+            exit 1
+          fi
           if [[ "${{ needs.detect-changes.outputs.code_changed }}" != "true" ]]; then
             echo "Docs-only change detected; heavy Python qualification matrix skipped cleanly."
             exit 0
           fi
-          if [[ "${{ needs.qualify-fast.result }}" != "success" || "${{ needs.pytest-suite.result }}" != "success" ]]; then
-            echo "Required qualification job failed (qualify-fast=${{ needs.qualify-fast.result }}, pytest-suite=${{ needs.pytest-suite.result }})" >&2
+          if [[ "${{ needs.qualify-fast.result }}" != "success" || "${{ needs.pytest-suite.result }}" != "success" || "${{ needs.cli-sandbox-tests.result }}" != "success" ]]; then
+            echo "Required qualification job failed (qualify-fast=${{ needs.qualify-fast.result }}, pytest-suite=${{ needs.pytest-suite.result }}, cli-sandbox-tests=${{ needs.cli-sandbox-tests.result }})" >&2
             exit 1
           fi
           echo "All required Linux foundation qualification jobs succeeded."

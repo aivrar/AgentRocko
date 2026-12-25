@@ -61,6 +61,7 @@ from .private_worker_lifecycle import (
     DEFAULT_PRIVATE_WORKER_HEARTBEAT_SECONDS,
     PRIVATE_WORKER_SCHEMA_VERSION,
     PrivateWorkerDefinition,
+    PrivateWorkerError,
     PrivateWorkerHeartbeat,
     PrivateWorkerLifecycleAuthority,
     PrivateWorkerSnapshot,
@@ -2997,8 +2998,12 @@ class OmniPrivateWorkerSupervisor:
         with self._lifecycle_lock:
             heartbeat = self._heartbeat
             self._heartbeat = None
+            lifecycle_error: str | None = None
             if heartbeat is not None:
-                heartbeat.stop()
+                try:
+                    heartbeat.stop()
+                except PrivateWorkerError as error:
+                    lifecycle_error = f"{type(error).__name__}: {str(error)[:512]}"
             active = self.active_invocation
             if active is not None:
                 try:
@@ -3006,7 +3011,6 @@ class OmniPrivateWorkerSupervisor:
                 except OmniPrivateWorkerError:
                     pass
             snapshot = self.worker_lifecycle.get(self.worker_id)
-            lifecycle_error: str | None = None
             if snapshot is not None and snapshot.state != "stopped":
                 try:
                     self.worker_lifecycle.stop_worker(
@@ -3624,13 +3628,34 @@ class OmniPrivateWorkerManager:
         with self._lock:
             worker = self._workers.get(normalized)
             if worker is None:
-                return {
+                remaining_lease_ids: list[str] = []
+                if self.resource_broker is not None:
+                    now_ns = max(time.time_ns(), 1)
+                    prefix = f"{normalized}."
+                    for view in self.resource_broker.active_leases():
+                        workload_id = view.receipt.request.workload_id
+                        if workload_id != normalized and not workload_id.startswith(prefix):
+                            continue
+                        recovered = False
+                        try:
+                            recovered = self.resource_broker.recover_stopped_local_requests(
+                                view.receipt, now_ns=now_ns
+                            )
+                        except Exception:
+                            recovered = False
+                        if not recovered:
+                            remaining_lease_ids.append(view.receipt.lease_id)
+                clean = not remaining_lease_ids
+                result_doc: dict[str, Any] = {
                     "worker_id": normalized,
-                    "clean": True,
+                    "clean": clean,
                     "replayed": True,
                     "survivor_pids": [],
-                    "resource_released": True,
+                    "resource_released": clean,
                 }
+                if remaining_lease_ids:
+                    result_doc["remaining_lease_ids"] = remaining_lease_ids
+                return result_doc
             if expected is not None and worker is not expected:
                 raise OmniPrivateWorkerConflict("Worker incarnation changed; replacement was not stopped")
             if normalized in self._retiring:

@@ -634,7 +634,22 @@ export function createAppsPanel({
         ? preview.permissions.join(", ")
         : "None declared"
     );
+    if (Array.isArray(preview.python_requirements) && preview.python_requirements.length) {
+      addRow("Python packages", preview.python_requirements.join(", "));
+    }
     box.append(meta);
+
+    if (Number(preview.tier || 0) >= 1) {
+      const trustWarn = el("div", "apps-component-warn");
+      trustWarn.append(
+        el(
+          "p",
+          "",
+          "Security note: Python backend code in Tier 1/2 apps runs with Agent Rocko's local runtime permissions (not inside a separate OS sandbox). Install only apps from sources you trust."
+        )
+      );
+      box.append(trustWarn);
+    }
 
     if (Array.isArray(preview.missing_components) && preview.missing_components.length) {
       const warn = el("div", "apps-component-warn");
@@ -653,7 +668,7 @@ export function createAppsPanel({
           btn.type = "button";
           btn.addEventListener("click", () => {
             preflightDialog.close();
-            navigate("settings", "components", { componentId: comp.component_id });
+            navigate("settings", "system", { componentId: comp.component_id });
           });
           row.append(btn);
         }
@@ -852,8 +867,38 @@ export function createAppsPanel({
         openBtn.disabled = app.status === "error" || !app.enabled;
         openBtn.addEventListener("click", () => openStage(app));
 
+        const toggleBtn = el(
+          "button",
+          "button secondary compact",
+          app.enabled ? "Disable" : "Enable"
+        );
+        toggleBtn.type = "button";
+        toggleBtn.addEventListener("click", async () => {
+          if (busy) return;
+          busy = true;
+          toggleBtn.disabled = true;
+          try {
+            await apiCall(client, "/apps/actions", {
+              method: "POST",
+              body: {
+                action: app.enabled ? "disable" : "enable",
+                app_id: app.app_id,
+                expected_revision: app.revision,
+              },
+              signal: abortController.signal,
+            });
+            await loadInstalled();
+          } catch (err) {
+            if (typeof notify === "function") notify(err?.message || "Could not update app state.");
+            toggleBtn.disabled = false;
+          } finally {
+            busy = false;
+          }
+        });
+
         const pubBtn = el("button", "button secondary compact", "Publish");
         pubBtn.type = "button";
+        pubBtn.dataset.onlineOnly = "true";
         pubBtn.disabled = isOffline();
         pubBtn.addEventListener("click", () => {
           currentTab = "publish";
@@ -865,7 +910,7 @@ export function createAppsPanel({
         rmBtn.type = "button";
         rmBtn.addEventListener("click", () => showRemoveModal(app));
 
-        acts.append(openBtn, pubBtn, rmBtn);
+        acts.append(openBtn, toggleBtn, pubBtn, rmBtn);
         card.append(top, sub, desc, acts);
         grid.append(card);
       }
@@ -907,6 +952,7 @@ export function createAppsPanel({
     sInput.setAttribute("aria-label", "Search agent-rocko-app repositories");
     const sBtn = el("button", "button primary", "Search GitHub");
     sBtn.type = "submit";
+    sBtn.dataset.onlineOnly = "true";
     sBtn.disabled = isOffline();
     sForm.append(sInput, sBtn);
 
@@ -959,6 +1005,7 @@ export function createAppsPanel({
     refInput.maxLength = 128;
     const uBtn = el("button", "button primary", "Check app");
     uBtn.type = "submit";
+    uBtn.dataset.onlineOnly = "true";
     uBtn.disabled = isOffline();
     const uErr = el("div", "apps-field-error");
     uForm.append(uInput, refInput, uBtn);
@@ -1123,7 +1170,7 @@ export function createAppsPanel({
     });
     const visSelect = document.createElement("select");
     visSelect.setAttribute("aria-label", "Visibility");
-    for (const v of ["public", "private"]) {
+    for (const v of ["private", "public"]) {
       const opt = document.createElement("option");
       opt.value = v;
       opt.textContent = v === "public" ? "Public" : "Private";
@@ -1131,6 +1178,7 @@ export function createAppsPanel({
     }
     const previewBtn = el("button", "button secondary", "Preview files & secret scan");
     previewBtn.type = "submit";
+    previewBtn.dataset.onlineOnly = "true";
     previewBtn.disabled = isOffline();
 
     const previewBox = el("div", "apps-publish-preview");
@@ -1139,15 +1187,18 @@ export function createAppsPanel({
       e.preventDefault();
       if (busy) return;
       busy = true;
+      const previewedAppId = select.value;
+      const previewedRepoName = repoInput.value.trim() || previewedAppId;
+      const previewedVisibility = visSelect.value;
       previewBox.replaceChildren(loadingState("Scanning distributable files for secrets…"));
       try {
         const res = await apiCall(client, "/apps/actions", {
           method: "POST",
           body: {
             action: "publish_preview",
-            app_id: select.value,
-            repo_name: repoInput.value.trim() || select.value,
-            visibility: visSelect.value,
+            app_id: previewedAppId,
+            repo_name: previewedRepoName,
+            visibility: previewedVisibility,
           },
           signal: abortController.signal,
         });
@@ -1166,11 +1217,12 @@ export function createAppsPanel({
             el(
               "p",
               "",
-              `Ready: ${publishPreviewData.files.length} distributable file(s), 0 secrets detected, topic: ${publishPreviewData.topic}, clean attribution verified.`
+              `Ready (${previewedVisibility}): ${publishPreviewData.files.length} distributable file(s) for ${previewedRepoName}, 0 secrets detected, topic: ${publishPreviewData.topic}, clean attribution verified.`
             )
           );
           const pubBtn = el("button", "button primary", "Publish to GitHub");
           pubBtn.type = "button";
+          pubBtn.dataset.onlineOnly = "true";
           pubBtn.disabled = isOffline();
           pubBtn.addEventListener("click", async () => {
             if (busy) return;
@@ -1181,9 +1233,9 @@ export function createAppsPanel({
                 method: "POST",
                 body: {
                   action: "publish",
-                  app_id: select.value,
-                  repo_name: repoInput.value.trim() || select.value,
-                  visibility: visSelect.value,
+                  app_id: previewedAppId,
+                  repo_name: previewedRepoName,
+                  visibility: previewedVisibility,
                 },
                 signal: abortController.signal,
               });
@@ -1228,8 +1280,11 @@ export function createAppsPanel({
   }
 
   function onOnlineChange() {
-    offlineBanner.hidden = !isOffline();
-    renderBody();
+    const offline = isOffline();
+    offlineBanner.hidden = !offline;
+    for (const btn of root.querySelectorAll('button[data-online-only="true"]')) {
+      btn.disabled = offline;
+    }
   }
 
   if (typeof window !== "undefined") {

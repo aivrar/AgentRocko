@@ -45,6 +45,7 @@ from .global_resource_contracts import (
 from .operation_debug_log import OperationDebugLog
 from .private_worker_lifecycle import (
     DEFAULT_PRIVATE_WORKER_HEARTBEAT_SECONDS,
+    PrivateWorkerError,
     PrivateWorkerHeartbeat,
     PrivateWorkerLifecycleAuthority,
     PrivateWorkerSnapshot,
@@ -1026,8 +1027,12 @@ class ComfyPrivateSupervisor:
         with self._lock:
             self._revoke_bridge()
             if self._heartbeat is not None:
-                self._heartbeat.stop()
-                self._heartbeat = None
+                try:
+                    self._heartbeat.stop()
+                except PrivateWorkerError:
+                    pass
+                finally:
+                    self._heartbeat = None
             current = self.lifecycle.get(self.worker_id)
             if current is None:
                 if self._record is not None:

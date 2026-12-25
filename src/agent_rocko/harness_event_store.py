@@ -1550,6 +1550,15 @@ class HarnessEventStore:
                 stores.append(self._open_branch(branch_id))
             except HarnessBranchPurgedError:
                 continue  # Purged meanwhile: nothing of it is listed.
+            except sqlite3.DatabaseError:
+                # Isolate one corrupted branch database so healthy branches and
+                # the global workflow dispatcher keep running.
+                corrupt = getattr(self, "_corrupt_branches", None)
+                if corrupt is None:
+                    corrupt = set()
+                    self._corrupt_branches = corrupt
+                corrupt.add(branch_id)
+                continue
         return tuple(stores)
 
     def _routed_revision(self, store: "HarnessEventStore", revision):

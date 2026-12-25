@@ -388,12 +388,30 @@ function resultPanel(label, value) {
 function localTabs(items, selected, onSelect) {
   const tabs = element("div", "creator-local-tabs");
   tabs.setAttribute("role", "tablist");
-  items.forEach(({ id, label }) => {
+  const buttons = [];
+  items.forEach(({ id, label }, index) => {
     const control = button(label, "creator-local-tab");
     control.setAttribute("role", "tab");
     control.setAttribute("aria-selected", String(selected === id));
     control.tabIndex = selected === id ? 0 : -1;
     control.addEventListener("click", () => onSelect(id));
+    control.addEventListener("keydown", (event) => {
+      if (!buttons.length) return;
+      let nextIndex = -1;
+      if (event.key === "ArrowRight") nextIndex = (index + 1) % buttons.length;
+      else if (event.key === "ArrowLeft") nextIndex = (index - 1 + buttons.length) % buttons.length;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = buttons.length - 1;
+      else return;
+      event.preventDefault();
+      const targetItem = items[nextIndex];
+      onSelect(targetItem.id);
+      requestAnimationFrame(() => {
+        const activeBtn = tabs.querySelector('[role="tab"][aria-selected="true"]');
+        activeBtn?.focus();
+      });
+    });
+    buttons.push(control);
     tabs.append(control);
   });
   return tabs;

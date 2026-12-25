@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -342,6 +343,125 @@ def _mutate_app_state(
     return _read_app_state(db_path)
 
 
+def _popen_isolated_kwargs() -> dict[str, Any]:
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    return {"start_new_session": True}
+
+
+def _terminate_pid_group(pid: int, *, wait_proc: subprocess.Popen[bytes] | None = None, grace_s: float = 3.0) -> None:
+    """Terminate an app tool process and its entire process group cleanly."""
+    if os.name != "nt":
+        try:
+            pgid = os.getpgid(pid)
+            os.killpg(pgid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            if wait_proc is not None:
+                try:
+                    wait_proc.terminate()
+                except Exception:
+                    pass
+        if wait_proc is not None:
+            try:
+                wait_proc.wait(timeout=grace_s)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+        else:
+            deadline = time.monotonic() + min(grace_s, 1.5)
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(pid, 0)
+                except OSError:
+                    return
+                time.sleep(0.05)
+        try:
+            pgid = os.getpgid(pid)
+            os.killpg(pgid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            if wait_proc is not None:
+                try:
+                    wait_proc.kill()
+                except Exception:
+                    pass
+        if wait_proc is not None:
+            try:
+                wait_proc.wait(timeout=2.0)
+            except Exception:
+                pass
+    else:
+        if wait_proc is not None:
+            try:
+                wait_proc.terminate()
+                try:
+                    wait_proc.wait(timeout=grace_s)
+                except subprocess.TimeoutExpired:
+                    wait_proc.kill()
+                    wait_proc.wait(timeout=2.0)
+            except Exception:
+                pass
+        else:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+
+
+def _extract_inner_tool_failure(result: Any) -> tuple[str, str] | None:
+    """Return (code, message) if an app tool returned ok=False inside its payload."""
+    if not isinstance(result, Mapping) or result.get("ok") is not False:
+        return None
+    err = result.get("error")
+    if isinstance(err, Mapping):
+        code = str(err.get("code") or "apps.tool_error")
+        msg = str(err.get("message") or result.get("message") or "App tool returned ok=False")
+        return code, msg[:500]
+    if isinstance(err, str) and err.strip():
+        return "apps.tool_error", err.strip()[:500]
+    msg = str(result.get("message") or result.get("reason") or "App tool returned ok=False")
+    return "apps.tool_error", msg[:500]
+
+
+def _record_app_activity(
+    db_path: Path,
+    *,
+    actor: Mapping[str, str],
+    tool: str,
+    summary: str,
+) -> None:
+    if not db_path.is_file():
+        return
+    now_ns = time.time_ns()
+    con = sqlite3.connect(str(db_path))
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT MAX(revision) FROM app_activity").fetchone()
+        next_rev = (int(row[0]) if row and row[0] is not None else 1) + 1
+        con.execute(
+            """
+            INSERT INTO app_activity (revision, occurred_at_ns, actor_kind, actor_id, actor_label, tool, summary)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                next_rev,
+                now_ns,
+                str(actor.get("kind") or "human"),
+                str(actor.get("id") or "local"),
+                str(actor.get("label") or "You"),
+                tool,
+                summary[:240],
+            ),
+        )
+        con.commit()
+    except Exception:
+        try:
+            con.rollback()
+        except Exception:
+            pass
+    finally:
+        con.close()
+
+
 def _ensure_jobs_table(con: sqlite3.Connection) -> None:
     con.execute(
         """
@@ -359,10 +479,14 @@ def _ensure_jobs_table(con: sqlite3.Connection) -> None:
             updated_at_ns INTEGER NOT NULL,
             completed_at_ns INTEGER,
             result_json TEXT,
-            error_json TEXT
+            error_json TEXT,
+            pid INTEGER
         )
         """
     )
+    cols = {r[1] for r in con.execute("PRAGMA table_info(app_jobs)").fetchall()}
+    if "pid" not in cols:
+        con.execute("ALTER TABLE app_jobs ADD COLUMN pid INTEGER")
 
 
 def _job_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
@@ -457,6 +581,7 @@ def _update_job_row(
     result: Any = None,
     set_result: bool = False,
     error: Mapping[str, Any] | None = None,
+    pid: int | None = None,
 ) -> dict[str, Any] | None:
     if not db_path.is_file():
         return None
@@ -481,6 +606,9 @@ def _update_job_row(
     if error is not None:
         sets.append("error_json = ?")
         vals.append(json.dumps(dict(error), separators=(",", ":"), ensure_ascii=False))
+    if pid is not None:
+        sets.append("pid = ?")
+        vals.append(int(pid))
     vals.append(job_id)
     con = sqlite3.connect(str(db_path))
     try:
@@ -624,10 +752,13 @@ class RockoAppsHost:
         return self.apps_root / ".transactions"
 
     def _recover_interrupted_transactions(self) -> None:
-        """Clean up abandoned staging/trash directories left by crashes."""
-        for folder in (self._trash_root, self._staging_root):
+        """Clean up abandoned staging/trash/tx files and reconcile orphaned running app jobs."""
+        for folder in (self._trash_root, self._staging_root, self._tx_root):
             if folder.is_dir():
                 for child in list(folder.iterdir()):
+                    # Preserve user-requested data backups in .trash/preserved-*
+                    if folder == self._trash_root and child.name.startswith("preserved-"):
+                        continue
                     try:
                         if child.is_symlink() or child.is_file():
                             child.unlink(missing_ok=True)
@@ -635,6 +766,52 @@ class RockoAppsHost:
                             shutil.rmtree(child, ignore_errors=True)
                     except OSError:
                         pass
+        # Reconcile orphaned running/queued jobs left in per-app SQLite DBs across restarts (APP-6)
+        if self.apps_root.is_dir():
+            now_ns = time.time_ns()
+            for child in list(self.apps_root.iterdir()):
+                if not child.is_dir() or child.is_symlink() or child.name.startswith("."):
+                    continue
+                db_path = child / "data" / "app.sqlite3"
+                if not db_path.is_file():
+                    continue
+                con = None
+                try:
+                    con = sqlite3.connect(str(db_path))
+                    _ensure_jobs_table(con)
+                    rows = con.execute(
+                        "SELECT job_id, pid FROM app_jobs WHERE status IN ('queued', 'running')"
+                    ).fetchall()
+                    for jid, pid in rows:
+                        if isinstance(pid, int) and pid > 0 and pid != os.getpid():
+                            _terminate_pid_group(pid, wait_proc=None, grace_s=1.0)
+                        con.execute(
+                            """
+                            UPDATE app_jobs
+                            SET status = 'interrupted', progress_message = 'Interrupted by restart',
+                                updated_at_ns = ?, completed_at_ns = ?, error_json = ?
+                            WHERE job_id = ?
+                            """,
+                            (
+                                now_ns,
+                                now_ns,
+                                json.dumps(
+                                    {
+                                        "code": "apps.interrupted",
+                                        "message": "App job was interrupted by an Agent Rocko restart",
+                                    },
+                                    separators=(",", ":"),
+                                ),
+                                jid,
+                            ),
+                        )
+                    if rows:
+                        con.commit()
+                except Exception:
+                    pass
+                finally:
+                    if con is not None:
+                        con.close()
 
     def _app_dir(self, app_id: str) -> Path:
         if not isinstance(app_id, str) or not APP_ID_PATTERN.fullmatch(app_id):
@@ -656,12 +833,15 @@ class RockoAppsHost:
         return None
 
     def _read_install_receipt(self, app_dir: Path) -> dict[str, Any]:
+        p = app_dir / ".rocko" / "install.json"
         existing = self._read_existing_install_receipt(app_dir)
         if existing is not None:
             return existing
+        # Fail closed (disabled) if an install.json exists on disk but is corrupted (APP-13)
+        corrupt = p.is_file()
         return {
             "schema_version": 1,
-            "enabled": True,
+            "enabled": not corrupt,
             "revision": 1,
             "content_sha256": compute_directory_digest(app_dir),
             "installed_at_ns": 0,
@@ -670,9 +850,12 @@ class RockoAppsHost:
     def _write_install_receipt(self, app_dir: Path, receipt: Mapping[str, Any]) -> None:
         rocko_dir = app_dir / ".rocko"
         rocko_dir.mkdir(parents=True, exist_ok=True)
-        (rocko_dir / "install.json").write_text(
+        target = rocko_dir / "install.json"
+        tmp = rocko_dir / f".install.json.tmp.{uuid.uuid4().hex[:10]}"
+        tmp.write_text(
             json.dumps(dict(receipt), indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
+        os.replace(tmp, target)
 
     def _invalidate_size_cache(self, app_id: str) -> None:
         with self._lock:
@@ -974,128 +1157,129 @@ class RockoAppsHost:
         repo_url: str | None = None,
         ref: str | None = None,
     ) -> dict[str, Any]:
-        """Stage and validate a candidate app without running any app code."""
+        """Stage and validate a candidate app without running any app code or holding host lock across network I/O."""
         with self._lock:
             self._prune_expired_plans()
             op_id = f"plan-{uuid.uuid4().hex[:16]}"
             staging_dir = self._staging_root / op_id
             staging_dir.mkdir(parents=True, exist_ok=True)
-            download_bytes: int | None = None
-            source_commit: str | None = None
-            source_label = ""
-            try:
-                if source_kind == "bundled":
-                    if not bundled_app_id or not APP_ID_PATTERN.fullmatch(bundled_app_id):
-                        raise RockoAppError("apps.invalid_request", "Valid bundled app_id is required")
-                    src = self.bundled_root / bundled_app_id
-                    if not (src / "rocko-app.json").is_file():
-                        raise RockoAppError(
-                            "apps.not_found", f"Bundled app '{bundled_app_id}' not found", status=404
-                        )
-                    download_bytes = self._copy_distributable_tree(src, staging_dir)
-                    source_label = f"bundled:{bundled_app_id}"
-                elif source_kind == "local":
-                    if not local_path:
-                        raise RockoAppError("apps.invalid_request", "local_path is required")
-                    src = Path(local_path).resolve()
-                    if not (src / "rocko-app.json").is_file():
-                        raise RockoAppError(
-                            "apps.invalid_manifest", "No rocko-app.json found in local_path"
-                        )
-                    download_bytes = self._copy_distributable_tree(src, staging_dir)
-                    source_label = str(src)
-                elif source_kind == "github":
-                    if not repo_url:
-                        raise RockoAppError("apps.invalid_request", "repo_url is required")
-                    parse_github_app_url(repo_url, ref_override=ref)
-                    if self._github_fetcher is not None:
-                        archive_bytes, slug, sha = self._github_fetcher(repo_url)
-                        source_label = slug
-                        source_commit = sha
-                    else:
-                        try:
-                            archive_bytes, slug, sha = self._default_github_fetch(repo_url, ref)
-                        except RockoAppError:
-                            raise
-                        except urllib.error.HTTPError as exc:
-                            raise RockoAppError(
-                                "apps.github_error",
-                                f"GitHub request failed with HTTP {exc.code}",
-                                status=502 if exc.code >= 500 else 400,
-                            ) from exc
-                        except Exception as exc:
-                            raise RockoAppError(
-                                "apps.github_error", f"Could not fetch GitHub repository: {exc}", status=502
-                            ) from exc
-                        source_label = slug
-                        source_commit = sha
-                    download_bytes = len(archive_bytes)
-                    extract_safe_archive(archive_bytes, staging_dir, kind="tar.gz")
+        download_bytes: int | None = None
+        source_commit: str | None = None
+        source_label = ""
+        try:
+            if source_kind == "bundled":
+                if not bundled_app_id or not APP_ID_PATTERN.fullmatch(bundled_app_id):
+                    raise RockoAppError("apps.invalid_request", "Valid bundled app_id is required")
+                src = self.bundled_root / bundled_app_id
+                if not (src / "rocko-app.json").is_file():
+                    raise RockoAppError(
+                        "apps.not_found", f"Bundled app '{bundled_app_id}' not found", status=404
+                    )
+                download_bytes = self._copy_distributable_tree(src, staging_dir)
+                source_label = f"bundled:{bundled_app_id}"
+            elif source_kind == "local":
+                if not local_path:
+                    raise RockoAppError("apps.invalid_request", "local_path is required")
+                src = Path(local_path).resolve()
+                if not (src / "rocko-app.json").is_file():
+                    raise RockoAppError(
+                        "apps.invalid_manifest", "No rocko-app.json found in local_path"
+                    )
+                download_bytes = self._copy_distributable_tree(src, staging_dir)
+                source_label = str(src)
+            elif source_kind == "github":
+                if not repo_url:
+                    raise RockoAppError("apps.invalid_request", "repo_url is required")
+                parse_github_app_url(repo_url, ref_override=ref)
+                if self._github_fetcher is not None:
+                    archive_bytes, slug, sha = self._github_fetcher(repo_url)
+                    source_label = slug
+                    source_commit = sha
                 else:
-                    raise RockoAppError("apps.invalid_request", f"Unsupported source_kind: {source_kind}")
+                    try:
+                        archive_bytes, slug, sha = self._default_github_fetch(repo_url, ref)
+                    except RockoAppError:
+                        raise
+                    except urllib.error.HTTPError as exc:
+                        raise RockoAppError(
+                            "apps.github_error",
+                            f"GitHub request failed with HTTP {exc.code}",
+                            status=502 if exc.code >= 500 else 400,
+                        ) from exc
+                    except Exception as exc:
+                        raise RockoAppError(
+                            "apps.github_error", f"Could not fetch GitHub repository: {exc}", status=502
+                        ) from exc
+                    source_label = slug
+                    source_commit = sha
+                download_bytes = len(archive_bytes)
+                extract_safe_archive(archive_bytes, staging_dir, kind="tar.gz")
+            else:
+                raise RockoAppError("apps.invalid_request", f"Unsupported source_kind: {source_kind}")
 
-                manifest = load_manifest_file(staging_dir / "rocko-app.json")
-                ui_target = (staging_dir / manifest.ui_entrypoint).resolve()
-                if staging_dir.resolve() not in ui_target.parents or not ui_target.is_file():
+            manifest = load_manifest_file(staging_dir / "rocko-app.json")
+            ui_target = (staging_dir / manifest.ui_entrypoint).resolve()
+            if staging_dir.resolve() not in ui_target.parents or not ui_target.is_file():
+                raise RockoAppError(
+                    "apps.invalid_manifest",
+                    f"Declared UI entrypoint '{manifest.ui_entrypoint}' is missing",
+                )
+            if manifest.python is not None:
+                py_target = (staging_dir / manifest.python.entrypoint).resolve()
+                if staging_dir.resolve() not in py_target.parents or not py_target.is_file():
                     raise RockoAppError(
                         "apps.invalid_manifest",
-                        f"Declared UI entrypoint '{manifest.ui_entrypoint}' is missing",
+                        f"Declared Python entrypoint '{manifest.python.entrypoint}' is missing",
                     )
-                if manifest.python is not None:
-                    py_target = (staging_dir / manifest.python.entrypoint).resolve()
-                    if staging_dir.resolve() not in py_target.parents or not py_target.is_file():
-                        raise RockoAppError(
-                            "apps.invalid_manifest",
-                            f"Declared Python entrypoint '{manifest.python.entrypoint}' is missing",
-                        )
-                digest = compute_directory_digest(staging_dir)
-                comp_res = self.resolver.resolve_components(manifest, include_site_paths=False).as_dict()
-                now = time.time()
-                plan = _StagedPlan(
-                    plan_id=op_id,
-                    app_id=manifest.app_id,
-                    principal_id=principal_id,
-                    source_kind=source_kind,
-                    source_label=source_label,
-                    source_commit=source_commit,
-                    staging_dir=staging_dir,
-                    manifest=manifest,
-                    content_sha256=digest,
-                    download_bytes=download_bytes,
-                    component_resolution=comp_res,
-                    created_at=now,
-                    expires_at=now + PLAN_TTL_SECONDS,
-                )
+            digest = compute_directory_digest(staging_dir)
+            comp_res = self.resolver.resolve_components(manifest, include_site_paths=False).as_dict()
+            now = time.time()
+            plan = _StagedPlan(
+                plan_id=op_id,
+                app_id=manifest.app_id,
+                principal_id=principal_id,
+                source_kind=source_kind,
+                source_label=source_label,
+                source_commit=source_commit,
+                staging_dir=staging_dir,
+                manifest=manifest,
+                content_sha256=digest,
+                download_bytes=download_bytes,
+                component_resolution=comp_res,
+                created_at=now,
+                expires_at=now + PLAN_TTL_SECONDS,
+            )
+            with self._lock:
                 self._plans[op_id] = plan
                 already_installed = (self.apps_root / manifest.app_id / "rocko-app.json").is_file()
-                return {
-                    "plan_id": op_id,
-                    "app_id": manifest.app_id,
-                    "name": manifest.name,
-                    "version": manifest.version,
-                    "description": manifest.description,
-                    "schema_version": manifest.schema_version,
-                    "tier": manifest.tier,
-                    "isolate_from_shared": manifest.isolate_from_shared,
-                    "permissions": list(manifest.permissions),
-                    "uses_rocko_components": list(manifest.uses_rocko_components),
-                    "installed_components": comp_res["installed_components"],
-                    "missing_components": comp_res["missing_components"],
-                    "python_requirements": (
-                        list(manifest.python.requirements) if manifest.python else []
-                    ),
-                    "tools": [t.as_dict() for t in manifest.tools],
-                    "source_kind": source_kind,
-                    "source_label": source_label,
-                    "source_commit": source_commit,
-                    "content_sha256": digest,
-                    "download_bytes": download_bytes,
-                    "already_installed": already_installed,
-                    "expires_at": int(plan.expires_at),
-                }
-            except Exception:
-                shutil.rmtree(staging_dir, ignore_errors=True)
-                raise
+            return {
+                "plan_id": op_id,
+                "app_id": manifest.app_id,
+                "name": manifest.name,
+                "version": manifest.version,
+                "description": manifest.description,
+                "schema_version": manifest.schema_version,
+                "tier": manifest.tier,
+                "isolate_from_shared": manifest.isolate_from_shared,
+                "permissions": list(manifest.permissions),
+                "uses_rocko_components": list(manifest.uses_rocko_components),
+                "installed_components": comp_res["installed_components"],
+                "missing_components": comp_res["missing_components"],
+                "python_requirements": (
+                    list(manifest.python.requirements) if manifest.python else []
+                ),
+                "tools": [t.as_dict() for t in manifest.tools],
+                "source_kind": source_kind,
+                "source_label": source_label,
+                "source_commit": source_commit,
+                "content_sha256": digest,
+                "download_bytes": download_bytes,
+                "already_installed": already_installed,
+                "expires_at": int(plan.expires_at),
+            }
+        except Exception:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+            raise
 
     def install(
         self,
@@ -1104,7 +1288,7 @@ class RockoAppsHost:
         principal_id: str,
         install_packages: bool = True,
     ) -> dict[str, Any]:
-        """Atomically install a preflighted plan into <apps_root>/<app_id>."""
+        """Atomically install a preflighted plan into <apps_root>/<app_id> without holding host lock during pip."""
         with self._lock:
             self._prune_expired_plans()
             plan = self._plans.get(plan_id)
@@ -1118,55 +1302,158 @@ class RockoAppsHost:
             if target.exists():
                 raise RockoAppError(
                     "apps.conflict",
-                    f"App '{plan.app_id}' is already installed; remove it first before reinstalling",
+                    f"App '{plan.app_id}' is already installed; use update to keep data or remove first",
                     status=409,
                 )
+            self._plans.pop(plan_id, None)
 
-            self._tx_root.mkdir(parents=True, exist_ok=True)
-            tx_file = self._tx_root / f"{plan.plan_id}.json"
-            tx_file.write_text(
-                json.dumps(
-                    {
-                        "operation": "install",
-                        "plan_id": plan.plan_id,
-                        "app_id": plan.app_id,
-                        "content_sha256": plan.content_sha256,
-                        "started_at_ns": time.time_ns(),
-                    },
-                    indent=2,
-                )
-                + "\n",
-                encoding="utf-8",
+        self._tx_root.mkdir(parents=True, exist_ok=True)
+        tx_file = self._tx_root / f"{plan.plan_id}.json"
+        tx_file.write_text(
+            json.dumps(
+                {
+                    "operation": "install",
+                    "plan_id": plan.plan_id,
+                    "app_id": plan.app_id,
+                    "content_sha256": plan.content_sha256,
+                    "started_at_ns": time.time_ns(),
+                },
+                indent=2,
             )
-            try:
-                # Provision isolated SQLite DB & runtime inside staging before atomic rename
-                _init_app_sqlite(plan.staging_dir / "data" / "app.sqlite3")
-                runtime_lock = self.resolver.provision_runtime(
-                    plan.staging_dir, plan.manifest, install_packages=install_packages
+            + "\n",
+            encoding="utf-8",
+        )
+        try:
+            # Provision isolated SQLite DB & runtime OUTSIDE self._lock (APP-8)
+            _init_app_sqlite(plan.staging_dir / "data" / "app.sqlite3")
+            runtime_lock = self.resolver.provision_runtime(
+                plan.staging_dir, plan.manifest, install_packages=install_packages
+            )
+            receipt = {
+                "schema_version": 1,
+                "app_id": plan.app_id,
+                "version": plan.manifest.version,
+                "revision": 1,
+                "enabled": True,
+                "content_sha256": plan.content_sha256,
+                "source_kind": plan.source_kind,
+                "source_label": plan.source_label,
+                "source_commit": plan.source_commit,
+                "installed_by": principal_id,
+                "installed_at_ns": time.time_ns(),
+                "runtime_tier": plan.manifest.tier,
+                "venv_created": bool(runtime_lock.get("venv_created")),
+                "installed_size_bytes": _directory_size_bytes(
+                    plan.staging_dir,
+                    exclude_dirs=_HEAVY_RUNTIME_DIRS,
+                    max_entries=2000,
+                ),
+            }
+            self._write_install_receipt(plan.staging_dir, receipt)
+            with self._lock:
+                if target.exists():
+                    raise RockoAppError(
+                        "apps.conflict",
+                        f"App '{plan.app_id}' was installed concurrently; run preflight again",
+                        status=409,
+                    )
+                os.replace(plan.staging_dir, target)
+                self._invalidate_size_cache(plan.app_id)
+                return self._summarize_installed_app(target, include_state=False)
+        except Exception:
+            shutil.rmtree(plan.staging_dir, ignore_errors=True)
+            raise
+        finally:
+            tx_file.unlink(missing_ok=True)
+
+    def update(
+        self,
+        *,
+        plan_id: str,
+        principal_id: str,
+        install_packages: bool = True,
+    ) -> dict[str, Any]:
+        """Update an installed app in place while preserving its isolated data/ directory with rollback (APP-7)."""
+        with self._lock:
+            self._prune_expired_plans()
+            plan = self._plans.get(plan_id)
+            if plan is None:
+                raise RockoAppError(
+                    "apps.conflict", "Update plan was not found or has expired; run preflight again", status=409
                 )
+            if plan.principal_id != principal_id:
+                raise RockoAppError("apps.forbidden", "Update plan belongs to another principal", status=403)
+            target = self._app_dir(plan.app_id)
+            if not (target / "rocko-app.json").is_file():
+                raise RockoAppError(
+                    "apps.not_found", f"App '{plan.app_id}' is not installed", status=404
+                )
+            with self._jobs_lock:
+                running = [j.job_id for j in self._active_jobs.values() if j.app_id == plan.app_id]
+            if running:
+                raise RockoAppError(
+                    "apps.conflict",
+                    f"Cannot update '{plan.app_id}' while background job(s) are active: {', '.join(running)}",
+                    status=409,
+                )
+            old_receipt = self._read_install_receipt(target)
+            self._plans.pop(plan_id, None)
+
+        # Provision runtime outside self._lock
+        runtime_lock = self.resolver.provision_runtime(
+            plan.staging_dir, plan.manifest, install_packages=install_packages
+        )
+        backup_dir = self._trash_root / f"upd-backup-{plan.app_id}-{uuid.uuid4().hex[:10]}"
+        self._trash_root.mkdir(parents=True, exist_ok=True)
+        swapped = False
+        try:
+            with self._lock:
+                # Preserve existing data/ cleanly into the staged app before atomic swap
+                old_data = target / "data"
+                staged_data = plan.staging_dir / "data"
+                if staged_data.exists():
+                    shutil.rmtree(staged_data)
+                if old_data.is_dir():
+                    shutil.copytree(old_data, staged_data)
+                else:
+                    _init_app_sqlite(staged_data / "app.sqlite3")
                 receipt = {
                     "schema_version": 1,
                     "app_id": plan.app_id,
                     "version": plan.manifest.version,
-                    "revision": 1,
-                    "enabled": True,
+                    "revision": int(old_receipt.get("revision", 1)) + 1,
+                    "enabled": bool(old_receipt.get("enabled", True)),
                     "content_sha256": plan.content_sha256,
                     "source_kind": plan.source_kind,
                     "source_label": plan.source_label,
                     "source_commit": plan.source_commit,
                     "installed_by": principal_id,
-                    "installed_at_ns": time.time_ns(),
+                    "installed_at_ns": int(old_receipt.get("installed_at_ns") or time.time_ns()),
+                    "updated_at_ns": time.time_ns(),
                     "runtime_tier": plan.manifest.tier,
                     "venv_created": bool(runtime_lock.get("venv_created")),
-                    "installed_size_bytes": _directory_size_bytes(plan.staging_dir),
+                    "installed_size_bytes": _directory_size_bytes(
+                        plan.staging_dir,
+                        exclude_dirs=_HEAVY_RUNTIME_DIRS,
+                        max_entries=2000,
+                    ),
                 }
                 self._write_install_receipt(plan.staging_dir, receipt)
+                os.replace(target, backup_dir)
+                swapped = True
                 os.replace(plan.staging_dir, target)
-                self._plans.pop(plan_id, None)
                 self._invalidate_size_cache(plan.app_id)
-            finally:
-                tx_file.unlink(missing_ok=True)
-            return self._summarize_installed_app(target, include_state=False)
+            shutil.rmtree(backup_dir, ignore_errors=True)
+            with self._lock:
+                return self._summarize_installed_app(target, include_state=False)
+        except Exception:
+            if swapped and backup_dir.is_dir() and not target.exists():
+                try:
+                    os.replace(backup_dir, target)
+                except OSError:
+                    pass
+            shutil.rmtree(plan.staging_dir, ignore_errors=True)
+            raise
 
     def enable(
         self,
@@ -1198,6 +1485,7 @@ class RockoAppsHost:
         *,
         app_id: str,
         expected_revision: int | None = None,
+        keep_data: bool = False,
     ) -> dict[str, Any]:
         """Atomically move apps/<app_id>/ into .trash and delete it cleanly. Never touches shared components."""
         with self._lock:
@@ -1238,18 +1526,26 @@ class RockoAppsHost:
                 )
             )
             self._trash_root.mkdir(parents=True, exist_ok=True)
+            preserved_data_path: str | None = None
+            if keep_data and (app_dir / "data").is_dir():
+                preserved = self._trash_root / f"preserved-{app_id}-{uuid.uuid4().hex[:8]}"
+                shutil.copytree(app_dir / "data", preserved)
+                preserved_data_path = str(preserved)
             op_id = f"rm-{app_id}-{uuid.uuid4().hex[:10]}"
             trash_dir = self._trash_root / op_id
             os.replace(app_dir, trash_dir)
             self._invalidate_size_cache(app_id)
             shutil.rmtree(trash_dir, ignore_errors=False)
-            return {
+            out: dict[str, Any] = {
                 "removed": True,
                 "app_id": app_id,
-                "deleted_data_bytes": data_bytes,
+                "deleted_data_bytes": 0 if preserved_data_path else data_bytes,
                 "deleted_total_bytes": total_bytes,
                 "shared_components_untouched": True,
             }
+            if preserved_data_path:
+                out["preserved_data_path"] = preserved_data_path
+            return out
 
     def scaffold_app(
         self,
@@ -1592,23 +1888,28 @@ class RockoAppsHost:
                 )
                 + "\n"
             ).encode("utf-8")
+            effective_sync_timeout = max(1.0, min(60.0, float(timeout_seconds)))
+            proc_p = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=str(app_dir),
+                env=env,
+                **_popen_isolated_kwargs(),
+            )
             try:
-                proc = subprocess.run(
-                    cmd,
-                    input=stdin_payload,
-                    cwd=str(app_dir),
-                    env=env,
-                    capture_output=True,
-                    timeout=max(1.0, min(60.0, float(timeout_seconds))),
-                    check=False,
+                stdout_bytes, _stderr_bytes = proc_p.communicate(
+                    input=stdin_payload, timeout=effective_sync_timeout
                 )
             except subprocess.TimeoutExpired as exc:
+                _terminate_pid_group(proc_p.pid, wait_proc=proc_p, grace_s=2.0)
                 raise RockoAppError(
                     "apps.timeout", f"App tool '{tool}' exceeded timeout", status=504
                 ) from exc
-            if len(proc.stdout) > MAX_INVOKE_STDOUT_BYTES:
+            if len(stdout_bytes) > MAX_INVOKE_STDOUT_BYTES:
                 raise RockoAppError("apps.too_large", "App tool stdout exceeded 40 KiB limit", status=502)
-            raw_lines = [ln for ln in proc.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+            raw_lines = [ln for ln in stdout_bytes.decode("utf-8", errors="replace").splitlines() if ln.strip()]
             final_resp: dict[str, Any] | None = None
             for ln in raw_lines:
                 try:
@@ -1629,7 +1930,7 @@ class RockoAppsHost:
             if final_resp is None:
                 raise RockoAppError(
                     "apps.protocol_error",
-                    f"App tool '{tool}' returned no final protocol response (exit={proc.returncode})",
+                    f"App tool '{tool}' returned no final protocol response (exit={proc_p.returncode})",
                     status=502,
                 )
             if not final_resp.get("ok"):
@@ -1639,6 +1940,16 @@ class RockoAppsHost:
                     str(err.get("message") or "App tool failed"),
                     status=400,
                 )
+            inner_result = final_resp.get("result")
+            inner_fail = _extract_inner_tool_failure(inner_result)
+            if inner_fail is not None:
+                raise RockoAppError(inner_fail[0], inner_fail[1], status=400)
+            _record_app_activity(
+                db_path,
+                actor=actor_info,
+                tool=tool,
+                summary=f"Invoked Python tool '{tool}'",
+            )
             state_info = _read_app_state(db_path)
             return {
                 "ok": True,
@@ -1648,7 +1959,7 @@ class RockoAppsHost:
                 "gpu_device": gpu_device,
                 "actor": actor_info,
                 "state_revision": state_info["state_revision"],
-                "result": final_resp.get("result"),
+                "result": inner_result,
                 "recent_activity": state_info["recent_activity"],
             }
         finally:
@@ -1775,11 +2086,8 @@ class RockoAppsHost:
             or bool(gpu_device)
             or bool(gpu_vram_mb and int(gpu_vram_mb) > 0)
         )
-        min_vram = int(
-            gpu_vram_mb
-            if gpu_vram_mb is not None
-            else (manifest.resources.min_vram_mb if manifest.resources else 0)
-        )
+        manifest_min_vram = int(manifest.resources.min_vram_mb) if manifest.resources else 0
+        min_vram = max(manifest_min_vram, int(gpu_vram_mb)) if gpu_vram_mb is not None else manifest_min_vram
         job_id = f"job-{uuid.uuid4().hex[:12]}"
 
         reserved_device: str | None = None
@@ -1845,7 +2153,20 @@ class RockoAppsHost:
             proc: subprocess.Popen[bytes] | None = None
             timed_out = False
             timer: threading.Timer | None = None
+            stderr_buf = bytearray()
+            stderr_thread: threading.Thread | None = None
             try:
+                if handle.cancel_event.is_set():
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="cancelled",
+                        progress_message="Cancelled",
+                        completed=True,
+                        error={"code": "apps.cancelled", "message": "Job cancelled before start"},
+                    )
+                    return
+
                 proc = subprocess.Popen(
                     cmd,
                     stdin=subprocess.PIPE,
@@ -1853,26 +2174,52 @@ class RockoAppsHost:
                     stderr=subprocess.PIPE,
                     cwd=str(app_dir),
                     env=env,
+                    **_popen_isolated_kwargs(),
                 )
                 handle.proc = proc
+                _update_job_row(db_path, job_id, pid=proc.pid)
+
+                # Early cancel check right after spawn (APP-14)
+                if handle.cancel_event.is_set():
+                    _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=2.0)
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="cancelled",
+                        progress_message="Cancelled",
+                        completed=True,
+                        error={"code": "apps.cancelled", "message": "Job cancelled"},
+                    )
+                    return
+
+                def _drain_stderr(stream: Any) -> None:
+                    try:
+                        while True:
+                            chunk = stream.read(4096)
+                            if not chunk:
+                                break
+                            remaining = MAX_INVOKE_STDERR_BYTES - len(stderr_buf)
+                            if remaining > 0:
+                                stderr_buf.extend(chunk[:remaining])
+                    except Exception:
+                        pass
+
+                assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+                stderr_thread = threading.Thread(
+                    target=_drain_stderr, args=(proc.stderr,), name=f"rocko-app-err-{job_id}", daemon=True
+                )
+                stderr_thread.start()
 
                 def _on_timeout() -> None:
                     nonlocal timed_out
                     timed_out = True
-                    try:
-                        proc.terminate()
-                        try:
-                            proc.wait(timeout=3.0)
-                        except subprocess.TimeoutExpired:
-                            proc.kill()
-                    except Exception:
-                        pass
+                    if proc is not None:
+                        _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=3.0)
 
                 timer = threading.Timer(effective_timeout, _on_timeout)
                 timer.daemon = True
                 timer.start()
 
-                assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
                 try:
                     proc.stdin.write(stdin_payload)
                     proc.stdin.close()
@@ -1905,11 +2252,18 @@ class RockoAppsHost:
                             )
                         else:
                             final_resp = parsed
-                    stderr_tail = proc.stderr.read(MAX_INVOKE_STDERR_BYTES)
-                    if stderr_tail and log_bytes < MAX_JOB_LOG_BYTES:
+                    if stderr_thread is not None:
+                        stderr_thread.join(timeout=5.0)
+                    if stderr_buf and log_bytes < MAX_JOB_LOG_BYTES:
                         log_fh.write(b"\n--- stderr ---\n")
-                        log_fh.write(stderr_tail[: MAX_JOB_LOG_BYTES - log_bytes])
-                proc.wait(timeout=10.0)
+                        log_fh.write(bytes(stderr_buf[: MAX_JOB_LOG_BYTES - log_bytes]))
+                try:
+                    proc.wait(timeout=10.0)
+                except subprocess.TimeoutExpired:
+                    _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=2.0)
+
+                inner_result = final_resp.get("result") if isinstance(final_resp, Mapping) else None
+                inner_fail = _extract_inner_tool_failure(inner_result) if final_resp and final_resp.get("ok") else None
 
                 if handle.cancel_event.is_set():
                     _update_job_row(
@@ -1954,6 +2308,17 @@ class RockoAppsHost:
                             "message": str(err.get("message") or "Job failed"),
                         },
                     )
+                elif inner_fail is not None:
+                    _update_job_row(
+                        db_path,
+                        job_id,
+                        status="failed",
+                        progress_message=inner_fail[1][:240],
+                        completed=True,
+                        result=inner_result,
+                        set_result=True,
+                        error={"code": inner_fail[0], "message": inner_fail[1]},
+                    )
                 else:
                     _update_job_row(
                         db_path,
@@ -1962,7 +2327,7 @@ class RockoAppsHost:
                         progress_pct=100.0,
                         progress_message="Completed",
                         completed=True,
-                        result=final_resp.get("result"),
+                        result=inner_result,
                         set_result=True,
                     )
             except Exception as exc:
@@ -1977,6 +2342,8 @@ class RockoAppsHost:
             finally:
                 if timer is not None:
                     timer.cancel()
+                if proc is not None and proc.poll() is None:
+                    _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=2.0)
                 with self._jobs_lock:
                     self._active_jobs.pop(job_id, None)
                 if lease_id:
@@ -2016,14 +2383,7 @@ class RockoAppsHost:
             handle.cancel_event.set()
             proc = handle.proc
             if proc is not None and proc.poll() is None:
-                try:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=3.0)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                except Exception:
-                    pass
+                _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=3.0)
             updated = _update_job_row(
                 app_dir / "data" / "app.sqlite3",
                 job_id,
@@ -2147,7 +2507,7 @@ class RockoAppsHost:
         app_id: str,
         repo_name: str | None = None,
         description: str | None = None,
-        visibility: str = "public",
+        visibility: str = "private",
     ) -> dict[str, Any]:
         """Collect distributable files, scan for secrets, and preview a GitHub publish."""
         with self._lock:
@@ -2168,7 +2528,7 @@ class RockoAppsHost:
                 "version": manifest.version,
                 "repo_name": clean_repo,
                 "description": clean_desc,
-                "visibility": "private" if visibility == "private" else "public",
+                "visibility": "public" if visibility == "public" else "private",
                 "topic": DEFAULT_GITHUB_TOPIC,
                 "commit_message": commit_msg,
                 "files": [{"path": p, "bytes": len(b)} for p, b in files],
@@ -2184,15 +2544,36 @@ class RockoAppsHost:
         app_id: str,
         repo_name: str | None = None,
         description: str | None = None,
-        visibility: str = "public",
+        visibility: str = "private",
     ) -> dict[str, Any]:
-        """Publish distributable app files via the configured GitHub publisher (blocks on secrets)."""
-        preview = self.publish_preview(
-            app_id=app_id,
-            repo_name=repo_name,
-            description=description,
-            visibility=visibility,
-        )
+        """Publish exact scanned distributable app files via the configured GitHub publisher (blocks on secrets)."""
+        with self._lock:
+            app_dir = self._app_dir(app_id)
+            manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_id)
+            files = collect_distributable_files(app_dir)
+        secret_findings = scan_distributable_files_for_secrets(files)
+        clean_repo = (repo_name or app_id).strip()
+        clean_desc = strip_ai_contributor_trailers(
+            (description if description is not None else manifest.description) or manifest.name
+        ).strip()
+        commit_msg = strip_ai_contributor_trailers(
+            f"Publish Rocko App {manifest.name} v{manifest.version}"
+        ).strip()
+        preview = {
+            "app_id": manifest.app_id,
+            "name": manifest.name,
+            "version": manifest.version,
+            "repo_name": clean_repo,
+            "description": clean_desc,
+            "visibility": "public" if visibility == "public" else "private",
+            "topic": DEFAULT_GITHUB_TOPIC,
+            "commit_message": commit_msg,
+            "files": [{"path": p, "bytes": len(b)} for p, b in files],
+            "excluded_private_dirs": sorted(PRIVATE_TOP_LEVEL_DIRS),
+            "secret_findings": secret_findings,
+            "publish_blocked": len(secret_findings) > 0,
+            "attribution_clean": True,
+        }
         if preview["publish_blocked"]:
             raise RockoAppError(
                 "apps.secret_detected",
@@ -2200,8 +2581,6 @@ class RockoAppsHost:
                 status=400,
                 details={"secret_findings": preview["secret_findings"]},
             )
-        app_dir = self._app_dir(app_id)
-        files = collect_distributable_files(app_dir)
         payload = {
             **preview,
             "file_contents": [
@@ -2478,7 +2857,7 @@ def build_connector_github_searcher(
 def build_resource_broker_gpu_hooks(
     resource_broker: Any,
 ) -> tuple[Callable[[str, str, int, str | None], dict[str, Any]], Callable[[str], None]]:
-    """Build GPU lease acquire/release hooks backed by Agent Rocko's ResourceBroker when available."""
+    """Build GPU lease acquire/release hooks backed by Agent Rocko's GlobalResourceBroker when available (APP-3)."""
     lock = threading.RLock()
     active: dict[str, dict[str, Any]] = {}
 
@@ -2488,19 +2867,98 @@ def build_resource_broker_gpu_hooks(
         try:
             snap_fn = getattr(resource_broker, "snapshot", None) or getattr(resource_broker, "status", None)
             snap = snap_fn() if callable(snap_fn) else None
-            if isinstance(snap, Mapping):
-                gpus = snap.get("gpus") or snap.get("devices") or []
-                if isinstance(gpus, list):
-                    return [dict(g) for g in gpus if isinstance(g, Mapping)]
+            if not isinstance(snap, Mapping):
+                return []
+            # 1. Legacy/test fake broker shape
+            gpus = snap.get("gpus") or snap.get("devices")
+            if isinstance(gpus, list) and gpus:
+                return [dict(g) for g in gpus if isinstance(g, Mapping)]
+            # 2. Production GlobalResourceBroker.snapshot() shape: budget.total.vram_bytes_by_device
+            budget = snap.get("budget")
+            total = budget.get("total") if isinstance(budget, Mapping) else None
+            vram_map = total.get("vram_bytes_by_device") if isinstance(total, Mapping) else None
+            if isinstance(vram_map, Mapping) and vram_map:
+                used_by_dev: dict[str, int] = {}
+                for lease_view in snap.get("active_leases") or ():
+                    if not isinstance(lease_view, Mapping):
+                        continue
+                    rec = (lease_view.get("receipt") or {}).get("reservation_record") or {}
+                    reserved = rec.get("reserved") or {}
+                    rv = reserved.get("vram_bytes_by_device") or {}
+                    if isinstance(rv, Mapping):
+                        for dev, b in rv.items():
+                            used_by_dev[str(dev)] = used_by_dev.get(str(dev), 0) + int(b or 0)
+                discovered: list[dict[str, Any]] = []
+                for dev_id, total_bytes in sorted(vram_map.items()):
+                    tb = int(total_bytes or 0)
+                    free_bytes = max(0, tb - used_by_dev.get(str(dev_id), 0))
+                    discovered.append(
+                        {
+                            "id": str(dev_id),
+                            "vram_total_mb": tb // (1024 * 1024),
+                            "vram_free_mb": free_bytes // (1024 * 1024),
+                        }
+                    )
+                return discovered
         except Exception:
             return []
         return []
+
+    def _admit_broker_lease(app_id: str, job_id: str, device: str, min_vram_mb: int) -> dict[str, Any] | None:
+        admit_fn = getattr(resource_broker, "admit", None)
+        if not callable(admit_fn):
+            return None
+        from .global_resource_broker import GLOBAL_RESOURCE_SCHEMA_VERSION, GlobalResourceRequest
+        from .resource_contracts import AdmissionClass, ResourceVector
+
+        now_ns = max(time.time_ns(), 1)
+        owner_id = f"rocko-app:{app_id}"
+        op_id = f"rocko-app-{app_id}"
+        vram_bytes = max(1, int(min_vram_mb)) * 1024 * 1024 if min_vram_mb > 0 else 1
+        req = GlobalResourceRequest(
+            schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+            request_id=f"rocko-app/{app_id}/{job_id}",
+            operation_id=op_id,
+            workload_id=job_id,
+            workload_kind="tool",
+            owner_instance_id=owner_id,
+            admission_class=AdmissionClass("batch"),
+            requested=ResourceVector(
+                cpu_millicores=250,
+                ram_bytes=0,
+                io_read_bytes_per_second=0,
+                io_write_bytes_per_second=0,
+                process_slots=1,
+                vram_bytes_by_device={device: vram_bytes},
+            ),
+            submitted_at_ns=now_ns,
+            lease_duration_ns=int(DEFAULT_BACKGROUND_JOB_TIMEOUT_S) * 1_000_000_000,
+            priority=50,
+            preemptible=True,
+        )
+        outcome = admit_fn(req, now_ns=now_ns)
+        if not getattr(outcome, "admitted", False) or getattr(outcome, "receipt", None) is None:
+            reason = getattr(outcome, "reason", None) or "broker refused GPU lease"
+            raise RockoAppError(
+                "apps.gpu_unavailable",
+                f"GPU reservation refused for app '{app_id}' on {device}: {reason}",
+                status=409,
+            )
+        receipt = outcome.receipt
+        return {
+            "broker_lease_id": str(receipt.lease_id),
+            "broker_fencing_token": int(receipt.fencing_token),
+            "broker_owner_instance_id": owner_id,
+            "broker_operation_id": op_id,
+        }
 
     def _acquire(app_id: str, job_id: str, min_vram_mb: int, preferred_device: str | None) -> dict[str, Any]:
         with lock:
             gpus = _discover_gpus()
             reserved_by_dev: dict[str, int] = {}
             for lease in active.values():
+                if lease.get("broker_lease_id"):
+                    continue  # Already accounted for in GlobalResourceBroker.snapshot()
                 dev = str(lease.get("device") or "")
                 reserved_by_dev[dev] = reserved_by_dev.get(dev, 0) + int(lease.get("min_vram_mb") or 0)
             chosen: str | None = preferred_device
@@ -2512,32 +2970,51 @@ def build_resource_broker_gpu_hooks(
                     effective_free = max(0, free_mb - reserved_by_dev.get(dev_id, 0))
                     if preferred_device and dev_id != preferred_device:
                         continue
-                    if min_vram_mb > 0 and free_mb > 0 and effective_free < min_vram_mb:
+                    if min_vram_mb > 0 and effective_free < min_vram_mb:
                         continue
                     candidates.append((effective_free, dev_id))
                 if candidates:
                     candidates.sort(key=lambda item: item[0], reverse=True)
                     chosen = candidates[0][1]
-                elif min_vram_mb > 0:
+                elif min_vram_mb > 0 or preferred_device:
                     raise RockoAppError(
                         "apps.gpu_unavailable",
                         f"No GPU has at least {min_vram_mb} MiB free VRAM available for app '{app_id}'",
                         status=409,
                     )
-            lease_id = f"app-gpu-{uuid.uuid4().hex[:12]}"
-            rec = {
+            device_id = chosen or "cuda:0"
+            broker_meta = _admit_broker_lease(app_id, job_id, device_id, min_vram_mb) if gpus else None
+            broker_lease_id = broker_meta["broker_lease_id"] if broker_meta else None
+            lease_id = broker_lease_id or f"app-gpu-{uuid.uuid4().hex[:12]}"
+            rec: dict[str, Any] = {
                 "lease_id": lease_id,
-                "device": chosen or "cuda:0",
+                "broker_lease_id": broker_lease_id,
+                "device": device_id,
                 "app_id": app_id,
                 "job_id": job_id,
                 "min_vram_mb": int(min_vram_mb),
             }
+            if broker_meta:
+                rec.update(broker_meta)
             active[lease_id] = rec
             return rec
 
     def _release(lease_id: str) -> None:
         with lock:
-            active.pop(lease_id, None)
+            rec = active.pop(lease_id, None)
+        broker_lid = rec.get("broker_lease_id") if isinstance(rec, Mapping) else None
+        if broker_lid and callable(getattr(resource_broker, "release", None)):
+            try:
+                resource_broker.release(
+                    lease_id=broker_lid,
+                    fencing_token=int(rec["broker_fencing_token"]),
+                    owner_instance_id=str(rec["broker_owner_instance_id"]),
+                    operation_id=str(rec["broker_operation_id"]),
+                    now_ns=max(time.time_ns(), 1),
+                    reason="rocko_app_job_finished",
+                )
+            except Exception:
+                pass
 
     return _acquire, _release
 
