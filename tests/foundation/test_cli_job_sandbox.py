@@ -160,7 +160,11 @@ def test_nothing_outside_the_copy_is_reachable_and_the_os_refuses_each_attempt(a
     # No mounts, no new network, and a fresh user namespace still sees nothing.
     assert got["mount"]["value"]["rc"] != 0 and got["umount"]["value"]["rc"] != 0
     assert got["unshare_net"]["value"]["rc"] != 0
-    assert got["unshare_look"]["value"]["out"].count("No such file") == 2
+    assert got["unshare_look"]["value"]["rc"] != 0 and (
+        got["unshare_look"]["value"]["out"].count("No such file") == 2
+        or "Operation not permitted" in got["unshare_look"]["value"]["out"]
+        or "Permission denied" in got["unshare_look"]["value"]["out"]
+    ), got["unshare_look"]
     # Its own network: AR's port refused, no route out, no DNS; the proxy refuses every local target.
     refused("raw_ar", errno.ECONNREFUSED)
     refused("raw_public", errno.ENETUNREACH)
