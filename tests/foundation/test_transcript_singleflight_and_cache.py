@@ -150,3 +150,39 @@ def test_transcript_does_not_cache_waiting_approval_pages():
     fabric.transcript(capsule_id="rocko", limit=50)
     fabric.transcript(capsule_id="rocko", limit=50)
     assert state["corr_reads"] == 2, "mutable waiting_approval pages must never be cached"
+
+
+def test_transcript_persistent_disk_tail_cache_survives_cold_restart(tmp_path):
+    fabric1, state1 = _make_stub_fabric(status="completed")
+    fabric1.state_root = tmp_path
+
+    # Warm the disk cache in process 1.
+    page1 = fabric1.transcript(capsule_id="rocko", limit=50)
+    assert state1["corr_reads"] == 1
+    assert page1["turns"][0]["user"]["content"] == "hello"
+
+    # Simulate a cold restart with an empty in-memory cache pointing at the same state_root.
+    fabric2, state2 = _make_stub_fabric(status="completed")
+    fabric2.state_root = tmp_path
+    page2 = fabric2.transcript(capsule_id="rocko", limit=50)
+    assert state2["corr_reads"] == 0, "cold restart with matching head hash must serve from disk tail cache"
+    assert page2["turns"][0]["user"]["content"] == "hello"
+
+    # Advancing the stream head invalidates the disk cache immediately.
+    state2["seq"] = 11
+    state2["hash"] = "b" * 64
+    page3 = fabric2.transcript(capsule_id="rocko", limit=50)
+    assert state2["corr_reads"] == 1
+    assert page3["stream_sequence"] == 11
+
+    # Corrupt cache file falls back cleanly to SQLite without error.
+    cache_files = list((tmp_path / "harness" / "transcript-tail-cache").glob("*.json"))
+    assert cache_files
+    cache_files[0].write_text("{corrupt", encoding="utf-8")
+    fabric3, state3 = _make_stub_fabric(status="completed")
+    fabric3.state_root = tmp_path
+    state3["seq"] = 11
+    state3["hash"] = "b" * 64
+    page4 = fabric3.transcript(capsule_id="rocko", limit=50)
+    assert state3["corr_reads"] == 1
+    assert page4["stream_sequence"] == 11

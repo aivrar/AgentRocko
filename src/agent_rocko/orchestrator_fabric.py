@@ -6557,7 +6557,24 @@ class OrchestratorFabric:
             has_older: bool,
             has_newer: bool,
             continuation_after: int,
+            refresh_follow_ups: bool = False,
         ) -> dict[str, Any]:
+            if refresh_follow_ups:
+                suggestions = getattr(self, "follow_up_suggestions", None)
+                if suggestions is not None:
+                    refreshed_turns = []
+                    for turn in turns:
+                        if "notification" in turn:
+                            follow_ups = suggestions.rows(
+                                turn["request_id"],
+                                ended=turn.get("status") in {"completed", "failed", "cancelled"},
+                            )
+                            if follow_ups:
+                                turn = {**turn, "follow_ups": follow_ups}
+                            elif "follow_ups" in turn:
+                                turn = {k: v for k, v in turn.items() if k != "follow_ups"}
+                        refreshed_turns.append(turn)
+                    turns = refreshed_turns
             has_user_turn = any(turn.get("user") is not None for turn in turns)
             eligible = (
                 False
@@ -6596,9 +6613,76 @@ class OrchestratorFabric:
             for turn in turns:
                 if turn.get("status") in {"accepted", "waiting_approval", "unresolved"}:
                     return False
-                if "follow_ups" in turn or "notification" in turn:
-                    return False
             return True
+
+        def _disk_cache_path() -> Path | None:
+            if before_sequence is not None or after_sequence is not None or model_page or view != "full":
+                return None
+            state_root = getattr(self, "state_root", None)
+            if state_root is None:
+                return None
+            slug = hashlib.sha256(capsule.capsule_id.encode("utf-8")).hexdigest()[:32]
+            return Path(state_root) / "harness" / "transcript-tail-cache" / f"{slug}.json"
+
+        def _read_disk_cache(head_seq: int, head_hash: str | None) -> dict[str, Any] | None:
+            path = _disk_cache_path()
+            if path is None or head_hash is None:
+                return None
+            try:
+                stat = path.stat()
+                if stat.st_size <= 0 or stat.st_size > 8 * 1024 * 1024:
+                    return None
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError):
+                return None
+            if (
+                not isinstance(raw, dict)
+                or raw.get("schema_version") != 1
+                or raw.get("capsule_id") != capsule.capsule_id
+                or raw.get("stream_id") != stream_id
+                or raw.get("snapshot_sequence") != head_seq
+                or raw.get("snapshot_head_hash") != head_hash
+                or raw.get("limit") != limit
+                or not isinstance(raw.get("turns"), list)
+                or not isinstance(raw.get("has_older"), bool)
+                or not isinstance(raw.get("has_newer"), bool)
+                or not isinstance(raw.get("continuation_after"), int)
+            ):
+                return None
+            return {
+                "snapshot_sequence": head_seq,
+                "snapshot_head_hash": head_hash,
+                "turns": raw["turns"],
+                "has_older": raw["has_older"],
+                "has_newer": raw["has_newer"],
+                "continuation_after": raw["continuation_after"],
+            }
+
+        def _write_disk_cache(computed_page: dict[str, Any]) -> None:
+            path = _disk_cache_path()
+            if path is None or computed_page.get("snapshot_head_hash") is None:
+                return
+            payload = {
+                "schema_version": 1,
+                "capsule_id": capsule.capsule_id,
+                "stream_id": stream_id,
+                "limit": limit,
+                **computed_page,
+            }
+            try:
+                encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                if len(encoded) > 8 * 1024 * 1024:
+                    return
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+                tmp.write_bytes(encoded)
+                try:
+                    os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
+                os.replace(tmp, path)
+            except (OSError, TypeError, ValueError):
+                pass
 
         cache_key: tuple[Any, ...] | None = None
         inflight_entry: dict[str, Any] | None = None
@@ -6635,6 +6719,7 @@ class OrchestratorFabric:
                             has_older=cached["has_older"],
                             has_newer=cached["has_newer"],
                             continuation_after=cached["continuation_after"],
+                            refresh_follow_ups=True,
                         )
                     existing = inflight_map.get(cache_key)
                     if existing is None:
@@ -6659,9 +6744,36 @@ class OrchestratorFabric:
                         has_older=res["has_older"],
                         has_newer=res["has_newer"],
                         continuation_after=res["continuation_after"],
+                        refresh_follow_ups=True,
                     )
 
         try:
+            if is_leader and cache_key is not None:
+                disk_hit = _read_disk_cache(cache_key[2], cache_key[3])
+                if disk_hit is not None:
+                    if cache_lock is not None and cache_map is not None:
+                        with cache_lock:
+                            cache_map[cache_key] = {
+                                **disk_hit,
+                                "turns": copy.deepcopy(disk_hit["turns"]),
+                            }
+                            cache_map.move_to_end(cache_key)
+                            while len(cache_map) > 32:
+                                cache_map.popitem(last=False)
+                            if inflight_entry is not None:
+                                inflight_entry["result"] = {
+                                    **disk_hit,
+                                    "turns": copy.deepcopy(disk_hit["turns"]),
+                                }
+                    return _finalize_payload(
+                        snapshot_sequence=disk_hit["snapshot_sequence"],
+                        snapshot_head_hash=disk_hit["snapshot_head_hash"],
+                        turns=copy.deepcopy(disk_hit["turns"]),
+                        has_older=disk_hit["has_older"],
+                        has_newer=disk_hit["has_newer"],
+                        continuation_after=disk_hit["continuation_after"],
+                        refresh_follow_ups=True,
+                    )
             with read_snapshot() if callable(read_snapshot) else nullcontext():
                 # Append-only rows at or before this captured head form one bounded
                 # snapshot. Later inputs/results remain visible to the next activity poll.
@@ -6864,8 +6976,13 @@ class OrchestratorFabric:
                 "continuation_after": continuation_after,
             }
             if is_leader and cache_key is not None and cache_lock is not None and cache_map is not None:
+                cacheable = (
+                    _cacheable_page(turns)
+                    and snapshot_sequence == cache_key[2]
+                    and snapshot_head_hash == cache_key[3]
+                )
                 with cache_lock:
-                    if _cacheable_page(turns) and snapshot_sequence == cache_key[2] and snapshot_head_hash == cache_key[3]:
+                    if cacheable:
                         cache_map[cache_key] = {
                             **computed,
                             "turns": copy.deepcopy(turns),
@@ -6878,6 +6995,8 @@ class OrchestratorFabric:
                             **computed,
                             "turns": copy.deepcopy(turns),
                         }
+                if cacheable:
+                    _write_disk_cache(computed)
             return _finalize_payload(**computed)
         except BaseException as exc:
             if is_leader and inflight_entry is not None:
