@@ -11195,8 +11195,25 @@ function renderConversationFoundation() {
   const capsuleId = uiState.selectedCapsuleId;
   const controller = new AbortController();
   let mounted = true;
+  let suspended = false;
   let autoRecoverPending = false;
+  let autoRecoverTimer = null;
   let unmountHandle = () => {};
+  const clearAutoRecoverTimer = () => {
+    if (autoRecoverTimer !== null) {
+      clearTimeout(autoRecoverTimer);
+      autoRecoverTimer = null;
+    }
+  };
+  const armAutoRecoverTimer = () => {
+    if (!autoRecoverPending || !mounted || suspended || autoRecoverTimer !== null) return;
+    autoRecoverTimer = setTimeout(() => {
+      autoRecoverTimer = null;
+      if (!autoRecoverPending || !mounted || suspended) return;
+      autoRecoverPending = false;
+      rerenderCurrentWorkspace({ focusKey: null });
+    }, 10000);
+  };
   if (capsuleId === null) {
     loading.querySelector("h2").textContent = "Connecting to Rocko…";
   } else {
@@ -11205,6 +11222,7 @@ function renderConversationFoundation() {
       .then((handle) => {
         if (!mounted || controller.signal.aborted) return;
         autoRecoverPending = false;
+        clearAutoRecoverTimer();
         unmountHandle = mountConversationHandle(handle, target, () => mounted, companion.toggle);
         if (composerFocus && (!document.activeElement || document.activeElement === document.body)) {
           const prompt = target.querySelector("#conversation-prompt");
@@ -11226,7 +11244,11 @@ function renderConversationFoundation() {
         const retry = element("button", "button secondary", "Retry conversation");
         retry.type = "button";
         retry.dataset.focusKey = "conversation.retry";
-        retry.addEventListener("click", () => rerenderCurrentWorkspace({ focusKey: null }));
+        retry.addEventListener("click", () => {
+          autoRecoverPending = false;
+          clearAutoRecoverTimer();
+          rerenderCurrentWorkspace({ focusKey: null });
+        });
         const detail = starting
           ? "Your running chats are safe. Try again in a moment."
           : transient
@@ -11239,12 +11261,14 @@ function renderConversationFoundation() {
           retry
         );
         target.replaceChildren(failure);
+        if (transient) armAutoRecoverTimer();
       });
   }
   return {
     onProductState(state, previous) {
       if (autoRecoverPending && state.updatedAtMs !== previous?.updatedAtMs) {
         autoRecoverPending = false;
+        clearAutoRecoverTimer();
         rerenderCurrentWorkspace({ focusKey: null });
         return;
       }
@@ -11252,15 +11276,21 @@ function renderConversationFoundation() {
       if (state.updatedAtMs !== previous?.updatedAtMs) companion.onProductState();
     },
     suspend() {
+      suspended = true;
+      clearAutoRecoverTimer();
       unmountHandle.suspend?.();
       companion.suspend();
     },
     resume() {
+      suspended = false;
+      armAutoRecoverTimer();
       companion.resume();
       unmountHandle.resume?.();
     },
     dispose() {
       mounted = false;
+      autoRecoverPending = false;
+      clearAutoRecoverTimer();
       controller.abort();
       unmountHandle();
       companion.dispose();

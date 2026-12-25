@@ -10,6 +10,7 @@ from __future__ import annotations
 from .runtime_distro import runtime_distro
 
 from functools import cached_property, wraps
+import copy
 import hashlib
 import inspect
 import json
@@ -21,7 +22,7 @@ import sqlite3
 import sys
 import threading
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
@@ -803,6 +804,9 @@ class OrchestratorFabric:
         self.resource_broker = resource_broker
         self.harness = harness
         self.operation_log = operation_log
+        self._transcript_cache_lock = threading.Lock()
+        self._transcript_cache: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+        self._transcript_inflight: dict[tuple[Any, ...], dict[str, Any]] = {}
         startup_started_ns = startup_previous_ns = time.monotonic_ns()
 
         def startup_stage(stage: str) -> None:
@@ -6532,225 +6536,359 @@ class OrchestratorFabric:
         # Wave 10: every event-store read below shares one pinned SQLite snapshot
         # instead of opening a connection per correlation.
         read_snapshot = getattr(self.event_store, "read_snapshot", None)
-        with read_snapshot() if callable(read_snapshot) else nullcontext():
-            # Append-only rows at or before this captured head form one bounded
-            # snapshot. Later inputs/results remain visible to the next activity poll.
-            # Wave 10: the head comes from the stream descriptor when the store offers it,
-            # so a cold open never touches event #1 of a long session stream.
-            check_cancelled()
-            read_stream_head = getattr(self.event_store, "read_stream_head", None)
-            if callable(read_stream_head):
-                head = read_stream_head(stream_id)
-                snapshot_sequence = 0 if head is None else int(head[0])
-                snapshot_head_hash = None if head is None else head[1]
-            else:
-                descriptor = self.event_store.read_stream_page(stream_id, after_sequence=0, limit=1)
-                snapshot_sequence = descriptor.stream_sequence
-                snapshot_head_hash = descriptor.stream_head_hash
-            if before_sequence is not None and before_sequence > snapshot_sequence + 1:
-                raise ValueError("before_sequence exceeds the stream sequence")
-            turn_events: list[tuple[HarnessEvent, ...]] = []
-            has_older = False
-            has_newer = False
-            continuation_after = after_sequence or 0
-            candidate_ids: list[str] = []
-            seen_candidate_ids: set[str] = set()
-            candidate_sequences: dict[str, int] = {}
+        read_stream_head = getattr(self.event_store, "read_stream_head", None)
 
-            def input_page(**values):
-                # Two bounded indexed reads; retain chronological input order across
-                # real user messages and completion notices without scanning history.
-                if snapshot_sequence == 0:
-                    return []
-                if values.get("after_sequence") is None:
-                    before = values.get("before_sequence")
-                    values["before_sequence"] = min(snapshot_sequence + 1,
-                        snapshot_sequence + 1 if before is None else before)
-                items = [event for event_type in ("chat.user.message", "chat.notification.message")
-                         for event in self.event_store.read_stream_events_by_type(
-                             stream_id, event_type, **values)]
-                return sorted((event for event in items if event.sequence <= snapshot_sequence),
-                              key=lambda event: event.sequence)
+        # Single-flight + immutable head-keyed cache for repeat/retried reads on cold disks.
+        cache_lock = getattr(self, "_transcript_cache_lock", None)
+        cache_map = getattr(self, "_transcript_cache", None)
+        inflight_map = getattr(self, "_transcript_inflight", None)
 
-            def fetch_correlations(request_ids: Sequence[str]) -> dict[str, tuple[HarnessEvent, ...]]:
-                # Wave 10: one batched read when the store offers it, else one read per
-                # turn on the same pinned snapshot. Both keep only rows at or before the head.
-                unique_ids = list(dict.fromkeys(request_ids))
-                if not unique_ids:
-                    return {}
-                check_cancelled()
-                read_correlations = getattr(self.event_store, "read_correlations", None)
-                fetched: dict[str, tuple[HarnessEvent, ...]] = {}
-                if callable(read_correlations):
-                    accepted = _accepted_keywords(
-                        read_correlations, ("cancel_check", "limit_per_correlation", "limit"))
-                    options: dict[str, Any] = {}
-                    if "cancel_check" in accepted:
-                        options["cancel_check"] = cancel_check
-                    if "limit_per_correlation" in accepted:
-                        options["limit_per_correlation"] = MAX_CHAT_CORRELATION_EVENTS
-                    elif "limit" in accepted:
-                        options["limit"] = MAX_CHAT_CORRELATION_EVENTS
-                    batch = read_correlations(stream_id, tuple(unique_ids), **options)
-                    if not isinstance(batch, Mapping):
-                        raise HarnessEventStoreIntegrityError("correlation batch is not a mapping")
-                    for request_id in unique_ids:
-                        events = tuple(batch.get(request_id, ()))
-                        if len(events) > MAX_CHAT_CORRELATION_EVENTS:
-                            raise HarnessEventStoreIntegrityError(
-                                "correlation event count exceeds its read bound")
-                        fetched[request_id] = tuple(
-                            event for event in events if event.sequence <= snapshot_sequence)
-                    check_cancelled()
-                    return fetched
-                for request_id in unique_ids:
-                    check_cancelled()
-                    fetched[request_id] = tuple(event for event in self.event_store.read_correlation(
-                        stream_id, request_id, limit=MAX_CHAT_CORRELATION_EVENTS)
-                        if event.sequence <= snapshot_sequence)
-                return fetched
+        def _read_head_fast() -> tuple[int, str | None] | None:
+            if not callable(read_stream_head):
+                return None
+            head = read_stream_head(stream_id)
+            return (0, None) if head is None else (int(head[0]), head[1])
 
-            if model_page and after_sequence is not None:
-                # A model pages turns by input sequence. The browser's separate activity poll also needs late updates.
-                if after_sequence > snapshot_sequence:
-                    raise ValueError("after_sequence exceeds the stream sequence")
-                candidates = input_page(after_sequence=after_sequence, limit=limit + 1)
-                fetched = fetch_correlations([item.correlation_id for item in candidates[:limit]])
-                turn_events = [fetched[item.correlation_id] for item in candidates[:limit]]
-                candidate_sequences = {item.correlation_id: item.sequence for item in candidates}
-                has_newer = len(candidates) > limit
-                if has_newer:
-                    continuation_after = candidates[limit].sequence - 1
-            elif after_sequence is not None:
-                page = self.event_store.read_stream_page(
-                    stream_id,
-                    after_sequence=after_sequence,
-                    limit=MAX_CHAT_TRANSCRIPT_SCAN_EVENTS,
-                )
-                for event in page.events:
-                    if event.sequence > snapshot_sequence:
-                        break
-                    if event.event_type not in {
-                        "chat.user.message",
-                        "chat.notification.message",
-                        "chat.assistant.message",
-                        "chat.turn.cancelled",
-                        "chat.turn.failed",
-                        "chat.work.saved",
-                        "chat.primary.changed",
-                        "chat.tools.fallback",
-                        "chat.media.result",
-                        "chat.runtime.result",
-                        "model.execution.started",
-                        "model.execution.paused",
-                        "model.execution.cancelled",
-                        "model.execution.failed",
-                        "model.execution.completed",
-                    }:
-                        continue
-                    if event.correlation_id not in seen_candidate_ids:
-                        seen_candidate_ids.add(event.correlation_id)
-                        candidate_ids.append(event.correlation_id)
-                        candidate_sequences[event.correlation_id] = event.sequence
-                fetched = fetch_correlations(candidate_ids[:limit])
-                for request_id in candidate_ids[:limit]:
-                    correlated = fetched[request_id]
-                    if any(item.event_type in {"chat.user.message", "chat.notification.message"}
-                           for item in correlated):
-                        turn_events.append(correlated)
-                has_newer = len(candidate_ids) > limit or page.next_sequence < snapshot_sequence
-                continuation_after = min(page.next_sequence, snapshot_sequence)
-            else:
-                candidates = input_page(
-                    before_sequence=before_sequence,
-                    limit=limit + 1,
-                    newest=True,
-                )
-                has_older = len(candidates) > limit
-                selected = candidates[-limit:]
-                fetched = fetch_correlations([item.correlation_id for item in selected])
-                turn_events = [
-                    fetched[item.correlation_id]
-                    for item in selected
-                ]
-
-            check_cancelled()
-            turns = []
-            for events in turn_events:
-                turn = self._project_chat_turn(capsule, events)
-                if turn is None:
-                    continue
-                if model_page and view == "full" and turn["assistant"] is not None:
-                    sequence = turn["assistant"]["sequence"]
-                    if any(event.sequence == sequence and "full_reply_artifact" in event.payload for event in events):
-                        turn["assistant"]["recall"] = {"action": "recall", "stream_id": stream_id,
-                                                       "sequence": sequence, "offset": 0}
-                turns.append(self._transcript_metadata(turn) if view == "metadata" else turn)
-            if after_sequence is not None and len(candidate_ids) > limit and turns:
-                # A selected turn may have a late result after another turn's first
-                # event. Advance only to the first excluded event, never past it.
-                continuation_after = candidate_sequences[candidate_ids[limit]] - 1
-            if model_page:
-                from .history_pages import HISTORY_PAGE_BYTES, encoded_size, fit_transcript_turn
-                selected = []
-                used = 0
-                for turn in turns if after_sequence is not None else reversed(turns):
-                    size = encoded_size(turn) + 1
-                    if selected and used + size > HISTORY_PAGE_BYTES:
-                        if after_sequence is None:
-                            has_older = True
-                        else:
-                            has_newer = True
-                            continuation_after = candidate_sequences[turn["request_id"]] - 1
-                        break
-                    if size > HISTORY_PAGE_BYTES:
-                        turn = fit_transcript_turn(turn, stream_id)
-                        size = encoded_size(turn) + 1
-                    selected.append(turn)
-                    used += size
-                turns = selected
-            turns.sort(key=lambda item: (item["first_sequence"], item["request_id"]))
-            if turns and after_sequence is None:
-                newer = input_page(
-                    after_sequence=turns[-1]["first_sequence"],
-                    limit=1,
-                )
-                has_newer = bool(newer)
-                if newer:
-                    continuation_after = newer[0].sequence - 1
-            if turns and not has_older:
-                older = input_page(
-                    before_sequence=turns[0]["first_sequence"],
-                    limit=1,
-                    newest=True,
-                )
-                has_older = bool(older)
-
-        eligible = (self.first_chat_available()
-                    if not model_page and capsule.capsule_id == self.master_capsule_id else None)
-        setup = None if model_page else self.chat_setup_message(capsule)
-        return {
-            **({"chat_setup_message": setup} if setup else {}),
-            **({"stream_id": stream_id} if model_page else {}),
-            **({"first_chat_available": eligible} if eligible is not None else {}),
-            **({"view": "metadata"} if view == "metadata" else {}),
-            "schema_version": 1,
-            "capsule_id": capsule.capsule_id,
-            "session_id": capsule.session.session_id,
-            "stream_sequence": snapshot_sequence,
-            "stream_head_sha256": snapshot_head_hash,
-            "turns": turns,
-            "has_older": has_older,
-            "older_before_sequence": (
-                turns[0]["first_sequence"] if has_older and turns else None
-            ),
-            "has_newer": has_newer,
-            "newer_after_sequence": (
-                continuation_after
-                if has_newer and (after_sequence is not None or turns)
+        def _finalize_payload(
+            *,
+            snapshot_sequence: int,
+            snapshot_head_hash: str | None,
+            turns: list[dict[str, Any]],
+            has_older: bool,
+            has_newer: bool,
+            continuation_after: int,
+        ) -> dict[str, Any]:
+            has_user_turn = any(turn.get("user") is not None for turn in turns)
+            eligible = (
+                False
+                if (not model_page and capsule.capsule_id == self.master_capsule_id and has_user_turn)
+                else self.first_chat_available()
+                if not model_page and capsule.capsule_id == self.master_capsule_id
                 else None
-            ),
-        }
+            )
+            setup = None if model_page else self.chat_setup_message(capsule)
+            return {
+                **({"chat_setup_message": setup} if setup else {}),
+                **({"stream_id": stream_id} if model_page else {}),
+                **({"first_chat_available": eligible} if eligible is not None else {}),
+                **({"view": "metadata"} if view == "metadata" else {}),
+                "schema_version": 1,
+                "capsule_id": capsule.capsule_id,
+                "session_id": capsule.session.session_id,
+                "stream_sequence": snapshot_sequence,
+                "stream_head_sha256": snapshot_head_hash,
+                "turns": turns,
+                "has_older": has_older,
+                "older_before_sequence": (
+                    turns[0]["first_sequence"] if has_older and turns else None
+                ),
+                "has_newer": has_newer,
+                "newer_after_sequence": (
+                    continuation_after
+                    if has_newer and (after_sequence is not None or turns)
+                    else None
+                ),
+            }
+
+        def _cacheable_page(turns: list[dict[str, Any]]) -> bool:
+            if not turns:
+                return False
+            for turn in turns:
+                if turn.get("status") in {"accepted", "waiting_approval", "unresolved"}:
+                    return False
+                if "follow_ups" in turn or "notification" in turn:
+                    return False
+            return True
+
+        cache_key: tuple[Any, ...] | None = None
+        inflight_entry: dict[str, Any] | None = None
+        is_leader = False
+        check_cancelled()
+        fast_head = _read_head_fast()
+        if fast_head is not None and cache_lock is not None and cache_map is not None and inflight_map is not None:
+            head_seq, head_hash = fast_head
+            if before_sequence is not None and before_sequence > head_seq + 1:
+                raise ValueError("before_sequence exceeds the stream sequence")
+            if model_page and after_sequence is not None and after_sequence > head_seq:
+                raise ValueError("after_sequence exceeds the stream sequence")
+            cache_key = (
+                capsule.capsule_id,
+                stream_id,
+                head_seq,
+                head_hash,
+                limit,
+                before_sequence,
+                after_sequence,
+                view,
+                model_page,
+            )
+            while True:
+                check_cancelled()
+                with cache_lock:
+                    cached = cache_map.get(cache_key)
+                    if cached is not None:
+                        cache_map.move_to_end(cache_key)
+                        return _finalize_payload(
+                            snapshot_sequence=cached["snapshot_sequence"],
+                            snapshot_head_hash=cached["snapshot_head_hash"],
+                            turns=copy.deepcopy(cached["turns"]),
+                            has_older=cached["has_older"],
+                            has_newer=cached["has_newer"],
+                            continuation_after=cached["continuation_after"],
+                        )
+                    existing = inflight_map.get(cache_key)
+                    if existing is None:
+                        inflight_entry = {"event": threading.Event(), "result": None, "error": None}
+                        inflight_map[cache_key] = inflight_entry
+                        is_leader = True
+                        break
+                # Wait in short slices so a cancelled caller never blocks on the leader.
+                while not existing["event"].wait(0.1):
+                    check_cancelled()
+                if existing["error"] is not None:
+                    # Re-check cache or retry independently if the leader was cancelled.
+                    if isinstance(existing["error"], HarnessStreamReadCancelled):
+                        continue
+                    raise existing["error"]
+                if existing["result"] is not None:
+                    res = existing["result"]
+                    return _finalize_payload(
+                        snapshot_sequence=res["snapshot_sequence"],
+                        snapshot_head_hash=res["snapshot_head_hash"],
+                        turns=copy.deepcopy(res["turns"]),
+                        has_older=res["has_older"],
+                        has_newer=res["has_newer"],
+                        continuation_after=res["continuation_after"],
+                    )
+
+        try:
+            with read_snapshot() if callable(read_snapshot) else nullcontext():
+                # Append-only rows at or before this captured head form one bounded
+                # snapshot. Later inputs/results remain visible to the next activity poll.
+                # Wave 10: the head comes from the stream descriptor when the store offers it,
+                # so a cold open never touches event #1 of a long session stream.
+                check_cancelled()
+                if callable(read_stream_head):
+                    head = read_stream_head(stream_id)
+                    snapshot_sequence = 0 if head is None else int(head[0])
+                    snapshot_head_hash = None if head is None else head[1]
+                else:
+                    descriptor = self.event_store.read_stream_page(stream_id, after_sequence=0, limit=1)
+                    snapshot_sequence = descriptor.stream_sequence
+                    snapshot_head_hash = descriptor.stream_head_hash
+                if before_sequence is not None and before_sequence > snapshot_sequence + 1:
+                    raise ValueError("before_sequence exceeds the stream sequence")
+                turn_events: list[tuple[HarnessEvent, ...]] = []
+                has_older = False
+                has_newer = False
+                continuation_after = after_sequence or 0
+                candidate_ids: list[str] = []
+                seen_candidate_ids: set[str] = set()
+                candidate_sequences: dict[str, int] = {}
+
+                def input_page(**values):
+                    # Two bounded indexed reads; retain chronological input order across
+                    # real user messages and completion notices without scanning history.
+                    if snapshot_sequence == 0:
+                        return []
+                    if values.get("after_sequence") is None:
+                        before = values.get("before_sequence")
+                        values["before_sequence"] = min(snapshot_sequence + 1,
+                            snapshot_sequence + 1 if before is None else before)
+                    items = [event for event_type in ("chat.user.message", "chat.notification.message")
+                             for event in self.event_store.read_stream_events_by_type(
+                                 stream_id, event_type, **values)]
+                    return sorted((event for event in items if event.sequence <= snapshot_sequence),
+                                  key=lambda event: event.sequence)
+
+                def fetch_correlations(request_ids: Sequence[str]) -> dict[str, tuple[HarnessEvent, ...]]:
+                    # Wave 10: one batched read when the store offers it, else one read per
+                    # turn on the same pinned snapshot. Both keep only rows at or before the head.
+                    unique_ids = list(dict.fromkeys(request_ids))
+                    if not unique_ids:
+                        return {}
+                    check_cancelled()
+                    read_correlations = getattr(self.event_store, "read_correlations", None)
+                    fetched: dict[str, tuple[HarnessEvent, ...]] = {}
+                    if callable(read_correlations):
+                        accepted = _accepted_keywords(
+                            read_correlations, ("cancel_check", "limit_per_correlation", "limit"))
+                        options: dict[str, Any] = {}
+                        if "cancel_check" in accepted:
+                            options["cancel_check"] = cancel_check
+                        if "limit_per_correlation" in accepted:
+                            options["limit_per_correlation"] = MAX_CHAT_CORRELATION_EVENTS
+                        elif "limit" in accepted:
+                            options["limit"] = MAX_CHAT_CORRELATION_EVENTS
+                        batch = read_correlations(stream_id, tuple(unique_ids), **options)
+                        if not isinstance(batch, Mapping):
+                            raise HarnessEventStoreIntegrityError("correlation batch is not a mapping")
+                        for request_id in unique_ids:
+                            events = tuple(batch.get(request_id, ()))
+                            if len(events) > MAX_CHAT_CORRELATION_EVENTS:
+                                raise HarnessEventStoreIntegrityError(
+                                    "correlation event count exceeds its read bound")
+                            fetched[request_id] = tuple(
+                                event for event in events if event.sequence <= snapshot_sequence)
+                        check_cancelled()
+                        return fetched
+                    for request_id in unique_ids:
+                        check_cancelled()
+                        fetched[request_id] = tuple(event for event in self.event_store.read_correlation(
+                            stream_id, request_id, limit=MAX_CHAT_CORRELATION_EVENTS)
+                            if event.sequence <= snapshot_sequence)
+                    return fetched
+
+                if model_page and after_sequence is not None:
+                    # A model pages turns by input sequence. The browser's separate activity poll also needs late updates.
+                    if after_sequence > snapshot_sequence:
+                        raise ValueError("after_sequence exceeds the stream sequence")
+                    candidates = input_page(after_sequence=after_sequence, limit=limit + 1)
+                    fetched = fetch_correlations([item.correlation_id for item in candidates[:limit]])
+                    turn_events = [fetched[item.correlation_id] for item in candidates[:limit]]
+                    candidate_sequences = {item.correlation_id: item.sequence for item in candidates}
+                    has_newer = len(candidates) > limit
+                    if has_newer:
+                        continuation_after = candidates[limit].sequence - 1
+                elif after_sequence is not None:
+                    page = self.event_store.read_stream_page(
+                        stream_id,
+                        after_sequence=after_sequence,
+                        limit=MAX_CHAT_TRANSCRIPT_SCAN_EVENTS,
+                    )
+                    for event in page.events:
+                        if event.sequence > snapshot_sequence:
+                            break
+                        if event.event_type not in {
+                            "chat.user.message",
+                            "chat.notification.message",
+                            "chat.assistant.message",
+                            "chat.turn.cancelled",
+                            "chat.turn.failed",
+                            "chat.work.saved",
+                            "chat.primary.changed",
+                            "chat.tools.fallback",
+                            "chat.media.result",
+                            "chat.runtime.result",
+                            "model.execution.started",
+                            "model.execution.paused",
+                            "model.execution.cancelled",
+                            "model.execution.failed",
+                            "model.execution.completed",
+                        }:
+                            continue
+                        if event.correlation_id not in seen_candidate_ids:
+                            seen_candidate_ids.add(event.correlation_id)
+                            candidate_ids.append(event.correlation_id)
+                            candidate_sequences[event.correlation_id] = event.sequence
+                    fetched = fetch_correlations(candidate_ids[:limit])
+                    for request_id in candidate_ids[:limit]:
+                        correlated = fetched[request_id]
+                        if any(item.event_type in {"chat.user.message", "chat.notification.message"}
+                               for item in correlated):
+                            turn_events.append(correlated)
+                    has_newer = len(candidate_ids) > limit or page.next_sequence < snapshot_sequence
+                    continuation_after = min(page.next_sequence, snapshot_sequence)
+                else:
+                    candidates = input_page(
+                        before_sequence=before_sequence,
+                        limit=limit + 1,
+                        newest=True,
+                    )
+                    has_older = len(candidates) > limit
+                    selected = candidates[-limit:]
+                    fetched = fetch_correlations([item.correlation_id for item in selected])
+                    turn_events = [
+                        fetched[item.correlation_id]
+                        for item in selected
+                    ]
+
+                check_cancelled()
+                turns = []
+                for events in turn_events:
+                    turn = self._project_chat_turn(capsule, events)
+                    if turn is None:
+                        continue
+                    if model_page and view == "full" and turn["assistant"] is not None:
+                        sequence = turn["assistant"]["sequence"]
+                        if any(event.sequence == sequence and "full_reply_artifact" in event.payload for event in events):
+                            turn["assistant"]["recall"] = {"action": "recall", "stream_id": stream_id,
+                                                           "sequence": sequence, "offset": 0}
+                    turns.append(self._transcript_metadata(turn) if view == "metadata" else turn)
+                if after_sequence is not None and len(candidate_ids) > limit and turns:
+                    # A selected turn may have a late result after another turn's first
+                    # event. Advance only to the first excluded event, never past it.
+                    continuation_after = candidate_sequences[candidate_ids[limit]] - 1
+                if model_page:
+                    from .history_pages import HISTORY_PAGE_BYTES, encoded_size, fit_transcript_turn
+                    selected = []
+                    used = 0
+                    for turn in turns if after_sequence is not None else reversed(turns):
+                        size = encoded_size(turn) + 1
+                        if selected and used + size > HISTORY_PAGE_BYTES:
+                            if after_sequence is None:
+                                has_older = True
+                            else:
+                                has_newer = True
+                                continuation_after = candidate_sequences[turn["request_id"]] - 1
+                            break
+                        if size > HISTORY_PAGE_BYTES:
+                            turn = fit_transcript_turn(turn, stream_id)
+                            size = encoded_size(turn) + 1
+                        selected.append(turn)
+                        used += size
+                    turns = selected
+                turns.sort(key=lambda item: (item["first_sequence"], item["request_id"]))
+                if turns and after_sequence is None:
+                    newer = input_page(
+                        after_sequence=turns[-1]["first_sequence"],
+                        limit=1,
+                    )
+                    has_newer = bool(newer)
+                    if newer:
+                        continuation_after = newer[0].sequence - 1
+                if turns and not has_older:
+                    older = input_page(
+                        before_sequence=turns[0]["first_sequence"],
+                        limit=1,
+                        newest=True,
+                    )
+                    has_older = bool(older)
+
+            computed = {
+                "snapshot_sequence": snapshot_sequence,
+                "snapshot_head_hash": snapshot_head_hash,
+                "turns": turns,
+                "has_older": has_older,
+                "has_newer": has_newer,
+                "continuation_after": continuation_after,
+            }
+            if is_leader and cache_key is not None and cache_lock is not None and cache_map is not None:
+                with cache_lock:
+                    if _cacheable_page(turns) and snapshot_sequence == cache_key[2] and snapshot_head_hash == cache_key[3]:
+                        cache_map[cache_key] = {
+                            **computed,
+                            "turns": copy.deepcopy(turns),
+                        }
+                        cache_map.move_to_end(cache_key)
+                        while len(cache_map) > 32:
+                            cache_map.popitem(last=False)
+                    if inflight_entry is not None:
+                        inflight_entry["result"] = {
+                            **computed,
+                            "turns": copy.deepcopy(turns),
+                        }
+            return _finalize_payload(**computed)
+        except BaseException as exc:
+            if is_leader and inflight_entry is not None:
+                inflight_entry["error"] = exc
+            raise
+        finally:
+            if is_leader and cache_key is not None and cache_lock is not None and inflight_map is not None and inflight_entry is not None:
+                with cache_lock:
+                    if inflight_map.get(cache_key) is inflight_entry:
+                        inflight_map.pop(cache_key, None)
+                inflight_entry["event"].set()
 
     def _transition_chat_mailbox_message(
         self,
