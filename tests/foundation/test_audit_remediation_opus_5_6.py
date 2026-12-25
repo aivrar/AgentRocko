@@ -158,11 +158,13 @@ def test_sec2_unrestricted_browser_always_blocks_control_plane() -> None:
 
 
 def test_vme1_argument_limit_allows_large_vme_timelines() -> None:
+    import sys
+
     assert MAX_NATIVE_PROCESS_ARGUMENTS == 128
     assert MAX_VME_NATIVE_PROCESS_ARGUMENTS >= 512
     with pytest.raises(ValueError):
-        _command(["echo"] * 129)
-    cmd = _command(["ffmpeg"] * 220, max_arguments=MAX_VME_NATIVE_PROCESS_ARGUMENTS)
+        _command([sys.executable] + ["-V"] * 128)
+    cmd = _command([sys.executable] + ["-V"] * 219, max_arguments=MAX_VME_NATIVE_PROCESS_ARGUMENTS)
     assert len(cmd) == 220
 
 

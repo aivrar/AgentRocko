@@ -47,8 +47,8 @@
         },
         {
           "path": "src/agent_rocko/vme_render_runtime.py",
-          "bytes": 146738,
-          "sha256": "336d181240a1c6f80b75214c92c1b5596af5576784ca235e25e831e1de4fb5c3",
+          "bytes": 148353,
+          "sha256": "edadfbe431a6efe1f48fb62a275e9da039e6af369ca33e5be28b0bd59413916a",
           "role": "AR-owned executable identity and readiness probe boundary"
         },
         {
