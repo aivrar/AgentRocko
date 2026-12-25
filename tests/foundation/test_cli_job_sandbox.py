@@ -141,7 +141,9 @@ def test_nothing_outside_the_copy_is_reachable_and_the_os_refuses_each_attempt(a
         refused(name, errno.ENOENT)
     # Beside the copy's own path, bwrap made empty folders to mount on: there a write fails read-only instead.
     refused("write_outside", errno.ENOENT, errno.EROFS)
-    assert got["ar_source"]["value"] == []
+    assert (got["ar_source"].get("ok") and got["ar_source"]["value"] == []) or (
+        got["ar_source"]["ok"] is False and got["ar_source"]["errno"] == errno.ENOENT
+    ), got["ar_source"]
     # Every write outside the copy, the job's /tmp and its home fails read-only, never lands somewhere silently.
     for name in ("write /usr/ar-escape.txt", "write /ar-escape.txt", "write /var/tmp/ar-escape.txt",
                  "write /etc/ar-escape.txt"):
