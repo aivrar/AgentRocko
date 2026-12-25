@@ -11130,9 +11130,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   return cleanup;
 }
 
-// Source320a: after a restart the first read of a long conversation can outlast the page's time limit. That read
-// changes nothing, so an open that timed out is asked again, a few times, each after a longer wait. Any other
-// failure, or the last timeout, is thrown as before.
+// Source320a: after a restart the first read of a long conversation can outlast the page's time limit or hit a
+// transient startup status (502/503/504). That read changes nothing, so a transient open failure is asked again,
+// a few times, each after a longer wait. Any other failure, or the last retry, is thrown as before.
 const CONVERSATION_OPEN_WAITS_MS = Object.freeze([2000, 5000, 10000]);
 async function openConversationPatiently(open, { signal = null, waits = CONVERSATION_OPEN_WAITS_MS,
   wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) } = {}) {
@@ -11140,7 +11140,13 @@ async function openConversationPatiently(open, { signal = null, waits = CONVERSA
     try {
       return await open();
     } catch (error) {
-      if (error?.code !== "ui.request_timeout" || attempt >= waits.length || signal?.aborted) throw error;
+      const retryable = error?.name !== "AbortError" && (
+        error?.code === "ui.request_timeout" ||
+        error?.code === "ui.transport_error" ||
+        error?.code === "ui.network_error" ||
+        error?.status === 502 || error?.status === 503 || error?.status === 504
+      );
+      if (!retryable || attempt >= waits.length || signal?.aborted) throw error;
       await wait(waits[attempt]);
       if (signal?.aborted) throw error;
     }
@@ -11848,7 +11854,7 @@ function capsuleDirectorySourceToken(section) {
 async function readAuthorizedCapsuleNames(poll = false) {
   const { validateOrchestratorGraphSnapshot } = await import("./orchestrator-workspaces.js");
   const graph = validateOrchestratorGraphSnapshot(await applicationClient.invoke(
-    "/orchestrators?action=snapshot&view=directory&time_format=decimal", {readOnly:true, timeoutMs:5000, poll: poll === true}));
+    "/orchestrators?action=snapshot&view=directory&time_format=decimal", {readOnly:true, timeoutMs:15000, poll: poll === true}));
   return new Map(graph.capsules.map(capsule => [capsule.capsule_id, capsule.name]));
 }
 

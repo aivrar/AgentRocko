@@ -3633,7 +3633,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     # No index open (and its database check) until AR serves, then a short quiet settle.
                     self_index_monitor.hold()
                     participants = (self_index_monitor.start(), *participants)
-                orchestrator_fabric.start_idle_routing_rebind()
+                orchestrator_fabric.start_idle_routing_rebind(delay_seconds=15.0)
                 # A1 (2026-11-16): AR clears the project copies of conversations unused past the setting by itself,
                 # in the background, and makes room at the copy limit before a creation is refused.
                 # A1 fix 7: a shutdown participant, as the Python follow is, so a pass ends at a safe point.

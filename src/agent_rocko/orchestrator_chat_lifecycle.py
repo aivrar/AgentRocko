@@ -1108,13 +1108,22 @@ def completed_chat_reply(fabric, capsule_id, request_id, prompt):
     return present_reply(fabric, capsule.capsule_id, outcome)
 
 
-def start_idle_routing_rebind(fabric):
+def start_idle_routing_rebind(fabric, *, delay_seconds: float = 0.0):
     """Source214: after startup, move idle chat agents to an installed routing update in the background, so the
     first chat after an update finds its agent current instead of waiting for the whole-history scan."""
     from .orchestrator_fabric import _manual_routing_updates
     if fabric.harness is None or _manual_routing_updates():
         return None
-    thread = threading.Thread(target=fabric._idle_routing_rebind_pass, name="ar-routing-rebind", daemon=True)
+    delay = max(0.0, float(delay_seconds))
+    def _run():
+        if delay > 0.0:
+            time.sleep(delay)
+        fabric._idle_routing_rebind_pass()
+    thread = threading.Thread(
+        target=_run if delay > 0.0 else fabric._idle_routing_rebind_pass,
+        name="ar-routing-rebind",
+        daemon=True,
+    )
     thread.start()
     return thread
 

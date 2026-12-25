@@ -66,6 +66,12 @@ _LEASE_ID = re.compile(r"resource-lease-([0-9a-f]{16})-[0-9a-f]{16}")
 # again with the same saved head. A new head, or fresh work for it, checks at once.
 _SCAN_RETRY_SECONDS = (60, 300, 900, 3600)
 _HINT_LIMIT = 4096
+# Startup recovery: the newest workflows are read first (the creation-time index, at most this many pages). Where
+# older ones remain, their scan then waits a short grace and takes its first full pass more slowly, so a large cold
+# store stays free for the UI's first reads.
+_NEWEST_SCAN_PAGES = 4
+_STARTUP_GRACE_SECONDS = 5.0
+_BACKLOG_PAGE_SECONDS = 0.5
 
 
 def _native_cancel_pending(public):
@@ -347,6 +353,7 @@ class BoundedWorkflowRuntime:
     def _start_dispatcher_locked(self):
         # Caller holds self._lock and has checked that a start is allowed.
         self._dispatcher_halted = False
+        self._startup_recovery = True  # The new dispatcher releases dead owners and reads the newest workflows first.
         self._jobs.clear()
         with self._hint_lock:
             self._directory_memo.clear()
@@ -1492,6 +1499,102 @@ class BoundedWorkflowRuntime:
         except Exception:
             pass
 
+    def _release_orphaned_coordinators(self):
+        """Once per start: release the coordinator leases an ended AR process left, without waiting for the scan to
+        reach their workflows, and queue those workflows. Holding the workflow's job lock proves that no process still
+        runs it; _reconcile then applies its own exact checks. Nothing is run or recorded as finished here."""
+        try:
+            views = self.broker.active_leases(limit=4096)
+        except Exception as error:
+            self._record_failure(None, type(error).__name__,
+                                 scan_diagnostic=_scan_diagnostic(error, "lease_recovery", "skip_scan"))
+            return
+        for view in views:
+            if self._stop.is_set():
+                return
+            request = view.receipt.request
+            # Any other status stays for the workflow's own launch, which asks for cleanup.
+            if view.status != "active" or request.workload_id != "workflow-coordinator":
+                continue
+            workflow_id = None
+            try:
+                stream_id = operation_stream_id(self.controller.session, request.operation_id)
+                suffix = _digest(stream_id)[:32]
+                owner = "workflow-coordinator-" + suffix
+                if request.owner_instance_id != owner:
+                    continue
+                found = self.store.enumerate_streams(
+                    at_or_after_stream_id=stream_id, stream_kind="operation",
+                    session=self.controller.session, limit=1,
+                )
+                if not found or found[0].stream_id != stream_id:
+                    continue
+                workflow_id = self._directory_item(found[0], use_hint=True, _stop=self._stop)["workflow_id"]
+                with self._lock:
+                    if workflow_id in self._jobs or workflow_id in self._cleanup_workflows:
+                        continue
+                journal = self.controller._journal(workflow_id)
+                with self._owned(self.store.acquire_execution_lease("workflow-job-" + suffix), workflow_id):
+                    self._reconcile(journal, workflow_id, owner)
+                # It was mid-run when that process ended: queue it first, however old it is.
+                self._enqueue(workflow_id, directory_head=(found[0].sequence, found[0].head_hash))
+            except HarnessExecutionLeaseUnavailable:
+                continue  # A live process owns it.
+            except WorkflowScanStopped:
+                return
+            except Exception as error:
+                self._record_failure(workflow_id, type(error).__name__,
+                                     scan_diagnostic=_scan_diagnostic(error, "lease_recovery", "skip_row"))
+
+    def _newest_scan_page(self, before):
+        """One dispatcher page of workflows, newest first, in _directory_page's shape; `next_before` is None at
+        the oldest. A row that cannot be read is left to the full scan, which reports it."""
+        found = self.store.enumerate_workflow_creations(session=self.controller.session, before=before, limit=33)
+        page = found[:32]
+        items, heads, states = [], {}, {}
+        for descriptor, _created_at_ns in page:
+            if self._stop.is_set():
+                break
+            self._launch_pending(fresh_only=True)
+            try:
+                item = self._directory_item(descriptor, use_hint=True, _state_out=states, _stop=self._stop)
+            except WorkflowScanStopped:
+                break
+            except Exception:
+                continue
+            items.append(item)
+            heads[item["workflow_id"]] = (descriptor.sequence, descriptor.head_hash)
+        return {"items": items, "_head_hints": heads, "_state_hints": states,
+                "next_before": (page[-1][1], page[-1][0].stream_id) if len(found) > 32 else None}
+
+    def _queue_scanned(self, page):
+        """Queue the scanned workflows of one page that may have work; returns how many were queued."""
+        queued = 0
+        for item in page["items"]:
+            if self._stop.is_set():
+                break
+            self._launch_pending(fresh_only=True)
+            if item["has_run_request"] or item["status"] == "cancelled":
+                wf_id = item["workflow_id"]
+                head = page.get("_head_hints", {}).get(wf_id)
+                with self._hint_lock:
+                    settled = head is not None and self._settled.get(wf_id) == head
+                    if not settled:
+                        self._settled.pop(wf_id, None)
+                if not settled and head is not None and self._scan_retry_waiting(wf_id, head):
+                    continue
+                if not settled:
+                    hint_state = page.get("_state_hints", {}).get(wf_id)
+                    if hint_state is not None and head is not None:
+                        try:
+                            if not self._eligible(wf_id, directory_head=head, _state=hint_state):
+                                continue
+                        except Exception:
+                            pass
+                    self._enqueue(wf_id, directory_head=head)
+                    queued += 1
+        return queued
+
     def _dispatch(self):
         # Independent indexed cursors recover cancellation without inventing run intent.
         event_types = ("workflow.run_requested", "workflow.control")
@@ -1505,10 +1608,47 @@ class BoundedWorkflowRuntime:
             if self._held:
                 self._await_serving()
                 first["began"] = time.monotonic()
+            startup = getattr(self, "_startup_recovery", False) and not self._stop.is_set()
+            newest_pages, newest_before, backlog = 0, None, False
+            if startup:
+                self._release_orphaned_coordinators()
+                if callable(getattr(self.store, "enumerate_workflow_creations", None)):
+                    newest_pages = _NEWEST_SCAN_PAGES
             while not self._stop.is_set():
                 self._wake.clear()
                 self._credit_sleep()
                 self._launch_pending()
+                if newest_pages:
+                    if self._held and first is not None and self._chat_active():
+                        yield_began = time.monotonic() if yield_began is None else yield_began
+                        left = self.chat_yield_seconds - (time.monotonic() - yield_began)
+                        if left > 0:
+                            self._wake.wait(self._dispatch_delay(min(left, 1.0)))
+                            continue
+                    self._launch_pending(fresh_only=True)
+                    if self._stop.is_set() or self._dispatch_delay(1.0) == 0:
+                        continue
+                    yield_began = None
+                    newest_pages -= 1
+                    try:
+                        page = self._newest_scan_page(newest_before)
+                    except Exception as error:
+                        retry = is_sqlite_busy(error)
+                        self._record_failure(None, type(error).__name__, scan_diagnostic=
+                            _scan_diagnostic(error, "enumeration", "retry_scan" if retry else "skip_scan"))
+                        if retry:
+                            self._wake.wait(1.0)
+                        else:
+                            newest_pages = 0  # The full scan below still finds every workflow.
+                    else:
+                        self._queue_scanned(page)
+                        newest_before = page["next_before"]
+                        backlog = newest_before is not None
+                        if not backlog:
+                            newest_pages = 0
+                    if not newest_pages and backlog:
+                        next_scans = dict.fromkeys(event_types, time.monotonic() + _STARTUP_GRACE_SECONDS)
+                    continue
                 event_type = min(event_types, key=next_scans.__getitem__)
                 due = time.monotonic() >= next_scans[event_type] and not self._stop.is_set()
                 if due and self._held and first is not None and self._chat_active():
@@ -1539,7 +1679,8 @@ class BoundedWorkflowRuntime:
                         next_scans[event_type] = time.monotonic() + 5
                     else:
                         cursors[event_type] = page["next_cursor"] if page["has_more"] else None
-                        next_scans[event_type] = time.monotonic() + (0.25 if page["has_more"] else 5)
+                        pause = _BACKLOG_PAGE_SECONDS if backlog and first is not None else 0.25
+                        next_scans[event_type] = time.monotonic() + (pause if page["has_more"] else 5)
                         for index, error_type in enumerate(page["failures"]):
                             if self._stop.is_set():
                                 break
@@ -1547,30 +1688,9 @@ class BoundedWorkflowRuntime:
                             diagnostics = page.get("failure_details", ())
                             self._record_failure(None, error_type, scan_diagnostic=
                                 diagnostics[index] if index < len(diagnostics) else None)
-                        for item in page["items"]:
-                            if self._stop.is_set():
-                                break
-                            self._launch_pending(fresh_only=True)
-                            if item["has_run_request"] or item["status"] == "cancelled":
-                                wf_id = item["workflow_id"]
-                                head = page.get("_head_hints", {}).get(wf_id)
-                                with self._hint_lock:
-                                    settled = head is not None and self._settled.get(wf_id) == head
-                                    if not settled:
-                                        self._settled.pop(wf_id, None)
-                                if not settled and head is not None and self._scan_retry_waiting(wf_id, head):
-                                    continue
-                                if not settled:
-                                    hint_state = page.get("_state_hints", {}).get(wf_id)
-                                    if hint_state is not None and head is not None:
-                                        try:
-                                            if not self._eligible(wf_id, directory_head=head, _state=hint_state):
-                                                continue
-                                        except Exception:
-                                            pass
-                                    self._enqueue(wf_id, directory_head=head)
-                                    if first is not None:
-                                        first["queued"] += 1
+                        queued = self._queue_scanned(page)
+                        if first is not None:
+                            first["queued"] += queued
                         if first is not None and not self._stop.is_set():
                             first["read_seconds"] += time.monotonic() - read_began
                             first["pages"][event_type] += 1

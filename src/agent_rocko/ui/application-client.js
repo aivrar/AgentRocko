@@ -21,7 +21,7 @@ function requiresCurrentUi(path, method, body) {
     (path === "/models/fleet" && body?.action === "endpoints.chat_keys")
   );
 }
-const SESSION_TIMEOUT_MS = 5000;
+const SESSION_TIMEOUT_MS = 15000;
 const DEFAULT_TIMEOUT_MS = 30000;
 const MAX_TIMEOUT_MS = 15 * 60 * 1000;
 const COMPONENT_DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000;

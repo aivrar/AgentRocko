@@ -8464,8 +8464,8 @@ class OrchestratorFabric:
                 del pending[workload_id]
         return tuple(levels)
 
-    def start_idle_routing_rebind(self) -> threading.Thread | None:
-        return _chat_lifecycle.start_idle_routing_rebind(self)
+    def start_idle_routing_rebind(self, *, delay_seconds: float = 0.0) -> threading.Thread | None:
+        return _chat_lifecycle.start_idle_routing_rebind(self, delay_seconds=delay_seconds)
 
     def _idle_routing_rebind_pass(self) -> dict[str, int]:
         # Wave 11: this background pass, never a foreground read, lets a long cold history walk save its verified

@@ -59,6 +59,24 @@ test("a few tries with a growing wait, then the timeout is thrown as before", as
   assert.deepEqual(timers, [...waits]);
 });
 
+test("transient cold-boot 502/503/504 and transport failures retry and recover", async () => {
+  for (const failure of [
+    Object.assign(new Error("Service warming up"), { status: 503, code: "ui.request_failed" }),
+    Object.assign(new Error("Bad gateway"), { status: 502, code: "ui.request_failed" }),
+    Object.assign(new Error("Gateway timeout"), { status: 504, code: "ui.request_failed" }),
+    Object.assign(new Error("Connection reset"), { code: "ui.transport_error" }),
+    Object.assign(new Error("Network error"), { code: "ui.network_error" })
+  ]) {
+    const timers = [];
+    const { open } = page(timers);
+    const handle = { phase: "idle" };
+    const flaky = opener([failure, handle]);
+    assert.equal(await open(flaky.open), handle);
+    assert.deepEqual(flaky.calls, [1, 2]);
+    assert.deepEqual(timers, [2000]);
+  }
+});
+
 test("any other failure is thrown at once, without a wait or a second try", async () => {
   for (const failure of [Object.assign(new Error("Several chats are starting"), { code: "conversation.capacity_exceeded" }),
     new TypeError("bad transcript"), Object.assign(new Error("stopped"), { name: "AbortError" })]) {

@@ -112,11 +112,11 @@ class SelfIndexMonitor:
         self._serving.set()
         self._nudge.set()
         if self.worker is not None:
-            self.worker.join(2)
+            self.worker.join(10)
         stopped = self.worker is None or not self.worker.is_alive()
         if not stopped:
             error = RuntimeError("self-index monitor worker did not stop within timeout")
-            error.log_safe_reason = "ar-self-index thread still alive after 2s join"
+            error.log_safe_reason = "ar-self-index thread still alive after 10s join"
             raise error
         self.fabric.implementation_graph.watch_publication = (None, None)
         return {"self_index_stopped": True}
