@@ -1307,7 +1307,7 @@ def _start_log_index(operation_log: OperationDebugLog | None):
         read_log = _read_log(operation_log)
         if read_log is not None:
             read_log.add_record_sink(index.wake)
-        index.hold()  # Source342a (X1): no pass until AR serves (ready() below the listener), or the fixed fallback.
+        index.hold(post_ready_delay=35.0)  # Source342a (X1): hold until AR serves, plus cold-boot chat I/O settle.
         index.start()
         started_index.append(index)
         return index
@@ -1383,7 +1383,7 @@ def _follow_log_settings(operation_log: OperationDebugLog, history_days: int, st
 # Wave 5: bounded retention for the global resource database. The first pass
 # waits until startup has settled; each pass deletes small batches in short
 # write transactions, and a busy database simply waits for the next run.
-RESOURCE_RETENTION_FIRST_DELAY_SECONDS = 60.0
+RESOURCE_RETENTION_FIRST_DELAY_SECONDS = 90.0
 RESOURCE_RETENTION_INTERVAL_SECONDS = 3600.0
 RESOURCE_RETENTION_BUSY_RETRY_SECONDS = 300.0
 RESOURCE_RETENTION_PASSES = 100
@@ -3581,7 +3581,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 # The historical workflow scan waits until AR serves (serving() below the listener); new
                 # submissions still launch at once. Stagger historical delivery scanning slightly on cold boot.
                 workflow_runtime.delivery._startup_scan_delay = 12.0
-                workflow_runtime.hold()
+                workflow_runtime.hold(post_serve_delay=25.0)
                 workflow_runtime.start()
                 _startup_milestone("capability_recovery_and_schedulers")
                 server_arguments["application_services"] = application_services
@@ -3632,7 +3632,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if orchestrator_fabric is not None:
                 # Source214: move idle chat agents to a routing update off the chat path, once the listener is up.
                 if self_index_monitor is not None:
-                    # No index open (and its database check) until AR serves, then a short quiet settle.
+                    # No index open (and its database check) until AR serves, then stagger past initial chat reads.
+                    self_index_monitor.post_serve_delay = 45.0
                     self_index_monitor.hold()
                     participants = (self_index_monitor.start(), *participants)
                 orchestrator_fabric.start_idle_routing_rebind(delay_seconds=15.0)

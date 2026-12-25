@@ -239,11 +239,12 @@ class BoundedWorkflowRuntime:
             threads.append(self._dispatcher)
         return threads
 
-    def hold(self, fallback_seconds=HOLD_FALLBACK_SECONDS):
+    def hold(self, fallback_seconds=HOLD_FALLBACK_SECONDS, *, post_serve_delay=0.0):
         """Before start(): the historical scan waits for serving(), or `fallback_seconds`. Workflows submitted
         meanwhile still launch at once."""
         self._held = True
         self._fallback_seconds = float(fallback_seconds)
+        self._post_serve_delay = max(0.0, float(post_serve_delay))
         self._serving.clear()
 
     def serving(self):
@@ -267,6 +268,17 @@ class BoundedWorkflowRuntime:
                 break
             self._wake.wait(self._dispatch_delay(min(left, 1.0)))
         self._serving.set()
+        post_delay = getattr(self, "_post_serve_delay", 0.0)
+        if post_delay > 0.0 and not self._stop.is_set():
+            # Quiet settle so initial foreground chat reads get uncontested SQLite I/O; fresh work still launches.
+            settle_deadline = time.monotonic() + post_delay
+            while not self._stop.is_set():
+                self._wake.clear()
+                self._launch_pending()
+                left = settle_deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self._wake.wait(self._dispatch_delay(min(left, 1.0)))
 
     def _halt_locked(self):
         self._state = "stopping"

@@ -26,7 +26,7 @@ WARM_CHUNK = 4 * 1024 * 1024
 # Source190: the page loads first. P186R: reading 843 MB of CLI programs while the page loaded stalled the log writes
 # every request makes (5.5 s), and app.js took 14.8 s instead of 4 ms.
 PREWARM_PAGE_WAIT_SECONDS = 60.0  # No page by then: read anyway.
-PREWARM_AFTER_PAGE_SECONDS = 15.0  # The page's first reads after its session.
+PREWARM_AFTER_PAGE_SECONDS = 45.0  # Let cold-boot chat transcript reads settle before paging 800MB+ of CLI binaries.
 ACTIVE_PHASES = {"checking", "downloading", "verifying", "activating"}
 STARTUP_COMPONENTS = (*CLI_NAMES, CLAUDE_COMPONENT)
 ACCOUNT_SOURCES = {CODEX_COMPONENT: ("account_sdk", CODEX_SOURCE),

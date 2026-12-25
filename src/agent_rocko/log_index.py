@@ -529,10 +529,11 @@ class LogIndex:
             "waits_for_ready": not self._ready.is_set(),  # Source342a (X1)
             "fallback_seconds": self._fallback_seconds if not self._ready.is_set() else None})
 
-    def hold(self, fallback_seconds: float = READY_FALLBACK_SECONDS) -> None:
+    def hold(self, fallback_seconds: float = READY_FALLBACK_SECONDS, *, post_ready_delay: float = 0.0) -> None:
         """Source342a (X1a): before start(). No pass (no file read, no SQLite work) until ready() is called, or, with
         no such call, until `fallback_seconds` after the thread starts."""
         self._fallback_seconds = float(fallback_seconds)
+        self._post_ready_delay = max(0.0, float(post_ready_delay))
         self._ready.clear()
 
     def ready(self) -> None:
@@ -563,6 +564,15 @@ class LogIndex:
         if not self._ready.is_set() and not self._ready.wait(self._fallback_seconds):
             self._ready_by = "fallback"  # Source342a (X1a): no signal came; the fixed wait is over.
             self._ready.set()
+        post_delay = getattr(self, "_post_ready_delay", 0.0)
+        if post_delay > 0.0 and not self._stop.is_set() and not self._asked.is_set():
+            # Give cold-boot foreground chat opens an uncontested disk window unless a search explicitly asks.
+            deadline = time.monotonic() + post_delay
+            while not self._stop.is_set() and not self._asked.is_set():
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self._stop.wait(min(left, 1.0))
         while not self._stop.is_set():
             if self._asked.is_set():  # An asked pass starts at once, after a small floor.
                 self._stop.wait(max(0.0, self._last_pass_end + ASKED_PASS_GAP_SECONDS - time.monotonic()))
