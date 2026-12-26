@@ -3,6 +3,15 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.51] - 2026-12-25
+
+### Fixed & Improved
+- **Instant Cold-Boot Chat via Persistent Head-Validated Transcript Tail Cache:** Added an atomic (`0600`), cryptographically head-validated transcript tail disk cache under `<state_root>/harness/transcript-tail-cache/` keyed on `(capsule_id, stream_id, snapshot_sequence, snapshot_head_sha256, limit)` (`orchestrator_fabric.py`), cutting cold-disk Master Rocko chat opening on a dropped Linux page cache from `>100s` (timeout) to **`~5.4s` zero-click** while refreshing live `follow_up_suggestions` and failing closed on any head change or corruption. Also enabled completed/failed/cancelled notification turns to cache cleanly, pinned `_read_head_fast()` inside `read_snapshot()`, and added single-flight coalescing + 32-entry in-memory LRU cache + `first_chat_available()` short-circuit.
+- **Cold-Boot Background Scanner Stagger & UI Auto-Recovery:** Staggered cold-boot `log_index` (`serve`-only `35s` hold), workflow history scans (`25s`), `self_index_monitor` (`45s`), CLI prewarm (`45s`), and resource retention (`90s`) past initial chat open (`cli.py`, `log_index.py`, `orchestration_workflow_runtime.py`, `native_cli_startup.py`). Removed the misleading infinite loading spinner on stopped `CONVERSATION UNAVAILABLE` cards (`ui/app.css`) and added automatic recovery retries on transient cold-boot timeouts without requiring a manual *Retry conversation* click (`ui/app.js`).
+- **Interruptible Shutdown on Large Implementation Index:** Wired `stopping` progress-handler interruption through `ImplementationGraphIndex.ensure_open()` and `_initialize()` (`implementation_graph.py`, `self_index_monitor.py`) so `PRAGMA quick_check` on large index DBs aborts cleanly during `system.shutdown` instead of triggering `409 system.shutdown.incomplete` or latching false open errors.
+- **Rocko Apps Disable/Enable Action Fix & Ecosystem Update:** Fixed clicking **Disable** on installed Rocko Apps (previously sent `action: "disable"` which returned HTTP 400) across both backend (`rocko_apps_application_services.py`) and UI (`ui/apps-panel.js`), and bumped **[Rocko Torrent](https://github.com/aivrar/rocko-torrent)** to **`v0.1.1`** with clean SQLite/lock handle closing.
+- **Verified Green Across the Board:** **18/18 green Linux CI** across Python 3.11, 3.13, and 3.14 (`2,099/2,099` UI tests, `1,492/1,492` self-build tests), all `16/16` primary routes and `7/7` official Rocko Apps verified live with `0` console/page/HTTP errors, and Diary [Entry #73](https://github.com/aivrar/AgentRocko/discussions/8#discussioncomment-20750369) published.
+
 ## [0.1.50] - 2026-12-25
 
 ### Added
