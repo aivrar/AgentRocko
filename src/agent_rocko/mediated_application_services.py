@@ -147,6 +147,12 @@ READ_ONLY_APPLICATION_SERVICE_CAPABILITIES = frozenset(
 # read and effect action sets are projected as separate tools.  Keep this map
 # explicit and fail closed when another mixed capability is introduced.
 _ROCKO_APPS_CONNECTOR_READ_ACTIONS = frozenset({"github.search_repositories"})
+_GITHUB_RELEASE_LIFECYCLE_EFFECT_ACTIONS = frozenset({
+    "github.update_release",
+    "github.delete_release",
+    "github.upload_release_asset",
+    "github.delete_release_asset",
+})
 
 MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES = {
     "media.hosted": {
@@ -186,7 +192,11 @@ MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES = {
     "connectors.invoke": {
         "default_action": "accounts",
         "read_only": CONNECTOR_READ_ACTIONS - UPSTREAM_READ_ACTIONS - _ROCKO_APPS_CONNECTOR_READ_ACTIONS,
-        "external_effect": CONNECTOR_EFFECT_ACTIONS - UPSTREAM_EFFECT_ACTIONS,
+        "external_effect": (
+            CONNECTOR_EFFECT_ACTIONS
+            - UPSTREAM_EFFECT_ACTIONS
+            - _GITHUB_RELEASE_LIFECYCLE_EFFECT_ACTIONS
+        ),
     },
     "browser.control": {
         "default_action": "status",
@@ -1668,7 +1678,11 @@ def _tool_projections(
             if discovery_version >= ROCKO_APPS_DISCOVERY
             else CONNECTOR_READ_ACTIONS - _ROCKO_APPS_CONNECTOR_READ_ACTIONS
         )
-        effect_actions = CONNECTOR_EFFECT_ACTIONS
+        effect_actions = (
+            CONNECTOR_EFFECT_ACTIONS
+            if discovery_version >= ROCKO_APPS_DISCOVERY
+            else CONNECTOR_EFFECT_ACTIONS - _GITHUB_RELEASE_LIFECYCLE_EFFECT_ACTIONS
+        )
     if definition.capability_id == "storage.manage" and discovery_version >= STORAGE_SHRINK_DISCOVERY:
         read_actions = read_actions | {"shrink_status"}
         effect_actions = effect_actions | {"shrink"}

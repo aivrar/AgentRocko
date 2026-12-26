@@ -62,6 +62,10 @@ _PRIVATE_REPO = re.compile(
     r"(?:ssh://)?git@[\w.-]+[:/]|\b(?:private repo(?:sitory)?|repo_slug)[\s:=\"']+)"
     r"[\w.-]+/[\w.-]+(?:/[^\s`<>\"']*)?"
 )
+_DOC_PRIVATE_REPO = re.compile(
+    r"(?i)(?:(?:ssh://)?git@[\w.-]+[:/]|\b(?:private repo(?:sitory)?|repo_slug)[\s:=\"']+)"
+    r"[\w.-]+/[\w.-]+(?:/[^\s`<>\"']*)?"
+)
 _BARE_REPO = re.compile(r"(?<![\w./:-])(?!and/or\b)[A-Za-z0-9][\w.-]{0,99}/[A-Za-z0-9][\w.-]{0,99}(?![\w./-])")
 _IDENTITY = re.compile(
     r"(?i)\b(?:birth[ -]stor(?:y|ies)|personal identity|identity memor(?:y|ies)|"
@@ -306,6 +310,24 @@ def _check_portable(text):
     return clean
 
 
+def _check_doc_portable(text):
+    """Validate pack README.md / LICENSE: allow public doc links while refusing private identifiers."""
+    _check_secrets({"content": text})
+    if not isinstance(text, str):
+        raise ValueError("Portable content must be text")
+    if _TRANSCRIPT_LINE.search(text):
+        raise ValueError("Pack contains identifying content. Use a sanitized copy.")
+    if strip_ai_contributor_trailers(text) != text:
+        raise ValueError("Pack contains identifying content. Use a sanitized copy.")
+    for line in text.splitlines():
+        if _TRAILER.match(line) or _IDENTITY.search(line):
+            raise ValueError("Pack contains identifying content. Use a sanitized copy.")
+    for pattern in (_PATH, _DOC_PRIVATE_REPO, _EMAIL, _ROUTE):
+        if pattern.search(text):
+            raise ValueError("Pack contains identifying content. Use a sanitized copy.")
+    return text
+
+
 def _read_pack(files):
     if MANIFEST not in files or "lessons.jsonl" not in files:
         raise ValueError("Pack requires rocko-role.json and lessons.jsonl")
@@ -323,9 +345,13 @@ def _read_pack(files):
         expected.update(("README.md", "LICENSE"))
         if "knowledge.jsonl" in files:
             expected.add("knowledge.jsonl")
+    else:
         for name in ("README.md", "LICENSE"):
             if name in files:
-                _check_portable(files[name].decode("utf-8"))
+                expected.add(name)
+    for name in ("README.md", "LICENSE"):
+        if name in files:
+            _check_doc_portable(files[name].decode("utf-8"))
     if set(files) != expected:
         raise ValueError("Pack has missing files or files outside its manifest")
     lessons = _jsonl(files["lessons.jsonl"])
@@ -898,8 +924,8 @@ class RolePacksHost:
                 exported_knowledge = [item for item, _ in list(knowledge.values())[:MAX_ITEMS]]
                 if exported_knowledge:
                     files["knowledge.jsonl"] = b"".join(_json(item) + b"\n" for item in exported_knowledge)
-            files["README.md"] = f"# {public_name}\n\n{public_description}\n".encode()
-            files["LICENSE"] = _v1_license(public_author).encode()
+        files["README.md"] = f"# {public_name}\n\n{public_description}\n".encode()
+        files["LICENSE"] = _v1_license(public_author).encode()
         manifest["seasoning_receipt"] = {
             "mined_patterns": len(patterns), "curated_lessons": len(exported_lessons),
             "knowledge_records": len(exported_knowledge), "distilled_skills": len(candidates),

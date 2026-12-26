@@ -89,6 +89,8 @@ GITHUB_TOOL_OPERATIONS: dict[str, tuple[str, str]] = {
     "github_rerun_workflow": ("rerun_workflow", "write"),
     "github_cancel_workflow": ("cancel_workflow", "write"),
     "github_create_release": ("create_release", "write"),
+    "github_update_release": ("update_release", "write"),
+    "github_upload_release_asset": ("upload_release_asset", "write"),
     "github_mark_notifications_read": ("mark_notifications_read", "write"),
     "github_mark_notification_thread_read": ("mark_notification_thread_read", "write"),
     "github_mark_notification_thread_done": ("mark_notification_thread_done", "write"),
@@ -104,6 +106,8 @@ GITHUB_TOOL_OPERATIONS: dict[str, tuple[str, str]] = {
     "github_delete_repository": ("delete_repository", "destructive"),
     "github_delete_branch": ("delete_branch", "destructive"),
     "github_delete_file": ("delete_file", "destructive"),
+    "github_delete_release": ("delete_release", "destructive"),
+    "github_delete_release_asset": ("delete_release_asset", "destructive"),
 }
 
 # Tool effects are an authorization input, not descriptive UI metadata.  The
@@ -357,6 +361,7 @@ class ProviderAdapter:
 
 class GitHubAdapter(ProviderAdapter):
     API = "https://api.github.com"
+    UPLOADS = "https://uploads.github.com"
     LOGIN = "https://github.com"
     manifest = ConnectorManifest(
         provider="github",
@@ -384,6 +389,10 @@ class GitHubAdapter(ProviderAdapter):
     def __init__(self, opener: Any | None = None):
         self.api = BoundedHttpClient(
             self.manifest.api_hosts, max_response=8 * 1024 * 1024,
+            opener=opener,
+        )
+        self.uploads = BoundedHttpClient(
+            ("uploads.github.com",), timeout=60.0, max_response=4 * 1024 * 1024,
             opener=opener,
         )
         self.token = BoundedHttpClient(self.manifest.token_hosts, opener=opener)
@@ -1202,7 +1211,7 @@ class GitHubAdapter(ProviderAdapter):
             return {"deleted": True, "repository": f"{owner}/{repo}", "branch": branch}
         if operation in {"create_or_update_file", "delete_file"}:
             deleting = operation == "delete_file"
-            _github_fields(args, {"path", "message", "branch", "sha"} | (set() if deleting else {"content"}))
+            _github_fields(args, {"path", "message", "branch", "sha"} | (set() if deleting else {"content", "content_base64"}))
             owner, repo = required_repo(args)
             path = _github_content_path(args.get("path"))
             message = _clip(args.get("message"), 4000).strip()
@@ -1214,12 +1223,27 @@ class GitHubAdapter(ProviderAdapter):
                 raise ConnectorError("sha must be the file's full blob SHA")
             body: dict[str, Any] = {"message": message}
             if not deleting:
-                content = args.get("content")
-                if not isinstance(content, str):
-                    raise ConnectorError("content must be text")
-                raw = content.encode("utf-8")
-                if len(raw) > MAX_GITHUB_FILE_BYTES:
-                    raise ConnectorError("content is larger than the 1 MiB file limit")
+                has_text = "content" in args and args.get("content") is not None
+                has_b64 = "content_base64" in args and args.get("content_base64") is not None
+                if has_text and has_b64:
+                    raise ConnectorError("Supply content or content_base64, not both")
+                if has_b64:
+                    encoded = args.get("content_base64")
+                    if not isinstance(encoded, str):
+                        raise ConnectorError("content_base64 must be base64 text")
+                    try:
+                        raw = base64.b64decode(encoded.encode("ascii"), validate=True)
+                    except (UnicodeEncodeError, ValueError, binascii.Error) as exc:
+                        raise ConnectorError("content_base64 must be valid base64") from exc
+                    if len(raw) > MAX_GITHUB_BINARY_FILE_BYTES:
+                        raise ConnectorError("content_base64 is larger than the 2 MiB binary file limit")
+                else:
+                    content = args.get("content")
+                    if not isinstance(content, str):
+                        raise ConnectorError("content must be text")
+                    raw = content.encode("utf-8")
+                    if len(raw) > MAX_GITHUB_FILE_BYTES:
+                        raise ConnectorError("content is larger than the 1 MiB file limit")
                 body["content"] = base64.b64encode(raw).decode("ascii")
             base = self._repository_url(owner, repo)
             if branch is None:
@@ -2183,6 +2207,105 @@ class GitHubAdapter(ProviderAdapter):
                 headers=headers, json_body=body,
             )
             return {"created": True, "release": github_release_summary(data)}
+        if operation == "update_release":
+            _github_fields(args, {"release_id", "tag_name", "name", "body", "draft", "prerelease", "target_commitish"})
+            owner, repo = required_repo(args)
+            release_id = required_positive_int(args, "release_id")
+            body: dict[str, Any] = {}
+            if "tag_name" in args:
+                tag_name = str(args.get("tag_name") or "").strip()
+                if not tag_name or len(tag_name) > 255:
+                    raise ConnectorError("A valid tag_name is required")
+                body["tag_name"] = tag_name
+            if "name" in args:
+                if not isinstance(args.get("name"), str):
+                    raise ConnectorError("name must be text")
+                body["name"] = _clip(args.get("name"), 256)
+            if "body" in args:
+                if not isinstance(args.get("body"), str):
+                    raise ConnectorError("body must be text")
+                body["body"] = _clip(args.get("body"), 50000)
+            if "draft" in args:
+                body["draft"] = _github_flag(args, "draft", False)
+            if "prerelease" in args:
+                body["prerelease"] = _github_flag(args, "prerelease", False)
+            if "target_commitish" in args:
+                target = str(args.get("target_commitish") or "").strip()
+                if not target or len(target) > 255:
+                    raise ConnectorError("A valid target_commitish is required")
+                body["target_commitish"] = target
+            if not body:
+                raise ConnectorError("Supply at least one release field to update")
+            _, data, _ = self.api.request(
+                "PATCH", f"{self.API}/repos/{owner}/{repo}/releases/{release_id}",
+                headers=headers, json_body=body,
+            )
+            return {"updated": True, "release": github_release_summary(data)}
+        if operation == "delete_release":
+            _github_fields(args, {"release_id"})
+            owner, repo = required_repo(args)
+            release_id = required_positive_int(args, "release_id")
+            self.api.request(
+                "DELETE", f"{self.API}/repos/{owner}/{repo}/releases/{release_id}",
+                headers=headers,
+            )
+            return {"deleted": True, "repository": f"{owner}/{repo}", "release_id": release_id}
+        if operation == "upload_release_asset":
+            _github_fields(args, {"release_id", "name", "label", "content_type", "content", "content_base64"})
+            owner, repo = required_repo(args)
+            release_id = required_positive_int(args, "release_id")
+            asset_name = args.get("name")
+            if not isinstance(asset_name, str) or not _GITHUB_ASSET_NAME.fullmatch(asset_name):
+                raise ConnectorError("A safe release asset filename is required")
+            has_text = "content" in args and args.get("content") is not None
+            has_b64 = "content_base64" in args and args.get("content_base64") is not None
+            if has_text == has_b64:
+                raise ConnectorError("Supply either content or content_base64 for a release asset")
+            if has_b64:
+                encoded = args.get("content_base64")
+                if not isinstance(encoded, str):
+                    raise ConnectorError("content_base64 must be base64 text")
+                try:
+                    raw = base64.b64decode(encoded.encode("ascii"), validate=True)
+                except (UnicodeEncodeError, ValueError, binascii.Error) as exc:
+                    raise ConnectorError("content_base64 must be valid base64") from exc
+            else:
+                text_content = args.get("content")
+                if not isinstance(text_content, str):
+                    raise ConnectorError("content must be text")
+                raw = text_content.encode("utf-8")
+            if len(raw) > MAX_GITHUB_RELEASE_ASSET_BYTES:
+                raise ConnectorError("Release asset exceeds the 10 MiB upload limit")
+            content_type = args.get("content_type", "application/octet-stream")
+            if not isinstance(content_type, str) or not _GITHUB_CONTENT_TYPE.fullmatch(content_type.strip()):
+                raise ConnectorError("A valid MIME content_type is required")
+            params: dict[str, str] = {"name": asset_name}
+            if "label" in args and args.get("label") is not None:
+                label = args.get("label")
+                if not isinstance(label, str) or len(label) > 256 or "\r" in label or "\n" in label:
+                    raise ConnectorError("label must be single-line text up to 256 characters")
+                if label.strip():
+                    params["label"] = label.strip()
+            query = urllib.parse.urlencode(params)
+            _, data, _ = self.uploads.request(
+                "POST", f"{self.UPLOADS}/repos/{owner}/{repo}/releases/{release_id}/assets?{query}",
+                headers=headers, raw_body=raw, content_type=content_type.strip(),
+            )
+            return {
+                "uploaded": True,
+                "repository": f"{owner}/{repo}",
+                "release_id": release_id,
+                "asset": github_release_asset_summary(data),
+            }
+        if operation == "delete_release_asset":
+            _github_fields(args, {"asset_id"})
+            owner, repo = required_repo(args)
+            asset_id = required_positive_int(args, "asset_id")
+            self.api.request(
+                "DELETE", f"{self.API}/repos/{owner}/{repo}/releases/assets/{asset_id}",
+                headers=headers,
+            )
+            return {"deleted": True, "repository": f"{owner}/{repo}", "asset_id": asset_id}
         if operation == "open_file_patch_pull_request":
             owner, repo = required_repo(args)
             base_branch = str(args.get("base") or "").strip()
@@ -3427,7 +3550,11 @@ _GITHUB_OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\Z")
 _GITHUB_LICENSE = re.compile(r"(?=.{1,64}\Z)[a-z0-9]+(?:[.-][a-z0-9]+)*\Z")
 _GITHUB_TOPIC = re.compile(r"[a-z0-9][a-z0-9-]{0,49}\Z")
 _GITHUB_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
+_GITHUB_ASSET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}\Z")
+_GITHUB_CONTENT_TYPE = re.compile(r"[A-Za-z0-9!#$&^_.+-]{1,64}/[A-Za-z0-9!#$&^_.+-]{1,128}\Z")
 MAX_GITHUB_FILE_BYTES = 1024 * 1024
+MAX_GITHUB_BINARY_FILE_BYTES = 2 * 1024 * 1024
+MAX_GITHUB_RELEASE_ASSET_BYTES = 10 * 1024 * 1024
 # Metadata the runtime or a caller may add that never reaches GitHub.
 _GITHUB_COMMON_FIELDS = frozenset({"owner", "repo", "limit", "page"})
 
@@ -3620,12 +3747,32 @@ def github_commit_summary(item: dict) -> dict:
     }
 
 
+def github_release_asset_summary(item: dict) -> dict:
+    return {
+        "id": item.get("id"),
+        "name": _clip(item.get("name"), 255),
+        "label": _clip(item.get("label"), 256),
+        "content_type": _clip(item.get("content_type"), 200),
+        "size": item["size"] if type(item.get("size")) is int else 0,
+        "state": item.get("state"),
+        "browser_download_url": item.get("browser_download_url"),
+    }
+
+
 def github_release_summary(item: dict) -> dict:
+    assets_raw = item.get("assets")
+    assets = [
+        github_release_asset_summary(asset)
+        for asset in (assets_raw if isinstance(assets_raw, list) else [])[:50]
+        if isinstance(asset, dict)
+    ]
     return {
         "id": item.get("id"), "tag_name": _clip(item.get("tag_name"), 255),
-        "name": _clip(item.get("name"), 1000), "draft": bool(item.get("draft")),
+        "name": _clip(item.get("name"), 1000), "body": _clip(item.get("body"), 12000),
+        "draft": bool(item.get("draft")),
         "prerelease": bool(item.get("prerelease")), "published_at": item.get("published_at"),
         "target_commitish": item.get("target_commitish"), "html_url": item.get("html_url"),
+        "assets": assets,
     }
 
 

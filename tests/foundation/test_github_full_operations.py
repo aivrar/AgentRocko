@@ -56,7 +56,13 @@ class Opener:
         parsed = urllib.parse.urlsplit(request.full_url)
         self.raw_paths.append(parsed.path)
         parsed = parsed._replace(path=urllib.parse.unquote(parsed.path))
-        body = json.loads(request.data) if request.data else None
+        if request.data:
+            try:
+                body = json.loads(request.data)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                body = request.data
+        else:
+            body = None
         self.requests.append((request.get_method(), parsed.path, parsed.query, body))
         route = self.routes.get((request.get_method(), parsed.path))
         if route is None:
@@ -837,3 +843,88 @@ def test_merge_pull_requests_surfaces_auth_failure_all_failure_and_partial_merge
     assert result["results"][0]["merged"] is True
     assert result["results"][1]["merged"] is False
     assert "Head branch was modified" in result["error"]
+
+
+def test_release_lifecycle_and_binary_file_upload_operations():
+    # Registration & repository-scope classification
+    registered = {op: effect for op, effect in GITHUB_TOOL_OPERATIONS.values()}
+    assert registered["update_release"] == "write"
+    assert registered["delete_release"] == "destructive"
+    assert registered["upload_release_asset"] == "write"
+    assert registered["delete_release_asset"] == "destructive"
+    for op in ("update_release", "delete_release", "upload_release_asset", "delete_release_asset"):
+        assert op in GITHUB_REPOSITORY_OPERATIONS
+        assert f"github.{op}" in CONNECTOR_EFFECT_ACTIONS
+
+    # update_release edits release notes & publishes a draft release while stripping AI trailers
+    routes = {
+        ("PATCH", "/repos/octo/site/releases/42"): {
+            "id": 42, "tag_name": "v1.0.0", "name": "v1.0.0", "body": "Shipped cleanly.",
+            "draft": False, "prerelease": False, "html_url": "https://github.com/octo/site/releases/tag/v1.0.0",
+            "assets": [{"id": 7, "name": "SHA256SUMS.txt", "size": 64, "content_type": "text/plain",
+                        "state": "uploaded", "browser_download_url": "https://github.com/octo/site/releases/download/v1.0.0/SHA256SUMS.txt"}],
+        },
+        ("DELETE", "/repos/octo/site/releases/42"): (204, None),
+        ("POST", "/repos/octo/site/releases/42/assets"): (201, {
+            "id": 99, "name": "pack.zip", "label": "Release bundle", "size": 4,
+            "content_type": "application/zip", "state": "uploaded",
+            "browser_download_url": "https://github.com/octo/site/releases/download/v1.0.0/pack.zip",
+        }),
+        ("DELETE", "/repos/octo/site/releases/assets/99"): (204, None),
+    }
+    updated, reqs = run(routes, "update_release", {
+        "owner": "octo", "repo": "site", "release_id": 42, "draft": False,
+        "body": "Shipped cleanly.\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
+    })
+    assert updated["updated"] is True
+    assert updated["release"]["draft"] is False
+    assert updated["release"]["assets"][0]["name"] == "SHA256SUMS.txt"
+    assert "Co-Authored-By" not in reqs[0][3]["body"]
+
+    # upload_release_asset sends raw decoded binary bytes to uploads.github.com
+    payload_bytes = b"PK\x03\x04"
+    uploaded, upload_reqs = run(routes, "upload_release_asset", {
+        "owner": "octo", "repo": "site", "release_id": 42,
+        "name": "pack.zip", "label": "Release bundle", "content_type": "application/zip",
+        "content_base64": base64.b64encode(payload_bytes).decode("ascii"),
+    })
+    assert uploaded["uploaded"] is True
+    assert uploaded["asset"]["id"] == 99
+    assert upload_reqs[0][0] == "POST"
+    assert upload_reqs[0][3] == payload_bytes
+    assert "name=pack.zip" in upload_reqs[0][2]
+
+    # delete_release_asset & delete_release
+    del_asset, _ = run(routes, "delete_release_asset", {"owner": "octo", "repo": "site", "asset_id": 99})
+    assert del_asset["deleted"] is True and del_asset["asset_id"] == 99
+    del_rel, _ = run(routes, "delete_release", {"owner": "octo", "repo": "site", "release_id": 42})
+    assert del_rel["deleted"] is True and del_rel["release_id"] == 42
+
+    # create_or_update_file supports binary content_base64 (e.g. hero.png)
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    file_routes = file_lookup(entries=[])
+    file_routes[("PUT", "/repos/octo/site/contents/ui/hero.png")] = {
+        "content": {"sha": SHA2, "html_url": "https://github.com/octo/site/blob/main/ui/hero.png"},
+        "commit": {"sha": SHA2, "html_url": "https://github.com/octo/site/commit/" + SHA2},
+    }
+    res, file_reqs = run(file_routes, "create_or_update_file", {
+        "owner": "octo", "repo": "site", "path": "ui/hero.png", "message": "Add hero image",
+        "content_base64": base64.b64encode(png_bytes).decode("ascii"),
+    })
+    assert res["created"] is True and res["size"] == len(png_bytes)
+    put_body = sent(file_reqs, "PUT")[0][3]
+    assert base64.b64decode(put_body["content"]) == png_bytes
+
+    # Invalid inputs fail before any HTTP call
+    github, opener = adapter({})
+    for bad_op, bad_args in (
+        ("update_release", {"owner": "octo", "repo": "site", "release_id": 42}),
+        ("upload_release_asset", {"owner": "octo", "repo": "site", "release_id": 42, "name": "../bad.zip", "content": "x"}),
+        ("upload_release_asset", {"owner": "octo", "repo": "site", "release_id": 42, "name": "ok.zip", "content": "a", "content_base64": "YQ=="}),
+        ("create_or_update_file", {"owner": "octo", "repo": "site", "path": "a.bin", "message": "m", "content_base64": "not valid b64!"}),
+        ("create_or_update_file", {"owner": "octo", "repo": "site", "path": "a.bin", "message": "m", "content": "x", "content_base64": "eA=="}),
+    ):
+        with pytest.raises(ConnectorError):
+            github.execute(bad_op, "token", bad_args)
+    assert opener.requests == []
+

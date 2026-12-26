@@ -469,3 +469,80 @@ def test_role_packs_navigation_and_dom_workflow():
     result = subprocess.run(js_cmd + [str(script)], text=True,
                             capture_output=True, timeout=20, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_skill_pack_allows_optional_readme_and_license_with_public_links_and_blocks_leaks():
+    assert packs is not None, "Role pack support is missing"
+    manifest_bytes = json.dumps(_manifest("skill_pack")).encode("utf-8")
+    # Backward compatibility: skill_pack without README.md / LICENSE remains valid.
+    loaded, _, _ = packs._read_pack({packs.MANIFEST: manifest_bytes, "lessons.jsonl": b""})
+    assert loaded["pack_kind"] == "skill_pack"
+
+    # Public GitHub README.md with cross-links, Wiki links, prose slashes, and MIT LICENSE is accepted.
+    readme = (
+        "# Repair Craft Skill Pack\n\n"
+        "Curated 2D/3D and CI/CD workflows for [Agent Rocko](https://github.com/aivrar/AgentRocko).\n"
+        "See the [Wiki](https://github.com/aivrar/rocko-gamedev-skills/wiki) for details.\n"
+    ).encode("utf-8")
+    license_bytes = b"MIT License\n\nCopyright (c) Craft contributors\n"
+    loaded_with_docs, _, _ = packs._read_pack({
+        packs.MANIFEST: manifest_bytes,
+        "lessons.jsonl": b"",
+        "README.md": readme,
+        "LICENSE": license_bytes,
+    })
+    assert loaded_with_docs["pack_id"] == "repair-craft"
+
+    # Secrets, local paths, emails, SSH remotes, and AI trailers inside skill_pack README.md are still refused.
+    _refuses(
+        ValueError,
+        lambda: packs._read_pack({
+            packs.MANIFEST: manifest_bytes,
+            "lessons.jsonl": b"",
+            "README.md": ("Token: ghp_" + "a7" * 20).encode("utf-8"),
+        }),
+        "contains a secret",
+    )
+    for leaky in (
+        r"Stored at E:\AgentRocko\private\notes.txt",
+        "Contact private@example.org",
+        "Remote ssh://git@forge.example.org/org/private.git",
+        "Co-Authored-By: AI Assistant <bot@example.org>",
+        "My name is Sam and this is my birth story.",
+    ):
+        _refuses(
+            ValueError,
+            lambda text=leaky: packs._read_pack({
+                packs.MANIFEST: manifest_bytes,
+                "lessons.jsonl": b"",
+                "README.md": text.encode("utf-8"),
+            }),
+            "identifying content",
+        )
+
+
+def test_skill_pack_export_generates_readme_and_license_and_preserves_existing_topics():
+    assert packs is not None, "Role pack support is missing"
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        fabric = _Fabric(root)
+        _supply_craft(fabric)
+        host = packs.RolePacksHost(root / "role_packs")
+        files, _, _ = host._build(
+            fabric,
+            principal_id=USER,
+            capsule_id=CAPSULE,
+            pack_id="repair-craft",
+            pack_kind="skill_pack",
+            version="1.0.0",
+        )
+        assert "README.md" in files and "LICENSE" in files
+        assert b"MIT License" in files["LICENSE"]
+
+    # Existing repository discoverability topics are preserved alongside the required pack topic.
+    merged = rocko_apps_host._merge_repository_topics(
+        {"topics": ["agent-rocko", "gamedev"]},
+        "agent-rocko-skill",
+    )
+    assert merged == ["agent-rocko", "gamedev", "agent-rocko-skill"]
+

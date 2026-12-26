@@ -33,7 +33,7 @@
 ## Why Agent Rocko
 
 - **Coordinate full AI teams, not one chat box:** Drive Claude Code, Codex, and local LLMs (vLLM, SGLang, llama.cpp, LM Studio) across parallel specialist roles with cross-model review, Multi-Head Consensus, and human **Approval Cards** before any file, command, or GitHub write lands.
-- **Built-in multi-GPU creative studio:** Generate speech & voice conversion, ComfyUI images/video, AI music, and beat-synced videos from one local loopback UI (`http://127.0.0.1:10190`).
+- **Scales to any hardware — zero GPU to full AI lab:** Run multi-agent teams, coding, and Canvas apps on a CPU-only laptop via hosted APIs, CLI subscriptions, or CPU inference — or scale local LLMs, speech, ComfyUI, AI music, and video across one modest card or multi-GPU workstations from one local loopback UI (`http://127.0.0.1:10190`).
 - **Plug-and-play Rocko Apps:** Drop in **11 official MIT isolated Canvas apps** (App Manager, DAW, 3D Studio, Game Studio, CAD Studio, Motion Studio, Code IDE, LoRA Studio, Talking Studio, Torrent, and Train Studio) that you and your agents co-drive together — reusing shared GPU libraries with zero bloat added to the core.
 - **Session-to-Skills Distiller & Shareable Role/Skill Packs:** Distill saved agent lessons and tool patterns into reusable `SKILL.md` drafts (staged inert through Value Check), track role seasoning milestones, and share or install **Role Packs** (`topic:agent-rocko-role`), **5 official curated Skill Packs** (`topic:agent-rocko-skill`), or offline `.rocko-role.zip` bundles while keeping personal chats, birth stories, local paths, and secrets strictly local.
 - **Zero-Execution GGUF Safety & Opt-In Ecosystem Packs:** Built-in static GGUF v2/v3 metadata & Jinja2 template SSTI scanner (`gguf_safety_scanner.py`) plus read-only opt-in ecosystem pack descriptors (`optional_ecosystem_packs.py`).
@@ -94,11 +94,11 @@ Install any app directly from **Apps → Discover** inside Agent Rocko (or searc
 - **Models your way:** Mix cloud coding agents (Claude Code, Codex) and local inference backends (vLLM, SGLang, llama.cpp, LM Studio) with MCP and ACP support.
 - **Optional creative engines:**
   - **Video & Motion Editor (VME):** Multi-track timeline, NVENC GPU rendering, smooth beat-reactive effects, broadcast graphics, UI zooms, and sidechain audio ducking.
-  - **ComfyUI:** Multi-GPU image and video workflows with isolated runtimes.
+  - **ComfyUI:** Single- or multi-GPU image and video workflows with isolated runtimes.
   - **Music & Audio:** ACE-Step 1.5, Stable Audio, HeartMuLa, stem separation, and procedural audio.
   - **Speech & TTS:** Multi-engine text-to-speech, voice conversion, and transcription.
   - **Canvas & Live Browser:** Interactive co-driven UI panes and a built-in Edge WebView2 browser.
-- **GitHub Connector:** Manage repos, branches, files, forks, issues, and PRs with Approval Cards and automatic stripping of AI attribution trailers.
+- **GitHub Connector:** Manage repos, branches, text & binary files, forks, issues, PRs, Discussions, and full releases (create, edit, publish, upload/delete release assets) with Approval Cards and automatic stripping of AI attribution trailers.
 - **Role & Skill Packs (`Work → Role Packs`):** Distill repeatable workflows from any role's history into inert Skill Inbox drafts, export or publish secret-scanned Role/Skill Packs on GitHub (`topic:agent-rocko-role` / `topic:agent-rocko-skill`) or as `.rocko-role.zip` files, and merge upstream `v1.0.0 → v1.1.0` upgrades without overwriting local edits. See the [Role & Skill Packs Wiki](https://github.com/aivrar/AgentRocko/wiki/Role-and-Skill-Packs).
 
 ## How It Runs

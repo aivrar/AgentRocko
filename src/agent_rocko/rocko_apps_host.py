@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
 import json
 import os
 from pathlib import Path
@@ -2695,6 +2696,19 @@ def invoke(tool: str, arguments: dict, context: dict) -> dict:
 """
 
 
+def _merge_repository_topics(repository: Mapping[str, Any] | None, required_topic: str) -> list[str]:
+    merged: list[str] = []
+    if isinstance(repository, Mapping) and isinstance(repository.get("topics"), (list, tuple)):
+        for item in repository["topics"]:
+            value = str(item or "").strip().lower()
+            if value and value not in merged:
+                merged.append(value)
+    req = str(required_topic or "").strip().lower()
+    if req and req not in merged:
+        merged.append(req)
+    return merged[:20]
+
+
 def _publish_role_pack_tree(adapter, token, payload, *, owner, repo, repository):
     """Publish one exact pack tree, preserving the previous version as a Git tag."""
     from .connectors.providers import ConnectorNotFoundError
@@ -2765,11 +2779,12 @@ def _publish_role_pack_tree(adapter, token, payload, *, owner, repo, repository)
         }))
         adapter.api.request("PATCH", f"{base}/git/refs/heads/{urllib.parse.quote(branch, safe='')}",
                             headers=headers, json_body={"sha": sha, "force": False})
-    adapter.execute("update_repository", token, {**args, "topics": [payload["topic"]]})
+    topics = _merge_repository_topics(repository, payload["topic"])
+    adapter.execute("update_repository", token, {**args, "topics": topics})
     tagged = existing_tag or post("/git/refs", {"ref": f"refs/tags/{tag}", "sha": sha})
     if (tagged.get("ref") != f"refs/tags/{tag}" or (tagged.get("object") or {}).get("sha") != sha):
         raise ValueError("GitHub did not confirm the pack version tag")
-    return {"repository": slug, "commit_sha": sha, "tag": tag, "topics": [payload["topic"]]}
+    return {"repository": slug, "commit_sha": sha, "tag": tag, "topics": topics}
 
 
 def build_connector_github_publisher(
@@ -2855,28 +2870,27 @@ def build_connector_github_publisher(
         for entry in payload.get("file_contents") or []:
             rel_path = str(entry["path"])
             raw_bytes: bytes = entry["content_bytes"]
+            file_args: dict[str, Any] = {
+                "owner": owner,
+                "repo": repo_name,
+                "path": rel_path,
+                "message": strip_ai_contributor_trailers(
+                    f"{commit_message}: {rel_path}"
+                ).strip(),
+                "branch": default_branch,
+            }
             try:
-                text = raw_bytes.decode("utf-8")
+                file_args["content"] = raw_bytes.decode("utf-8")
             except UnicodeDecodeError:
-                continue
-            res = adapter.execute(
-                "create_or_update_file",
-                token,
-                {
-                    "owner": owner,
-                    "repo": repo_name,
-                    "path": rel_path,
-                    "content": text,
-                    "message": strip_ai_contributor_trailers(
-                        f"{commit_message}: {rel_path}"
-                    ).strip(),
-                    "branch": default_branch,
-                },
-            )
+                if len(raw_bytes) > 2 * 1024 * 1024:
+                    continue
+                file_args["content_base64"] = base64.b64encode(raw_bytes).decode("ascii")
+            res = adapter.execute("create_or_update_file", token, file_args)
             if res.get("commit_sha"):
                 last_sha = str(res["commit_sha"])
             uploaded_paths.append(rel_path)
 
+        merged_topics = _merge_repository_topics(existing_repo, topic)
         adapter.execute(
             "update_repository",
             token,
@@ -2884,7 +2898,7 @@ def build_connector_github_publisher(
                 "owner": owner,
                 "repo": repo_name,
                 "description": description,
-                "topics": [topic],
+                "topics": merged_topics,
             },
         )
         return {
@@ -2893,7 +2907,7 @@ def build_connector_github_publisher(
             "default_branch": default_branch,
             "commit_sha": last_sha,
             "uploaded_files": uploaded_paths,
-            "topics": [topic],
+            "topics": merged_topics,
         }
 
     return _publish

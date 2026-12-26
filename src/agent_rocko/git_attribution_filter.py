@@ -79,6 +79,7 @@ GITHUB_ATTRIBUTION_FILTER_OPERATIONS: frozenset[str] = frozenset({
     "comment_issue",
     "comment_discussion",
     "create_release",
+    "update_release",
 })
 
 # Metadata keys sanitized on GitHub write operations. Notice "content" (file

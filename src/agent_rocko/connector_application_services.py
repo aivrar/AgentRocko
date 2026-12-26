@@ -114,6 +114,7 @@ _ACCOUNT_ACCESS_LISTS = ("github_repositories", "discord_channels", "telegram_ch
 _GITHUB_STRICT_ARGUMENT_OPERATIONS = frozenset({
     "list_repositories", "create_repository", "update_repository", "delete_repository",
     "create_branch", "delete_branch", "create_or_update_file", "delete_file",
+    "update_release", "delete_release", "upload_release_asset", "delete_release_asset",
 })
 _ACCOUNT_ACCESS_FIELDS = frozenset({
     "action", "connection_id", "expected_policy_sha256", "enable_for_self", *_ACCOUNT_ACCESS_FLAGS,

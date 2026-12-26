@@ -20,7 +20,7 @@ _RULE_LISTS = ('principals', 'task_ids', 'email_recipients', 'github_repositorie
 GITHUB_REPOSITORY_OPERATIONS = frozenset({
     'cancel_workflow', 'comment_discussion', 'comment_issue', 'contribute_upstream_fix', 'report_upstream_bug', 'create_branch', 'create_issue', 'create_or_update_file',
     'create_private_repository', 'create_pull_request_review', 'create_release', 'create_repository',
-    'delete_branch', 'delete_file', 'delete_repository', 'dispatch_workflow', 'fork_repository', 'get_content',
+    'delete_branch', 'delete_file', 'delete_release', 'delete_release_asset', 'delete_repository', 'dispatch_workflow', 'fork_repository', 'get_content',
     'get_discussion', 'get_issue', 'get_pull_request', 'get_pull_request_checks',
     'get_repository', 'get_workflow_job_logs', 'list_branches', 'list_code_scanning_alerts',
     'list_commits', 'list_dependabot_alerts', 'list_discussion_categories', 'list_discussions',
@@ -30,7 +30,7 @@ GITHUB_REPOSITORY_OPERATIONS = frozenset({
     'mark_notifications_read', 'mark_pull_request_ready', 'merge_pull_request', 'merge_pull_requests',
     'open_file_patch_pull_request', 'open_pull_request', 'request_pull_request_reviewers', 'rerun_workflow',
     'revert_pull_request_head_commit', 'search_code', 'sync_fork', 'update_issue', 'update_pull_request',
-    'update_pull_request_branch', 'update_repository',
+    'update_pull_request_branch', 'update_release', 'update_repository', 'upload_release_asset',
 })
 
 

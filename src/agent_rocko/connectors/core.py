@@ -485,7 +485,9 @@ class BoundedHttpClient:
 
     def request(self, method: str, url: str, *, headers: dict | None = None,
                 json_body: dict | list | None = None,
-                form_body: dict | None = None) -> tuple[int, dict, dict]:
+                form_body: dict | None = None,
+                raw_body: bytes | None = None,
+                content_type: str | None = None) -> tuple[int, dict, dict]:
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme != "https" or (parsed.hostname or "").lower() not in self.allowed_hosts:
             raise ConnectorError("Connector refused a non-HTTPS or unapproved provider URL")
@@ -500,6 +502,9 @@ class BoundedHttpClient:
         elif form_body is not None:
             body = urllib.parse.urlencode(form_body).encode("utf-8")
             req_headers["Content-Type"] = "application/x-www-form-urlencoded"
+        elif raw_body is not None:
+            body = raw_body
+            req_headers["Content-Type"] = content_type or "application/octet-stream"
         request = urllib.request.Request(url, data=body, method=method.upper(), headers=req_headers)
         try:
             response = self.opener.open(request, timeout=self.timeout)
