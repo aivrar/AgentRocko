@@ -15,7 +15,8 @@ from .skill_learning_policy import load_policy
 from .skill_value_check import evaluate_skill_value
 from .workflow_skill_candidates import validate_candidate_name
 
-MAX_PROMOTION_SOURCE_BYTES = 32 * 1024
+MAX_PROMOTION_SOURCE_BYTES = 48 * 1024
+MAX_SKILL_PROCEDURE_CHARS = 32 * 1024
 PROMOTION_SOURCE_KINDS = frozenset({"auto_lesson", "shared_lesson", "archive_pattern"})
 
 
@@ -70,7 +71,7 @@ def promote_from_source(
         raise ValueError("Source evidence SHA-256 mismatch; reload the source before promoting")
 
     validate_candidate_name(name)
-    for field, value, maximum in (("description", description, 512), ("procedure", procedure, 4096)):
+    for field, value, maximum in (("description", description, 512), ("procedure", procedure, MAX_SKILL_PROCEDURE_CHARS)):
         if (
             not isinstance(value, str)
             or not value.strip()

@@ -546,3 +546,70 @@ def test_skill_pack_export_generates_readme_and_license_and_preserves_existing_t
     )
     assert merged == ["agent-rocko", "gamedev", "agent-rocko-skill"]
 
+
+def test_deep_production_skill_procedures_up_to_32kb_stage_cleanly():
+    assert packs is not None, "Role pack support is missing"
+    deep_body = (
+        "# Physically coherent lighting and shadows\n\n"
+        + ("Measure direct sun to sky irradiance ratios in linear HDR buffers and clamp texel-snapped cascades cleanly.\n" * 95)
+    ).strip()
+    assert 8000 < len(deep_body) < 32768
+    item = {
+        "name": "deep-render-craft",
+        "description": "Author physically coherent lighting and shadow cascades.",
+        "file": "skills/deep-render-craft.md",
+        "allowed_tools": [],
+    }
+    doc = packs._skill_document(item["name"], item["description"], deep_body, []).encode("utf-8")
+    manifest = _manifest("skill_pack", "2.0.0")
+    manifest["skills"] = [item]
+    manifest["seasoning_receipt"]["distilled_skills"] = 1
+    files = {
+        packs.MANIFEST: json.dumps(manifest).encode("utf-8"),
+        "lessons.jsonl": b"",
+        item["file"]: doc,
+    }
+    loaded_manifest, _, _ = packs._read_pack(files)
+    assert loaded_manifest["version"] == "2.0.0"
+    assert len(loaded_manifest["skills"]) == 1
+    assert len(packs._skill_procedure(doc, item)) == len(deep_body)
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        fabric = _Fabric(root)
+        sha = "a" * 40
+        host = packs.RolePacksHost(
+            root / "role_packs",
+            github_fetcher=lambda _url: (_archive(files, root="repo-deep/"), "contributor/deep-craft", sha),
+        )
+        preview = host.preflight(
+            source_kind="github",
+            source="https://github.com/contributor/deep-craft",
+            principal_id=USER,
+            target_capsule_id=TARGET,
+        )
+        assert preview["secret_scan"] == "passed"
+        installed = host.install(
+            preview["plan_id"],
+            fabric=fabric,
+            agent_profiles=None,
+            principal_id=USER,
+            target_capsule_id=TARGET,
+            is_person=True,
+            import_profile=False,
+            import_lessons=True,
+            stage_skills=True,
+        )
+        assert installed["skills"][0]["status"] == "candidate_saved"
+
+    oversized_doc = packs._skill_document(item["name"], item["description"], "x" * 32769, []).encode("utf-8")
+    _refuses(
+        ValueError,
+        lambda: packs._read_pack({
+            packs.MANIFEST: json.dumps(manifest).encode("utf-8"),
+            "lessons.jsonl": b"",
+            item["file"]: oversized_doc,
+        }),
+        "bounded UTF-8",
+    )
+

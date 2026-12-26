@@ -65,7 +65,7 @@ def capture_candidate(controller, *, packages, principal_id, capsule_id,
         task_grant = freeze_task_grant_reference(task_grant)
         if not _automatic_name_available(packages, name):
             raise PermissionError("Exact approval is required for a published or active skill name")
-    for field, value, maximum in (("description", description, 512), ("procedure", procedure, 4096)):
+    for field, value, maximum in (("description", description, 512), ("procedure", procedure, 32768)):
         if (not isinstance(value, str) or not value.strip() or len(value) > maximum
                 or len(value.encode("utf-8")) > maximum * 4 or "\x00" in value):
             raise ValueError(f"{field} must be nonempty bounded text")

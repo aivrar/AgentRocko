@@ -97,8 +97,8 @@ def evaluate_skill_value(
     elif len(desc_str.strip()) < 12:
         issues.append("Description is very short and may not explain when to use this skill.")
         warn = True
-    if not proc_str.strip() or "\x00" in proc_str or len(proc_str) > 4096:
-        issues.append("Procedure must be non-empty bounded text (<= 4096 chars).")
+    if not proc_str.strip() or "\x00" in proc_str or len(proc_str) > 32768:
+        issues.append("Procedure must be non-empty bounded text (<= 32768 chars).")
         hard_reject = True
     else:
         proc_tokens = _tokens(proc_str)

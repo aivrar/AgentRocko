@@ -249,7 +249,7 @@ def test_capture_keeps_exact_output_and_source_but_never_activates_or_grants_too
 @pytest.mark.parametrize("override", [
     {"capsule_id": "worker-a"}, {"expected_revision": 999},
     {"expected_output_sha256": "0" * 64}, {"workload_id": "review-a"},
-    {"name": "../../secret"}, {"name": "con"}, {"procedure": "x" * 4097},
+    {"name": "../../secret"}, {"name": "con"}, {"procedure": "x" * 32769},
 ])
 def test_bad_or_changed_source_cannot_create_a_candidate(tmp_path, override):
     scenario, _ = _ready(tmp_path)

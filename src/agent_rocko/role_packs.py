@@ -40,6 +40,7 @@ MAX_ENTRY = 256 * 1024
 MAX_ARCHIVE = 4 * 1024 * 1024
 MAX_FILES = 128
 MAX_ITEMS = 50
+MAX_SKILL_PROCEDURE_CHARS = 32 * 1024
 PLAN_SECONDS = 900
 
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{1,62}[a-z0-9]")
@@ -300,7 +301,7 @@ def _skill_procedure(raw, item):
                                 or json.loads(lines[2][15:]) != " ".join(item["allowed_tools"])):
             raise ValueError("Skill tool list must match the pack manifest")
         text = body
-    return _bounded(text.strip(), "procedure", 4096)
+    return _bounded(text.strip(), "procedure", MAX_SKILL_PROCEDURE_CHARS)
 
 
 def _check_portable(text):
@@ -588,7 +589,7 @@ def _drafts(patterns, lessons, knowledge, packages, inbox, *, include_existing=F
         prefix = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:38].rstrip("-") or "craft"
         name = f"{prefix}-{_stable_id(source_kind, source_id)[:16]}"
         validate_candidate_name(name)
-        procedure = _truncate(procedure, 4096)
+        procedure = _truncate(procedure, MAX_SKILL_PROCEDURE_CHARS)
         identity = _digest(procedure.casefold().encode())
         if identity in text_hashes:
             return
