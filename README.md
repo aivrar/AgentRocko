@@ -63,14 +63,70 @@ Everything runs behind one local address (`127.0.0.1:10190`). Optional creative 
 
 Install any app directly from **Apps → Discover** inside Agent Rocko (or search [`topic:agent-rocko-app`](https://github.com/topics/agent-rocko-app) on GitHub). Each app runs in a sandboxed Canvas iframe with its own isolated SQLite database and optional GPU runtime, and reuses Agent Rocko's shared native libraries without duplicating multi-GB weights. Browse the visual showcase at [**agentrocko.com/projects/#rocko-apps**](https://agentrocko.com/projects/#rocko-apps).
 
-| | |
-| :---: | :---: |
-| <a href="https://github.com/aivrar/rocko-app-manager"><img src="https://raw.githubusercontent.com/aivrar/rocko-app-manager/main/docs/assets/hero.png" alt="Rocko App Manager" width="420" /></a><br />[**Rocko App Manager**](https://github.com/aivrar/rocko-app-manager) (`v1.2.0`) · [Wiki](https://github.com/aivrar/rocko-app-manager/wiki) · [Release](https://github.com/aivrar/rocko-app-manager/releases/latest) | <a href="https://github.com/aivrar/rocko-daw"><img src="https://raw.githubusercontent.com/aivrar/rocko-daw/main/docs/assets/hero.png" alt="Rocko DAW" width="420" /></a><br />[**Rocko DAW**](https://github.com/aivrar/rocko-daw) (`v0.3.0`) · [Wiki](https://github.com/aivrar/rocko-daw/wiki) · [Release](https://github.com/aivrar/rocko-daw/releases/latest) |
-| <a href="https://github.com/aivrar/rocko-3d-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-3d-studio/main/docs/assets/hero.png" alt="Rocko 3D Studio" width="420" /></a><br />[**Rocko 3D Studio**](https://github.com/aivrar/rocko-3d-studio) (`v0.3.0`) · [Wiki](https://github.com/aivrar/rocko-3d-studio/wiki) · [Release](https://github.com/aivrar/rocko-3d-studio/releases/latest) | <a href="https://github.com/aivrar/rocko-game-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-game-studio/main/docs/assets/hero.png" alt="Rocko Game Studio" width="420" /></a><br />[**Rocko Game Studio**](https://github.com/aivrar/rocko-game-studio) (`v0.2.0`) · [Wiki](https://github.com/aivrar/rocko-game-studio/wiki) · [Release](https://github.com/aivrar/rocko-game-studio/releases/latest) |
-| <a href="https://github.com/aivrar/rocko-cad-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-cad-studio/main/docs/assets/hero.png" alt="Rocko CAD Studio" width="420" /></a><br />[**Rocko CAD Studio**](https://github.com/aivrar/rocko-cad-studio) (`v0.2.0`) · [Wiki](https://github.com/aivrar/rocko-cad-studio/wiki) · [Release](https://github.com/aivrar/rocko-cad-studio/releases/latest) | <a href="https://github.com/aivrar/rocko-motion-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-motion-studio/main/docs/assets/hero.png" alt="Rocko Motion Studio" width="420" /></a><br />[**Rocko Motion Studio**](https://github.com/aivrar/rocko-motion-studio) (`v0.2.0`) · [Wiki](https://github.com/aivrar/rocko-motion-studio/wiki) · [Release](https://github.com/aivrar/rocko-motion-studio/releases/latest) |
-| <a href="https://github.com/aivrar/rocko-code-ide"><img src="https://raw.githubusercontent.com/aivrar/rocko-code-ide/main/docs/assets/hero.png" alt="Rocko Code IDE" width="420" /></a><br />[**Rocko Code IDE**](https://github.com/aivrar/rocko-code-ide) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-code-ide/wiki) · [Release](https://github.com/aivrar/rocko-code-ide/releases/latest) | <a href="https://github.com/aivrar/rocko-lora-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-lora-studio/main/docs/assets/hero.png" alt="Rocko LoRA Studio" width="420" /></a><br />[**Rocko LoRA Studio**](https://github.com/aivrar/rocko-lora-studio) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-lora-studio/wiki) · [Release](https://github.com/aivrar/rocko-lora-studio/releases/latest) |
-| <a href="https://github.com/aivrar/rocko-talking-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-talking-studio/main/docs/assets/hero.png" alt="Rocko Talking Studio" width="420" /></a><br />[**Rocko Talking Studio**](https://github.com/aivrar/rocko-talking-studio) (`v0.2.0`) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) | <a href="https://github.com/aivrar/rocko-torrent"><img src="https://raw.githubusercontent.com/aivrar/rocko-torrent/main/docs/assets/hero.png" alt="Rocko Torrent" width="420" /></a><br />[**Rocko Torrent**](https://github.com/aivrar/rocko-torrent) (`v0.1.2`) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
-| <a href="https://github.com/aivrar/rocko-train-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-train-studio/main/docs/assets/hero.png" alt="Rocko Train Studio" width="420" /></a><br />[**Rocko Train Studio**](https://github.com/aivrar/rocko-train-studio) (`v0.2.0`) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) | **6 Official MIT Skill Packs** ([`topic:agent-rocko-skill`](https://github.com/topics/agent-rocko-skill))<br />[GameDev](https://github.com/aivrar/rocko-gamedev-skills) · [3D Blender](https://github.com/aivrar/rocko-3d-blender-skills) · [Motion Video](https://github.com/aivrar/rocko-motion-video-skills) · [UI Craft `v1.1.0`](https://github.com/aivrar/rocko-ui-craft-skills) · [Gemini Dev `v1.1.0`](https://github.com/aivrar/rocko-gemini-dev-skills) · [Game Modding `v1.0.0`](https://github.com/aivrar/rocko-game-modding-skills) |
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-app-manager"><img src="https://raw.githubusercontent.com/aivrar/rocko-app-manager/main/docs/assets/hero.png" alt="Rocko App Manager" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-app-manager">Rocko App Manager</a></strong> (<code>v1.2.0</code>) · <a href="https://github.com/aivrar/rocko-app-manager/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-app-manager/releases/latest">Release</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-daw"><img src="https://raw.githubusercontent.com/aivrar/rocko-daw/main/docs/assets/hero.png" alt="Rocko DAW" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-daw">Rocko DAW</a></strong> (<code>v0.3.0</code>) · <a href="https://github.com/aivrar/rocko-daw/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-daw/releases/latest">Release</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-3d-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-3d-studio/main/docs/assets/hero.png" alt="Rocko 3D Studio" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-3d-studio">Rocko 3D Studio</a></strong> (<code>v0.3.0</code>) · <a href="https://github.com/aivrar/rocko-3d-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-3d-studio/releases/latest">Release</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-game-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-game-studio/main/docs/assets/hero.png" alt="Rocko Game Studio" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-game-studio">Rocko Game Studio</a></strong> (<code>v0.2.0</code>) · <a href="https://github.com/aivrar/rocko-game-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-game-studio/releases/latest">Release</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-cad-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-cad-studio/main/docs/assets/hero.png" alt="Rocko CAD Studio" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-cad-studio">Rocko CAD Studio</a></strong> (<code>v0.2.0</code>) · <a href="https://github.com/aivrar/rocko-cad-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-cad-studio/releases/latest">Release</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-motion-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-motion-studio/main/docs/assets/hero.png" alt="Rocko Motion Studio" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-motion-studio">Rocko Motion Studio</a></strong> (<code>v0.2.0</code>) · <a href="https://github.com/aivrar/rocko-motion-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-motion-studio/releases/latest">Release</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-code-ide"><img src="https://raw.githubusercontent.com/aivrar/rocko-code-ide/main/docs/assets/hero.png" alt="Rocko Code IDE" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-code-ide">Rocko Code IDE</a></strong> (<code>v0.1.0</code>) · <a href="https://github.com/aivrar/rocko-code-ide/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-code-ide/releases/latest">Release</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-lora-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-lora-studio/main/docs/assets/hero.png" alt="Rocko LoRA Studio" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-lora-studio">Rocko LoRA Studio</a></strong> (<code>v0.1.0</code>) · <a href="https://github.com/aivrar/rocko-lora-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-lora-studio/releases/latest">Release</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-talking-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-talking-studio/main/docs/assets/hero.png" alt="Rocko Talking Studio" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-talking-studio">Rocko Talking Studio</a></strong> (<code>v0.2.0</code>) · <a href="https://github.com/aivrar/rocko-talking-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-talking-studio/releases/latest">Release</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-torrent"><img src="https://raw.githubusercontent.com/aivrar/rocko-torrent/main/docs/assets/hero.png" alt="Rocko Torrent" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-torrent">Rocko Torrent</a></strong> (<code>v0.1.2</code>) · <a href="https://github.com/aivrar/rocko-torrent/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-torrent/releases/latest">Release</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-train-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-train-studio/main/docs/assets/hero.png" alt="Rocko Train Studio" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-train-studio">Rocko Train Studio</a></strong> (<code>v0.2.0</code>) · <a href="https://github.com/aivrar/rocko-train-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-train-studio/releases/latest">Release</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/topics/agent-rocko-skill"><img src="docs/assets/rocko-skill-packs-hero.png" alt="Rocko Official MIT Skill Packs" width="440" /></a><br />
+      <strong><a href="https://github.com/topics/agent-rocko-skill">6 Official MIT Skill Packs</a></strong> · <a href="https://github.com/aivrar/AgentRocko/wiki/Role-and-Skill-Packs">Wiki</a><br />
+      <a href="https://github.com/aivrar/rocko-gamedev-skills">GameDev</a> · <a href="https://github.com/aivrar/rocko-3d-blender-skills">3D Blender</a> · <a href="https://github.com/aivrar/rocko-motion-video-skills">Motion</a><br />
+      <a href="https://github.com/aivrar/rocko-ui-craft-skills">UI Craft</a> · <a href="https://github.com/aivrar/rocko-gemini-dev-skills">Gemini Dev</a> · <a href="https://github.com/aivrar/rocko-game-modding-skills">Modding</a>
+    </td>
+  </tr>
+</table>
 
 | App | Version | What it does | Links |
 | --- | --- | --- | --- |
