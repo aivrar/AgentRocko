@@ -10374,3 +10374,84 @@ html[data-secondary-tabs="hide"] .apps-focus-tabs {
     min-height: 360px;
   }
 }
+
+.role-packs-card {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.role-packs-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.65rem;
+}
+
+.role-packs-field {
+  display: grid;
+  flex: 0 1 auto;
+  min-width: min(12rem, 100%);
+  max-width: 100%;
+  gap: 0.3rem;
+}
+
+.role-packs-field :is(input, select) {
+  width: 100%;
+  max-width: 100%;
+  min-height: 2.25rem;
+}
+
+.role-packs-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.role-packs-status:empty {
+  display: none;
+}
+
+.role-packs-controls [aria-pressed="true"],
+.role-packs-ready {
+  font-weight: 700;
+}
+
+.role-packs-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+
+.role-packs-facts dt {
+  color: var(--text-muted);
+}
+
+.role-packs-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.role-packs-draft {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-block: 0.65rem;
+}
+
+.role-packs-draft summary {
+  cursor: pointer;
+}
+
+.role-packs-procedure {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.role-packs-repositories {
+  display: grid;
+  gap: 0.65rem;
+  padding-inline-start: 1.5rem;
+}

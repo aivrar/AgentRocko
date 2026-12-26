@@ -3392,11 +3392,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                       storage_cleanup.speech_batch_owner_state(vme_speech_runtime)))
                 except Exception:  # noqa: BLE001 - left unbound: the registry answers capability.unavailable
                     storage_bindings, storage_service = (), None
+                from .role_packs import RolePacksHost
+                from .rocko_apps_host import (
+                    build_connector_github_publisher, build_connector_github_searcher, build_connector_role_pack_fetcher,
+                )
+
+                role_packs_host = RolePacksHost(
+                    composition.state_root / "role_packs",
+                    github_publisher=(build_connector_github_publisher(connector_manager)
+                                      if connector_manager is not None else None),
+                    github_searcher=(build_connector_github_searcher(connector_manager)
+                                     if connector_manager is not None else None),
+                    github_private_fetcher=(build_connector_role_pack_fetcher(connector_manager)
+                                            if connector_manager is not None else None),
+                )
                 try:
                     from .rocko_apps_host import (
                         RockoAppsHost,
-                        build_connector_github_publisher,
-                        build_connector_github_searcher,
                         build_resource_broker_gpu_hooks,
                     )
                     from .rocko_apps_application_services import build_rocko_apps_application_service_bindings
@@ -3536,6 +3548,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         *build_orchestrator_application_service_bindings(
                             orchestrator_fabric,
                             workflow_runtime=workflow_runtime,
+                            role_packs_host=role_packs_host,
                         ),
                         *control_bindings,
                         build_browser_control_application_service_binding(

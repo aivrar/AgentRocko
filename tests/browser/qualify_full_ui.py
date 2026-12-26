@@ -66,7 +66,7 @@ EXPECTED_NAVIGATION = (
     (
         "work",
         "Work",
-        ("active", "orchestrators", "workers", "schedules", "inbox", "history"),
+        ("active", "orchestrators", "workers", "schedules", "inbox", "history", "role_packs"),
     ),
     (
         "create",

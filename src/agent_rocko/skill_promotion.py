@@ -44,6 +44,7 @@ def promote_from_source(
     procedure: str,
     is_person: bool = False,
     approved_card: bool = False,
+    allowed_tools: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Promote an auto-lesson, shared lesson, or mined archive pattern into an inert skill candidate.
 
@@ -146,9 +147,16 @@ def promote_from_source(
         "value_check_warning_sha256": vc["warning_sha256"],
         "status": "inert_candidate",
     }
+    tools_field = ""
+    if allowed_tools:
+        if (len(allowed_tools) > 128 or len(set(allowed_tools)) != len(allowed_tools)
+                or any(not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool) for tool in allowed_tools)):
+            raise ValueError("allowed_tools must contain unique portable tool names")
+        tools_field = "\nallowed-tools: " + json.dumps(" ".join(allowed_tools))
     document = (
         "---\nname: " + name
         + "\ndescription: " + json.dumps(description)
+        + tools_field
         + "\nmetadata: " + _canonical_json(metadata).decode("utf-8")
         + "\n---\n\n"
         + "Proposed procedure promoted from " + source_kind

@@ -201,6 +201,7 @@ _UI_ASSET_SPECS = {
     "/ui/on-demand-setup.js": ("on-demand-setup.js", "text/javascript; charset=utf-8"),
     "/ui/media-picker.js": ("media-picker.js", "text/javascript; charset=utf-8"),
     "/ui/page-guides.js": ("page-guides.js", "text/javascript; charset=utf-8"),
+    "/ui/role-packs-panel.js": ("role-packs-panel.js", "text/javascript; charset=utf-8"),
     "/ui/media-thumbnails.js": ("media-thumbnails.js", "text/javascript; charset=utf-8"),
     "/ui/welcome-workspace.js": ("welcome-workspace.js", "text/javascript; charset=utf-8"),
     "/ui/setup-hardware.js": ("setup-hardware.js", "text/javascript; charset=utf-8"),

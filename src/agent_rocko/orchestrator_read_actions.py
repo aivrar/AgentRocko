@@ -91,6 +91,10 @@ HISTORY_READ_ACTIONS = (
     "shared_lessons_facets",
     "shared_lessons_policy",
     "mine_skills",
+    "distill_skills_preview",
+    "role_packs_list",
+    "role_packs_seasoning",
+    "role_packs_search_github",
 )
 
 

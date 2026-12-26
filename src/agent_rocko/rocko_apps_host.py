@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import sqlite3
@@ -2694,6 +2695,83 @@ def invoke(tool: str, arguments: dict, context: dict) -> dict:
 """
 
 
+def _publish_role_pack_tree(adapter, token, payload, *, owner, repo, repository):
+    """Publish one exact pack tree, preserving the previous version as a Git tag."""
+    from .connectors.providers import ConnectorNotFoundError
+
+    headers = adapter._headers(token)
+    slug = f"{owner}/{repo}"
+    expected_repo = payload.get("expected_repository")
+    expected_sha = payload.get("expected_commit_sha")
+    if expected_repo and expected_repo.casefold() != slug.casefold():
+        raise PermissionError("The connected GitHub account differs from the pack's publisher")
+    if repository and not expected_repo:
+        raise ValueError("That GitHub repository already exists. Choose a new repository name.")
+    if expected_repo and not repository:
+        raise ValueError("The previously published repository could not be found")
+    private = payload["visibility"] == "private"
+    args = {"owner": owner, "repo": repo}
+    if not repository:
+        repository = adapter.execute("create_repository", token, {
+            **args, "private": private, "description": payload["description"][:350],
+            "initialize": True,
+        })
+        payload["save_destination"](slug, None)
+    if repository.get("private") is not private:
+        raise PermissionError("GitHub repository visibility differs from the reviewed visibility")
+    branch = str(repository.get("default_branch") or "main")
+    base = adapter._repository_url(owner, repo)
+    parent = adapter._branch_sha(headers, base, branch, attempts=1 if expected_sha else 3)
+    if not expected_sha:
+        payload["save_destination"](slug, parent)
+    tag = "v" + payload["role_pack_version"]
+    tag_url = f"{base}/git/ref/tags/{tag}"
+    existing_tag = None
+    try:
+        _, existing_tag, _ = adapter.api.request("GET", tag_url, headers=headers)
+    except ConnectorNotFoundError:
+        pass
+    if existing_tag and (not expected_sha or expected_sha == parent):
+        raise ValueError("That GitHub version tag already exists")
+
+    def post(path, value):
+        _, result, _ = adapter.api.request("POST", base + path, headers=headers, json_body=value)
+        return result
+
+    def git_sha(reply):
+        sha = reply.get("sha")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError("GitHub did not return a full commit or tree SHA")
+        return sha
+
+    paths = payload["file_contents"]
+    tree = git_sha(post("/git/trees", {"tree": [
+        {"path": item["path"], "mode": "100644", "type": "blob", "content": item["content_bytes"].decode()}
+        for item in paths
+    ]}))
+    if expected_sha and parent != expected_sha:
+        # Recover a request interrupted after the branch update, with the same reviewed tree.
+        _, current, _ = adapter.api.request("GET", f"{base}/git/commits/{parent}", headers=headers)
+        parents = current.get("parents") or []
+        if (len(parents) != 1 or parents[0].get("sha") != expected_sha
+                or (current.get("tree") or {}).get("sha") != tree
+                or current.get("message") != payload["commit_message"]):
+            raise ValueError("GitHub branch changed after the last pack publication")
+        sha = parent
+    else:
+        sha = git_sha(post("/git/commits", {
+            "message": strip_ai_contributor_trailers(payload["commit_message"]),
+            "tree": tree, "parents": [parent],
+        }))
+        adapter.api.request("PATCH", f"{base}/git/refs/heads/{urllib.parse.quote(branch, safe='')}",
+                            headers=headers, json_body={"sha": sha, "force": False})
+    adapter.execute("update_repository", token, {**args, "topics": [payload["topic"]]})
+    tagged = existing_tag or post("/git/refs", {"ref": f"refs/tags/{tag}", "sha": sha})
+    if (tagged.get("ref") != f"refs/tags/{tag}" or (tagged.get("object") or {}).get("sha") != sha):
+        raise ValueError("GitHub did not confirm the pack version tag")
+    return {"repository": slug, "commit_sha": sha, "tag": tag, "topics": [payload["topic"]]}
+
+
 def build_connector_github_publisher(
     connector_manager: Any,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
@@ -2742,12 +2820,17 @@ def build_connector_github_publisher(
         ).strip()
         topic = str(payload.get("topic") or DEFAULT_GITHUB_TOPIC).strip().lower()
 
+        if payload.get("role_pack_version"):
+            owner = adapter._authenticated_login(adapter._headers(token))
         existing = adapter.execute("get_repository", token, {"owner": owner, "repo": repo_name})
         existing_repo = (
             existing.get("repository")
             if isinstance(existing.get("repository"), Mapping)
             else None
         )
+        if payload.get("role_pack_version"):
+            return _publish_role_pack_tree(adapter, token, payload, owner=owner, repo=repo_name,
+                                           repository=existing_repo)
         if existing.get("found") is False or not existing_repo:
             created = adapter.execute(
                 "create_repository",
@@ -2816,12 +2899,41 @@ def build_connector_github_publisher(
     return _publish
 
 
+def build_connector_role_pack_fetcher(connector_manager):
+    """Resolve a private pack for the person with the connected account."""
+    from .connectors.core import ConnectorError
+
+    def fetch(url):
+        owner, repo, ref = parse_github_app_url(url)
+        try:
+            connection = connector_manager._select_connection("github", "")
+            token = connector_manager._access_token(connection)
+            adapter = connector_manager._adapter("github")
+            headers = adapter._headers(token)
+            base = adapter._repository_url(owner, repo)
+            ref = ref or adapter._default_branch(headers, base)
+            _, commit, _ = adapter.api.request(
+                "GET", f"{base}/commits/{urllib.parse.quote(ref, safe='')}", headers=headers,
+            )
+            sha = commit.get("sha")
+            if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                raise ValueError("GitHub did not resolve an exact pack commit")
+            _, raw, _ = adapter.api.request_one_redirect_bytes(
+                "GET", f"{base}/zipball/{sha}", headers=headers, redirect_host_suffixes=("codeload.github.com",),
+            )
+            return raw, f"{owner}/{repo}", sha
+        except ConnectorError:
+            return None
+
+    return fetch
+
+
 def build_connector_github_searcher(
     connector_manager: Any,
-) -> Callable[[str, int, int], dict[str, Any] | None]:
-    """Search topic:agent-rocko-app via connected GitHub account when available, returning None for public fallback."""
+) -> Callable[..., dict[str, Any] | None]:
+    """Search through the connected account when available, or return None for public fallback."""
 
-    def _search(query: str, page: int, limit: int) -> dict[str, Any] | None:
+    def _search(query: str, page: int, limit: int, *, topic: str = DEFAULT_GITHUB_TOPIC) -> dict[str, Any] | None:
         if connector_manager is not None:
             try:
                 conn = connector_manager._select_connection("github", "")
@@ -2831,7 +2943,7 @@ def build_connector_github_searcher(
                     "search_repositories",
                     token,
                     {
-                        "topic": DEFAULT_GITHUB_TOPIC,
+                        "topic": topic,
                         "query": query,
                         "page": page,
                         "limit": limit,
@@ -2839,7 +2951,7 @@ def build_connector_github_searcher(
                 )
                 return {
                     "untrusted": True,
-                    "topic": DEFAULT_GITHUB_TOPIC,
+                    "topic": topic,
                     "query": query,
                     "items": list(res.get("results") or []),
                     "total_count": int(res.get("total_count") or 0),

@@ -2268,6 +2268,12 @@ function createManageRenderer(deps) {
         ["Delegation depth", capsule.can_create_children ? capsule.max_descendant_depth : 0, "How many levels of agents it can create"]
       ]);
 
+      if (deps.openRolePacks) {
+        const distill = button("Distill Skills & Role Pack");
+        distill.addEventListener("click", () => deps.openRolePacks(capsule.capsule_id));
+        root.append(distill);
+      }
+
       const identity = sectionPanel("IDENTITY", "Agent information");
       identity.append(definitionList([
         ["Agent", capsule.capsule_id], ["Session", resolved.sessionId], ["Name", capsule.name],

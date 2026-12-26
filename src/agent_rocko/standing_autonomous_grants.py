@@ -1043,6 +1043,7 @@ class StandingAutonomousGrantAuthority:
             _permits_own_memory_save,
             _retires_agents,
             requires_local_tool_approval,
+            role_pack_effect_requires_card,
         )
 
         if (
@@ -1050,6 +1051,7 @@ class StandingAutonomousGrantAuthority:
             or invocation.tool_id in STANDING_FORBIDDEN_TOOLS
             or requires_local_tool_approval(invocation)
             or _retires_agents(invocation)
+            or role_pack_effect_requires_card(invocation)
             or self.task_authority._changes_person_only(invocation, payload)
         ):
             return False

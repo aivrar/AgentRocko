@@ -7,7 +7,7 @@ test('every current page has a readable orientation using canonical navigation m
   const source=readFileSync(new URL('../../src/agent_rocko/ui/app.js',import.meta.url),'utf8');
   const start=source.indexOf('const NAVIGATION = ['),end=source.indexOf('\n];',start)+3;
   const nav=vm.runInNewContext(source.slice(start,end)+';NAVIGATION',{}, {timeout:1000});
-  const tabs=nav.flatMap(g=>g.items.flatMap(w=>w.tabs));assert.equal(tabs.length,60);
+  const tabs=nav.flatMap(g=>g.items.flatMap(w=>w.tabs));assert.equal(tabs.length,61);
   for(const tab of tabs){assert.ok(tab.title.length>5);assert.ok(tab.description.length>40);assert.doesNotMatch(tab.description,/truthful data plane|bounded|canonical|authoritative|capsule|provenance/i);}
 });
 test('page help is optional, keyboard dismissible and uses text content',()=>{

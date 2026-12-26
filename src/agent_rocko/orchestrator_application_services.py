@@ -28,6 +28,10 @@ from .workflow_delivery_origin import resolve_workflow_continuation
 from .chat_activity import activity_event
 from .chat_secret_guard import detect_unvaulted_secret
 from .orchestrator_read_actions import HISTORY_READ_ACTIONS, visible_read_actions
+from .role_packs_application import (
+    PACK_MANAGEMENT_FIELDS, PACK_READ_ACTIONS, manage_role_packs, read_role_packs,
+)
+from .role_packs import RolePacksHost
 from .workflow_directory import workflow_directory_page
 from .history_pages import encoded_size
 from .model_provider import ModelExecutionCancelled, ModelProviderError, ModelRoute
@@ -374,6 +378,7 @@ _PERSON_ONLY_MANAGEMENT_ACTIONS = ("propose_skill_candidate", "admit_failure_cas
 # The published management action contract is also the pure mediated preflight source.
 ORCHESTRATOR_MANAGEMENT_ACTIONS = (
     "capabilities",
+    *PACK_MANAGEMENT_FIELDS,
     "archive_skill_candidate",
     "delete_skill_candidate",
     "capture_skill_candidate",
@@ -763,11 +768,14 @@ def build_orchestrator_application_service_bindings(
     fabric: OrchestratorFabric,
     *,
     workflow_runtime: BoundedWorkflowRuntime | None = None,
+    role_packs_host: RolePacksHost | None = None,
 ) -> tuple[ApplicationServiceBinding, ...]:
     """Expose H3, self-awareness, history, and H4 gap assessment on port 10190."""
 
     if not isinstance(fabric, OrchestratorFabric):
         raise TypeError("fabric must be an OrchestratorFabric")
+    if role_packs_host is None:
+        role_packs_host = RolePacksHost(fabric.state_root / "role_packs")
     if workflow_runtime is None:
         workflow_runtime = BoundedWorkflowRuntime(
             OrchestrationWorkflowController(fabric),
@@ -1645,6 +1653,11 @@ def build_orchestrator_application_service_bindings(
                 action=action,
                 payload=payload,
             )
+            if action in PACK_MANAGEMENT_FIELDS:
+                principal = context.principal
+                person = (_person_call(context) and principal.authenticated and not principal.remote
+                          and (principal.principal_id == "user" or principal.principal_id.startswith("first-party-ui:")))
+                return manage_role_packs(role_packs_host, fabric, agent_profiles, context, payload, is_person=person)
             if action in _CANDIDATE_DISPOSAL_ACTIONS:
                 from .skill_candidate_inventory import archive_candidate, delete_candidate
                 # parity-1: the person (as before), or a model's own effect call the executor approved. Any other
@@ -2345,6 +2358,8 @@ def build_orchestrator_application_service_bindings(
                 # parity-1: every action is a model's too (candidate disposal no longer the person's only).
                 return {
                     "actions": _discoverable_actions(context),
+                    "role_pack_action_fields": {action: sorted(fields)
+                                                for action, fields in PACK_MANAGEMENT_FIELDS.items()},
                     "master_capsule_id": fabric.master_capsule_id,
                     "single_graph_authority": True,
                     "single_resource_broker": True,
@@ -3064,7 +3079,8 @@ def build_orchestrator_application_service_bindings(
         if action == "approve":
             from .mediated_tool_contracts import MediatedToolPermissionDenied
             from .task_execution_authorization import (
-                _CARD_ONLY_ACTION_TOOLS, _card_only_payload, requires_local_card_approval, requires_local_tool_approval)
+                _CARD_ONLY_ACTION_TOOLS, _card_only_payload, requires_local_card_approval,
+                requires_local_tool_approval, role_pack_effect_requires_card)
             from .task_workspace_authorization import _local_user
             from .upstream_bugfix_contribution import (
                 COMMENT_DISCUSSION_ACTION, CONTRIBUTE_ACTION, REPORT_BUG_ACTION, SET_PREFERENCES_ACTION)
@@ -3102,7 +3118,7 @@ def build_orchestrator_application_service_bindings(
                                                   status=409)
                 if not contribution and expected_plan_hash is not None:
                     raise ValueError("expected_plan_hash only applies to an upstream contribution")
-                return upstream_card
+                return upstream_card or role_pack_effect_requires_card(invocation)
 
             _fields(
                 payload,
@@ -3903,6 +3919,8 @@ def build_orchestrator_application_service_bindings(
     ) -> Mapping[str, Any]:
         try:
             action = _text(payload.get("action", "status"), "action", maximum=32)
+            if action in PACK_READ_ACTIONS:
+                return read_role_packs(role_packs_host, fabric, context, payload)
             if action in {"shared_lessons_search", "shared_lessons_facets", "shared_lessons_policy"}:
                 if action == "shared_lessons_policy":
                     _fields(payload, {"action"})
@@ -4005,6 +4023,7 @@ def build_orchestrator_application_service_bindings(
                 _fields(payload, {"action"})
                 return {
                     "actions": list(HISTORY_READ_ACTIONS),
+                    "role_pack_action_fields": {action: sorted(fields) for action, fields in PACK_READ_ACTIONS.items()},
                     "permission_scoped": True,
                     "canonical_receipts": True,
                 }

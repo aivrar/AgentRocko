@@ -173,7 +173,8 @@ const NAVIGATION = [
           { id: "workers", label: "Workers & reviews", title: "Workers and reviews", description: "See worker assignments and independent checks. Open a record to inspect its result and status.", includes: ["Execution ownership", "Review decisions", "Evidence and receipts"] },
           { id: "schedules", label: "Schedules", title: "Schedule work", description: "See saved schedules, their next run and assigned agents. Review changes to a schedule before applying them.", includes: ["Schedule definitions", "Next dispatch", "Goal and owner graph"] },
           { id: "inbox", label: "Inbox", title: "Agent messages", description: "Read the selected agent’s inbox. Use older-message controls to page back. Messages belong to each agent, rather than one shared inbox.", includes: ["Newest selected-capsule page", "Older-message cursor", "Typed payload and artifact references"] },
-          { id: "history", label: "History", title: "Find older work", description: "Search saved work you have permission to read, then open a match to recall its contents. An empty search does not mean the history was deleted.", includes: ["Cross-orchestrator search", "Exact evidence recall", "Stream, sequence, and receipt proof"] }
+          { id: "history", label: "History", title: "Find older work", description: "Search saved work you have permission to read, then open a match to recall its contents. An empty search does not mean the history was deleted.", includes: ["Cross-orchestrator search", "Exact evidence recall", "Stream, sequence, and receipt proof"] },
+          { id: "role_packs", label: "Role Packs", title: "Distill skills and share role packs", description: "Turn saved agent work into reusable skills, track role readiness, export sanitized packs, or install community roles and skill packs from GitHub.", includes: ["Session-to-skills distiller", "Seasoning and milestone updates", "GitHub and zip role packs"] }
         ]
       }
     ]
@@ -373,6 +374,7 @@ const uiState = {
   masterCapsuleId: null,
   selectedCapsuleId: null,
   selectedCapsuleIdentity: null,
+  rolePacksCapsuleId: null,
   pendingCanvasFile: null,
   agentLookupDraft: "",
   agentLookupOpen: false,
@@ -11466,6 +11468,10 @@ const modelWorkspaceRenderers = lazyWorkspaceFactory(() => import("./model-works
 const orchestratorWorkspaceRenderers = lazyWorkspaceFactory(() => import("./orchestrator-workspaces.js"), "createOrchestratorWorkspaceRenderers", {
   panel: () => elements.workspacePanel,
   getSelectedCapsuleId: () => uiState.selectedCapsuleId,
+  openRolePacks: (capsuleId) => {
+    uiState.rolePacksCapsuleId = capsuleId;
+    navigate("work", "role_packs");
+  },
   getSelectedWorkflowId: (capsuleId) => uiState.workflowToView?.capsuleId === capsuleId
     ? uiState.workflowToView.workflowId : "",
   selectWorkflow: (capsuleId, workflowId) => { uiState.workflowToView = { capsuleId, workflowId }; },
@@ -11570,6 +11576,14 @@ const welcomeWorkspaceRenderer = lazyWorkspaceFactory(() => import("./welcome-wo
   }
 });
 
+const rolePacksRenderer = lazyWorkspaceFactory(() => import("./role-packs-panel.js"), "createRolePacksPanel", {
+  panel: () => elements.workspacePanel,
+  applicationClient,
+  getRoles: () => uiState.capsules.map(({ capsule_id: id, name }) => ({ id, name })),
+  getSelectedRole: () => uiState.rolePacksCapsuleId || uiState.selectedCapsuleId,
+  selectRole: (capsuleId) => { uiState.rolePacksCapsuleId = capsuleId; }
+});
+
 const MOUNTED_WORKSPACE_RENDERERS = new Map([
   ["welcome.start", welcomeWorkspaceRenderer],
   ["home.overview", renderHome],
@@ -11579,6 +11593,7 @@ const MOUNTED_WORKSPACE_RENDERERS = new Map([
   ["work.schedules", workOperationsWorkspaceRenderers.schedules],
   ["work.inbox", renderWorkInbox],
   ["work.history", workOperationsWorkspaceRenderers.history],
+  ["work.role_packs", rolePacksRenderer],
   ["operations.overview", renderOperationsOverview],
   ["operations.observe", renderOperationsObserve],
   ["operations.evaluate", workOperationsWorkspaceRenderers.evaluate],
