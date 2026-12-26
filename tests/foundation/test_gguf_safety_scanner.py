@@ -337,6 +337,12 @@ class OptionalEcosystemPacksTest(_TempFiles):
             "audio.overtone": ("fakerybakery/overtone", "Apache-2.0"),
             "research.agent_reach": ("Panniantong/Agent-Reach", "MIT"),
             "research.magic_scraper": ("Abomination81/magic-scraper", "MIT"),
+            "render.ashen_core": ("nkieswetter/ashen-engine", "Apache-2.0"),
+            "render.raea": ("shinyobjectz/raea", "FSL-1.1-ALv2"),
+            "video.openmontage": ("OpenMontageInc/OpenMontage", "AGPL-3.0"),
+            "video.bloodshot": ("anomalyco/bloodshot", "MIT"),
+            "computer_use.noca": ("NVIDIA/NOCA", "Apache-2.0"),
+            "browser.blood_browser": ("context-dot-dev/blood-browser", "MIT"),
         }
         packs = list_optional_ecosystem_packs(self.root)
         self.assertEqual({pack["pack_id"]: (pack["repository"], pack["license"]) for pack in packs}, expected)

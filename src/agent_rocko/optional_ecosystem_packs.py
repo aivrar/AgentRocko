@@ -39,6 +39,30 @@ _PACKS = {
         "Abomination81/magic-scraper", "MIT",
         "Local resumable extraction of structured web data to JSON or CSV.",
     ),
+    "render.ashen_core": _Pack(
+        "nkieswetter/ashen-engine", "Apache-2.0",
+        "Lightweight Python 3.14 ModernGL offscreen cinematic 3D renderer (Apache-2.0 code, CC-BY-4.0 sample art; preserve NOTICE).",
+    ),
+    "render.raea": _Pack(
+        "shinyobjectz/raea", "FSL-1.1-ALv2",
+        "Opt-in React/TypeScript + Rust/Bevy local GPU renderer for video, motion graphics, 3D, and games (FSL-1.1-ALv2, converts to Apache-2.0 after 2 years).",
+    ),
+    "video.openmontage": _Pack(
+        "OpenMontageInc/OpenMontage", "AGPL-3.0",
+        "Opt-in user-installed agentic AI video production pipeline (AGPL-3.0, kept strictly outside MIT core).",
+    ),
+    "video.bloodshot": _Pack(
+        "anomalyco/bloodshot", "MIT",
+        "Opt-in code-first film studio runner written in Blood (MIT).",
+    ),
+    "computer_use.noca": _Pack(
+        "NVIDIA/NOCA", "Apache-2.0",
+        "Opt-in NVIDIA Open Computer Agent for isolated desktop, browser, and terminal automation (Apache-2.0).",
+    ),
+    "browser.blood_browser": _Pack(
+        "context-dot-dev/blood-browser", "MIT",
+        "Opt-in single-file headless browser with MCP/Playwright compatibility (MIT).",
+    ),
 }
 
 
