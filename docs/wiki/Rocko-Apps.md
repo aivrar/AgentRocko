@@ -11,7 +11,7 @@ Flagship starter app: **[`aivrar/rocko-app-manager`](https://github.com/aivrar/r
 
 ---
 
-## Official Rocko Apps Catalog (7 MIT Apps)
+## Official Rocko Apps Catalog (8 MIT Apps)
 
 Browse the visual showcase at [**agentrocko.com/projects/#rocko-apps**](https://agentrocko.com/projects/#rocko-apps) or install any app directly from **Apps → Discover** inside Agent Rocko:
 
@@ -24,6 +24,7 @@ Browse the visual showcase at [**agentrocko.com/projects/#rocko-apps**](https://
 | **Rocko Talking Studio** | `v0.1.0` | Tier 2 · Overlay | Audio-driven lip-sync & talking-head video creator wrapping `TMElyralab/MuseTalk` with TTS & VME handoff | [Repo](https://github.com/aivrar/rocko-talking-studio) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) |
 | **Rocko Torrent** | `v0.1.1` | Tier 2 · Overlay | BitTorrent & open-weight AI model downloader with multi-source search (PirateFace, NostrFace, AcademicTorrents, Internet Archive, Torznab), magnet/`.torrent` support, optional seeding, and SHA-256 verification | [Repo](https://github.com/aivrar/rocko-torrent) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
 | **Rocko Train Studio** | `v0.1.0` | Tier 2 · Overlay | Full-spectrum local model & adapter trainer (LLM QLoRA/DoRA/DPO/GRPO, VLM, ACE-Step 1.5 music LoRA, TTS, Whisper, diffusion, embeddings) with live VRAM budgets & GGUF LoRA export | [Repo](https://github.com/aivrar/rocko-train-studio) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) |
+| **Rocko Code IDE** | `v0.1.0` | Tier 2 · Full Isolation | VS Code-inspired co-driven codebase workbench for humans and orchestrators/workers — live unified & split diffs, SHA-256 locking, local Git, diagnostics, allow-listed runner, and Stage 2 MIT OpenVSCode Server status | [Repo](https://github.com/aivrar/rocko-code-ide) · [Wiki](https://github.com/aivrar/rocko-code-ide/wiki) · [Release](https://github.com/aivrar/rocko-code-ide/releases/latest) |
 
 ---
 
@@ -98,6 +99,9 @@ All steps below were executed end-to-end against a live Agent Rocko instance (`h
 5. **Canvas sandbox, isolated SQLite & conflict guard:**
    - `GET /apps/rocko-app-manager/` → `200` (`6,749` bytes, `X-Frame-Options: SAMEORIGIN`, app-scoped dynamic-origin CSP); main UI `/ui/apps-panel.js` kept strict `X-Frame-Options: DENY`.
    - `invoke` `save_workspace_state` → `200` (`rev 1 → 2`, `actor: You`), stale `expected_revision` returned `409 apps.revision_conflict`.
+6. **Live Tier 2 Full-Isolation Co-Drive App (`Rocko Code IDE v0.1.0`, 2026-12-26):**
+   - `preflight` + `install` via `RockoAppsHost` → `200`, `8/8` installed official apps `ready`; `39/39` stdlib unit & UI tests green (`0` `ResourceWarning`s), GitHub CI run `51884517058` green, live `search_github` + GitHub `preflight` (`03398ba8`) verified straight from `aivrar/rocko-code-ide`.
+   - All `14/14` IDE tools verified live (`workspace_list`, `vscode_server_status`, `workspace_open`, `file_write`, `tree_list`, `file_read`, `file_patch` + stale SHA `file.conflict` block, `file_manage`, `code_search`, `diagnostics_check`, `command_run`, `git_status`, `git_action`, `ide_session_state`) and Playwright Canvas render passed with `0` console, page, or HTTP errors.
 
 ### Not yet proven on live hardware
 

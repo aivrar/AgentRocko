@@ -18,7 +18,7 @@
 
   <p>
     <a href="https://agentrocko.com/"><strong>Website</strong></a> ·
-    <a href="https://agentrocko.com/projects/#rocko-apps"><strong>7 Rocko Apps</strong></a> ·
+    <a href="https://agentrocko.com/projects/#rocko-apps"><strong>8 Rocko Apps</strong></a> ·
     <a href="https://agentrocko.com/manual/"><strong>User Manual</strong></a> ·
     <a href="https://github.com/aivrar/AgentRocko/releases/latest"><strong>Download Windows <code>.exe</code></strong></a> ·
     <a href="https://github.com/aivrar/AgentRocko/wiki"><strong>Usage Wiki</strong></a> ·
@@ -34,7 +34,7 @@
 
 - **Coordinate full AI teams, not one chat box:** Drive Claude Code, Codex, and local LLMs (vLLM, SGLang, llama.cpp, LM Studio) across parallel specialist roles with cross-model review, Multi-Head Consensus, and human **Approval Cards** before any file, command, or GitHub write lands.
 - **Built-in multi-GPU creative studio:** Generate speech & voice conversion, ComfyUI images/video, AI music, and beat-synced videos from one local loopback UI (`http://127.0.0.1:10190`).
-- **Plug-and-play Rocko Apps:** Drop in **7 official MIT isolated Canvas apps** (App Manager, DAW, 3D Studio, LoRA Studio, Talking Studio, Torrent, and Train Studio) that you and your agents co-drive together — reusing shared GPU libraries with zero bloat added to the core.
+- **Plug-and-play Rocko Apps:** Drop in **8 official MIT isolated Canvas apps** (App Manager, DAW, 3D Studio, LoRA Studio, Talking Studio, Torrent, Train Studio, and Code IDE) that you and your agents co-drive together — reusing shared GPU libraries with zero bloat added to the core.
 - **Portable & self-fixing:** One movable folder runs on both Windows (WSL2 + WebView2) and Linux (rootless Podman). Rocko can diagnose its own bugs, run tests in an isolated copy, and offer an approval-gated fix PR.
 
 ## Quick Start
@@ -57,7 +57,7 @@ Everything runs behind one local address (`127.0.0.1:10190`). Optional creative 
 | **Workflows & Independent Reviews** | **Creator Studio (Speech, Image, Video, Music)** |
 | ![Multi-agent workflows](docs/screenshots/04-workflows-multi-agent.png) | ![Creator Studio](docs/screenshots/12-create-studio.png) |
 
-## Plug-and-Play Rocko Apps (7 Official MIT Apps)
+## Plug-and-Play Rocko Apps (8 Official MIT Apps)
 
 Install any app directly from **Apps → Discover** inside Agent Rocko (or search [`topic:agent-rocko-app`](https://github.com/topics/agent-rocko-app) on GitHub). Each app runs in a sandboxed Canvas iframe with its own isolated SQLite database and optional GPU runtime, and reuses Agent Rocko's shared native libraries without duplicating multi-GB weights. Browse the visual showcase at [**agentrocko.com/projects/#rocko-apps**](https://agentrocko.com/projects/#rocko-apps).
 
@@ -66,11 +66,7 @@ Install any app directly from **Apps → Discover** inside Agent Rocko (or searc
 | <a href="https://github.com/aivrar/rocko-app-manager"><img src="https://raw.githubusercontent.com/aivrar/rocko-app-manager/main/docs/assets/hero.png" alt="Rocko App Manager" width="420" /></a><br />[**Rocko App Manager**](https://github.com/aivrar/rocko-app-manager) (`v1.2.0`) · [Wiki](https://github.com/aivrar/rocko-app-manager/wiki) · [Release](https://github.com/aivrar/rocko-app-manager/releases/latest) | <a href="https://github.com/aivrar/rocko-daw"><img src="https://raw.githubusercontent.com/aivrar/rocko-daw/main/docs/assets/hero.png" alt="Rocko DAW" width="420" /></a><br />[**Rocko DAW**](https://github.com/aivrar/rocko-daw) (`v0.2.3`) · [Wiki](https://github.com/aivrar/rocko-daw/wiki) · [Release](https://github.com/aivrar/rocko-daw/releases/latest) |
 | <a href="https://github.com/aivrar/rocko-3d-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-3d-studio/main/docs/assets/hero.png" alt="Rocko 3D Studio" width="420" /></a><br />[**Rocko 3D Studio**](https://github.com/aivrar/rocko-3d-studio) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-3d-studio/wiki) · [Release](https://github.com/aivrar/rocko-3d-studio/releases/latest) | <a href="https://github.com/aivrar/rocko-lora-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-lora-studio/main/docs/assets/hero.png" alt="Rocko LoRA Studio" width="420" /></a><br />[**Rocko LoRA Studio**](https://github.com/aivrar/rocko-lora-studio) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-lora-studio/wiki) · [Release](https://github.com/aivrar/rocko-lora-studio/releases/latest) |
 | <a href="https://github.com/aivrar/rocko-talking-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-talking-studio/main/docs/assets/hero.png" alt="Rocko Talking Studio" width="420" /></a><br />[**Rocko Talking Studio**](https://github.com/aivrar/rocko-talking-studio) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) | <a href="https://github.com/aivrar/rocko-torrent"><img src="https://raw.githubusercontent.com/aivrar/rocko-torrent/main/docs/assets/hero.png" alt="Rocko Torrent" width="420" /></a><br />[**Rocko Torrent**](https://github.com/aivrar/rocko-torrent) (`v0.1.1`) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
-
-<p align="center">
-  <a href="https://github.com/aivrar/rocko-train-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-train-studio/main/docs/assets/hero.png" alt="Rocko Train Studio" width="460" /></a><br />
-  <a href="https://github.com/aivrar/rocko-train-studio"><strong>Rocko Train Studio</strong></a> (<code>v0.1.0</code>) · <a href="https://github.com/aivrar/rocko-train-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-train-studio/releases/latest">Release</a>
-</p>
+| <a href="https://github.com/aivrar/rocko-train-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-train-studio/main/docs/assets/hero.png" alt="Rocko Train Studio" width="420" /></a><br />[**Rocko Train Studio**](https://github.com/aivrar/rocko-train-studio) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) | <a href="https://github.com/aivrar/rocko-code-ide"><img src="https://raw.githubusercontent.com/aivrar/rocko-code-ide/main/docs/assets/hero.png" alt="Rocko Code IDE" width="420" /></a><br />[**Rocko Code IDE**](https://github.com/aivrar/rocko-code-ide) (`v0.1.0`) · [Wiki](https://github.com/aivrar/rocko-code-ide/wiki) · [Release](https://github.com/aivrar/rocko-code-ide/releases/latest) |
 
 | App | Version | What it does | Links |
 | --- | --- | --- | --- |
@@ -81,6 +77,7 @@ Install any app directly from **Apps → Discover** inside Agent Rocko (or searc
 | **Rocko Talking Studio** | `v0.1.0` | Audio-driven lip-sync talking-head video creator wrapping `TMElyralab/MuseTalk` with native TTS and video editor handoff | [Repo](https://github.com/aivrar/rocko-talking-studio) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) |
 | **Rocko Torrent** | `v0.1.1` | BitTorrent & open-weight AI model downloader with multi-source search (PirateFace, NostrFace, AcademicTorrents, Internet Archive, Torznab), magnet/`.torrent` support, optional seeding, and SHA-256 verification | [Repo](https://github.com/aivrar/rocko-torrent) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
 | **Rocko Train Studio** | `v0.1.0` | Full-spectrum local model & adapter trainer for LLMs (QLoRA/DoRA/DPO/GRPO), VLMs, ACE-Step 1.5 music LoRA, TTS, Whisper, diffusion, and embeddings with live VRAM budgets and GGUF LoRA export | [Repo](https://github.com/aivrar/rocko-train-studio) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) |
+| **Rocko Code IDE** | `v0.1.0` | VS Code-inspired co-driven codebase workbench for humans and orchestrators/workers — live unified & split diffs, optimistic SHA-256 locking, local Git, diagnostics, bounded runner, and Stage 2 MIT OpenVSCode Server status | [Repo](https://github.com/aivrar/rocko-code-ide) · [Wiki](https://github.com/aivrar/rocko-code-ide/wiki) · [Release](https://github.com/aivrar/rocko-code-ide/releases/latest) |
 
 ## What's Inside
 
