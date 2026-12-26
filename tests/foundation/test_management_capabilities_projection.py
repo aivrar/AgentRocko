@@ -68,6 +68,7 @@ def test_real_management_read_needs_no_approval_changes_no_graph_and_replays_onc
     active_before = env.broker.snapshot()["active_activity_count"]
     result = executor.execute(call, env.binding)
     from agent_rocko.orchestrator_application_services import _PERSON_ONLY_MANAGEMENT_ACTIONS
+    from agent_rocko.role_packs_application import PACK_MANAGEMENT_FIELDS
     expected_actions = tuple(
         action for action in ORCHESTRATOR_MANAGEMENT_ACTIONS
         if action not in _PERSON_ONLY_MANAGEMENT_ACTIONS
@@ -75,6 +76,9 @@ def test_real_management_read_needs_no_approval_changes_no_graph_and_replays_onc
     assert dict(result.result["result"]) == {
         # parity-1: candidate Archive and Delete are model actions too (behind the effect tool's approval).
         "actions": expected_actions,
+        "role_pack_action_fields": {
+            action: tuple(sorted(fields)) for action, fields in PACK_MANAGEMENT_FIELDS.items()
+        },
         "master_capsule_id": fabric.master_capsule_id,
         "single_graph_authority": True, "single_resource_broker": True,
     }
