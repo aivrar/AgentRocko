@@ -3,6 +3,16 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.52] - 2026-12-26 (source update — Windows x64 binaries unchanged from v0.1.51)
+
+### Added
+- **Session-to-Skills Distiller & Shareable Role/Skill Packs v1:** Added `role_packs.py`, `role_packs_application.py`, and `ui/role-packs-panel.js` (`Work → Role Packs` plus the `Chat → Manage → Distill Skills & Role Pack` shortcut and mediated `history.read` / `orchestrators.manage` actions). Separates local identity (birth stories, private chats, local paths, emails, private repo slugs, personal model routes, and secrets) from portable craft (`SKILL.md` candidates staged inert through Value Check + sanitized `lessons.jsonl` + optional `knowledge.jsonl`). Supports both `skill_pack` (`topic:agent-rocko-skill`) and `role_pack` (`topic:agent-rocko-role`), milestone seasoning trackers, offline `.rocko-role.zip` export/import, exact GitHub commit-SHA pre-flight, and non-destructive `v1.0.0 → v1.1.0` merge upgrades.
+- **8th Official MIT Rocko App — Rocko Code IDE (`v0.1.0`):** Published and interlinked **[Rocko Code IDE](https://github.com/aivrar/rocko-code-ide)** — a VS Code Dark+-inspired co-driven codebase workbench inside Canvas (`39/39` unit/UI checks, `14/14` live tools, green CI).
+
+### Fixed & Improved
+- **Non-Blocking Role Packs Previews:** Removed synchronous `execution_archive.ensure_fresh(max_passes=2)` calls from interactive Role Packs read/preview paths (`role_packs.py`), eliminating `12–30s` FTS/event-log scans on large `events.sqlite3` stores (`~46–213 ms` live response times on `955 MiB` stores).
+- **Verified Green Across the Board:** **19/19 green Linux CI** ([run `51905608576`](https://github.com/aivrar/AgentRocko/actions/runs/51905608576)) across Python 3.11, 3.13, and 3.14 (`2,100/2,100` UI tests, `Ruff` clean), live Playwright UI verification (`0` console/page/HTTP errors), [Role & Skill Packs Wiki](https://github.com/aivrar/AgentRocko/wiki/Role-and-Skill-Packs), and Diary [Entry #74](https://github.com/aivrar/AgentRocko/discussions/8#discussioncomment-20754087) & [Entry #75](https://github.com/aivrar/AgentRocko/discussions/8#discussioncomment-20760591).
+
 ## [0.1.51] - 2026-12-25
 
 ### Fixed & Improved

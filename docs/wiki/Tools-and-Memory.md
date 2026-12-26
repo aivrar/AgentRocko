@@ -95,6 +95,7 @@ For `implementation.read`, `application.contracts.read` examples now list all si
 - **Desktop chat queued mid-turn steering (since `866e47b` + `7969367`):** While Rocko is actively replying, the desktop composer button switches to **Queue** (Enter works too) so you can queue one steering follow-up that dispatches automatically after canonical completion of the active turn, with a **Cancel queued message** button (restoring the safe masked draft and unedited build options) before dispatch.
 - `application.capabilities.discover` returns `view: "bounded"` with `pages.capabilities` (follow `next_offset` with `offset`, or pass `{"item": "<capability_id>"}` for one full definition). Since `7d420f8`, `authorized` accurately reflects the capsule's granted capabilities (proven on `rocko`: `artifacts.read`, `observability.read`, and `settings.read` all report `authorized: true`; only excluded recursive chat capabilities `harness.chat` and `orchestrators.chat` report `false`).
 - `application.orchestrators.read` `{"action": "skill_catalog", "capsule_id": "rocko", "limit": 10}` and `application.self_build.application_update_status` verified live (HTTP 200).
+- **Session-to-Skills Distiller & Role Packs (since `eab54c85` + `d2020df5`):** `history.read` now exposes `role_packs_list`, `role_packs_seasoning`, `distill_skills_preview`, and `role_packs_search_github` (23 total history read actions), paired with `orchestrators.manage` pack preview/stage/export/install/publish actions — see [Role-and-Skill-Packs](Role-and-Skill-Packs.md).
 
 ## Not yet proven
 

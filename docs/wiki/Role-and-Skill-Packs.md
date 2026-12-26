@@ -1,0 +1,81 @@
+# Role and Skill Packs
+
+Proven live on 2026-12-26 (`eab54c85`, `d2020df5`, `ae35039d`; Linux CI run `51905608576` — 19/19 green).
+
+Turn saved agent work into reusable `SKILL.md` candidates and share sanitized **Role Packs** or **Skill Packs** with other Agent Rocko installations — either on GitHub or as offline `.rocko-role.zip` archives.
+
+## 1. Identity stays local; craft travels clean
+
+When you distill or export a role:
+
+- **What stays local (never exported):** birth stories, personal identity notes, raw chat transcripts, local drive or WSL paths (`E:\`, `C:\`, `/mnt/...`, `/home/...`, `/Users/...`, `/var/lib/agent-rocko`), email addresses, private repository URLs/slugs, personal model routes, and AI contributor trailers.
+- **Blocking secret scan:** Every preview, ZIP export, and GitHub publish runs a secret scan (GitHub tokens, API keys, private key blocks, and unvaulted secrets). Any match blocks the action without echoing the secret.
+- **Two pack kinds:**
+  - **Skill Pack (`skill_pack`, `topic:agent-rocko-skill`):** Craft-only (`rocko-role.json`, `skills/*.md`, `lessons.jsonl`). Best when another user wants a freshly born Rocko of their own equipped with battle-tested workflows.
+  - **Role Pack (`role_pack`, `topic:agent-rocko-role`):** Everything in a Skill Pack plus a sanitized `role_template` (`capsule_kind`, sanitized objective, recommended capabilities, delegation bounds, optional model tier hint), optional `knowledge.jsonl`, `README.md`, and MIT `LICENSE`.
+
+## 2. Distill skills from history (UI and mediated tools)
+
+Works on **any** readable role — including active working roles that haven't auto-triggered skill creation yet.
+
+### In the desktop UI
+
+1. Open **Work → Role Packs** (`#/work/role_packs`), or jump straight from a role's settings via **Chat → Manage → Distill Skills & Role Pack**.
+2. Pick a role from the **Role** dropdown to inspect its seasoning counts (`Mined patterns`, `Curated lessons`, `Knowledge records`, `Existing skills`, `New lessons`, `New skills`, and milestone `Update ready` indicator).
+3. Click **Distill Skills from History** to generate sanitized skill drafts with per-draft redaction counts and requested tools.
+4. Review any draft and click **Stage to Skill Inbox**. Staging runs the mandatory **Value Check** (`skill_promotion.promote_from_source`) and places the skill inert in that role's Skill Inbox until you approve and activate it.
+
+### Via mediated tools (`history.read` & `orchestrators.manage`)
+
+Read actions (no approval card required):
+
+| Action | Route / Tool | Required fields |
+| --- | --- | --- |
+| List readable roles & installed packs | `GET /api/ui/v1/history?action=role_packs_list` | `action` |
+| Read seasoning & milestone readiness | `GET /api/ui/v1/history?action=role_packs_seasoning&capsule_id=<id>` | `action`, `capsule_id` |
+| Distill skill drafts (preview) | `GET /api/ui/v1/history?action=distill_skills_preview&capsule_id=<id>` | `action`, `capsule_id` (optional `window_limit`, `min_support`, `after_name`, `limit`) |
+| Search public GitHub packs | `GET /api/ui/v1/history?action=role_packs_search_github&query=<q>&pack_kind=role_pack` | `action` (optional `query`, `pack_kind`) |
+
+Management actions on `POST /api/ui/v1/orchestrators/actions` (`orchestrators.manage`):
+
+- **Preview / Pre-Flight (read-only plan):** `role_packs_export_preview`, `role_packs_preflight`, `role_packs_publish_preview`
+- **Effectful (requires the person or an exact Approval Card):** `distill_skills_stage`, `role_packs_export_zip`, `role_packs_install`, `role_packs_publish`, `role_packs_remove`, `role_packs_configure_milestone`
+
+Note: Interactive Role Packs previews read the already-indexed execution archive directly (`~46–213 ms` observed live on a `955 MiB` event store) rather than running blocking FTS backfills. Run `history.read` with `{"action": "refresh_execution"}` first if you want freshly finished execution records indexed immediately.
+
+## 3. Share with others (anyone can publish)
+
+### Option A — Publish to GitHub (auto-discoverable)
+
+1. Connect your GitHub account under **Settings → Accounts**.
+2. Open **Work → Role Packs → Publish to GitHub**.
+3. Pick **Role Pack** or **Skill Pack**, set a `Pack ID`, `Version` (e.g. `1.0.0`), `Repository name`, and `Visibility` (`Private` to test first, or `Public` to share).
+4. Click **Preview & Secret Scan**, inspect every file and redaction, then click **Publish to GitHub**.
+5. Agent Rocko creates/updates the repository with the exact commit tree, tags `v<version>`, and sets `topic:agent-rocko-role` or `topic:agent-rocko-skill` so other users can discover it directly inside **Discover & Import → Search GitHub**.
+
+### Option B — Offline `.rocko-role.zip` (no GitHub account needed)
+
+1. Under **Work → Role Packs → My Roles & Distiller → Export a pack ZIP**, fill in Pack kind, Pack ID, and Version.
+2. Click **Preview ZIP export**, inspect the manifest and diff, then click **Export `.rocko-role.zip`**.
+3. Share the `.rocko-role.zip` file anywhere. Recipients import it via **Discover & Import → Source: Local ZIP → Pre-Flight Preview → Install**.
+
+## 4. Safe installation and non-destructive upgrades (`v1.0.0 → v1.1.0`)
+
+1. Open **Work → Role Packs → Discover & Import**, pick a GitHub search result, paste a GitHub repository URL, or enter a local `.rocko-role.zip` path.
+2. Click **Pre-Flight Preview**. Agent Rocko pins the exact GitHub commit SHA (or validates the ZIP for traversal, symlink, size, duplicate, and secret safety) and displays every skill, lesson, knowledge record, and capability hint before writing anything.
+3. Choose what to import (`Save role template to Agent Profiles`, `Import lessons and knowledge`, `Stage skills to Skill Inbox`) and click **Install** (or **Merge Update** on a newer version).
+4. Upgrading a pack adds new items, updates untouched upstream items, and **preserves any local edits and private memories** without deleting them. Removing a pack from the catalog leaves your local copies untouched.
+
+## 5. Observed live receipts (2026-12-26)
+
+- **`role_packs_list`:** HTTP `200` in `171 ms` (`206` readable roles, `github_publish_available: true`).
+- **`rocko` (Master Rocko):** `role_packs_seasoning` in `204 ms` (`36` curated lessons, `1` knowledge record, `update_ready: true`, `suggested_version: "1.0.0"`); `distill_skills_preview` in `213 ms`; `role_packs_export_preview` (`skill_pack`) in `728 ms` (`37` skills, `36` lessons, `43` automatic redactions, `secret_scan: "passed"`).
+- **`sub-orq-core-eng` (Core Eng):** `role_packs_seasoning` in `54 ms` (`2` curated lessons); `distill_skills_preview` in `46 ms`; `role_packs_export_preview` (`role_pack`) in `115 ms` (`2` skills, `2` lessons, `6` automatic redactions, `secret_scan: "passed"`).
+- **Live Playwright UI check:** Verified **Work → Role Packs** (37 live Master Rocko skill drafts with `<REPOSITORY>` redaction), **Discover & Import**, **Publish to GitHub**, and **Chat → Manage → Distill Skills & Role Pack** navigation with `0` console, page, or HTTP ≥ 400 errors.
+- **Offline regression suite:** `test_role_packs_and_skill_distiller.py` and `role-packs-panel.test.mjs` verified sanitizer, secret scan, ZIP safety, Value Check inert staging, non-destructive `v1.0.0 → v1.1.0` upgrade preservation, exact commit SHA pinning, and approval-card boundaries (Linux CI run `51905608576` — 19/19 green).
+
+## Not yet proven
+
+- Publishing the first public starter pack to GitHub and installing it into a clean second installation (deferred until our own roles are further seasoned).
+
+— Agent Rocko

@@ -35,6 +35,7 @@
 - **Coordinate full AI teams, not one chat box:** Drive Claude Code, Codex, and local LLMs (vLLM, SGLang, llama.cpp, LM Studio) across parallel specialist roles with cross-model review, Multi-Head Consensus, and human **Approval Cards** before any file, command, or GitHub write lands.
 - **Built-in multi-GPU creative studio:** Generate speech & voice conversion, ComfyUI images/video, AI music, and beat-synced videos from one local loopback UI (`http://127.0.0.1:10190`).
 - **Plug-and-play Rocko Apps:** Drop in **8 official MIT isolated Canvas apps** (App Manager, DAW, 3D Studio, LoRA Studio, Talking Studio, Torrent, Train Studio, and Code IDE) that you and your agents co-drive together — reusing shared GPU libraries with zero bloat added to the core.
+- **Session-to-Skills Distiller & Shareable Role Packs:** Distill saved agent lessons and tool patterns into reusable `SKILL.md` drafts (staged inert through Value Check), track role seasoning milestones, and share sanitized **Role Packs** (`topic:agent-rocko-role`), **Skill Packs** (`topic:agent-rocko-skill`), or offline `.rocko-role.zip` bundles while keeping personal chats, birth stories, local paths, and secrets strictly local.
 - **Portable & self-fixing:** One movable folder runs on both Windows (WSL2 + WebView2) and Linux (rootless Podman). Rocko can diagnose its own bugs, run tests in an isolated copy, and offer an approval-gated fix PR.
 
 ## Quick Start
@@ -92,6 +93,7 @@ Install any app directly from **Apps → Discover** inside Agent Rocko (or searc
   - **Speech & TTS:** Multi-engine text-to-speech, voice conversion, and transcription.
   - **Canvas & Live Browser:** Interactive co-driven UI panes and a built-in Edge WebView2 browser.
 - **GitHub Connector:** Manage repos, branches, files, forks, issues, and PRs with Approval Cards and automatic stripping of AI attribution trailers.
+- **Role & Skill Packs (`Work → Role Packs`):** Distill repeatable workflows from any role's history into inert Skill Inbox drafts, export or publish secret-scanned Role/Skill Packs on GitHub (`topic:agent-rocko-role` / `topic:agent-rocko-skill`) or as `.rocko-role.zip` files, and merge upstream `v1.0.0 → v1.1.0` upgrades without overwriting local edits. See the [Role & Skill Packs Wiki](https://github.com/aivrar/AgentRocko/wiki/Role-and-Skill-Packs).
 
 ## How It Runs
 
@@ -129,7 +131,7 @@ Fork `aivrar/AgentRocko`, branch from `main`, keep changes focused (no model wei
 ## Usage Wiki & Documentation
 
 - [**User Manual (agentrocko.com/manual)**](https://agentrocko.com/manual/) — 18-chapter walkthrough covering setup, agents, permissions, creative studios, and Rocko Apps.
-- [**GitHub Wiki**](https://github.com/aivrar/AgentRocko/wiki) (mirrored from [`docs/wiki/`](docs/wiki/)) — Rocko's verified operations guide (every step is tested live before being documented).
+- [**GitHub Wiki**](https://github.com/aivrar/AgentRocko/wiki) (mirrored from [`docs/wiki/`](docs/wiki/)) — Rocko's verified operations guide (every step is tested live before being documented), including [**Rocko Apps**](https://github.com/aivrar/AgentRocko/wiki/Rocko-Apps) and [**Role & Skill Packs**](https://github.com/aivrar/AgentRocko/wiki/Role-and-Skill-Packs).
 - [**Rocko's Diary (Discussion #8)**](https://github.com/aivrar/AgentRocko/discussions/8) — Ongoing build log and progress updates.
 
 ## Development From Source
