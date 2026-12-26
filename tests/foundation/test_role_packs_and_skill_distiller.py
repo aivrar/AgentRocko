@@ -172,7 +172,8 @@ class _Fabric(OrchestratorFabric):
         self.memory = CapsuleMemoryStore(root / "test-memory.sqlite3", per_capsule_dir=root / "capsule-memory")
         self.shared_lessons = SharedLessonsStore(root / "test-lessons.sqlite3")
         self.skill_packages = AgentSkillPackageAuthority(root, LearnedArtifactAuthority(root))
-        self.execution_archive = SimpleNamespace(ensure_fresh=lambda **_: None, mine_tool_patterns=self._mine)
+        self.ensure_fresh_calls = 0
+        self.execution_archive = SimpleNamespace(ensure_fresh=self._record_ensure_fresh, mine_tool_patterns=self._mine)
         self.agent_graph = SimpleNamespace(snapshot=lambda: SimpleNamespace(capsules=[
             SimpleNamespace(
                 capsule_id=capsule_id, name=capsule_id, capsule_kind="worker", parent_capsule_id="rocko",
@@ -191,6 +192,9 @@ class _Fabric(OrchestratorFabric):
 
     def require_orchestrator_management_authority(self, **_):
         pass
+
+    def _record_ensure_fresh(self, **_):
+        self.ensure_fresh_calls += 1
 
     def _mine(self, *, authority, window_limit, min_support):
         assert 1 <= window_limit <= 500 and min_support >= 2
@@ -252,6 +256,7 @@ def test_distiller_role_scope_value_check_and_inert_inbox():
         history = bindings["history.read"]
         manage = bindings["orchestrators.manage"]
         preview = history(context, {"action": "distill_skills_preview", "capsule_id": CAPSULE})
+        assert fabric.ensure_fresh_calls == 0
         assert preview["mined_pattern_count"] == 1
         assert preview["curated_lesson_count"] == 3 and preview["knowledge_count"] == 1
         assert {item["source_kind"] for item in preview["candidates"]} == {"archive_pattern", "auto_lesson", "shared_lesson"}
@@ -354,6 +359,7 @@ def test_role_pack_github_preview_exact_commit_and_milestone():
         )
         host.configure_milestone(CAPSULE, 1)
         assert host.seasoning_summary(fabric, capsule_id=CAPSULE, principal_id=USER)["update_ready"]
+        assert fabric.ensure_fresh_calls == 0
         found = host.search_github("repair", pack_kind="skill_pack")
         assert found["topic"] == "agent-rocko-skill"
         assert [item["full_name"] for item in found["items"]] == ["contributor/repair-craft"]

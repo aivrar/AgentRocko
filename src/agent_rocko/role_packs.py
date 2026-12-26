@@ -613,7 +613,8 @@ def distill_role_skills_preview(fabric, *, capsule_id, principal_id, window_limi
         validate_candidate_name(after_name)
     _role_authority(fabric, principal_id, capsule_id)
     check()
-    fabric.execution_archive.ensure_fresh(max_passes=2)
+    # Read the indexed execution archive directly so interactive previews stay responsive
+    # on large event stores; callers can invoke history.read(action="refresh_execution") explicitly.
     _, patterns, lessons, knowledge, redactions = _role_craft(
         fabric, principal_id=principal_id, capsule_id=capsule_id, window_limit=window_limit,
         min_support=min_support, check=check,
@@ -816,7 +817,6 @@ class RolePacksHost:
     def seasoning_summary(self, fabric, *, capsule_id, principal_id, check=lambda: None):
         _role_authority(fabric, principal_id, capsule_id)
         check()
-        fabric.execution_archive.ensure_fresh(max_passes=2)
         capsule, patterns, lessons, knowledge, _ = _role_craft(
             fabric, principal_id=principal_id, capsule_id=capsule_id, window_limit=200, min_support=2, check=check,
         )
@@ -854,7 +854,6 @@ class RolePacksHost:
             raise ValueError("include_knowledge must be boolean")
         _role_authority(fabric, principal_id, capsule_id)
         check()
-        fabric.execution_archive.ensure_fresh(max_passes=2)
         capsule, patterns, lessons, knowledge, redactions = _role_craft(
             fabric, principal_id=principal_id, capsule_id=capsule_id, window_limit=200, min_support=2,
             check=check, strict=True,
