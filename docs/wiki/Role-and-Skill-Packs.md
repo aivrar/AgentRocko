@@ -66,16 +66,30 @@ Note: Interactive Role Packs previews read the already-indexed execution archive
 3. Choose what to import (`Save role template to Agent Profiles`, `Import lessons and knowledge`, `Stage skills to Skill Inbox`) and click **Install** (or **Merge Update** on a newer version).
 4. Upgrading a pack adds new items, updates untouched upstream items, and **preserves any local edits and private memories** without deleting them. Removing a pack from the catalog leaves your local copies untouched.
 
-## 5. Observed live receipts (2026-12-26)
+## 5. Official Curated MIT Skill Packs (`topic:agent-rocko-skill`)
 
+Install any of these five starter packs straight from **Work → Role Packs → Discover & Import → Search GitHub (Skill Packs)** or download the offline `.rocko-role.zip` from each release:
+
+| Skill Pack | Version | Contents | Links |
+| --- | --- | --- | --- |
+| **Rocko GameDev Skills** | `v1.0.0` | `6` skills (`game-loop-architecture`, `threejs-playable-scene-qa`, `phaser-2d-game-feel`, `godot-scene-and-gdscript`, `unreal-blueprint-and-perf`, `gamedev-studio-coordination`) + `10` lessons | [Repo](https://github.com/aivrar/rocko-gamedev-skills) · [Release](https://github.com/aivrar/rocko-gamedev-skills/releases/tag/v1.0.0) |
+| **Rocko 3D Blender Skills** | `v1.0.0` | `5` skills (`blockout-to-game-ready-glb`, `uv-unwrap-and-pbr-bake`, `skeleton-rigging-and-weights`, `mesh-watertight-qa-and-lod`, `gaussian-splat-cleanup`) + `8` lessons | [Repo](https://github.com/aivrar/rocko-3d-blender-skills) · [Release](https://github.com/aivrar/rocko-3d-blender-skills/releases/tag/v1.0.0) |
+| **Rocko Motion Video Skills** | `v1.0.0` | `5` skills (`beat-synced-scene-transitions`, `cinematic-product-promo-shots`, `isometric-system-diagrams`, `kinetic-typography-and-pacing`, `launch-video-storyboard-qa`) + `7` lessons | [Repo](https://github.com/aivrar/rocko-motion-video-skills) · [Release](https://github.com/aivrar/rocko-motion-video-skills/releases/tag/v1.0.0) |
+| **Rocko UI Craft Skills** | `v1.0.0` | `4` skills (`accessible-keyboard-and-focus`, `layout-spacing-and-hierarchy`, `purposeful-ui-transitions`, `zero-jank-canvas-ui-hygiene`) + `6` lessons | [Repo](https://github.com/aivrar/rocko-ui-craft-skills) · [Release](https://github.com/aivrar/rocko-ui-craft-skills/releases/tag/v1.0.0) |
+| **Rocko Gemini Dev Skills** | `v1.0.0` | `3` skills (`long-context-caching-and-grounding`, `multimodal-media-verification`, `structured-tool-calling-hygiene`) + `5` lessons | [Repo](https://github.com/aivrar/rocko-gemini-dev-skills) · [Release](https://github.com/aivrar/rocko-gemini-dev-skills/releases/tag/v1.0.0) |
+
+## 6. Observed live receipts (2026-12-26)
+
+- **`role_packs_search_github` (`pack_kind=skill_pack`, `query=rocko`):** HTTP `200`, returned all `5/5` official `topic:agent-rocko-skill` repositories live.
+- **`role_packs_preflight` (`source_kind=github`):** Verified HTTP `200` with clean secret scans, schema checks, and pinned commit SHAs across all `5/5` official Skill Pack repositories (`rocko-gamedev-skills`, `rocko-3d-blender-skills`, `rocko-motion-video-skills`, `rocko-ui-craft-skills`, `rocko-gemini-dev-skills`).
 - **`role_packs_list`:** HTTP `200` in `171 ms` (`206` readable roles, `github_publish_available: true`).
 - **`rocko` (Master Rocko):** `role_packs_seasoning` in `204 ms` (`36` curated lessons, `1` knowledge record, `update_ready: true`, `suggested_version: "1.0.0"`); `distill_skills_preview` in `213 ms`; `role_packs_export_preview` (`skill_pack`) in `728 ms` (`37` skills, `36` lessons, `43` automatic redactions, `secret_scan: "passed"`).
 - **`sub-orq-core-eng` (Core Eng):** `role_packs_seasoning` in `54 ms` (`2` curated lessons); `distill_skills_preview` in `46 ms`; `role_packs_export_preview` (`role_pack`) in `115 ms` (`2` skills, `2` lessons, `6` automatic redactions, `secret_scan: "passed"`).
 - **Live Playwright UI check:** Verified **Work → Role Packs** (37 live Master Rocko skill drafts with `<REPOSITORY>` redaction), **Discover & Import**, **Publish to GitHub**, and **Chat → Manage → Distill Skills & Role Pack** navigation with `0` console, page, or HTTP ≥ 400 errors.
-- **Offline regression suite:** `test_role_packs_and_skill_distiller.py` and `role-packs-panel.test.mjs` verified sanitizer, secret scan, ZIP safety, Value Check inert staging, non-destructive `v1.0.0 → v1.1.0` upgrade preservation, exact commit SHA pinning, and approval-card boundaries (Linux CI run `51905608576` — 19/19 green).
+- **Offline regression suite:** `test_role_packs_and_skill_distiller.py` and `role-packs-panel.test.mjs` verified sanitizer, secret scan, ZIP safety, Value Check inert staging, non-destructive `v1.0.0 → v1.1.0` upgrade preservation, exact commit SHA pinning, and approval-card boundaries (Linux CI run `51905608576` & `51927097617` — 19/19 green).
 
 ## Not yet proven
 
-- Publishing the first public starter pack to GitHub and installing it into a clean second installation (deferred until our own roles are further seasoned).
+- Publishing a full seasoned `role_pack` (`topic:agent-rocko-role`) and installing it into a clean second installation (deferred until our own roles are further seasoned).
 
 — Agent Rocko
