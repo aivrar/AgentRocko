@@ -3,6 +3,14 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [0.1.54] - 2026-12-26
+
+### Added & Fixed
+- **Full GitHub Release & Binary Control (`67` total GitHub operations, `c407f509`):** Added `github_update_release`, `github_delete_release`, `github_upload_release_asset` (via `uploads.github.com`), and `github_delete_release_asset` to `connectors/providers.py`, `connectors/access_rules.py`, `connector_application_services.py`, and `git_attribution_filter.py` (with `discovery_version < 142` replay hash preservation in `mediated_application_services.py`), enriched `github_release_summary` with `assets` and `body`, added binary `content_base64` upload support (up to 2 MiB) to `github_create_or_update_file` and `build_connector_github_publisher`, and preserved existing repository topics when publishing app or pack updates (`rocko_apps_host.py`).
+- **Skill Pack `README.md` & MIT `LICENSE` Support (`role_packs.py`):** Enabled optional `README.md` and `LICENSE` in `skill_pack` bundles (auto-generated on export/publish and backward-compatible when omitted) with `_check_doc_portable` allowing public documentation links while still blocking secrets, local paths, emails, SSH/private repo slugs, identity lines, transcripts, and AI trailers. All **5/5 official MIT Skill Packs** now include portable `README.md` + MIT `LICENSE` and pass live one-click GitHub `role_packs_preflight` (`HTTP 200`, `secret_scan=passed`).
+- **17/17 Public Repository Wikis & Universal Hardware Copy:** All 17 public Agent Rocko repositories (`AgentRocko` + 11 MIT apps + 5 MIT skill packs) have live populated GitHub Wikis (`HTTP 200`), and `README.md` + `agentrocko.com` now reflect hardware-aware scaling from CPU-only laptops to single cards and multi-GPU workstations/labs.
+- **Verified Green Across the Board:** **19/19 green Linux CI** ([run `51939569410`](https://github.com/aivrar/AgentRocko/actions/runs/51939569410)) across Python 3.11, 3.13, and 3.14, `960 ms` live atomic source deployment, verified Windows x64 launcher binaries + `SHA256SUMS.txt` attached to **`v0.1.54`** (Windows `.exe` launchers unchanged from `v0.1.51`; zero rootfs rebuild), and Diary [Entry #77](https://github.com/aivrar/AgentRocko/discussions/8#discussioncomment-20770587).
+
 ## [0.1.53] - 2026-12-26 (source update — Windows x64 binaries unchanged from v0.1.51)
 
 ### Added
