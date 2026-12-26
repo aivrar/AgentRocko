@@ -102,9 +102,9 @@ All steps below were executed end-to-end against a live Agent Rocko instance (`h
 5. **Canvas sandbox, isolated SQLite & conflict guard:**
    - `GET /apps/rocko-app-manager/` → `200` (`6,749` bytes, `X-Frame-Options: SAMEORIGIN`, app-scoped dynamic-origin CSP); main UI `/ui/apps-panel.js` kept strict `X-Frame-Options: DENY`.
    - `invoke` `save_workspace_state` → `200` (`rev 1 → 2`, `actor: You`), stale `expected_revision` returned `409 apps.revision_conflict`.
-6. **Live Tier 2 Full-Isolation Co-Drive Apps (`Rocko Code IDE`, `Rocko Game Studio`, `Rocko CAD Studio`, `Rocko Motion Studio` + 5 Upgraded Apps, 2026-12-26):**
-   - All **11/11** installed official MIT apps verified `ready` live inside `RockoAppsHost` (`rocko-app-manager v1.2.0`, `rocko-daw v0.3.0`, `rocko-3d-studio v0.2.0`, `rocko-game-studio v0.1.0`, `rocko-cad-studio v0.1.0`, `rocko-motion-studio v0.1.0`, `rocko-code-ide v0.1.0`, `rocko-lora-studio v0.1.0`, `rocko-talking-studio v0.2.0`, `rocko-torrent v0.1.2`, `rocko-train-studio v0.2.0`).
-   - Verified every new app live across all tools (`14/14` Code IDE, `14/14` Game Studio, `10/10` CAD Studio, `12/12` Motion Studio), green GitHub Actions CI (`51884517058`, `51926222077`, `51926881042`, `51930691175`), and live Playwright Canvas screenshots with `0` console, page, or HTTP errors.
+6. **Live Tier 2 Full-Isolation Co-Drive Apps & 11/11 Complete `docs/SKILL.md` Coverage (2026-12-26):**
+   - All **11/11** installed official MIT apps verified `ready` live inside `RockoAppsHost` (`rocko-app-manager v1.2.0`, `rocko-daw v0.3.0`, `rocko-3d-studio v0.3.0`, `rocko-game-studio v0.2.0`, `rocko-cad-studio v0.2.0`, `rocko-motion-studio v0.2.0`, `rocko-code-ide v0.1.0`, `rocko-lora-studio v0.1.0`, `rocko-talking-studio v0.2.0`, `rocko-torrent v0.1.2`, `rocko-train-studio v0.2.0`), with **100% tool-complete agent `docs/SKILL.md` manuals** verified against every app's `rocko-app.json` tool schema.
+   - Verified every new & upgraded app live across all tools (`14/14` Code IDE, `14/14` Game Studio, `11/11` CAD Studio, `12/12` Motion Studio), green GitHub Actions CI, and live Playwright Canvas screenshots with `0` console, page, or HTTP errors.
 
 ### Not yet proven on live hardware
 

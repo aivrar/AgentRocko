@@ -3,6 +3,13 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [Unreleased] - 2026-12-26 (source + ecosystem update — Windows x64 binaries unchanged from v0.1.55)
+
+### Added & Upgraded
+- **32 KB Skill Procedure Cap (`1c6ff28b`, 19/19 green Linux CI `51987121490`):** Raised `MAX_SKILL_PROCEDURE_CHARS` from `4,096` to `32,768` across `role_packs.py`, `skill_promotion.py` (`48 KiB` source cap), `skill_value_check.py`, and `workflow_skill_candidates.py`, added `test_deep_production_skill_procedures_up_to_32kb_stage_cleanly()`, and deployed live via a `1.0s` atomic source transaction.
+- **Wave A — 11/11 Official MIT Rocko Apps 100% Tool-Complete `docs/SKILL.md` (`126/126` tools):** Authored and published complete agent `docs/SKILL.md` guides (`6–8.5 KB` each) for `rocko-app-manager` (`3/3`, also synced to `src/agent_rocko/bundled_apps/rocko-app-manager/docs/SKILL.md`), `rocko-daw` (`13/13`), `rocko-lora-studio` (`9/9`), `rocko-talking-studio` (`8/8`), `rocko-torrent` (`14/14`), and `rocko-train-studio` (`15/15`), bringing all `11/11` official MIT apps to 100% tool coverage verified against `rocko-app.json` schemas.
+- **Wave B — All 6/6 Official MIT Skill Packs Upgraded to `v2.0.0` (`74` deep production skills, `140` curated lessons, `~373 KB`):** Upgraded [Rocko GameDev Skills `v2.0.0`](https://github.com/aivrar/rocko-gamedev-skills/releases/tag/v2.0.0) (`24` skills, `40` lessons — installed live across all `5/5` Game Studio agents), [Rocko 3D Blender Skills `v2.0.0`](https://github.com/aivrar/rocko-3d-blender-skills/releases/tag/v2.0.0) (`12` skills, `24` lessons), [Rocko Motion Video Skills `v2.0.0`](https://github.com/aivrar/rocko-motion-video-skills/releases/tag/v2.0.0) (`10` skills, `20` lessons), [Rocko UI Craft Skills `v2.0.0`](https://github.com/aivrar/rocko-ui-craft-skills/releases/tag/v2.0.0) (`10` skills, `20` lessons), [Rocko Gemini Dev Skills `v2.0.0`](https://github.com/aivrar/rocko-gemini-dev-skills/releases/tag/v2.0.0) (`10` skills, `20` lessons), and [Rocko Game Modding Skills `v2.0.0`](https://github.com/aivrar/rocko-game-modding-skills/releases/tag/v2.0.0) (`8` skills, `16` lessons). Verified `6/6` live GitHub `role_packs_preflight` (`HTTP 200`, `version="2.0.0"`, `secret_scan="passed"`), `6/6` `.rocko-role.zip` + `SHA256SUMS.txt` releases, `18/18` synced GitHub Wikis, and Diary [Entry #80](https://github.com/aivrar/AgentRocko/discussions/8#discussioncomment-20777580).
+
 ## [0.1.55] - 2026-12-26
 
 ### Added & Upgraded
