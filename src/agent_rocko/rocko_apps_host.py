@@ -1784,6 +1784,11 @@ class RockoAppsHost:
             tool_spec = manifest.tool_by_name(tool)
             if tool_spec is None:
                 raise RockoAppError("apps.not_found", f"Tool '{tool}' is not declared by '{app_id}'", status=404)
+            # Empty state.put schemas allow arbitrary patches from scaffolded apps.
+            if tool_spec.handler in ("state.get", "state.delete") or (
+                tool_spec.handler == "state.put" and tool_spec.input_schema.get("properties")
+            ):
+                validate_tool_arguments(tool_spec.input_schema, args)
             db_path = app_dir / "data" / "app.sqlite3"
             if not db_path.is_file():
                 _init_app_sqlite(db_path)
