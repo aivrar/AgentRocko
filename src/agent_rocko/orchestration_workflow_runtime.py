@@ -810,7 +810,7 @@ class BoundedWorkflowRuntime:
     def discover_page(self, after_stream_id=None, limit=32):
         return self._directory_page(after_stream_id, limit, "workflow.created")
 
-    def newest_page(self, cursor=None, limit=32):
+    def newest_page(self, cursor=None, limit=32, *, owner_capsule_id=None):
         """One page of workflows, newest first, from the creation-time index."""
         from .workflow_directory import _NEWEST_CURSOR
         if type(limit) is not int or not 1 <= limit <= 32:
@@ -821,13 +821,25 @@ class BoundedWorkflowRuntime:
             if match is None:
                 raise ValueError("workflow cursor is invalid")
             before = (int(match[1]), match[2])
-        found = self.store.enumerate_workflow_creations(session=self.controller.session, before=before, limit=limit + 1)
+        scope = {}
+        if owner_capsule_id is not None:
+            fabric = self.controller.fabric
+            # Resolve the capsule's own branch as journal creation does. Core owners can
+            # have separate per-workflow databases, so retain global discovery
+            # when there is no single physical branch.
+            branch = fabric._branch_id_for_capsule(fabric.agent_graph.snapshot(), owner_capsule_id)
+            if branch is not None:
+                scope["only_branch"] = branch
+        found = self.store.enumerate_workflow_creations(
+            session=self.controller.session, before=before, limit=limit + 1, **scope)
         page = found[:limit]
         items, failures, failure_details = [], [], []
         for descriptor, stamp in page:
             try:
                 created = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stamp / 1_000_000_000))
-                items.append({**self._directory_item(descriptor), "created_at": created})
+                item = self._directory_item(descriptor)
+                if owner_capsule_id is None or item["owner_capsule_id"] == owner_capsule_id:
+                    items.append({**item, "created_at": created})
             except Exception as error:
                 note_failure("workflow.list_row_unreadable",
                              "One saved workflow could not be read for the newest-first list; it is left out and the list is marked incomplete.",
@@ -838,6 +850,7 @@ class BoundedWorkflowRuntime:
         return {
             "items": items,
             "next_cursor": f"n1:{page[-1][1]}:{page[-1][0].stream_id}" if page else None,
+            **({"scanned_count": len(page)} if owner_capsule_id is not None else {}),
             "has_more": len(found) > limit,
             "failed_count": len(failures), "incomplete": bool(failures),
             "failures": failures, "failure_details": failure_details,

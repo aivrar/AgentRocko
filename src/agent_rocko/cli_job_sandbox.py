@@ -655,6 +655,9 @@ class JobSandbox:
                 if candidate.is_dir() and str(candidate) not in bins:
                     bins.append(str(candidate))
                     break
+        node = "/usr/local/lib/agent-rocko/javascript/v24.21.0"
+        if Path(node).is_dir() and node not in bins:
+            bins.append(node)
         env = {"PATH": ":".join([*bins, *SYSTEM_BIN, JOB_BIN]),
                "HOME": JOB_HOME, "USER": JOB_USER, "LOGNAME": JOB_USER, "SHELL": "/bin/sh", "TMPDIR": "/tmp",
                "TERM": "dumb", "NO_COLOR": "1",
@@ -673,10 +676,9 @@ class JobSandbox:
         if self.provider == "antigravity":
             env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "1"
             env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "1"
-        if self.read_only_copy:
-            env["PYTHONDONTWRITEBYTECODE"] = "1"
-            env["PYTHONPYCACHEPREFIX"] = "/tmp/pycache"
         env.update(self.extra_environment)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["PYTHONPYCACHEPREFIX"] = "/tmp/pycache"
         return env
 
     def gate_arguments(self) -> list[str]:

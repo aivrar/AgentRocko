@@ -1524,7 +1524,7 @@ class HarnessEventStore:
             return self  # The append itself reports the invalid stream id.
         return self._store_for_stream(stream_id)
 
-    def _all_stores(self) -> tuple["HarnessEventStore", ...]:
+    def _all_stores(self, *, only_branch: str | None = None) -> tuple["HarnessEventStore", ...]:
         if self._is_branch:
             return (self,)
         self._sync_branch_routes()
@@ -1533,12 +1533,14 @@ class HarnessEventStore:
         with self._branch_lock:
             branch_ids = sorted((set(self._branch_routes.values()) | set(self._branch_stores))
                                 - self._purged_branches)
+            if only_branch is not None:
+                branch_ids = [only_branch] if only_branch in branch_ids else []
         stores: list[HarnessEventStore] = [self]
         unopened = [branch_id for branch_id in branch_ids if branch_id not in self._branch_stores]
         mapped = self._mapped_branch_files() if unopened else {}
         root = self._branch_root()
         try:
-            names = set(os.listdir(root)) if unopened else set()
+            names = set(os.listdir(root)) if any(key not in mapped for key in unopened) else set()
         except OSError:
             names = set()
         for branch_id in branch_ids:
@@ -3389,14 +3391,14 @@ class HarnessEventStore:
 
     def enumerate_workflow_creations(
         self, *, session: SessionIdentity, before: tuple[int, str] | None = None,
-        limit: int = 32,
+        limit: int = 32, only_branch: str | None = None,
     ) -> tuple[tuple[HarnessStreamDescriptor, int], ...]:
         """Newest workflow creations, using the durable event-time keyset index.
 
         These are discovery records. Callers must verify each creation event and
         its artifact before exposing workflow identity or content.
         """
-        stores = self._all_stores()
+        stores = self._all_stores(only_branch=only_branch)
         if len(stores) > 1:
             merged: dict[str, tuple[HarnessStreamDescriptor, int]] = {}
             for index, store in enumerate(stores):
@@ -3404,7 +3406,7 @@ class HarnessEventStore:
                     page = self._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
                 else:
                     try:
-                        page = store.enumerate_workflow_creations(session=session, before=before, limit=limit)
+                        page = store._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
                     except HarnessBranchPurgedError:
                         continue
                 for descriptor, created_at_ns in page:

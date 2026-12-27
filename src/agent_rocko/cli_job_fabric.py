@@ -1733,6 +1733,11 @@ def capture(fabric, *, experiment_id: str, principal_id: str, copy: Path, record
     editable, deletable = set(options["editable_paths"]), set(options.get("deletable_paths") or ())
     included, outside, saved, takes = [], [], [], []
     for status, path in _changed_names(records):
+        # Only additions are disposable. Tracked changes and removals still consume grants.
+        if status == "A" and path not in editable and (
+                path.endswith((".pyc", ".pyo"))
+                or {"__pycache__", ".pytest_cache", ".ruff_cache"}.intersection(path.split("/")[:-1])):
+            continue
         change = {"A": "added", "D": "deleted", "M": "modified", "T": "type changed"}.get(status, status)
         if not canonical_task_path(path) or not (open_task and not editable or path in editable):  # imgfix2 (C2)
             outside.append({"path": path, "change": change, "reason": "not one of the assignment's editable files"})
@@ -3601,6 +3606,10 @@ def _worker_prompt(prompt, *, editable, deletable, open_task, test, base, last, 
         lines.append(nothing_changed_line(nothing_changed))
     lines += ["When you finish, end your reply with a handoff note: what you did, what you tried and rejected, and "
               "what is left.", "", "The assignment and evidence from AR:", prompt]
+    lines.append("For this CLI job, use your native editor or shell to write the granted files directly "
+                 "in the current folder. References above to mediated workspace tools such as replace_text "
+                 "describe another interface. Their absence does not prevent local edits. "
+                 "Check git status --short before handoff and explain any unchanged assignment.")
     return "\n".join(line for line in lines if line is not None)
 
 

@@ -764,6 +764,56 @@ def _translate(error: BaseException, prefix: str, *, action: str | None = None,
     )
 
 
+def _owner_workflows(payload, context, fabric, workflow_runtime, require_workflow_admission):
+    _fields(payload, {"action", "capsule_id", "cursor", "limit"})
+    # A capsule asking with no id means its own work.
+    principal = context.principal.principal_id
+    own = principal.removeprefix("capsule/") if principal.startswith("capsule/") else None
+    capsule_id = _text(payload.get("capsule_id", own), "capsule_id")
+    fabric.require_capsule_permission(
+        principal_id=context.principal.principal_id,
+        capsule_id=capsule_id,
+        permission="receive_summary",
+    )
+    cursor = payload.get("cursor")
+    if cursor is not None:
+        cursor = _text(cursor, "cursor")
+    limit = _integer(payload.get("limit", 16), "limit", minimum=1, maximum=32)
+    items, scanned, failed, incomplete = [], 0, 0, False
+    # Fill an owner page across unrelated records without an unbounded
+    # history scan: at most four existing pages / 128 streams. Asking
+    # only for the remaining space never skips an owned result.
+    for _ in range(4):
+        require_workflow_admission(context)
+        page = workflow_runtime.newest_page(
+            cursor=cursor, limit=limit - len(items), owner_capsule_id=capsule_id)
+        scanned += page.get("scanned_count", len(page["items"]) + page.get("failed_count", 0))
+        failed += page.get("failed_count", 0)
+        incomplete = incomplete or page.get("incomplete", False)
+        items.extend(item for item in page["items"]
+                     if item["owner_capsule_id"] == capsule_id)
+        require_workflow_admission(context)
+        fabric.require_capsule_permission(
+            principal_id=context.principal.principal_id,
+            capsule_id=capsule_id, permission="receive_summary")
+        next_cursor = page["next_cursor"]
+        if page["has_more"] and (not isinstance(next_cursor, str)
+                or not next_cursor or next_cursor == cursor):
+            raise RuntimeError("Workflow directory cursor did not advance")
+        if not page["has_more"] or len(items) == limit:
+            break
+        cursor = next_cursor
+    return {
+        "capsule_id": capsule_id,
+        "workflows": items,
+        "next_cursor": page["next_cursor"],
+        "has_more": page["has_more"],
+        "scanned_count": scanned,
+        "incomplete": incomplete,
+        "failed_count": failed,
+    }
+
+
 def build_orchestrator_application_service_bindings(
     fabric: OrchestratorFabric,
     *,
@@ -1186,52 +1236,7 @@ def build_orchestrator_application_service_bindings(
                     limit=_integer(payload.get("limit", 16), "limit", minimum=1, maximum=32),
                 )
             if action == "workflows":
-                _fields(payload, {"action", "capsule_id", "cursor", "limit"})
-                # A capsule asking with no id means its own work.
-                principal = context.principal.principal_id
-                own = principal.removeprefix("capsule/") if principal.startswith("capsule/") else None
-                capsule_id = _text(payload.get("capsule_id", own), "capsule_id")
-                fabric.require_capsule_permission(
-                    principal_id=context.principal.principal_id,
-                    capsule_id=capsule_id,
-                    permission="receive_summary",
-                )
-                cursor = payload.get("cursor")
-                if cursor is not None:
-                    cursor = _text(cursor, "cursor")
-                limit = _integer(payload.get("limit", 16), "limit", minimum=1, maximum=32)
-                items, scanned, failed, incomplete = [], 0, 0, False
-                # Fill an owner page across unrelated records without an unbounded
-                # history scan: at most four existing pages / 128 streams. Asking
-                # only for the remaining space never skips an owned result.
-                for _ in range(4):
-                    require_workflow_admission(context)
-                    page = workflow_runtime.newest_page(cursor=cursor, limit=limit - len(items))
-                    scanned += len(page["items"]) + page.get("failed_count", 0)
-                    failed += page.get("failed_count", 0)
-                    incomplete = incomplete or page.get("incomplete", False)
-                    items.extend(item for item in page["items"]
-                                 if item["owner_capsule_id"] == capsule_id)
-                    require_workflow_admission(context)
-                    fabric.require_capsule_permission(
-                        principal_id=context.principal.principal_id,
-                        capsule_id=capsule_id, permission="receive_summary")
-                    next_cursor = page["next_cursor"]
-                    if page["has_more"] and (not isinstance(next_cursor, str)
-                            or not next_cursor or next_cursor == cursor):
-                        raise RuntimeError("Workflow directory cursor did not advance")
-                    if not page["has_more"] or len(items) == limit:
-                        break
-                    cursor = next_cursor
-                return {
-                    "capsule_id": capsule_id,
-                    "workflows": items,
-                    "next_cursor": page["next_cursor"],
-                    "has_more": page["has_more"],
-                    "scanned_count": scanned,
-                    "incomplete": incomplete,
-                    "failed_count": failed,
-                }
+                return _owner_workflows(payload, context, fabric, workflow_runtime, require_workflow_admission)
             if action == "capabilities":
                 _fields(payload, {"action"})
                 return {

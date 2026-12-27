@@ -190,7 +190,9 @@ def test_a_reviewer_copy_is_bound_read_only_and_python_writes_no_bytecode_into_i
     assert "--ro-bind" in binds(box.bwrap_prefix()) and "--bind" in binds(box.bwrap_prefix(after_job=True))
     worker = JobSandbox(provider="codex", copy=copy, job_root=area / "jobs" / "w")
     assert "--bind" in binds(worker.bwrap_prefix()) and "--ro-bind" not in binds(worker.bwrap_prefix())
-    assert "PYTHONDONTWRITEBYTECODE" not in worker.environment()
+    worker_env = worker.environment()
+    assert worker_env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert worker_env["PYTHONPYCACHEPREFIX"] == "/tmp/pycache"
 
 
 @SANDBOX
@@ -1154,5 +1156,6 @@ def test_an_own_tools_job_writes_a_usage_row_like_any_call(usage, cached):
         assert result.usage is None and row is None
         return
     assert row == {"schema_version": 1, "scope": "one_model_call", "request_id": "req-1", "provider_id": "codex-cli",
-                   "model": "gpt-6.1-terra", "prompt_tokens": result.usage.prompt_tokens, "cached_prompt_tokens": cached}
+                   "model": "gpt-6.1-terra", "prompt_tokens": result.usage.prompt_tokens, "cached_prompt_tokens": cached,
+                   "completion_tokens": result.usage.completion_tokens, "total_tokens": result.usage.total_tokens}
     assert result.usage.prompt_tokens == cli_job_runner.prompt_tokens(usage)

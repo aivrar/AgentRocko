@@ -2393,8 +2393,8 @@ class OrchestratorFabric:
         return current.capsule_id
 
     def _branch_id_for_capsule(self, snapshot, capsule_id: str, *, pending=None, register: bool = False) -> str | None:
-        """Wave 18: the event branch of a capsule: its top-level sub-orchestrator's, or None (core file) for the
-        master and the master's direct workers and reviewers. `pending` is a capsule not yet in the snapshot.
+        """Resolve each non-master capsule's own branch, including direct workers and reviewers.
+        The master and unknown IDs return None. `pending` is a capsule not yet in the snapshot.
         Wave 19: the owner's branch id comes from the event store's exact owner record (`register` records it), so a
         hashed owner id and a literal one equal to its digest never share a branch."""
         by_id = {item.capsule_id: item for item in snapshot.capsules}

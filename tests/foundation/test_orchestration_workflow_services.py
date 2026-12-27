@@ -300,7 +300,7 @@ def test_workflow_directory_partial_final_page_counts_failed_stream(tmp_path, mo
         'action': 'workflows', 'capsule_id': 'rocko',
         'cursor': 'prior-stream', 'limit': 1,
     }))
-    assert calls == [{'cursor': 'prior-stream', 'limit': 1}]
+    assert calls == [{'cursor': 'prior-stream', 'limit': 1, 'owner_capsule_id': 'rocko'}]
     assert _plain(result) == {
         'capsule_id': 'rocko', 'workflows': [],
         'next_cursor': 'last-stream', 'has_more': False,
@@ -338,8 +338,8 @@ def test_directory_summary_boundary_and_bounded_refill(tmp_path, monkeypatch):
         'action': 'workflows', 'capsule_id': 'rocko',
         'cursor': 'a-prior-stream', 'limit': 2,
     }))
-    assert calls == [{'cursor': 'a-prior-stream', 'limit': 2},
-                     {'cursor': 'next-stream', 'limit': 1}]
+    assert calls == [{'cursor': 'a-prior-stream', 'limit': 2, 'owner_capsule_id': 'rocko'},
+                     {'cursor': 'next-stream', 'limit': 1, 'owner_capsule_id': 'rocko'}]
     assert checks == [{'principal_id': 'user', 'capsule_id': 'rocko',
                        'permission': 'receive_summary'}] * 3
     assert _plain(result) == {

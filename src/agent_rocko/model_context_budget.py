@@ -275,4 +275,5 @@ def usage_observation(result):
         return None
     return {'schema_version': 1, 'scope': 'one_model_call', 'request_id': result.request_id,
             'provider_id': result.provider_id, 'model': result.observed_model or result.requested_model,
-            'prompt_tokens': usage.prompt_tokens, 'cached_prompt_tokens': cached}
+            'prompt_tokens': usage.prompt_tokens, 'cached_prompt_tokens': cached,
+            'completion_tokens': usage.completion_tokens, 'total_tokens': usage.total_tokens}
