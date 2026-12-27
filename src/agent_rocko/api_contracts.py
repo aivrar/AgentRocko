@@ -1162,6 +1162,27 @@ def _load_generated_document(name: str) -> dict[str, Any]:
     return value
 
 
+def _openapi_components(components: Mapping[str, Any], paths: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep shared parameters and authentication, following schema references once."""
+    prefix = "#/components/schemas/"
+    schemas = components["schemas"]
+    selected: dict[str, Any] = {}
+    pending: list[Any] = [paths]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+        elif isinstance(node, dict):
+            pending.extend(node.values())
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith(prefix):
+                name = ref.removeprefix(prefix).split("/", 1)[0]
+                if name in schemas and name not in selected:
+                    selected[name] = schemas[name]
+                    pending.append(selected[name])
+    return {**components, "schemas": selected}
+
+
 def build_api_contract_application_service_binding() -> ApplicationServiceBinding:
     """Expose the generated package without adding another server or authority."""
 
@@ -1169,7 +1190,8 @@ def build_api_contract_application_service_binding() -> ApplicationServiceBindin
     manifest = _load_generated_document(MANIFEST_FILENAME)
     examples = load_api_examples()
     schema_names = {item["schema_id"] for item in manifest["schemas"]}
-    capability_ids = {item.capability_id for item in load_application_service_catalog()}
+    services = {item.capability_id: item for item in load_application_service_catalog()}
+    capability_ids = set(services)
     from .mediated_application_services import specialist_read_projection_inventory
 
     example_aliases = {alias: item["capability_id"]
@@ -1197,8 +1219,72 @@ def build_api_contract_application_service_binding() -> ApplicationServiceBindin
             }
         if action == "manifest" and set(payload) <= {"action"}:
             return manifest
-        if action == "openapi" and set(payload) == {"action"}:
-            return openapi
+        if action == "openapi":
+            if set(payload) - {"action", "capability_id", "path_prefix", "summary_only"}:
+                raise ApplicationServiceError(
+                    "contracts.invalid_request",
+                    "OpenAPI accepts only action, capability_id, path_prefix and summary_only.",
+                    status=400,
+                )
+            routes = None
+            if "capability_id" in payload:
+                requested = payload["capability_id"]
+                if not isinstance(requested, str) or not requested.strip() or len(requested) > 128:
+                    raise ApplicationServiceError(
+                        "contracts.invalid_request", "capability_id is invalid", status=400
+                    )
+                service = services.get(example_aliases.get(requested, requested))
+                if service is None:
+                    raise ApplicationServiceError(
+                        "contracts.unknown_capability", "Unknown service capability_id.", status=400
+                    )
+                routes = {(route.path, route.method.lower()) for route in service.routes}
+            prefix = payload.get("path_prefix", "")
+            if "path_prefix" in payload and (
+                not isinstance(prefix, str) or not prefix.startswith("/") or len(prefix) > 192
+            ):
+                raise ApplicationServiceError(
+                    "contracts.invalid_request", "path_prefix must start with / and fit 192 characters",
+                    status=400,
+                )
+            summary = payload.get("summary_only", False)
+            if not isinstance(summary, bool):
+                raise ApplicationServiceError(
+                    "contracts.invalid_request", "summary_only must be boolean", status=400
+                )
+            if not summary and routes is None and not prefix:
+                return openapi
+
+            paths = {}
+            for path, operations in openapi["paths"].items():
+                if path.startswith(prefix):
+                    methods = {
+                        method: operation for method, operation in operations.items()
+                        if routes is None or (path, method) in routes
+                    }
+                    if methods:
+                        paths[path] = methods
+            result = {key: openapi[key] for key in ("openapi", "jsonSchemaDialect", "info")}
+            if summary:
+                return {
+                    **result,
+                    "summary_only": True,
+                    "path_count": len(paths),
+                    "paths": {path: sorted(methods) for path, methods in paths.items()},
+                    "available_capability_ids": sorted(capability_ids),
+                    "guidance": (
+                        "Use capability_id or path_prefix to fetch detailed OpenAPI operations "
+                        "for one service without exceeding the model tool result limit."
+                    ),
+                }
+            if "servers" in openapi:
+                result["servers"] = openapi["servers"]
+            return {
+                **result,
+                "filtered": True,
+                "paths": paths,
+                "components": _openapi_components(openapi["components"], paths),
+            }
         if action == "guide":
             # Source189: task guidance read on demand instead of riding on every call; never permission.
             from .task_execution_authorization import GUIDES

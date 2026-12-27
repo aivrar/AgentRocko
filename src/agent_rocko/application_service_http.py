@@ -73,6 +73,7 @@ APPLICATION_SERVICE_QUERY_PARAMETER_TYPES: Mapping[tuple[str, str], str] = (
             ("canvases.read", "limit"): "integer",
             ("components.read", "component_ids"): "string_array",
             ("components.read", "confirm_expensive"): "boolean",
+            ("contracts.read", "summary_only"): "boolean",
             ("logs.read", "correlation"): "object",
             ("logs.read", "allow_partial"): "boolean",
             ("logs.read", "include_archives"): "boolean",

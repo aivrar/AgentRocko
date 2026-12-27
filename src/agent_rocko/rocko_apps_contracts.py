@@ -373,7 +373,9 @@ def _validate_repo_slug(value: Any, *, field: str) -> str:
     return f"{owner}/{repo}"
 
 
-def _validate_tool_schema(schema: Any, *, field: str, depth: int = 0) -> dict[str, Any]:
+def _validate_tool_schema(
+    schema: Any, *, field: str, depth: int = 0, allow_open_objects: bool = False
+) -> dict[str, Any]:
     if depth > MAX_TOOL_SCHEMA_DEPTH:
         raise RockoAppError("apps.invalid_manifest", f"{field} exceeds schema nesting limit")
     if not isinstance(schema, dict):
@@ -393,9 +395,11 @@ def _validate_tool_schema(schema: Any, *, field: str, depth: int = 0) -> dict[st
     if depth == 0 and stype != "object":
         raise RockoAppError("apps.invalid_manifest", f"{field} root type must be 'object'")
     if stype == "object":
-        if schema.get("additionalProperties") is not False:
+        additional = schema.get("additionalProperties")
+        if additional is not False and not (allow_open_objects and additional is True):
+            expected = "a boolean" if allow_open_objects else "false"
             raise RockoAppError(
-                "apps.invalid_manifest", f"{field} object schema must set additionalProperties: false"
+                "apps.invalid_manifest", f"{field} object schema must set additionalProperties: {expected}"
             )
         props = schema.get("properties", {})
         if not isinstance(props, dict) or len(props) > 32:
@@ -403,7 +407,10 @@ def _validate_tool_schema(schema: Any, *, field: str, depth: int = 0) -> dict[st
         for prop_name, prop_schema in props.items():
             if not isinstance(prop_name, str) or not prop_name or len(prop_name) > 64:
                 raise RockoAppError("apps.invalid_manifest", f"{field} has invalid property name")
-            _validate_tool_schema(prop_schema, field=f"{field}.properties.{prop_name}", depth=depth + 1)
+            _validate_tool_schema(
+                prop_schema, field=f"{field}.properties.{prop_name}", depth=depth + 1,
+                allow_open_objects=allow_open_objects,
+            )
         req = schema.get("required")
         if req is not None:
             if not isinstance(req, list) or any(not isinstance(r, str) or r not in props for r in req):
@@ -411,7 +418,10 @@ def _validate_tool_schema(schema: Any, *, field: str, depth: int = 0) -> dict[st
                     "apps.invalid_manifest", f"{field}.required entries must name declared properties"
                 )
     elif stype == "array" and "items" in schema:
-        _validate_tool_schema(schema["items"], field=f"{field}.items", depth=depth + 1)
+        _validate_tool_schema(
+            schema["items"], field=f"{field}.items", depth=depth + 1,
+            allow_open_objects=allow_open_objects,
+        )
     return dict(schema)
 
 
@@ -719,7 +729,7 @@ def validate_manifest_dict(
             item.get("input_schema"), field=f"tools[{idx}].input_schema"
         )
         out_schema = _validate_tool_schema(
-            item.get("output_schema"), field=f"tools[{idx}].output_schema"
+            item.get("output_schema"), field=f"tools[{idx}].output_schema", allow_open_objects=True
         )
         tools.append(
             RockoAppToolSpec(
