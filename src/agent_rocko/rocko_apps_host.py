@@ -28,6 +28,7 @@ from .rocko_apps_contracts import (
     PRIVATE_TOP_LEVEL_DIRS,
     RockoAppError,
     RockoAppManifest,
+    RockoAppToolSpec,
     collect_distributable_files,
     compute_directory_digest,
     extract_safe_archive,
@@ -67,6 +68,26 @@ ALLOWED_ASSET_EXTENSIONS: dict[str, str] = {
 ALLOWED_GITHUB_DOWNLOAD_HOSTS = frozenset(
     {"github.com", "api.github.com", "codeload.github.com"}
 )
+_BROKER_ADMIT_BUSY_RETRIES = 3
+_BROKER_ADMIT_BUSY_BACKOFF_S = 0.2
+
+
+def _tool_requires_gpu(
+    manifest: RockoAppManifest,
+    tool_spec: RockoAppToolSpec,
+) -> bool:
+    """Return True when invoking this specific tool needs a GPU lease.
+
+    Apps that declare explicit per-tool ``"gpu.use"`` permissions only reserve
+    a GPU for those tools, leaving read-only/CPU tools unblocked. Legacy
+    manifests that set ``resources.gpu = true`` without declaring ``"gpu.use"``
+    on any individual tool retain app-wide GPU reservation.
+    """
+    if "gpu.use" in tool_spec.permissions:
+        return True
+    if any("gpu.use" in t.permissions for t in manifest.tools):
+        return False
+    return bool(manifest.resources and manifest.resources.gpu)
 
 
 class _AllowedHostRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -1860,7 +1881,7 @@ class RockoAppsHost:
                     status=409,
                     details={"missing_components": list(comp_res.missing)},
                 )
-            wants_gpu = bool(manifest.resources and manifest.resources.gpu) or ("gpu.use" in tool_spec.permissions)
+            wants_gpu = _tool_requires_gpu(manifest, tool_spec)
             min_vram_mb = int(manifest.resources.min_vram_mb) if manifest.resources else 0
             job_id = f"job-{uuid.uuid4().hex[:12]}"
 
@@ -2088,8 +2109,7 @@ class RockoAppsHost:
         )
 
         wants_gpu = (
-            bool(manifest.resources and manifest.resources.gpu)
-            or ("gpu.use" in tool_spec.permissions)
+            _tool_requires_gpu(manifest, tool_spec)
             or bool(gpu_device)
             or bool(gpu_vram_mb and int(gpu_vram_mb) > 0)
         )
@@ -3067,7 +3087,24 @@ def build_resource_broker_gpu_hooks(
             priority=50,
             preemptible=True,
         )
-        outcome = admit_fn(req, now_ns=now_ns)
+        outcome: Any = None
+        for attempt in range(_BROKER_ADMIT_BUSY_RETRIES):
+            try:
+                call_now_ns = max(time.time_ns(), req.submitted_at_ns) if attempt else now_ns
+                outcome = admit_fn(req, now_ns=call_now_ns)
+                break
+            except sqlite3.OperationalError as exc:
+                msg = str(exc).lower()
+                if "locked" not in msg and "busy" not in msg:
+                    raise
+                if attempt + 1 < _BROKER_ADMIT_BUSY_RETRIES:
+                    time.sleep(_BROKER_ADMIT_BUSY_BACKOFF_S * (attempt + 1))
+                    continue
+                raise RockoAppError(
+                    "apps.gpu_unavailable",
+                    f"GPU reservation broker is busy for app '{app_id}' on {device}; retry shortly",
+                    status=409,
+                ) from exc
         if not getattr(outcome, "admitted", False) or getattr(outcome, "receipt", None) is None:
             reason = getattr(outcome, "reason", None) or "broker refused GPU lease"
             raise RockoAppError(

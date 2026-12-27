@@ -27,7 +27,7 @@
       "output_schema": {
         "type": "object",
         "properties": {},
-        "additionalProperties": false
+        "additionalProperties": true
       },
       "permissions": [
         "data.read"
@@ -188,7 +188,7 @@
       "output_schema": {
         "type": "object",
         "properties": {},
-        "additionalProperties": false
+        "additionalProperties": true
       },
       "permissions": [
         "data.write"
@@ -206,7 +206,7 @@
       "output_schema": {
         "type": "object",
         "properties": {},
-        "additionalProperties": false
+        "additionalProperties": true
       },
       "permissions": [
         "data.write"
