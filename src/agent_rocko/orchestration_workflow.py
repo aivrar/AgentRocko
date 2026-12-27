@@ -3016,13 +3016,12 @@ class OrchestrationWorkflowController:
                 plan_sha256=entry["context"]["plan_sha256"], worker_ids=original_spec["depends_on"])
             self._review_state(key, review, states)
             if review['verdict'] == 'approved' and workspace_config is not None and 'file_scopes' in workspace_config['policy']:
-                from .cli_job_fabric import EDIT_PHASE, recorded_own_review, shared_edit_experiment_id
+                from .cli_job_fabric import recorded_own_review, review_edit_dependencies, shared_edit_experiment_id
                 from .recorded_model_identity import _output_record
                 from .workflow_workspace_review import validate_approval as validate_source_approval
                 # Source299: an own-tools reviewer read in its own copy, so AR holds no read receipts for it; its
                 # evidence is AR's record of the checked copy (the step's Source298 check, made again here).
-                edits = [d for d in original_spec['depends_on'] if originals[d]['routing_phase'] == EDIT_PHASE
-                         and 'test_command' not in originals[d]]
+                edits = review_edit_dependencies(key, originals)
                 shared_experiment_id = shared_edit_experiment_id(
                     self.fabric.task_workspace_authority,
                     edits,

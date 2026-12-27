@@ -3194,6 +3194,7 @@ class HarnessEventStore:
     def enumerate_streams(
         self,
         *,
+        core_only: bool = False,
         after_stream_id: str | None = None,
         at_or_after_stream_id: str | None = None,
         stream_kind: str | None = None,
@@ -3211,6 +3212,8 @@ class HarnessEventStore:
                          stream_kind=stream_kind, operation_id=operation_id, session=session,
                          required_event_type=required_event_type, required_event_types=required_event_types,
                          limit=limit)
+        if core_only:
+            return self._enumerate_streams_here(**arguments)
         stores = self._all_stores()
         if len(stores) == 1:
             return self._enumerate_streams_here(**arguments)

@@ -437,6 +437,8 @@ class WorkflowCompletionDelivery:
     def _retry_dispatch(self, error, stage):
         """Retry only pre-dispatch resource failures, with a finite budget."""
         retryable = (is_sqlite_busy(error)
+                     or (type(error) is HarnessEventStoreError and error.args in (
+                         ("branch database is in use",), ("branch database is being disposed of",)))
                      or isinstance(error, OSError) and error.errno in _TRANSIENT_ERRNOS
                      or stage == "thread_start" and isinstance(error, RuntimeError))
         with self._lock:
@@ -491,7 +493,8 @@ class WorkflowCompletionDelivery:
         descriptors = self.runtime.store.enumerate_streams(
             after_stream_id=self._cursor, stream_kind="operation",
             session=self.runtime.controller.session,
-            required_event_type="workflow.continuation.workflow_reserved", limit=8,
+            # Shared task roots never follow individual journals into branch files.
+            required_event_type="workflow.continuation.workflow_reserved", core_only=True, limit=8,
         )
         for descriptor in descriptors:
             if self._stop.is_set():
@@ -518,7 +521,9 @@ class WorkflowCompletionDelivery:
                     if len(self._root_memo) < 4096 and self._root_memo_bytes + cost <= 4 * 1024 * 1024:
                         self._root_memo[descriptor.stream_id] = (head, workflows, cost)
                         self._root_memo_bytes += cost
-            except (HarnessEventStoreIntegrityError, ValueError, KeyError, TypeError) as error:
+            except (HarnessEventStoreError, ValueError, KeyError, TypeError) as error:
+                if _stream_read_cancelled(error, self._stop):
+                    raise WorkflowScanStopped("workflow scan stopped") from error
                 note_failure("workflow_delivery.root_scan_failed",
                              "A workflow root could not be read; its finished workflows were not picked up for delivery in this scan.",
                              component="workflow_completion_delivery", error=error, code="root_stream_unreadable",
@@ -553,7 +558,9 @@ class WorkflowCompletionDelivery:
                     journal = self.runtime.controller._journal(workflow_id)
                     events = read_stream_until_stopped(journal.store, journal.stream_id, self._stop)
                     config = journal._project(events)
-                except (HarnessEventStoreIntegrityError, ValueError, KeyError, TypeError) as error:
+                except (HarnessEventStoreError, ValueError, KeyError, TypeError) as error:
+                    if _stream_read_cancelled(error, self._stop):
+                        raise WorkflowScanStopped("workflow scan stopped") from error
                     note_failure("workflow_delivery.workflow_scan_failed",
                                  "A workflow's journal or delivery record could not be read; the workflow was skipped in this scan.",
                                  component="workflow_completion_delivery", error=error,
@@ -570,6 +577,7 @@ class WorkflowCompletionDelivery:
                         self._unrun_hints[workflow_id] = (journal.stream_id, (events[-1].sequence, events[-1].event_hash))
                     self._clear_scan_damage(workflow_key)
                     continue
+                self._clear_scan_damage(workflow_key)
                 with self._lock:
                     if len(self._pending) < 32:
                         self._pending[workflow_id] = None

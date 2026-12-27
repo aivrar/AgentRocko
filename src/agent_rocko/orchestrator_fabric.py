@@ -8426,7 +8426,7 @@ class OrchestratorFabric:
         mode as the step will judge it). A step whose route can't be read now gets its start value.
         Source330a: `workflow_id`, the workflow the round belongs to; a step whose route is gone before its first
         call is judged on its saved route, as the step itself will start (with AR's tools: it is never sent)."""
-        from .cli_job_fabric import EDIT_PHASE, own_tools_step
+        from .cli_job_fabric import own_tools_step, review_edit_dependencies
         from .workflow_failure_recovery import GoneRouteStandIn
         by_id = {spec["workload_id"]: spec for spec in workloads}
         try:
@@ -8445,8 +8445,7 @@ class OrchestratorFabric:
                         self._model_dispatch_id("recursive-allowance", owner_capsule_id, str(spec["workload_id"]))),
                         workflow_id=workflow_id)
                     authority = self.task_workspace_authority
-                    edits = [dep for dep in spec.get("depends_on", ()) if dep in by_id
-                             and by_id[dep].get("routing_phase") == EDIT_PHASE and "test_command" not in by_id[dep]]
+                    edits = review_edit_dependencies(spec["workload_id"], by_id) if spec["role"] == "reviewer" else []
                     if not isinstance(provider, GoneRouteStandIn):
                         tools_mode, provider = own_tools_step(
                             self, provider, capsule_id=capsule.capsule_id, role=str(spec["role"]), spec=spec,
@@ -10000,11 +9999,11 @@ class OrchestratorFabric:
                 from .workflow_failure_recovery import GoneRouteStandIn
                 route_gone = isinstance(provider, GoneRouteStandIn)  # Source330a (decision 3); R1
                 # Phase 2: which tools this step uses, read now from the user's setting (cli_job_fabric).
-                from .cli_job_fabric import EDIT_PHASE, OwnToolsExecutor, own_tools_step, shared_edit_experiment_id
-                edit_dependencies = [] if workflow_context is None or spec["role"] != "reviewer" else [
-                    dependency_id for dependency_id in original_by_id[spec["workload_id"]]["depends_on"]
-                    if original_by_id[dependency_id]["routing_phase"] == EDIT_PHASE
-                    and 'test_command' not in original_by_id[dependency_id]]
+                from .cli_job_fabric import (EDIT_PHASE, OwnToolsExecutor, own_tools_step,
+                                             review_edit_dependencies, shared_edit_experiment_id)
+                # Routing, reviewer copy and approval evidence share the same edit set.
+                edit_dependencies = [] if workflow_context is None or spec["role"] != "reviewer" else (
+                    review_edit_dependencies(spec["workload_id"], original_by_id))
                 reviews_edit = (
                     self.task_workspace_authority is not None
                     and (
@@ -10196,6 +10195,7 @@ class OrchestratorFabric:
                             reviewer=spec["role"] == "reviewer")
                     assignment_s, mark = time.monotonic() - mark, time.monotonic()
                     review_outputs = {**workflow_context["prior_outputs"], **outputs}
+                    # Evidence and parser identities still refer to direct dependencies.
                     test_files = saved_outputs(self, {
                         dependency_id: review_outputs[dependency_id]
                         for dependency_id in original_by_id[spec['workload_id']]['depends_on']

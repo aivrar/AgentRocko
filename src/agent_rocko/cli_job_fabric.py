@@ -4830,6 +4830,24 @@ def own_review_note(provider: str, seconds, observed: dict, changed: int, patch_
             f"by AR; AR checked the review copy against candidate patch {patch_sha256[:16]}.")
 
 
+def review_edit_dependencies(workload_id, specs_by_id) -> list[str]:
+    """Find edits in dependency order, crossing only host-test steps."""
+    pending = list(reversed(specs_by_id[workload_id].get("depends_on", ())))
+    seen = {workload_id}
+    edits = []
+    while pending:
+        key = pending.pop()
+        if key in seen:
+            continue
+        seen.add(key)
+        spec = specs_by_id.get(key, {})
+        if "test_command" in spec:
+            pending.extend(reversed(spec.get("depends_on", ())))
+        elif spec.get("routing_phase") == EDIT_PHASE:
+            edits.append(key)
+    return edits
+
+
 def shared_edit_experiment_id(authority, edit_dependencies, specs_by_id, original_request) -> str | None:
     """Return the single workspace experiment_id shared by all edit dependencies, or None.
 
