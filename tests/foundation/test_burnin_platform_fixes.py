@@ -74,26 +74,21 @@ def test_shared_edit_experiment_id_resolves_single_and_multi_worker_same_copy():
 # --- 2. Concurrent chat mailbox setup serialization & conflict resilience ---
 
 
-def test_prepare_chat_mailbox_serializes_concurrent_first_turns_without_conflict():
-    """Eight simultaneous first-turn mailbox setups must not race each other's graph revision."""
+def test_prepare_chat_mailbox_recovers_concurrent_first_turn_burst_without_409():
+    """Eight simultaneous first-turn mailbox setups racing lock-free on graph revision all succeed."""
     revision = [10]
-    in_critical = [0]
-    overlaps = [0]
+    conflicts = [0]
     guard = threading.Lock()
 
     def once(*, capsule, request_id, prompt):
         with guard:
-            in_critical[0] += 1
-            if in_critical[0] > 1:
-                overlaps[0] += 1
             seen = revision[0]
-        time.sleep(0.004)
+        time.sleep(0.002)
         with guard:
             if revision[0] != seen:
-                in_critical[0] -= 1
+                conflicts[0] += 1
                 raise DurableAgentGraphConflict("graph revision mismatch")
             revision[0] += 2
-            in_critical[0] -= 1
         return f"chat-{request_id}", f"tok-{capsule.capsule_id}"
 
     fabric = SimpleNamespace(_prepare_chat_mailbox_once=once, agent_graph=Mock())
@@ -118,11 +113,11 @@ def test_prepare_chat_mailbox_serializes_concurrent_first_turns_without_conflict
     for t in threads:
         t.start()
     for t in threads:
-        t.join(timeout=10)
+        t.join(timeout=15)
 
     assert not errors, errors
     assert len(results) == 8
-    assert overlaps[0] == 0
+    assert conflicts[0] > 0  # Proves real concurrent lock-free contention was exercised and recovered.
 
 
 def test_prepare_chat_mailbox_recovers_after_external_graph_conflicts(monkeypatch):

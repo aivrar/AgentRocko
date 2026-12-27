@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import random
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -783,24 +784,8 @@ def prepare_chat_mailbox_once(fabric, *, capsule, request_id, prompt):
     return message_id, command_token
 
 
-MAX_CHAT_MAILBOX_CONFLICT_ATTEMPTS = 10
+MAX_CHAT_MAILBOX_CONFLICT_ATTEMPTS = 12
 MAX_CHAT_MAILBOX_CAPACITY_ATTEMPTS = 4
-_CHAT_MAILBOX_LOCK_GUARD = threading.Lock()
-
-
-def _chat_mailbox_lock(fabric) -> threading.Lock:
-    lock = getattr(fabric, "_chat_mailbox_setup_lock", None)
-    if lock is not None:
-        return lock
-    with _CHAT_MAILBOX_LOCK_GUARD:
-        lock = getattr(fabric, "_chat_mailbox_setup_lock", None)
-        if lock is None:
-            lock = threading.Lock()
-            try:
-                setattr(fabric, "_chat_mailbox_setup_lock", lock)
-            except (AttributeError, TypeError):
-                return lock
-        return lock
 
 
 def prepare_chat_mailbox(fabric, *, capsule, request_id, prompt):
@@ -811,65 +796,64 @@ def prepare_chat_mailbox(fabric, *, capsule, request_id, prompt):
     last_capacity_error = None
     conflict_attempts = 0
     capacity_attempts = 0
-    # Serialize concurrent mailbox setup calls on the same fabric so simultaneous
-    # first-turn chats across sibling capsules do not race each other's graph revision.
-    with _chat_mailbox_lock(fabric):
-        while True:
-            try:
-                return fabric._prepare_chat_mailbox_once(
-                    capsule=capsule,
-                    request_id=request_id,
-                    prompt=prompt,
-                )
-            except DurableAgentGraphConflict as exc:
-                reason = str(exc)
-                if reason not in capacity_errors:
-                    if (
-                        reason.startswith("mailbox enqueue rejected:")
-                        and reason != "mailbox enqueue rejected: revision_mismatch"
-                    ):
-                        raise ValueError(reason) from exc
-                    conflict_attempts += 1
-                    if conflict_attempts >= MAX_CHAT_MAILBOX_CONFLICT_ATTEMPTS:
-                        break
-                    # Brief bounded backoff lets concurrent non-chat graph writes finish.
-                    time.sleep(min(0.005 * conflict_attempts, 0.04))
-                    continue
-                last_capacity_error = reason
-                capacity_attempts += 1
-                snapshot = fabric.agent_graph.snapshot()
-                mailbox = next(
-                    item for item in snapshot.mailboxes
-                    if item.owner_agent_id == capsule.capsule_id
-                )
-                prefix = []
-                for message in mailbox.messages:
-                    if message.state not in {"acknowledged", "rejected", "expired", "cancelled"}:
-                        break
-                    prefix.append(message)
-                    if len(prefix) == 16:
-                        break
-                if not prefix:
-                    raise RuntimeError(
-                        f"{last_capacity_error}; no terminal mailbox prefix can be reclaimed"
-                    ) from exc
-                if capacity_attempts >= MAX_CHAT_MAILBOX_CAPACITY_ATTEMPTS:
+    while True:
+        try:
+            return fabric._prepare_chat_mailbox_once(
+                capsule=capsule,
+                request_id=request_id,
+                prompt=prompt,
+            )
+        except DurableAgentGraphConflict as exc:
+            reason = str(exc)
+            if reason not in capacity_errors:
+                if (
+                    reason.startswith("mailbox enqueue rejected:")
+                    and reason != "mailbox enqueue rejected: revision_mismatch"
+                ):
+                    raise ValueError(reason) from exc
+                conflict_attempts += 1
+                if conflict_attempts >= MAX_CHAT_MAILBOX_CONFLICT_ATTEMPTS:
                     break
-                through_sequence = prefix[-1].sequence
-                release_token = hashlib.sha256(
-                    f"{capsule.capsule_id}\0{request_id}\0{snapshot.revision}\0{mailbox.revision}\0{through_sequence}".encode("utf-8")
-                ).hexdigest()
-                try:
-                    fabric.agent_graph.release_terminal_mailbox_messages(
-                        expected_graph_revision=snapshot.revision,
-                        owner_agent_id=capsule.capsule_id,
-                        expected_mailbox_revision=mailbox.revision,
-                        through_sequence=through_sequence,
-                        command_id=f"chat-release-{release_token}",
-                    )
-                except DurableAgentGraphConflict:
-                    continue
-                # Retry enqueue against fresh graph and mailbox revisions.
+                # Brief jittered backoff breaks lockstep graph-revision races across
+                # simultaneous multi-capsule first turns without blocking independent
+                # callers ahead of the durable graph's own mutation lease.
+                time.sleep(min(random.uniform(0.004, 0.015) * conflict_attempts, 0.06))
+                continue
+            last_capacity_error = reason
+            capacity_attempts += 1
+            snapshot = fabric.agent_graph.snapshot()
+            mailbox = next(
+                item for item in snapshot.mailboxes
+                if item.owner_agent_id == capsule.capsule_id
+            )
+            prefix = []
+            for message in mailbox.messages:
+                if message.state not in {"acknowledged", "rejected", "expired", "cancelled"}:
+                    break
+                prefix.append(message)
+                if len(prefix) == 16:
+                    break
+            if not prefix:
+                raise RuntimeError(
+                    f"{last_capacity_error}; no terminal mailbox prefix can be reclaimed"
+                ) from exc
+            if capacity_attempts >= MAX_CHAT_MAILBOX_CAPACITY_ATTEMPTS:
+                break
+            through_sequence = prefix[-1].sequence
+            release_token = hashlib.sha256(
+                f"{capsule.capsule_id}\0{request_id}\0{snapshot.revision}\0{mailbox.revision}\0{through_sequence}".encode("utf-8")
+            ).hexdigest()
+            try:
+                fabric.agent_graph.release_terminal_mailbox_messages(
+                    expected_graph_revision=snapshot.revision,
+                    owner_agent_id=capsule.capsule_id,
+                    expected_mailbox_revision=mailbox.revision,
+                    through_sequence=through_sequence,
+                    command_id=f"chat-release-{release_token}",
+                )
+            except DurableAgentGraphConflict:
+                continue
+            # Retry enqueue against fresh graph and mailbox revisions.
     if last_capacity_error is not None:
         raise RuntimeError(
             f"{last_capacity_error}; bounded mailbox reclamation retries exhausted"

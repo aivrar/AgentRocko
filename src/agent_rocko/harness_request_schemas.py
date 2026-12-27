@@ -118,9 +118,9 @@ def harness_request_schemas():
         schema["properties"]["action"] = {"const": name}
         schema["required"].append("action")
         if name == 'create':
-            from .conversation_branches import CONVERSATION_CREATE_SCHEMA
+            from .conversation_branches import CONVERSATION_CREATE_SCHEMA_V143
             schema['properties'].update({
-                'conversation': deepcopy(CONVERSATION_CREATE_SCHEMA),
+                'conversation': deepcopy(CONVERSATION_CREATE_SCHEMA_V143),
                 'share_with_creator': {'type': 'boolean'},
                 'origin': {'type': 'string', 'enum': ['delegated']},
                 'isolation_level': {'type': 'string', 'enum': ['logical']},
