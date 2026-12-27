@@ -414,8 +414,8 @@ def first_page(runner, request, cancellation=None, *, native_prompt=None, persis
              else runner.max_total_tool_calls)
     from .model_provider import ModelMessage
     messages = list(base.messages) if native_prompt is None else [ModelMessage("user", native_prompt)]
-    page = runner._turn_catalog(
-        base, messages, set(), selection_messages=list(base.messages), context_version=version,
+    options = dict(
+        selection_messages=list(base.messages), context_version=version,
         preferred_tool_ids=tuple(saved.get("preferred_tool_ids") or ()),
         ordered_tool_preferences=saved.get("ordered_tool_preferences") == 1,
         context_sized_tool_preferences=saved.get("context_sized_tool_preferences") == 1,
@@ -426,6 +426,25 @@ def first_page(runner, request, cancellation=None, *, native_prompt=None, persis
         schema_lookup_choices=saved.get("schema_lookup_choices") in (1, 2),
         initial_self_inspection=saved.get("self_inspection_schema_version", 0) == 1,
         complete_research_tools=saved.get("public_research_complete_tools") == 1)
+    try:
+        page = runner._turn_catalog(base, messages, set(), **options)
+    except ModelProviderError as error:
+        if error.code != "context_budget_exhausted":
+            raise
+        from .model_request_context import learned_window
+        route = getattr(runner.provider, "route", None)
+        scope = getattr(runner.provider, "limits_scope", None)
+        if (not getattr(route, "native_cli", False)
+                or getattr(runner, "_reported_ceiling", None) is not None
+                or learned_window(route, scope) is not None
+                or runner.context_tokens is None):
+            raise
+        # An automatic working size only budgets the MCP page. Score against the real prompt.
+        reserve = min(base.max_output_tokens, max(256, int(runner.context_tokens) // 4))
+        # ModelRequest requires a nonempty message even for catalog-only sizing.
+        placeholder = (ModelMessage("user", "."),)
+        budget_base = replace(base, messages=placeholder, max_output_tokens=reserve)
+        page = runner._turn_catalog(budget_base, placeholder, set(), **options)
     return (*page, limit)
 
 

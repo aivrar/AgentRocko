@@ -3,6 +3,13 @@
 All notable changes to Agent Rocko are documented in this file.
 Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates track `__version__` and local git tags; `pyproject.toml` wheel metadata bumps on full portable/rootfs builds.
 
+## [Unreleased]
+
+### Fixed
+- **2 Wave 4 Shakeout Core Platform Fixes (Core Engineering `sub-orq-core-eng` — Codex Astra + Sol + independent Antigravity Gemini 4 Neon High review, `candidate-plan-a182a0d412b8609a9022856c18b756cd`):**
+  - **Split-reviewer host-test repair routing (`orchestration_workflow_plan.py`):** Updated `select_repairs()` so after validating reviewer scope against direct `depends_on`, blocking findings targeting a `test_command` stage (`is_test_stage`) with upstream editing workers (`edit_workers`) are routed onto those upstream editing workers (deduplicated by `(workload_id, kind, detail)` while keeping standalone test stages and invalid-scope/non-repairable refusals intact), preventing deterministic `no_progress:<host_test>` dead-ends when `review_tests` rejects a host test stage whose upstream editors were approved by `review_code`.
+  - **Un-reported native CLI own-tools MCP catalog sizing (`chat_native_turn.py`):** Updated `first_page()` so when `runner._turn_catalog()` raises `context_budget_exhausted` on an own-tools `native_cli` route with no reported context ceiling (`_reported_ceiling is None`) and no `learned_window`, MCP tool-page sizing falls back to a minimal placeholder budget request while still scoring tool relevance against the real prompt (`selection_messages`), preventing false pre-launch refusals against the `32768` working-size default (`AUTOMATIC_START`) on 1M-token Antigravity and Codex CLI steps while preserving fail-closed refusals for non-CLI routes, reported ceilings, learned refusal windows, and mediated loops. Verified by `src/agent_rocko/self_build_tests/test_wave4_repair_and_cli_budget.py` (`5/5`).
+
 ## [0.1.56] - 2026-12-27 (source + ecosystem hardening release — Windows x64 binaries unchanged from v0.1.55, re-attached with SHA256SUMS.txt)
 
 ### Added & Upgraded

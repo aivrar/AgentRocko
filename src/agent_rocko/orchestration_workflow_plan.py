@@ -182,6 +182,16 @@ def select_repairs(workloads, reviews, host_findings=()):
             _findings(blockers, spec["depends_on"])
             findings.extend(blockers)
     findings.extend(_copy(list(host_findings)))
+    # Validate reviewer scope before routing test feedback to the editors.
+    from .workflow_test_stage import edit_workers, is_test_stage
+    routed = {}
+    for finding in findings:
+        wid = finding["workload_id"]
+        upstream = edit_workers(wid, plan) if is_test_stage(index[wid]) else ()
+        for target in upstream or (wid,):
+            key = (target, finding["kind"], finding["detail"])
+            routed.setdefault(key, dict(finding, workload_id=target))
+    findings = list(routed.values())
     affected = {f["workload_id"] for f in findings}
     if not affected:
         return [], []
