@@ -570,7 +570,7 @@ def run_command(
 ):
     run_id = _identifier(run_id, "run_id", maximum=128)
     if (
-        runtime not in {"python", "bash"}
+        runtime not in {"python", "bash", "node"}
         or not isinstance(arguments, (list, tuple))
         or not 1 <= len(arguments) <= 32
         or any(
@@ -582,7 +582,7 @@ def run_command(
         or not 1 <= timeout_seconds <= MAX_RUN_SECONDS
     ):
         raise ValueError(
-            f"Use Python or Bash, 1–32 arguments, and a 1–{MAX_RUN_SECONDS} second timeout"
+            f"Use Python, Bash or Node, 1–32 arguments, and a 1–{MAX_RUN_SECONDS} second timeout"
         )
     actor = context.principal.principal_id
     actor = "user" if actor.startswith("first-party-ui:") else actor

@@ -8451,7 +8451,7 @@ class OrchestratorFabric:
                         tools_mode, provider = own_tools_step(
                             self, provider, capsule_id=capsule.capsule_id, role=str(spec["role"]), spec=spec,
                             workspace_task=object() if authority is not None else None,
-                            reviews_edit=spec["role"] == "reviewer" and len(edits) == 1 and authority is not None,
+                            reviews_edit=spec["role"] == "reviewer" and bool(edits) and authority is not None,
                             author_job=True, report=False)
                     route = (getattr(provider.route, "provider_id", None), getattr(provider.route, "model", None))
             except Exception:
@@ -10000,18 +10000,33 @@ class OrchestratorFabric:
                 from .workflow_failure_recovery import GoneRouteStandIn
                 route_gone = isinstance(provider, GoneRouteStandIn)  # Source330a (decision 3); R1
                 # Phase 2: which tools this step uses, read now from the user's setting (cli_job_fabric).
-                from .cli_job_fabric import EDIT_PHASE, OwnToolsExecutor, own_tools_step
+                from .cli_job_fabric import EDIT_PHASE, OwnToolsExecutor, own_tools_step, shared_edit_experiment_id
                 edit_dependencies = [] if workflow_context is None or spec["role"] != "reviewer" else [
                     dependency_id for dependency_id in original_by_id[spec["workload_id"]]["depends_on"]
                     if original_by_id[dependency_id]["routing_phase"] == EDIT_PHASE
                     and 'test_command' not in original_by_id[dependency_id]]
+                reviews_edit = (
+                    self.task_workspace_authority is not None
+                    and (
+                        len(edit_dependencies) == 1
+                        or (
+                            workflow_context is not None
+                            and shared_edit_experiment_id(
+                                self.task_workspace_authority,
+                                edit_dependencies,
+                                original_by_id,
+                                workflow_context.get('original_request'),
+                            ) is not None
+                        )
+                    )
+                )
                 tools_mode = "ar"
                 if not route_gone:
                     # Source301: a role-default CLI login runs an own-tools step on its published CLI route.
                     selected_tools, provider = own_tools_step(
                         self, provider, capsule_id=capsule.capsule_id, role=str(spec["role"]), spec=spec,
                         workspace_task=workspace_task,
-                        reviews_edit=len(edit_dependencies) == 1 and self.task_workspace_authority is not None,
+                        reviews_edit=reviews_edit,
                         author_job=True, exact=True)
                     tools_mode = "own" if selected_tools == "both" else selected_tools
                 step_routes[context.attempt] = (getattr(provider.route, "provider_id", None),
@@ -10151,7 +10166,7 @@ class OrchestratorFabric:
                     from .cli_job_fabric import run_reviewer, run_self_build_author, run_worker, saved_outputs
                     if readonly_worker or (spec["role"] == "worker" and spec["routing_phase"] != AUTHOR_PHASE
                                       and (spec["routing_phase"] != EDIT_PHASE or not workspace_task)) or (
-                            spec["role"] == "reviewer" and (len(edit_dependencies) != 1 or not self.task_workspace_authority)):
+                            spec["role"] == "reviewer" and (not edit_dependencies or not self.task_workspace_authority)):
                         return run_read_only_step(self, provider, capsule, request, server_factory, cancellation,
                             read_workspace="repository.read" in binding.role.authorities and workspace_task is not None,
                             public_web=binding.phase == "operation.public-research.worker" and "web.read_page" in effects,
@@ -10170,9 +10185,13 @@ class OrchestratorFabric:
                                           job_context=(context, binding), server_factory=server_factory)
                     from .cli_job_fabric import STEP_TIMES
                     times, mark = STEP_TIMES.get(), time.monotonic()  # Source339a (d): clock reads only.
-                    worker_task = self.task_workspace_authority.assignment_context(
-                        original_by_id[edit_dependencies[0]]["capsule_id"], workflow_context.get('original_request'))
-                    if not worker_task:
+                    worker_experiment_id = shared_edit_experiment_id(
+                        self.task_workspace_authority,
+                        edit_dependencies,
+                        original_by_id,
+                        workflow_context.get('original_request'),
+                    )
+                    if not worker_experiment_id:
                         return run_read_only_step(self, provider, capsule, request, server_factory, cancellation,
                             reviewer=spec["role"] == "reviewer")
                     assignment_s, mark = time.monotonic() - mark, time.monotonic()
@@ -10186,7 +10205,7 @@ class OrchestratorFabric:
                     return run_reviewer(
                         self, executor=provider, capsule_id=spec["capsule_id"], workload_id=spec["workload_id"],
                         request=request, prompt=native_prompt, workflow_id=workflow_context.get("workflow_id"),
-                        worker_experiment_id=worker_task["options"]["experiment_id"],
+                        worker_experiment_id=worker_experiment_id,
                         plan_sha256=workflow_context['plan_sha256'], evidence_sha256=dependency_sha256,
                         worker_ids=original_by_id[spec['workload_id']]['depends_on'],
                         test_files=test_files, cancellation=cancellation, on_stream_event=on_stream_event, server_factory=server_factory)
@@ -10359,16 +10378,26 @@ class OrchestratorFabric:
                     except (TypeError, ValueError) as exc:
                         review_error = str(exc)
                     if review is not None and review['verdict'] == 'approved':
-                        if workspace_review_config is not None and tools_mode == "own":
+                        review_experiment_id = (
+                            None if workflow_context is None else shared_edit_experiment_id(
+                                self.task_workspace_authority,
+                                edit_dependencies,
+                                original_by_id,
+                                workflow_context.get('original_request'),
+                            )
+                        )
+                        if workspace_review_config is not None and tools_mode == "own" and review_experiment_id is not None:
                             # Source298 (auditor, option a): an own-tools reviewer reads in its own copy, so AR holds
                             # no read receipts; its evidence is AR's record of the checked copy it read.
                             from .cli_job_fabric import own_review_evidence
                             try:
-                                own_review_evidence(self, provider, worker_experiment_id=(
-                                    self.task_workspace_authority.assignment_context(
-                                        original_by_id[edit_dependencies[0]]["capsule_id"],
-                                        workflow_context.get('original_request'))["options"]["experiment_id"]),
-                                    workload_id=spec["workload_id"], content=outcome.result.content)
+                                own_review_evidence(
+                                    self,
+                                    provider,
+                                    worker_experiment_id=review_experiment_id,
+                                    workload_id=spec["workload_id"],
+                                    content=outcome.result.content,
+                                )
                             except (ValueError, OSError, KeyError, TypeError) as error:
                                 raise ModelProviderError('invalid_response', str(error)) from error
                         elif workspace_review_config is not None:

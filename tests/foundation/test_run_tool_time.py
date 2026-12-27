@@ -4,7 +4,9 @@ from pathlib import Path
 import pytest
 
 from agent_rocko import workspace_commands as commands
-from agent_rocko.conversation_branches import CONVERSATION_CREATE_SCHEMA, CONVERSATION_CREATE_SCHEMA_V94
+from agent_rocko.conversation_branches import (
+    CONVERSATION_CREATE_SCHEMA, CONVERSATION_CREATE_SCHEMA_V94, CONVERSATION_CREATE_SCHEMA_V143,
+)
 from agent_rocko.javascript_runtime import NODE_ROOT
 from agent_rocko.self_build_behavioral_qualification import WORKSPACE_PATH, qualify
 from agent_rocko.task_workspace_authorization import (
@@ -60,7 +62,9 @@ def test_the_new_schema_and_the_host_agree_and_the_old_one_is_exact():
     assert task['max_writes']['maximum'] == MAX_TASK_WRITES
     assert task['max_runs']['maximum'] == MAX_TASK_RUNS
     assert task['commands']['items']['properties']['timeout_seconds']['maximum'] == RUN_TOOL_SECONDS
-    assert task['commands']['items']['properties']['runtime']['enum'] == ['python', 'bash']
+    assert task['commands']['items']['properties']['runtime']['enum'] == ['python', 'bash', 'node']
+    v143 = CONVERSATION_CREATE_SCHEMA_V143['properties']['project_task']['properties']
+    assert v143['commands']['items']['properties']['runtime']['enum'] == ['python', 'bash']
     assert old['editable_paths']['maxItems'] == 32 and old['commands']['maxItems'] == 8
     assert old['max_writes']['maximum'] == 32 and old['max_runs']['maximum'] == 32
     assert old['commands']['items']['properties']['timeout_seconds']['maximum'] == 30

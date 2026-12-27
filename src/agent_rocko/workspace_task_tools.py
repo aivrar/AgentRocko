@@ -11,6 +11,7 @@ def _schema(properties):
 
 
 RUN_TOOL_SECONDS = 1800
+NODE_RUNTIME_DISCOVERY = 144
 _ID = {'type': 'string', 'minLength': 1, 'maxLength': 128}
 _PATH = {'type': 'string', 'minLength': 1, 'maxLength': 4096}
 WORKSPACE_TASK_REQUESTS = {
@@ -196,13 +197,23 @@ def workspace_task_request(tool_id, *, discovery_version):
         )
     if discovery_version >= 95 and tool_id == 'application.workspaces.run_tests':
         request['schema']['properties']['timeout_seconds']['maximum'] = RUN_TOOL_SECONDS
-        request['schema']['properties']['runtime']['enum'] = ['python', 'bash']
-        request['description'] = (
-            'Run one exact authorized test or build command, in Python or Bash, in the offline sandbox. Copy the '
-            'grant command exactly. Node is on PATH; there is no network and there are no package downloads. The run '
-            'gets its own writable copy of the project, so tests and builds can write beside the source, and nothing '
-            f"it writes is kept. It can take up to {RUN_TOOL_SECONDS} seconds, and that time doesn't count against "
-            'your task budget. Reuse a saved run receipt; never blindly retry uncertain execution.')
+        if discovery_version >= NODE_RUNTIME_DISCOVERY:
+            request['schema']['properties']['runtime']['enum'] = ['python', 'bash', 'node']
+            request['description'] = (
+                'Run one exact authorized test or build command, in Python, Bash or Node, in the offline sandbox. '
+                'Copy the grant command exactly. Node is on PATH; there is no network and there are no package '
+                'downloads. The run gets its own writable copy of the project, so tests and builds can write beside '
+                f"the source, and nothing it writes is kept. It can take up to {RUN_TOOL_SECONDS} seconds, and that "
+                "time doesn't count against your task budget. Reuse a saved run receipt; never blindly retry "
+                'uncertain execution.')
+        else:
+            request['schema']['properties']['runtime']['enum'] = ['python', 'bash']
+            request['description'] = (
+                'Run one exact authorized test or build command, in Python or Bash, in the offline sandbox. Copy the '
+                'grant command exactly. Node is on PATH; there is no network and there are no package downloads. The '
+                'run gets its own writable copy of the project, so tests and builds can write beside the source, and '
+                f"nothing it writes is kept. It can take up to {RUN_TOOL_SECONDS} seconds, and that time doesn't "
+                'count against your task budget. Reuse a saved run receipt; never blindly retry uncertain execution.')
     if discovery_version >= 54 and tool_id == 'application.workspaces.replace_text':
         request['description'] += (' For an insertion, repeat the entire find span verbatim in replacement '
             'before or after the new text; preserve its literal newline characters too.')

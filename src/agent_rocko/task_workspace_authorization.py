@@ -99,9 +99,9 @@ def validate_workspace_task(value, *, open=False):
     for command in commands:
         if (not isinstance(command, Mapping) or set(command) != {'runtime', 'arguments', 'timeout_seconds'}
                 or not isinstance(command['runtime'], str)
-                or command['runtime'] not in {'python', 'bash'} or type(command['timeout_seconds']) is not int
+                or command['runtime'] not in {'python', 'bash', 'node'} or type(command['timeout_seconds']) is not int
                 or not 1 <= command['timeout_seconds'] <= MAX_RUN_SECONDS):
-            raise ValueError(f'Use exact Python or Bash commands with a timeout from 1 to {MAX_RUN_SECONDS} seconds')
+            raise ValueError(f'Use exact Python, Bash or Node commands with a timeout from 1 to {MAX_RUN_SECONDS} seconds')
         args = command['arguments']
         if (not isinstance(args, (list, tuple)) or not 1 <= len(args) <= 32
                 or any(not isinstance(a, str) or '\x00' in a or len(a.encode()) > 4096 for a in args)

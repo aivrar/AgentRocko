@@ -3016,18 +3016,21 @@ class OrchestrationWorkflowController:
                 plan_sha256=entry["context"]["plan_sha256"], worker_ids=original_spec["depends_on"])
             self._review_state(key, review, states)
             if review['verdict'] == 'approved' and workspace_config is not None and 'file_scopes' in workspace_config['policy']:
-                from .cli_job_fabric import EDIT_PHASE, recorded_own_review
+                from .cli_job_fabric import EDIT_PHASE, recorded_own_review, shared_edit_experiment_id
                 from .recorded_model_identity import _output_record
                 from .workflow_workspace_review import validate_approval as validate_source_approval
                 # Source299: an own-tools reviewer read in its own copy, so AR holds no read receipts for it; its
                 # evidence is AR's record of the checked copy (the step's Source298 check, made again here).
                 edits = [d for d in original_spec['depends_on'] if originals[d]['routing_phase'] == EDIT_PHASE
                          and 'test_command' not in originals[d]]
-                task = (None if len(edits) != 1 or self.fabric.task_workspace_authority is None else
-                        self.fabric.task_workspace_authority.assignment_context(
-                            originals[edits[0]]['capsule_id'], workspace_config.get('original_request')))
-                if task is None or not recorded_own_review(
-                        self.fabric, worker_experiment_id=task['options']['experiment_id'], workload_id=key,
+                shared_experiment_id = shared_edit_experiment_id(
+                    self.fabric.task_workspace_authority,
+                    edits,
+                    originals,
+                    workspace_config.get('original_request'),
+                )
+                if shared_experiment_id is None or not recorded_own_review(
+                        self.fabric, worker_experiment_id=shared_experiment_id, workload_id=key,
                         content=self._text_artifact(receipts[key]["artifact"])):
                     _, completed, _ = _output_record(self.fabric, receipts[key])
                     validate_source_approval(self.fabric, workspace_config, spec,

@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from agent_rocko.orchestrator_chat_lifecycle import MAX_CHAT_MAILBOX_CONFLICT_ATTEMPTS
 from agent_rocko.orchestrator_fabric import (
     DurableAgentGraphConflict,
     OrchestratorFabric,
@@ -91,7 +92,7 @@ class ChatMailboxRejections(unittest.TestCase):
         self.assertEqual(
             str(caught.exception), "chat mailbox setup repeatedly conflicted"
         )
-        self.assertEqual(self.once.call_count, 4)
+        self.assertEqual(self.once.call_count, MAX_CHAT_MAILBOX_CONFLICT_ATTEMPTS)
         self.assertEqual(self.graph.mock_calls, [])
 
     def test_capacity_reclaims_only_bounded_terminal_prefix(self):

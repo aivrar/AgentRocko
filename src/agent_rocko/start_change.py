@@ -464,6 +464,21 @@ def _schema_v15():
 
 
 START_CHANGE_SCHEMA_V15 = _schema_v15()
+
+# Discovery 144: first-class Node runtime alongside Python and Bash in offline sandbox tests/generate stages.
+# Discovery <= 143 keeps 1.14.0 byte-for-byte.
+START_CHANGE_V16_DISCOVERY = 144
+START_CHANGE_V16_VERSION = '1.15.0'
+
+
+def _schema_v16():
+    schema = json.loads(json.dumps(START_CHANGE_SCHEMA_V15))
+    for key in ('test_command', 'generate'):
+        schema['properties'][key]['properties']['runtime']['enum'] = ['python', 'bash', 'node']
+    return schema
+
+
+START_CHANGE_SCHEMA_V16 = _schema_v16()
 _FOLLOW_UP_STARTERS = frozenset({START_CHANGE_TOOL_ID, _WORKFLOW, 'application.orchestrators.manage',
                                  'application.orchestrators.start_suggested'})  # +Source309b
 

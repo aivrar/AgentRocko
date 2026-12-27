@@ -222,17 +222,26 @@ def check_keep_paths(test_command, command, keep):
                              f'it (such as "> {path}" in a bash command, or an output argument of its script)')
 
 
-# Source329a (R2): the options of the two runtimes that take the next word as their value (python -W, -X and
-# --check-hash-based-pycs; bash -o, -O, +o, +O, --rcfile and --init-file), so that word is not read as the script.
-_VALUE_FLAGS = {'python': 'WX', 'bash': 'oO'}
-_VALUE_OPTIONS = {'python': frozenset({'--check-hash-based-pycs'}), 'bash': frozenset({'--rcfile', '--init-file'})}
+# Source329a (R2): the options of the runtimes that take the next word as their value (python -W, -X and
+# --check-hash-based-pycs; bash -o, -O, +o, +O, --rcfile and --init-file; node -r, -C and value options),
+# so that word is not read as the script.
+_VALUE_FLAGS = {'python': 'WX', 'bash': 'oO', 'node': 'rC'}
+_VALUE_OPTIONS = {
+    'python': frozenset({'--check-hash-based-pycs'}),
+    'bash': frozenset({'--rcfile', '--init-file'}),
+    'node': frozenset({
+        '--require', '--import', '--conditions', '--loader', '--env-file', '--input-type',
+        '--test-name-pattern', '--test-reporter', '--test-reporter-destination',
+        '--test-concurrency', '--test-shard', '--max-old-space-size',
+    }),
+}
 
 
 def generate_programs(command, *, include_modules=True):
     """Source329a (fix 2, R2): the copy-relative file the generate command's runtime is handed to run: python's
-    script or -m module, bash's script. Only what is certain: nothing inside a -c text is read (a reader of a bash text
-    took a here-document's line for a program and refused a good command), and a file the command only reads or
-    writes is not in it."""
+    script or -m module, bash's script, or node's script. Only what is certain: nothing inside a -c/-e/-p text is read
+    (a reader of a bash text took a here-document's line for a program and refused a good command), and a file the
+    command only reads or writes is not in it."""
     runtime = command['runtime']
     words = iter([word for word in command.get('arguments', ()) if isinstance(word, str)])
     for word in words:
@@ -240,14 +249,16 @@ def generate_programs(command, *, include_modules=True):
             script = next(words, None)
             return set() if script is None else {_copy_path(script)}
         if word.startswith('--'):
+            if runtime == 'node' and word in ('--eval', '--print'):
+                return set()
             if word in _VALUE_OPTIONS.get(runtime, ()):
                 next(words, None)
             continue
         if len(word) > 1 and word[0] in ('-+' if runtime == 'bash' else '-'):
             flags = word[1:]
             for at, flag in enumerate(flags):
-                if flag == 'c' or (runtime == 'bash' and flag == 's'):
-                    return set()  # A -c text (or bash's standard input) is run: no file is handed to the runtime.
+                if flag == 'c' or (runtime == 'bash' and flag == 's') or (runtime == 'node' and flag in ('e', 'p')):
+                    return set()  # Inline code (-c/-e/-p) or bash stdin: no file is handed to the runtime.
                 if runtime == 'python' and flag == 'm':
                     if not include_modules:
                         return set()
@@ -774,11 +785,18 @@ def runs_kept_test(command, kept):
         if word in kept:
             return True
         prefix = '' if word == '.' else word + '/'
+        is_node = command.get('runtime') == 'node'
         for path in kept:
             name = path.rsplit('/', 1)[-1]
-            if path.startswith(prefix) and name.endswith('.py') and (
+            if not path.startswith(prefix):
+                continue
+            if name.endswith('.py') and (
                     any(fnmatch.fnmatch(name, pattern) for pattern in patterns) if patterns
                     else name.startswith('test')):
+                return True
+            if is_node and name.endswith(('.js', '.mjs', '.cjs')) and (
+                    any(fnmatch.fnmatch(name, pattern) for pattern in patterns) if patterns
+                    else (name.startswith('test') or '.test.' in name or '_test.' in name)):
                 return True
     return False
 

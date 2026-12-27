@@ -4821,6 +4821,30 @@ def own_review_note(provider: str, seconds, observed: dict, changed: int, patch_
             f"by AR; AR checked the review copy against candidate patch {patch_sha256[:16]}.")
 
 
+def shared_edit_experiment_id(authority, edit_dependencies, specs_by_id, original_request) -> str | None:
+    """Return the single workspace experiment_id shared by all edit dependencies, or None.
+
+    When a reviewer depends on one or more editing workers that all target the same project copy,
+    an own-tools reviewer can inspect that checked copy and verify its review record against it.
+    """
+    if authority is None or not edit_dependencies:
+        return None
+    experiment_ids: set[str] = set()
+    for dependency_id in edit_dependencies:
+        spec = specs_by_id.get(dependency_id)
+        if not isinstance(spec, dict) or "capsule_id" not in spec:
+            return None
+        task = authority.assignment_context(spec["capsule_id"], original_request)
+        if not task:
+            return None
+        options = task.get("options") if isinstance(task, dict) else None
+        experiment_id = options.get("experiment_id") if isinstance(options, dict) else None
+        if not isinstance(experiment_id, str) or not experiment_id:
+            return None
+        experiment_ids.add(experiment_id)
+    return next(iter(experiment_ids)) if len(experiment_ids) == 1 else None
+
+
 def own_review_evidence(fabric, executor, *, worker_experiment_id: str, workload_id: str, content: str) -> None:
     """Source298 (auditor, option a): an own-tools approval's evidence is AR's record of the run that gave exactly
     this judgment: the review copy checked against the candidate, and that candidate's patch still the current one.

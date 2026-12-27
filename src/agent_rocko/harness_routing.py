@@ -935,7 +935,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.168.0",  # Discovery 143: VME projects and timeline 49152-byte payload limit.
+        version="2.169.0",  # Discovery 144: First-class Node runtime for offline workspace commands.
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",

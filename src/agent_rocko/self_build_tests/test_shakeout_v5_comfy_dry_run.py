@@ -104,7 +104,8 @@ def _build_harness(
     route = ModelRoute("openai", "http://127.0.0.1:8080/v1", "test-model", "local_only")
     binding = policy.bind("chat", route, core_system_prompt="test prompt")
     if discovery_version == 143:
-        assert tool_discovery_version_for_binding(binding) == 143
+        from dataclasses import replace as _replace
+        assert tool_discovery_version_for_binding(_replace(binding, policy_version="2.168.0")) == 143
 
     event_store = HarnessEventStore(tmp / "events.sqlite3")
     artifact_store = ImmutableHarnessArtifactStore(tmp / "artifacts")

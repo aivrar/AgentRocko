@@ -140,10 +140,22 @@ class WorkflowRuntimeIndeterminate(RuntimeError):
     """An indeterminate execution result must not be replayed automatically."""
 
 
-MAX_ACTIVE_WORKFLOWS = 4  # The runtime's own bound on workflows at once (BoundedWorkflowRuntime checks it).
+MAX_ACTIVE_WORKFLOWS = 8  # The runtime's own bound on workflows at once (BoundedWorkflowRuntime checks it).
+MAX_ACTIVE_WORKFLOWS_ENV = "AR_MAX_ACTIVE_WORKFLOWS"
 DEFAULT_ACTIVE_WORKFLOWS = 2  # Without a resource configuration (H2 off).
 HOLD_FALLBACK_SECONDS = 120.0  # A held dispatcher scans history after serving(), or this long after start().
 CHAT_YIELD_SECONDS = 60.0  # The first historical scan waits at most this long per page for a foreground chat.
+
+
+def _active_workflow_override() -> int | None:
+    raw = os.environ.get(MAX_ACTIVE_WORKFLOWS_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = int(raw, 10)
+    except ValueError:
+        return None
+    return min(MAX_ACTIVE_WORKFLOWS, max(1, parsed))
 
 
 def workflow_max_active(configuration):
@@ -152,7 +164,11 @@ def workflow_max_active(configuration):
     Only a queue cap: the broker admits every step's worker lease against the real budget. One workflow at its
     default width runs DEFAULT_MAX_WORKERS worker phases; as many such workflows as fit in the batch room (the
     budget's total less its chat and recovery reserves) by CPU, RAM and processes, never fewer than today's 2 and at
-    most the runtime's bound. No configuration: today's 2."""
+    most the runtime's bound. No configuration: today's 2. An explicit AR_MAX_ACTIVE_WORKFLOWS integer override
+    (clamped 1..MAX_ACTIVE_WORKFLOWS) takes precedence when set."""
+    override = _active_workflow_override()
+    if override is not None:
+        return override
     if configuration is None:
         return DEFAULT_ACTIVE_WORKFLOWS
     from .orchestration_workflow_plan import DEFAULT_MAX_WORKERS

@@ -79,6 +79,7 @@ from .start_change import START_CHANGE_DESCRIPTION_V3, START_CHANGE_V13_DISCOVER
 from .start_change import (START_CHANGE_DESCRIPTION_V4, START_CHANGE_SCHEMA_V13, START_CHANGE_V14_DISCOVERY,  # merge1
                            START_CHANGE_V14_VERSION)
 from .start_change import START_CHANGE_SCHEMA_V15, START_CHANGE_V15_DISCOVERY, START_CHANGE_V15_VERSION  # planfix1
+from .start_change import START_CHANGE_SCHEMA_V16, START_CHANGE_V16_DISCOVERY, START_CHANGE_V16_VERSION
 from .start_change import DEADLINE_TRUTH  # Source317a
 from .start_change import REASON_SCHEMA
 from .follow_up_suggestions import (START_SUGGESTED_DESCRIPTION, START_SUGGESTED_DISCOVERY,  # Source309b
@@ -2095,8 +2096,9 @@ def _typed_request(
     if discovery_version >= 27 and tool_id == 'application.orchestrators.create':
         from .conversation_branches import (
             CONVERSATION_CREATE_SCHEMA, CONVERSATION_CREATE_SCHEMA_V27, CONVERSATION_CREATE_SCHEMA_V77,
-            CONVERSATION_CREATE_SCHEMA_V94, CONVERSATION_CREATE_SCHEMA_V98)
+            CONVERSATION_CREATE_SCHEMA_V94, CONVERSATION_CREATE_SCHEMA_V98, CONVERSATION_CREATE_SCHEMA_V143)
         request['schema']['properties']['conversation'] = (CONVERSATION_CREATE_SCHEMA
+            if discovery_version >= 144 else CONVERSATION_CREATE_SCHEMA_V143
             if discovery_version >= 99 else CONVERSATION_CREATE_SCHEMA_V98
             if discovery_version >= 95 else CONVERSATION_CREATE_SCHEMA_V94
             if discovery_version >= 78 else CONVERSATION_CREATE_SCHEMA_V77
@@ -2860,7 +2862,9 @@ def _all_tool_projections(
         worded = discovery_version >= START_CHANGE_V13_DISCOVERY  # sw26: the other shapes' tools; 121-123 keep 1.11.0.
         copied = discovery_version >= START_CHANGE_V14_DISCOVERY  # merge1: a follow-up's copy; 124 keeps 1.12.0.
         pictured = discovery_version >= START_CHANGE_V15_DISCOVERY  # planfix1: a picture; 125 keeps 1.13.0.
-        schema, description = ((START_CHANGE_SCHEMA_V15, START_CHANGE_DESCRIPTION_V4) if pictured
+        node_runtime = discovery_version >= START_CHANGE_V16_DISCOVERY  # Discovery 144: Node runtime; 143 keeps 1.14.0.
+        schema, description = ((START_CHANGE_SCHEMA_V16, START_CHANGE_DESCRIPTION_V4) if node_runtime
+                               else (START_CHANGE_SCHEMA_V15, START_CHANGE_DESCRIPTION_V4) if pictured
                                else (START_CHANGE_SCHEMA_V13, START_CHANGE_DESCRIPTION_V4) if copied
                                else (START_CHANGE_SCHEMA_V12, START_CHANGE_DESCRIPTION_V3) if worded
                                else (START_CHANGE_SCHEMA_V12, START_CHANGE_DESCRIPTION_V2) if staged_time
@@ -2876,7 +2880,8 @@ def _all_tool_projections(
                                else (START_CHANGE_SCHEMA_V2, START_CHANGE_DESCRIPTION_V2) if staged
                                else (START_CHANGE_SCHEMA, START_CHANGE_DESCRIPTION))
         base = _tool_definition(definition, tool_id=START_CHANGE_TOOL_ID, allowed_actions=frozenset({'start_change'}),
-            effect='coordination', version=(START_CHANGE_V15_VERSION if pictured else
+            effect='coordination', version=(START_CHANGE_V16_VERSION if node_runtime else
+                                            START_CHANGE_V15_VERSION if pictured else
                                             START_CHANGE_V14_VERSION if copied else
                                             START_CHANGE_V13_VERSION if worded else
                                             START_CHANGE_V12_VERSION if staged_time else

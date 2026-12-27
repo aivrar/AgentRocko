@@ -117,9 +117,19 @@ def _generate(command, keep_fd, keep):
     return returncode if returncode >= 0 else 128 - returncode
 
 
+def _node_executable() -> str:
+    pinned = "/usr/local/lib/agent-rocko/javascript/v24.21.0/node"
+    if os.path.isfile(pinned) and os.access(pinned, os.X_OK):
+        return pinned
+    found = shutil.which("node")
+    if found is None:
+        raise FileNotFoundError("Node runtime is unavailable in the sandbox")
+    return found
+
+
 def main():
     runtime, *arguments, python = sys.argv[1:]
-    if runtime not in {"python", "bash"}:
+    if runtime not in {"python", "bash", "node"}:
         raise ValueError("Unsupported workspace runtime")
     keep_fd, keep = os.environ.pop("ROCKO_KEEP_FD", None), os.environ.pop("ROCKO_KEEP", None)
     # The same names the scan leaves out, so the copy is no larger than the scan's bound.
@@ -129,7 +139,12 @@ def main():
     os.write(copied, b"1")
     os.close(copied)
     os.chdir("/candidate")
-    executable = python if runtime == "python" else "/usr/bin/bash"
+    if runtime == "python":
+        executable = python
+    elif runtime == "bash":
+        executable = "/usr/bin/bash"
+    else:
+        executable = _node_executable()
     command = [executable, *(["-B"] if runtime == "python" else []), *arguments]
     if keep_fd is not None:
         raise SystemExit(_generate(command, int(keep_fd), keep))

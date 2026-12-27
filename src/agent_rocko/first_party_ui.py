@@ -222,7 +222,7 @@ class FirstPartyUiLimits:
     # Above the longest turn's own budget, so that budget ends a turn and not this request.
     chat_turn_timeout_ms: int = 35 * 60 * 1000
     max_sessions: int = 32
-    max_concurrent_requests: int = 8
+    max_concurrent_requests: int = 16
     max_bootstrap_requests_per_window: int = 240
     max_session_resumes_per_window: int = 60
     max_requests_per_window: int = 240
