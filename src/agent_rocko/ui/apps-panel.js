@@ -547,6 +547,13 @@ export function createAppsPanel({
 
   function switchTab(tabId) {
     currentTab = tabId;
+    if (activeCanvasHost) {
+      activeCanvasHost.dispose();
+      activeCanvasHost = null;
+      activeStageAppId = null;
+      stageWrap.hidden = true;
+    }
+    bodyEl.hidden = false;
     syncFocusTabs();
     renderBody();
   }
@@ -562,6 +569,7 @@ export function createAppsPanel({
     }
     activeStageAppId = app.app_id;
     stageWrap.hidden = false;
+    bodyEl.hidden = true;
     activeCanvasHost = mountCanvasAppHost({
       host: stageWrap,
       app,
@@ -574,6 +582,7 @@ export function createAppsPanel({
         }
         activeStageAppId = null;
         stageWrap.hidden = true;
+        bodyEl.hidden = false;
       },
     });
   }

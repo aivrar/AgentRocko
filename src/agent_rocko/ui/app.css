@@ -10128,8 +10128,9 @@ html[data-secondary-tabs="hide"] .apps-focus-tabs {
 
 .apps-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 0.9rem;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 0.95rem;
+  align-items: stretch;
 }
 
 .apps-card,
@@ -10137,34 +10138,36 @@ html[data-secondary-tabs="hide"] .apps-focus-tabs {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-  padding: 0.95rem 1rem;
-  border-radius: 10px;
+  padding: 1rem 1.05rem;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface);
   min-width: 0;
+  height: 100%;
 }
 
 .apps-card-top {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
 }
 
 .apps-card-title {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: 1rem;
+  line-height: 1.25;
 }
 
 .apps-tier-badge {
   font-size: 0.72rem;
   font-weight: 600;
-  padding: 0.16rem 0.5rem;
+  padding: 0.16rem 0.52rem;
   border-radius: 999px;
   border: 1px solid var(--border);
   color: var(--ink-muted);
   background: var(--surface-alt, var(--surface));
+  white-space: nowrap;
 }
 
 .apps-card-sub {
@@ -10175,16 +10178,29 @@ html[data-secondary-tabs="hide"] .apps-focus-tabs {
 
 .apps-card-desc {
   margin: 0;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
+  line-height: 1.44;
   color: var(--ink);
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 3.7em;
 }
 
 .apps-card-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.45rem;
-  margin-top: 0.25rem;
+  margin-top: auto;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.apps-card-actions .button {
+  width: 100%;
+  justify-content: center;
 }
 
 .apps-bundled-strip {
@@ -10292,7 +10308,8 @@ html[data-secondary-tabs="hide"] .apps-focus-tabs {
 
 .apps-canvas-iframe {
   width: 100%;
-  min-height: 460px;
+  min-height: calc(100vh - 155px);
+  height: calc(100vh - 155px);
   border: 0;
   background: #0c111b;
 }

@@ -5,6 +5,19 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.58] - 2026-12-28 (Apps UI polish, 6 upgraded MIT studio apps & flagship Launch Film — Windows x64 binaries unchanged from v0.1.55, re-attached with SHA256SUMS.txt)
+
+### Upgraded & Fixed
+- **Core Apps Workspace UI (`ui/app.css`, `ui/apps-panel.js`):** Standardized the Installed Rocko Apps card grid to equal-height cards with consistent top badges, 3-line clamped descriptions, and uniform 2×2 action button alignment; hid the Installed Apps card grid while an app is open inside Canvas and expanded `.apps-canvas-iframe` to full viewport height (`calc(100vh - 155px)`). Verified by `2,100/2,100` UI tests and deployed live via atomic 2-file source transaction (`rootfs_export_performed: false`).
+- **6 Official MIT Studio App Releases Shipped & Live-Synced:**
+  - **`rocko-daw v0.3.2`:** Pro hardware DSP workstation UI with tactile vertical piano keys, glowing neon playhead, multi-track ghost notes, velocity stem lane, live stereo oscilloscope + FFT analyzer, animated LED VU meters, Master Bus limiter, and 5-track *Cyber Pulse Anthem* demo (`26/26` tests).
+  - **`rocko-3d-studio v0.3.2`:** WebGL2 Cook-Torrance PBR studio viewport (`Studio PBR`, `Shaded + Rim`, `Wireframe`, `Normals`, turntable grid, axis triad) and watertight 7,588-tri multi-PBR *Valkyrie MK-IV Recon Drone* procedural showcase preset (`18/18` tests).
+  - **`rocko-cad-studio v0.2.2`:** Machined anodized CNC metallic shading with ASME witness-lined dimensions, watertight genus-7 3,952-tri *CNC Flanged Servo Gearbox Housing* (`planetary_flange`) template, and strict `<= 32` parameter contract fix in `rocko-app.json` (`15/15` tests).
+  - **`rocko-game-studio v0.2.2`:** Shaded multi-part 3D editor viewport with specular/Fresnel lighting, procedural vehicle/gate/portal silhouettes, and 24-entity *Neon Canyon Circuit* showcase (`8/8` tests).
+  - **`rocko-lora-studio v0.1.2`:** Expanded training architectures with `FLUX.2`, `Wan 2.2`, `Qwen-Image`, `LTX-Video`, `HunyuanVideo`, and `Z-Image Turbo` alongside proven `Flux`, `Wan 2.1`, and `SDXL` (`14/14` tests).
+  - **`rocko-train-studio v0.2.2`:** Modernized 7-modality catalog (`Qwen 3`, `Llama 4`, `Gemma 3`, `FLUX.2`, `Wan 2.2`, `LTX-Video`, `Kokoro-82M`, `AnyFlow` 4-step distillation) with hardware-agnostic defaults (`33/33` tests).
+- **Flagship Launch Film (`v0.1.58`):** Published the 6m 33s 1080p 60 fps flagship launch film (embedded playable inline at [agentrocko.com/#launch-film](https://agentrocko.com/#launch-film) and attached directly to the `v0.1.58` GitHub Release alongside the verified Windows x64 binaries & `SHA256SUMS.txt`).
+
 ## [0.1.57] - 2026-12-27 (source + ecosystem hardening release — Windows x64 binaries unchanged from v0.1.55, re-attached with SHA256SUMS.txt)
 
 ### Fixed
