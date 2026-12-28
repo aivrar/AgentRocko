@@ -16,6 +16,21 @@ START = (ROOT / "packaging/linux/start.sh").read_text(encoding="utf-8")
 SETUP = (ROOT / "packaging/linux/setup.sh").read_text(encoding="utf-8")
 CHROMIUM_LIBS = ["libatk-bridge2.0-0t64", "libatk1.0-0t64", "libatspi2.0-0t64", "libnspr4", "libnss3",
                  "libxcomposite1", "libxdamage1"]
+STUDIO_RUNTIME_LIBS = [
+    "fluidsynth",
+    "fonts-dejavu-core",
+    "libasound2t64",
+    "libcairo2",
+    "libegl1",
+    "libexif12",
+    "libfontconfig1",
+    "libgl1",
+    "libglu1-mesa",
+    "libwayland-client0",
+    "libxkbcommon0",
+    "libxrender1",
+    "mesa-vulkan-drivers",
+]
 
 
 def _bash(script: str, cwd: Path, **env: str) -> subprocess.CompletedProcess:
@@ -86,6 +101,7 @@ def test_setup_sh_base_packages_and_chromium_step_need_no_group(tmp_path):
     result = _bash(array + 'printf "%s\\n" "${runtime_packages[@]}"\n', tmp_path)
     packages = result.stdout.split()
     assert "libfluidsynth3" in packages and all(lib in packages for lib in CHROMIUM_LIBS)
+    assert all(lib in packages for lib in STUDIO_RUNTIME_LIBS)
     assert "chromium_headless_shell-1223 ]]" not in SETUP  # No longer added only when Chromium is already there.
     condition = next(line for line in SETUP.splitlines() if "install_browser_runtime" in line
                      or ("python.browser-control" in line and line.startswith("if ")))
@@ -96,7 +112,7 @@ def test_setup_sh_base_packages_and_chromium_step_need_no_group(tmp_path):
                        'else echo no; fi\n', tmp_path)
         assert result.stdout.strip() == expected, (image_build, groups)
     distro = json.loads((ROOT / "packaging/linux/distro-build.json").read_text(encoding="utf-8"))
-    assert {"libfluidsynth3", *CHROMIUM_LIBS} <= set(distro["runtime_system_packages"])
+    assert {"libfluidsynth3", *CHROMIUM_LIBS, *STUDIO_RUNTIME_LIBS} <= set(distro["runtime_system_packages"])
 
 
 def test_pyproject_ships_the_set_lock_and_w1_but_no_payloads():

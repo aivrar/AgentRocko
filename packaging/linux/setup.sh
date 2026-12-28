@@ -87,15 +87,24 @@ runtime_packages=(
   ca-certificates
   espeak-ng
   ffmpeg
+  fluidsynth
+  fonts-dejavu-core
   gcc
   git
+  libasound2t64
   libbz2-1.0
   libc6-dev
+  libcairo2
   libdb5.3t64
+  libegl1
+  libexif12
   libexpat1
   libffi8
   libfluidsynth3
+  libfontconfig1
   libgdbm6t64
+  libgl1
+  libglu1-mesa
   liblzma5
   libncursesw6
   libreadline8t64
@@ -103,7 +112,11 @@ runtime_packages=(
   libportaudio2
   libsqlite3-0
   libssl3t64
+  libwayland-client0
+  libxkbcommon0
+  libxrender1
   libzstd1
+  mesa-vulkan-drivers
   rubberband-cli
   sox
   tk8.6
