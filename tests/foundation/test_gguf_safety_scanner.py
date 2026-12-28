@@ -1,17 +1,36 @@
 """Synthetic GGUF and opt-in pack regressions for the self-build harness."""
 
 from hashlib import sha256
+import gzip
+import io
 import json
 import os
 from pathlib import Path
+import stat
 import struct
+import subprocess
+import tarfile
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext, ApplicationServiceError
 from agent_rocko.gguf_safety_scanner import build_clean_gguf_copy, scan_gguf_file
 from agent_rocko.model_storage import inspect_gguf_model
-from agent_rocko.optional_ecosystem_packs import list_optional_ecosystem_packs, probe_optional_ecosystem_pack
+from agent_rocko.optional_ecosystem_packs import (
+    install_optional_ecosystem_pack,
+    list_optional_ecosystem_packs,
+    probe_optional_ecosystem_pack,
+    remove_optional_ecosystem_pack,
+    resolve_optional_ecosystem_pack_bin,
+    test_optional_ecosystem_pack,
+)
+from agent_rocko.orchestrator_application_services import (
+    OrchestratorFabric,
+    build_orchestrator_application_service_bindings,
+)
+from agent_rocko.task_execution_authorization import ecosystem_pack_effect_requires_card
 
 
 _TEMPLATE_KEY = "tokenizer.chat_template"
@@ -319,13 +338,43 @@ class GgufSafetyScannerTest(_TempFiles):
                 build_clean_gguf_copy(self.root / "missing.gguf", location)
 
 
+class _MockHttpResponse:
+    def __init__(self, body: bytes, headers: dict[str, str] | None = None):
+        self._stream = io.BytesIO(body)
+        self.headers = {"Content-Length": str(len(body)), **(headers or {})}
+
+    def read(self, size: int = -1) -> bytes:
+        return self._stream.read(size)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class _MinimalEcosystemFabric(OrchestratorFabric):
+    master_capsule_id = "rocko"
+
+    def __init__(self, state_root: Path):
+        self.state_root = state_root
+        self.chat_backups = None
+        self.self_build = SimpleNamespace(state_root=state_root)
+        self.event_store = MagicMock()
+
+    def require_orchestrator_management_authority(self, **_):
+        pass
+
+
 class OptionalEcosystemPacksTest(_TempFiles):
-    def install(self, pack_id, payload, *, create_payload=True):
+    def install(self, pack_id, payload, *, create_payload=True, extra_receipt=None):
         directory = self.root / "optional_ecosystem_packs" / pack_id
         directory.mkdir(parents=True)
-        (directory / "install.json").write_text(json.dumps({
+        receipt = {
             "schema_version": 1, "pack_id": pack_id, "payload": payload,
-        }), encoding="utf-8")
+            **(extra_receipt or {}),
+        }
+        (directory / "install.json").write_text(json.dumps(receipt), encoding="utf-8")
         if create_payload:
             file = directory / payload
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -337,14 +386,11 @@ class OptionalEcosystemPacksTest(_TempFiles):
             "audio.overtone": ("fakerybakery/overtone", "Apache-2.0"),
             "research.agent_reach": ("Panniantong/Agent-Reach", "MIT"),
             "research.magic_scraper": ("Abomination81/magic-scraper", "MIT"),
-            "render.ashen_core": ("nkieswetter/ashen-engine", "Apache-2.0"),
-            "render.raea": ("shinyobjectz/raea", "FSL-1.1-ALv2"),
-            "video.openmontage": ("OpenMontageInc/OpenMontage", "AGPL-3.0"),
-            "video.bloodshot": ("anomalyco/bloodshot", "MIT"),
-            "computer_use.noca": ("NVIDIA/NOCA", "Apache-2.0"),
             "browser.blood_browser": ("context-dot-dev/blood-browser", "MIT"),
+            "computer_use.noca": ("NVIDIA/NOCA", "Apache-2.0"),
         }
         packs = list_optional_ecosystem_packs(self.root)
+        self.assertEqual(len(packs), 5)
         self.assertEqual({pack["pack_id"]: (pack["repository"], pack["license"]) for pack in packs}, expected)
         for pack in packs:
             self.assertTrue(pack["opt_in"])
@@ -353,16 +399,44 @@ class OptionalEcosystemPacksTest(_TempFiles):
             self.assertFalse(pack["installed"])
             self.assertEqual(pack["preflight"], {"ready": False, "status": "not_installed"})
             self.assertEqual(probe_optional_ecosystem_pack(pack["pack_id"], self.root), pack)
+            self.assertIsNone(resolve_optional_ecosystem_pack_bin(pack["pack_id"], self.root))
         self.assertEqual(list(self.root.iterdir()), [])
-        with self.assertRaises(KeyError):
-            probe_optional_ecosystem_pack("research.unknown", self.root)
+        for removed_id in ("render.ashen_core", "render.raea", "video.openmontage", "video.bloodshot", "research.unknown"):
+            with self.subTest(removed_id=removed_id), self.assertRaises(KeyError):
+                probe_optional_ecosystem_pack(removed_id, self.root)
 
     def test_presence_does_not_verify_the_license(self):
         self.install("research.agent_reach", "bin/agent-reach")
         pack = probe_optional_ecosystem_pack("research.agent_reach", self.root)
         self.assertTrue(pack["installed"])
         self.assertFalse(pack["license_verified"])
+        self.assertIsNone(pack["license_evidence"])
         self.assertEqual(pack["preflight"], {"ready": False, "status": "unverified_license"})
+        self.assertIsNone(resolve_optional_ecosystem_pack_bin("research.agent_reach", self.root))
+
+    def test_license_accepted_receipt_reports_ready(self):
+        digest = "a" * 64
+        self.install(
+            "research.agent_reach",
+            "bin/agent-reach",
+            extra_receipt={
+                "license_accepted": True,
+                "license": "MIT",
+                "version": "1.2.3",
+                "installed_at": "2026-12-28T00:00:00+00:00",
+                "sha256": digest,
+                "entrypoint": "bin/agent-reach",
+            },
+        )
+        pack = probe_optional_ecosystem_pack("research.agent_reach", self.root)
+        self.assertTrue(pack["installed"])
+        self.assertTrue(pack["license_verified"])
+        self.assertEqual(pack["preflight"], {"ready": True, "status": "ready"})
+        self.assertEqual(pack["version"], "1.2.3")
+        self.assertEqual(pack["sha256"], digest)
+        self.assertEqual(pack["entrypoint"], "bin/agent-reach")
+        resolved = resolve_optional_ecosystem_pack_bin("research.agent_reach", self.root)
+        self.assertEqual(resolved, self.root / "optional_ecosystem_packs" / "research.agent_reach" / "bin" / "agent-reach")
 
     def test_invalid_receipts_and_payload_paths_fail_closed(self):
         overtone = self.install("audio.overtone", "../outside", create_payload=False)
@@ -372,6 +446,15 @@ class OptionalEcosystemPacksTest(_TempFiles):
         self.assertFalse(probe_optional_ecosystem_pack("audio.overtone", self.root)["installed"])
         self.install("research.magic_scraper", "missing", create_payload=False)
         self.assertFalse(probe_optional_ecosystem_pack("research.magic_scraper", self.root)["installed"])
+        self.install(
+            "browser.blood_browser",
+            "bin/blood-browser",
+            extra_receipt={"license_accepted": True, "license": "GPL-3.0"},
+        )
+        self.assertEqual(
+            probe_optional_ecosystem_pack("browser.blood_browser", self.root)["preflight"]["status"],
+            "invalid_installation",
+        )
 
     def test_probe_does_not_follow_a_payload_symlink(self):
         directory = self.install("audio.overtone", "payload", create_payload=False)
@@ -381,10 +464,331 @@ class OptionalEcosystemPacksTest(_TempFiles):
         self.assertFalse(pack["installed"])
         self.assertEqual(pack["preflight"]["status"], "invalid_installation")
 
-    def test_probe_rejects_c_drive(self):
+    def test_probe_and_mutations_reject_c_drive(self):
         for location in [Path(r"C:\AgentRocko\state"), Path("/mnt/c/AgentRocko/state")]:
             with self.subTest(location=location):
                 with self.assertRaisesRegex(ValueError, "C: drive"):
                     list_optional_ecosystem_packs(location)
                 with self.assertRaisesRegex(ValueError, "C: drive"):
                     probe_optional_ecosystem_pack("audio.overtone", location)
+                with self.assertRaisesRegex(ValueError, "C: drive"):
+                    install_optional_ecosystem_pack("audio.overtone", location, accept_license=True)
+                with self.assertRaisesRegex(ValueError, "C: drive"):
+                    remove_optional_ecosystem_pack("audio.overtone", location)
+                with self.assertRaisesRegex(ValueError, "C: drive"):
+                    test_optional_ecosystem_pack("audio.overtone", location)
+
+    def test_install_refuses_without_explicit_license_acceptance(self):
+        with self.assertRaisesRegex(ValueError, "license acceptance"):
+            install_optional_ecosystem_pack("browser.blood_browser", self.root, accept_license=False)
+        with self.assertRaisesRegex(ValueError, "license acceptance"):
+            install_optional_ecosystem_pack("browser.blood_browser", self.root)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_install_release_gz_verifies_sha256_and_runs_smoke_test_and_remove(self):
+        script = b"#!/bin/sh\necho blood-browser 1.0.0\n"
+        gz_bytes = gzip.compress(script)
+        gz_sha = sha256(gz_bytes).hexdigest()
+        release = {
+            "tag_name": "v1.0.0",
+            "assets": [
+                {
+                    "name": "blood-browser-linux-x64.gz",
+                    "size": len(gz_bytes),
+                    "browser_download_url": "https://downloads.example/blood-browser-linux-x64.gz",
+                },
+                {
+                    "name": "SHA256SUMS",
+                    "size": 100,
+                    "browser_download_url": "https://downloads.example/SHA256SUMS",
+                },
+            ],
+        }
+        checksums = f"{gz_sha}  blood-browser-linux-x64.gz\n".encode("utf-8")
+
+        def fake_urlopen(request, timeout=None):
+            url = request.full_url
+            if "api.github.com/repos/context-dot-dev/blood-browser/releases/latest" in url:
+                return _MockHttpResponse(json.dumps(release).encode("utf-8"))
+            if url.endswith("blood-browser-linux-x64.gz"):
+                return _MockHttpResponse(gz_bytes)
+            if url.endswith("SHA256SUMS"):
+                return _MockHttpResponse(checksums)
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch("agent_rocko.optional_ecosystem_packs.urllib.request.urlopen", side_effect=fake_urlopen):
+            installed = install_optional_ecosystem_pack(
+                "browser.blood_browser", self.root, accept_license=True
+            )
+        self.assertTrue(installed["installed"])
+        self.assertTrue(installed["license_verified"])
+        self.assertEqual(installed["preflight"], {"ready": True, "status": "ready"})
+        self.assertEqual(installed["version"], "v1.0.0")
+        self.assertEqual(installed["sha256"], gz_sha)
+        binary = resolve_optional_ecosystem_pack_bin("browser.blood_browser", self.root)
+        self.assertIsNotNone(binary)
+        self.assertEqual(binary.read_bytes(), script)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(binary.stat().st_mode) & 0o755, 0o755)
+            smoke = test_optional_ecosystem_pack("browser.blood_browser", self.root)
+            self.assertTrue(smoke["ok"])
+            self.assertEqual(smoke["returncode"], 0)
+            self.assertIn("blood-browser 1.0.0", smoke["output"])
+
+        removed = remove_optional_ecosystem_pack("browser.blood_browser", self.root)
+        self.assertTrue(removed["removed"])
+        self.assertFalse(probe_optional_ecosystem_pack("browser.blood_browser", self.root)["installed"])
+        absent = remove_optional_ecosystem_pack("browser.blood_browser", self.root)
+        self.assertFalse(absent["removed"])
+
+    def test_install_release_gz_rejects_sha256_mismatch(self):
+        gz_bytes = gzip.compress(b"#!/bin/sh\necho bad\n")
+        release = {
+            "tag_name": "v1.0.0",
+            "assets": [
+                {
+                    "name": "blood-browser-linux-x64.gz",
+                    "size": len(gz_bytes),
+                    "browser_download_url": "https://downloads.example/blood-browser-linux-x64.gz",
+                },
+                {
+                    "name": "SHA256SUMS",
+                    "size": 100,
+                    "browser_download_url": "https://downloads.example/SHA256SUMS",
+                },
+            ],
+        }
+        wrong_sums = f"{'0' * 64}  blood-browser-linux-x64.gz\n".encode("utf-8")
+
+        def fake_urlopen(request, timeout=None):
+            url = request.full_url
+            if "api.github.com" in url:
+                return _MockHttpResponse(json.dumps(release).encode("utf-8"))
+            if url.endswith("blood-browser-linux-x64.gz"):
+                return _MockHttpResponse(gz_bytes)
+            return _MockHttpResponse(wrong_sums)
+
+        with patch("agent_rocko.optional_ecosystem_packs.urllib.request.urlopen", side_effect=fake_urlopen):
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                install_optional_ecosystem_pack("browser.blood_browser", self.root, accept_license=True)
+        self.assertFalse(probe_optional_ecosystem_pack("browser.blood_browser", self.root)["installed"])
+
+    def test_install_release_tar_skips_zero_byte_asset_and_blocks_traversal(self):
+        def build_tar(members: list[tuple[str, bytes, int]]) -> bytes:
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+                for name, data, mode in members:
+                    info = tarfile.TarInfo(name=name)
+                    info.size = len(data)
+                    info.mode = mode
+                    archive.addfile(info, io.BytesIO(data))
+            return buf.getvalue()
+
+        good_tar = build_tar([("noca_0.0.2_linux_amd64/noca", b"#!/bin/sh\necho noca 0.0.2\n", 0o755)])
+        good_sha = sha256(good_tar).hexdigest()
+        release = {
+            "tag_name": "v0.0.2",
+            "assets": [
+                {
+                    "name": "noca-cli.tar.gz",
+                    "size": 0,
+                    "browser_download_url": "https://downloads.example/noca-cli.tar.gz",
+                },
+                {
+                    "name": "noca_0.0.2_linux_amd64.tar.gz",
+                    "size": len(good_tar),
+                    "browser_download_url": "https://downloads.example/noca_0.0.2_linux_amd64.tar.gz",
+                },
+                {
+                    "name": "checksums.txt",
+                    "size": 100,
+                    "browser_download_url": "https://downloads.example/checksums.txt",
+                },
+            ],
+        }
+        checksums = f"{good_sha}  noca_0.0.2_linux_amd64.tar.gz\n".encode("utf-8")
+
+        def fake_urlopen(request, timeout=None):
+            url = request.full_url
+            if "api.github.com" in url:
+                return _MockHttpResponse(json.dumps(release).encode("utf-8"))
+            if url.endswith("noca_0.0.2_linux_amd64.tar.gz"):
+                return _MockHttpResponse(good_tar)
+            if url.endswith("checksums.txt"):
+                return _MockHttpResponse(checksums)
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch("agent_rocko.optional_ecosystem_packs.urllib.request.urlopen", side_effect=fake_urlopen):
+            installed = install_optional_ecosystem_pack("computer_use.noca", self.root, accept_license=True)
+        self.assertTrue(installed["preflight"]["ready"])
+        self.assertEqual(installed["version"], "v0.0.2")
+        self.assertEqual(installed["entrypoint"], "bin/noca")
+        if os.name != "nt":
+            smoke = test_optional_ecosystem_pack("computer_use.noca", self.root)
+            self.assertTrue(smoke["ok"])
+            self.assertIn("noca 0.0.2", smoke["output"])
+
+        bad_tar = build_tar([("../escape", b"nope", 0o755)])
+        bad_release = {
+            "tag_name": "v0.0.3",
+            "assets": [{
+                "name": "noca_0.0.3_linux_amd64.tar.gz",
+                "size": len(bad_tar),
+                "browser_download_url": "https://downloads.example/bad.tar.gz",
+            }],
+        }
+        with patch(
+            "agent_rocko.optional_ecosystem_packs.urllib.request.urlopen",
+            side_effect=lambda req, timeout=None: _MockHttpResponse(
+                json.dumps(bad_release).encode("utf-8") if "api.github.com" in req.full_url else bad_tar
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "Path traversal"):
+                install_optional_ecosystem_pack("computer_use.noca", self.root, accept_license=True)
+
+    def test_install_git_venv_keeps_caches_in_state_tmp_and_system_site_packages(self):
+        recorded: list[tuple[list[str], dict[str, str]]] = []
+
+        def fake_run(argv, *, env, timeout_seconds, cwd=None):
+            recorded.append((list(argv), dict(env)))
+            if argv[:2] == ["git", "clone"]:
+                repo_dir = Path(argv[-1])
+                repo_dir.mkdir(parents=True, exist_ok=True)
+                (repo_dir / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+                return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+            if argv[:1] == ["git"] and "rev-parse" in argv:
+                return subprocess.CompletedProcess(argv, 0, stdout="abc1234\n", stderr="")
+            if "-m" in argv and "venv" in argv:
+                venv_dir = Path(argv[-1])
+                bin_dir = venv_dir / ("Scripts" if os.name == "nt" else "bin")
+                bin_dir.mkdir(parents=True, exist_ok=True)
+                py_name = "python.exe" if os.name == "nt" else "python"
+                (bin_dir / py_name).write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+                return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+            if "-m" in argv and "pip" in argv:
+                venv_bin = Path(argv[0]).parent
+                if "research.agent_reach" in str(venv_bin):
+                    script = venv_bin / "agent-reach"
+                    script.write_text("#!/bin/sh\necho agent-reach help\n", encoding="utf-8")
+                return subprocess.CompletedProcess(argv, 0, stdout="Successfully installed", stderr="")
+            return subprocess.CompletedProcess(argv, 0, stdout="ok\n", stderr="")
+
+        with patch("agent_rocko.optional_ecosystem_packs._run_subprocess", side_effect=fake_run):
+            overtone = install_optional_ecosystem_pack("audio.overtone", self.root, accept_license=True)
+            agent_reach = install_optional_ecosystem_pack("research.agent_reach", self.root, accept_license=True)
+
+        self.assertTrue(overtone["preflight"]["ready"])
+        self.assertEqual(overtone["version"], "abc1234")
+        self.assertTrue(agent_reach["preflight"]["ready"])
+        self.assertEqual(agent_reach["entrypoint"], "venv/bin/agent-reach" if os.name != "nt" else "venv/Scripts/agent-reach")
+
+        venv_calls = [argv for argv, _ in recorded if "-m" in argv and "venv" in argv]
+        self.assertEqual(len(venv_calls), 2)
+        self.assertIn("--system-site-packages", venv_calls[0])
+        self.assertNotIn("--system-site-packages", venv_calls[1])
+
+        tmp_root = str((self.root / "tmp" / "optional_ecosystem_packs").resolve())
+        for _, env in recorded:
+            self.assertTrue(str(Path(env["PIP_CACHE_DIR"]).resolve()).startswith(tmp_root))
+            self.assertTrue(str(Path(env["TMPDIR"]).resolve()).startswith(tmp_root))
+
+    def test_remove_refuses_symlink_pack_directory(self):
+        packs_root = self.root / "optional_ecosystem_packs"
+        packs_root.mkdir(parents=True)
+        outside = self.root / "outside_dir"
+        outside.mkdir()
+        self.symlink(packs_root / "audio.overtone", outside, directory=True)
+        with self.assertRaisesRegex(ValueError, "Symbolic links"):
+            remove_optional_ecosystem_pack("audio.overtone", self.root)
+        self.assertTrue(outside.is_dir())
+
+    def test_application_service_routes_and_card_authorization(self):
+        fabric = _MinimalEcosystemFabric(self.root)
+        runtime = MagicMock()
+        runtime.controller.fabric = fabric
+        bindings = {
+            item.capability_id: item.handler
+            for item in build_orchestrator_application_service_bindings(fabric, workflow_runtime=runtime)
+        }
+        read = bindings["orchestrators.read"]
+        manage = bindings["orchestrators.manage"]
+        user_ctx = ApplicationServiceContext(
+            "eco-user", ApplicationPrincipal.internal("first-party-ui:ecosystem-test", ())
+        )
+        agent_ctx = ApplicationServiceContext(
+            "eco-agent", ApplicationPrincipal.internal("capsule/rocko", ())
+        )
+
+        listed = read(user_ctx, {"action": "ecosystem_packs_list"})
+        self.assertEqual(len(listed["packs"]), 5)
+        self.assertEqual(
+            [p["pack_id"] for p in listed["packs"]],
+            [
+                "audio.overtone",
+                "research.agent_reach",
+                "research.magic_scraper",
+                "browser.blood_browser",
+                "computer_use.noca",
+            ],
+        )
+
+        # Agent without exact local approval card is refused.
+        with self.assertRaises(ApplicationServiceError) as denied:
+            manage(agent_ctx, {"action": "ecosystem_pack_install", "pack_id": "browser.blood_browser", "accept_license": True})
+        self.assertEqual(denied.exception.status, 403)
+
+        # Card guard marks all 3 write actions as card-required.
+        for action in ("ecosystem_pack_install", "ecosystem_pack_remove", "ecosystem_pack_test"):
+            inv = SimpleNamespace(
+                tool_id="application.orchestrators.manage",
+                arguments={"payload": {"action": action, "pack_id": "browser.blood_browser"}},
+            )
+            self.assertTrue(ecosystem_pack_effect_requires_card(inv))
+        other_inv = SimpleNamespace(
+            tool_id="application.orchestrators.manage",
+            arguments={"payload": {"action": "capabilities"}},
+        )
+        self.assertFalse(ecosystem_pack_effect_requires_card(other_inv))
+
+        # License acceptance false returns 400.
+        with self.assertRaises(ApplicationServiceError) as bad_req:
+            manage(user_ctx, {"action": "ecosystem_pack_install", "pack_id": "browser.blood_browser", "accept_license": False})
+        self.assertEqual(bad_req.exception.status, 400)
+
+        # Unexpected fields return 400.
+        with self.assertRaises(ApplicationServiceError) as extra_req:
+            read(user_ctx, {"action": "ecosystem_packs_list", "extra": "nope"})
+        self.assertEqual(extra_req.exception.status, 400)
+
+        # Full round-trip through routes with mocked install.
+        script = b"#!/bin/sh\necho blood-browser ok\n"
+        gz_bytes = gzip.compress(script)
+        release = {
+            "tag_name": "v2.0.0",
+            "assets": [{
+                "name": "blood-browser-linux-x64.gz",
+                "size": len(gz_bytes),
+                "browser_download_url": "https://downloads.example/blood-browser-linux-x64.gz",
+            }],
+        }
+        with patch(
+            "agent_rocko.optional_ecosystem_packs.urllib.request.urlopen",
+            side_effect=lambda req, timeout=None: _MockHttpResponse(
+                json.dumps(release).encode("utf-8") if "api.github.com" in req.full_url else gz_bytes
+            ),
+        ):
+            installed = manage(
+                user_ctx,
+                {"action": "ecosystem_pack_install", "pack_id": "browser.blood_browser", "accept_license": True},
+            )
+        self.assertTrue(installed["pack"]["preflight"]["ready"])
+        self.assertEqual(len(installed["packs"]), 5)
+
+        if os.name != "nt":
+            tested = manage(user_ctx, {"action": "ecosystem_pack_test", "pack_id": "browser.blood_browser"})
+            self.assertTrue(tested["ok"])
+            self.assertIn("blood-browser ok", tested["output"])
+
+        removed = manage(user_ctx, {"action": "ecosystem_pack_remove", "pack_id": "browser.blood_browser"})
+        self.assertTrue(removed["removed"])
+        self.assertFalse(removed["pack"]["installed"])

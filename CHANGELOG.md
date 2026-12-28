@@ -5,6 +5,22 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.59] - 2026-12-28 (Real 1-click installers & live execution across Core's 5 native packs and 7 official MIT Studio Apps — Windows x64 binaries unchanged from v0.1.55, re-attached with SHA256SUMS.txt)
+
+### Added & Live-Verified
+- **Agent Rocko Core — 5 Native 1-Click Optional Ecosystem Packs (`Models → Install`):**
+  - Replaced read-only ecosystem probes with real 1-click Install, Smoke Test, and Remove (`optional_ecosystem_packs.py`, `ecosystem_packs_application.py`, `ui/ecosystem-packs-panel.js`, regenerated OpenAPI & API manifests, card-approval binding in `task_execution_authorization.py`), and moved creative-studio engines (`Raea`, `Ashen Engine`, `OpenMontage`, `Bloodshot`) out of Core into their owning Studio Apps.
+  - **All 5/5 native Core packs installed & smoke-tested live on real hardware off `C:`:** `browser.blood_browser` (`v0.1.12`, MIT, `3.4s`), `computer_use.noca` (`v0.0.2`, Apache-2.0, `3.0s`), `research.agent_reach` (`6b0b283`, MIT, `19.4s`), `research.magic_scraper` (`8206d57`, MIT), and `audio.overtone` (`61fa5b7`, Apache-2.0).
+  - Verified live via atomic Core source transaction (`changed_files: 11`, `rootfs_export_performed: false`), `2,101/2,101` Node UI tests, `29/29` WSL POSIX tests, `198` host pytest tests, `ruff check` (`0` errors), and headless Playwright verification of `#/models/install` (`0` console/page errors, all 5 cards rendering `Ready`).
+- **7 Official MIT Studio Apps Upgraded with Real 1-Click Installers & Live Execution (`188/188` unit tests + `7/7` `load_manifest_file()` validated):**
+  - **`rocko-motion-studio v0.3.0`** (`15` tools, `31/31` tests): 1-click shared `raea` (`v0.2.0` live 900-frame 1080p MP4 `17.49 MB`, `0 errors, 0 warnings`), shared `ashen_core` (live 900-frame 1080p MP4 `1.41 MB`), `openmontage` (live install verified `lib.pipeline_loader` `v0.1.0`), and `bloodshot` (*honest Linux host note:* upstream `v0.1.1` binary dynamically links FFmpeg 8 `libswscale.so.9`, absent on stock Ubuntu 24.04 FFmpeg 6).
+  - **`rocko-game-studio v0.3.0`** (`17` tools, `16/16` tests): auto-reuses shared `raea` (live 45-frame MP4 `137 KB`, `0 errors, 0 warnings`), 1-click Godot `4.8-stable` SHA-512 install + headless scene load (`Scene loaded: Neon Canyon Circuit`), and 1-click JS engine packs (`three@0.188.0` live-verified).
+  - **`rocko-3d-studio v0.4.0`** (`18` tools, `26/26` tests): auto-reuses shared `ashen_core` (`ashen_render_execute` live 7,588-tri *Valkyrie MK-IV Recon Drone* `1280×720` PNG in `0.57s`, `fallback_used: false`) + opt-in background installers for `TRELLIS.2`, `TripoSR`, `UniRig`, `Hunyuan3D-2`, `HY-Motion-1.0`, and `nerfstudio`.
+  - **`rocko-cad-studio v0.3.0`** (`15` tools, `22/22` tests): 1-click CadQuery `2.8.0` (`cadquery_execute` live `1,484`-byte STL) + OpenSCAD `2021.01` FUSE-free AppImage extract (`openscad_render` live `2,446`-byte CGAL STL) + FreeCAD installer.
+  - **`rocko-daw v0.4.0`** (`18` tools, `34/34` tests): 1-click FluidSynth + `GeneralUser-GS.sf2` (`32.3 MB` verified, live `353 KB` WAV synthesis), `overtone_enhance` auto-reusing Core's `audio.overtone` pack (`source: core_pack`, live 48 kHz 24-bit stereo mastered `576 KB` WAV), and `ace_flash_render` ACE-Step 1.5 bridge.
+  - **`rocko-lora-studio v0.2.0`** (`12` tools, `30/30` tests): 1-click isolated `ostris/ai-toolkit` installer & removal with live progress tracking.
+  - **`rocko-talking-studio v0.3.0`** (`11` tools, `29/29` tests): 1-click isolated `MuseTalk` & `LivePortrait` installers & removal with explicit license gating.
+
 ## [0.1.58] - 2026-12-28 (Apps UI polish, 6 upgraded MIT studio apps & flagship Launch Film — Windows x64 binaries unchanged from v0.1.55, re-attached with SHA256SUMS.txt)
 
 ### Upgraded & Fixed

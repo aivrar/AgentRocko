@@ -5,6 +5,7 @@ import { iconMarkup, applyRockoBrand, decorateAvatar, homeWorkspace, mediaTypeIc
 import { createMediaThumbnails } from "./media-thumbnails.js";
 import {createServerAccessPanel} from "./server-access-panel.js";
 import {createAppsPanel, APP_ID_PATTERN} from "./apps-panel.js";
+import {createEcosystemPacksPanel} from "./ecosystem-packs-panel.js";
 import {createModelSwitchDialog} from "./model-switch-dialog.js";
 import {createNewAgentDialog} from "./new-agent-dialog.js";
 import {createConversationRoutingPreflight} from "./conversation-routing-preflight.js";
@@ -3754,7 +3755,7 @@ function renderComponentOfferDetail(offer, snapshot, preflight, management, capa
   return detail;
 }
 
-function renderModelsInstallSnapshot(modelsState, actions) {
+function renderModelsInstallSnapshot(modelsState, actions, ecosystemHost = null) {
   const stack = element("section", "models-install-stack");
   const snapshot = modelsState.value;
   const summary = element("article", "panel models-install-summary");
@@ -4079,6 +4080,7 @@ function renderModelsInstallSnapshot(modelsState, actions) {
   }
   if (!modelsState.setupJobs.length && !modelsState.setupBusy) setups.append(element("p", "", "No saved background setup jobs."));
   stack.append(setups);
+  if (ecosystemHost) stack.append(ecosystemHost);
   elements.workspacePanel.replaceChildren(stack);
 }
 
@@ -4136,6 +4138,16 @@ function renderModelsInstall() {
   let planEpoch = 0;
   let managementController = null;
   let managementEpoch = 0;
+  let ecosystemHost = null;
+  let ecosystemPanel = null;
+  if (typeof createEcosystemPacksPanel === "function" && typeof applicationClient === "object" && applicationClient !== null && typeof document !== "undefined") {
+    ecosystemHost = document.createElement("div");
+    ecosystemHost.className = "ecosystem-packs-mount";
+    ecosystemPanel = createEcosystemPacksPanel({
+      panel: () => ecosystemHost,
+      applicationClient
+    })();
+  }
 
   const draw = () => {
     if (!mounted) return;
@@ -4258,7 +4270,7 @@ function renderModelsInstall() {
         // Keep the button mounted when this change fires during its click.
         return modelsState.management.timeoutSeconds;
       }
-    });
+    }, ecosystemHost);
   };
 
   const drawPreservingFocus = (focusKey = currentWorkspaceFocusKey()) => {
@@ -4879,6 +4891,7 @@ function renderModelsInstall() {
     dispose() {
       clearTimeout(setupTimer);
       unsubscribeAcquisition();
+      ecosystemPanel?.dispose?.();
       modelsState.management.confirmed = false;
       mounted = false;
       epoch += 1;

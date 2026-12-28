@@ -86,7 +86,7 @@ def test_the_published_enum_is_the_table_and_keeps_its_old_order():
         BEFORE_286[:4]
         + ("skill_suite_run", "skill_artifact_state")
         + BEFORE_286[4:]
-        + ("failure_cases", "examples", "pending_approvals", "capsule_directory", "role_links")
+        + ("failure_cases", "examples", "pending_approvals", "capsule_directory", "role_links", "ecosystem_packs_list")
     )
     assert tuple(enum) == ORCHESTRATOR_READ_ACTIONS == expected
     assert len(set(ORCHESTRATOR_READ_ACTIONS)) == len(READ_ACTIONS)

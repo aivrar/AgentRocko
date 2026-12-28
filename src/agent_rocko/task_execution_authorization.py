@@ -569,12 +569,23 @@ def role_pack_effect_requires_card(invocation):
     return isinstance(action, str) and action in PACK_EFFECT_ACTIONS
 
 
+def ecosystem_pack_effect_requires_card(invocation):
+    if invocation.tool_id != "application.orchestrators.manage":
+        return False
+    from .ecosystem_packs_application import ECOSYSTEM_PACK_EFFECT_ACTIONS
+
+    payload = _card_only_payload(invocation)
+    action = payload.get("action") if payload is not None else None
+    return isinstance(action, str) and action in ECOSYSTEM_PACK_EFFECT_ACTIONS
+
+
 def requires_local_card_approval(invocation):
     """A non-connector card only the local person may approve: a _CARD_ONLY destructive effect, any self-build card,
     or retiring agents (Wave 17)."""
     tool_id = invocation.tool_id
     return (tool_id in _CARD_ONLY or tool_id.startswith(_LOCAL_CARD_TOOL_PREFIX)
-            or _retires_agents(invocation) or role_pack_effect_requires_card(invocation))
+            or _retires_agents(invocation) or role_pack_effect_requires_card(invocation)
+            or ecosystem_pack_effect_requires_card(invocation))
 
 
 def _lifting_switch(tool_id, payload):
@@ -2141,6 +2152,12 @@ class TaskExecutionAuthorization:
             _refuse(previous is None or (previous.task_grant is None and previous.local_ui_approved
                                          and previous.approved_by != _levels.LEVEL_RULE),
                     "This role pack action requires the person's approval on its own card")
+            return None
+        if ecosystem_pack_effect_requires_card(invocation):
+            _levels.check(level, orchestrator, previous)
+            _refuse(previous is None or (previous.task_grant is None and previous.local_ui_approved
+                                         and previous.approved_by != _levels.LEVEL_RULE),
+                    "This ecosystem pack action requires the person's approval on its own card")
             return None
         if _retires_agents(invocation):
             _levels.check(level, orchestrator, previous)

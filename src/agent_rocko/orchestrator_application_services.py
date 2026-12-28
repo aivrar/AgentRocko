@@ -31,6 +31,9 @@ from .orchestrator_read_actions import HISTORY_READ_ACTIONS, visible_read_action
 from .role_packs_application import (
     PACK_MANAGEMENT_FIELDS, PACK_READ_ACTIONS, manage_role_packs, read_role_packs,
 )
+from .ecosystem_packs_application import (
+    ECOSYSTEM_PACK_MANAGEMENT_FIELDS, manage_ecosystem_packs, read_ecosystem_packs,
+)
 from .role_packs import RolePacksHost
 from .workflow_directory import workflow_directory_page
 from .history_pages import encoded_size
@@ -379,6 +382,7 @@ _PERSON_ONLY_MANAGEMENT_ACTIONS = ("propose_skill_candidate", "admit_failure_cas
 ORCHESTRATOR_MANAGEMENT_ACTIONS = (
     "capabilities",
     *PACK_MANAGEMENT_FIELDS,
+    *ECOSYSTEM_PACK_MANAGEMENT_FIELDS,
     "archive_skill_candidate",
     "delete_skill_candidate",
     "capture_skill_candidate",
@@ -1322,6 +1326,8 @@ def build_orchestrator_application_service_bindings(
                     capsule_id=_text(payload["capsule_id"], "capsule_id")
                     if payload.get("capsule_id") is not None else None,
                 )
+            if action == "ecosystem_packs_list":
+                return read_ecosystem_packs(fabric, context, payload)
             if action == "capsule_directory":
                 # Wave 17: a compact, paged list of the agents this caller may read.
                 _fields(payload, {"action", "capsule_kind", "status", "parent_capsule_id", "include_archived",
@@ -1663,6 +1669,11 @@ def build_orchestrator_application_service_bindings(
                 person = (_person_call(context) and principal.authenticated and not principal.remote
                           and (principal.principal_id == "user" or principal.principal_id.startswith("first-party-ui:")))
                 return manage_role_packs(role_packs_host, fabric, agent_profiles, context, payload, is_person=person)
+            if action in ECOSYSTEM_PACK_MANAGEMENT_FIELDS:
+                principal = context.principal
+                person = (_person_call(context) and principal.authenticated and not principal.remote
+                          and (principal.principal_id == "user" or principal.principal_id.startswith("first-party-ui:")))
+                return manage_ecosystem_packs(fabric, context, payload, is_person=person)
             if action in _CANDIDATE_DISPOSAL_ACTIONS:
                 from .skill_candidate_inventory import archive_candidate, delete_candidate
                 # parity-1: the person (as before), or a model's own effect call the executor approved. Any other
@@ -3084,8 +3095,8 @@ def build_orchestrator_application_service_bindings(
         if action == "approve":
             from .mediated_tool_contracts import MediatedToolPermissionDenied
             from .task_execution_authorization import (
-                _CARD_ONLY_ACTION_TOOLS, _card_only_payload, requires_local_card_approval,
-                requires_local_tool_approval, role_pack_effect_requires_card)
+                _CARD_ONLY_ACTION_TOOLS, _card_only_payload, ecosystem_pack_effect_requires_card,
+                requires_local_card_approval, requires_local_tool_approval, role_pack_effect_requires_card)
             from .task_workspace_authorization import _local_user
             from .upstream_bugfix_contribution import (
                 COMMENT_DISCUSSION_ACTION, CONTRIBUTE_ACTION, REPORT_BUG_ACTION, SET_PREFERENCES_ACTION)
@@ -3123,7 +3134,8 @@ def build_orchestrator_application_service_bindings(
                                                   status=409)
                 if not contribution and expected_plan_hash is not None:
                     raise ValueError("expected_plan_hash only applies to an upstream contribution")
-                return upstream_card or role_pack_effect_requires_card(invocation)
+                return (upstream_card or role_pack_effect_requires_card(invocation)
+                        or ecosystem_pack_effect_requires_card(invocation))
 
             _fields(
                 payload,

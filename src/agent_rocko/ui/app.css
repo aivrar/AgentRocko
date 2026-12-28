@@ -10472,3 +10472,166 @@ html[data-secondary-tabs="hide"] .apps-focus-tabs {
   gap: 0.65rem;
   padding-inline-start: 1.5rem;
 }
+
+.ecosystem-packs-mount {
+  min-width: 0;
+}
+
+.ecosystem-packs-panel {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.ecosystem-packs-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ecosystem-packs-status:empty {
+  display: none;
+}
+
+.ecosystem-packs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.ecosystem-pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt, var(--surface));
+  min-width: 0;
+}
+
+.ecosystem-pack-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ecosystem-pack-title-group {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.ecosystem-pack-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ecosystem-pack-id,
+.ecosystem-pack-entrypoint {
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.ecosystem-pack-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.ecosystem-pack-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+
+.ecosystem-pack-license {
+  background: transparent;
+}
+
+.ecosystem-pack-status-ready {
+  color: var(--success, #16a34a);
+  border-color: var(--success, #16a34a);
+}
+
+.ecosystem-pack-status-warn {
+  color: var(--warning, #d97706);
+  border-color: var(--warning, #d97706);
+}
+
+.ecosystem-pack-status-error {
+  color: var(--danger, #dc2626);
+  border-color: var(--danger, #dc2626);
+}
+
+.ecosystem-pack-status-absent {
+  color: var(--text-muted);
+}
+
+.ecosystem-pack-description {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.ecosystem-pack-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
+  font-size: 0.85rem;
+}
+
+.ecosystem-pack-repo {
+  word-break: break-word;
+}
+
+.ecosystem-pack-license-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: auto;
+  padding-top: 0.25rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.ecosystem-pack-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ecosystem-pack-test-result {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.ecosystem-pack-test-result.is-ok {
+  border-color: var(--success, #16a34a);
+}
+
+.ecosystem-pack-test-result.is-fail {
+  border-color: var(--danger, #dc2626);
+}
+
+.ecosystem-pack-test-output {
+  margin: 0;
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+}
