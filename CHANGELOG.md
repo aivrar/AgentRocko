@@ -5,6 +5,13 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.60] - 2026-12-28 (Fresh-install Linux runtime parity, live Bloodshot FFmpeg 8.1 rendering & zero-`npm` Game Studio JS packs)
+
+### Added & Verified
+- **Fresh-Install Linux Base Runtime Parity (`packaging/linux/setup.sh`, `packaging/linux/distro-build.json`, `config/product/vme-optional-dependencies.json`, `tests/foundation/test_small_base_build_files.py`):** Added all 13 verified Ubuntu 24.04 runtime packages (`fluidsynth`, `mesa-vulkan-drivers`, `libegl1`, `libgl1`, `libglu1-mesa`, `libexif12`, `fonts-dejavu-core`, `libcairo2`, `libwayland-client0`, `libxkbcommon0`, `libxrender1`, `libasound2t64`, `libfontconfig1`) to the fresh Linux rootfs recipe so brand-new installs support Raea, Ashen Engine, Bloodshot, OpenSCAD, CadQuery, and Rocko DAW FluidSynth CLI out of the box (`19/19` green Linux foundation qualification CI, [run `52355502577`](https://github.com/aivrar/AgentRocko/actions/runs/52355502577)).
+- **`rocko-motion-studio v0.3.1` (`31/31` tests, green CI):** Added private SHA-256-verified LGPL FFmpeg 8.1 shared libraries (`BtbN/FFmpeg-Builds`) strictly inside `data/runtime/bloodshot/lib/` (leaving system FFmpeg 6.1.1 untouched) and live `render_execute(backend="bloodshot")` MP4 rendering — all 4/4 external renderers (`raea`, `ashen_core`, `openmontage`, `bloodshot`) live-verified on disk.
+- **`rocko-game-studio v0.3.1` (`16/16` tests, green CI):** Added pure-Python SRI SHA-512 verified `registry.npmjs.org` tarball installs so all 6 JS engine packs (`three@0.188.0`, `playcanvas@2.25.0`, `phaser@4.3.0`, `@dimforge/rapier3d-compat@0.21.0`, `@gelatin/engine@1.9.0`, `@rigby2d/pixi-js@0.6.2`) install with zero `npm` / Node.js required.
+
 ## [0.1.59] - 2026-12-28 (Real 1-click installers & live execution across Core's 5 native packs and 7 official MIT Studio Apps — Windows x64 binaries unchanged from v0.1.55, re-attached with SHA256SUMS.txt)
 
 ### Added & Live-Verified
