@@ -9,9 +9,11 @@ import sys
 from pathlib import Path
 
 from agent_rocko.runtime_fault_log import RuntimeFaultLog
+from agent_rocko.runtime_limits import raise_nofile_limit
 
 
 def main() -> int:
+    raise_nofile_limit()
     faults = RuntimeFaultLog(Path(os.environ.get("AR_LOG_ROOT", "/var/log/agent-rocko")))
     try:
         faulthandler.enable(file=faults.stream, all_threads=True)

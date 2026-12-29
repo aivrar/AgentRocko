@@ -159,3 +159,29 @@ def test_reference_for_finds_a_file_or_a_row_or_nothing(tmp_path):
     as_row = _inline(tmp_path, b'{"proposal": 2}')
     assert store.reference_for(as_row.sha256, media_type="application/json") == as_row
     assert store.reference_for("0" * 64, media_type="application/json") is None
+
+
+def test_exited_reader_threads_do_not_leak_sqlite_connections(tmp_path):
+    import gc
+    import threading
+
+    store = ImmutableHarnessArtifactStore(tmp_path)
+    good = _inline(tmp_path, b'{"thread_pool": "ok"}')
+    errors = []
+
+    def worker():
+        try:
+            assert store.read(good) == b'{"thread_pool": "ok"}'
+        except BaseException as exc:  # pragma: no cover - assertion relay
+            errors.append(exc)
+
+    for _ in range(40):
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join()
+    assert not errors
+    gc.collect()
+    assert store.read(good) == b'{"thread_pool": "ok"}'
+    assert len(store._inline._reader_dbs) <= 1
+    store._inline.close()
+    assert len(store._inline._reader_dbs) == 0

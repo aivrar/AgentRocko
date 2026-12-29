@@ -54,6 +54,41 @@ class _InconsistentInline(ValueError):
     pass
 
 
+def _close_sqlite_quietly(db: sqlite3.Connection) -> None:
+    try:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+    except sqlite3.Error:
+        pass
+    try:
+        db.close()
+    except sqlite3.Error:
+        pass
+
+
+class _ThreadReaderHandle:
+    """Owns one thread-local read-only SQLite connection and closes it on thread exit."""
+
+    def __init__(self, table: "InlineArtifactTable", tid: int, db: sqlite3.Connection) -> None:
+        self._table = table
+        self._tid = tid
+        self.db: sqlite3.Connection | None = db
+
+    def close(self) -> None:
+        db = self.db
+        if db is None:
+            return
+        self.db = None
+        self._table._detach_reader(self._tid, db)
+        _close_sqlite_quietly(db)
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
 def _file_size_limit() -> int | None:
     """This process's per-file size limit (the self-build box allows 1 MiB), or None when there is none."""
     if resource is None:
@@ -68,9 +103,9 @@ class InlineArtifactTable:
     def __init__(self, root: Path, *, read_only: bool) -> None:
         self.root, self.read_only = root, read_only
         self.path = root / INLINE_DATABASE
-        self._readers = threading.local()  # one mode=ro connection per thread, so reads never queue on a lock
-        self._reader_lock = threading.Lock()
-        self._reader_dbs: list[sqlite3.Connection] = []
+        self._readers = threading.local()  # one mode=ro connection per live thread, closed on thread exit
+        self._reader_lock = threading.RLock()
+        self._reader_dbs: dict[int, sqlite3.Connection] = {}
         self._write_lock = threading.Lock()
         self._writer_db = None
         self._verified = threading.Event()
@@ -91,19 +126,41 @@ class InlineArtifactTable:
             raise ValueError("inline artifact database must be a regular file")
         return self.path
 
+    def _detach_reader(self, tid: int, db: sqlite3.Connection) -> None:
+        with self._reader_lock:
+            if self._reader_dbs.get(tid) is db:
+                self._reader_dbs.pop(tid, None)
+
+    def _prune_dead_readers(self) -> None:
+        live_ids = {t.ident for t in threading.enumerate() if t.ident is not None}
+        stale: list[sqlite3.Connection] = []
+        with self._reader_lock:
+            for tid in list(self._reader_dbs):
+                if tid not in live_ids:
+                    stale.append(self._reader_dbs.pop(tid))
+        for db in stale:
+            _close_sqlite_quietly(db)
+
     def _query(self, query):
         """Run query(db) against the side database; None when it does not exist."""
         path = self._existing()
         if path is None:
             return None
         if not self.read_only:
-            db = getattr(self._readers, "db", None)
+            handle = getattr(self._readers, "handle", None)
+            db = handle.db if handle is not None else None
             if db is None:
+                self._prune_dead_readers()
+                tid = threading.get_ident()
                 db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None,
-                                     timeout=_LOCK_TIMEOUT_SECONDS)
+                                     timeout=_LOCK_TIMEOUT_SECONDS, check_same_thread=False)
+                previous = None
                 with self._reader_lock:
-                    self._reader_dbs.append(db)
-                self._readers.db = db
+                    previous = self._reader_dbs.get(tid)
+                    self._reader_dbs[tid] = db
+                if previous is not None and previous is not db:
+                    _close_sqlite_quietly(previous)
+                self._readers.handle = _ThreadReaderHandle(self, tid, db)
             # One snapshot per read, always ended: an idle pool thread never holds a read transaction that would
             # stop checkpoints and let the WAL outgrow its limits.
             db.execute("BEGIN")
@@ -374,18 +431,13 @@ class InlineArtifactTable:
                     pass
                 writer.close()
         with self._reader_lock:
-            readers, self._reader_dbs = self._reader_dbs, []
+            readers = list(self._reader_dbs.values())
+            self._reader_dbs.clear()
+            old_readers = self._readers
             self._readers = threading.local()
+        del old_readers
         for reader in readers:
-            try:
-                if reader.in_transaction:
-                    reader.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            try:
-                reader.close()
-            except sqlite3.Error:
-                pass
+            _close_sqlite_quietly(reader)
 
     def put(self, digest: str, content: bytes, *, ledger) -> bool:
         """Hold content as one row and return True. Equal content already held returns True; different bytes under

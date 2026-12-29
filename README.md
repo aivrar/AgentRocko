@@ -19,7 +19,7 @@
   <p>
     <a href="https://agentrocko.com/#launch-film"><strong>Watch Launch Film (6:33)</strong></a> ·
     <a href="https://agentrocko.com/"><strong>Website</strong></a> ·
-    <a href="https://agentrocko.com/projects/#rocko-apps"><strong>11 Rocko Apps</strong></a> ·
+    <a href="https://agentrocko.com/projects/#rocko-apps"><strong>12 Rocko Apps</strong></a> ·
     <a href="https://agentrocko.com/manual/"><strong>User Manual</strong></a> ·
     <a href="https://github.com/aivrar/AgentRocko/releases/latest"><strong>Download Windows <code>.exe</code></strong></a> ·
     <a href="https://github.com/aivrar/AgentRocko/wiki"><strong>Usage Wiki</strong></a> ·
@@ -42,7 +42,7 @@
 
 - **Coordinate full AI teams, not one chat box:** Drive Claude Code, Codex, and local LLMs (vLLM, SGLang, llama.cpp, LM Studio) across parallel specialist roles with cross-model review, Multi-Head Consensus, and human **Approval Cards** before any file, command, or GitHub write lands.
 - **Scales to any hardware — zero GPU to full AI lab:** Run multi-agent teams, coding, and Canvas apps on a CPU-only laptop via hosted APIs, CLI subscriptions, or CPU inference — or scale local LLMs, speech, ComfyUI, AI music, and video across one modest card or multi-GPU workstations from one local loopback UI (`http://127.0.0.1:10190`).
-- **Plug-and-play Rocko Apps:** Drop in **11 official MIT isolated Canvas apps** (App Manager, DAW, 3D Studio, Game Studio, CAD Studio, Motion Studio, Code IDE, LoRA Studio, Talking Studio, Torrent, and Train Studio) — all with 100% tool-complete `docs/SKILL.md` guides — that you and your agents co-drive together, reusing shared GPU libraries with zero bloat added to the core.
+- **Plug-and-play Rocko Apps:** Drop in **12 official MIT isolated Canvas apps** (App Manager, DAW, 3D Studio, Game Studio, CAD Studio, Motion Studio, Code IDE, LoRA Studio, Model Arena, Talking Studio, Torrent, and Train Studio) — all with 100% tool-complete `docs/SKILL.md` guides — that you and your agents co-drive together, reusing shared GPU libraries with zero bloat added to the core.
 - **Session-to-Skills Distiller & Shareable Role/Skill Packs:** Distill saved agent lessons and tool patterns into reusable `SKILL.md` drafts (up to 32 KB per skill, staged inert through Value Check), track role seasoning milestones, and share or install **Role Packs** (`topic:agent-rocko-role`), **6 official curated `v2.0.0` Skill Packs** (`topic:agent-rocko-skill` — `74` deep production skills, `140` curated lessons), or offline `.rocko-role.zip` bundles while keeping personal chats, birth stories, local paths, and secrets strictly local.
 - **Zero-Execution GGUF Safety & 1-Click Native Ecosystem Packs (`Models → Install`):** Built-in static GGUF v2/v3 metadata & Jinja2 template SSTI scanner (`gguf_safety_scanner.py`) plus **5 opt-in 1-click native Core packs** (`optional_ecosystem_packs.py`, `ecosystem_packs_application.py`, `ui/ecosystem-packs-panel.js`: **Overtone** 48 kHz audio restoration, **Agent-Reach**, **Magic Scraper**, **Blood Browser**, and **NVIDIA NOCA**) with SHA-256 verification, explicit license acceptance, live smoke tests, and clean 1-click removal strictly off `C:`. Creative engines (`Raea`, `Ashen Engine`, `OpenMontage`, `Bloodshot`, `Godot 4`, `CadQuery`, `OpenSCAD`, `TRELLIS.2`, `FluidSynth`, `ostris/ai-toolkit`, `MuseTalk`, `LivePortrait`) live inside their owning Rocko Studio Apps and share zero-duplication runtimes under `<apps_root>/_shared_runtimes/`.
 - **Portable & self-fixing:** One movable folder runs on both Windows (WSL2 + WebView2) and Linux (rootless Podman). Rocko can diagnose its own bugs, run tests in an isolated copy, and offer an approval-gated fix PR.
@@ -67,7 +67,7 @@ Everything runs behind one local address (`127.0.0.1:10190`). Optional creative 
 | **Workflows & Independent Reviews** | **Creator Studio (Speech, Image, Video, Music)** |
 | ![Multi-agent workflows](docs/screenshots/04-workflows-multi-agent.png) | ![Creator Studio](docs/screenshots/12-create-studio.png) |
 
-## Plug-and-Play Rocko Apps (11 Official MIT Apps)
+## Plug-and-Play Rocko Apps (12 Official MIT Apps)
 
 Install any app directly from **Apps → Discover** inside Agent Rocko (or search [`topic:agent-rocko-app`](https://github.com/topics/agent-rocko-app) on GitHub). Each app runs in a sandboxed Canvas iframe with its own isolated SQLite database and optional GPU runtime, and reuses Agent Rocko's shared native libraries without duplicating multi-GB weights. Browse the visual showcase at [**agentrocko.com/projects/#rocko-apps**](https://agentrocko.com/projects/#rocko-apps).
 
@@ -128,10 +128,15 @@ Install any app directly from **Apps → Discover** inside Agent Rocko (or searc
       <strong><a href="https://github.com/aivrar/rocko-train-studio">Rocko Train Studio</a></strong> (<code>v0.2.3</code>) · <a href="https://github.com/aivrar/rocko-train-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-train-studio/releases/latest">Release</a>
     </td>
     <td width="50%" align="center" valign="top">
+      <a href="https://github.com/aivrar/rocko-model-arena"><img src="https://raw.githubusercontent.com/aivrar/rocko-model-arena/main/docs/assets/hero.png" alt="Rocko Model Arena" width="440" /></a><br />
+      <strong><a href="https://github.com/aivrar/rocko-model-arena">Rocko Model Arena</a></strong> (<code>v0.1.0</code>) · <a href="https://github.com/aivrar/rocko-model-arena/releases/latest">Release</a>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center" valign="top">
       <a href="https://github.com/topics/agent-rocko-skill"><img src="docs/assets/rocko-skill-packs-hero.png" alt="Rocko Official MIT Skill Packs" width="440" /></a><br />
       <strong><a href="https://github.com/topics/agent-rocko-skill">6 Official MIT Skill Packs</a></strong> (<code>v2.0.0</code> · 74 skills · 140 lessons) · <a href="https://github.com/aivrar/AgentRocko/wiki/Role-and-Skill-Packs">Wiki</a><br />
-      <a href="https://github.com/aivrar/rocko-gamedev-skills">GameDev</a> · <a href="https://github.com/aivrar/rocko-3d-blender-skills">3D Blender</a> · <a href="https://github.com/aivrar/rocko-motion-video-skills">Motion</a><br />
-      <a href="https://github.com/aivrar/rocko-ui-craft-skills">UI Craft</a> · <a href="https://github.com/aivrar/rocko-gemini-dev-skills">Gemini Dev</a> · <a href="https://github.com/aivrar/rocko-game-modding-skills">Modding</a>
+      <a href="https://github.com/aivrar/rocko-gamedev-skills">GameDev</a> · <a href="https://github.com/aivrar/rocko-3d-blender-skills">3D Blender</a> · <a href="https://github.com/aivrar/rocko-motion-video-skills">Motion</a> · <a href="https://github.com/aivrar/rocko-ui-craft-skills">UI Craft</a> · <a href="https://github.com/aivrar/rocko-gemini-dev-skills">Gemini Dev</a> · <a href="https://github.com/aivrar/rocko-game-modding-skills">Modding</a>
     </td>
   </tr>
 </table>
@@ -146,6 +151,7 @@ Install any app directly from **Apps → Discover** inside Agent Rocko (or searc
 | **Rocko Motion Studio** | `v0.3.3` | Code-first 60 FPS motion graphics, explainers & launch video workbench — 1-click opt-in external renderers & live `render_execute` for shared `raea` (`v0.2.0`) and `ashen_core`, `openmontage`, and `bloodshot` (with private LGPL FFmpeg 8.1 libs), beat-synced timeline, Brand Kits, standalone HTML export, and VME handoff | [Repo](https://github.com/aivrar/rocko-motion-studio) · [Wiki](https://github.com/aivrar/rocko-motion-studio/wiki) · [Release](https://github.com/aivrar/rocko-motion-studio/releases/latest) |
 | **Rocko Code IDE** | `v0.1.2` | VS Code-inspired co-driven codebase workbench for humans and orchestrators/workers — live unified & split diffs, optimistic SHA-256 locking, local Git, diagnostics, bounded runner, and Stage 2 MIT OpenVSCode Server status | [Repo](https://github.com/aivrar/rocko-code-ide) · [Wiki](https://github.com/aivrar/rocko-code-ide/wiki) · [Release](https://github.com/aivrar/rocko-code-ide/releases/latest) |
 | **Rocko LoRA Studio** | `v0.2.1` | Next-gen image & video LoRA training studio (`FLUX.2`, `Wan 2.2`, `Qwen-Image`, `LTX-Video`, `HunyuanVideo`, `Z-Image Turbo`, plus `Flux`, `Wan 2.1`, and `SDXL`) with 1-click isolated `ostris/ai-toolkit` installer, dataset captioning, and GPU jobs | [Repo](https://github.com/aivrar/rocko-lora-studio) · [Wiki](https://github.com/aivrar/rocko-lora-studio/wiki) · [Release](https://github.com/aivrar/rocko-lora-studio/releases/latest) |
+| **Rocko Model Arena** | `v0.1.0` | Zero-dependency blind side-by-side AI evaluation lab inside Canvas — shuffled response cards with unique-word diff highlights, deterministic local Elo leaderboard (base 1500, K=32), latency/tok/s tracking, and 1-click Markdown/JSON scorecard exports (`requirements: []`) | [Repo](https://github.com/aivrar/rocko-model-arena) · [Release](https://github.com/aivrar/rocko-model-arena/releases/latest) |
 | **Rocko Talking Studio** | `v0.3.1` | Audio-driven lip-sync & portrait expression studio with 1-click isolated `MuseTalk` & `LivePortrait` runtime installers, TTS integration, and VME handoff | [Repo](https://github.com/aivrar/rocko-talking-studio) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) |
 | **Rocko Torrent** | `v0.1.4` | BitTorrent & open-weight AI model downloader with multi-source search (PirateFace, NostrFace, AcademicTorrents, Internet Archive, Torznab), magnet/`.torrent` support, optional seeding, SHA-256 verification, and post-download static GGUF safety scanning | [Repo](https://github.com/aivrar/rocko-torrent) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
 | **Rocko Train Studio** | `v0.2.3` | Full-spectrum local model & adapter trainer (live GPU-proven LLM LoRA plus starter catalog recipes for VLM, `FLUX.2`, `Wan 2.2`, `LTX-Video`, `Kokoro-82M`, `ACE-Step 1.5`, `Whisper`, embeddings, and `AnyFlow` distillation) with static GGUF safety checks & GGUF LoRA export | [Repo](https://github.com/aivrar/rocko-train-studio) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) |
