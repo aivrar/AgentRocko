@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,11 +22,19 @@ import urllib.request
 import uuid
 
 from .git_attribution_filter import strip_ai_contributor_trailers
+from .product_artifacts import (
+    ProductArtifactConflict,
+    ProductArtifactError,
+    ProductArtifactIntegrityError,
+    ProductArtifactStore,
+)
 from .rocko_apps_contracts import (
     APP_ID_PATTERN,
     DEFAULT_GITHUB_TOPIC,
     MAX_ARCHIVE_COMPRESSED_BYTES,
+    PRINTABLE_CONTROL_PATTERN,
     PRIVATE_TOP_LEVEL_DIRS,
+    WINDOWS_RESERVED_NAMES,
     RockoAppError,
     RockoAppManifest,
     RockoAppToolSpec,
@@ -42,6 +51,7 @@ from .rocko_apps_contracts import (
 from .rocko_apps_venv import RockoAppsRuntimeResolver
 
 MAX_PUBLIC_ASSET_BYTES = 2 * 1024 * 1024
+MAX_PROMOTE_ARTIFACT_BYTES = 512 * 1024 * 1024
 MAX_INVOKE_STDOUT_BYTES = 40_960
 MAX_INVOKE_STDERR_BYTES = 16_384
 DEFAULT_INVOKE_TIMEOUT_S = 30.0
@@ -50,6 +60,29 @@ MAX_BACKGROUND_JOB_TIMEOUT_S = 86_400.0
 MAX_CONCURRENT_APP_JOBS = 8
 MAX_JOB_LOG_BYTES = 256 * 1024
 PLAN_TTL_SECONDS = 900
+PROMOTABLE_ARTIFACT_MEDIA_TYPES: dict[str, str] = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+    ".obj": "model/obj",
+    ".stl": "model/stl",
+    ".json": "application/json",
+    ".txt": "text/plain",
+    ".pdf": "application/pdf",
+}
 ALLOWED_ASSET_EXTENSIONS: dict[str, str] = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -720,6 +753,69 @@ class _StagedPlan:
     expires_at: float
 
 
+def _validate_promote_relative_path(raw_path: Any) -> tuple[str, tuple[str, ...]]:
+    """Strictly validate that relative_path is a clean POSIX path beneath data/."""
+    if not isinstance(raw_path, str) or not raw_path or len(raw_path) > 512:
+        raise RockoAppError(
+            "apps.invalid_request",
+            "relative_path must be a non-empty bounded relative POSIX path under data/",
+            status=400,
+        )
+    if "\x00" in raw_path or "\\" in raw_path or raw_path.startswith("/"):
+        raise RockoAppError(
+            "apps.invalid_request",
+            "relative_path must be a clean relative POSIX path under data/",
+            status=400,
+        )
+    if PRINTABLE_CONTROL_PATTERN.search(raw_path):
+        raise RockoAppError(
+            "apps.invalid_request",
+            "relative_path contains disallowed control characters",
+            status=400,
+        )
+    parts = raw_path.split("/")
+    if any(not part or part in {".", ".."} for part in parts):
+        raise RockoAppError(
+            "apps.invalid_request",
+            "relative_path contains invalid path segments",
+            status=400,
+        )
+    if ":" in parts[0]:
+        raise RockoAppError(
+            "apps.invalid_request",
+            "relative_path must not contain a drive prefix",
+            status=400,
+        )
+    for part in parts:
+        stem = part.split(".", 1)[0].upper()
+        if stem in WINDOWS_RESERVED_NAMES:
+            raise RockoAppError(
+                "apps.invalid_request",
+                f"relative_path uses reserved filename: {part}",
+                status=400,
+            )
+    if parts[0] != "data" or len(parts) < 2:
+        raise RockoAppError(
+            "apps.forbidden",
+            "relative_path must point to a file inside the app's data/ directory",
+            status=403,
+        )
+    return "/".join(parts), tuple(parts)
+
+
+def _is_symlink_or_junction(path: Path, st: os.stat_result) -> bool:
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    is_junction = getattr(os.path, "isjunction", None)
+    if callable(is_junction):
+        try:
+            if is_junction(path):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 class RockoAppsHost:
     """Authoritative local host for Rocko Apps v1 under <AR_STATE_ROOT>/apps."""
 
@@ -736,6 +832,7 @@ class RockoAppsHost:
         github_publisher: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         gpu_lease_acquire: Callable[[str, str, int, str | None], dict[str, Any]] | None = None,
         gpu_lease_release: Callable[[str], None] | None = None,
+        artifact_store: ProductArtifactStore | None = None,
         auto_seed_manager: bool = False,
     ) -> None:
         self.apps_root = Path(apps_root).resolve()
@@ -750,6 +847,7 @@ class RockoAppsHost:
         self._github_publisher = github_publisher
         self._gpu_lease_acquire = gpu_lease_acquire
         self._gpu_lease_release = gpu_lease_release
+        self.artifact_store = artifact_store
         self._lock = threading.RLock()
         self._jobs_lock = threading.RLock()
         self._active_jobs: dict[str, _RunningJobHandle] = {}
@@ -2451,6 +2549,272 @@ class RockoAppsHost:
             raise RockoAppError("apps.too_large", "App asset exceeds 2 MiB limit", status=413)
         return target.read_bytes(), mime
 
+    def promote_artifact(
+        self,
+        app_id: str,
+        relative_path: str,
+        *,
+        media_type: str | None = None,
+        title: str | None = None,
+        description: str | None = None,
+        operation_id: str | None = None,
+        actor: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Promote a verified file from <app_dir>/data/ into Agent Rocko's ProductArtifactStore CAS."""
+        if self.artifact_store is None:
+            raise RockoAppError(
+                "apps.artifact_store_unavailable",
+                "Product artifact store is not configured for Rocko Apps host",
+                status=503,
+            )
+
+        with self._lock:
+            app_dir = self._app_dir(app_id)
+            raw_app_dir = self.apps_root / app_id
+            try:
+                app_st = os.lstat(raw_app_dir)
+            except FileNotFoundError as exc:
+                raise RockoAppError(
+                    "apps.not_found", f"App '{app_id}' is not installed", status=404
+                ) from exc
+            if _is_symlink_or_junction(raw_app_dir, app_st) or not stat.S_ISDIR(app_st.st_mode):
+                raise RockoAppError(
+                    "apps.forbidden", f"App directory '{app_id}' must be a real directory", status=403
+                )
+            if not (app_dir / "rocko-app.json").is_file():
+                raise RockoAppError(
+                    "apps.not_found", f"App '{app_id}' is not installed", status=404
+                )
+            receipt = self._read_install_receipt(app_dir)
+            if not receipt.get("enabled", True):
+                raise RockoAppError(
+                    "apps.conflict", f"App '{app_id}' is disabled", status=409
+                )
+
+        rel_posix, parts = _validate_promote_relative_path(relative_path)
+
+        data_root = app_dir / "data"
+        try:
+            data_st = os.lstat(data_root)
+        except FileNotFoundError as exc:
+            raise RockoAppError(
+                "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
+            ) from exc
+        if _is_symlink_or_junction(data_root, data_st):
+            raise RockoAppError(
+                "apps.forbidden",
+                f"Symbolic links are not allowed in artifact path: {rel_posix}",
+                status=403,
+            )
+        if not stat.S_ISDIR(data_st.st_mode):
+            raise RockoAppError(
+                "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
+            )
+
+        cur = data_root
+        leaf_st: os.stat_result | None = None
+        sub_parts = parts[1:]
+        for idx, segment in enumerate(sub_parts):
+            cur = cur / segment
+            try:
+                seg_st = os.lstat(cur)
+            except FileNotFoundError as exc:
+                raise RockoAppError(
+                    "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
+                ) from exc
+            if _is_symlink_or_junction(cur, seg_st):
+                raise RockoAppError(
+                    "apps.forbidden",
+                    f"Symbolic links are not allowed in artifact path: {rel_posix}",
+                    status=403,
+                )
+            if idx < len(sub_parts) - 1:
+                if not stat.S_ISDIR(seg_st.st_mode):
+                    raise RockoAppError(
+                        "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
+                    )
+            else:
+                if stat.S_ISDIR(seg_st.st_mode):
+                    raise RockoAppError(
+                        "apps.invalid_request",
+                        f"Artifact path is a directory, not a file: {rel_posix}",
+                        status=400,
+                    )
+                if not stat.S_ISREG(seg_st.st_mode):
+                    raise RockoAppError(
+                        "apps.invalid_request",
+                        f"Artifact path must be a regular file: {rel_posix}",
+                        status=400,
+                    )
+                leaf_st = seg_st
+
+        assert leaf_st is not None
+        target = cur
+        resolved_data = data_root.resolve()
+        resolved_target = target.resolve()
+        if resolved_target == resolved_data or resolved_data not in resolved_target.parents:
+            raise RockoAppError(
+                "apps.forbidden", "Artifact path escapes data/ root", status=403
+            )
+
+        if leaf_st.st_size <= 0:
+            raise RockoAppError(
+                "apps.invalid_request",
+                f"Artifact file is empty (0 bytes): {rel_posix}",
+                status=400,
+            )
+        if leaf_st.st_size > MAX_PROMOTE_ARTIFACT_BYTES:
+            raise RockoAppError(
+                "apps.too_large",
+                f"Artifact file exceeds {MAX_PROMOTE_ARTIFACT_BYTES} byte limit",
+                status=413,
+            )
+
+        if media_type is None or (isinstance(media_type, str) and not media_type.strip()):
+            resolved_media_type = PROMOTABLE_ARTIFACT_MEDIA_TYPES.get(
+                target.suffix.lower(),
+                "application/octet-stream",
+            )
+        else:
+            if not isinstance(media_type, str):
+                raise RockoAppError(
+                    "apps.invalid_request", "media_type must be a MIME string", status=400
+                )
+            cleaned_mt = media_type.strip()
+            if (
+                not cleaned_mt
+                or len(cleaned_mt) > 255
+                or "/" not in cleaned_mt
+                or len(cleaned_mt.encode("ascii", "ignore")) != len(cleaned_mt)
+                or any(ch in cleaned_mt for ch in "\r\n\0")
+            ):
+                raise RockoAppError(
+                    "apps.invalid_request",
+                    "media_type must be bounded ASCII MIME text",
+                    status=400,
+                )
+            resolved_media_type = cleaned_mt
+
+        clean_title: str | None = None
+        if title is not None:
+            if not isinstance(title, str):
+                raise RockoAppError(
+                    "apps.invalid_request", "title must be a string", status=400
+                )
+            t = title.strip()
+            if t:
+                if len(t) > 240 or PRINTABLE_CONTROL_PATTERN.search(t):
+                    raise RockoAppError(
+                        "apps.invalid_request",
+                        "title must be printable text up to 240 characters",
+                        status=400,
+                    )
+                clean_title = t
+
+        clean_description: str | None = None
+        if description is not None:
+            if not isinstance(description, str):
+                raise RockoAppError(
+                    "apps.invalid_request", "description must be a string", status=400
+                )
+            d = description.strip()
+            if d:
+                if len(d) > 1000 or PRINTABLE_CONTROL_PATTERN.search(d):
+                    raise RockoAppError(
+                        "apps.invalid_request",
+                        "description must be printable text up to 1000 characters",
+                        status=400,
+                    )
+                clean_description = d
+
+        clean_operation_id: str | None = None
+        if operation_id is not None:
+            if not isinstance(operation_id, str):
+                raise RockoAppError(
+                    "apps.invalid_request", "operation_id must be a string", status=400
+                )
+            op = operation_id.strip()
+            if op:
+                clean_operation_id = op
+
+        metadata: dict[str, Any] = {
+            "filename": target.name,
+            "app_id": app_id,
+            "relative_path": rel_posix,
+        }
+        if clean_title is not None:
+            metadata["title"] = clean_title
+        if clean_description is not None:
+            metadata["description"] = clean_description
+
+        producer = f"rocko-app:{app_id}"
+        try:
+            manifest, created = self.artifact_store.ensure_file(
+                target,
+                media_type=resolved_media_type,
+                producer=producer,
+                operation_id=clean_operation_id,
+                metadata=metadata,
+            )
+            verified = self.artifact_store.verify(manifest.artifact_id)
+        except ProductArtifactConflict as exc:
+            if "already exists" not in str(exc):
+                raise RockoAppError("apps.conflict", str(exc), status=409) from exc
+            try:
+                recheck_st = os.lstat(target)
+            except FileNotFoundError as fnf_exc:
+                raise RockoAppError(
+                    "apps.not_found", f"Artifact file disappeared: {rel_posix}", status=404
+                ) from fnf_exc
+            if _is_symlink_or_junction(target, recheck_st) or not stat.S_ISREG(recheck_st.st_mode):
+                raise RockoAppError(
+                    "apps.forbidden",
+                    f"Symbolic links are not allowed in artifact path: {rel_posix}",
+                    status=403,
+                ) from exc
+            hasher = hashlib.sha256()
+            with target.open("rb") as fh:
+                while chunk := fh.read(1024 * 1024):
+                    hasher.update(chunk)
+            existing_id = f"sha256:{hasher.hexdigest()}"
+            try:
+                verified = self.artifact_store.verify(existing_id)
+            except Exception as verify_exc:
+                raise RockoAppError("apps.conflict", str(exc), status=409) from verify_exc
+            created = False
+        except ProductArtifactIntegrityError as exc:
+            raise RockoAppError(
+                "apps.artifact_integrity_error", str(exc), status=500
+            ) from exc
+        except ProductArtifactError as exc:
+            raise RockoAppError("apps.artifact_error", str(exc), status=500) from exc
+        except (ValueError, TypeError) as exc:
+            raise RockoAppError("apps.invalid_request", str(exc), status=400) from exc
+
+        if actor is not None:
+            actor_info = {
+                "kind": str(actor.get("kind") or "human"),
+                "id": str(actor.get("id") or "local"),
+                "label": str(actor.get("label") or "You"),
+            }
+            _record_app_activity(
+                app_dir / "data" / "app.sqlite3",
+                actor=actor_info,
+                tool="promote_artifact",
+                summary=f"Promoted {rel_posix} to CAS ({verified.artifact_id[:19]}...)",
+            )
+
+        return {
+            "ok": True,
+            "app_id": app_id,
+            "relative_path": rel_posix,
+            "artifact_id": verified.artifact_id,
+            "created": bool(created),
+            "media_type": verified.media_type,
+            "size_bytes": verified.size_bytes,
+            "producer": verified.producer,
+        }
+
     def search_github_apps(
         self,
         *,
@@ -3189,7 +3553,9 @@ def build_resource_broker_gpu_hooks(
 
 __all__ = [
     "ALLOWED_ASSET_EXTENSIONS",
+    "MAX_PROMOTE_ARTIFACT_BYTES",
     "MAX_PUBLIC_ASSET_BYTES",
+    "PROMOTABLE_ARTIFACT_MEDIA_TYPES",
     "RockoAppsHost",
     "build_connector_github_publisher",
     "build_connector_github_searcher",

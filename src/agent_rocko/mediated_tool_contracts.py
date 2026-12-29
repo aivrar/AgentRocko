@@ -138,6 +138,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
     142: "1.9.0",  # Rocko Apps v1: apps.read and apps.actions.
     143: "1.9.0",  # VME projects and timeline 49152-byte payload limit.
     144: "1.9.0",  # First-class Node runtime and upfront new_project guidance.
+    145: "1.9.0",  # Rocko Apps actions 49152-byte payload limit and apps.actions/omni.manage guidance.
     137: "1.9.0",  # Caller-scoped memory search default.
     136: "1.9.0",  # Native workers use only one writable tree.
     135: "1.9.0",  # Same schema wire format for sandboxed account agents.

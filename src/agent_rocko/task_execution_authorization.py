@@ -154,7 +154,7 @@ _FILES_FOR_WORKERS_V76 = (
     'and credential folders are always refused.')
 # Source317a: 80 no longer says "allow a repair in deadline_seconds". The lead then sent a limit with every change,
 # and a sent limit was fixed: in TRIAL17B it cut a working repair round. 79 keeps its text.
-_POLICY_VERSION = 86  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow; Wave 15: 84 memory_save; Wave 7: 85 unrestricted_browser opt-in; 86 Rocko Apps invoke/preflight.
+_POLICY_VERSION = 87  # Source349a: 81 adds Rocko's restart; fullread1: 82 own reads; Wave 9: 83 recover_workflow; Wave 15: 84 memory_save; Wave 7: 85 unrestricted_browser opt-in; 86 Rocko Apps invoke/preflight; 87 Rocko Apps start_job/cancel_job/promote_artifact.
 # Wave 15: 84 adds one own-capsule memory_save per message and says so in its text.
 # The owner chat turn's bounds have one copy, in mediated_model_tools (which also checks saved turns against them).
 OWNER_CHAT_LIMITS = {'max_turns': MAX_OWNER_CHAT_MODEL_TURNS, 'max_total_tool_calls': MAX_OWNER_CHAT_TOOL_CALLS,
@@ -307,6 +307,9 @@ _POLICY_ACTION_DELTAS = (
     # Rocko Apps v1: allow safe tool invocation and install preflight on already-installed apps under Full auto;
     # install, remove, scaffold, publish, enable, and disable still require explicit card approval.
     (86, '_ACTIONS_V86', 'add', {'application.apps.actions': {'invoke', 'preflight', 'install_preview'}}),
+    # Rocko Apps background jobs and artifact promotion on already-installed apps under Full auto;
+    # install, update, remove, scaffold, wrap_github, enable, disable, publish, and publish_preview still ask.
+    (87, '_ACTIONS_V87', 'add', {'application.apps.actions': {'start_job', 'cancel_job', 'promote_artifact'}}),
 )
 
 
@@ -362,6 +365,18 @@ _ACTIONS_V82 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V82']
 _ACTIONS_V83 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V83']
 _ACTIONS_V84 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V84']
 _ACTIONS_V86 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V86']
+_ACTIONS_V87 = _POLICY_ACTIONS_BY_NAME['_ACTIONS_V87']
+
+
+def _application_capability_for_tool(tool_id):
+    if not isinstance(tool_id, str) or not tool_id.startswith('application.'):
+        return None
+    capability = tool_id[len('application.'):]
+    for suffix in ('.effects', '.observe'):
+        if capability.endswith(suffix):
+            capability = capability[:-len(suffix)]
+            break
+    return capability or None
 
 
 def policy_actions_for_version(policy_version):
@@ -2215,7 +2230,7 @@ class TaskExecutionAuthorization:
             if invocation.tool_id == 'application.models.hub.read':
                 actions = _ACTIONS_V42[invocation.tool_id]
             if invocation.tool_id == 'application.apps.actions':
-                actions = _ACTIONS_V86[invocation.tool_id]
+                actions = _ACTIONS_V87[invocation.tool_id]
             if invocation.tool_id == 'application.browser.control.effects':
                 from .task_browser_permissions import ACTIONS, UNRESTRICTED_ACTIONS
                 actions = actions | ACTIONS | UNRESTRICTED_ACTIONS
@@ -2226,15 +2241,36 @@ class TaskExecutionAuthorization:
                            | _ACTIONS_V82.get(invocation.tool_id, frozenset())  # fullread1: own reads.
                            | _ACTIONS_V83.get(invocation.tool_id, frozenset())  # Wave 9: recover_workflow.
                            | _ACTIONS_V84.get(invocation.tool_id, frozenset())  # Wave 15: memory_save.
-                           | _ACTIONS_V86.get(invocation.tool_id, frozenset()))  # Rocko Apps invoke/preflight.
+                           | _ACTIONS_V86.get(invocation.tool_id, frozenset())  # Rocko Apps invoke/preflight.
+                           | _ACTIONS_V87.get(invocation.tool_id, frozenset()))  # Rocko Apps start_job/cancel_job/promote_artifact.
             if actions is None:
                 payload, stop = None, 'Execution grant cannot authorize this tool'
             else:
                 try:
                     arguments = invocation.arguments
                     if 'payload' in arguments:
-                        from .structured_application_inputs import legacy_arguments
-                        arguments = legacy_arguments(arguments, limit=4096)
+                        from .structured_application_inputs import (
+                            legacy_arguments,
+                            structured_payload_limit,
+                            uses_utf8_byte_payload_limit,
+                        )
+                        capability_id = _application_capability_for_tool(invocation.tool_id)
+                        max_discovery = max(TOOL_DISCOVERY_SCHEMA_VERSIONS)
+                        utf8_byte_limit = (
+                            uses_utf8_byte_payload_limit(
+                                capability_id, discovery_version=max_discovery
+                            )
+                            if capability_id else False
+                        )
+                        limit = (
+                            structured_payload_limit(
+                                capability_id, 'external_effect', discovery_version=max_discovery
+                            )
+                            if capability_id else 4096
+                        )
+                        arguments = legacy_arguments(
+                            arguments, limit=limit, utf8_byte_limit=utf8_byte_limit
+                        )
                     payload = json.loads(arguments.get('payload_json', '{}'))
                     if invocation.tool_id == 'application.models.hub.read' and isinstance(payload, dict):
                         payload = {'action': 'status', **payload}

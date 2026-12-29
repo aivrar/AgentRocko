@@ -49,10 +49,11 @@ def test_generation_119_is_policy_2_144_and_118_still_resolves():
     from agent_rocko.mediated_tool_contracts import TOOL_DISCOVERY_SCHEMA_VERSIONS
     policy = default_harness_routing_policy()
     # 2.144.0 still resolves to 119.
-    assert policy.version == '2.169.0' and TOOL_DISCOVERY_SCHEMA_VERSIONS[119] == TOOL_DISCOVERY_SCHEMA_VERSIONS[118]
+    assert policy.version == '2.170.0' and TOOL_DISCOVERY_SCHEMA_VERSIONS[119] == TOOL_DISCOVERY_SCHEMA_VERSIONS[118]
     binding = policy.bind('operation.repository-author.worker', ModelRoute('test', 'http://127.0.0.1:8000/v1', 'model'),
                           core_system_prompt='core')
-    assert tool_discovery_version_for_binding(binding) == 144  # First-class Node runtime and upfront new_project guidance.
+    assert tool_discovery_version_for_binding(binding) == 145  # Scoped creative-effect delegation and discovery 145.
+    assert tool_discovery_version_for_binding(replace(binding, policy_version="2.169.0")) == 144
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.168.0")) == 143
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.158.0")) == 133
     assert tool_discovery_version_for_binding(replace(binding, policy_version='2.150.0')) == 125

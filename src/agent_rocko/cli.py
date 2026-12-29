@@ -3432,6 +3432,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         ),
                         gpu_lease_acquire=_gpu_acq,
                         gpu_lease_release=_gpu_rel,
+                        artifact_store=product_artifacts,
                         auto_seed_manager=True,
                     )
                     rocko_apps_bindings = build_rocko_apps_application_service_bindings(rocko_apps_host)

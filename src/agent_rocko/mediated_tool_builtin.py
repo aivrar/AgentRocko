@@ -1739,6 +1739,8 @@ def tool_discovery_version_for_binding(binding: HarnessRoutingBinding) -> int:
     """Enroll only the explicitly versioned policy; legacy bindings stay exact."""
     if not isinstance(binding, HarnessRoutingBinding):
         raise TypeError("tool discovery requires a routing binding")
+    if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.170.0":
+        return 145  # Rocko Apps actions 49152-byte payload limit and apps.actions/omni.manage guidance.
     if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.169.0":
         return 144  # First-class Node runtime and upfront new_project guidance.
     if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.168.0":

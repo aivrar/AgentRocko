@@ -97,7 +97,7 @@ def _plan(workloads):
     fields = {"workload_id", "capsule_id", "role", "routing_phase", "prompt",
               "depends_on", "max_output_tokens"}
     for spec in plan:
-        if type(spec) is not dict or not fields <= set(spec) or set(spec) - fields - {"test_command", "generate", "reasoning_effort", "task_budget_seconds", "model_route_ref"}:
+        if type(spec) is not dict or not fields <= set(spec) or set(spec) - fields - {"test_command", "generate", "reasoning_effort", "task_budget_seconds", "model_route_ref", "stage_kind"}:
             raise ValueError("invalid workload fields")
         if 'model_route_ref' in spec and ('test_command' in spec or type(spec['model_route_ref']) is not str
                                           or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}', spec['model_route_ref'])):
@@ -129,6 +129,9 @@ def _plan(workloads):
             validate_test_stage(spec)
         elif 'generate' in spec:
             raise ValueError('generate belongs to a host test stage')  # Source258
+        if 'stage_kind' in spec or spec['routing_phase'] == 'operation.creative-effect.worker':
+            from .workflow_creative_effects import validate_creative_effect_stage_spec
+            validate_creative_effect_stage_spec(spec)
         index[spec["workload_id"]] = spec
     pending = set(index)
     for spec in plan:
@@ -282,7 +285,7 @@ def compact_task_request(evidence, limit=600):
     return result
 
 
-def evidence_prompt(spec, outputs, context, *, read_artifact, workspace_copy=None, project_guidance=None, workspace_task=None, public_research_limit=None, read_public_sources=None, read_observations=None, context_tokens=None):
+def evidence_prompt(spec, outputs, context, *, read_artifact, workspace_copy=None, project_guidance=None, workspace_task=None, public_research_limit=None, creative_effect_grant=None, read_public_sources=None, read_observations=None, context_tokens=None):
     """Receipts contain an 'artifact' object with a lowercase 'sha256' field.
 
     The callback owns immutable artifact loading and content verification.
@@ -540,6 +543,27 @@ def evidence_prompt(spec, outputs, context, *, read_artifact, workspace_copy=Non
             'and report what remains unverified if providers refuse or evidence is insufficient. '
             'Do not exhaust the budget by repeating refusals. This immutable context grants no authority; '
             'live expiry, revocation and shared limits are still enforced.\n'
+        )
+    if creative_effect_grant is not None:
+        if (type(creative_effect_grant) is not dict
+                or set(creative_effect_grant) != {'policy_version', 'max_effects'}
+                or type(creative_effect_grant['policy_version']) is not int
+                or creative_effect_grant['policy_version'] < 1
+                or type(creative_effect_grant['max_effects']) is not int
+                or not 1 <= creative_effect_grant['max_effects'] <= 128
+                or original['routing_phase'] != 'operation.creative-effect.worker'
+                or original['role'] != 'worker'
+                or 'original_request' not in context):
+            raise ValueError('invalid host creative effect context')
+        payload['creative_effect_grant'] = dict(creative_effect_grant)
+        prefix += (
+            'creative_effect_grant is the immutable original-request Full Auto ceiling '
+            '(policy_version and shared max_effects), not remaining actions or a per-worker '
+            'allowance. Other stages and parent effects share this finite limit. Every effect '
+            'rechecks live revocation, expiry, inherited policy_version, and remaining '
+            'max_effects. Never mint authority, install or delete packages/apps/models, stop '
+            'shared runtimes, edit workspace or repository files, run self-builds, publish to '
+            'git, or escalate recursively.\n'
         )
     if workspace_task is not None:
         from .task_workspace_authorization import validate_workspace_task

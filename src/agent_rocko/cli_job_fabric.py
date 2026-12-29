@@ -3631,6 +3631,14 @@ def granted_effects(fabric, capsule, context, binding, workspace_task, public_re
         research = fabric.task_execution_authority.preflight_public_research(public_request, require_remaining=False)
         if research["effects_remaining"] and not (level == "ask_risky" and research.get("research_via_switch")):
             allowed.update(("web.search", "web.read_page"))
+    from .workflow_creative_effects import CREATIVE_EFFECT_PHASE, CREATIVE_EFFECT_TOOL_IDS, preflight_creative_effect
+    if binding.phase == CREATIVE_EFFECT_PHASE and public_request and fabric.task_execution_authority:
+        try:
+            creative = preflight_creative_effect(fabric, public_request, require_remaining=False)
+        except PermissionError:
+            creative = None
+        if creative is not None and creative["effects_remaining"] > 0:
+            allowed.update(CREATIVE_EFFECT_TOOL_IDS)
     if binding.phase.startswith("operation.repository-") and fabric.task_build_authority:
         identity = SimpleNamespace(invocation_id="cli-tool-grant-" + uuid.uuid4().hex,
             operation_id=context.operation_id, workload_id=context.workload.request.workload_id,

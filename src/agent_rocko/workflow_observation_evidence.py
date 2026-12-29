@@ -188,8 +188,12 @@ def observation_evidence(fabric, receipt, *, observed_outputs=None, include_exec
             # invocation lookup independently (at most 8 events) so workers with >16 mediated
             # tool receipts do not exhaust a single shared ExecutionReadBudget.
             reader = ExecutionSourceReader(fabric.event_store, fabric.artifact_store)
-            # Input rejections have no prepared invocation or observation body.
-            if actual.prepared_event_hash is None:
+            # Input rejections before approval_required have a single terminal event
+            # and no prepared invocation; denied approval_required calls carry two
+            # events (approval_required + failed) verified by reader._tool(terminal).
+            if (actual.prepared_event_hash is None
+                    and terminal.payload.get('decision') == 'deny'
+                    and len(reader._correlation(terminal)) == 1):
                 checked = reader._input_rejection(terminal)
                 _require({**checked.as_dict(), 'replayed': actual.replayed} == actual.as_dict())
                 value['unpublished_tool_receipt_count'] += 1

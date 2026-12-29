@@ -195,6 +195,17 @@ from .task_workspace_authorization import TaskApprovalRouter
 from .staged_self_build import (
     AUTHOR_PHASE, validate_build_stages, validate_stage_output, validate_candidate_approval,
 )
+from .workflow_creative_effects import (
+    CREATIVE_EFFECT_PHASE,
+    CREATIVE_EFFECT_STAGE_KIND,
+    CREATIVE_EFFECT_TOOL_IDS,
+    ScopedCreativeEffectAuthority,
+    creative_effect_grant_context,
+    is_creative_effect_stage,
+    preflight_creative_effect,
+    scoped_creative_capability_ids,
+    validate_creative_effect_stage_spec,
+)
 from .product_operation_contracts import (
     DurableGraphProjectionSource,
     ProductOperationProjectionDirectory,
@@ -8057,9 +8068,16 @@ class OrchestratorFabric:
         normalized: list[dict[str, Any]] = []
         for row in rows:
             # model_route_ref is set only by a workflow's recovery planner, never by a caller.
-            extra = {"test_command", "generate", "reasoning_effort", "task_budget_seconds"} | (
+            extra = {"test_command", "generate", "reasoning_effort", "task_budget_seconds", "stage_kind"} | (
                 {"model_route_ref"} if allow_route_override else set())
-            if not expected <= set(row) or set(row) - expected - extra:
+            row_keys = set(row)
+            # Explicit stage_kind="creative_effect" opt-in may omit routing_phase; default it to
+            # operation.creative-effect.worker while rejecting conflicting phases.
+            if (row.get("stage_kind") == CREATIVE_EFFECT_STAGE_KIND
+                    and "routing_phase" not in row_keys):
+                row = {**row, "routing_phase": CREATIVE_EFFECT_PHASE}
+                row_keys = set(row)
+            if not expected <= row_keys or row_keys - expected - extra:
                 raise ValueError(
                     "workload fields differ from the exact operation contract"
                 )
@@ -8106,6 +8124,10 @@ class OrchestratorFabric:
                     normalized[-1]['generate'] = json.loads(json.dumps(row['generate']))
             elif 'generate' in row:
                 raise ValueError('generate belongs to a host test stage: give that workload test_command too')
+            if 'stage_kind' in row:
+                normalized[-1]['stage_kind'] = row['stage_kind']
+            if 'stage_kind' in normalized[-1] or normalized[-1]['routing_phase'] == CREATIVE_EFFECT_PHASE:
+                validate_creative_effect_stage_spec(normalized[-1])
         identities = [row["workload_id"] for row in normalized]
         if len(identities) != len(set(identities)):
             raise ValueError("workload IDs must be unique")
@@ -8218,6 +8240,7 @@ class OrchestratorFabric:
 
     def _recursive_tool_registry(
         self, capsule: AgentCapsule, *, recursive_coordination: bool = False,
+        creative_effect: bool = False,
         discovery_version: int = 1, excluded_application_tool_ids: frozenset[str] = frozenset(),
         granted_effects=None,
     ):
@@ -8229,6 +8252,15 @@ class OrchestratorFabric:
                 principal_id=f"capsule/{capsule.capsule_id}",
                 allowed_capability_ids=self._effective_application_capability_ids(capsule),
                 recursive_coordination=True,
+                discovery_version=discovery_version,
+            )
+        elif creative_effect:
+            application_catalog = application_service_tool_catalog(
+                self._application_services,
+                principal_id=f"capsule/{capsule.capsule_id}",
+                allowed_capability_ids=scoped_creative_capability_ids(
+                    self._effective_application_capability_ids(capsule)
+                ),
                 discovery_version=discovery_version,
             )
         else:
@@ -8246,8 +8278,11 @@ class OrchestratorFabric:
     def _recursive_tool_manifest(self, capsule: AgentCapsule, binding: Any, *, workspace_task=None,
                                  host_test_scheduled=False, granted_effects=None, private_copy=False):
         coordination = binding.phase == "operation.orchestration.worker"
+        creative_effect = binding.phase == CREATIVE_EFFECT_PHASE
         if coordination:
             self._validate_recursive_coordination_capsule(capsule)
+        if creative_effect:
+            self._validate_creative_effect_capsule(capsule)
         discovery_version = tool_discovery_version_for_binding(binding)
         excluded = excluded_workspace_task_tools(
             workspace_task, discovery_version=discovery_version, host_test_scheduled=host_test_scheduled)
@@ -8260,6 +8295,7 @@ class OrchestratorFabric:
                 self, workspace_task, capsule.model_route_ref or "model-route:" + str(capsule.capsule_kind), excluded)
         registry = self._recursive_tool_registry(
             capsule, recursive_coordination=coordination,
+            creative_effect=creative_effect,
             discovery_version=discovery_version,
             excluded_application_tool_ids=excluded, granted_effects=granted_effects,
         )
@@ -8283,6 +8319,8 @@ class OrchestratorFabric:
             and not (self.task_workspace_authority is not None and item['tool_id'] in WORKSPACE_EFFECT_TOOLS)
             and not (binding.phase == "operation.public-research.worker"
                      and self.task_execution_authority is not None and item['tool_id'] in {"web.search", "web.read_page"})
+            and not (creative_effect
+                     and self.task_execution_authority is not None and item['tool_id'] in CREATIVE_EFFECT_TOOL_IDS)
         ]
         if approval_tools:
             raise RuntimeError(
@@ -8306,7 +8344,16 @@ class OrchestratorFabric:
             )
         }
         missing_tool_skills = sorted(tool_required_skills - visible_tool_skills)
-        if discovery_version >= 61 and coordination:
+        if creative_effect:
+            # Creative observe skills are optional per domain so a TTS-only,
+            # VME-only, or Apps-only worker does not require every domain's backend.
+            # application.services remains required so a worker with zero creative
+            # capabilities fails closed.
+            missing_tool_skills = [
+                skill for skill in missing_tool_skills
+                if skill not in {"tts.observe", "omni-comfy.observe", "vme-media.observe"}
+            ]
+        elif discovery_version >= 61 and coordination:
             # Creative observations are optional on the coordinator role. A
             # coding-only child need not have a backend for ungranted tools.
             optional_observers = {
@@ -8385,6 +8432,10 @@ class OrchestratorFabric:
             if role != "worker":
                 raise PermissionError("recursive coordination requires a worker assignment")
             self._validate_recursive_coordination_capsule(capsule)
+        if routing_phase == CREATIVE_EFFECT_PHASE:
+            if role != "worker":
+                raise PermissionError("creative-effect execution requires a worker assignment")
+            self._validate_creative_effect_capsule(capsule)
         if route is not None and (not isinstance(route, ModelRoute) or provider is not None):
             raise ValueError('Supply one exact route or provider for a routing inspection')
         if provider is None and route is None:
@@ -8419,6 +8470,21 @@ class OrchestratorFabric:
             raise PermissionError(
                 "recursive coordination requires an authorized sub-orchestrator "
                 "with child creation, positive depth, and orchestrators.manage"
+            )
+
+    def _validate_creative_effect_capsule(self, capsule: AgentCapsule) -> None:
+        if capsule.capsule_kind not in {"worker", "sub_orchestrator"}:
+            raise PermissionError(
+                "creative-effect execution requires a worker or sub-orchestrator capsule"
+            )
+        if self._application_services is None:
+            return
+        allowed = scoped_creative_capability_ids(
+            self._effective_application_capability_ids(capsule)
+        )
+        if not allowed:
+            raise PermissionError(
+                "creative-effect execution requires at least one allowed creative or Rocko Apps capability"
             )
 
     def step_allowances(self, owner_capsule_id, workloads, *, workflow_id=None):
@@ -8955,6 +9021,7 @@ class OrchestratorFabric:
         host_test_scheduled=False,
         public_research_request=None,
         public_research_saved_evidence=False,
+        creative_effect_request=None,
         task_budget_seconds=None,
         task_budget_extension_seconds=None,
         native_execution=None,
@@ -8965,7 +9032,8 @@ class OrchestratorFabric:
                 and context.receipt.request.lease_duration_ns < task_budget_seconds * 1_000_000_000):
             raise ValueError('Model phase resource lease is shorter than its task budget')
         from .cli_job_fabric import cli_route_executor, granted_effects
-        grants = (granted_effects(self, capsule, context, binding, workspace_task, public_research_request)
+        grants = (granted_effects(self, capsule, context, binding, workspace_task,
+                                  public_research_request or creative_effect_request)
                   if cli_route_executor(provider) is not None and tool_discovery_version_for_binding(binding) >= 135
                   else None)
         private_copy = (native_execution is not None and grants is not None and
@@ -8982,7 +9050,34 @@ class OrchestratorFabric:
             workspace_task, discovery_version=tool_discovery_version_for_binding(binding),
             visible_tool_ids=frozenset(row["tool_id"] for row in manifest["tools"]),
         )
-        authority = TaskApprovalRouter(self.task_build_authority, self.task_workspace_authority, self.task_execution_authority)
+        if binding.phase == CREATIVE_EFFECT_PHASE:
+            if self.task_execution_authority is None or creative_effect_request is None:
+                raise PermissionError(
+                    "Creative-effect workflow execution requires an active user Full Auto "
+                    "task execution grant."
+                )
+            authority: Any = ScopedCreativeEffectAuthority(
+                self,
+                self.task_execution_authority,
+                original_request=creative_effect_request,
+            )
+            step_preflight = lambda turn: preflight_creative_effect(
+                self, creative_effect_request, require_remaining=(turn == 1)
+            )
+        else:
+            authority = TaskApprovalRouter(
+                self.task_build_authority,
+                self.task_workspace_authority,
+                self.task_execution_authority,
+            )
+            step_preflight = (
+                None
+                if binding.phase != "operation.public-research.worker"
+                else lambda turn: self.task_execution_authority.preflight_public_research(
+                    public_research_request,
+                    require_remaining=turn == 1 and not public_research_saved_evidence,
+                )
+            )
         if grants is not None:
             from .chat_tool_server import BoundedApprovalAuthority
             authority = BoundedApprovalAuthority(authority)
@@ -9013,9 +9108,7 @@ class OrchestratorFabric:
             **({"recent_tool_ids": lambda: preferences} if preferences is not None else {}),
             required_tool_ids=prerequisites,
             base_evidence_reply_budget=public_research_saved_evidence,
-            provider_preflight=(None if binding.phase != "operation.public-research.worker" else
-                lambda turn: self.task_execution_authority.preflight_public_research(
-                    public_research_request, require_remaining=turn == 1 and not public_research_saved_evidence)),
+            provider_preflight=step_preflight,
         )
         try:
             if native_execution is not None:
@@ -9031,7 +9124,9 @@ class OrchestratorFabric:
                     return self._execute_mediated_recursive(context, capsule, request, binding, provider,
                         cancellation=cancellation, on_stream_event=on_stream_event, workspace_task=workspace_task,
                         host_test_scheduled=host_test_scheduled, public_research_request=public_research_request,
-                        public_research_saved_evidence=public_research_saved_evidence, task_budget_seconds=task_budget_seconds,
+                        public_research_saved_evidence=public_research_saved_evidence,
+                        creative_effect_request=creative_effect_request,
+                        task_budget_seconds=task_budget_seconds,
                         task_budget_extension_seconds=task_budget_extension_seconds)
             if grants is not None and not self._recursive_has_executable_tools(manifest):
                 return provider.execute(replace(request, tools=()), cancellation=cancellation,
@@ -9088,6 +9183,11 @@ class OrchestratorFabric:
             if _workflow_context is None
             else self._validated_workflow_context(_workflow_context, specs, owner_capsule_id=owner_capsule_id)
         )
+        if workflow_context is None and any(is_creative_effect_stage(spec) for spec in specs):
+            raise PermissionError(
+                "Creative-effect workflow execution requires an active user Full Auto "
+                "task execution grant."
+            )
         if _created_at_ns is not None and (
             workflow_context is None
             or type(_created_at_ns) is not int
@@ -10041,6 +10141,13 @@ class OrchestratorFabric:
                     )
                     else None
                 )
+                if is_creative_effect_stage(spec) and (
+                    workflow_context is None or workflow_context.get("original_request") is None
+                ):
+                    raise PermissionError(
+                        "Creative-effect workflow execution requires an active user Full Auto "
+                        "task execution grant."
+                    )
                 if workflow_context is not None:
                     evidence_kwargs = dict(
                         read_artifact=read_workflow_artifact,
@@ -10053,6 +10160,9 @@ class OrchestratorFabric:
                             workflow_context.get('original_request'))
                             if spec['routing_phase'] == 'operation.public-research.worker'
                             and self.task_execution_authority is not None else None),
+                        creative_effect_grant=(creative_effect_grant_context(
+                            self, workflow_context.get('original_request'))
+                            if is_creative_effect_stage(spec) else None),
                         **(
                             {"context_tokens": tight_context_tokens}
                             if tight_context_tokens is not None
@@ -10236,6 +10346,11 @@ class OrchestratorFabric:
                         host_test_scheduled=host_test_scheduled,
                         public_research_request=(workflow_context or {}).get("original_request"),
                         public_research_saved_evidence=public_research_saved_evidence,
+                        creative_effect_request=(
+                            (workflow_context or {}).get("original_request")
+                            if is_creative_effect_stage(spec)
+                            else None
+                        ),
                         task_budget_seconds=step_task_budget(spec, workflow_context, cancellation,
                             context.receipt.request.lease_duration_ns,
                             allowance=frozen_allowances.get(str(spec["workload_id"])) if catch_all_floor else None),

@@ -25,7 +25,7 @@ from .application_services import (
     ApplicationServiceRegistry,
 )
 from .structured_application_inputs import (
-    VME_LARGE_PAYLOAD_BYTES,
+    APPS_LARGE_PAYLOAD_DISCOVERY,
     project_generic_input, has_structured_payload, legacy_arguments,
     structured_payload_limit, uses_utf8_byte_payload_limit, wrap_validator,
 )
@@ -985,6 +985,75 @@ def _validate_connector_account_access(arguments):
                          "and policy_sha256") from error
 
 
+_OMNI_MANAGE_CONFIRMATION_VALIDATION_V145 = {
+    "version": "1.0.0",
+    "required_confirmations": {
+        "worker_load": "load:<worker_id>",
+        "worker_unload": "unload:<worker_id>",
+        "worker_stop": "stop:<worker_id>",
+        "unload:minimax_music3": "unload:minimax_music3",
+    },
+}
+_APPS_ACTIONS_GUIDANCE_V145 = (
+    ' Actions on installed Rocko Apps: invoke (sync tool call: {"action":"invoke","app_id":"<id>",'
+    '"tool":"<tool>","arguments":{...}}), start_job (background/GPU job: {"action":"start_job",'
+    '"app_id":"<id>","tool":"<tool>","arguments":{...},"timeout_seconds":...}; inspect progress via '
+    'application.apps.read action=job/jobs), cancel_job ({"action":"cancel_job","app_id":"<id>",'
+    '"job_id":"<job_id>"}), and promote_artifact (promote an app file into Media: '
+    '{"action":"promote_artifact","app_id":"<id>","relative_path":"<path>"} with optional media_type, '
+    'title, description, operation_id). '
+    'preflight/install_preview inspect install sources without changing files. '
+    'install, update, remove, scaffold, wrap_github, enable, disable, publish, and publish_preview '
+    'require explicit user approval.'
+)
+_OMNI_MANAGE_WORKER_GUIDANCE_V145 = (
+    ' Generic worker lifecycle: read worker_list/worker_status via application.omni.manage.observe first '
+    'for the exact worker_id. worker_load requires {"action":"worker_load","worker_id":"<worker_id>",'
+    '"confirmation":"load:<worker_id>","request":{...}}. '
+    'worker_unload requires {"action":"worker_unload","worker_id":"<worker_id>",'
+    '"confirmation":"unload:<worker_id>"} (never omit confirmation or it fails with '
+    'omni.confirmation_required; returns a structured unload receipt with unloaded, worker_id, action, '
+    'and post-unload status). '
+    'worker_stop requires {"action":"worker_stop","worker_id":"<worker_id>",'
+    '"confirmation":"stop:<worker_id>"}. '
+    'MiniMax Music 3 unload requires {"action":"unload","engine_id":"minimax_music3",'
+    '"confirmation":"unload:minimax_music3"}. '
+    'Runtime-wide unload/stop/abort actions require explicit approval unless the runtime_stops Full auto '
+    'switch is enabled.'
+)
+
+
+def _validate_omni_manage_confirmation(arguments: Mapping[str, Any]) -> None:
+    """Reject missing/wrong worker confirmation strings before raising an approval card."""
+    payload = _decode_payload_json(arguments["payload_json"])
+    action = payload.get("action")
+    if action in {"worker_load", "worker_unload", "worker_stop"}:
+        worker_id = payload.get("worker_id")
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError(
+                f'{action} requires a nonempty worker_id and matching confirmation. '
+                'Read application.omni.manage.observe with {"action":"worker_list"} first'
+            )
+        worker_id = worker_id.strip()
+        prefix = {
+            "worker_load": "load",
+            "worker_unload": "unload",
+            "worker_stop": "stop",
+        }[action]
+        expected = f"{prefix}:{worker_id}"
+        if payload.get("confirmation") != expected:
+            raise ValueError(
+                f'{action} requires "confirmation": "{expected}" alongside "worker_id": "{worker_id}". '
+                'Supply the exact confirmation before requesting approval'
+            )
+    elif action == "unload" and payload.get("engine_id") == "minimax_music3":
+        if payload.get("confirmation") != "unload:minimax_music3":
+            raise ValueError(
+                'unload for minimax_music3 requires "confirmation": "unload:minimax_music3". '
+                'Supply the exact confirmation before requesting approval'
+            )
+
+
 def _with_action_check(check, validator):
     """The tool's own argument validator first, then the action check; either may be absent."""
     if check is None or validator is None:
@@ -1599,6 +1668,16 @@ def _tool_definition(
         )
     if required_skill_ids is None:
         required_skill_ids = ("application.services",)
+    utf8_byte_limit = uses_utf8_byte_payload_limit(
+        definition.capability_id, discovery_version=discovery_version
+    )
+    utf8_payload_bytes = (
+        structured_payload_limit(
+            definition.capability_id, effect, discovery_version=discovery_version
+        )
+        if utf8_byte_limit
+        else None
+    )
     return MediatedToolDefinition(
         tool_id=tool_id,
         version=version,
@@ -1620,18 +1699,14 @@ def _tool_definition(
                     "type": "string",
                     "description": (
                         f"Finite JSON object for the exact application-service request "
-                        f"(at most {VME_LARGE_PAYLOAD_BYTES} UTF-8 bytes)."
-                        if uses_utf8_byte_payload_limit(
-                            definition.capability_id, discovery_version=discovery_version
-                        )
+                        f"(at most {utf8_payload_bytes} UTF-8 bytes)."
+                        if utf8_byte_limit
                         else "Finite JSON object for the exact application-service request."
                     ),
                     "minLength": 2,
                     "maxLength": (
-                        VME_LARGE_PAYLOAD_BYTES
-                        if uses_utf8_byte_payload_limit(
-                            definition.capability_id, discovery_version=discovery_version
-                        )
+                        utf8_payload_bytes
+                        if utf8_byte_limit
                         else 32768
                         if definition.capability_id == "self_build.manage"
                         and effect == "external_effect"
@@ -2912,6 +2987,38 @@ def _all_tool_projections(
                 'base_sha256': pressed.implementation_sha256, 'start_suggested_schema': START_SUGGESTED_SCHEMA,
                 'start_suggested_description': START_SUGGESTED_DESCRIPTION})).hexdigest()),
             frozenset({'start_suggested'}), 'start_suggested'),)
+    if discovery_version >= APPS_LARGE_PAYLOAD_DISCOVERY and definition.capability_id == "apps.actions":
+        result = tuple(
+            (
+                replace(
+                    tool,
+                    argument_schema=tool.as_dict()["argument_schema"],
+                    description=tool.description + _APPS_ACTIONS_GUIDANCE_V145,
+                ),
+                actions,
+                default,
+            )
+            for tool, actions, default in result
+        )
+    if discovery_version >= APPS_LARGE_PAYLOAD_DISCOVERY and definition.capability_id == "omni.manage":
+        result = tuple(
+            (
+                replace(
+                    tool,
+                    argument_schema=tool.as_dict()["argument_schema"],
+                    description=tool.description + _OMNI_MANAGE_WORKER_GUIDANCE_V145,
+                    implementation_sha256=hashlib.sha256(_canonical_json({
+                        "base_sha256": tool.implementation_sha256,
+                        "omni_confirmation_validation": _OMNI_MANAGE_CONFIRMATION_VALIDATION_V145,
+                    })).hexdigest(),
+                )
+                if tool.effect == "external_effect"
+                else tool,
+                actions,
+                default,
+            )
+            for tool, actions, default in result
+        )
     if discovery_version >= 72:
         utf8_byte_limit = uses_utf8_byte_payload_limit(
             definition.capability_id, discovery_version=discovery_version
@@ -3601,6 +3708,8 @@ class MediatedApplicationServiceCatalog:
                         if self.discovery_version >= 45 and tool.tool_id == "application.orchestrators.create"
                         else _validate_skill_candidate_name
                         if self.discovery_version >= 84 and tool.tool_id == "application.orchestrators.capture_skill_candidate"
+                        else _validate_omni_manage_confirmation
+                        if self.discovery_version >= APPS_LARGE_PAYLOAD_DISCOVERY and tool.tool_id == "application.omni.manage"
                         else None
                     )), capability_id=capability_id, discovery_version=self.discovery_version),
                 )

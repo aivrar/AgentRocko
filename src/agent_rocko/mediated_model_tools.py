@@ -96,7 +96,7 @@ MAX_SUPPORTED_MEDIATED_MODEL_TURNS = 24
 MAX_REPOSITORY_AUTHOR_MODEL_TURNS = 12
 MAX_WORKSPACE_EDIT_MODEL_TURNS = 12
 LONG_WORK_PHASES = frozenset({"operation.workspace-edit.worker", "operation.orchestration.worker",
-                              "operation.repository-author.worker"})
+                              "operation.repository-author.worker", "operation.creative-effect.worker"})
 MAX_MEDIATED_MODEL_TOTAL_TOOL_CALLS = 64
 # Bounds on a runaway owner chat turn. They rise together: any one left behind would end the turn first.
 # 1,740 s leaves a minute of the 1,800 s resource lease to close. Workers keep the limits above.

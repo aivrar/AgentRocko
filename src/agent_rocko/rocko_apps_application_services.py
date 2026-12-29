@@ -266,6 +266,18 @@ def build_rocko_apps_application_service_bindings(
                     job_id=str(payload.get("job_id") or ""),
                 )
 
+            if action == "promote_artifact":
+                raw_rel = payload.get("relative_path")
+                return host.promote_artifact(
+                    app_id=str(payload.get("app_id") or ""),
+                    relative_path="" if raw_rel is None else raw_rel,
+                    media_type=payload.get("media_type"),
+                    title=payload.get("title"),
+                    description=payload.get("description"),
+                    operation_id=payload.get("operation_id"),
+                    actor=_actor_from_context(context),
+                )
+
             if action == "search_github":
                 return host.search_github_apps(
                     query=str(payload.get("query") or ""),

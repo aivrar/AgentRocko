@@ -13,19 +13,32 @@ import json
 VME_LARGE_PAYLOAD_CAPABILITIES = frozenset({"vme.projects", "vme.timeline"})
 VME_LARGE_PAYLOAD_DISCOVERY = 143
 VME_LARGE_PAYLOAD_BYTES = 49152
+APPS_LARGE_PAYLOAD_CAPABILITIES = frozenset({"apps.actions"})
+APPS_LARGE_PAYLOAD_DISCOVERY = 145
+APPS_LARGE_PAYLOAD_BYTES = 49152
 
 
 def uses_utf8_byte_payload_limit(capability_id, *, discovery_version=0):
     return (
-        capability_id in VME_LARGE_PAYLOAD_CAPABILITIES
-        and discovery_version >= VME_LARGE_PAYLOAD_DISCOVERY
+        (
+            capability_id in VME_LARGE_PAYLOAD_CAPABILITIES
+            and discovery_version >= VME_LARGE_PAYLOAD_DISCOVERY
+        )
+        or (
+            capability_id in APPS_LARGE_PAYLOAD_CAPABILITIES
+            and discovery_version >= APPS_LARGE_PAYLOAD_DISCOVERY
+        )
     )
 
 
 def structured_payload_limit(capability_id, effect, *, discovery_version=0):
     # These are the existing generic string-envelope limits, not new grants.
     if uses_utf8_byte_payload_limit(capability_id, discovery_version=discovery_version):
-        return VME_LARGE_PAYLOAD_BYTES
+        return (
+            APPS_LARGE_PAYLOAD_BYTES
+            if capability_id in APPS_LARGE_PAYLOAD_CAPABILITIES
+            else VME_LARGE_PAYLOAD_BYTES
+        )
     return (
         32768
         if capability_id == "orchestrators.read"

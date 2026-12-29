@@ -4,7 +4,7 @@
   "recorded_at": "2026-10-21",
   "routing_policy": {
     "policy_id": "agent-rocko.default",
-    "version": "2.169.0",
+    "version": "2.170.0",
     "production_phase_ids": [
       "chat",
       "operation.api-contract.reviewer",
@@ -14,6 +14,7 @@
       "operation.connector-observation.worker",
       "operation.connector.github.worker",
       "operation.context-history.worker",
+      "operation.creative-effect.worker",
       "operation.creative.comfy-qualification.worker",
       "operation.creative.comfy.worker",
       "operation.creative.gpu-model.worker",
@@ -309,5 +310,20 @@
     ],
     "scope": "Exact original local user task, one inherited copy, named files and exact bounded offline Python commands. Shared finite effect attempts; durable revocation/expiry. Reviewers read only. No builds or source promotion.",
     "source": "src/agent_rocko/task_workspace_authorization.py"
+  },
+  "creative_effect_authority": {
+    "worker_phase": "operation.creative-effect.worker",
+    "role_id": "worker.creative-effect",
+    "stage_kind": "creative_effect",
+    "allowed_capability_families": [
+      "tts",
+      "omni",
+      "comfy",
+      "vme",
+      "media",
+      "apps"
+    ],
+    "scope": "Opt-in bounded creative-service worker inheriting the parent user's active Full Auto grant, exact policy_version, expiry, revocation, and shared finite max_effects counter. Default orchestrator.recursive and worker.application-service remain strictly observe-only. Excludes workspace.task.effect, self_build, git.publish, orchestration.coordinate, installs, deletions, and runtime-wide stops.",
+    "source": "src/agent_rocko/workflow_creative_effects.py"
   }
 }

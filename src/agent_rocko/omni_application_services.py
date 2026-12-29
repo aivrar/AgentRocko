@@ -1136,9 +1136,37 @@ def build_omni_management_application_service_binding(
                         f"Unload requires confirmation unload:{worker_id}",
                         status=409,
                     )
-                return worker_result(
-                    require_generic_manager().unload(worker_id), "unload"
-                )
+                manager = require_generic_manager()
+                unloaded = worker_result(manager.unload(worker_id), "unload")
+                if unloaded.get("unloaded") is not True:
+                    raise ApplicationServiceError(
+                        "omni.unload_unverified",
+                        f"Unload for {worker_id} did not return a verified unloaded receipt",
+                        status=503,
+                    )
+                try:
+                    post_status = worker_result(manager.status(worker_id), "status")
+                except (
+                    KeyError,
+                    IndexError,
+                    OmniPrivateWorkerError,
+                    ApplicationServiceError,
+                    TypeError,
+                    ValueError,
+                ):
+                    post_status = None
+                receipt_worker_id = unloaded.get("worker_id")
+                if not isinstance(receipt_worker_id, str) or not receipt_worker_id:
+                    receipt_worker_id = worker_id
+                return {
+                    **unloaded,
+                    "schema_version": 1,
+                    "action": "worker_unload",
+                    "worker_id": receipt_worker_id,
+                    "unloaded": True,
+                    "replayed": bool(unloaded.get("replayed", False)),
+                    "status": post_status,
+                }
             if action == "worker_lora_list":
                 _fields(payload, {"action", "worker_id"})
                 return worker_result(

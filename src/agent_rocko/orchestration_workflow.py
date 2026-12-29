@@ -965,6 +965,22 @@ class OrchestrationWorkflowController:
                     public_research_limit = authority.public_research_context(original)
                     if preview:
                         row['public_research_permission'] = {'state': 'available_at_preview', **research_budget}
+            creative_effect_grant = None
+            from .workflow_creative_effects import (
+                CREATIVE_EFFECT_TOOL_IDS,
+                creative_effect_grant_context,
+                is_creative_effect_stage,
+                preflight_creative_effect,
+            )
+            if is_creative_effect_stage(spec):
+                original = config.get('original_request')
+                if preview and original is None:
+                    row['creative_effect_permission'] = {'state': 'original_request_required'}
+                else:
+                    creative_budget = preflight_creative_effect(self.fabric, original, require_remaining=True)
+                    creative_effect_grant = creative_effect_grant_context(self.fabric, original)
+                    if preview:
+                        row['creative_effect_permission'] = {'state': 'available_at_preview', **creative_budget}
             capsule = capsules[spec["capsule_id"]]
             provider = None
             if spec.get('reasoning_effort') is not None:
@@ -1030,6 +1046,12 @@ class OrchestrationWorkflowController:
                                 'receive': resources.network_receive_bytes_per_second,
                                 'send': resources.network_send_bytes_per_second},
                             'network_capacity': 'checked; reserved when the worker is admitted'}
+                if preview and is_creative_effect_stage(spec):
+                    row['tool_access']['creative_effect'] = {
+                        'tools': sorted(tool['tool_id'] for tool in manifest['tools']
+                                        if tool['tool_id'] in CREATIVE_EFFECT_TOOL_IDS),
+                        'requires_active_full_auto_grant': True,
+                    }
             if preview and not getattr(provider, "native_tool_owner", False):
                 capacity = getattr(provider, "context_tokens", None)
                 if type(capacity) is int and capacity > 0:
@@ -1061,7 +1083,8 @@ class OrchestrationWorkflowController:
                 read_observations=self._observation_evidence,
                 workspace_copy=capsule_workspace_context(self.fabric, capsule.capsule_id),
                 project_guidance=read_project_guidance(self.fabric, capsule.capsule_id),  # Source221
-                workspace_task=workspace_task, public_research_limit=public_research_limit)
+                workspace_task=workspace_task, public_research_limit=public_research_limit,
+                creative_effect_grant=creative_effect_grant)
             from .workflow_workspace_review import guidance
             prompt = guidance(config, spec) + prompt
             if preview:

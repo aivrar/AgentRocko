@@ -935,7 +935,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.169.0",  # Discovery 144: First-class Node runtime for offline workspace commands.
+        version="2.170.0",  # Discovery 145: Scoped creative-effect delegation and unified payload/app contracts.
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",
@@ -1181,6 +1181,41 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "tool.invoke",
                 ),
                 allowed_skills=("application.services",),
+            ),
+            HarnessRoleProfile(
+                role_id="worker.creative-effect",
+                version="1.0.0",
+                instructions=(
+                    "Execute only the bounded creative-service task assigned by the "
+                    "orchestrator within the original user's active Full Auto task "
+                    "execution grant. Use only disclosed TTS, Omni, Comfy, VME, media, "
+                    "and installed Rocko Apps read/action tools and their exact receipts. "
+                    "All effects inherit the parent's exact policy version, expiry, "
+                    "revocation state, and shared finite max_effects ceiling; never "
+                    "mint or renew authority, install or delete packages/apps/models, "
+                    "stop shared runtimes, edit repository or workspace files, run "
+                    "self-builds, publish to git, or delegate/escalate recursively. "
+                    "Report denied, exhausted, or uncertain work honestly with exact "
+                    "saved artifact and operation IDs for independent review."
+                ),
+                authorities=(
+                    "application.service.invoke",
+                    "application.service.read",
+                    "artifact.propose",
+                    "creative.effect",
+                    "evidence.propose",
+                    "media.read",
+                    "omni.observe",
+                    "tool.invoke",
+                    "tts.observe",
+                ),
+                allowed_skills=(
+                    "application.services",
+                    "creative.effect",
+                    "omni-comfy.observe",
+                    "tts.observe",
+                    "vme-media.observe",
+                ),
             ),
             HarnessRoleProfile(
                 role_id="worker.workspace-edit",
@@ -1577,10 +1612,34 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "orchestrator.primary",
                     "orchestrator.recursive",
                     "worker.application-service",
+                    "worker.creative-effect",
                 ),
                 required_authorities=(
                     "application.service.read",
                     "tool.invoke",
+                ),
+            ),
+            HarnessSkill(
+                skill_id="creative.effect",
+                version="1.0.0",
+                description=(
+                    "Execute bounded creative-service effects under an active user Full Auto grant."
+                ),
+                instructions=(
+                    "Use only the disclosed TTS, Omni, Comfy, VME, media, and installed "
+                    "Rocko Apps tools within the original user's active Full Auto grant. "
+                    "Inspect current schemas, readiness, or previews before running effects. "
+                    "Each effect consumes the parent's shared finite max_effects budget and "
+                    "is rechecked against live revocation, expiry, and inherited policy_version. "
+                    "Never attempt package or app installs, deletions, runtime-wide stops or "
+                    "unloads, workspace edits, self-builds, git publication, or child delegation. "
+                    "Return exact operation, project, and immutable artifact IDs for independent review."
+                ),
+                allowed_roles=("worker.creative-effect",),
+                required_authorities=(
+                    "application.service.invoke",
+                    "application.service.read",
+                    "creative.effect",
                 ),
             ),
             HarnessSkill(
@@ -1901,7 +1960,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "the host. Never call reconciling status, synthesis, transcription, model "
                     "lifecycle, import, deletion, recovery, cancellation, or scaling actions."
                 ),
-                allowed_roles=("worker.tts-observer", "orchestrator.primary", "orchestrator.recursive"),
+                allowed_roles=("worker.tts-observer", "orchestrator.primary", "orchestrator.recursive", "worker.creative-effect"),
                 required_authorities=("tool.invoke", "tts.observe"),
             ),
             HarnessSkill(
@@ -1915,7 +1974,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "start or stop workers, load or attach models, generate, submit, refresh, "
                     "recover, cancel, or change a workflow catalog."
                 ),
-                allowed_roles=("worker.omni-comfy-observer", "orchestrator.primary", "orchestrator.recursive"),
+                allowed_roles=("worker.omni-comfy-observer", "orchestrator.primary", "orchestrator.recursive", "worker.creative-effect"),
                 required_authorities=("omni.observe", "tool.invoke"),
             ),
             HarnessSkill(
@@ -1929,7 +1988,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "ingest, edit, transcribe, render, generate, recover, cancel, or delete. "
                     "Treat artifact identities and optimistic revisions as immutable evidence."
                 ),
-                allowed_roles=("worker.vme-media-observer", "orchestrator.primary", "orchestrator.recursive"),
+                allowed_roles=("worker.vme-media-observer", "orchestrator.primary", "orchestrator.recursive", "worker.creative-effect"),
                 required_authorities=("media.read", "tool.invoke"),
             ),
             HarnessSkill(
@@ -2165,6 +2224,17 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                 "operation.application-service.worker",
                 "worker.application-service",
                 ("application.services",),
+            ),
+            HarnessPhaseRoute(
+                "operation.creative-effect.worker",
+                "worker.creative-effect",
+                (
+                    "application.services",
+                    "creative.effect",
+                    "omni-comfy.observe",
+                    "tts.observe",
+                    "vme-media.observe",
+                ),
             ),
             HarnessPhaseRoute(
                 "operation.reasoning.worker",

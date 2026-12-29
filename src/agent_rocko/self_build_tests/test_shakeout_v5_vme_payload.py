@@ -203,9 +203,11 @@ class ShakeoutV5VmePayloadTests(unittest.TestCase):
 
         policy = default_harness_routing_policy()
         self.assertEqual(policy.policy_id, "agent-rocko.default")
-        self.assertEqual(policy.version, "2.169.0")
+        self.assertEqual(policy.version, "2.170.0")
         route = ModelRoute("openai", "http://127.0.0.1:8080/v1", "test-model", "local_only")
-        self.assertEqual(tool_discovery_version_for_binding(policy.bind("chat", route, core_system_prompt="x")), 144)
+        self.assertEqual(tool_discovery_version_for_binding(policy.bind("chat", route, core_system_prompt="x")), 145)
+        v144_policy = replace(policy, version="2.169.0")
+        self.assertEqual(tool_discovery_version_for_binding(v144_policy.bind("chat", route, core_system_prompt="x")), 144)
         v143_policy = replace(policy, version="2.168.0")
         self.assertEqual(tool_discovery_version_for_binding(v143_policy.bind("chat", route, core_system_prompt="x")), 143)
         old_policy = replace(policy, version="2.167.0")

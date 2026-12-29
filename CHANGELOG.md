@@ -5,6 +5,23 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.61] - 2026-12-28 (App-to-CAS promotion bridge, Full Auto Policy v87 / Discovery 145 large app payloads, hardened Omni unload receipts & scoped creative workflow delegation)
+
+### Added & Fixed
+- **Verified App-to-CAS Artifact Promotion Bridge (`rocko_apps_host.py`, `rocko_apps_application_services.py`, `cli.py`, `tests/foundation/test_rocko_apps_cas_promotion.py`):**
+  - Wired `ProductArtifactStore` into `RockoAppsHost` and added `apps.actions(action="promote_artifact")` (`RockoAppsHost.promote_artifact`), strictly bounded to `<app_dir>/data/` with per-segment symlink/junction rejection, path-traversal/NUL/empty/oversize checks (`<= 512 MiB`), MIME inference, `ensure_file(...)`, and `verify(...)`, so Rocko Apps (Motion Studio, DAW, 3D Studio, etc.) promote verified renders directly into Media CAS for native VME consumption (`17/17` Core app tests + real Linux POSIX symlink verification).
+- **Full Auto Policy v87 & 49,152-Byte `apps.actions` Payloads (`task_execution_authorization.py`, `structured_application_inputs.py`, `mediated_tool_builtin.py`, `mediated_tool_contracts.py`, `mediated_application_services.py`, `tests/foundation/test_full_auto_apps_and_omni_unload.py`):**
+  - Added discovery version `145` (`agent-rocko.default` policy `2.170.0`) extending 49,152-byte UTF-8 structured payloads to `application.apps.actions` (matching `vme.projects`/`vme.timeline` so full multi-scene Raea TSX scenes pass without 4 KB truncation) and fixed `TaskExecutionAuthorization.authorize()` to use the capability's actual `structured_payload_limit(...)` instead of hardcoded `4096`.
+  - Added immutable Policy v87 (`_ACTIONS_V87`) authorizing `start_job`, `cancel_job`, and `promote_artifact` on `application.apps.actions` under Full Auto while keeping `install`, `update`, `remove`, `scaffold`, `wrap_github`, `enable`, `disable`, and `publish` behind explicit approval cards and preserving historical Policies `V1`–`V86` byte-identically.
+- **Hardened `omni.manage(action="worker_unload")` Contract & Receipts (`omni_application_services.py`, `mediated_application_services.py`):**
+  - Documented exact `confirmation: "unload:<worker_id>"` requirements on `application.omni.manage` at discovery `145`, added pre-card argument validation so missing/invalid confirmation fails cleanly before raising an approval card, and hardened `worker_unload` to fail closed (`503 omni.unload_unverified`) if unverified and always return an explicit structured receipt (`unloaded: True`, `worker_id`, post-unload `status`) while preserving `_LIFECYCLE_ACTIONS` safety invariants.
+- **Scoped Opt-In Creative Workflow Delegation (`workflow_creative_effects.py`, `harness_routing.py`, `orchestration_workflow.py`, `orchestration_workflow_plan.py`, `orchestrator_fabric.py`, `workflow_observation_evidence.py`, `mediated_model_tools.py`, `cli_job_fabric.py`, `tests/foundation/test_creative_workflow_delegation.py`):**
+  - Bumped default routing policy to `2.170.0` and added explicit opt-in `worker.creative-effect` (`operation.creative-effect.worker`, `stage_kind="creative_effect"`) inheriting the parent user's active Full Auto grant, `policy_version`, expiry, revocation, and finite shared `max_effects` budget — while keeping default `orchestrator.recursive` and `worker.application-service` strictly observe-only and fail-closed, and strictly excluding workspace edits, `self_build`, `git.publish`, recursive delegation, and install/delete/stop actions.
+  - Fixed 2-event denied `approval_required` receipt attribution in `workflow_observation_evidence.py`.
+- **Official MIT Studio Apps & Ecosystem Sync:**
+  - **`rocko-motion-studio v0.3.2` (`33/33` tests):** Added Raea `--quality` presets (`draft` / `high` / `master`, default `high`) and bounded structured `floor_diagnostics` parsing on `render_execute` (keeping `run_check=True` strict while cleanly reporting non-fatal floor warnings when `run_check=False`).
+  - Synced bundled `rocko-app-manager` `README.md` (`v1.2.1`) and aligned live ecosystem parity across all 11 official MIT Rocko Apps (`rocko-3d-studio v0.4.1`, `rocko-game-studio v0.3.2`, `rocko-motion-studio v0.3.2`, `rocko-cad-studio v0.3.0`, `rocko-daw v0.4.0`, `rocko-lora-studio v0.2.0`, `rocko-talking-studio v0.3.0`, `rocko-train-studio v0.2.2`, `rocko-torrent v0.1.3`, `rocko-code-ide v0.1.1`, `rocko-app-manager v1.2.1`) and all 6 `v2.0.0` official Skill Packs.
+
 ## [0.1.60] - 2026-12-28 (Fresh-install Linux runtime parity, live Bloodshot FFmpeg 8.1 rendering & zero-`npm` Game Studio JS packs)
 
 ### Added & Verified
