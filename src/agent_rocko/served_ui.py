@@ -887,7 +887,31 @@ _LEGACY_JSON_MUTATION_ROUTES = frozenset(
 )
 
 
+def _is_safe_proxy_path(raw_target: str) -> bool:
+    if not isinstance(raw_target, str) or not raw_target:
+        return False
+    raw_path = urlsplit(raw_target).path
+    if not raw_path.startswith("/"):
+        return False
+    lower = raw_path.lower()
+    if (
+        "\\" in raw_path
+        or "\x00" in raw_path
+        or "//" in raw_path
+        or "%2e" in lower
+        or "%2f" in lower
+        or "%5c" in lower
+    ):
+        return False
+    segments = raw_path.split("/")
+    if any(seg in {".", ".."} for seg in segments):
+        return False
+    return True
+
+
 def _is_tts_proxy_route(path: str) -> bool:
+    if not _is_safe_proxy_path(path):
+        return False
     return any(
         path.startswith(prefix)
         if prefix.endswith("/")
@@ -1434,7 +1458,7 @@ def make_server(
                         status=403,
                     )
                 origin = self.headers.get("Origin")
-                if origin is not None and origin != ui_adapter.expected_origin:
+                if origin is not None and origin not in ui_adapter.allowed_origins:
                     raise FirstPartyUiError(
                         "legacy.origin_invalid",
                         "Cross-origin compatibility requests are forbidden",
@@ -2094,7 +2118,7 @@ def make_server(
                     str(self.client_address[0]),
                 )
                 stream_requested = "text/event-stream" in {
-                    value.strip().lower()
+                    value.split(";", 1)[0].strip().lower()
                     for value in self.headers.get("Accept", "").split(",")
                 }
                 heartbeat = _StreamHeartbeat(self.wfile)  # Source308b
@@ -2896,6 +2920,10 @@ def make_server(
             self.send_header(
                 "Content-Disposition", f'attachment; filename="{target.name}"'
             )
+            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("X-Frame-Options", "DENY")
             self.send_header("Content-Length", str(size))
             self.send_header("Connection", "close")
             self.end_headers()
@@ -2905,6 +2933,11 @@ def make_server(
             self.close_connection = True
 
         def _proxy_tts(self, method: str) -> None:
+            if not _is_safe_proxy_path(self.path):
+                return self._json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "invalid TTS proxy path"},
+                )
             if tts_runtime is None or tts_endpoint is None:
                 return self._json(
                     HTTPStatus.SERVICE_UNAVAILABLE,
@@ -2974,6 +3007,10 @@ def make_server(
                     value = response.getheader(name)
                     if value is not None:
                         self.send_header(name, value)
+                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.send_header("X-Frame-Options", "DENY")
                 if length is not None:
                     self.send_header("Content-Length", str(length))
                 self.send_header("Connection", "close")
@@ -3084,6 +3121,8 @@ def make_server(
                         extra_headers=_UI_RESPONSE_HEADERS,
                     )
                 if path.startswith("/apps/"):
+                    if not self._allow_legacy_request(mutation=False):
+                        return None
                     if rocko_apps_host is None:
                         return self._json(
                             HTTPStatus.NOT_FOUND,
@@ -3120,17 +3159,24 @@ def make_server(
                             HTTPStatus(status_code),
                             {"error": safe_msg},
                         )
-                    # SEC-1 & SEC-9: derive canonical bound origin (never reflect Host header) and enforce sandbox CSP.
-                    # Sandboxed Canvas iframes run with opaque origin "null" (no allow-same-origin), so
-                    # static subresources under /apps/<app-id>/ need CORP cross-origin and null-origin CORS
-                    # for ES modules while keeping frame-ancestors 'self', connect-src 'none', and Sec-Fetch-Dest=document 403.
+                    # SEC-1 & SEC-9: derive loopback origin dynamically from the allowlisted Host
+                    # (already validated by _allow_legacy_request against ui_adapter.allowed_hosts),
+                    # supporting 127.0.0.1, localhost, and [::1] without leaking cross-origin assets.
                     bound_port = getattr(self.server, "server_port", port)
                     bound_host = host if host not in ("0.0.0.0", "::", "") else "127.0.0.1"
+                    formatted_bound = (
+                        f"[{bound_host}]"
+                        if ":" in bound_host and not bound_host.startswith("[")
+                        else bound_host
+                    )
                     scheme = "https" if tls_context is not None else "http"
-                    app_origin = f"{scheme}://{bound_host}:{bound_port}"
+                    req_host = (self.headers.get("Host") or "").strip().casefold()
+                    if ui_adapter is not None and req_host in ui_adapter.allowed_hosts:
+                        app_origin = f"{scheme}://{req_host}"
+                    else:
+                        app_origin = f"{scheme}://{formatted_bound}:{bound_port}"
                     app_prefix = f"{app_origin}/apps/{app_id}/"
-                    req_origin = (self.headers.get("Origin") or "").strip().lower()
-                    app_headers_list = [
+                    app_headers = (
                         ("Cache-Control", "no-store"),
                         (
                             "Content-Security-Policy",
@@ -3143,17 +3189,14 @@ def make_server(
                             "connect-src 'none'; object-src 'none'; "
                             "base-uri 'none'; frame-ancestors 'self'; form-action 'none'",
                         ),
-                        ("Cross-Origin-Resource-Policy", "cross-origin"),
+                        ("Cross-Origin-Resource-Policy", "same-origin"),
                         ("Cross-Origin-Opener-Policy", "same-origin"),
                         ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
                         ("Referrer-Policy", "no-referrer"),
                         ("X-Content-Type-Options", "nosniff"),
                         ("X-Frame-Options", "SAMEORIGIN"),
                         ("Vary", "Origin"),
-                    ]
-                    if req_origin == "null":
-                        app_headers_list.append(("Access-Control-Allow-Origin", "null"))
-                    app_headers = tuple(app_headers_list)
+                    )
                     return self._send(
                         HTTPStatus.OK,
                         body,
@@ -3616,15 +3659,20 @@ def make_server(
     if ui_session_authority is not None and resolved_application_services is not None:
         bound_host, bound_port = server.server_address[:2]
         scheme = "https" if tls_context is not None else "http"
+        formatted_bound = (
+            f"[{bound_host}]"
+            if ":" in bound_host and not bound_host.startswith("[")
+            else bound_host
+        )
         origin_aliases = (
             (f"{scheme}://localhost:{bound_port}",)
-            if bound_host == "127.0.0.1"
+            if bound_host in {"127.0.0.1", "::1"}
             else ()
         )
         ui_adapter = FirstPartyUiHttpAdapter(
             resolved_application_services,
             ui_session_authority,
-            f"{scheme}://{bound_host}:{bound_port}",
+            f"{scheme}://{formatted_bound}:{bound_port}",
             origin_aliases=origin_aliases,
         )
         server.first_party_ui_session_authority = ui_session_authority

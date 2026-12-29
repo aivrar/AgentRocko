@@ -166,7 +166,10 @@ pub fn run(command: &mut Command, label: &str, files: &[&Path], limits: Limits, 
 
 pub fn monitored(command: &mut Command, label: &str, files: &[&Path], limits: Limits, may_change_linux: bool,
     mut choose: impl FnMut(&str, Duration, &str) -> bool, mut poll: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<Output> {
-    let wsl = command.get_program().to_str().is_some_and(|p| p.eq_ignore_ascii_case("wsl.exe"));
+    let wsl = Path::new(command.get_program())
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|p| p.eq_ignore_ascii_case("wsl.exe"));
     let args: Vec<_> = command.get_args().collect();
     let unregistering = args.iter().any(|arg| *arg == "--unregister");
     let changes_linux = may_change_linux && wsl && !args.iter().any(|a| *a == "--list" || *a == "--status");

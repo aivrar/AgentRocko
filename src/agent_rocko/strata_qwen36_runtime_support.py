@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -209,6 +208,58 @@ def prepare_tokenizer(native, cache, source, source_identity, helper_sha256, *, 
                 shutil.rmtree(stage)
 
 
+def _compiled_cuda_archs(root: Path | None) -> set[int]:
+    if root is None:
+        return set()
+    archs: set[int] = set()
+    build_json = root / 'native/BUILD.json'
+    if build_json.is_file() and not build_json.is_symlink():
+        try:
+            meta = json.loads(build_json.read_text(encoding='utf-8'))
+            for val in meta.get('archs', ()):
+                if isinstance(val, int):
+                    archs.add(val)
+                elif isinstance(val, str) and val.isdigit():
+                    archs.add(int(val))
+        except (OSError, ValueError):
+            pass
+    ar_build = root / 'native/ar-native-build.json'
+    if ar_build.is_file() and not ar_build.is_symlink():
+        try:
+            proof = json.loads(ar_build.read_text(encoding='utf-8'))
+            raw = str((proof.get('review') or {}).get('cuda_architectures') or '')
+            for part in raw.split(';'):
+                part = part.strip()
+                if part.isdigit():
+                    archs.add(int(part))
+        except (OSError, ValueError):
+            pass
+    return archs
+
+
+def hardware(gpu, *, root: Path | None = None):
+    if not gpu or ',' in gpu:
+        raise ValueError("Strata requires one AR-selected physical NVIDIA GPU UUID")
+    r = subprocess.run(['nvidia-smi', '-i', gpu, '--query-gpu=uuid,compute_cap,memory.total,driver_version',
+                        '--format=csv,noheader,nounits'], check=True, capture_output=True, text=True, timeout=15)
+    rows = [s.split(',') for s in r.stdout.splitlines() if s.strip()]
+    if len(rows) != 1 or len(rows[0]) != 4:
+        raise ValueError("Cannot verify the selected Strata GPU")
+    uuid, cap, memory, driver = (v.strip() for v in rows[0])
+    cap_match = re.fullmatch(r'(\d+)\.(\d+)', cap)
+    if cap_match is None:
+        raise ValueError("Cannot verify compute capability of the selected Strata GPU")
+    major, minor = int(cap_match.group(1)), int(cap_match.group(2))
+    arch_code = int(f"{major}{minor}")
+    compiled_archs = _compiled_cuda_archs(None if root is None else Path(root))
+    compatible_gpu = (arch_code in compiled_archs) or ((major, minor) >= (8, 0))
+    if uuid != gpu or not compatible_gpu or int(driver.split('.')[0]) < 580:
+        raise ValueError("This Strata package requires an NVIDIA sm80+ (or natively rebuilt) GPU and driver 580 or newer")
+    if 'avx2' not in Path('/proc/cpuinfo').read_text():
+        raise ValueError("This Strata package requires an AVX2-capable CPU")
+    return int(float(memory))
+
+
 def main():
     import fcntl
     parser = argparse.ArgumentParser()
@@ -232,10 +283,10 @@ def main():
         raise ValueError('Qwen36 reservation must cover mapped weights, the resident arena and working headroom')
     root = Path(args.runtime_root).resolve(strict=True)/'runtime/strata'
     source = root/'source'
-    spec = importlib.util.spec_from_file_location('installed_strata_support', root/'launcher.py')
-    installed = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(installed)
-    total = installed.hardware(os.environ.get('CUDA_VISIBLE_DEVICES',''))
+    launcher_path = root/'launcher.py'
+    if not launcher_path.is_file() or launcher_path.is_symlink():
+        raise ValueError('Qwen36 requires a verified installed Strata runtime launcher')
+    total = hardware(os.environ.get('CUDA_VISIBLE_DEVICES',''), root=root)
     if args.vram_budget_mib > total or total - args.gpu_reserve_mib < 8192:
         raise ValueError('Qwen36 GPU reservation cannot fit on the selected device')
     expert_mib = expert_budget_mib(args.vram_budget_mib, total, args.gpu_reserve_mib,

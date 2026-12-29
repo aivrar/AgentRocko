@@ -168,7 +168,7 @@ fn execute(state: &Path, config: &WslDistroConfig, request: &Request, action: &s
     atomic_write(&helper, &helper_bytes())?;
     let mut wslenv = merge_wslenv(env::var_os("WSLENV"));
     wslenv.push(":AGENT_ROCKO_SOURCE_UPDATE_HELPER/pu");
-    let mut command = Command::new("wsl.exe");
+    let mut command = super::wsl_command()?;
     command.args(["-d", &config.distro_name, "-u", "root", "--exec",
         "/usr/local/bin/python3.14", "-I", "-B", "-c",
         "import os,runpy;runpy.run_path(os.environ['AGENT_ROCKO_SOURCE_UPDATE_HELPER'],run_name='__main__')",
@@ -470,7 +470,7 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     checked(state, &log)?;
     super::rotate_diagnostic_log(&log, 0)?;
     let output = open_shared_log(&log)?;
-    let mut command = Command::new("wsl.exe");
+    let mut command = super::wsl_command()?;
     command.args(["-d", &config.distro_name, "-u", "root", "--exec",
         "/usr/local/bin/python3.14", "-I", "-B", "-c",
         "import os,runpy;runpy.run_path(os.environ['AGENT_ROCKO_SOURCE_UPDATE_HELPER'],run_name='__main__')",

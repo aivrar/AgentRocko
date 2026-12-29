@@ -92,6 +92,20 @@ def _optional_text(value: Any, field: str) -> str | None:
     return value
 
 
+def _require_local_first_party_ui(
+    context: ApplicationServiceContext, message: str
+) -> None:
+    principal = context.principal
+    if (
+        not principal.authenticated
+        or principal.remote
+        or principal.transport != "http"
+        or not principal.principal_id.startswith("first-party-ui:")
+        or context.mediated_workload_id is not None
+    ):
+        raise PermissionError(message)
+
+
 def _translate(error: BaseException) -> ApplicationServiceError:
     if isinstance(error, BrowserControlError):
         return _map_error(error)
@@ -168,6 +182,9 @@ def build_canvas_application_service_bindings(
                 return {"actions": list(CANVAS_READ_ACTIONS)}
             if action == "live_browser.status":
                 _require_fields(payload, required={"action"})
+                _require_local_first_party_ui(
+                    context, "Interactive live browser status requires the local first-party UI"
+                )
                 return _live_browser().status()
             if action == "preview.lookup":
                 _require_fields(payload, required={"action", "canvas_id", "artifact_id"})
@@ -280,8 +297,9 @@ def build_canvas_application_service_bindings(
                 raise TypeError("request must be an object")
             action = payload.get("action")
             if action in {"live_browser.open", "live_browser.close", "live_browser.capture"}:
-                if not context.principal.principal_id.startswith("first-party-ui:"):
-                    raise PermissionError("Interactive live browser controls require the first-party UI")
+                _require_local_first_party_ui(
+                    context, "Interactive live browser controls require the first-party UI"
+                )
                 ctrl = _live_browser()
                 if action == "live_browser.open":
                     _require_fields(payload, required={"action", "url"})
@@ -306,8 +324,9 @@ def build_canvas_application_service_bindings(
                     "content_exposed_as_path": False,
                 }
             if action in {"local_media.library", "local_media.search", "local_media.pin"}:
-                if not context.principal.principal_id.startswith("first-party-ui:"):
-                    raise PermissionError("Local media API actions require the first-party UI")
+                _require_local_first_party_ui(
+                    context, "Local media API actions require the first-party UI"
+                )
                 from .local_media_client import (
                     download_media_bytes,
                     fetch_local_media_library,

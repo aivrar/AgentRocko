@@ -694,10 +694,19 @@ def run_command(
                 (run_id, experiment_id, encoded),
             )
             connection.execute("COMMIT")
+            connection.close()
+            connection = None
             if replaced is not None and replaced["log_name"] is not None:
                 _unlink_owned_log(runner, replaced["log_name"])
             ident = "workspace-run/" + hashlib.sha256(run_id.encode()).hexdigest()
             worker = Path(__file__).resolve().with_name("workspace_run_worker.py")
+            log_root = getattr(runner, "log_root", None)
+            scratch_base = (
+                Path(log_root).parent
+                if isinstance(log_root, (str, Path))
+                else authority.database_path.parent
+            ) / "run-scratch"
+            scratch_base.mkdir(parents=True, exist_ok=True, mode=0o700)
             owned_log = None
             hold_clock = getattr(context.cancel_signal, "hold_clock", None)
             # A long test run isn't the model's thinking time. The workflow deadline and Stop keep running.
@@ -725,7 +734,7 @@ def run_command(
                         True,
                     )
                     try:
-                        with tempfile.TemporaryDirectory(prefix="ar-run-") as scratch:
+                        with tempfile.TemporaryDirectory(prefix="ar-run-", dir=scratch_base) as scratch:
                             marker = Path(scratch) / "copied"
                             native = _run_past_the_copy(
                                 runner,
@@ -820,6 +829,7 @@ def run_command(
                 source_bytes=total_bytes,
                 source_modified=False,
             )
+            connection = authority._connect()
             connection.execute(
                 "UPDATE workspace_command_runs SET result_json=?,log_name=? WHERE run_id=?",
                 (_canonical_bytes(result), None if path is None else path.name, run_id),
@@ -850,6 +860,7 @@ def run_command(
                                     "the manifest hash.",
                     }}
         finally:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            connection.close()
+            if connection is not None:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                connection.close()

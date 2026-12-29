@@ -340,6 +340,51 @@ class RockoAppsRuntimeResolver:
                     pass
         return installed
 
+    def _discover_shared_python_env_paths(self) -> tuple[str, ...]:
+        """Resolve Core's active shared Python/PyTorch runtime site-packages under components/runtime/.python-env."""
+        candidates: list[str] = []
+
+        def _add(path: Path) -> None:
+            if path.is_dir():
+                resolved = str(path.resolve())
+                if resolved not in candidates:
+                    candidates.append(resolved)
+
+        if self.state_root is not None:
+            py_env_root = self.state_root / "components" / "runtime" / ".python-env"
+            selected_file = py_env_root / "selected.json"
+            if selected_file.is_file():
+                try:
+                    sel = json.loads(selected_file.read_text(encoding="utf-8"))
+                    env_id = (
+                        str(sel.get("environment") or "").strip()
+                        if isinstance(sel, Mapping)
+                        else ""
+                    )
+                    if (
+                        env_id
+                        and "/" not in env_id
+                        and "\\" not in env_id
+                        and env_id not in {".", ".."}
+                    ):
+                        env_dir = py_env_root / env_id
+                        lib_dir = env_dir / "lib"
+                        if lib_dir.is_dir():
+                            py_sites = [
+                                p
+                                for p in sorted(lib_dir.glob("python*/site-packages"))
+                                if p.is_dir()
+                            ]
+                            if py_sites:
+                                for sp in py_sites:
+                                    _add(sp)
+                            else:
+                                _add(lib_dir)
+                        _add(env_dir / "Lib" / "site-packages")
+                except Exception:
+                    pass
+        return tuple(candidates)
+
     def _discover_shared_site_paths(self) -> tuple[str, ...]:
         if self._explicit_shared_site_paths is not None:
             return tuple(
@@ -347,7 +392,7 @@ class RockoAppsRuntimeResolver:
                 for p in self._explicit_shared_site_paths
                 if Path(p).is_dir()
             )
-        candidates: list[str] = []
+        candidates: list[str] = list(self._discover_shared_python_env_paths())
 
         def _add(path: Path) -> None:
             if path.is_dir():
@@ -358,30 +403,7 @@ class RockoAppsRuntimeResolver:
         if self.state_root is not None:
             comp_root = self.state_root / "components"
             if comp_root.is_dir():
-                # 1. Fast O(1) lookup of Rocko's active shared Python environment via selected.json
-                py_env_root = comp_root / "runtime" / ".python-env"
-                selected_file = py_env_root / "selected.json"
-                if selected_file.is_file():
-                    try:
-                        sel = json.loads(selected_file.read_text(encoding="utf-8"))
-                        env_id = str(sel.get("environment") or "").strip() if isinstance(sel, Mapping) else ""
-                        if env_id and "/" not in env_id and "\\" not in env_id and env_id not in {".", ".."}:
-                            env_dir = py_env_root / env_id
-                            lib_dir = env_dir / "lib"
-                            if lib_dir.is_dir():
-                                py_sites = [
-                                    p for p in sorted(lib_dir.glob("python*/site-packages")) if p.is_dir()
-                                ]
-                                if py_sites:
-                                    for sp in py_sites:
-                                        _add(sp)
-                                else:
-                                    _add(lib_dir)
-                            _add(env_dir / "Lib" / "site-packages")
-                    except Exception:
-                        pass
-
-                # 2. Shallow, bounded check for component-local site-packages (never rglob caches/envs)
+                # Shallow, bounded check for component-local site-packages (never rglob caches/envs)
                 skip_top = {"runtime", "transactions", "comfyui", "cache", "tmp"}
                 for child in sorted(comp_root.iterdir()):
                     if not child.is_dir() or child.is_symlink() or child.name.startswith(".") or child.name in skip_top:
@@ -421,7 +443,7 @@ class RockoAppsRuntimeResolver:
                 )
         shared_paths = (
             self._discover_shared_site_paths()
-            if (include_site_paths and installed_list)
+            if (include_site_paths and (installed_list or not manifest.uses_rocko_components))
             else ()
         )
         return ComponentResolution(
@@ -660,12 +682,16 @@ class RockoAppsRuntimeResolver:
         shared_pth = app_dir / ".rocko" / "shared.pth"
         tmp_dir = app_dir / ".rocko" / "cache"
         tmp_dir.mkdir(parents=True, exist_ok=True)
+        resolved_tmp = str(tmp_dir.resolve())
+        shared_py_env_paths = self._discover_shared_python_env_paths()
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-            "HOME": str(tmp_dir),
-            "TMPDIR": str(tmp_dir),
-            "TEMP": str(tmp_dir),
-            "TMP": str(tmp_dir),
+            "HOME": resolved_tmp,
+            "TMPDIR": resolved_tmp,
+            "TEMP": resolved_tmp,
+            "TMP": resolved_tmp,
+            "XDG_CACHE_HOME": resolved_tmp,
+            "PIP_CACHE_DIR": resolved_tmp,
             "LANG": "C.UTF-8",
             "PYTHONDONTWRITEBYTECODE": "1",
             "ROCKO_APP_ID": manifest.app_id,
@@ -681,6 +707,54 @@ class RockoAppsRuntimeResolver:
                 else ""
             ),
         }
+        if self.state_root is not None:
+            env["AR_STATE_ROOT"] = str(self.state_root.resolve())
+        elif os.environ.get("AR_STATE_ROOT"):
+            env["AR_STATE_ROOT"] = os.environ["AR_STATE_ROOT"]
+        for cache_key in ("AR_CACHE_ROOT", "AR_MODEL_ROOT", "HF_HOME", "TORCH_HOME"):
+            val = os.environ.get(cache_key, "").strip()
+            if val:
+                env[cache_key] = val
+        if "HF_HOME" not in env:
+            env["HF_HOME"] = str(
+                (self.state_root / "models" / "hub").resolve()
+                if self.state_root is not None
+                else (tmp_dir / "hf").resolve()
+            )
+        if "TORCH_HOME" not in env:
+            env["TORCH_HOME"] = str(
+                (self.state_root / "models" / "torch").resolve()
+                if self.state_root is not None
+                else (tmp_dir / "torch").resolve()
+            )
+        if os.name == "nt":
+            env["USERPROFILE"] = resolved_tmp
+            env["LOCALAPPDATA"] = resolved_tmp
+            env["APPDATA"] = resolved_tmp
+            for win_key in ("SYSTEMROOT", "COMSPEC"):
+                win_val = os.environ.get(win_key, "").strip()
+                if win_val:
+                    env[win_key] = win_val
+        if shared_py_env_paths:
+            env["ROCKO_SHARED_PYTHON_SITE_PATHS"] = os.pathsep.join(shared_py_env_paths)
+        if not manifest.isolate_from_shared:
+            py_entries: list[str] = []
+            if overlay_site:
+                py_entries.append(str(overlay_site.resolve()))
+            if shared_pth.is_file():
+                try:
+                    for raw_line in shared_pth.read_text(encoding="utf-8").splitlines():
+                        entry = raw_line.strip()
+                        if entry and not entry.startswith("#") and not entry.startswith("import "):
+                            if entry not in py_entries:
+                                py_entries.append(entry)
+                except OSError:
+                    pass
+            for sp in shared_py_env_paths:
+                if sp not in py_entries:
+                    py_entries.append(sp)
+            if py_entries:
+                env["PYTHONPATH"] = os.pathsep.join(py_entries)
         if gpu_device:
             env["ROCKO_APP_GPU_DEVICE"] = str(gpu_device)
             # Strip optional "cuda:" prefix when setting CUDA_VISIBLE_DEVICES

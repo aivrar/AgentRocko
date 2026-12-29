@@ -151,16 +151,25 @@ class ReviewBinding:
     evidence_ids: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.worker_identity, str) or not self.worker_identity:
-            raise ValueError("worker_identity: must be a non-empty string")
-        if not isinstance(self.assignment_id, str) or not self.assignment_id:
-            raise ValueError("assignment_id: must be a non-empty string")
+        if (
+            not isinstance(self.worker_identity, str)
+            or not self.worker_identity.strip()
+            or self.worker_identity != self.worker_identity.strip()
+        ):
+            raise ValueError("worker_identity: must be a non-empty trimmed string")
+        if (
+            not isinstance(self.assignment_id, str)
+            or not self.assignment_id.strip()
+            or self.assignment_id != self.assignment_id.strip()
+        ):
+            raise ValueError("assignment_id: must be a non-empty trimmed string")
         if (
             not isinstance(self.verification_receipt_id, str)
-            or not self.verification_receipt_id
+            or not self.verification_receipt_id.strip()
+            or self.verification_receipt_id != self.verification_receipt_id.strip()
         ):
             raise ValueError(
-                "verification_receipt_id: must be a non-empty string"
+                "verification_receipt_id: must be a non-empty trimmed string"
             )
         if not isinstance(self.evidence_ids, tuple):
             raise TypeError("evidence_ids: must be a tuple of non-empty strings")
@@ -234,6 +243,11 @@ class ReviewAuthorityState:
             return value
         if not isinstance(value, Mapping):
             raise TypeError("state must be a ReviewAuthorityState or mapping")
+        unexpected = sorted(set(value) - {"schema_version", "verdict"})
+        if unexpected:
+            raise ValueError(
+                f"ReviewAuthorityState: unexpected fields: {', '.join(str(k) for k in unexpected)}"
+            )
         verdict_value = value.get("verdict")
         verdict = (
             None
@@ -358,7 +372,10 @@ def record_review_verdict(
             issues=("verdict: review verdict is immutable once recorded",),
         )
 
-    if normalized_verdict.reviewer_identity == normalized_verdict.worker_identity:
+    if (
+        normalized_verdict.reviewer_identity.strip()
+        == normalized_verdict.worker_identity.strip()
+    ):
         return None, ReviewAuthorityRejection(
             state=current_state,
             issues=("reviewer_identity: reviewer cannot review their own work",),
@@ -423,9 +440,9 @@ def _validate_schema_version(value: Any) -> tuple[str, ...]:
 
 
 def _validate_identity(field: str, value: Any) -> tuple[str, ...]:
-    if isinstance(value, str) and bool(value):
+    if isinstance(value, str) and bool(value.strip()) and value == value.strip():
         return ()
-    return (f"$.{field}: must be a non-empty string",)
+    return (f"$.{field}: must be a non-empty trimmed string",)
 
 
 def _validate_verdict(value: Any) -> tuple[str, ...]:

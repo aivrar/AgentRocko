@@ -65,6 +65,7 @@ int ar_http_download(const wchar_t *url, const wchar_t *destination, uint64_t ex
                      const char *expected_sha256, const ar_http_options *options);
 
 /* setup_checks.c */
+#define AR_WSL2_MINIMUM_BUILD 19041   /* Windows 10 2004: WSL 2 and `wsl --install` */
 typedef struct {
     DWORD major, minor, build;
     int wsl_executable;

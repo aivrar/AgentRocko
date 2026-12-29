@@ -319,7 +319,7 @@ pub fn state(raw: &[u8], distro: &str) -> Option<bool> {
 
 impl Probe for Wsl {
     fn running(&mut self) -> Option<bool> {
-        let mut command = Command::new("wsl.exe");
+        let mut command = Command::new(super::windows_seam::system_wsl()?);
         command.args(["--list", "--verbose"]);
         let (status, raw) = self.run_bounded(command, MAX_LIST_BYTES)?;
         if !status.success() {
@@ -346,7 +346,7 @@ impl Probe for Wsl {
     }
 
     fn guest(&mut self, binds: bool) -> Option<Guest> {
-        let mut command = Command::new("wsl.exe");
+        let mut command = Command::new(super::windows_seam::system_wsl()?);
         command.args(["-d", &self.distro, "-u", "root", "--exec", "/usr/local/bin/python3.14", "-I", "-B", "-c", GUEST,
             if binds { "binds" } else { "plain" }]);
         let (status, raw) = self.run(command)?;
@@ -357,7 +357,7 @@ impl Probe for Wsl {
     }
 
     fn service_tail(&mut self) -> Option<String> {
-        let mut command = Command::new("wsl.exe");
+        let mut command = Command::new(super::windows_seam::system_wsl()?);
         command.args(["-d", &self.distro, "-u", "root", "--exec", "/usr/bin/tail", "-c", "2048",
             "/tmp/linux_template/svc_app.log"]);
         let (status, raw) = self.run(command)?;

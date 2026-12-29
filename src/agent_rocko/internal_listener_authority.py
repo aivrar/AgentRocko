@@ -156,6 +156,13 @@ def reserve_listener(
     existing = state.reservations.get(lease_id)
     if existing is not None:
         if existing.holder_id == holder_id and existing.lease == lease:
+            if not _active(existing, now):
+                return _outcome(
+                    False,
+                    "lease_already_expired" if existing.status != "released" else "lease_not_active",
+                    existing,
+                    state,
+                )
             return _outcome(True, "idempotent", existing, state)
         return _outcome(False, "lease_id_already_reserved", existing, state)
     if lease.expiry <= now:
@@ -212,10 +219,10 @@ def commit_listener(
         return _outcome(False, "unknown_lease", None, state)
     if record.holder_id != holder_id:
         return _outcome(False, "lease_holder_required", record, state)
-    if record.status == "committed" and record.ready_evidence == evidence:
-        return _outcome(True, "idempotent", record, state)
     if not _active(record, now):
         return _outcome(False, "lease_not_active", record, state)
+    if record.status == "committed" and record.ready_evidence == evidence:
+        return _outcome(True, "idempotent", record, state)
     if record.status != "reserved":
         return _outcome(False, "lease_not_reservable", record, state)
     if not evidence.ready or evidence.lease_id != lease_id or evidence.generation != record.lease.generation:

@@ -292,7 +292,7 @@ def _retime_moss_wav(audio_base64: str, speed: float) -> str:
         source, target = Path(scratch) / "input.wav", Path(scratch) / "output.wav"
         source.write_bytes(audio)
         # FFmpeg's diagnostics go to a file, not an unbounded in-memory PIPE.
-        with tempfile.TemporaryFile() as errors:
+        with tempfile.TemporaryFile(dir=scratch) as errors:
             result = subprocess.run(
                 [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
                  "-filter:a", ",".join(f"atempo={factor:.8g}" for factor in factors),

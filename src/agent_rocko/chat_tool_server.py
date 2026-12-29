@@ -224,7 +224,8 @@ class ChatToolServer:
         listener.settimeout(0.2)
         self._listener = listener
         thread = threading.Thread(target=self._accept, name="ar-chat-tools", daemon=True)
-        self._threads.append(thread)
+        with self._lock:
+            self._threads.append(thread)
         thread.start()
 
     def stop(self, timeout: float = 15.0) -> None:
@@ -235,8 +236,10 @@ class ChatToolServer:
                 self._listener.close()
             except OSError:
                 pass
+        with self._lock:
+            threads = list(self._threads)
         ends = time.monotonic() + timeout
-        for thread in list(self._threads):
+        for thread in threads:
             thread.join(max(0.0, ends - time.monotonic()))
         with self._lock:
             for connection in list(self._connections):
@@ -264,9 +267,17 @@ class ChatToolServer:
                                  component="chat_tool_server", error=noted, code="accept_failed",
                                  correlation={"request_id": self.request_id})
                 return
-            _, uid, _ = struct.unpack("3i", connection.getsockopt(
-                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+            try:
+                _, uid, _ = struct.unpack("3i", connection.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+            except OSError:
+                try:
+                    connection.close()
+                except OSError:
+                    pass
+                continue
             with self._lock:
+                self._threads = [t for t in self._threads if t.is_alive()]
                 full = len(self._connections) >= MAX_CONNECTIONS
                 if uid == os.getuid() and not full:
                     self._connections.add(connection)
@@ -277,7 +288,8 @@ class ChatToolServer:
                 continue
             thread = threading.Thread(target=self._serve, args=(_Connection(connection),),
                                       name="ar-chat-tools-call", daemon=True)
-            self._threads.append(thread)
+            with self._lock:
+                self._threads.append(thread)
             thread.start()
 
     def _serve(self, connection: _Connection) -> None:

@@ -1074,22 +1074,45 @@ export function createConnectorAccountsPanel({ applicationClient, notify = () =>
     return form;
   }
 
+  function safeHttpsUrl(raw) {
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 4096) return null;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) return null;
+      return parsed.href;
+    } catch {
+      return null;
+    }
+  }
+
   function flowNotice(flow) {
     const notice = el("div", "settings-account-flow");
+    const verificationHref = safeHttpsUrl(flow.verification_uri);
+    const authorizationHref = safeHttpsUrl(flow.authorization_url);
     if (flow.user_code && flow.verification_uri) {
       notice.append(el("p", "", "Open the page below and enter this code:"), el("code", "settings-account-code", flow.user_code));
-      const link = el("a", "", flow.verification_uri);
-      link.href = flow.verification_uri;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      notice.append(link);
+      if (verificationHref) {
+        const link = el("a", "", flow.verification_uri);
+        link.href = verificationHref;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        notice.append(link);
+      } else {
+        notice.append(el("p", "inline-error", "Verification link blocked: provider URL must use HTTPS."));
+      }
     } else if (flow.authorization_url) {
       notice.append(el("p", "", "Finish signing in on the provider's page, then return here."));
-      const link = el("a", "button", "Open sign-in page");
-      link.href = flow.authorization_url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      notice.append(link);
+      if (authorizationHref) {
+        const link = el("a", "button", "Open sign-in page");
+        link.href = authorizationHref;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        notice.append(link);
+      } else {
+        notice.append(el("p", "inline-error", "Sign-in link blocked: provider URL must use HTTPS."));
+      }
     }
     if (!flow.user_code && !flow.authorization_url) notice.append(el("p", "", "Finish on the sign-in page you opened earlier, or cancel and start again."));
     if (flow.error) notice.append(el("p", "inline-error", flow.error));

@@ -690,6 +690,7 @@ class DurableScheduleDispatcher:
                 )
             except HarnessExecutionLeaseUnavailable:
                 continue
+            reconcile_failed = None
             with execution_lease:
                 current_events = self.agent_graph.event_store.read_correlation(
                     self.agent_graph.stream_id,
@@ -701,29 +702,48 @@ class DurableScheduleDispatcher:
                 prepared_event = self._prepared(current_events)
                 reconciled_evidence = None
                 if self._reconcile_prepared is not None:
-                    # Do not swallow transient read/store errors into permanent indeterminate state;
-                    # let them propagate so the next dispatch pass retries reconciliation cleanly.
-                    candidate = self._reconcile_prepared(
-                        self._schedule(prepared_event),
-                        prepared_event.correlation_id,
-                        int(prepared_event.payload.get("claimed_at_ns", 1)),
-                    )
-                    if isinstance(candidate, ScheduleDispatchEvidence):
-                        reconciled_evidence = candidate
-                if reconciled_evidence is not None:
-                    receipt = self._append_terminal(
-                        prepared_event,
-                        status="succeeded",
-                        evidence=reconciled_evidence,
-                        failure_code=None,
-                    )
-                else:
-                    receipt = self._append_terminal(
-                        prepared_event,
-                        status="indeterminate",
-                        evidence=None,
-                        failure_code="prepared_without_terminal",
-                    )
+                    # Isolate per-occurrence errors so one broken or transiently failing
+                    # prepared occurrence remains un-terminalized for retry without
+                    # starving other incomplete occurrences or healthy due schedules.
+                    try:
+                        candidate = self._reconcile_prepared(
+                            self._schedule(prepared_event),
+                            prepared_event.correlation_id,
+                            int(prepared_event.payload.get("claimed_at_ns", 1)),
+                        )
+                    except Exception as error:
+                        reconcile_failed = error
+                    else:
+                        if isinstance(candidate, ScheduleDispatchEvidence):
+                            reconciled_evidence = candidate
+                if reconcile_failed is None:
+                    if reconciled_evidence is not None:
+                        receipt = self._append_terminal(
+                            prepared_event,
+                            status="succeeded",
+                            evidence=reconciled_evidence,
+                            failure_code=None,
+                        )
+                    else:
+                        receipt = self._append_terminal(
+                            prepared_event,
+                            status="indeterminate",
+                            evidence=None,
+                            failure_code="prepared_without_terminal",
+                        )
+            if reconcile_failed is not None:
+                self._emit(
+                    event_type="harness.schedule.reconcile_failed",
+                    level="WARNING",
+                    message="Prepared schedule reconciliation failed; skipping occurrence so due schedules continue",
+                    outcome="failed",
+                    dispatch_id=prepared.correlation_id,
+                    details={
+                        "error_type": type(reconcile_failed).__name__,
+                        "error": str(reconcile_failed)[:200],
+                    },
+                )
+                continue
             receipts.append(receipt)
             if reconciled_evidence is None:
                 recovered += 1

@@ -117,6 +117,37 @@ def _validate_https_url(url: Any, *, allowed_hosts: Sequence[str]) -> str:
     return urlunsplit(("https", host, parsed.path or "/", parsed.query, ""))
 
 
+_NAT64_NETWORKS = (
+    ipaddress.IPv6Network("64:ff9b::/96"),
+    ipaddress.IPv6Network("64:ff9b:1::/48"),
+)
+
+
+def _is_strictly_public_ip(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    if isinstance(address, ipaddress.IPv6Address):
+        if any(address in network for network in _NAT64_NETWORKS):
+            return False
+        if address.ipv4_mapped is not None:
+            return _is_strictly_public_ip(address.ipv4_mapped)
+        if address.sixtofour is not None and not _is_strictly_public_ip(address.sixtofour):
+            return False
+        if address.teredo is not None and not all(
+            _is_strictly_public_ip(part) for part in address.teredo
+        ):
+            return False
+    return (
+        address.is_global
+        and not address.is_multicast
+        and not address.is_reserved
+        and not address.is_private
+        and not address.is_loopback
+        and not address.is_link_local
+        and not address.is_unspecified
+    )
+
+
 def _public_address(value: Any) -> str:
     try:
         address = ipaddress.ip_address(value)
@@ -124,7 +155,7 @@ def _public_address(value: Any) -> str:
         raise MediatedWebRequestError(
             "web resolver returned an invalid address"
         ) from error
-    if not address.is_global:
+    if not _is_strictly_public_ip(address):
         raise MediatedWebRequestError(
             "web target resolved outside globally routable address space"
         )
@@ -359,25 +390,40 @@ class _PinnedHttpsConnection(http.client.HTTPSConnection):
     def __init__(
         self,
         host: str,
-        address: str,
+        address: str | Sequence[str],
         *,
         timeout: float,
         context: ssl.SSLContext,
     ) -> None:
         super().__init__(host, port=443, timeout=timeout, context=context)
-        self._pinned_address = address
+        if isinstance(address, str):
+            self._pinned_addresses = (address,)
+        else:
+            self._pinned_addresses = tuple(address)
+        self.connected_address: str | None = None
 
     def connect(self) -> None:
-        raw = socket.create_connection(
-            (self._pinned_address, 443),
-            self.timeout,
-            self.source_address,
-        )
-        try:
-            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
-        except BaseException:
-            raw.close()
-            raise
+        last_error: OSError | None = None
+        for candidate in self._pinned_addresses:
+            try:
+                raw = socket.create_connection(
+                    (candidate, 443),
+                    self.timeout,
+                    self.source_address,
+                )
+            except OSError as error:
+                last_error = error
+                continue
+            try:
+                self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+            except BaseException:
+                raw.close()
+                raise
+            self.connected_address = candidate
+            return
+        if last_error is None:
+            raise OSError("web host has no validated address")
+        raise last_error
 
 
 class PinnedHttpsWebTransport:
@@ -399,7 +445,7 @@ class PinnedHttpsWebTransport:
     @staticmethod
     def _system_resolver(host: str, port: int) -> tuple[str, ...]:
         return tuple(
-            str(item[4][0])
+            str(item[4][0]).split("%", 1)[0]
             for item in socket.getaddrinfo(
                 host,
                 port,
@@ -408,14 +454,19 @@ class PinnedHttpsWebTransport:
             )
         )
 
-    def _resolve(self, host: str) -> str:
+    def _resolve_addresses(self, host: str) -> tuple[str, ...]:
         raw = self.resolver(host, 443)
         if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)) or not raw:
             raise MediatedWebRequestError("web resolver returned no address")
-        addresses = tuple(sorted({_public_address(item) for item in raw}))
+        # Preserve OS resolver order (which ranks reachable address families
+        # first, e.g. IPv4 ahead of IPv6 on IPv4-only networks).
+        addresses = tuple(dict.fromkeys(_public_address(item) for item in raw))
         if len(addresses) > 16:
             raise MediatedWebRequestError("web resolver answer exceeds its bound")
-        return addresses[0]
+        return addresses
+
+    def _resolve(self, host: str) -> str:
+        return self._resolve_addresses(host)[0]
 
     @staticmethod
     def _cancelled(cancellation: Any) -> bool:
@@ -434,20 +485,24 @@ class PinnedHttpsWebTransport:
         )
         resolved: list[str] = []
         redirect_count = 0
+        deadline = time.monotonic() + float(target.timeout_seconds)
         while True:
             if self._cancelled(cancellation):
                 raise MediatedWebRequestCancelled("web request was cancelled")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise MediatedWebRequestError("bounded HTTPS request timed out")
             parsed = urlsplit(current)
             host = parsed.hostname or ""
-            address = self._resolve(host)
-            resolved.append(address)
-            connection = _PinnedHttpsConnection(
-                host,
-                address,
-                timeout=target.timeout_seconds,
-                context=self.ssl_context,
-            )
+            connection: _PinnedHttpsConnection | None = None
             try:
+                addresses = self._resolve_addresses(host)
+                connection = _PinnedHttpsConnection(
+                    host,
+                    addresses,
+                    timeout=remaining,
+                    context=self.ssl_context,
+                )
                 resource = urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
                 connection.request(
                     "GET",
@@ -459,6 +514,12 @@ class PinnedHttpsWebTransport:
                         "User-Agent": target.user_agent or DEFAULT_MEDIATED_WEB_USER_AGENT,
                     },
                 )
+                resolved.append(connection.connected_address or addresses[0])
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise MediatedWebRequestError("bounded HTTPS request timed out")
+                if connection.sock is not None:
+                    connection.sock.settimeout(remaining)
                 response = connection.getresponse()
                 if response.status in _REDIRECT_STATUSES:
                     location = response.getheader("Location")
@@ -507,7 +568,15 @@ class PinnedHttpsWebTransport:
                         )
                 chunks: list[bytes] = []
                 body_bytes = 0
-                while chunk := response.read(MEDIATED_WEB_READ_CHUNK_BYTES):
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise MediatedWebRequestError("bounded HTTPS request timed out")
+                    if connection.sock is not None:
+                        connection.sock.settimeout(remaining)
+                    chunk = response.read(MEDIATED_WEB_READ_CHUNK_BYTES)
+                    if not chunk:
+                        break
                     if self._cancelled(cancellation):
                         raise MediatedWebRequestCancelled("web request was cancelled")
                     body_bytes += len(chunk)
@@ -547,7 +616,8 @@ class PinnedHttpsWebTransport:
                              correlation={"target_id": getattr(target, "target_id", None)})
                 raise MediatedWebRequestError("bounded HTTPS request failed") from error
             finally:
-                connection.close()
+                if connection is not None:
+                    connection.close()
 
 
 class MediatedWebRequestRunner:

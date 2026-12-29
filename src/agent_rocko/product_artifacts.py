@@ -1487,14 +1487,34 @@ class ProductArtifactStore:
         """Import a real file and report whether its manifest row was created."""
 
         path = Path(source)
-        mode = path.lstat().st_mode
+        info = path.lstat()
+        mode = info.st_mode
         if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
             raise ValueError("artifact source must be a real regular file")
-        size = path.stat().st_size
+        size = info.st_size
         if size < 1 or size > self.max_artifact_bytes:
             raise ValueError("artifact file is empty or exceeds the configured limit")
+        open_flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_BINARY", 0)
+        )
+
+        def _open_regular_nofollow():
+            fd = os.open(path, open_flags)
+            try:
+                opened_stat = os.fstat(fd)
+                if not stat.S_ISREG(opened_stat.st_mode):
+                    raise ValueError("artifact source must be a real regular file")
+                if opened_stat.st_size != size:
+                    raise ValueError("artifact source changed while opening")
+                return os.fdopen(fd, "rb")
+            except BaseException:
+                os.close(fd)
+                raise
+
         return self._put_stream(
-            stream_factory=lambda: path.open("rb"),
+            stream_factory=_open_regular_nofollow,
             expected_size=size,
             media_type=media_type,
             producer=producer,

@@ -4,10 +4,13 @@ const APP_ID_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
 const TOOL_NAME_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const PINNED_REQ_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}==[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const PLACEHOLDER_UPSTREAM_COMMIT = "0".repeat(40);
 
 let sessionNonce = null;
 let hostOrigin = "*";
 let stateRevision = 1;
+let lastInvokedTool = "";
 let currentState = {
   pinned_apps: ["rocko-app-manager"],
   bookmarks: [],
@@ -82,12 +85,15 @@ function slugify(value) {
     .slice(0, 64);
 }
 
-function normalizeState(raw) {
+function normalizeState(raw, { isReset = false } = {}) {
   const s = raw && typeof raw === "object" ? raw : {};
+  const emptyAfterReset = isReset || (Object.keys(s).length === 0 && stateRevision > 1);
   return {
     pinned_apps: Array.isArray(s.pinned_apps)
       ? s.pinned_apps.map(String).filter(Boolean)
-      : ["rocko-app-manager"],
+      : emptyAfterReset
+        ? []
+        : ["rocko-app-manager"],
     bookmarks: Array.isArray(s.bookmarks)
       ? s.bookmarks.filter((b) => b && typeof b.repo === "string")
       : [],
@@ -104,8 +110,9 @@ function invokeTool(tool, args) {
     bStatusLine.textContent = "Waiting for Rocko bridge...";
     return;
   }
-  statusEl.textContent = "Saving...";
-  bStatusLine.textContent = "Saving...";
+  lastInvokedTool = tool;
+  statusEl.textContent = tool === "reset_workspace_state" ? "Resetting..." : "Saving...";
+  bStatusLine.textContent = tool === "reset_workspace_state" ? "Resetting..." : "Saving...";
   window.parent.postMessage(
     {
       protocol: "rocko-app-bridge",
@@ -165,23 +172,42 @@ function buildManifestAndCheck() {
   const checklistDone = getCheckedValues(bChecklistBox);
 
   const issues = [];
+  if (!name || name.length > 80) {
+    issues.push("App Name must be 1–80 characters.");
+  }
   if (!APP_ID_RE.test(appId)) {
     issues.push("App ID must be 2–64 lowercase letters, digits, or hyphens (starting with letter/digit).");
   }
   if (!SEMVER_RE.test(version)) {
     issues.push("Version must be valid semver (e.g. 0.1.0).");
   }
-  if (activeRecipe === "wrap-github" && (!upstream || !upstream.includes("/"))) {
-    issues.push("Enter an upstream GitHub repo as owner/repo when using the Wrap External GitHub Repo recipe.");
+  if (description.length > 500) {
+    issues.push("Description must be at most 500 characters.");
+  }
+  const upstreamValid =
+    REPO_SLUG_RE.test(upstream) &&
+    !upstream.toLowerCase().endsWith(".") &&
+    !upstream.toLowerCase().endsWith(".git");
+  if (activeRecipe === "wrap-github" && !upstreamValid) {
+    issues.push("Enter a valid upstream GitHub repo as owner/repo (without .git) when using the Wrap External GitHub Repo recipe.");
   }
   if (activeRecipe === "creative-shared" && !components.length) {
     issues.push("Select at least one shared Rocko component for a Tier 1 Creative Tool.");
+  }
+  if (tier === 2 && !reqs.length && !isolate) {
+    issues.push("Tier 2 apps must declare at least one pinned Python requirement unless Strict full isolation (isolate_from_shared) is checked.");
+  }
+  if (isolate && components.length > 0) {
+    issues.push("Strict full isolation (isolate_from_shared) cannot be combined with shared Rocko components.");
   }
   if (components.length && !perms.includes("component.use")) {
     issues.push("Add the component.use permission when linking shared Rocko components.");
   }
   if (usesGpu && !perms.includes("gpu.use")) {
     issues.push("Add the gpu.use permission when reserving GPU resources.");
+  }
+  if (reqs.length > 64) {
+    issues.push("Declare at most 64 Python requirements in a blueprint.");
   }
   for (const req of reqs) {
     if (!PINNED_REQ_RE.test(req)) {
@@ -191,18 +217,33 @@ function buildManifestAndCheck() {
   if (!builderTools.length) {
     issues.push("Add at least one tool so Rocko and Canvas can co-drive this app.");
   }
+  if (builderTools.length > 32) {
+    issues.push("Define at most 32 tools in a blueprint.");
+  }
+  const notesText = bNotes.value.trim();
+  if (notesText.length > 2000) {
+    issues.push("Build instructions must be at most 2,000 characters.");
+  }
   for (const t of builderTools) {
     if (t.handler === "python" && tier === 0) {
       issues.push(`Tool "${t.name}" uses python handler — switch to a Tier 1 or Tier 2 recipe.`);
     }
+    if (t.handler === "state.get" && !perms.includes("data.read")) {
+      issues.push(`Tool "${t.name}" (state.get) requires the data.read permission.`);
+    }
+    if ((t.handler === "state.put" || t.handler === "state.delete") && !perms.includes("data.write")) {
+      issues.push(`Tool "${t.name}" (${t.handler}) requires the data.write permission.`);
+    }
   }
 
   const toolsSpec = builderTools.map((t) => {
-    let toolPerms = ["data.read"];
-    if (t.handler === "state.put" || t.handler === "state.delete") {
-      toolPerms = ["data.write"];
+    let toolPerms = [];
+    if (t.handler === "state.get") {
+      toolPerms = perms.includes("data.read") ? ["data.read"] : [];
+    } else if (t.handler === "state.put" || t.handler === "state.delete") {
+      toolPerms = perms.includes("data.write") ? ["data.write"] : [];
     } else if (t.handler === "python") {
-      toolPerms = perms.length ? perms.slice(0, 3) : ["data.read"];
+      toolPerms = perms.slice();
     }
     return {
       name: t.name,
@@ -214,20 +255,31 @@ function buildManifestAndCheck() {
     };
   });
 
+  const sourceSpec =
+    activeRecipe === "wrap-github" && upstreamValid
+      ? {
+          kind: "wrapped",
+          upstream_repository: upstream,
+          upstream_commit: PLACEHOLDER_UPSTREAM_COMMIT,
+        }
+      : { kind: "local" };
+
   const manifest = {
     schema_version: 1,
     app_id: appId || "my-rocko-app",
-    name,
+    name: name.slice(0, 80),
     version,
-    description,
     tier,
     uses_rocko_components: components,
     isolate_from_shared: isolate,
     ui: { entrypoint: "ui/index.html" },
     permissions: perms,
     tools: toolsSpec,
-    source: { kind: "local" },
+    source: sourceSpec,
   };
+  if (description) {
+    manifest.description = description;
+  }
 
   if (tier >= 1) {
     manifest.python = {
@@ -247,15 +299,20 @@ function buildManifestAndCheck() {
     }
   }
 
+  const manifestJson = JSON.stringify(manifest, null, 2);
+  if (manifestJson.length > 16000) {
+    issues.push("Generated rocko-app.json exceeds 16,000 characters.");
+  }
+
   return {
     manifest,
-    manifestJson: JSON.stringify(manifest, null, 2),
+    manifestJson,
     issues,
     blueprint: {
       app_id: manifest.app_id,
       name: manifest.name,
       version: manifest.version,
-      description: manifest.description,
+      description: manifest.description || "",
       recipe: activeRecipe,
       tier,
       upstream_repo: upstream,
@@ -264,8 +321,8 @@ function buildManifestAndCheck() {
       requirements: reqs,
       permissions: perms,
       tools_summary: builderTools.map((t) => `${t.name} (${t.handler}): ${t.description}`),
-      notes: bNotes.value.trim(),
-      manifest_json: JSON.stringify(manifest, null, 2),
+      notes: notesText,
+      manifest_json: manifestJson,
       checklist_done: checklistDone,
     },
   };
@@ -583,10 +640,12 @@ function renderBookmarks() {
         const repoTail = entry.repo.split("/").pop() || "wrapped-app";
         activeRecipe = "wrap-github";
         appIdManuallyEdited = false;
-        bName.value = repoTail.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+        bName.value = repoTail.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 80);
         bAppId.value = slugify("rocko-" + repoTail);
         bUpstream.value = entry.repo;
         bDesc.value = entry.note || `Isolated Rocko App wrapper for ${entry.repo}.`;
+        setCheckedValues(bComponentsBox, []);
+        bIsolate.checked = true;
         setCheckedValues(bPermsBox, ["data.read", "data.write"]);
         renderBuilder();
         switchTab("builder");
@@ -662,11 +721,19 @@ for (const btn of recipeButtons) {
   btn.addEventListener("click", () => {
     activeRecipe = btn.dataset.recipe;
     if (activeRecipe === "creative-shared") {
+      bIsolate.checked = false;
       const perms = new Set(getCheckedValues(bPermsBox));
       perms.add("component.use");
       setCheckedValues(bPermsBox, Array.from(perms));
       if (!getCheckedValues(bComponentsBox).length) {
         setCheckedValues(bComponentsBox, ["tts.core"]);
+      }
+    } else if (activeRecipe === "wrap-github" || activeRecipe === "custom-python") {
+      if (!parseRequirements(bReqs.value).length && !getCheckedValues(bComponentsBox).length) {
+        bIsolate.checked = true;
+      }
+      if (bIsolate.checked) {
+        setCheckedValues(bComponentsBox, []);
       }
     }
     renderBuilder();
@@ -687,6 +754,9 @@ for (const el of [bVersion, bUpstream, bDesc, bPyVersion, bReqs, bIsolate, bSour
   if (!el) continue;
   el.addEventListener("input", renderBuilder);
   el.addEventListener("change", () => {
+    if (el === bIsolate && bIsolate.checked) {
+      setCheckedValues(bComponentsBox, []);
+    }
     if (el === bGpu && bGpu.checked) {
       const perms = new Set(getCheckedValues(bPermsBox));
       perms.add("gpu.use");
@@ -698,6 +768,7 @@ for (const el of [bVersion, bUpstream, bDesc, bPyVersion, bReqs, bIsolate, bSour
 for (const box of [bComponentsBox, bPermsBox, bChecklistBox]) {
   box.addEventListener("change", () => {
     if (box === bComponentsBox && getCheckedValues(bComponentsBox).length) {
+      bIsolate.checked = false;
       const perms = new Set(getCheckedValues(bPermsBox));
       perms.add("component.use");
       setCheckedValues(bPermsBox, Array.from(perms));
@@ -832,16 +903,24 @@ window.addEventListener("message", (event) => {
   if (hostOrigin !== "*" && event.origin !== hostOrigin) return;
   if (msg.type === "host.invoke.result") {
     stateRevision = msg.state_revision || stateRevision;
-    currentState = normalizeState(msg.result);
+    const invokedTool = msg.tool || lastInvokedTool;
+    const wasReset = invokedTool === "reset_workspace_state";
+    lastInvokedTool = "";
+    currentState = normalizeState(msg.result, { isReset: wasReset });
     if (Array.isArray(msg.recent_activity)) recentActivity = msg.recent_activity;
     const who = (msg.actor && msg.actor.label) || "You";
     pillEl.textContent = `${who} · rev ${stateRevision}`;
-    statusEl.textContent = `Saved (rev ${stateRevision})`;
-    bStatusLine.textContent = `Saved blueprint (rev ${stateRevision})`;
+    if (wasReset) {
+      statusEl.textContent = `Workspace state reset (rev ${stateRevision})`;
+      bStatusLine.textContent = `Workspace state reset (rev ${stateRevision})`;
+    } else {
+      statusEl.textContent = `Saved (rev ${stateRevision})`;
+      bStatusLine.textContent = `Saved workspace state (rev ${stateRevision})`;
+    }
     renderAll();
   } else if (msg.type === "host.state.changed") {
     stateRevision = msg.state_revision || stateRevision;
-    currentState = normalizeState(msg.state);
+    currentState = normalizeState(msg.state, { isReset: msg.tool === "reset_workspace_state" });
     if (Array.isArray(msg.recent_activity)) recentActivity = msg.recent_activity;
     const who = (msg.actor && msg.actor.label) || "Host";
     pillEl.textContent = `Updated by ${who} · rev ${stateRevision}`;

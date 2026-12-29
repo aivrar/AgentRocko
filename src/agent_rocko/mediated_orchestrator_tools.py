@@ -139,6 +139,22 @@ ROUTING_PHASE_GUIDANCE_V36 = ROUTING_PHASE_GUIDANCE.replace(
 )
 
 
+SKILL_CANDIDATE_PROCEDURE_MAX_CHARS = 32768
+WORKFLOW_CREATIVE_STAGE_KIND = {
+    "type": "string",
+    "enum": ["creative_effect"],
+    "description": (
+        "Optional opt-in bounded creative-effect worker stage (role=worker only). "
+        "Requires the parent user's active Full Auto grant and shares its max_effects "
+        "counter. routing_phase defaults to operation.creative-effect.worker when omitted."
+    ),
+}
+CREATIVE_ROUTING_PHASE_GUIDANCE_V145 = (
+    " Bounded creative/app effects under the parent user's active Full Auto grant: "
+    "operation.creative-effect.worker (or set stage_kind=creative_effect and omit routing_phase)."
+)
+
+
 def _text(description: str, maximum: int = 192) -> dict[str, Any]:
     return {"type": "string", "description": description, "minLength": 1, "maxLength": maximum}
 

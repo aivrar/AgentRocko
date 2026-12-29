@@ -199,9 +199,14 @@ class NativeChild:
             if self.process is process:
                 self.process = self.channel = None
                 self.state = 'idle'
+                if self.job == stopped_job:
+                    self.job = None
         if stopped_job is not None:
-            from agent_rocko.yue2_result_files import discard_partials
-            discard_partials(os.environ['AR_OMNI_RESULT_ROOT'], os.environ['AR_OMNI_WORKER_ID'], stopped_job)
+            result_root = os.environ.get('AR_OMNI_RESULT_ROOT')
+            worker_id = os.environ.get('AR_OMNI_WORKER_ID')
+            if result_root and worker_id:
+                from agent_rocko.yue2_result_files import discard_partials
+                discard_partials(result_root, worker_id, stopped_job)
         return {'child_exited': True, 'loaded': False}
 
     def infer(self, value, *, plan_only):
@@ -221,20 +226,37 @@ class NativeChild:
                 reply = receive(channel)
                 if reply.get('ok') is not True:
                     with self.lock:
-                        if self.process is process and process.poll() is None and self.state == 'running' and self.job == job:
+                        child_alive = self.process is process and process.poll() is None
+                        if child_alive and self.state == 'running' and self.job == job:
                             self.state = 'ready'
+                    if not child_alive:
+                        self.stop()
                     raise RuntimeError(reply.get('error', 'YuE2 generation failed'))
                 with self.lock:
                     if self.process is not process or process.poll() is not None or self.state != 'running' or self.job != job:
+                        was_cancelled = (job in self.pending_cancels) or (self.state == 'cancelling')
+                    else:
+                        was_cancelled = None
+                        self.state = 'ready'
+                if was_cancelled is not None:
+                    self.stop()
+                    if was_cancelled:
                         raise RuntimeError('cancelled_model_unloaded')
-                    self.state = 'ready'
+                    raise RuntimeError('yue2_child_crashed: YuE2 native child exited unexpectedly')
                 return reply['result']
             except (ConnectionError, OSError):
-                raise RuntimeError('cancelled_model_unloaded: YuE2 stopped; unload and reload before another job') from None
+                with self.lock:
+                    was_cancelled = (job in self.pending_cancels) or (self.state == 'cancelling')
+                self.stop()
+                if was_cancelled:
+                    raise RuntimeError('cancelled_model_unloaded: YuE2 stopped; unload and reload before another job') from None
+                raise RuntimeError('yue2_child_crashed: YuE2 native child crashed or ran out of memory; reload before another job') from None
             finally:
                 with self.lock:
                     if self.job == job:
                         self.job = None
+                    if self.state == 'running' and (self.process is None or self.process.poll() is not None):
+                        self.state = 'idle'
                     self.pending_cancels.discard(job)
 
 

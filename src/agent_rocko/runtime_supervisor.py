@@ -327,18 +327,27 @@ class AgentRockoRuntimeSupervisor:
             "started_at": int(time.time()),
         }
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-        with NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=self.engine_run_root,
-            prefix=".supervisor-process.",
-            delete=False,
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, self.process_record_path)
+        temporary: Path | None = None
+        try:
+            with NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=self.engine_run_root,
+                prefix=".supervisor-process.",
+                delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.process_record_path)
+            temporary = None
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _health_ready(self, timeout: float = 0.5) -> bool:
         try:
@@ -1492,18 +1501,38 @@ class AgentRockoRuntimeSupervisor:
             lifecycle_snapshot is not None
             and lifecycle_snapshot.state not in {"stopped", "failed", "quarantined"}
         )
+        exact_survivors: list[int] = []
+        lifecycle_cleanup_unverified = False
+
+        def record_lifecycle_stop(receipt: object) -> None:
+            nonlocal lifecycle_cleanup_unverified
+            if getattr(receipt, "cleanup_verified", True):
+                self._contained_record = None
+                return
+            lifecycle_cleanup_unverified = True
+            survivor_pid = getattr(receipt, "process_survivor_pid", None)
+            if survivor_pid is None:
+                survivor_pid = getattr(receipt, "survivor_pid", None)
+            if survivor_pid is not None:
+                exact_survivors.append(int(survivor_pid))
+            elif (
+                self._contained_record is not None
+                and getattr(self._contained_record, "pid", None) is not None
+            ):
+                exact_survivors.append(int(self._contained_record.pid))
+
         if lifecycle_owned and lifecycle_snapshot.process is not None:
-            self.worker_lifecycle.stop_worker(
+            stop_receipt = self.worker_lifecycle.stop_worker(
                 "tts-gateway",
                 graceful_stop=self._graceful_tts_stop,
                 observed_at_ns=max(time.time_ns(), 1),
             )
             self._worker_snapshot = self.worker_lifecycle.get("tts-gateway")
-            self._contained_record = None
+            record_lifecycle_stop(stop_receipt)
             if process is not None:
                 try:
                     process.wait(timeout=1)
-                except subprocess.TimeoutExpired:
+                except (subprocess.TimeoutExpired, OSError):
                     pass
         elif self.containment is not None and self._contained_record is not None:
             self._graceful_tts_stop()
@@ -1520,15 +1549,15 @@ class AgentRockoRuntimeSupervisor:
                     self._signal_group(process.pid, signal.SIGKILL)
                     try:
                         process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
+                    except (subprocess.TimeoutExpired, OSError):
                         pass
         if lifecycle_owned and lifecycle_snapshot.process is None:
-            self.worker_lifecycle.stop_worker(
+            stop_receipt = self.worker_lifecycle.stop_worker(
                 "tts-gateway",
                 observed_at_ns=max(time.time_ns(), 1),
             )
             self._worker_snapshot = self.worker_lifecycle.get("tts-gateway")
-        exact_survivors: tuple[int, ...] = ()
+            record_lifecycle_stop(stop_receipt)
         if (
             not lifecycle_owned
             and self.containment is not None
@@ -1540,8 +1569,20 @@ class AgentRockoRuntimeSupervisor:
                 graceful_timeout_seconds=0,
             )
             if survivor is not None:
-                exact_survivors = (survivor.pid,)
-            self._contained_record = None
+                exact_survivors.append(int(survivor.pid))
+            else:
+                self._contained_record = None
+        child_exited = True
+        if process is not None:
+            child_exited = process.poll() is not None
+            if not child_exited:
+                try:
+                    process.wait(timeout=0)
+                except (subprocess.TimeoutExpired, OSError):
+                    pass
+                child_exited = process.poll() is not None
+            if not child_exited:
+                exact_survivors.append(int(process.pid))
         with self._omni_lock:
             sweep_omni = include_omni and not minimax_incomplete and self._minimax is None
         fallback_survivors = (
@@ -1554,14 +1595,21 @@ class AgentRockoRuntimeSupervisor:
             self._log_stream.close()
             self._log_stream = None
         self._engine_log.stop_best_effort()
-        for path in (self.process_record_path, self.token_path):
-            try:
-                path.unlink()
-            except FileNotFoundError:
-                pass
-        self._process = None
-        self._stopped = not survivors and include_omni and not minimax_incomplete
-        if survivors and raise_on_survivors:
+        if not survivors and not lifecycle_cleanup_unverified:
+            for path in (self.process_record_path, self.token_path):
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+        if child_exited and not survivors and not lifecycle_cleanup_unverified:
+            self._process = None
+        self._stopped = (
+            not survivors
+            and not lifecycle_cleanup_unverified
+            and include_omni
+            and not minimax_incomplete
+        )
+        if (survivors or lifecycle_cleanup_unverified) and raise_on_survivors:
             raise SpeechProcessesSurvived(survivors)
 
     def _running_process_id(self) -> int | None:

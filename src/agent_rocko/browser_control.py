@@ -61,7 +61,7 @@ from .global_resource_contracts import (
 )
 from .operation_debug_log import OperationDebugLog
 from . import browser_isolated_runtime
-from .browser_download import MAX_DOWNLOAD_BYTES, download_once
+from .browser_download import MAX_DOWNLOAD_BYTES, _download_parent, download_once
 from .browser_capture import MAX_CAPTURE_BYTES, export_har, har_entry, redact_trace
 from .browser_recipes import BrowserRecipeStore
 from .browser_connection_proxy import BrowserAddressAdmissionError, BrowserConnectionProxy
@@ -523,6 +523,33 @@ def normalize_preview_origins(values):
     return tuple(result)
 
 
+DEFAULT_CONTROL_PLANE_PORTS: tuple[int, ...] = (10190,)
+_CONTROL_PLANE_PORT_ENV_VARS: tuple[str, ...] = (
+    "AR_PORT",
+    "AR_CONTROL_PORT",
+    "AR_TLS_PORT",
+    "AR_SECONDARY_PORT",
+)
+
+
+def _configured_control_plane_ports(extra_ports: Sequence[int] = ()) -> frozenset[int]:
+    ports: set[int] = set(DEFAULT_CONTROL_PLANE_PORTS)
+    for env_name in _CONTROL_PLANE_PORT_ENV_VARS:
+        raw = os.environ.get(env_name, "").strip()
+        if not raw:
+            continue
+        try:
+            parsed = int(raw, 10)
+        except ValueError:
+            continue
+        if 1 <= parsed <= 65535:
+            ports.add(parsed)
+    for raw_port in extra_ports:
+        if isinstance(raw_port, int) and not isinstance(raw_port, bool) and 1 <= raw_port <= 65535:
+            ports.add(raw_port)
+    return frozenset(ports)
+
+
 class BrowserNavigationPolicy:
     """Exact public-only or configured private-origin navigation policy."""
 
@@ -533,6 +560,7 @@ class BrowserNavigationPolicy:
         resolver: Callable[[str, int], Sequence[str]] | None = None,
         preview_origins: Sequence[str] = (),
         allow_unrestricted: bool = False,
+        control_plane_ports: Sequence[int] | None = None,
     ) -> None:
         self._resolver = resolver or _BoundedDnsResolver()
         normalized = tuple(
@@ -547,14 +575,23 @@ class BrowserNavigationPolicy:
         if allow_unrestricted and self.preview_origins:
             raise ValueError("unrestricted browser policy cannot combine with preview_origins")
         self.allow_unrestricted = bool(allow_unrestricted)
+        self.control_plane_ports = _configured_control_plane_ports(control_plane_ports or ())
 
     def for_preview(self, origins):
-        return BrowserNavigationPolicy(self.private_origins, resolver=self._resolver,
-                                       preview_origins=origins)
+        return BrowserNavigationPolicy(
+            self.private_origins,
+            resolver=self._resolver,
+            preview_origins=origins,
+            control_plane_ports=tuple(sorted(self.control_plane_ports)),
+        )
 
     def for_unrestricted(self):
-        return BrowserNavigationPolicy(self.private_origins, resolver=self._resolver,
-                                       allow_unrestricted=True)
+        return BrowserNavigationPolicy(
+            self.private_origins,
+            resolver=self._resolver,
+            allow_unrestricted=True,
+            control_plane_ports=tuple(sorted(self.control_plane_ports)),
+        )
 
     def validate_request_method(self, method):
         if self.preview_origins and method.upper() not in {"GET", "HEAD", "OPTIONS"}:
@@ -641,7 +678,7 @@ class BrowserNavigationPolicy:
             mapped = getattr(address, "ipv4_mapped", None)
             if mapped is not None:
                 address = mapped
-            if address.is_loopback and port == 10190:
+            if address.is_loopback and port in self.control_plane_ports:
                 raise BrowserNavigationRejected(
                     "browser navigation cannot target Agent Rocko's local control plane"
                 )
@@ -693,7 +730,7 @@ class BrowserNavigationPolicy:
                     raise BrowserNavigationRejected("browser connection address is invalid") from exc
                 mapped = getattr(address, "ipv4_mapped", None)
                 effective = mapped if mapped is not None else address
-                if effective.is_loopback and port == 10190:
+                if effective.is_loopback and port in self.control_plane_ports:
                     raise BrowserNavigationRejected(
                         "browser connection cannot target Agent Rocko's local control plane"
                     )
@@ -929,7 +966,10 @@ class _PlaywrightSessionDriver:
         self._trace_started: float | None = None
         self._trace_content: bytes | None = None
         self._trace_error: str | None = None
-        self._capture_directory = tempfile.TemporaryDirectory(prefix="ar-browser-capture-")
+        self._capture_directory = tempfile.TemporaryDirectory(
+            prefix="ar-browser-capture-",
+            dir=_download_parent(None),
+        )
         self._video_dir: Path | None = None
         if record_video:
             self._video_dir = Path(self._capture_directory.name) / "video"
@@ -3515,6 +3555,18 @@ class BrowserControlRuntime:
     ) -> Mapping[str, Any]:
         if _REF_ID.fullmatch(reference) is None:
             raise BrowserControlInvalidRequest("browser semantic ref is invalid")
+        caller_scopes = set(context.principal.scopes)
+        if not ({"artifacts:content", "artifacts:read"} & caller_scopes):
+            raise BrowserControlForbidden(
+                "browser upload requires artifacts:content or artifacts:read scope"
+            )
+        is_local_first_party_ui = (
+            bool(context.principal.authenticated)
+            and not context.principal.remote
+            and context.principal.transport == "http"
+            and context.principal.principal_id.startswith("first-party-ui:")
+            and context.mediated_workload_id is None
+        )
         self._owned_session(context, session_id)
         files: list[dict[str, Any]] = []
         total = 0
@@ -3523,6 +3575,31 @@ class BrowserControlRuntime:
                 manifest = self.artifact_store.verify(artifact_id)
             except (KeyError, ValueError, ProductArtifactError) as exc:
                 raise BrowserControlNotFound("upload artifact is unavailable") from exc
+            if not is_local_first_party_ui:
+                provenance = manifest.provenance if isinstance(manifest.provenance, Mapping) else {}
+                owner_claim = (
+                    provenance.get("principal_id")
+                    or provenance.get("owner_id")
+                    or provenance.get("owner_principal_id")
+                )
+                if (
+                    isinstance(owner_claim, str)
+                    and owner_claim
+                    and owner_claim != context.principal.principal_id
+                ):
+                    raise BrowserControlForbidden(
+                        "upload artifact belongs to another principal"
+                    )
+                with self._lock:
+                    captured_owners = [
+                        owner
+                        for (owner, aid) in self._captured_images
+                        if aid == manifest.artifact_id
+                    ]
+                if captured_owners and context.principal.principal_id not in captured_owners:
+                    raise BrowserControlForbidden(
+                        "upload artifact belongs to another principal"
+                    )
             total += manifest.size_bytes
             if total > MAX_BROWSER_UPLOAD_BYTES:
                 raise BrowserControlInvalidRequest("upload artifacts exceed 32 MiB")

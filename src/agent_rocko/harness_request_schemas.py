@@ -165,6 +165,19 @@ def harness_request_schemas():
             schema['properties']['workloads']['items']['properties']['task_budget_seconds'] = deepcopy(_typed_request(
                 'application.orchestrators.create_workflow', discovery_version=96,
             )['schema']['properties']['workloads']['items']['properties']['task_budget_seconds'])
+            workload_item = schema['properties']['workloads']['items']
+            workload_item['properties']['stage_kind'] = deepcopy(_typed_request(
+                'application.orchestrators.create_workflow', discovery_version=145,
+            )['schema']['properties']['workloads']['items']['properties']['stage_kind'])
+            if 'routing_phase' in workload_item['required']:
+                workload_item['required'] = [
+                    field for field in workload_item['required'] if field != 'routing_phase'
+                ]
+            workload_item['if'] = {
+                'properties': {'stage_kind': {'const': 'creative_effect'}},
+                'required': ['stage_kind'],
+            }
+            workload_item['else'] = {'required': ['routing_phase']}
             schema['properties']['repeat'] = workflow_repeat_request(inbox=True)
             schema['properties']['revision_source'] = workflow_revision_request(source_outputs=True)
             schema['properties']['policy']['properties']['failure_recovery'] = {'anyOf': [deepcopy(_typed_request(

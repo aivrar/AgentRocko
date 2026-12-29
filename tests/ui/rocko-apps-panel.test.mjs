@@ -8,6 +8,10 @@ import {
   APP_ID_PATTERN,
   APPS_PANEL_LIMITS,
   BRIDGE_VERSION,
+  createAppsPanel,
+  mountCanvasAppHost,
+  resolveBridgeDensity,
+  resolveBridgeTheme,
   validateAppId,
   validateBridgeMessage,
   validateGithubRepoUrl,
@@ -15,6 +19,84 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appsPanelPath = path.resolve(__dirname, "../../src/agent_rocko/ui/apps-panel.js");
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.attributes = {};
+    this.dataset = {};
+    this.listeners = {};
+    this.style = {};
+    this.className = "";
+    this.textContent = "";
+    this.value = "";
+    this.hidden = false;
+    this.disabled = false;
+    this.open = false;
+    this.parent = null;
+  }
+  append(...nodes) {
+    for (const node of nodes) {
+      if (node && typeof node === "object") node.parent = this;
+      this.children.push(node);
+    }
+  }
+  replaceChildren(...nodes) {
+    this.children = [];
+    this.append(...nodes);
+  }
+  remove() {
+    if (this.parent) {
+      this.parent.children = this.parent.children.filter((c) => c !== this);
+      this.parent = null;
+    }
+  }
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+  getAttribute(name) {
+    return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
+  }
+  addEventListener(type, fn) {
+    if (!this.listeners[type]) this.listeners[type] = [];
+    this.listeners[type].push(fn);
+  }
+  dispatchEvent(event) {
+    for (const fn of this.listeners[event.type] || []) fn(event);
+  }
+  showModal() {
+    this.open = true;
+  }
+  close() {
+    this.open = false;
+  }
+  focus() {}
+  querySelectorAll(selector) {
+    const out = [];
+    const visit = (node) => {
+      if (!node || typeof node !== "object") return;
+      if (selector === 'button[data-online-only="true"]') {
+        if (node.tagName === "BUTTON" && node.dataset?.onlineOnly === "true") out.push(node);
+      } else if (node.tagName === selector.toUpperCase()) {
+        out.push(node);
+      }
+      for (const child of node.children || []) visit(child);
+    };
+    for (const child of this.children) visit(child);
+    return out;
+  }
+}
+
+function findNode(root, predicate) {
+  if (!root || typeof root !== "object") return null;
+  if (predicate(root)) return root;
+  for (const child of root.children || []) {
+    const hit = findNode(child, predicate);
+    if (hit) return hit;
+  }
+  return null;
+}
 
 test("APP_ID_PATTERN and validateAppId enforce safe lowercase IDs", () => {
   assert.equal(validateAppId("rocko-app-manager"), true);
@@ -115,7 +197,173 @@ test("validateBridgeMessage enforces protocol, version, app_id, nonce, depth, an
 test("apps-panel.js complies with strict CSP, no innerHTML, and opaque sandbox", () => {
   const src = fs.readFileSync(appsPanelPath, "utf8");
   assert.equal(src.includes('setAttribute("style"'), false);
+  assert.equal(src.includes("style.cssText"), false);
   assert.equal(src.includes("innerHTML"), false);
   assert.equal(src.includes("allow-same-origin"), false);
   assert.equal(src.includes('"allow-scripts allow-forms allow-downloads"'), true);
+});
+
+test("resolveBridgeTheme and validateBridgeMessage app.resize honor active theme and frame bounds", async () => {
+  assert.equal(resolveBridgeTheme("daylight"), "light");
+  assert.equal(resolveBridgeTheme("sand"), "light");
+  assert.equal(resolveBridgeTheme("light"), "light");
+  assert.equal(resolveBridgeTheme("midnight"), "dark");
+  assert.equal(resolveBridgeTheme("contrast"), "dark");
+  assert.equal(resolveBridgeDensity("compact"), "compact");
+  assert.equal(resolveBridgeDensity("comfortable"), "normal");
+
+  const nonce = "0123456789abcdef0123456789abcdef";
+  assert.equal(
+    validateBridgeMessage(
+      { protocol: "rocko-app-bridge", version: BRIDGE_VERSION, type: "app.resize", app_id: "rocko-daw", session_nonce: nonce, height: 640 },
+      "rocko-daw",
+      nonce
+    ).ok,
+    true
+  );
+  assert.equal(
+    validateBridgeMessage(
+      { protocol: "rocko-app-bridge", version: BRIDGE_VERSION, type: "app.resize", app_id: "rocko-daw", session_nonce: nonce, height: -5 },
+      "rocko-daw",
+      nonce
+    ).ok,
+    false
+  );
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const msgListeners = [];
+  const posted = [];
+  globalThis.document = {
+    documentElement: { dataset: { theme: "daylight", density: "compact", dashboardLevel: "focus" } },
+    createElement: (tag) => new FakeNode(tag),
+  };
+  globalThis.window = {
+    location: { origin: "http://127.0.0.1:10190" },
+    addEventListener: (type, fn) => { if (type === "message") msgListeners.push(fn); },
+    removeEventListener: () => {},
+  };
+  try {
+    const hostContainer = new FakeNode("div");
+    const mounted = mountCanvasAppHost({
+      host: hostContainer,
+      app: { app_id: "rocko-daw", name: "Rocko DAW" },
+      client: {
+        invoke: async () => ({ state_revision: 3, tools: [], state: { bpm: 120 }, recent_activity: [] }),
+      },
+    });
+    const fakeFrameWindow = { postMessage: (payload) => posted.push(payload) };
+    mounted.iframe.contentWindow = fakeFrameWindow;
+    for (const fn of msgListeners) {
+      fn({
+        source: fakeFrameWindow,
+        origin: "null",
+        data: { protocol: "rocko-app-bridge", version: BRIDGE_VERSION, type: "app.ready", app_id: "rocko-daw" },
+      });
+    }
+    await new Promise((r) => setImmediate(r));
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].type, "host.init");
+    assert.equal(posted[0].theme, "light");
+    assert.equal(posted[0].theme_id, "daylight");
+    assert.equal(posted[0].density, "compact");
+    assert.equal(posted[0].dashboard_level, "focus");
+
+    const liveNonce = posted[0].session_nonce;
+    for (const fn of msgListeners) {
+      fn({
+        source: fakeFrameWindow,
+        origin: "null",
+        data: { protocol: "rocko-app-bridge", version: BRIDGE_VERSION, type: "app.resize", app_id: "rocko-daw", session_nonce: liveNonce, height: 99999 },
+      });
+    }
+    assert.equal(mounted.iframe.style.height, `${APPS_PANEL_LIMITS.maxFrameHeightPx}px`);
+
+    mounted.setAppearance({ theme: "midnight", density: "comfortable", dashboardLevel: "full" });
+    assert.equal(posted.at(-1).theme, "dark");
+    assert.equal(posted.at(-1).density, "normal");
+    assert.equal(posted.at(-1).dashboard_level, "full");
+    mounted.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});
+
+test("createAppsPanel isolates Discover/Publish from sticky initialAppId, routes Install component to models/install, and labels inputs/dialogs", async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  globalThis.document = {
+    documentElement: { dataset: { theme: "midnight" } },
+    createElement: (tag) => new FakeNode(tag),
+  };
+  globalThis.window = {
+    location: { origin: "http://127.0.0.1:10190" },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  try {
+    const navCalls = [];
+    const notices = [];
+    let openedStage = false;
+    const discoverPanel = createAppsPanel({
+      client: {
+        invoke: async (path, opts) => {
+          if (path === "/apps") {
+            return {
+              apps: [{ app_id: "rocko-daw", name: "Rocko DAW", version: "0.4.1", tier: 2, enabled: true, status: "ready" }],
+              bundled_apps: [],
+            };
+          }
+          if (path === "/apps/actions" && opts?.body?.action === "preflight") {
+            return {
+              app_id: "rocko-talking-studio",
+              name: "Rocko Talking Studio",
+              version: "0.3.1",
+              tier: 1,
+              plan_id: "plan-1",
+              missing_components: [{ component_id: "speech.tts" }],
+            };
+          }
+          return {};
+        },
+      },
+      initialTab: "discover",
+      initialAppId: "rocko-daw",
+      navigate: (...args) => navCalls.push(args),
+      notify: (m) => notices.push(m),
+      openInCanvas: () => { openedStage = true; },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    // Mounting Discover must NOT auto-open the sticky installed app stage
+    assert.equal(openedStage, false);
+
+    // Every input on Discover must have an accessible aria-label
+    const discoverInputs = discoverPanel.element.querySelectorAll("input");
+    assert.ok(discoverInputs.length >= 5);
+    for (const inp of discoverInputs) {
+      assert.ok(inp.getAttribute("aria-label"), `Missing aria-label on input placeholder=${inp.placeholder}`);
+    }
+
+    // Trigger preflight via GitHub URL form and verify dialog aria-labelledby + models/install route
+    const urlInput = discoverInputs.find((i) => i.getAttribute("aria-label") === "GitHub repository URL");
+    urlInput.value = "https://github.com/aivrar/rocko-talking-studio";
+    const forms = discoverPanel.element.querySelectorAll("form");
+    await forms[1].listeners.submit[0]({ preventDefault() {} });
+
+    const dialogs = discoverPanel.element.querySelectorAll("dialog");
+    const preflightDialog = dialogs[0];
+    assert.equal(preflightDialog.open, true);
+    assert.ok(preflightDialog.getAttribute("aria-labelledby"));
+
+    const installCompBtn = findNode(preflightDialog, (n) => n.tagName === "BUTTON" && n.textContent === "Install component");
+    assert.ok(installCompBtn);
+    installCompBtn.listeners.click[0]();
+    assert.deepEqual(navCalls.at(-1), ["models", "install", { componentId: "speech.tts" }]);
+    discoverPanel.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
 });

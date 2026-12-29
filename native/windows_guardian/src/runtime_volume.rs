@@ -38,37 +38,37 @@ pub fn helper_code() -> String {
         include_str!("../../../src/agent_rocko/runtime_storage.py"), "\nruntime_storage_main()\n"].concat()
 }
 
-fn linux(config: &WslDistroConfig, volume: &Volume, action: &str) -> Command {
+fn linux(config: &WslDistroConfig, volume: &Volume, action: &str) -> Result<Command> {
     // Fixed embedded code works with old images; never import the app to mount it.
     let script = helper_code();
-    let mut command = Command::new("wsl.exe");
+    let mut command = super::wsl_command()?;
     command.args(["-d", &config.distro_name, "-u", "root", "--exec",
         "/usr/local/bin/python3.14", "-I", "-B", "-c", &script, action,
         "--volume-id", &volume.id, "--filesystem-uuid", &volume.uuid]);
-    command
+    Ok(command)
 }
 
 /// A missing attachment asks Windows through the guardian's own prompt (P3).
 pub fn attach(root: &Path, config: &WslDistroConfig, feedback: Option<&super::startup_status::Status>) -> Result<()> {
     let Some(volume) = checked_volume(root)? else { return Ok(()); };
-    if !bounded(linux(config, &volume, "inspect"))? {
+    if !bounded(linux(config, &volume, "inspect")?)? {
         super::elevation::attach(root, true, feedback)?;
-        if !bounded(linux(config, &volume, "inspect"))? {
+        if !bounded(linux(config, &volume, "inspect")?)? {
             return Err(fail("Cannot attach the configured runtime disk. Existing software was preserved; startup was refused"));
         }
     }
-    if !bounded(linux(config, &volume, "bind"))? { return Err(fail("Runtime directory binding refused; startup was not attempted")); }
+    if !bounded(linux(config, &volume, "bind")?)? { return Err(fail("Runtime directory binding refused; startup was not attempted")); }
     Ok(())
 }
 
 pub fn detach(root: &Path, config: &WslDistroConfig) -> Result<()> {
     let Some(volume) = checked_volume(root)? else { return Ok(()); };
-    if !bounded(linux(config, &volume, "inspect"))? || !bounded(linux(config, &volume, "unbind"))? {
+    if !bounded(linux(config, &volume, "inspect")?)? || !bounded(linux(config, &volume, "unbind")?)? {
         return Err(fail("Runtime storage remains in use or its identity differs; do not move the portable folder"));
     }
     let directory = root.join("storage");
     managed_child(root, &directory.join("runtimes.vhdx"))?;
-    let mut command = Command::new("wsl.exe");
+    let mut command = super::wsl_command()?;
     command.current_dir(directory).args(["--unmount", "runtimes.vhdx"]);
     if !bounded(command)? { return Err(fail("Runtime disk detachment is unconfirmed; do not move its file")); }
     Ok(())

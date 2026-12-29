@@ -69,6 +69,21 @@ _RULES = (
     ("hidden_control", "bidirectional_controls", re.compile(r"[\x00\u202a-\u202e\u2066-\u2069]")),
 )
 _TEMPLATE_URL = re.compile(r"\b(?:https?|ftp|file)://", re.I)
+# SEC-07: Jinja2 SSTI obfuscation & global primitives specific to chat templates.
+_CHAT_TEMPLATE_RULES = (
+    ("ssti", "jinja_string_escape", re.compile(
+        r"\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})",
+    )),
+    ("ssti", "jinja_attr_obfuscation", re.compile(
+        r"\|\s*attr\s*\(|\battr\s*\([^)]*~|['\"][^'\"]*['\"]\s*~\s*['\"][^'\"]*['\"]", re.I,
+    )),
+    ("ssti", "jinja_dangerous_globals", re.compile(
+        r"\b(?:lipsum|cycler|joiner|namespace)\b", re.I,
+    )),
+    ("ssti", "python_introspection", re.compile(
+        r"__(?:init|base|bases|dict|getattribute|reduce|reduce_ex|code|closure|self|func)__", re.I,
+    )),
+)
 
 
 class _FormatError(ValueError):
@@ -111,8 +126,12 @@ def _text_rules(value: str, *, chat_template: bool, vocabulary_token: bool = Fal
             if isolated and kind in {"ssti", "hidden_control"}:
                 continue
             yield kind, rule
-    if chat_template and _TEMPLATE_URL.search(value):
-        yield "embedded_payload", "template_url"
+    if chat_template:
+        for kind, rule, pattern in _CHAT_TEMPLATE_RULES:
+            if pattern.search(value):
+                yield kind, rule
+        if _TEMPLATE_URL.search(value):
+            yield "embedded_payload", "template_url"
 
 
 class _Reader:

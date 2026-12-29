@@ -6,6 +6,7 @@ from dataclasses import dataclass, asdict
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -80,10 +81,19 @@ class ParentOwnedPreparationRunner:
             environment.update(UV_CONCURRENT_DOWNLOADS="4", UV_CONCURRENT_BUILDS="1", UV_CONCURRENT_INSTALLS="1")
         log = self.root / ("prepare-" + phase + "-" + uuid.uuid4().hex + ".log")
         deadline = time.monotonic() + timeout_seconds
+        use_new_session = os.name == "posix"
         with log.open("xb") as output:
             process = subprocess.Popen(arguments, cwd=cwd, env=environment, shell=False,
                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                close_fds=True, start_new_session=False)
+                close_fds=True, start_new_session=use_new_session)
+            previous_sigterm = None
+            installed_sigterm = False
+            if use_new_session and threading.current_thread() is threading.main_thread():
+                def _on_sigterm(_signum, _frame):
+                    raise SystemExit(143)
+                previous_sigterm = signal.getsignal(signal.SIGTERM)
+                signal.signal(signal.SIGTERM, _on_sigterm)
+                installed_sigterm = True
             try:
                 while process.poll() is None:
                     if ((cancellation is not None and cancellation.is_set())
@@ -93,8 +103,22 @@ class ParentOwnedPreparationRunner:
                 if os.fstat(output.fileno()).st_size > 8 * 1024**2:
                     raise RuntimeError("Optional preparation process exceeded its output bound")
             finally:
+                if installed_sigterm:
+                    signal.signal(signal.SIGTERM, previous_sigterm)
                 if process.poll() is None:
-                    process.kill()
+                    if use_new_session:
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except OSError:
+                            process.kill()
+                    else:
+                        process.kill()
+                elif use_new_session:
+                    # Also sweep any surviving grandchildren in the child's process group.
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
                 process.wait(timeout=2)
         with log.open("rb") as output:
             digest = hashlib.file_digest(output, "sha256").hexdigest()

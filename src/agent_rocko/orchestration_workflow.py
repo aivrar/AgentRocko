@@ -3303,10 +3303,13 @@ class OrchestrationWorkflowController:
                     rounds = journal.snapshot()['rounds']
                     if len(rounds) > index + 1:
                         following = rounds[index + 1]
-                        self.failure_recovery.validate_plan(config, following, rounds)
-                        if following.get('recovery', {}).get('source_operation_id') != entry['operation_id']:
-                            raise ValueError('recovery_round_mismatch')
-                        continue  # A committed choice survives restart; never reselect it.
+                        if 'recovery' in following:
+                            self.failure_recovery.validate_plan(config, following, rounds)
+                            if following.get('recovery', {}).get('source_operation_id') != entry['operation_id']:
+                                raise ValueError('recovery_round_mismatch')
+                            continue  # A committed choice survives restart; never reselect it.
+                        self.failure_recovery.plan(config, entry, saved, rounds[:index + 1])
+                        raise ValueError('recovery_round_mismatch')
                     from .operation_debug_log import task_ids  # Source338a (B1): the plan's rows carry the task.
                     with task_ids(workflow_id=workflow_id, operation_id=entry['operation_id']):
                         effective, recovery = self.failure_recovery.plan(config, entry, saved, rounds)
@@ -3506,7 +3509,8 @@ class OrchestrationWorkflowController:
                                 pass
                     elif index >= 1:
                         prev_round = journal.snapshot()["rounds"][index - 1]
-                        prev_outputs = self._saved(prev_round["operation_id"]).get("outputs") or {}
+                        prev_saved = self._saved(prev_round["operation_id"])
+                        prev_outputs = (prev_saved.get("outputs") if isinstance(prev_saved, dict) else None) or {}
                         cur_round_outputs = saved.get("outputs") or {}
 
                         def _art_sha(mapping, wid):

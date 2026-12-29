@@ -71,6 +71,8 @@ MAX_BRIEF_CHARS = 2000
 MAX_BRIEF_CHANGES = 16  # With MAX_SLEEP_CREDITS: 200 + 16 + 24 = 240 events at worst, under the 256 read.
 BRIEF_HISTORY = 8
 MAX_SLEEP_CREDITS = 24
+MAX_ROOT_JOB_EXTENSIONS = 24
+MAX_ROOT_STREAM_EVENTS = 240
 
 
 @dataclass(frozen=True)
@@ -301,7 +303,8 @@ class WorkflowDeliveryJournal:
                 return state  # Only work this root lists extends it.
             limits = state["limits"]
             lifetime_ns = limits["lifetime_seconds"] * 1_000_000_000
-            first = self._events("root", root_id)[0].payload
+            events = self._events("root", root_id)
+            first = events[0].payload
             ceiling = (first["expires_at_ns"] - lifetime_ns + MAX_ROOT_LIFETIME_SECONDS * 1_000_000_000
                        + state.get("slept_ns", 0))  # Source311a: time asleep doesn't count toward the 24 hours.
             payload = {
@@ -311,16 +314,15 @@ class WorkflowDeliveryJournal:
                 "max_capsules": min(MAX_ROOT_CAPSULES, limits["max_capsules"] + EXTEND_CAPSULES),
                 "expires_at_ns": max(state["expires_at_ns"], min(ceiling, self.clock() + lifetime_ns))}
             command = ["extended", workflow_id, kind, round_index]
-            operation_id, stream_id = self._stream("root", root_id)
             seen = any(event.event_type == "workflow.continuation.extended"
                        and [event.payload["workflow_id"], event.payload["kind"], event.payload["round_index"]]
-                       == command[1:] for event in self._events("root", root_id))
+                       == command[1:] for event in events)
             grows = (payload["max_workflows"] > limits["max_workflows"]
                      or payload["max_automatic_turns"] > limits["max_automatic_turns"]
                      or payload["max_capsules"] > limits["max_capsules"]
                      or payload["expires_at_ns"] - state["expires_at_ns"] >= EXTEND_EXPIRY_STEP_NS)
-            if seen or not grows or self.clock() >= state["expires_at_ns"]:
-                return state  # Done before, nothing to add, or the root already ran out.
+            if seen or not grows or self.clock() >= state["expires_at_ns"] or len(events) >= MAX_ROOT_STREAM_EVENTS:
+                return state  # Done before, nothing to add, root ran out, or root stream reserve reached.
             self._append("root", root_id, "workflow.continuation.extended", payload, command)
             return self.root(root_id)
 
@@ -340,7 +342,8 @@ class WorkflowDeliveryJournal:
             if workflow_id not in state["workflows"]:
                 return False
             limits = state["limits"]
-            first = self._events("root", root_id)[0].payload
+            events = self._events("root", root_id)
+            first = events[0].payload
             ceiling = (first["expires_at_ns"] - limits["lifetime_seconds"] * 1_000_000_000
                        + MAX_ROOT_LIFETIME_SECONDS * 1_000_000_000 + state.get("slept_ns", 0))
             moved = min(ceiling, from_end_ns + seconds * 1_000_000_000)
@@ -348,8 +351,12 @@ class WorkflowDeliveryJournal:
                 # Already moved from this end (by this command), or the end is another one now.
                 return any(event.event_type == "workflow.continuation.extended" and event.payload["kind"] == "job"
                            and event.payload["workflow_id"] == workflow_id
-                           and event.payload["expires_at_ns"] == moved for event in self._events("root", root_id))
-            if moved <= from_end_ns:
+                           and event.payload["expires_at_ns"] == moved for event in events)
+            job_extensions = sum(
+                1 for event in events
+                if event.event_type == "workflow.continuation.extended" and event.payload.get("kind") == "job"
+            )
+            if moved <= from_end_ns or job_extensions >= MAX_ROOT_JOB_EXTENSIONS or len(events) >= MAX_ROOT_STREAM_EVENTS:
                 return False
             self._append("root", root_id, "workflow.continuation.extended", {
                 "workflow_id": workflow_id, "kind": "job", "round_index": None,

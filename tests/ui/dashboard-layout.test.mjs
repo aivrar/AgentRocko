@@ -56,25 +56,38 @@ test("resolveDashboardLayout honors per-element visibility overrides on top of r
   assert.equal(fakeDoc.documentElement.dataset.composerBar, "compact");
 });
 
-test("dashboardPreferencesFromSnapshot hydrates appearance.* settings for chat-driven parity", () => {
-  const prefs = dashboardPreferencesFromSnapshot({
+test("dashboardPreferencesFromSnapshot hydrates canonical SettingsAuthority snapshots and flat fallbacks", () => {
+  // Real SettingsAuthority snapshot shape: { definition: { key }, effective_value }
+  const authorityPrefs = dashboardPreferencesFromSnapshot({
     items: [
-      { key: "appearance.dashboard_level", effective_value: "focus" },
-      { key: "appearance.show_sidebar", effective_value: "hide" },
-      { key: "appearance.show_workspace_header", effective_value: "hide" },
-      { key: "appearance.show_secondary_tabs", effective_value: "show" },
-      { key: "appearance.compact_composer", effective_value: "compact" },
-      { key: "appearance.canvas_layout", effective_value: "stacked" }
+      { definition: { key: "appearance.dashboard_level", value_type: "string" }, effective_value: "focus" },
+      { definition: { key: "appearance.show_sidebar", value_type: "string" }, effective_value: "hide" },
+      { definition: { key: "appearance.show_workspace_header", value_type: "string" }, effective_value: "hide" },
+      { definition: { key: "appearance.show_secondary_tabs", value_type: "string" }, effective_value: "show" },
+      { definition: { key: "appearance.compact_composer", value_type: "string" }, effective_value: "compact" },
+      { definition: { key: "appearance.canvas_layout", value_type: "string" }, effective_value: "stacked" }
     ]
   });
-  assert.equal(prefs.dashboardLevel, "focus");
-  assert.equal(prefs.showSidebar, "hide");
-  assert.equal(prefs.showSecondaryTabs, "show");
-  assert.equal(prefs.canvasLayout, "stacked");
+  assert.equal(authorityPrefs.dashboardLevel, "focus");
+  assert.equal(authorityPrefs.showSidebar, "hide");
+  assert.equal(authorityPrefs.showWorkspaceHeader, "hide");
+  assert.equal(authorityPrefs.showSecondaryTabs, "show");
+  assert.equal(authorityPrefs.compactComposer, "compact");
+  assert.equal(authorityPrefs.canvasLayout, "stacked");
+
+  // Backward-compatible flat item fallback
+  const flatPrefs = dashboardPreferencesFromSnapshot({
+    items: [
+      { key: "appearance.dashboard_level", effective_value: "full" },
+      { key: "appearance.canvas_layout", effective_value: "balanced" }
+    ]
+  });
+  assert.equal(flatPrefs.dashboardLevel, "full");
+  assert.equal(flatPrefs.canvasLayout, "balanced");
 
   // Invalid values fail closed to defaults
   const safe = dashboardPreferencesFromSnapshot({
-    items: [{ key: "appearance.dashboard_level", effective_value: "bogus" }]
+    items: [{ definition: { key: "appearance.dashboard_level" }, effective_value: "bogus" }]
   });
   assert.deepEqual(safe, DEFAULT_DASHBOARD_PREFS);
 });

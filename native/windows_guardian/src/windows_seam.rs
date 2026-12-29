@@ -127,6 +127,16 @@ pub fn system_folder() -> Option<PathBuf> {
     (length > 0 && length < 520).then(|| PathBuf::from(OsString::from_wide(&buffer[..length])))
 }
 
+/// System32's `wsl.exe`, resolved from Windows rather than PATH or environment variables.
+pub fn system_wsl() -> Option<PathBuf> {
+    system_folder().map(|dir| dir.join("wsl.exe"))
+}
+
+/// System32's Windows PowerShell, resolved from Windows rather than PATH or environment variables.
+pub fn system_powershell() -> Option<PathBuf> {
+    system_folder().map(|dir| dir.join("WindowsPowerShell/v1.0/powershell.exe"))
+}
+
 /// One registry string value of this user, read through Windows' own type check.
 fn read_value(subkey: &str, name: &str, kind: u32) -> Option<Vec<u8>> {
     let (subkey, name) = (wide(OsStr::new(subkey)), wide(OsStr::new(name)));

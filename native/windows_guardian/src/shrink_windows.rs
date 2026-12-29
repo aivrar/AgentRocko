@@ -322,7 +322,10 @@ impl ShrinkSeam for Real {
     fn stopped_reason(&self) -> Option<&str> { self.stop_reason.as_deref() }
 
     fn measure(&mut self, disks: &[GuestDisk]) -> Vec<Measured> {
-        let mut command = Command::new("wsl.exe");
+        let Some(wsl) = super::windows_seam::system_wsl() else {
+            return Vec::new();
+        };
+        let mut command = Command::new(wsl);
         command.args(["-d", &self.config.distro_name, "-u", "root", "--exec", "/bin/sh", "-c", TRIM_SCRIPT, "sh"]);
         for disk in disks {
             command.args([disk.kind.word(), &disk.mount, disk.uuid.as_deref().unwrap_or("-")]);

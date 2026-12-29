@@ -2302,6 +2302,33 @@ def _typed_request(
             "load its current revision in this task, and decide all reviewer suggestions. "
             "A changed native revision reruns every project-bound worker and its review; "
             "the original budget stays fixed. No repeat/inbox combination.")
+    if discovery_version >= 145:
+        from .mediated_orchestrator_tools import (
+            CREATIVE_ROUTING_PHASE_GUIDANCE_V145,
+            SKILL_CANDIDATE_PROCEDURE_MAX_CHARS,
+            WORKFLOW_CREATIVE_STAGE_KIND,
+        )
+        if tool_id == "application.orchestrators.capture_skill_candidate":
+            request["schema"]["properties"]["procedure"]["maxLength"] = SKILL_CANDIDATE_PROCEDURE_MAX_CHARS
+        elif tool_id in {
+            "application.orchestrators.create_operation",
+            "application.orchestrators.create_workflow",
+        }:
+            workload_item = request["schema"]["properties"]["workloads"]["items"]
+            workload_item["properties"]["stage_kind"] = dict(WORKFLOW_CREATIVE_STAGE_KIND)
+            if "routing_phase" in workload_item["required"]:
+                workload_item["required"] = [
+                    field for field in workload_item["required"] if field != "routing_phase"
+                ]
+            workload_item["properties"]["routing_phase"]["description"] += (
+                CREATIVE_ROUTING_PHASE_GUIDANCE_V145
+            )
+            if tool_id == "application.orchestrators.create_workflow":
+                request["description"] = request["description"].replace(
+                    "recursive approval-required worker effects fail closed.",
+                    "recursive approval-required worker effects fail closed unless "
+                    "stage_kind=creative_effect runs under the parent user's active Full Auto grant.",
+                )
     if principal_id is not None and principal_id.startswith("capsule/"):
         if tool_id in COORDINATION_TOOL_IDS:
             request["effect"] = "coordination"

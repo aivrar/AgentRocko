@@ -3311,24 +3311,59 @@ def _run_chunks_parallel(model, job_id, chunks, start_from, params, profile,
 # ============================================================
 # External delivery helpers
 # ============================================================
+def _has_symlink_component(path: Path) -> bool:
+    """Return True if ``path`` or any existing ancestor up to root is a symlink."""
+    cur = path
+    seen: set[Path] = set()
+    while cur not in seen:
+        seen.add(cur)
+        try:
+            if cur.is_symlink():
+                return True
+        except OSError:
+            return True
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+    return False
+
+
 def _resolve_deliver_to(deliver_to: str, output_format: str) -> tuple[Path, str]:
     """Resolve a deliver_to string into (absolute_audio_path, output_format).
 
-    - If the path has an audio extension, use it as-is and coerce output_format
-      to match the extension.
-    - If the path has no extension, append ``.{output_format}``.
-    - If the path has a non-audio extension, reject.
-    User trusts all absolute paths (no allowlist) — this runs on a single-user
-    local desktop app.
+    Confines external delivery strictly inside managed TTS roots
+    (``PROJECTS_OUTPUT``, ``OUTPUT_DIR``), rejecting C:/`/mnt/c`, ``..``
+    traversal segments, symlinks, and any path outside allowed roots.
     """
-    if not deliver_to:
+    if not deliver_to or not isinstance(deliver_to, str):
         raise HTTPException(status_code=400, detail="deliver_to is empty")
+    if "\x00" in deliver_to:
+        raise HTTPException(status_code=400, detail="deliver_to contains invalid NUL byte")
+    lowered = deliver_to.strip().replace("\\", "/").lower()
+    if (
+        re.match(r"^[cC]:", deliver_to.strip())
+        or lowered == "/mnt/c"
+        or lowered.startswith("/mnt/c/")
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="deliver_to cannot target C: or /mnt/c",
+        )
+    if ".." in deliver_to.split("/") or ".." in deliver_to.split("\\"):
+        raise HTTPException(status_code=400, detail="Path traversal not allowed in deliver_to")
+
     path = Path(deliver_to).expanduser()
     if not path.is_absolute():
         raise HTTPException(
             status_code=400,
             detail=f"deliver_to must be an absolute path (got {deliver_to!r})",
         )
+    if ".." in path.parts:
+        raise HTTPException(status_code=400, detail="Path traversal not allowed in deliver_to")
+    if _has_symlink_component(path):
+        raise HTTPException(status_code=400, detail="Symlinks are not allowed in deliver_to")
+
     suffix = path.suffix.lower().lstrip(".")
     if not suffix:
         path = path.with_suffix(f".{output_format}")
@@ -3339,7 +3374,21 @@ def _resolve_deliver_to(deliver_to: str, output_format: str) -> tuple[Path, str]
             detail=(f"deliver_to has unsupported extension '.{suffix}'. "
                     f"Use one of: {sorted(_OUTPUT_FORMATS)}"),
         )
-    return path, suffix
+
+    if _has_symlink_component(path):
+        raise HTTPException(status_code=400, detail="Symlinks are not allowed in deliver_to")
+
+    allowed_bases = (PROJECTS_OUTPUT.resolve(), OUTPUT_DIR.resolve())
+    resolved = path.resolve(strict=False)
+    if not any(
+        _path_is_relative_to(resolved, base) and resolved != base
+        for base in allowed_bases
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=f"deliver_to must be inside {PROJECTS_OUTPUT} or {OUTPUT_DIR}",
+        )
+    return resolved, suffix
 
 
 def _generate_srt_in_pipeline(audio_path: Path, job_dir: Path, stem: str,
@@ -3357,7 +3406,15 @@ def _generate_srt_in_pipeline(audio_path: Path, job_dir: Path, stem: str,
     source_text = _subtitle_source_text(model, source_text)
     _ensure_pipeline_worker_ready_sync("whisper", {})
     worker = _reserve_worker("whisper", "srt")
+    worker_pid = getattr(getattr(worker, "process", None), "pid", None)
+    worker_start_token = getattr(worker, "process_start_token", None)
+    worker_job = getattr(worker, "current_job", None) or "srt"
+    completed = False
     try:
+        headers = {}
+        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        if worker_token:
+            headers["X-AR-Worker-Token"] = worker_token
         with httpx.Client(timeout=600.0) as client:
             resp = client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -3368,14 +3425,20 @@ def _generate_srt_in_pipeline(audio_path: Path, job_dir: Path, stem: str,
                     # Obtain independent acoustic timing. Feeding the complete
                     # script as prior text can skip its opening or repeat it.
                 },
+                **({"headers": headers} if headers else {}),
             )
             resp.raise_for_status()
             result = resp.json()
+            completed = True
     except Exception as e:
         logger.warning("SRT generation failed: %s", e)
         return {"error": str(e)}
     finally:
-        registry.mark_ready(worker.worker_id)
+        finalize = globals().get("_finalize_worker")
+        if finalize is not None and worker_pid is not None and worker_start_token is not None:
+            finalize(worker, worker_job, worker_pid, worker_start_token, ambiguous=not completed)
+        elif completed and getattr(worker, "status", None) not in ("dead", "stopping", "failed"):
+            registry.mark_ready(worker.worker_id)
 
     raw_words = result.get("words") or []
     raw_text = (result.get("text") or "").strip()
@@ -3435,6 +3498,8 @@ def _deliver_to_external(job_dir: Path, final_filename: str, stem: str,
     if not src_audio.exists():
         raise FileNotFoundError(f"Final audio not in work dir: {src_audio}")
 
+    if _has_symlink_component(deliver_audio_path):
+        raise ValueError("Refusing to deliver audio through a symlink")
     deliver_audio_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src_audio, deliver_audio_path)
     delivered = {"audio": str(deliver_audio_path)}
@@ -3443,10 +3508,14 @@ def _deliver_to_external(job_dir: Path, final_filename: str, stem: str,
     src_timing = job_dir / f"{stem}_timing.json"
     if src_srt.exists():
         dst_srt = deliver_audio_path.with_suffix(".srt")
+        if _has_symlink_component(dst_srt):
+            raise ValueError("Refusing to deliver SRT through a symlink")
         shutil.copy2(src_srt, dst_srt)
         delivered["srt"] = str(dst_srt)
     if src_timing.exists():
         dst_timing = deliver_audio_path.parent / f"{deliver_audio_path.stem}_timing.json"
+        if _has_symlink_component(dst_timing):
+            raise ValueError("Refusing to deliver timing JSON through a symlink")
         shutil.copy2(src_timing, dst_timing)
         delivered["timing"] = str(dst_timing)
     return delivered
@@ -5257,7 +5326,15 @@ async def transcribe_generic(req: TranscribeRequestBody):
     # Mark the worker busy for the full transcription so the health loop's
     # busy special-case (poll-only) applies and it won't be killed mid-job.
     registry.mark_busy(worker.worker_id, "transcribe")
+    worker_pid = getattr(getattr(worker, "process", None), "pid", None)
+    worker_start_token = getattr(worker, "process_start_token", None)
+    worker_job = getattr(worker, "current_job", None) or "transcribe"
+    completed = False
     try:
+        headers = {}
+        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        if worker_token:
+            headers["X-AR-Worker-Token"] = worker_token
         async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -5268,15 +5345,22 @@ async def transcribe_generic(req: TranscribeRequestBody):
                     "language": req.language,
                     "task": req.task,
                 },
+                **({"headers": headers} if headers else {}),
             )
             resp.raise_for_status()
-            return resp.json()
+            payload = resp.json()
+            completed = True
+            return payload
     except httpx.HTTPError as e:
         raise HTTPException(status_code=502, detail=f"Whisper worker call failed: {e}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")
     finally:
-        registry.mark_ready(worker.worker_id)
+        finalize = globals().get("_finalize_worker")
+        if finalize is not None and worker_pid is not None and worker_start_token is not None:
+            finalize(worker, worker_job, worker_pid, worker_start_token, ambiguous=not completed)
+        elif completed and getattr(worker, "status", None) not in ("dead", "stopping", "failed"):
+            registry.mark_ready(worker.worker_id)
 
 
 def _asr_store():
@@ -5481,10 +5565,21 @@ async def transcribe_upload(
     tmp_path.write_bytes(content)
 
     worker = None
+    worker_pid = None
+    worker_start_token = None
+    worker_job = "transcribe"
+    completed = False
     try:
         worker = await _ensure_whisper_worker_ready()
         # Mark busy for the full transcription so the health loop won't kill it.
         registry.mark_busy(worker.worker_id, "transcribe")
+        worker_pid = getattr(getattr(worker, "process", None), "pid", None)
+        worker_start_token = getattr(worker, "process_start_token", None)
+        worker_job = getattr(worker, "current_job", None) or "transcribe"
+        headers = {}
+        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        if worker_token:
+            headers["X-AR-Worker-Token"] = worker_token
         async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -5495,9 +5590,12 @@ async def transcribe_upload(
                     "language": language,
                     "task": task,
                 },
+                **({"headers": headers} if headers else {}),
             )
             resp.raise_for_status()
-            return resp.json()
+            payload = resp.json()
+            completed = True
+            return payload
     except HTTPException:
         raise
     except httpx.HTTPError as e:
@@ -5506,7 +5604,11 @@ async def transcribe_upload(
         raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")
     finally:
         if worker is not None:
-            registry.mark_ready(worker.worker_id)
+            finalize = globals().get("_finalize_worker")
+            if finalize is not None and worker_pid is not None and worker_start_token is not None:
+                finalize(worker, worker_job, worker_pid, worker_start_token, ambiguous=not completed)
+            elif completed and getattr(worker, "status", None) not in ("dead", "stopping", "failed"):
+                registry.mark_ready(worker.worker_id)
         tmp_path.unlink(missing_ok=True)
 
 
@@ -5529,8 +5631,16 @@ async def transcribe_voice(filename: str, size: str = "base",
     worker = await _ensure_whisper_worker_ready()
     # Mark busy for the full transcription so the health loop won't kill it.
     registry.mark_busy(worker.worker_id, "transcribe")
+    worker_pid = getattr(getattr(worker, "process", None), "pid", None)
+    worker_start_token = getattr(worker, "process_start_token", None)
+    worker_job = getattr(worker, "current_job", None) or "transcribe"
+    completed = False
 
     try:
+        headers = {}
+        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        if worker_token:
+            headers["X-AR-Worker-Token"] = worker_token
         async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -5541,13 +5651,19 @@ async def transcribe_voice(filename: str, size: str = "base",
                     "language": language,
                     "task": task,
                 },
+                **({"headers": headers} if headers else {}),
             )
             resp.raise_for_status()
             result = resp.json()
+            completed = True
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")
     finally:
-        registry.mark_ready(worker.worker_id)
+        finalize = globals().get("_finalize_worker")
+        if finalize is not None and worker_pid is not None and worker_start_token is not None:
+            finalize(worker, worker_job, worker_pid, worker_start_token, ambiguous=not completed)
+        elif completed and getattr(worker, "status", None) not in ("dead", "stopping", "failed"):
+            registry.mark_ready(worker.worker_id)
 
     # A replacement or rename while Whisper was reading must not receive the
     # transcript for an earlier clip.
@@ -6657,7 +6773,15 @@ async def generate_job_srt(job_id: str, req: JobSrtRequest = JobSrtRequest()):
     worker = await _ensure_whisper_worker_ready()
     # Mark busy for the full transcription so the health loop won't kill it.
     registry.mark_busy(worker.worker_id, "transcribe")
+    worker_pid = getattr(getattr(worker, "process", None), "pid", None)
+    worker_start_token = getattr(worker, "process_start_token", None)
+    worker_job = getattr(worker, "current_job", None) or "transcribe"
+    completed = False
     try:
+        headers = {}
+        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        if worker_token:
+            headers["X-AR-Worker-Token"] = worker_token
         async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -6667,15 +6791,21 @@ async def generate_job_srt(job_id: str, req: JobSrtRequest = JobSrtRequest()):
                     "word_timestamps": True,
                     # Apply the script after recognition, in the aligner below.
                 },
+                **({"headers": headers} if headers else {}),
             )
             resp.raise_for_status()
             result = resp.json()
+            completed = True
     except httpx.HTTPError as e:
         raise HTTPException(status_code=502, detail=f"Whisper worker call failed: {e}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")
     finally:
-        registry.mark_ready(worker.worker_id)
+        finalize = globals().get("_finalize_worker")
+        if finalize is not None and worker_pid is not None and worker_start_token is not None:
+            finalize(worker, worker_job, worker_pid, worker_start_token, ambiguous=not completed)
+        elif completed and getattr(worker, "status", None) not in ("dead", "stopping", "failed"):
+            registry.mark_ready(worker.worker_id)
 
     raw_words = result.get("words") or []
     raw_text = (result.get("text") or "").strip()

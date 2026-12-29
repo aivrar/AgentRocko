@@ -5,17 +5,20 @@ and agent-authored knowledge, shared notes and episode outcomes as ordinary data
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sqlite3
 import stat
+import threading
 import time
 from typing import Callable
+import uuid
 from .retained_data_compatibility import MEMORY_DATABASE_READ_VERSIONS, MEMORY_DOCUMENT_READ_VERSIONS
 
 KINDS = ("note", "knowledge", "shared", "episode", "block")
@@ -160,6 +163,7 @@ class CapsuleMemoryStore:
         self.max_capsule_records = _integer(max_capsule_records, "max_capsule_records", 1, MAX_RECORDS)
         self.max_capsule_revisions = _integer(max_capsule_revisions, "max_capsule_revisions", 1, MAX_REVISIONS)
         self.unlimited_capsule_ids = frozenset(unlimited_capsule_ids)
+        self._transfer_lock = threading.RLock()
 
     def capsule_db_path(self, capsule_id: str) -> Path:
         """Return the standalone SQLite DB path for one capsule (or shared DB when sharding is off)."""
@@ -217,13 +221,20 @@ class CapsuleMemoryStore:
         with self._connect_path(target_path, check=check) as dest:
             dest.execute("BEGIN IMMEDIATE")
             try:
-                if dest.execute("SELECT COUNT(*) FROM revisions").fetchone()[0] > 0:
+                existing_rows = (
+                    dest.execute("SELECT COUNT(*) FROM revisions").fetchone()[0]
+                    + dest.execute("SELECT COUNT(*) FROM cleanup_policy_revisions").fetchone()[0]
+                    + dest.execute("SELECT COUNT(*) FROM cleanup_runs").fetchone()[0]
+                )
+                if existing_rows > 0:
                     dest.commit()
                     return
                 total_bytes = 0
+                rev_docs: dict[tuple[str, str, int], bytes] = {}
                 for row in revisions:
                     dest.execute("INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?)", tuple(row))
                     total_bytes += len(row["document"])
+                    rev_docs[(row["capsule_id"], row["memory_id"], int(row["revision"]))] = bytes(row["document"])
                 for row in records:
                     dest.execute(
                         "INSERT OR IGNORE INTO records(capsule_id,memory_id,revision,kind,title,content,tags,archived,attributes) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -231,6 +242,17 @@ class CapsuleMemoryStore:
                     )
                     rid = dest.execute("SELECT rowid FROM records WHERE capsule_id=? AND memory_id=?", (row["capsule_id"], row["memory_id"])).fetchone()[0]
                     indexed_content = row["content"]
+                    if row["kind"] == "episode":
+                        raw_doc = rev_docs.get((row["capsule_id"], row["memory_id"], int(row["revision"])))
+                        if raw_doc:
+                            try:
+                                parsed_doc = json.loads(raw_doc)
+                            except (ValueError, UnicodeDecodeError):
+                                parsed_doc = None
+                            if isinstance(parsed_doc, dict) and isinstance(parsed_doc.get("episode"), dict):
+                                learnings = parsed_doc["episode"].get("learnings")
+                                if isinstance(learnings, str) and learnings:
+                                    indexed_content = indexed_content + "\n" + learnings
                     dest.execute("INSERT INTO memory_search(rowid,title,content,tags) VALUES(?,?,?,?)", (rid, row["title"], indexed_content, row["tags"]))
                 for row in pol_revs:
                     dest.execute("INSERT OR IGNORE INTO cleanup_policy_revisions VALUES(?,?,?,?,?,?)", tuple(row))
@@ -735,28 +757,49 @@ class CapsuleMemoryStore:
         return {"cloned_records": cloned}
 
     def transfer_capsule_db(self, capsule_id: str, destination_dir: str | Path, *, move: bool = False) -> dict[str, object]:
-        """Copy or move one capsule's standalone SQLite DB to destination_dir (for promotion or transfer)."""
-        import shutil
+        """Copy or move one capsule's standalone SQLite DB to destination_dir using SQLite backup API under lock."""
         capsule_id = _id(capsule_id, "capsule_id")
         if self.per_capsule_dir is None:
             raise ValueError("Per-capsule memory DB sharding is not enabled")
-        src = self.capsule_db_path(capsule_id)
-        if not src.exists():
-            self._migrate_legacy_capsule_if_needed(capsule_id, src, check=None)
-        if not src.exists():
-            return {"transferred": False, "path": None}
         dest_dir = Path(destination_dir)
+        if dest_dir.is_symlink():
+            raise ValueError("Destination directory cannot be a symlink")
         dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / src.name
-        shutil.copy2(src, dest)
-        if move:
-            for suffix in ("", "-journal", "-wal", "-shm"):
-                p = Path(str(src) + suffix)
-                try:
-                    p.unlink()
-                except FileNotFoundError:
-                    pass
-        return {"transferred": True, "path": str(dest), "moved": move, "size_bytes": dest.stat().st_size}
+        with self._transfer_lock:
+            src = self.capsule_db_path(capsule_id)
+            if not src.exists():
+                self._migrate_legacy_capsule_if_needed(capsule_id, src, check=None)
+            if not src.exists():
+                return {"transferred": False, "path": None}
+            dest = dest_dir / src.name
+            if dest.is_symlink():
+                raise ValueError("Destination database path cannot be a symlink")
+            tmp_dest = dest_dir / f".{src.name}.{uuid.uuid4().hex[:12]}.tmp"
+            try:
+                with self._connect_path(src, check=None) as src_conn:
+                    with closing(sqlite3.connect(str(tmp_dest), timeout=30.0)) as dest_conn:
+                        src_conn.backup(dest_conn)
+                        check_row = dest_conn.execute("PRAGMA quick_check").fetchone()
+                        if not check_row or str(check_row[0]).lower() != "ok":
+                            raise RuntimeError("Backed up capsule memory DB failed quick_check")
+                with tmp_dest.open("r+b") as fh:
+                    os.fsync(fh.fileno())
+                os.replace(tmp_dest, dest)
+            except BaseException:
+                for suffix in ("", "-journal", "-wal", "-shm"):
+                    try:
+                        Path(str(tmp_dest) + suffix).unlink()
+                    except FileNotFoundError:
+                        pass
+                raise
+            if move:
+                for suffix in ("", "-journal", "-wal", "-shm"):
+                    p = Path(str(src) + suffix)
+                    try:
+                        p.unlink()
+                    except FileNotFoundError:
+                        pass
+            return {"transferred": True, "path": str(dest), "moved": move, "size_bytes": dest.stat().st_size}
 
     def _purge_in_db(self, db_path: Path, capsule_id: str, *, extra_protected: set[str] | None = None) -> dict[str, int]:
         if not db_path.exists():

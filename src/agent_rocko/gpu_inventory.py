@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import re
 import subprocess
 from typing import Any
 
@@ -20,11 +22,15 @@ def _nvidia_rows(query: str) -> list[list[str]]:
     )
     if result.returncode != 0:
         raise RuntimeError(f"nvidia-smi query failed: {result.stderr.strip()}")
-    return [
-        [field.strip() for field in line.split(",")]
-        for line in result.stdout.splitlines()
-        if line.strip() and "," in line
-    ]
+    rows: list[list[str]] = []
+    for raw_line in result.stdout.splitlines():
+        if not raw_line.strip() or "," not in raw_line:
+            continue
+        parsed = next(csv.reader([raw_line]), [])
+        cleaned = [field.strip() for field in parsed]
+        if len(cleaned) >= 2:
+            rows.append(cleaned)
+    return rows
 
 
 def observe_cuda_devices() -> list[dict[str, Any]]:
@@ -39,8 +45,9 @@ def observe_cuda_devices() -> list[dict[str, Any]]:
         for row in gpu_rows
         if len(row) == 3
     }
-    if torch.cuda.device_count() != len(gpu_by_uuid):
-        raise RuntimeError("PyTorch and nvidia-smi disagree about GPU count")
+    visible_count = torch.cuda.device_count()
+    if visible_count > len(gpu_by_uuid):
+        raise RuntimeError("PyTorch reports more CUDA devices than physical nvidia-smi GPUs")
 
     pids_by_uuid: dict[str, list[int]] = {}
     for row in _nvidia_rows("compute-apps=gpu_uuid,pid"):
@@ -48,13 +55,15 @@ def observe_cuda_devices() -> list[dict[str, Any]]:
             pids_by_uuid.setdefault(row[0], []).append(int(row[1]))
 
     devices: list[dict[str, Any]] = []
-    for index in range(torch.cuda.device_count()):
+    seen_uuids: set[str] = set()
+    for index in range(visible_count):
         free_bytes, total_bytes = torch.cuda.mem_get_info(index)
         properties = torch.cuda.get_device_properties(index)
         stable_uuid = str(properties.uuid).lower().removeprefix("gpu-")
         row = gpu_by_uuid.get(stable_uuid)
-        if row is None or properties.name != row[1]:
+        if row is None or properties.name != row[1] or stable_uuid in seen_uuids:
             raise RuntimeError(f"stable GPU identity mismatch at CUDA index {index}")
+        seen_uuids.add(stable_uuid)
         devices.append(
             {
                 "id": f"cuda:{index}",
@@ -99,13 +108,32 @@ def observe_nvidia_devices() -> list[dict[str, Any]]:
     return devices
 
 
-def parse_compute_capability(value: str) -> float | None:
-    """``"8.6"`` -> 8.6; unknown or malformed values -> ``None``."""
-    try:
-        major, minor = value.strip().split(".")
-        return int(major) + int(minor) / 10
-    except (ValueError, AttributeError):
+_CAP_RE = re.compile(r"\A(\d+)\.(\d+)\Z")
+
+
+def parse_compute_capability_tuple(value: str) -> tuple[int, int] | None:
+    """``"8.10"`` -> ``(8, 10)``; unknown or malformed values -> ``None``."""
+    if not isinstance(value, str):
         return None
+    match = _CAP_RE.fullmatch(value.strip())
+    if match is None:
+        return None
+    return int(match.group(1)), int(match.group(2))
 
 
-__all__ = ["observe_cuda_devices", "observe_nvidia_devices", "parse_compute_capability"]
+def parse_compute_capability(value: str) -> float | None:
+    """``"8.6"`` -> 8.6, ``"8.10"`` -> 8.1 (never overflows major to 9.0); malformed -> ``None``."""
+    if not isinstance(value, str):
+        return None
+    match = _CAP_RE.fullmatch(value.strip())
+    if match is None:
+        return None
+    return float(f"{int(match.group(1))}.{match.group(2)}")
+
+
+__all__ = [
+    "observe_cuda_devices",
+    "observe_nvidia_devices",
+    "parse_compute_capability",
+    "parse_compute_capability_tuple",
+]

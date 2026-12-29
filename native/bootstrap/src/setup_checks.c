@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define WSL2_MINIMUM_BUILD 19041   /* Windows 10 2004: WSL 2 and `wsl --install` */
 #ifndef PF_VIRT_FIRMWARE_ENABLED
 #define PF_VIRT_FIRMWARE_ENABLED 21
 #endif
@@ -75,8 +74,8 @@ void ar_run_checks(const wchar_t *target_dir, ar_checks *checks) {
 int ar_print_checks(const ar_checks *c) {
     int blocking = 0;
     ar_log("Windows %lu.%lu build %lu: %s", c->major, c->minor, c->build,
-           c->build >= WSL2_MINIMUM_BUILD ? "supported" : "too old for WSL 2 (needs build 19041 or later)");
-    blocking |= c->build < WSL2_MINIMUM_BUILD;
+           c->build >= AR_WSL2_MINIMUM_BUILD ? "supported" : "too old for WSL 2 (needs build 19041 or later)");
+    blocking |= c->build < AR_WSL2_MINIMUM_BUILD;
     int virtualization = c->virtualization_firmware || c->hypervisor_present;
     ar_log("Virtualization: %s", virtualization ? "enabled"
            : "not detected - enable Intel VT-x / AMD-V (SVM) in the BIOS/UEFI settings");

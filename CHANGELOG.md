@@ -5,6 +5,30 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.62] - 2026-12-28 (Full Codebase & 11-Apps Security, Native, Runtime, Contract, UI & Storage Hardening)
+
+### Security & Authorization Hardening
+- **Scoped Creative Effects, AuthZ & Secrets (`workflow_creative_effects.py`, `task_execution_authorization.py`, `orchestrator_levels.py`, `standing_autonomous_grants.py`, `shared_lessons.py`, `chat_secret_guard.py`, `endpoint_key_intake.py`, `gguf_safety_scanner.py`, `distro_containment.py`, `review_authority.py`, `task_browser_permissions.py`, `task_canvas_permissions.py`):**
+  - Tightened `ScopedCreativeEffectAuthority` creative-app allowlists, grant/expiry/revocation binding, and `max_effects` enforcement; hardened standing autonomous grant bounds, review authority checks, and browser/canvas permission scopes.
+  - Hardened `chat_secret_guard`, `endpoint_key_intake`, `shared_lessons`, `distro_containment`, and static `gguf_safety_scanner` bounds and detection rules.
+- **Apps Host, Served UI, Browser & Connectors (`rocko_apps_host.py`, `rocko_apps_application_services.py`, `rocko_apps_contracts.py`, `rocko_apps_venv.py`, `served_ui.py`, `browser_control.py`, `windows_live_browser.py`, `canvas_application_services.py`, `connectors/*`, `cli.py`):**
+  - Hardened `RockoAppsHost` artifact promotion containment, shutdown participant cleanup, PID start-time verification, SQLite `busy_timeout` resilience, GPU lease renewal, and 16 KiB payload contract handling.
+  - Tightened `served_ui` CSP/TTS-proxy boundaries, browser navigation/scope enforcement, and connector write-tool exposure and access rules.
+- **Native Windows Binaries (`native/agent_rocko_guardian`, `native/windows_bootstrapper`, `native/windows_webview2_host`, `runtime_supervisor.py`, `guardian_options.py`):**
+  - Fixed memory-safety, UAC/TOCTOU, Unicode path handling, and attachment/process-identity hardening across `AgentRocko.exe`, `AgentRockoSetup.exe`, and `AgentRockoRuntime.exe` (`272/272` Rust guardian tests, `5/5` attach tests, `1/1` bootstrapper ctest, `5/5` WebView2 host ctest).
+- **CI, Packaging & Off-`C:` Portability (`.github/workflows/linux-foundation.yml`, `packaging/linux/setup.sh`, `packaging/distribution/rootfs_slim.py`, `pyproject.toml`):**
+  - Hardened workflow shell quoting, ensured wheel packaging includes bundled `rocko-app-manager/docs/SKILL.md`, and enforced off-`C:` temp/cache placement.
+
+### Runtime, Orchestration, Creative Engines & UI Fixes
+- **Creative Engines & Core Runtime (`capsule_memory.py`, `creative_resource_leases.py`, `omni_application_services.py`, `tts_*`, `yue2_*`, `stem_*`, `job_document_store.py`, `auto_lesson_learning.py`, `web_fetch_ssrf`, `maya_*`):**
+  - Fixed cross-platform SQLite backup `fsync` (`r+b`) and FTS5 migration indexing in `capsule_memory.py`, dead-worker PID terminal lease release in `creative_resource_leases.py`, Omni unload/observation edge cases, Project Maya `KeyError`, and per-capsule auto-lesson quota headroom checks.
+- **Orchestration, Strata & Contracts (`orchestration_workflow*`, `strata_*`, `contracts/product/*.schema.json`, `contracts/product/agent-rocko-api-manifest-v1.json`):**
+  - Updated discovery `145` schemas (`stage_kind="creative_effect"`, `32 KB` skill procedure cap), preserved `GOLDEN_V41_POLICY` / `2.170.0`, hardened Strata GPU/pack detection, and regenerated `agent-rocko-api-manifest-v1.json`.
+- **First-Party Web UI & Docs (`ui/*.js`, `ui/app.css`, `application_service_http.py`, `README.md`, `THIRD_PARTY_NOTICES.md`, `docs/wiki/*.md`):**
+  - Fixed dashboard layout, Apps panel uniformity & Canvas view bugs, inline-style CSP hygiene, and settings/connector UI edge cases (`2,103/2,103` Node UI tests).
+- **All 11 Official MIT Rocko Apps Hardened & Released (`337/337` WSL Linux tests, `11/11` manifests & JS syntax verified):**
+  - Released `rocko-app-manager v1.2.2`, `rocko-daw v0.4.1`, `rocko-motion-studio v0.3.3`, `rocko-3d-studio v0.4.2`, `rocko-cad-studio v0.3.1`, `rocko-game-studio v0.3.3`, `rocko-code-ide v0.1.2`, `rocko-train-studio v0.2.3`, `rocko-lora-studio v0.2.1`, `rocko-torrent v0.1.4`, and `rocko-talking-studio v0.3.1` (path/symlink confinement, SSRF DNS-rebinding guards, off-`C:` TMPDIR fix, shared `raea` parity, UI escaping, and scrubbed standalone MIT `LICENSE` files).
+
 ## [0.1.61] - 2026-12-28 (App-to-CAS promotion bridge, Full Auto Policy v87 / Discovery 145 large app payloads, hardened Omni unload receipts & scoped creative workflow delegation)
 
 ### Added & Fixed

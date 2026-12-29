@@ -1018,6 +1018,175 @@ class DurableJobDocumentStore:
                     connection.execute("ROLLBACK")
                 raise
 
+    def _write_derived(
+        self,
+        document_id: str,
+        *,
+        expected_revision: int,
+        command_id: str,
+        action: str,
+        changed_at_ns: int | None,
+        derive: Callable[
+            [sqlite3.Connection, JobDocumentSnapshot],
+            tuple[Mapping[str, Any], int | None, str | None, int | None, bool],
+        ],
+        deleted_raises_key_error: bool = False,
+    ) -> JobDocumentSnapshot:
+        """Atomically check idempotent command replay inside BEGIN IMMEDIATE before mutating."""
+        normalized_id = _id(document_id, "document_id")
+        _positive(expected_revision, "expected_revision")
+        normalized_command = _id(command_id, "command_id")
+        observed_at = (
+            time.time_ns()
+            if changed_at_ns is None
+            else _positive(changed_at_ns, "changed_at_ns")
+        )
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                existing_cmd = connection.execute(
+                    "SELECT document_id,revision,command_sha256 FROM job_document_changes "
+                    "WHERE command_id=?",
+                    (normalized_command,),
+                ).fetchone()
+                row = connection.execute(
+                    "SELECT * FROM job_documents WHERE document_id=?",
+                    (normalized_id,),
+                ).fetchone()
+                if existing_cmd is not None:
+                    if existing_cmd["document_id"] != normalized_id or row is None:
+                        raise JobDocumentConflict(
+                            "command_id was reused with different input"
+                        )
+                    prior_change = connection.execute(
+                        "SELECT * FROM job_document_changes "
+                        "WHERE document_id=? AND revision=?",
+                        (normalized_id, expected_revision),
+                    ).fetchone()
+                    if prior_change is None:
+                        raise JobDocumentConflict(
+                            "command_id was reused with different input"
+                        )
+                    prior_snapshot = self._historical_snapshot(row, prior_change)
+                    (
+                        doc,
+                        document_schema_version,
+                        migration_id,
+                        last_known_good_revision,
+                        deleted,
+                    ) = derive(connection, prior_snapshot)
+                    _value, _raw, digest = _document(doc)
+                    command = {
+                        "action": action,
+                        "document_id": normalized_id,
+                        "expected_revision": expected_revision,
+                        "document_sha256": digest,
+                        "document_schema_version": document_schema_version,
+                        "migration_id": migration_id,
+                        "last_known_good_revision": last_known_good_revision,
+                        "deleted": deleted,
+                    }
+                    command_hash = self._command_hash(command)
+                    replay = self._existing_command(
+                        connection, normalized_command, command_hash
+                    )
+                    assert replay is not None
+                    connection.execute("COMMIT")
+                    return replay
+
+                if row is None:
+                    raise KeyError("job document is missing")
+                current = self._snapshot_from_row(row)
+                if current.deleted:
+                    if deleted_raises_key_error:
+                        raise KeyError("job document is deleted")
+                    raise JobDocumentConflict(
+                        "job document is deleted", current_revision=current.revision
+                    )
+                if current.revision != expected_revision:
+                    raise JobDocumentConflict(
+                        "job document revision mismatch",
+                        current_revision=current.revision,
+                    )
+                (
+                    doc,
+                    document_schema_version,
+                    migration_id,
+                    last_known_good_revision,
+                    deleted,
+                ) = derive(connection, current)
+                value, raw, digest = _document(doc)
+                command = {
+                    "action": action,
+                    "document_id": normalized_id,
+                    "expected_revision": expected_revision,
+                    "document_sha256": digest,
+                    "document_schema_version": document_schema_version,
+                    "migration_id": migration_id,
+                    "last_known_good_revision": last_known_good_revision,
+                    "deleted": deleted,
+                }
+                command_hash = self._command_hash(command)
+                next_revision = current.revision + 1
+                next_schema_version = (
+                    current.document_schema_version
+                    if document_schema_version is None
+                    else _positive(document_schema_version, "document_schema_version")
+                )
+                lkg = (
+                    current.last_known_good_revision
+                    if last_known_good_revision is None
+                    else last_known_good_revision
+                )
+                if lkg is not None and not 1 <= lkg <= next_revision:
+                    raise ValueError("last-known-good revision is invalid")
+                connection.execute(
+                    "UPDATE job_documents SET document_schema_version=?,revision=?,current_json=?,"
+                    "current_sha256=?,deleted=?,last_known_good_revision=?,updated_at_ns=? "
+                    "WHERE document_id=?",
+                    (
+                        next_schema_version,
+                        next_revision,
+                        raw,
+                        digest,
+                        int(deleted),
+                        lkg,
+                        observed_at,
+                        normalized_id,
+                    ),
+                )
+                self._insert_change(
+                    connection,
+                    document_id=normalized_id,
+                    revision=next_revision,
+                    command_id=normalized_command,
+                    command_hash=command_hash,
+                    action=action,
+                    document_schema_version=next_schema_version,
+                    raw=raw,
+                    digest=digest,
+                    changed_at_ns=observed_at,
+                    migration_id=migration_id,
+                    deleted=deleted,
+                    last_known_good_revision=lkg,
+                )
+                accepted_row = connection.execute(
+                    "SELECT * FROM job_documents WHERE document_id=?",
+                    (normalized_id,),
+                ).fetchone()
+                if accepted_row is None:
+                    raise JobDocumentIntegrityError(
+                        "accepted job document row is missing"
+                    )
+                snapshot = self._snapshot_from_row(accepted_row)
+                connection.execute("COMMIT")
+                _ = value
+                return snapshot
+            except BaseException:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+
     def mark_last_known_good(
         self,
         document_id: str,
@@ -1026,19 +1195,19 @@ class DurableJobDocumentStore:
         command_id: str,
         changed_at_ns: int | None = None,
     ) -> JobDocumentSnapshot:
-        current = self.load(document_id)
-        if current.revision != expected_revision:
-            raise JobDocumentConflict(
-                "job document revision mismatch", current_revision=current.revision
-            )
-        return self._write(
+        def _derive(
+            _connection: sqlite3.Connection, current: JobDocumentSnapshot
+        ) -> tuple[Mapping[str, Any], int | None, str | None, int | None, bool]:
+            return current.document, None, None, expected_revision, False
+
+        return self._write_derived(
             document_id,
-            current.document,
             expected_revision=expected_revision,
             command_id=command_id,
             action="mark_lkg",
             changed_at_ns=changed_at_ns,
-            last_known_good_revision=expected_revision,
+            derive=_derive,
+            deleted_raises_key_error=True,
         )
 
     def recover(
@@ -1050,26 +1219,45 @@ class DurableJobDocumentStore:
         revision: int | None = None,
         changed_at_ns: int | None = None,
     ) -> JobDocumentSnapshot:
-        current = self.load(document_id)
-        if current.revision != expected_revision:
-            raise JobDocumentConflict(
-                "job document revision mismatch", current_revision=current.revision
+        normalized_id = _id(document_id, "document_id")
+
+        def _derive(
+            connection: sqlite3.Connection, current: JobDocumentSnapshot
+        ) -> tuple[Mapping[str, Any], int | None, str | None, int | None, bool]:
+            target_revision = (
+                current.last_known_good_revision if revision is None else revision
             )
-        target_revision = (
-            current.last_known_good_revision if revision is None else revision
-        )
-        if target_revision is None:
-            raise JobDocumentConflict("job document has no last-known-good revision")
-        target = self.load(document_id, revision=target_revision, include_deleted=False)
-        return self._write(
-            document_id,
-            target.document,
+            if target_revision is None:
+                raise JobDocumentConflict("job document has no last-known-good revision")
+            _positive(target_revision, "revision")
+            doc_row = connection.execute(
+                "SELECT * FROM job_documents WHERE document_id=?", (normalized_id,)
+            ).fetchone()
+            change_row = connection.execute(
+                "SELECT * FROM job_document_changes WHERE document_id=? AND revision=?",
+                (normalized_id, target_revision),
+            ).fetchone()
+            if doc_row is None or change_row is None:
+                raise KeyError("job document revision is missing")
+            target = self._historical_snapshot(doc_row, change_row)
+            if target.deleted:
+                raise KeyError("job document is deleted")
+            return (
+                target.document,
+                target.document_schema_version,
+                None,
+                target_revision,
+                False,
+            )
+
+        return self._write_derived(
+            normalized_id,
             expected_revision=expected_revision,
             command_id=command_id,
             action="recover",
             changed_at_ns=changed_at_ns,
-            document_schema_version=target.document_schema_version,
-            last_known_good_revision=target_revision,
+            derive=_derive,
+            deleted_raises_key_error=True,
         )
 
     def migrate(
@@ -1084,33 +1272,33 @@ class DurableJobDocumentStore:
     ) -> JobDocumentSnapshot:
         if not isinstance(migrations, JobDocumentMigrationRegistry):
             raise TypeError("migrations must be a JobDocumentMigrationRegistry")
-        current = self.load(document_id)
-        if current.revision != expected_revision:
-            raise JobDocumentConflict(
-                "job document revision mismatch", current_revision=current.revision
-            )
-        value: Mapping[str, Any] = current.document
-        migration_ids: list[str] = []
-        for _version, migration_id, handler in migrations.path(
-            current.document_schema,
-            current.document_schema_version,
-            target_schema_version,
-        ):
-            result = handler(value)
-            value, _raw, _digest = _document(result)
-            migration_ids.append(migration_id)
-        composite_id = "migration-" + hashlib.sha256(
-            "\0".join(migration_ids).encode("utf-8")
-        ).hexdigest()[:24]
-        return self._write(
+
+        def _derive(
+            _connection: sqlite3.Connection, current: JobDocumentSnapshot
+        ) -> tuple[Mapping[str, Any], int | None, str | None, int | None, bool]:
+            value: Mapping[str, Any] = current.document
+            migration_ids: list[str] = []
+            for _version, migration_id, handler in migrations.path(
+                current.document_schema,
+                current.document_schema_version,
+                target_schema_version,
+            ):
+                result = handler(value)
+                value, _raw, _digest = _document(result)
+                migration_ids.append(migration_id)
+            composite_id = "migration-" + hashlib.sha256(
+                "\0".join(migration_ids).encode("utf-8")
+            ).hexdigest()[:24]
+            return value, target_schema_version, composite_id, None, False
+
+        return self._write_derived(
             document_id,
-            value,
             expected_revision=expected_revision,
             command_id=command_id,
             action="migrate",
             changed_at_ns=changed_at_ns,
-            document_schema_version=target_schema_version,
-            migration_id=composite_id,
+            derive=_derive,
+            deleted_raises_key_error=True,
         )
 
     def delete(
@@ -1125,15 +1313,20 @@ class DurableJobDocumentStore:
         normalized = _id(document_id, "document_id")
         if confirmation != f"delete:{normalized}:{expected_revision}":
             raise ValueError("job-document deletion requires exact revision confirmation")
-        current = self.load(normalized)
-        return self._write(
+
+        def _derive(
+            _connection: sqlite3.Connection, current: JobDocumentSnapshot
+        ) -> tuple[Mapping[str, Any], int | None, str | None, int | None, bool]:
+            return current.document, None, None, None, True
+
+        return self._write_derived(
             normalized,
-            current.document,
             expected_revision=expected_revision,
             command_id=command_id,
             action="delete",
             changed_at_ns=changed_at_ns,
-            deleted=True,
+            derive=_derive,
+            deleted_raises_key_error=True,
         )
 
     def discard_damaged(

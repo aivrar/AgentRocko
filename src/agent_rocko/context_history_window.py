@@ -387,7 +387,7 @@ class ContextHistoryWindows:
         they lie inside the prefix verify() just proved, and the history revision (changed by SQL trigger on any
         update or delete) must be the same before and after they were read."""
         from .context_checkpoint import ContextSourceReceipt, ContextCheckpointIntegrityError
-        revision = self.events.context_history_revision()
+        revision = self._revision(stream_id)
         if revision is None:
             # Without reliable invalidation, only one SQLite snapshot can prove the
             # chain and the absence of any later policy within its captured head.
@@ -412,7 +412,7 @@ class ContextHistoryWindows:
             ), head_event
 
         first = self.events.read_stream_page(stream_id, limit=1)
-        if self.events.context_history_revision() != revision:
+        if self._revision(stream_id) != revision:
             raise ContextCheckpointIntegrityError('history changed while its policy snapshot was read')
         if not first.events:
             return VerifiedPolicyEvents(()), None
@@ -445,7 +445,7 @@ class ContextHistoryWindows:
                     break
                 cursor = page[-1].sequence
             events = tuple(sorted(rows.values(), key=lambda event: event.sequence))
-        if self.events.context_history_revision() != revision:
+        if self._revision(stream_id) != revision:
             raise ContextCheckpointIntegrityError('history changed while its policy snapshot was read')
         return VerifiedPolicyEvents(
             events, receipt=(revision, source.last_sequence, source.head_event_hash),
@@ -462,14 +462,14 @@ class ContextHistoryWindows:
         first = self.events.read_stream_page(stream_id, limit=1)
         if not first.events:
             return (), None
-        revision = self.events.context_history_revision()
+        revision = self._revision(stream_id)
         if revision is None:
             return None
         source = ContextSourceReceipt(stream_id, 1, first.stream_sequence,
             first.stream_sequence, first.stream_head_hash)
         self.verify(source)
         rows = self._rows_of_types(stream_id, event_types, source, limit)
-        if self.events.context_history_revision() != revision:
+        if self._revision(stream_id) != revision:
             raise ContextCheckpointIntegrityError('history changed while the checkpoint input was read')
         return rows, source
 
@@ -500,7 +500,7 @@ class ContextHistoryWindows:
         first = self.events.read_stream_page(stream_id, limit=1)
         if not first.events:
             return NewChatInput((), None, 0, "required_events", _NEW_CHAT_INPUT)
-        revision = self.events.context_history_revision()
+        revision = self._revision(stream_id)
         if revision is None:
             return None
         source = ContextSourceReceipt(stream_id, 1, first.stream_sequence,
@@ -524,7 +524,7 @@ class ContextHistoryWindows:
         rows = tuple(sorted((*rows, *newest), key=lambda row: row.sequence))
         if len(rows) > limit:
             raise ValueError("events must contain a bounded nonempty set")
-        if self.events.context_history_revision() != revision:
+        if self._revision(stream_id) != revision:
             raise ContextCheckpointIntegrityError('history changed while the checkpoint input was read')
         return NewChatInput(rows, source, count, basis, _NEW_CHAT_INPUT)
 

@@ -558,6 +558,8 @@ class DistroProcessContainment:
             raise DistroContainmentError(
                 "only an exact observable running process can be contained"
             )
+        if os.name == "posix":
+            self._verify_posix_process_group(pid, process_group_id)
         record = ContainedProcessRecord(
             DISTRO_CONTAINMENT_SCHEMA_VERSION,
             self.distro_instance_id,
@@ -907,6 +909,25 @@ class DistroProcessContainment:
             except (OSError, RuntimeError):
                 return False
 
+    @staticmethod
+    def _verify_posix_process_group(pid: int, process_group_id: int) -> None:
+        """SEC-06: Verify process_group_id matches os.getpgid(pid) and never equals os.getpgrp()."""
+        try:
+            actual_pgid = os.getpgid(pid)
+            own_pgid = os.getpgrp()
+        except OSError as exc:
+            raise DistroContainmentError(
+                "cannot verify process_group_id for contained process"
+            ) from exc
+        if process_group_id != actual_pgid:
+            raise DistroContainmentError(
+                "process_group_id differs from the running process's actual process group"
+            )
+        if process_group_id == own_pgid or process_group_id == 1:
+            raise DistroContainmentError(
+                "contained process must run in its own process group, never Agent Rocko's"
+            )
+
     def _signal(self, record: ContainedProcessRecord, sig: signal.Signals) -> bool:
         # Serialize this instance's final identity check and signal against
         # its own polling. Other instances and external wait owners remain
@@ -925,9 +946,16 @@ class DistroProcessContainment:
                     except (OSError, RuntimeError):
                         return False
                 try:
-                    os.killpg(record.process_group_id, sig)
-                    return True
-                except (ProcessLookupError, PermissionError):
+                    actual_pgid = os.getpgid(record.pid)
+                    own_pgid = os.getpgrp()
+                    if (
+                        actual_pgid == record.process_group_id
+                        and record.process_group_id != own_pgid
+                        and record.process_group_id != 1
+                    ):
+                        os.killpg(record.process_group_id, sig)
+                        return True
+                except (ProcessLookupError, PermissionError, OSError):
                     pass
             try:
                 os.kill(record.pid, sig)
@@ -949,8 +977,11 @@ class DistroProcessContainment:
         tuple[int, ...],
     ]:
         _positive(observed_at_ns, "observed_at_ns")
-        if graceful_timeout_seconds < 0 or force_timeout_seconds < 0:
-            raise ValueError("shutdown timeouts must be nonnegative")
+        if not all(
+            math.isfinite(value) and value >= 0
+            for value in (graceful_timeout_seconds, force_timeout_seconds)
+        ):
+            raise ValueError("shutdown timeouts must be finite and nonnegative")
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")

@@ -69,8 +69,10 @@ static int extract_embedded(const wchar_t *downloads, char *name_out, char *sha_
         sha_out[64] = '\0';
         memcpy(name_out, trailer + 88, AR_NAME_MAX);
         name_out[AR_NAME_MAX - 1] = '\0';
+        uint64_t total_size = (uint64_t)size.QuadPart;
         found = ar_is_sha256_hex(sha_out) && ar_is_safe_name(name_out)
-            && offset + length + TRAILER_BYTES == (uint64_t)size.QuadPart;
+            && offset <= total_size && length <= total_size - offset
+            && total_size - offset - length == TRAILER_BYTES;
     }
     if (!found) {
         CloseHandle(exe);
@@ -143,8 +145,15 @@ static int join_layer(const ar_index *index, const ar_layer *layer, const wchar_
         HANDLE in = CreateFileW(part_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
         ok = in != INVALID_HANDLE_VALUE;
         DWORD read = 0, written = 0;
-        while (ok && ReadFile(in, buffer, CHUNK, &read, NULL) && read > 0)
+        while (ok) {
+            BOOL got = ReadFile(in, buffer, CHUNK, &read, NULL);
+            if (!got) {
+                ok = 0;
+                break;
+            }
+            if (read == 0) break;
             ok = WriteFile(out, buffer, read, &written, NULL) && written == read;
+        }
         if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
     }
     free(buffer);
@@ -182,13 +191,18 @@ static int place_layer(const ar_layer *layer, const wchar_t *joined, const wchar
 
 static int install_wsl(void) {
     ar_log("Installing WSL requires administrator approval and may need a restart.");
+    wchar_t system[MAX_PATH], wsl[MAX_PATH];
+    if (!GetSystemDirectoryW(system, MAX_PATH) || !ar_path_join(wsl, MAX_PATH, system, L"wsl.exe"))
+        return ar_fail("cannot locate System32\\wsl.exe");
     SHELLEXECUTEINFOW info = {sizeof(info)};
     info.fMask = SEE_MASK_NOCLOSEPROCESS;
     info.lpVerb = L"runas";
-    info.lpFile = L"wsl.exe";
+    info.lpFile = wsl;
+    info.lpDirectory = system;
     info.lpParameters = L"--install --no-distribution";
     info.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExW(&info)) return ar_fail("WSL installation was not started (declined or unavailable)");
+    if (!info.hProcess) return ar_fail("WSL installation did not return a process handle");
     WaitForSingleObject(info.hProcess, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(info.hProcess, &code);
@@ -202,7 +216,12 @@ static int command_install(const options *opt) {
     ar_checks checks;
     ar_run_checks(opt->dir, &checks);
     int blocking = ar_print_checks(&checks);
-    if (blocking && !(checks.wsl_executable && checks.wsl_service)) {
+    int hard_blocking = checks.build < AR_WSL2_MINIMUM_BUILD
+        || !(checks.virtualization_firmware || checks.hypervisor_present);
+    if (hard_blocking) {
+        return ar_fail("this computer cannot run Agent Rocko until the items above are resolved");
+    }
+    if (!(checks.wsl_executable && checks.wsl_service)) {
         if (!opt->install_wsl) {
             ar_log("Run again with --install-wsl to let setup install WSL, or install it yourself.");
             return 2;
@@ -242,8 +261,15 @@ static int command_install(const options *opt) {
     if (ar_index_select(&index, opt->layers, 1, opt->all)) return 1;
 
     uint64_t needed = 0;
-    for (int i = 0; i < index.layer_count; i++)
-        if (index.layers[i].selected) needed += index.layers[i].bytes * 2;  /* archive + extracted/joined */
+    for (int i = 0; i < index.layer_count; i++) {
+        if (!index.layers[i].selected) continue;
+        if (index.layers[i].bytes > UINT64_MAX / 2)
+            return ar_fail("layer %s size exceeds supported bounds", index.layers[i].id);
+        uint64_t layer_need = index.layers[i].bytes * 2;  /* archive + extracted/joined */
+        if (layer_need > UINT64_MAX - needed)
+            return ar_fail("total required disk space overflows supported bounds");
+        needed += layer_need;
+    }
     if (checks.free_bytes && needed > checks.free_bytes)
         return ar_fail("not enough free space: about %.1f GiB needed", needed / 1073741824.0);
 
@@ -304,6 +330,12 @@ static int command_verify(const options *opt) {
         if (sscanf_s(line, "%95[^\t]\t%64[^\t]\t%255[^\r\n]", id, (unsigned)sizeof(id), sha, (unsigned)sizeof(sha),
                      place, (unsigned)sizeof(place)) != 3) continue;
         if (strcmp(place, "extracted") == 0) continue;   /* app files are checked by the app itself */
+        if (strncmp(place, "linux\\", 6) != 0 || !ar_is_safe_name(place + 6)) {
+            ar_log("invalid placement in installed.tsv: %s (%s)", id, place);
+            problems++;
+            checked++;
+            continue;
+        }
         wchar_t *wide = ar_widen(place), path[MAX_PATH * 2];
         ar_path_join(path, ARRAYSIZE(path), opt->dir, wide);
         free(wide);

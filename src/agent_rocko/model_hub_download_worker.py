@@ -65,6 +65,33 @@ def validate_download_url(url: str) -> str:
     return url
 
 
+_NAT64_NETWORKS = (
+    ipaddress.IPv6Network("64:ff9b::/96"),
+    ipaddress.IPv6Network("64:ff9b:1::/48"),
+)
+
+
+def _is_strictly_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address):
+        if any(ip in network for network in _NAT64_NETWORKS):
+            return False
+        if ip.ipv4_mapped is not None:
+            return _is_strictly_public_ip(ip.ipv4_mapped)
+        if ip.sixtofour is not None and not _is_strictly_public_ip(ip.sixtofour):
+            return False
+        if ip.teredo is not None and not all(_is_strictly_public_ip(part) for part in ip.teredo):
+            return False
+    return (
+        ip.is_global
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_unspecified
+    )
+
+
 def _public_https_url(url: str) -> tuple[str, ...]:
     parsed = urlsplit(validate_download_url(url))
     try:
@@ -76,7 +103,7 @@ def _public_https_url(url: str) -> tuple[str, ...]:
         raise DownloadRejected("download host resolved to no addresses")
     for address in addresses:
         ip = ipaddress.ip_address(address)
-        if not ip.is_global:
+        if not _is_strictly_public_ip(ip):
             raise DownloadRejected("download host resolved to a non-public address")
     # Keep resolver order: it ranks destinations this host can reach first
     # (for example IPv4 before IPv6 on a distro without an IPv6 route).

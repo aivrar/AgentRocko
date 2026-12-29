@@ -35,7 +35,7 @@ pub fn pending(state: &Path) -> bool { let path = state.join("first-import.guard
 
 fn registration_owned(config: &WslDistroConfig, root: &Path) -> Result<()> {
     let script = r"$ErrorActionPreference='Stop'; $r=@(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | Get-ItemProperty | Where-Object DistributionName -CEQ $env:AR_IMPORT_DISTRO); if($r.Count -ne 1){exit 1}; $a=[IO.Path]::GetFullPath($r[0].BasePath.Replace('\\?\','')).TrimEnd('\'); $b=[IO.Path]::GetFullPath($env:AR_IMPORT_ROOT).TrimEnd('\'); if(-not $a.Equals($b,[StringComparison]::OrdinalIgnoreCase)){exit 1}";
-    let status = helper::status(Command::new("powershell.exe").creation_flags(0x0800_0000)
+    let status = helper::status(super::powershell_command()?.creation_flags(0x0800_0000)
         .args(["-NoProfile","-NonInteractive","-Command",script])
         .env("AR_IMPORT_DISTRO",&config.distro_name).env("AR_IMPORT_ROOT",root), "Checking the new Linux folder", &[])?;
     if !status.success() { return Err(fail("First-import registration belongs to another folder; nothing was initialized")); }
@@ -168,7 +168,7 @@ fn validate_evidence(config: &WslDistroConfig, state: &Path, root: &Path, build:
         .custom_flags(0x0400_0000).open(input_path)?; // FILE_FLAG_DELETE_ON_CLOSE
     input.write_all(evidence)?;
     input.rewind()?;
-    let result = helper::output(Command::new("wsl.exe")
+    let result = helper::output(super::wsl_command()?
         .args(["-d",&config.distro_name,"-u","root","--cd","/","--exec",
             "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2","--library-path",
             "/usr/local/lib:/usr/lib/x86_64-linux-gnu","/usr/local/bin/python3.14","-I","-B","-c",

@@ -28,18 +28,23 @@ jobs:
       - name: Classify changed files
         id: scope
         shell: bash
+        env:
+          GH_EVENT_NAME: ${{ github.event_name }}
+          GH_BASE_REF: ${{ github.base_ref }}
+          GH_EVENT_BEFORE: ${{ github.event.before }}
+          GH_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            BASE_REF="origin/${{ github.base_ref }}"
+          if [[ "${GH_EVENT_NAME}" == "pull_request" ]]; then
+            BASE_REF="origin/${GH_BASE_REF}"
             CHANGED="$(git diff --name-only "${BASE_REF}...HEAD" || true)"
           else
-            BEFORE="${{ github.event.before }}"
+            BEFORE="${GH_EVENT_BEFORE}"
             if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
               echo "code_changed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            CHANGED="$(git diff --name-only "${BEFORE}...${{ github.sha }}" || true)"
+            CHANGED="$(git diff --name-only "${BEFORE}...${GH_SHA}" || true)"
           fi
           if [[ -z "$CHANGED" ]]; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"

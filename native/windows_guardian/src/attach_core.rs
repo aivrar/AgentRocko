@@ -218,10 +218,16 @@ pub fn hold_folders(image: &Path) -> Result<Vec<OwnedHandle>, &'static str> {
     Ok(held)
 }
 
-/// The disk file: a plain file with one name, owned by the user or by Administrators.
-pub fn check_image(image: &Path, user_sid: &str) -> Result<(), &'static str> {
-    let handle = open(image, 0x80 | 0x0002_0000).ok_or("disk-missing")?; // READ_ATTRIBUTES | READ_CONTROL
-    let information = information(&handle).ok_or("disk-unreadable")?;
+/// Stable NTFS file identity of a checked disk image (volume serial + 64-bit file index).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageIdentity {
+    volume: u32,
+    index_high: u32,
+    index_low: u32,
+}
+
+fn validate_image_handle(handle: &OwnedHandle, user_sid: &str) -> Result<ImageIdentity, &'static str> {
+    let information = information(handle).ok_or("disk-unreadable")?;
     if information.attributes & REPARSE_POINT != 0 {
         return Err("disk-link");
     }
@@ -231,10 +237,41 @@ pub fn check_image(image: &Path, user_sid: &str) -> Result<(), &'static str> {
     if information.links != 1 {
         return Err("disk-hard-link");
     }
-    match owner(&handle) {
-        Some(owner) if owner == user_sid || owner == ADMINISTRATORS => Ok(()),
+    match owner(handle) {
+        Some(owner) if owner == user_sid || owner == ADMINISTRATORS => Ok(ImageIdentity {
+            volume: information.volume,
+            index_high: information.index_high,
+            index_low: information.index_low,
+        }),
         _ => Err("disk-owner"),
     }
+}
+
+/// The disk file: a plain file with one name, owned by the user or by Administrators.
+pub fn check_image(image: &Path, user_sid: &str) -> Result<(), &'static str> {
+    let handle = open(image, 0x80 | 0x0002_0000).ok_or("disk-missing")?; // READ_ATTRIBUTES | READ_CONTROL
+    validate_image_handle(&handle, user_sid).map(|_| ())
+}
+
+/// Opens the leaf disk file with `FILE_READ_DATA` and without `FILE_SHARE_DELETE`,
+/// blocking rename/delete swaps while the returned handle stays open, and records its
+/// verified NTFS file identity.
+pub fn hold_and_check_image(image: &Path, user_sid: &str) -> Result<(OwnedHandle, ImageIdentity), &'static str> {
+    let handle = open(image, 0x1 | 0x80 | 0x0002_0000).ok_or("disk-missing")?; // FILE_READ_DATA | READ_ATTRIBUTES | READ_CONTROL
+    let identity = validate_image_handle(&handle, user_sid)?;
+    Ok((handle, identity))
+}
+
+/// Re-verifies the leaf disk file via metadata-only access (which succeeds while WSL holds
+/// the VHDX exclusively) and confirms its NTFS file identity, link count, type, and owner
+/// have not changed.
+fn verify_image_post_mount(image: &Path, user_sid: &str, expected: ImageIdentity) -> Result<(), &'static str> {
+    let handle = open(image, 0x80 | 0x0002_0000).ok_or("disk-missing")?; // READ_ATTRIBUTES | READ_CONTROL
+    let actual = validate_image_handle(&handle, user_sid)?;
+    if actual != expected {
+        return Err("disk-swapped");
+    }
+    Ok(())
 }
 
 /// How one `wsl.exe --mount` ended.
@@ -288,26 +325,47 @@ impl Attach {
         }
     }
 
+    pub fn unmount(&self, image: &Path) {
+        let _ = Command::new(&self.wsl).arg("--unmount").arg(image)
+            .env_clear().env("SystemRoot", &self.windows).env("WSL_UTF8", "1").current_dir(&self.system)
+            .creation_flags(0x0800_0000).stdin(Stdio::null()).output();
+    }
+
     /// The program's work: an exit code and one word for the result file.
     pub fn run(&self, config: &Config, own_sid: Option<&str>) -> (u8, &'static str) {
         if own_sid != Some(config.user_sid.as_str()) {
             return (11, "other-user");
         }
-        // Every disk is checked before any is mounted; the folders stay held until the last mount has ended.
-        let mut held = Vec::new();
+        // Every disk is checked and held against rename/delete before any is mounted; the folders stay held until
+        // the last mount has ended, and each disk's leaf lock is held until immediately before its own mount.
+        let mut held_folders = Vec::new();
+        let mut held_images: Vec<(PathBuf, Option<OwnedHandle>, ImageIdentity)> = Vec::new();
         for disk in &config.disks {
             let image = config.image(disk);
-            match hold_folders(&image).and_then(|handles| check_image(&image, &config.user_sid).map(|()| handles)) {
-                Ok(handles) => held.push(handles),
+            match hold_folders(&image).and_then(|handles| {
+                hold_and_check_image(&image, &config.user_sid).map(|(file_handle, id)| (handles, file_handle, id))
+            }) {
+                Ok((handles, file_handle, id)) => {
+                    held_folders.push(handles);
+                    held_images.push((image, Some(file_handle), id));
+                }
                 Err(word) => return (12, word),
             }
         }
-        for disk in &config.disks {
-            if let Mount::Failed(_) = self.mount(&config.image(disk), &format!("agent-rocko-{}-{}", disk.kind, disk.id)) {
+        for (disk, (image, file_handle, expected_id)) in config.disks.iter().zip(held_images.iter_mut()) {
+            // Release only this disk's FILE_READ_DATA lock immediately before WSL opens the VHDX exclusively,
+            // while keeping all remaining disks locked and all ancestor directories held.
+            drop(file_handle.take());
+            let mounted = self.mount(image, &format!("agent-rocko-{}-{}", disk.kind, disk.id));
+            if let Mount::Failed(_) = mounted {
                 return (13, "mount-failed");
             }
+            if let Err(word) = verify_image_post_mount(image, &config.user_sid, *expected_id) {
+                self.unmount(image);
+                return (12, word);
+            }
         }
-        drop(held);
+        drop(held_folders);
         (0, "attached")
     }
 }
@@ -436,5 +494,33 @@ mod tests {
         assert!(std::fs::rename(root.join("storage"), root.join("swapped")).is_err());
         drop(held);
         assert!(std::fs::rename(root.join("storage"), root.join("swapped")).is_ok());
+    }
+
+    #[test]
+    fn leaf_vhdx_is_locked_against_rename_and_post_mount_swap_is_rejected_and_unmounted() {
+        let root = temp("leaf-toctou");
+        let image = root.join("storage").join("models.vhdx");
+        let _ = std::fs::write(&image, b"original-disk");
+        let held = super::hold_and_check_image(&image, &sid());
+        assert!(held.is_ok());
+        assert!(std::fs::rename(&image, root.join("storage").join("swapped.vhdx")).is_err());
+        drop(held);
+
+        // Simulate a TOCTOU swap occurring during the mount call itself: the stand-in replaces the file
+        // with a different NTFS file identity before returning success.
+        let script = root.join("wsl-swap.cmd");
+        let calls_file = root.join("wsl-swap-calls.txt");
+        let replacement = root.join("storage").join("replacement.vhdx");
+        let _ = std::fs::write(&replacement, b"attacker-disk");
+        let _ = std::fs::write(&script, format!(
+            "@echo off\r\necho %*>>\"{}\"\r\nif \"%~1\"==\"--mount\" (\r\n  del /f /q \"{}\"\r\n  move /y \"{}\" \"{}\" >nul\r\n)\r\nexit /b 0\r\n",
+            calls_file.display(), image.display(), replacement.display(), image.display()
+        ));
+        let (system, windows) = Attach::system().map(|a| (a.system, a.windows)).unwrap_or_default();
+        let attach = Attach { wsl: script, system, windows };
+        assert_eq!(attach.run(&config(&root), Some(&sid())), (12, "disk-swapped"));
+        let calls = std::fs::read_to_string(&calls_file).unwrap_or_default();
+        assert!(calls.contains("--mount --vhd"), "{calls}");
+        assert!(calls.contains("--unmount"), "swapped disk must be unmounted: {calls}");
     }
 }

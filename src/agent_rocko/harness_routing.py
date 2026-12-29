@@ -18,9 +18,9 @@ HARNESS_ROUTING_SCHEMA_VERSION = "1.0.0"
 # The complete static catalogue includes inactive roles and every skill. Model
 # requests still disclose only selected instructions under their route budget.
 # Bounds the complete catalog, not a model prompt (which discloses selected skills only).
-MAX_ROUTING_POLICY_BYTES = 128 * 1024
+MAX_ROUTING_POLICY_BYTES = 256 * 1024
 MAX_ROUTED_PROMPT_BYTES = 768 * 1024
-MAX_ROUTING_INSTRUCTION_CHARS = 16 * 1024
+MAX_ROUTING_INSTRUCTION_CHARS = 32 * 1024
 MAX_ROUTING_DESCRIPTION_CHARS = 2 * 1024
 MAX_ROUTING_ITEMS = 128
 

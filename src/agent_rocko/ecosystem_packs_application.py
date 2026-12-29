@@ -7,6 +7,7 @@ import subprocess
 
 from .application_services import ApplicationServiceError, approved_model_call
 from .optional_ecosystem_packs import (
+    EcosystemPackCancelledError,
     install_optional_ecosystem_pack,
     list_optional_ecosystem_packs,
     remove_optional_ecosystem_pack,
@@ -92,6 +93,7 @@ def manage_ecosystem_packs(fabric, context, payload, *, is_person):
 
     pack_id = _pack_id(args.get("pack_id"))
     state_root = _state_root(fabric)
+    cancel_fn = lambda: bool(context.cancelled() or context.deadline_expired())
     try:
         if action == "ecosystem_pack_install":
             accept_license = args.get("accept_license", False)
@@ -101,6 +103,7 @@ def manage_ecosystem_packs(fabric, context, payload, *, is_person):
                 pack_id,
                 state_root,
                 accept_license=accept_license,
+                cancel_check=cancel_fn,
             )
             return {
                 "schema_version": 1,
@@ -109,20 +112,33 @@ def manage_ecosystem_packs(fabric, context, payload, *, is_person):
                 "packs": list_optional_ecosystem_packs(state_root),
             }
         if action == "ecosystem_pack_remove":
-            removed = remove_optional_ecosystem_pack(pack_id, state_root)
+            removed = remove_optional_ecosystem_pack(
+                pack_id,
+                state_root,
+                cancel_check=cancel_fn,
+            )
             return {
                 "schema_version": 1,
                 "action": action,
                 **removed,
                 "packs": list_optional_ecosystem_packs(state_root),
             }
-        result = test_optional_ecosystem_pack(pack_id, state_root)
+        result = test_optional_ecosystem_pack(
+            pack_id,
+            state_root,
+            cancel_check=cancel_fn,
+        )
         return {
             "schema_version": 1,
             "action": action,
             **result,
         }
-    except (OSError, subprocess.SubprocessError, TimeoutError) as exc:
+    except EcosystemPackCancelledError:
+        _check(context)
+        raise ApplicationServiceError(
+            "capability.cancelled", "Ecosystem pack request cancelled", status=409
+        ) from None
+    except (OSError, subprocess.SubprocessError, TimeoutError, RuntimeError) as exc:
         raise ApplicationServiceError(
             "orchestrators.manage.ecosystem_pack_failed",
             str(exc) or "Ecosystem pack operation failed",

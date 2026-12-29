@@ -226,6 +226,7 @@ pub fn read_atomic_file_readonly(path: &Path, limit: u64) -> Result<Option<Vec<u
 }
 
 pub fn write_journal(state_root: &Path, journal: &ActivationJournal) -> Result<PathBuf> {
+    validate_id(&journal.transaction_id, "transaction_id")?;
     let path = state_root
         .join("transactions")
         .join(format!("{}.guard", journal.transaction_id));
@@ -273,6 +274,7 @@ pub fn require_rollback_authority(state_root: &Path, journal: &ActivationJournal
     // understand. A retained binary backup is not retained-data compatibility.
     // The durable record also decides: a caller's copy, such as a lagging
     // last-transaction.guard, can still say "activated" after acceptance.
+    validate_id(&journal.transaction_id, "transaction_id")?;
     let path = state_root
         .join("transactions")
         .join(format!("{}.guard", journal.transaction_id));

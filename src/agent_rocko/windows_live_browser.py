@@ -25,6 +25,32 @@ from urllib.parse import urlsplit
 MAX_LIVE_URL_BYTES = 2048
 _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _BLOCKED_LOOPBACK_PORTS = frozenset({10190})
+_CONTROL_PLANE_PORT_ENV_VARS = (
+    "AR_PORT",
+    "AR_CONTROL_PORT",
+    "AR_TLS_PORT",
+    "AR_SECONDARY_PORT",
+)
+
+
+def _blocked_loopback_ports(
+    control_ports: tuple[int, ...] | list[int] | frozenset[int] = (),
+) -> frozenset[int]:
+    ports: set[int] = set(_BLOCKED_LOOPBACK_PORTS)
+    for env_name in _CONTROL_PLANE_PORT_ENV_VARS:
+        raw = os.environ.get(env_name, "").strip()
+        if not raw:
+            continue
+        try:
+            parsed = int(raw, 10)
+        except ValueError:
+            continue
+        if 1 <= parsed <= 65535:
+            ports.add(parsed)
+    for raw_port in control_ports:
+        if isinstance(raw_port, int) and not isinstance(raw_port, bool) and 1 <= raw_port <= 65535:
+            ports.add(raw_port)
+    return frozenset(ports)
 
 
 def _parse_noncanonical_ipv4(host: str) -> ipaddress.IPv4Address | None:
@@ -89,7 +115,11 @@ def _is_local_control_host(host: str) -> bool:
     return addr.is_loopback or addr.is_unspecified
 
 
-def validate_live_browser_url(url: str) -> str:
+def validate_live_browser_url(
+    url: str,
+    *,
+    control_ports: tuple[int, ...] | list[int] | frozenset[int] = (),
+) -> str:
     """Validate an interactive user navigation URL cleanly."""
     if not isinstance(url, str):
         raise ValueError("URL must be text")
@@ -106,12 +136,16 @@ def validate_live_browser_url(url: str) -> str:
         raise ValueError("Live browser URLs must not contain embedded credentials")
     host = parsed.hostname.lower()
     port = parsed.port or (443 if scheme == "https" else 80)
-    if _is_local_control_host(host) and port in _BLOCKED_LOOPBACK_PORTS:
+    if _is_local_control_host(host) and port in _blocked_loopback_ports(control_ports):
         raise ValueError("Live browser cannot navigate to Agent Rocko's own control origin")
     return cleaned
 
 
-def _is_blocked_navigation_uri(uri: str) -> bool:
+def _is_blocked_navigation_uri(
+    uri: str,
+    *,
+    control_ports: tuple[int, ...] | list[int] | frozenset[int] = (),
+) -> bool:
     if not uri:
         return False
     text = str(uri).strip()
@@ -121,7 +155,7 @@ def _is_blocked_navigation_uri(uri: str) -> bool:
     if lower.startswith(("blob:", "data:")):
         return False
     try:
-        validate_live_browser_url(text)
+        validate_live_browser_url(text, control_ports=control_ports)
         return False
     except ValueError:
         return True
@@ -678,9 +712,20 @@ def _default_profile_dir(*, mnt_root: Path = Path("/mnt")) -> str:
 class WindowsLiveBrowserController:
     """Manages one isolated, user-visible Windows Edge WebView2 browser window."""
 
-    def __init__(self, *, windows_python: str | None = None, profile_dir: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        windows_python: str | None = None,
+        profile_dir: str | None = None,
+        control_ports: tuple[int, ...] | list[int] = (),
+    ) -> None:
         self._python = windows_python or _find_windows_python()
         self._profile_dir = profile_dir or _default_profile_dir()
+        self._control_ports = tuple(
+            int(p)
+            for p in control_ports
+            if isinstance(p, int) and not isinstance(p, bool) and 1 <= p <= 65535
+        )
         self._lock = threading.RLock()
         self._proc: subprocess.Popen | None = None
         self._stdout_lines: SimpleQueue[str] = SimpleQueue()
@@ -701,6 +746,8 @@ class WindowsLiveBrowserController:
             "--profile-dir",
             self._profile_dir,
         ]
+        for blocked_port in sorted(_blocked_loopback_ports(self._control_ports)):
+            cmd.extend(["--control-port", str(blocked_port)])
         if initial_url:
             cmd.extend(["--url", initial_url])
         from .local_media_client import _wsl_interop_env
@@ -708,7 +755,7 @@ class WindowsLiveBrowserController:
             cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             env=_wsl_interop_env(),
             text=True,
             bufsize=1,
@@ -767,8 +814,16 @@ class WindowsLiveBrowserController:
         except Exception:
             try:
                 proc.kill()
+                proc.wait(timeout=2)
             except Exception:
                 pass
+        finally:
+            for stream in (proc.stdout, proc.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
 
     def _read_host_line(self, deadline: float) -> str | None:
         remaining = deadline - time.monotonic()
@@ -807,7 +862,7 @@ class WindowsLiveBrowserController:
         raise TimeoutError("Windows Live Browser command timed out")
 
     def open_url(self, url: str) -> dict:
-        validated = validate_live_browser_url(url)
+        validated = validate_live_browser_url(url, control_ports=self._control_ports)
         with self._lock:
             was_running = self._proc is not None and self._proc.poll() is None
             self._ensure_started(initial_url=None if was_running else validated)
@@ -837,7 +892,8 @@ class WindowsLiveBrowserController:
 
     def close(self) -> dict:
         with self._lock:
-            if self._proc is None or self._proc.poll() is not None:
+            proc = self._proc
+            if proc is None or proc.poll() is not None:
                 self._proc = None
                 return {"closed": True, "clean": True}
             try:
@@ -845,26 +901,40 @@ class WindowsLiveBrowserController:
             except Exception:
                 pass
             try:
-                if self._proc.stdin:
-                    self._proc.stdin.close()
-                self._proc.wait(timeout=5)
+                if proc.stdin:
+                    proc.stdin.close()
+                proc.wait(timeout=5)
             except Exception:
-                self._proc.kill()
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
             finally:
+                for stream in (proc.stdout, proc.stderr):
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except Exception:
+                            pass
                 self._proc = None
             return {"closed": True, "clean": True}
 
 
 def main(argv: list[str] | None = None) -> int:
+    global _BLOCKED_LOOPBACK_PORTS
     parser = argparse.ArgumentParser(description="Agent Rocko Windows Live Browser (Edge WebView2)")
     parser.add_argument("--host", action="store_true", help="Run the interactive WinForms WebView2 host")
     parser.add_argument("--profile-dir", required=True, help="Persistent WebView2 profile directory")
     parser.add_argument("--url", default="", help="Initial http(s) URL to open")
     parser.add_argument("--title", default="Agent Rocko Browser", help="Window title")
+    parser.add_argument("--control-port", action="append", type=int, default=[], help="Additional blocked loopback control port")
     args = parser.parse_args(argv)
     if not args.host:
         parser.error("--host is required")
-    initial = validate_live_browser_url(args.url) if args.url else None
+    if args.control_port:
+        _BLOCKED_LOOPBACK_PORTS = _blocked_loopback_ports(args.control_port)
+    initial = validate_live_browser_url(args.url, control_ports=args.control_port) if args.url else None
     return _run_windows_host(Path(args.profile_dir), initial, args.title)
 
 

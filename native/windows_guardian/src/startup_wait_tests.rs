@@ -886,8 +886,8 @@ fn ready_while_stop_choice_is_open_wins() -> Result<()> {
 fn the_guest_stop_carries_the_folder_its_start_was_given() {
     let config = super::WslDistroConfig { distro_name: "linbox-Agent_Rocko".to_owned() };
     let state = Path::new("E:/portable/guardian-state");
-    let command = super::guest_stop_command(&config, state);
-    assert_eq!(command.get_program(), "wsl.exe");
+    let command = super::guest_stop_command(&config, state).expect("resolve System32\\wsl.exe");
+    assert_eq!(command.get_program(), super::windows_seam::system_wsl().expect("System32\\wsl.exe").as_os_str());
     let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
     assert_eq!(args, ["-d", "linbox-Agent_Rocko", "-u", "root", "--exec", "/bin/bash",
         "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"]);

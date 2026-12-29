@@ -2576,12 +2576,45 @@ def transcribe(audio_path: str, size: str = "base",
 # ============================================================
 # FastAPI app
 # ============================================================
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 from typing import Optional
+import hmac
 
 worker_app = FastAPI(title="TTS Worker", version="1.0.0")
+
+_WORKER_TOKEN_ENV = "AR_TTS_WORKER_TOKEN"
+
+
+def _configured_worker_token() -> str:
+    return (
+        os.environ.get(_WORKER_TOKEN_ENV, "").strip()
+        or os.environ.get("AR_WORKER_TOKEN", "").strip()
+    )
+
+
+@worker_app.middleware("http")
+async def _require_tts_worker_token(request: Request, call_next):
+    """Enforce loopback bearer/API token auth when configured via env token."""
+    expected = _configured_worker_token()
+    if expected:
+        client = request.client
+        if client is not None and client.host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
+            return JSONResponse(status_code=403, content={"detail": "forbidden"})
+        candidates: list[str] = []
+        for header_name in ("X-AR-Worker-Token", "X-TTS-API-Token"):
+            val = request.headers.get(header_name, "").strip()
+            if val:
+                candidates.append(val)
+        auth = request.headers.get("Authorization", "").strip()
+        if auth.lower().startswith("bearer "):
+            bearer = auth[7:].strip()
+            if bearer:
+                candidates.append(bearer)
+        if not any(hmac.compare_digest(candidate, expected) for candidate in candidates):
+            return JSONResponse(status_code=401, content={"detail": "unauthorized"})
+    return await call_next(request)
 
 
 class InferRequest(BaseModel):

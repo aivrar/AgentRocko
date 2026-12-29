@@ -3436,6 +3436,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         auto_seed_manager=True,
                     )
                     rocko_apps_bindings = build_rocko_apps_application_service_bindings(rocko_apps_host)
+                    participants = (rocko_apps_host, *participants)
                 except Exception:  # noqa: BLE001 - left unbound: the registry answers capability.unavailable
                     rocko_apps_host, rocko_apps_bindings = None, ()
                 application_services = build_core_product_application_services(

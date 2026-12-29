@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -26,12 +27,69 @@ import time
 from typing import Any
 
 from .application_services import ApplicationServiceContext, ApplicationServiceError
-from .job_document_store import DurableJobDocumentStore, JobDocumentSnapshot
+from .job_document_store import (
+    DurableJobDocumentStore,
+    JobDocumentConflict,
+    JobDocumentSnapshot,
+)
 from .product_artifacts import (
     ProductArtifactReference,
     ProductArtifactStore,
 )
 from .product_operation_contracts import normalize_product_idempotency_key
+
+
+def _stream_file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _terminate_process_group(proc: subprocess.Popen[Any], *, grace_seconds: float = 5.0) -> None:
+    if proc.poll() is not None:
+        return
+    if os.name == "posix":
+        try:
+            pgid = os.getpgid(proc.pid)
+            os.killpg(pgid, signal.SIGTERM)
+        except OSError:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+    else:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=grace_seconds)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    if os.name == "posix":
+        try:
+            pgid = os.getpgid(proc.pid)
+            os.killpg(pgid, signal.SIGKILL)
+        except OSError:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+    else:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=5.0)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 STEM_OPERATION_SCHEMA = "creator.media.audio-stem-separation"
@@ -360,7 +418,7 @@ class StemSeparationRuntime:
         )
         model_dir = self._model_dir(spec.model_id)
         model_file = model_dir / spec.filename
-        model_sha256 = hashlib.sha256(model_file.read_bytes()).hexdigest()
+        model_sha256 = _stream_file_sha256(model_file)
 
         now_ns = time.time_ns()
         initial_doc = {
@@ -465,36 +523,70 @@ class StemSeparationRuntime:
                 "output_format": plan["output_format"],
                 "stems": imported_stems,
             }
-            store.save(
-                doc_id,
-                {
-                    **initial_doc,
-                    "state": "completed",
-                    "updated_at_ns": time.time_ns(),
-                    "public_result": public_result,
-                },
-                expected_revision=snap.revision,
-                command_id=self._command_id("complete", operation_id, idem),
-            )
+            try:
+                store.save(
+                    doc_id,
+                    {
+                        **initial_doc,
+                        "state": "completed",
+                        "updated_at_ns": time.time_ns(),
+                        "public_result": public_result,
+                    },
+                    expected_revision=snap.revision,
+                    command_id=self._command_id("complete", operation_id, idem),
+                )
+            except JobDocumentConflict:
+                latest = store.load(doc_id)
+                if latest.document.get("state") == "cancelled":
+                    raise ApplicationServiceError(
+                        "media.audio.stem_cancelled",
+                        "Stem separation was cancelled",
+                        status=409,
+                    ) from None
+                raise
             return public_result
         except Exception as exc:
             failed_state = "cancelled" if "cancelled" in str(exc).lower() else "failed"
-            store.save(
-                doc_id,
-                {
-                    **initial_doc,
-                    "state": failed_state,
-                    "updated_at_ns": time.time_ns(),
-                    "error": str(exc)[:500],
-                    "public_result": {
-                        "operation_id": operation_id,
-                        "state": failed_state,
-                        "error": str(exc)[:500],
-                    },
-                },
-                expected_revision=snap.revision,
-                command_id=self._command_id(failed_state, operation_id, str(time.time_ns())),
-            )
+            try:
+                latest = store.load(doc_id)
+            except KeyError:
+                latest = None
+            if latest is not None and latest.document.get("state") == "cancelled":
+                if isinstance(exc, ApplicationServiceError):
+                    raise
+                raise ApplicationServiceError(
+                    "media.audio.stem_cancelled",
+                    "Stem separation was cancelled",
+                    status=409,
+                ) from None
+            if latest is not None and latest.document.get("state") == "running":
+                try:
+                    store.save(
+                        doc_id,
+                        {
+                            **latest.document,
+                            "state": failed_state,
+                            "updated_at_ns": time.time_ns(),
+                            "error": str(exc)[:500],
+                            "public_result": {
+                                "operation_id": operation_id,
+                                "state": failed_state,
+                                "error": str(exc)[:500],
+                            },
+                        },
+                        expected_revision=latest.revision,
+                        command_id=self._command_id(failed_state, operation_id, str(time.time_ns())),
+                    )
+                except JobDocumentConflict:
+                    current = store.load(doc_id)
+                    if current.document.get("state") == "cancelled":
+                        if isinstance(exc, ApplicationServiceError):
+                            raise
+                        raise ApplicationServiceError(
+                            "media.audio.stem_cancelled",
+                            "Stem separation was cancelled",
+                            status=409,
+                        ) from None
             if isinstance(exc, ApplicationServiceError):
                 raise
             raise ApplicationServiceError(
@@ -537,13 +629,23 @@ class StemSeparationRuntime:
             "PYTHONNOUSERSITE": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
+        device = str(job_spec.get("device") or "auto").lower()
+        if device == "cpu":
+            env["CUDA_VISIBLE_DEVICES"] = ""
+        elif device.startswith("cuda:"):
+            env["CUDA_VISIBLE_DEVICES"] = device.split(":", 1)[1]
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "env": env,
+        }
+        if os.name == "posix":
+            popen_kwargs["start_new_session"] = True
         proc = subprocess.Popen(
             [str(py_exec), "-I", "-B", str(worker_script)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=env,
+            **popen_kwargs,
         )
         self._active_procs[operation_id] = proc
         try:
@@ -551,8 +653,11 @@ class StemSeparationRuntime:
                 input=json.dumps(job_spec) + "\n", timeout=timeout_seconds
             )
         except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
+            _terminate_process_group(proc, grace_seconds=2.0)
+            try:
+                proc.communicate(timeout=2.0)
+            except Exception:
+                pass
             raise RuntimeError("Stem separation timed out") from None
         if proc.returncode != 0:
             raise RuntimeError(
@@ -575,11 +680,7 @@ class StemSeparationRuntime:
         snap = self._require_owned(context, operation_id)
         proc = self._active_procs.get(operation_id)
         if proc is not None and proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            _terminate_process_group(proc, grace_seconds=5.0)
         doc = snap.document
         if doc.get("state") == "running":
             updated = {
@@ -588,13 +689,21 @@ class StemSeparationRuntime:
                 "updated_at_ns": time.time_ns(),
                 "public_result": {"operation_id": operation_id, "state": "cancelled"},
             }
-            self._jobs().save(
-                f"stem:{operation_id}",
-                updated,
-                expected_revision=snap.revision,
-                command_id=self._command_id("cancel", operation_id, str(time.time_ns())),
-            )
-            return dict(updated["public_result"])
+            try:
+                self._jobs().save(
+                    f"stem:{operation_id}",
+                    updated,
+                    expected_revision=snap.revision,
+                    command_id=self._command_id("cancel", operation_id, str(time.time_ns())),
+                )
+                return dict(updated["public_result"])
+            except JobDocumentConflict:
+                latest = self._require_owned(context, operation_id)
+                latest_doc = latest.document
+                return dict(
+                    latest_doc.get("public_result")
+                    or {"operation_id": operation_id, "state": latest_doc.get("state")}
+                )
         return dict(doc.get("public_result") or {"operation_id": operation_id, "state": doc.get("state")})
 
     def recover(self, context: ApplicationServiceContext, operation_id: str) -> dict[str, Any]:

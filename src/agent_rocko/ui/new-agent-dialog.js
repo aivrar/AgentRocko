@@ -5,6 +5,7 @@ export function createNewAgentDialog({invoke, client, makeIdentity, onCreated, r
   const close=()=>{if(busy)return;version++;dialog?.remove();dialog=null;};
   return {dispose:close,async open(parentId,parentName) {
     if(busy)return;
+    if(pending&&pending.creation?.parent_capsule_id!==parentId)pending=null;
     close();const epoch=version;
     dialog=el('dialog','','model-switch-dialog new-agent-dialog');
     const heading=el('h2','New agent');heading.id=makeIdentity('new-agent-title');dialog.setAttribute('aria-labelledby',heading.id);
@@ -21,9 +22,12 @@ export function createNewAgentDialog({invoke, client, makeIdentity, onCreated, r
     const share=el('p',`Starts a fresh conversation under ${parentName||parentId}. You and its parent can read it; you can chat with it immediately. It does not start work until you send a message.`);
     const feedback=el('p','Reading profiles and models…','inline-notice');feedback.setAttribute('role','status');
     const create=el('button','Create and open chat','button primary');create.type='submit';
+    const discard=el('button','Start over','button secondary');discard.type='button';discard.hidden=true;
+    const submitRow=el('div','','creator-actions');submitRow.append(create,discard);
     const controls=[name,objective,profile,model,create];controls.forEach(n=>n.disabled=true);
+    discard.addEventListener('click',()=>{if(busy)return;pending=null;discard.hidden=true;create.textContent='Create and open chat';controls.slice(0,4).forEach(n=>n.disabled=false);feedback.textContent='Draft cleared. Choose a name and model, then open your new chat.';name.focus();});
     form.append(field('Agent profile',profile),profileSummary,field('Name',name),field('Purpose',objective),field('Model',model),
-      el('p','Use a loaded model, saved on-demand setup, CLI or hosted connection. Loading on demand starts only when a message needs it.','creator-field-help'),share,feedback,create);
+      el('p','Use a loaded model, saved on-demand setup, CLI or hosted connection. Loading on demand starts only when a message needs it.','creator-field-help'),share,feedback,submitRow);
     dialog.append(header,form);dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
     document.body.append(dialog);dialog.showModal();
     const alive=()=>epoch===version&&dialog?.isConnected;
@@ -57,7 +61,7 @@ export function createNewAgentDialog({invoke, client, makeIdentity, onCreated, r
       model.value=routes.selected_route_ref||'';
       profile.value=profiles.some(p=>p.profile_id===saved.default_profile_id)?saved.default_profile_id:'';applyProfile();
       controls.forEach(n=>n.disabled=false);feedback.textContent='Choose a name and model, then open your new chat. Reusable agent profiles can be saved in Chat > Team > Agent profiles.';
-      if(pending){name.value=pending.creation.name;objective.value=pending.creation.objective;model.value=pending.creation.model_route_ref||'';create.textContent='Finish opening created agent';controls.slice(0,4).forEach(n=>n.disabled=true);feedback.textContent='A previous creation needs confirmation. This button reuses that request; it does not create a second agent.';}
+      if(pending){name.value=pending.creation.name;objective.value=pending.creation.objective;model.value=pending.creation.model_route_ref||'';create.textContent='Finish opening created agent';discard.hidden=false;controls.slice(0,4).forEach(n=>n.disabled=true);feedback.textContent='A previous creation needs confirmation. This button reuses that request; it does not create a second agent.';}
       name.focus();
     }catch(error){if(alive()){feedback.textContent=error.message;reportError('Read new-agent options',error);}}
     form.addEventListener('submit',async event=>{
@@ -94,11 +98,11 @@ export function createNewAgentDialog({invoke, client, makeIdentity, onCreated, r
           try {await invoke('/orchestrators?action=capsule&view=identity&capsule_id='+encodeURIComponent(pending.creation.capsule_id),{method:'GET'});}
           catch(check){rejected=check.status===404;}
         }
-        if(rejected){pending=null;controls.slice(0,4).forEach(n=>n.disabled=false);create.textContent='Create and open chat';feedback.textContent=`${error.message} Adjust the details and try again.`;}
-        else {feedback.textContent=`${error.message||'Creation could not be confirmed.'} Retry to finish this same agent. No second agent will be created.`;create.textContent='Finish opening created agent';}
+        if(rejected){pending=null;discard.hidden=true;controls.slice(0,4).forEach(n=>n.disabled=false);create.textContent='Create and open chat';feedback.textContent=`${error.message} Adjust the details and try again.`;}
+        else {discard.hidden=false;feedback.textContent=`${error.message||'Creation could not be confirmed.'} Retry to finish this same agent. No second agent will be created.`;create.textContent='Finish opening created agent';}
         reportError('Create agent',error);
       }
-      finally{busy=false;dismiss.disabled=false;create.disabled=false;}
+      finally{busy=false;dismiss.disabled=false;create.disabled=false;discard.disabled=false;}
     });
   }};
 }

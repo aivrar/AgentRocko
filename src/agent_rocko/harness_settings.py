@@ -631,10 +631,14 @@ def normalize_settings(value, *, reading_saved=False):
                     or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in endpoint)):
                 raise ValueError("LM Studio server URL is invalid")
             address = urlsplit(endpoint)
-            if (address.scheme not in {"http", "https"} or not address.hostname
+            try:
+                port = address.port
+            except ValueError as exc:
+                raise ValueError("Use the LM Studio server origin without credentials, /v1, query or fragment") from exc
+            if (address.scheme != "http" or not address.hostname
                     or address.username is not None or address.password is not None
                     or address.path not in {"", "/"} or address.query or address.fragment
-                    or address.port == 0):
+                    or port == 0):
                 raise ValueError("Use the LM Studio server origin without credentials, /v1, query or fragment")
             if (not isinstance(executable, str) or len(executable) > 4096
                     or executable != executable.strip()

@@ -319,7 +319,12 @@ class OptionalRuntimePreparer:
 
     def prepare(self, review, directory, **kwargs):
         validate_current_preparation_review(review)
-        preparer = self.native_pack if review["recipe"] in {"magnitude-linux-asset", "tqllm-cmake"} else self.python if review["recipe"] in PACK_PREPARATION_RECIPES else self.native
+        preparer = (
+            self.native_pack
+            if review["recipe"] in {"magnitude-linux-asset", "tqllm-cmake", "maya-cmake"}
+            else self.python if review["recipe"] in PACK_PREPARATION_RECIPES
+            else self.native
+        )
         return preparer.prepare(review, directory, **kwargs)
 
 

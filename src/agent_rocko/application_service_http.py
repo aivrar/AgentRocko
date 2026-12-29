@@ -93,6 +93,7 @@ APPLICATION_SERVICE_QUERY_PARAMETER_TYPES: Mapping[tuple[str, str], str] = (
             ("operations.read", "limit"): "integer",
             ("orchestrators.read", "after_sequence"): "integer",
             ("orchestrators.read", "before_sequence"): "integer",
+            ("orchestrators.read", "include_archived"): "boolean",
             ("orchestrators.read", "limit"): "integer",
             ("orchestrators.read", "offset"): "integer",
             ("orchestrators.read", "operation_ids"): "string_array",

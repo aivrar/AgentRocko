@@ -198,12 +198,19 @@ class LearnedArtifactAuthority:
         *,
         operation_log: OperationDebugLog | None = None,
     ) -> None:
-        self.root = Path(os.path.abspath(os.fspath(state_root))) / "learning"
+        base_state_root = Path(os.path.abspath(os.fspath(state_root)))
+        self.root = base_state_root / "learning"
         self.content_root = self.root / "artifacts" / "sha256"
         self.database_path = self.root / "learned-artifacts.sqlite3"
+        for candidate_dir in (base_state_root, self.root, self.root / "artifacts", self.content_root):
+            if candidate_dir.is_symlink():
+                raise LearnedArtifactError("learned artifact root must be a real directory")
         self.content_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if self.content_root.is_symlink() or not self.content_root.is_dir():
-            raise LearnedArtifactError("learned artifact root must be a real directory")
+        for candidate_dir in (base_state_root, self.root, self.root / "artifacts", self.content_root):
+            if candidate_dir.is_symlink() or not candidate_dir.is_dir():
+                raise LearnedArtifactError("learned artifact root must be a real directory")
+        if self.database_path.is_symlink():
+            raise LearnedArtifactError("learned artifact database must not be a symbolic link")
         if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
             raise TypeError("operation_log must be an OperationDebugLog or null")
         self.operation_log = operation_log
@@ -360,13 +367,26 @@ class LearnedArtifactAuthority:
                     stream.write(content)
                     stream.flush()
                     os.fsync(stream.fileno())
-                os.chmod(temporary, stat.S_IREAD)
-                os.replace(temporary, path)
-            finally:
+                if os.name != "nt":
+                    os.chmod(temporary, stat.S_IREAD)
                 try:
-                    temporary.unlink()
-                except FileNotFoundError:
-                    pass
+                    os.replace(temporary, path)
+                except PermissionError:
+                    if os.name == "nt" and (path.exists() or path.is_symlink()):
+                        self._verify_candidate(candidate)
+                    else:
+                        raise
+                else:
+                    if os.name == "nt":
+                        os.chmod(path, stat.S_IREAD)
+            finally:
+                if temporary.exists() or temporary.is_symlink():
+                    try:
+                        if os.name == "nt" and not temporary.is_symlink():
+                            os.chmod(temporary, stat.S_IREAD | stat.S_IWRITE)
+                        temporary.unlink()
+                    except FileNotFoundError:
+                        pass
         encoded = _canonical_json(candidate.as_dict())
         connection = self._connect()
         try:

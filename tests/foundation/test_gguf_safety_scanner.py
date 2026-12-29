@@ -634,6 +634,7 @@ class OptionalEcosystemPacksTest(_TempFiles):
             "assets": [{
                 "name": "noca_0.0.3_linux_amd64.tar.gz",
                 "size": len(bad_tar),
+                "digest": f"sha256:{sha256(bad_tar).hexdigest()}",
                 "browser_download_url": "https://downloads.example/bad.tar.gz",
             }],
         }
@@ -768,6 +769,7 @@ class OptionalEcosystemPacksTest(_TempFiles):
             "assets": [{
                 "name": "blood-browser-linux-x64.gz",
                 "size": len(gz_bytes),
+                "digest": f"sha256:{sha256(gz_bytes).hexdigest()}",
                 "browser_download_url": "https://downloads.example/blood-browser-linux-x64.gz",
             }],
         }

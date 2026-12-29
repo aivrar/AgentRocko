@@ -34,7 +34,8 @@ typedef struct {
 static int parse_url(const char *url, parsed_url_t *out) {
     /* Convert URL to wide string */
     int wlen = MultiByteToWideChar(CP_UTF8, 0, url, -1, NULL, 0);
-    wchar_t *wurl = (wchar_t *)malloc(wlen * sizeof(wchar_t));
+    if (wlen <= 0) return -1;
+    wchar_t *wurl = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
     if (!wurl) return -1;
     MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, wlen);
 

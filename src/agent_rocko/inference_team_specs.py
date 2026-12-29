@@ -949,6 +949,46 @@ class InferenceTeamSpecCatalog:
         total_seats = sum(role["count"] for role in roles)
         if total_seats > MAX_INFERENCE_TEAM_SEATS:
             raise InferenceTeamPlanError("planned team seats exceed 64")
+        if spec["reviewer_independence_required"]:
+            non_reviewer_routes: set[str] = set()
+            non_reviewer_models: set[tuple[str, str]] = set()
+            non_reviewer_planned: set[tuple[str, str]] = set()
+            for role in roles:
+                if role["role_kind"] == "reviewer":
+                    continue
+                bound_route = role.get("route")
+                if isinstance(bound_route, Mapping) and isinstance(bound_route.get("route_ref"), str):
+                    non_reviewer_routes.add(bound_route["route_ref"])
+                    if isinstance(bound_route.get("provider_id"), str) and isinstance(bound_route.get("model"), str):
+                        non_reviewer_models.add((bound_route["provider_id"], bound_route["model"]))
+                elif isinstance(role.get("route_ref"), str):
+                    non_reviewer_routes.add(role["route_ref"])
+                preset_obj = role.get("preset")
+                preset_key = preset_obj.get("preset_ref") if isinstance(preset_obj, Mapping) else None
+                model_key = role.get("model_ref")
+                if isinstance(preset_key, str) and isinstance(model_key, str):
+                    non_reviewer_planned.add((preset_key, model_key))
+            for role in roles:
+                if role["role_kind"] != "reviewer" or not role["independent"]:
+                    continue
+                indep_blocker: str | None = None
+                bound_route = role.get("route")
+                if isinstance(bound_route, Mapping) and isinstance(bound_route.get("route_ref"), str):
+                    r_ref = bound_route["route_ref"]
+                    r_pair = (bound_route.get("provider_id"), bound_route.get("model"))
+                    if r_ref in non_reviewer_routes or r_pair in non_reviewer_models:
+                        indep_blocker = f"role:{role['role_id']}:reviewer_not_independent:{r_ref}"
+                elif isinstance(role.get("route_ref"), str) and role["route_ref"] in non_reviewer_routes:
+                    indep_blocker = f"role:{role['role_id']}:reviewer_not_independent:{role['route_ref']}"
+                else:
+                    preset_obj = role.get("preset")
+                    preset_key = preset_obj.get("preset_ref") if isinstance(preset_obj, Mapping) else None
+                    model_key = role.get("model_ref")
+                    if isinstance(preset_key, str) and isinstance(model_key, str) and (preset_key, model_key) in non_reviewer_planned:
+                        indep_blocker = f"role:{role['role_id']}:reviewer_not_independent:{preset_key}:{model_key}"
+                if indep_blocker is not None:
+                    role["blockers"] = sorted({*role["blockers"], indep_blocker})
+                    blockers.append(indep_blocker)
         for route_ref, requested in sorted(route_seats.items()):
             capacity = routes[route_ref]["capacity"]
             if requested > capacity:

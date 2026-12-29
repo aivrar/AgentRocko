@@ -110,8 +110,8 @@ pub fn attach(root: &Path, runtime_only: bool, feedback: Option<&Status>) -> Res
     if runtime_only {
         parameters.push_str(" -RuntimeOnly");
     }
-    let system = std::env::var_os("SystemRoot").map_or_else(|| "C:\\Windows".into(), std::path::PathBuf::from);
-    let program = system.join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let program = super::windows_seam::system_powershell()
+        .ok_or_else(|| fail("Cannot find Windows PowerShell"))?;
     // A restart after ready has no window left: the prompt gets one of its own.
     let own = if feedback.is_none() { Status::show("Agent Rocko", "Connecting storage") } else { None };
     let mut elevator = Windows {

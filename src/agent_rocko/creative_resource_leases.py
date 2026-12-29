@@ -817,6 +817,7 @@ class CreativeResourceLeaseAuthority:
         bindings: Sequence[Mapping[str, Any]],
         *,
         now_ns: int,
+        terminal_external_status: bool = False,
     ) -> int:
         """Retain exact reusable-worker observations without broker PID ownership."""
 
@@ -862,10 +863,25 @@ class CreativeResourceLeaseAuthority:
                     raise ValueError("active worker binding cannot be released")
                 observation = observe_process_identity(pid, observed_at_ns=now_ns)
                 if observation.exact_identity != (pid, token):
-                    raise CreativeResourceLeaseError(
-                        "active TTS worker identity cannot be verified"
-                    )
-                verification = "exact_live"
+                    if terminal_external_status and (
+                        observation.state == "absent"
+                        or (
+                            observation.state == "running"
+                            and observation.process_start_token != token
+                        )
+                    ):
+                        # Terminal TTS job carried an active binding for a dead or
+                        # recycled worker PID; record it as released so the lease can
+                        # be released cleanly.
+                        status = "released"
+                        released = max(now_ns, last)
+                        verification = "exact_absent"
+                    else:
+                        raise CreativeResourceLeaseError(
+                            "active TTS worker identity cannot be verified"
+                        )
+                else:
+                    verification = "exact_live"
             else:
                 released = _positive(released, "released_at_ns")
                 observation = observe_process_identity(pid, observed_at_ns=now_ns)
@@ -1125,11 +1141,17 @@ class CreativeResourceLeaseAuthority:
         if not isinstance(status, str) or not status or len(status) > 64:
             raise ValueError("external status must be bounded text")
         record = self._load(operation_id)
+        terminal = status.casefold() in _TERMINAL_EXTERNAL_STATES
         if worker_bindings:
-            self.record_worker_bindings(operation_id, worker_bindings, now_ns=now_ns)
+            self.record_worker_bindings(
+                operation_id,
+                worker_bindings,
+                now_ns=now_ns,
+                terminal_external_status=terminal,
+            )
         if record.status == "released":
             return record
-        if status.casefold() in _TERMINAL_EXTERNAL_STATES:
+        if terminal:
             return self.release(
                 operation_id,
                 now_ns=now_ns,

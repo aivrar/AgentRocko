@@ -19,7 +19,7 @@
     <a href="https://agentrocko.com/"><strong>Website</strong></a> ·
     <a href="https://agentrocko.com/manual/"><strong>User Manual</strong></a> ·
     <a href="https://github.com/aivrar/rocko-app-manager/wiki"><strong>App Wiki</strong></a> ·
-    <a href="https://github.com/aivrar/rocko-app-manager/releases"><strong>Releases (<code>v1.2.1</code>)</strong></a> ·
+    <a href="https://github.com/aivrar/rocko-app-manager/releases"><strong>Releases (<code>v1.2.2</code>)</strong></a> ·
     <a href="https://agentrocko.com/projects/#rocko-apps"><strong>All 11 Rocko Apps</strong></a>
   </p>
 </div>
@@ -28,7 +28,7 @@
 
 ## What It Does
 
-[**Agent Rocko**](https://github.com/aivrar/AgentRocko) keeps its core fast and lean by running optional creative studios and utilities as isolated **Rocko Apps** inside its Canvas UI. **Rocko App Manager** (`v1.2.1`) is the official hub for organizing and creating them:
+[**Agent Rocko**](https://github.com/aivrar/AgentRocko) keeps its core fast and lean by running optional creative studios and utilities as isolated **Rocko Apps** inside its Canvas UI. **Rocko App Manager** (`v1.2.2`) is the official hub for organizing and creating them:
 
 - **Visual App Builder:** Pick a starting recipe (*Blank Canvas + SQLite*, *Creative Tool*, *Wrap GitHub Repo*, or *Custom Python App*), configure GPU/VRAM/timeout and per-app Python runtime requirements, and generate a validated `rocko-app.json` blueprint without hand-editing JSON.
 - **Pin & Organize Workspace Apps:** Keep a shared shortlist of active apps visible to both humans and agents.

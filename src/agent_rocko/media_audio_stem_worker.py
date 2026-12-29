@@ -51,17 +51,20 @@ def run_job(spec: dict[str, Any]) -> dict[str, Any]:
     if not (model_dir / model_filename).is_file():
         return {"ok": False, "error": f"Local model file missing: {model_filename}"}
 
+    # Set CUDA_VISIBLE_DEVICES BEFORE importing audio_separator / torch / onnxruntime
+    # so device visibility is respected on GPU initialization.
+    use_autocast = device != "cpu"
+    if device == "cpu":
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    elif device.startswith("cuda:"):
+        os.environ["CUDA_VISIBLE_DEVICES"] = device.split(":", 1)[1]
+
     try:
         from audio_separator.separator import Separator
     except ImportError as exc:
         return {"ok": False, "error": f"audio_separator package is not installed: {exc}"}
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    use_autocast = device != "cpu"
-    if device == "cpu":
-        os.environ["CUDA_VISIBLE_DEVICES"] = ""
-    elif device.startswith("cuda:"):
-        os.environ["CUDA_VISIBLE_DEVICES"] = device.split(":", 1)[1]
 
     separator = Separator(
         model_file_dir=str(model_dir),

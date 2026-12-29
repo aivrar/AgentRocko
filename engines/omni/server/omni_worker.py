@@ -2203,41 +2203,56 @@ def _require_audio_lab() -> object:
 
 
 @app.post("/audio_lab/load_sa")
-def audio_lab_load_sa(req: _AudioLabLoadSARequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import load_sa
-    try:
-        return load_sa(state, req.sa_variant, req.vae_variant)
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except (ValueError, FileNotFoundError, NotImplementedError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("audio_lab load_sa failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def audio_lab_load_sa(req: _AudioLabLoadSARequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import load_sa
+            try:
+                return load_sa(state, req.sa_variant, req.vae_variant)
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except (ValueError, FileNotFoundError, NotImplementedError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("audio_lab load_sa failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/audio_lab/load_clap")
-def audio_lab_load_clap(req: _AudioLabLoadCLAPRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import load_clap
-    try:
-        return load_clap(state, req.clap_variant)
-    except (ValueError, FileNotFoundError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("audio_lab load_clap failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def audio_lab_load_clap(req: _AudioLabLoadCLAPRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import load_clap
+            try:
+                return load_clap(state, req.clap_variant)
+            except (ValueError, FileNotFoundError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("audio_lab load_clap failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/audio_lab/unload")
-def audio_lab_unload(req: _AudioLabUnloadRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import unload
-    try:
-        return unload(state, req.component)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+async def audio_lab_unload(req: _AudioLabUnloadRequest):
+    async with _INFER_LOCK:
+        def _run():
+            if _model_name != "audio_lab":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Audio Lab endpoints require --model audio_lab; this worker runs {_model_name}",
+                )
+            if not _loaded or _model_obj is None:
+                return {"unloaded": True, "already_unloaded": True, "component": req.component}
+            from audio_lab_loaders import unload
+            try:
+                return unload(_model_obj, req.component)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.get("/audio_lab/state")
@@ -2266,123 +2281,147 @@ def audio_lab_cancel_clear():
 
 
 @app.post("/infer/audio_gen")
-def infer_audio_gen(req: _AudioLabGenRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import infer_audio_gen as _gen
-    try:
-        return _gen(state, req.model_dump())
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("audio_gen failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_audio_gen(req: _AudioLabGenRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import infer_audio_gen as _gen
+            try:
+                return _gen(state, req.model_dump())
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("audio_gen failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/infer/audio_score")
-def infer_audio_score(req: _AudioLabScoreRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import infer_audio_score as _score
-    try:
-        return _score(state, req.text, req.audio_base64, req.sample_rate)
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("audio_score failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_audio_score(req: _AudioLabScoreRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import infer_audio_score as _score
+            try:
+                return _score(state, req.text, req.audio_base64, req.sample_rate)
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("audio_score failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/infer/audio_a2a")
-def infer_audio_a2a(req: _AudioLabA2ARequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import infer_audio_a2a as _a2a
-    try:
-        return _a2a(state, req.model_dump())
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("audio_a2a failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_audio_a2a(req: _AudioLabA2ARequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import infer_audio_a2a as _a2a
+            try:
+                return _a2a(state, req.model_dump())
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("audio_a2a failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/infer/audio_inpaint")
-def infer_audio_inpaint(req: _AudioLabInpaintRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import infer_audio_inpaint as _inpaint
-    try:
-        return _inpaint(state, req.model_dump())
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("audio_inpaint failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_audio_inpaint(req: _AudioLabInpaintRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import infer_audio_inpaint as _inpaint
+            try:
+                return _inpaint(state, req.model_dump())
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("audio_inpaint failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/infer/audio_uncond")
-def infer_audio_uncond(req: _AudioLabUncondRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import infer_audio_uncond as _uncond
-    try:
-        return _uncond(state, req.model_dump())
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("audio_uncond failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_audio_uncond(req: _AudioLabUncondRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import infer_audio_uncond as _uncond
+            try:
+                return _uncond(state, req.model_dump())
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("audio_uncond failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/infer/vae_encode")
-def infer_vae_encode(req: _AudioLabVAEEncodeRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import vae_encode as _enc
-    try:
-        return _enc(state, req.audio_base64, req.sample_rate)
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("vae_encode failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_vae_encode(req: _AudioLabVAEEncodeRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import vae_encode as _enc
+            try:
+                return _enc(state, req.audio_base64, req.sample_rate)
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("vae_encode failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/infer/vae_decode")
-def infer_vae_decode(req: _AudioLabVAEDecodeRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import vae_decode as _dec
-    try:
-        return _dec(state, req.latent_base64, req.shape)
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("vae_decode failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_vae_decode(req: _AudioLabVAEDecodeRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import vae_decode as _dec
+            try:
+                return _dec(state, req.latent_base64, req.shape)
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("vae_decode failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/infer/vae_reconstruct")
-def infer_vae_reconstruct(req: _AudioLabVAEEncodeRequest):
-    state = _require_audio_lab()
-    from audio_lab_loaders import vae_reconstruct as _rec
-    try:
-        return _rec(state, req.audio_base64, req.sample_rate)
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("vae_reconstruct failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_vae_reconstruct(req: _AudioLabVAEEncodeRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_audio_lab()
+            from audio_lab_loaders import vae_reconstruct as _rec
+            try:
+                return _rec(state, req.audio_base64, req.sample_rate)
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("vae_reconstruct failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 # ---------------------------------------------------------------------------
@@ -2560,23 +2599,26 @@ def _require_minimax_music3() -> object:
 
 
 @app.post("/minimax_music3/load_model")
-def minimax_music3_load_model(req: _MiniMaxMusic3LoadRequest):
-    state = _require_minimax_music3()
-    from minimax_music3_loaders import load_model
-    try:
-        return load_model(
-            state,
-            req.model_variant,
-            bf16=req.bf16,
-            cpu_offload=req.cpu_offload,
-        )
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except (ValueError, FileNotFoundError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("minimax_music3 load failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def minimax_music3_load_model(req: _MiniMaxMusic3LoadRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_minimax_music3()
+            from minimax_music3_loaders import load_model
+            try:
+                return load_model(
+                    state,
+                    req.model_variant,
+                    bf16=req.bf16,
+                    cpu_offload=req.cpu_offload,
+                )
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except (ValueError, FileNotFoundError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("minimax_music3 load failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.get("/minimax_music3/state")
@@ -2586,24 +2628,40 @@ def minimax_music3_state():
 
 
 @app.post("/minimax_music3/unload")
-def minimax_music3_unload():
-    from minimax_music3_loaders import unload
-    return unload(_require_minimax_music3())
+async def minimax_music3_unload():
+    async with _INFER_LOCK:
+        def _run():
+            if _model_name != "minimax_music3":
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "MiniMax Music 3 endpoints require --model minimax_music3; "
+                        f"this worker runs {_model_name}"
+                    ),
+                )
+            if not _loaded or _model_obj is None:
+                return {"unloaded": True, "already_unloaded": True}
+            from minimax_music3_loaders import unload
+            return unload(_model_obj)
+        return await run_in_threadpool(_run)
 
 
 @app.post("/infer/minimax_music3_generate")
-def infer_minimax_music3_generate(req: _MiniMaxMusic3GenerateRequest):
-    state = _require_minimax_music3()
-    from minimax_music3_loaders import infer_generate
-    try:
-        return infer_generate(state, req.model_dump())
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except (ValueError, FileExistsError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("minimax_music3 generation failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def infer_minimax_music3_generate(req: _MiniMaxMusic3GenerateRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_minimax_music3()
+            from minimax_music3_loaders import infer_generate
+            try:
+                return infer_generate(state, req.model_dump())
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except (ValueError, FileExistsError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("minimax_music3 generation failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 def _require_ace_step() -> object:
@@ -2635,45 +2693,65 @@ def _ace_call(fn_name: str, req_dict: dict, log_label: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+async def _ace_call_locked(fn_name: str, req_dict: dict, log_label: str):
+    async with _INFER_LOCK:
+        return await run_in_threadpool(_ace_call, fn_name, req_dict, log_label)
+
+
 @app.post("/ace_step/load_model")
-def ace_step_load_model(req: _AceStepLoadModelRequest):
-    state = _require_ace_step()
-    from ace_step_loaders import load_model
-    try:
-        return load_model(
-            state,
-            req.model_variant,
-            vae_variant=req.vae_variant,
-            bf16=req.bf16,
-            cpu_offload=req.cpu_offload,
-            int8=req.int8,
-            torch_compile=req.torch_compile,
-        )
-    except (ValueError, FileNotFoundError, NotImplementedError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("ace_step load_model failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def ace_step_load_model(req: _AceStepLoadModelRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_ace_step()
+            from ace_step_loaders import load_model
+            try:
+                return load_model(
+                    state,
+                    req.model_variant,
+                    vae_variant=req.vae_variant,
+                    bf16=req.bf16,
+                    cpu_offload=req.cpu_offload,
+                    int8=req.int8,
+                    torch_compile=req.torch_compile,
+                )
+            except (ValueError, FileNotFoundError, NotImplementedError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("ace_step load_model failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/ace_step/load_lm")
-def ace_step_load_lm(req: _AceStepLoadLMRequest):
-    state = _require_ace_step()
-    from ace_step_loaders import load_lm
-    try:
-        return load_lm(state, req.lm_variant, lm_device=req.lm_device, backend=req.backend)
-    except (ValueError, FileNotFoundError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("ace_step load_lm failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def ace_step_load_lm(req: _AceStepLoadLMRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_ace_step()
+            from ace_step_loaders import load_lm
+            try:
+                return load_lm(state, req.lm_variant, lm_device=req.lm_device, backend=req.backend)
+            except (ValueError, FileNotFoundError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("ace_step load_lm failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/ace_step/unload")
-def ace_step_unload(req: _AceStepUnloadRequest):
-    state = _require_ace_step()
-    from ace_step_loaders import unload
-    return unload(state, req.component)
+async def ace_step_unload(req: _AceStepUnloadRequest):
+    async with _INFER_LOCK:
+        def _run():
+            if _model_name != "ace_step":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"ACE-Step endpoints require --model ace_step; this worker runs {_model_name}",
+                )
+            if not _loaded or _model_obj is None:
+                return {"unloaded": True, "already_unloaded": True, "component": req.component}
+            from ace_step_loaders import unload
+            return unload(_model_obj, req.component)
+        return await run_in_threadpool(_run)
 
 
 @app.get("/ace_step/state")
@@ -2702,31 +2780,37 @@ def ace_step_cancel_clear():
 
 
 @app.post("/ace_step/lora/attach")
-def ace_step_lora_attach(req: _AceStepLoraAttachRequest):
-    state = _require_ace_step()
-    from ace_step_loaders import attach_lora
-    try:
-        return attach_lora(state, req.name, req.multiplier, req.adapter_file)
-    except (ValueError, FileNotFoundError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except Exception as e:
-        logger.error("ace_step lora_attach failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def ace_step_lora_attach(req: _AceStepLoraAttachRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_ace_step()
+            from ace_step_loaders import attach_lora
+            try:
+                return attach_lora(state, req.name, req.multiplier, req.adapter_file)
+            except (ValueError, FileNotFoundError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except RuntimeError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            except Exception as e:
+                logger.error("ace_step lora_attach failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.post("/ace_step/lora/detach")
-def ace_step_lora_detach(req: _AceStepLoraDetachRequest):
-    state = _require_ace_step()
-    from ace_step_loaders import detach_lora
-    try:
-        return detach_lora(state, req.name)
-    except (ValueError, KeyError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("ace_step lora_detach failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+async def ace_step_lora_detach(req: _AceStepLoraDetachRequest):
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_ace_step()
+            from ace_step_loaders import detach_lora
+            try:
+                return detach_lora(state, req.name)
+            except (ValueError, KeyError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("ace_step lora_detach failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 @app.get("/ace_step/lora/list")
@@ -2737,103 +2821,106 @@ def ace_step_lora_list():
 
 
 @app.post("/infer/ace_generate")
-def infer_ace_generate(req: _AceStepGenRequest):
-    return _ace_call("infer_generate", req.model_dump(), "ace_generate")
+async def infer_ace_generate(req: _AceStepGenRequest):
+    return await _ace_call_locked("infer_generate", req.model_dump(), "ace_generate")
 
 
 @app.post("/infer/ace_simple")
-def infer_ace_simple(req: _AceStepSimpleRequest):
+async def infer_ace_simple(req: _AceStepSimpleRequest):
     # Preserve omission so the planner can fill duration and musical metadata.
-    return _ace_call("infer_simple", req.model_dump(exclude_unset=True, exclude_none=True), "ace_simple")
+    return await _ace_call_locked("infer_simple", req.model_dump(exclude_unset=True, exclude_none=True), "ace_simple")
 
 
 @app.post("/infer/ace_a2a")
-def infer_ace_a2a(req: _AceStepA2ARequest):
-    return _ace_call("infer_a2a", req.model_dump(), "ace_a2a")
+async def infer_ace_a2a(req: _AceStepA2ARequest):
+    return await _ace_call_locked("infer_a2a", req.model_dump(), "ace_a2a")
 
 
 @app.post("/infer/ace_repaint")
-def infer_ace_repaint(req: _AceStepRepaintRequest):
-    return _ace_call("infer_repaint", req.model_dump(), "ace_repaint")
+async def infer_ace_repaint(req: _AceStepRepaintRequest):
+    return await _ace_call_locked("infer_repaint", req.model_dump(), "ace_repaint")
 
 
 @app.post("/infer/ace_edit")
-def infer_ace_edit(req: _AceStepEditRequest):
-    return _ace_call("infer_edit", req.model_dump(), "ace_edit")
+async def infer_ace_edit(req: _AceStepEditRequest):
+    return await _ace_call_locked("infer_edit", req.model_dump(), "ace_edit")
 
 
 @app.post("/infer/ace_extend")
-def infer_ace_extend(req: _AceStepExtendRequest):
-    return _ace_call("infer_extend", req.model_dump(), "ace_extend")
+async def infer_ace_extend(req: _AceStepExtendRequest):
+    return await _ace_call_locked("infer_extend", req.model_dump(), "ace_extend")
 
 
 @app.post("/infer/ace_cover")
-def infer_ace_cover(req: _AceStepCoverRequest):
-    return _ace_call("infer_cover", req.model_dump(), "ace_cover")
+async def infer_ace_cover(req: _AceStepCoverRequest):
+    return await _ace_call_locked("infer_cover", req.model_dump(), "ace_cover")
 
 
 @app.post("/infer/ace_vocal2bgm")
-def infer_ace_vocal2bgm(req: _AceStepVocal2BGMRequest):
-    return _ace_call("infer_vocal2bgm", req.model_dump(), "ace_vocal2bgm")
+async def infer_ace_vocal2bgm(req: _AceStepVocal2BGMRequest):
+    return await _ace_call_locked("infer_vocal2bgm", req.model_dump(), "ace_vocal2bgm")
 
 
 @app.post("/infer/ace_lyric2vocal")
-def infer_ace_lyric2vocal(req: _AceStepGenRequest):
-    return _ace_call("infer_lyric2vocal", req.model_dump(), "ace_lyric2vocal")
+async def infer_ace_lyric2vocal(req: _AceStepGenRequest):
+    return await _ace_call_locked("infer_lyric2vocal", req.model_dump(), "ace_lyric2vocal")
 
 
 @app.post("/infer/ace_text2samples")
-def infer_ace_text2samples(req: _AceStepGenRequest):
-    return _ace_call("infer_text2samples", req.model_dump(), "ace_text2samples")
+async def infer_ace_text2samples(req: _AceStepGenRequest):
+    return await _ace_call_locked("infer_text2samples", req.model_dump(), "ace_text2samples")
 
 
 @app.post("/infer/ace_train_lora")
-def infer_ace_train_lora(req: _AceStepTrainLoraRequest):
-    return _ace_call("infer_train_lora", req.model_dump(exclude_none=True), "ace_train_lora")
+async def infer_ace_train_lora(req: _AceStepTrainLoraRequest):
+    return await _ace_call_locked("infer_train_lora", req.model_dump(exclude_none=True), "ace_train_lora")
 
 
 @app.post("/infer/ace_extract")
-def infer_ace_extract(req: _AceStepLooseRequest):
-    return _ace_call("infer_extract", req.model_dump(exclude_none=True), "ace_extract")
+async def infer_ace_extract(req: _AceStepLooseRequest):
+    return await _ace_call_locked("infer_extract", req.model_dump(exclude_none=True), "ace_extract")
 
 
 @app.post("/infer/ace_lego")
-def infer_ace_lego(req: _AceStepLooseRequest):
-    return _ace_call("infer_lego", req.model_dump(exclude_none=True), "ace_lego")
+async def infer_ace_lego(req: _AceStepLooseRequest):
+    return await _ace_call_locked("infer_lego", req.model_dump(exclude_none=True), "ace_lego")
 
 
 @app.post("/infer/ace_complete")
-def infer_ace_complete(req: _AceStepLooseRequest):
-    return _ace_call("infer_complete", req.model_dump(exclude_none=True), "ace_complete")
+async def infer_ace_complete(req: _AceStepLooseRequest):
+    return await _ace_call_locked("infer_complete", req.model_dump(exclude_none=True), "ace_complete")
 
 
 @app.post("/infer/ace_create_sample")
-def infer_ace_create_sample(req: _AceStepLooseRequest):
-    return _ace_call("infer_create_sample", req.model_dump(exclude_none=True), "ace_create_sample")
+async def infer_ace_create_sample(req: _AceStepLooseRequest):
+    return await _ace_call_locked("infer_create_sample", req.model_dump(exclude_none=True), "ace_create_sample")
 
 
 @app.post("/infer/ace_format_sample")
-def infer_ace_format_sample(req: _AceStepLooseRequest):
-    return _ace_call("infer_format_sample", req.model_dump(exclude_none=True), "ace_format_sample")
+async def infer_ace_format_sample(req: _AceStepLooseRequest):
+    return await _ace_call_locked("infer_format_sample", req.model_dump(exclude_none=True), "ace_format_sample")
 
 
 @app.post("/infer/ace_understand")
-def infer_ace_understand(req: _AceStepLooseRequest):
-    return _ace_call("infer_understand_music", req.model_dump(exclude_none=True), "ace_understand")
+async def infer_ace_understand(req: _AceStepLooseRequest):
+    return await _ace_call_locked("infer_understand_music", req.model_dump(exclude_none=True), "ace_understand")
 
 
 @app.post("/infer/ace_analyze")
-def infer_ace_analyze(req: _AceStepAnalyzeRequest):
+async def infer_ace_analyze(req: _AceStepAnalyzeRequest):
     """BPM / key / loudness analysis. Doesn't require model load — uses librosa."""
-    state = _require_ace_step()
-    from ace_step_loaders import analyze_audio
-    try:
-        return analyze_audio(state, req.audio_base64, req.sample_rate)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("ace_analyze failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+    async with _INFER_LOCK:
+        def _run():
+            state = _require_ace_step()
+            from ace_step_loaders import analyze_audio
+            try:
+                return analyze_audio(state, req.audio_base64, req.sample_rate)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                logger.error("ace_analyze failed: %s", e, exc_info=True)
+                raise HTTPException(status_code=500, detail=str(e))
+        return await run_in_threadpool(_run)
 
 
 if __name__ == "__main__":

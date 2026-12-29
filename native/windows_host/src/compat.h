@@ -18,9 +18,11 @@
 #define THREAD_FUNC_RET     return 0
 #define THREAD_PARAM        LPVOID
 
-static inline void compat_thread_launch(DWORD (WINAPI *fn)(LPVOID), void *arg) {
+static inline int compat_thread_launch(DWORD (WINAPI *fn)(LPVOID), void *arg) {
     HANDLE h = CreateThread(NULL, 0, fn, arg, 0, NULL);
-    if (h) CloseHandle(h);
+    if (!h) return 0;
+    CloseHandle(h);
+    return 1;
 }
 
 /* Mutex */
@@ -49,10 +51,11 @@ typedef CRITICAL_SECTION compat_mutex_t;
 #define THREAD_FUNC_RET     return NULL
 #define THREAD_PARAM        void *
 
-static inline void compat_thread_launch(void *(*fn)(void *), void *arg) {
+static inline int compat_thread_launch(void *(*fn)(void *), void *arg) {
     pthread_t t;
-    if (pthread_create(&t, NULL, fn, arg) == 0)
-        pthread_detach(t);
+    if (pthread_create(&t, NULL, fn, arg) != 0) return 0;
+    pthread_detach(t);
+    return 1;
 }
 
 /* Mutex */

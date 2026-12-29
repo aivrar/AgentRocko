@@ -136,16 +136,38 @@ _LESSON_DOCUMENT_MARGIN_BYTES = 768
 
 
 def _retained_headroom(memory_store, capsule_id, check) -> tuple[int, int]:
-    """Wave 19: how many more revisions and bytes the memory store accepts (its caps less the cleanup policies' stop
-    reserve)."""
+    """Wave 19 + Wave 22: how many more revisions and bytes the memory store accepts
+    (minimum of global caps less cleanup reserve and per-capsule quota headroom)."""
     from .memory_maintenance import STOP_RESERVE_BYTES
     rows = _rows(memory_store, "SELECT revisions, bytes, (SELECT COUNT(*) FROM cleanup_policies WHERE next_due_ms "
                  "IS NOT NULL) AS reserved FROM capacity WHERE singleton=1", (), check, capsule_id=capsule_id)
     if not rows:
-        return MAX_REVISIONS, memory_store.max_retained_bytes
-    reserved = int(rows[0]["reserved"])
-    return (MAX_REVISIONS - int(rows[0]["revisions"]) - reserved,
-            memory_store.max_retained_bytes - int(rows[0]["bytes"]) - reserved * STOP_RESERVE_BYTES)
+        global_revs, global_bytes = MAX_REVISIONS, memory_store.max_retained_bytes
+    else:
+        reserved = int(rows[0]["reserved"])
+        global_revs = MAX_REVISIONS - int(rows[0]["revisions"]) - reserved
+        global_bytes = memory_store.max_retained_bytes - int(rows[0]["bytes"]) - reserved * STOP_RESERVE_BYTES
+
+    unlimited = getattr(memory_store, "unlimited_capsule_ids", frozenset())
+    if capsule_id not in unlimited and hasattr(memory_store, "max_capsule_revisions") and hasattr(memory_store, "max_capsule_bytes"):
+        cap_rows = _rows(
+            memory_store,
+            "SELECT "
+            "(SELECT COUNT(*) FROM revisions WHERE capsule_id=?) + "
+            "(SELECT COUNT(*) FROM cleanup_policy_revisions WHERE capsule_id=?) + "
+            "(SELECT COUNT(*) FROM cleanup_runs WHERE capsule_id=?) AS rev_count, "
+            "(SELECT COALESCE(SUM(length(document)), 0) FROM revisions WHERE capsule_id=?) + "
+            "(SELECT COALESCE(SUM(length(document)), 0) FROM cleanup_policy_revisions WHERE capsule_id=?) + "
+            "(SELECT COALESCE(SUM(length(document)), 0) FROM cleanup_runs WHERE capsule_id=?) AS total_bytes",
+            (capsule_id, capsule_id, capsule_id, capsule_id, capsule_id, capsule_id),
+            check,
+            capsule_id=capsule_id,
+        )
+        if cap_rows:
+            cap_revs_left = int(memory_store.max_capsule_revisions) - int(cap_rows[0]["rev_count"])
+            cap_bytes_left = int(memory_store.max_capsule_bytes) - int(cap_rows[0]["total_bytes"])
+            return min(global_revs, cap_revs_left), min(global_bytes, cap_bytes_left)
+    return global_revs, global_bytes
 
 
 def _largest_lesson_bytes(memory_store, capsule_id, lessons, check) -> int:

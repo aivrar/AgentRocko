@@ -40,7 +40,8 @@
         "nemotron_nano_omni",
         "qwen3_omni",
         "qwen_omni_3b",
-        "qwen_omni_7b"
+        "qwen_omni_7b",
+        "yue2"
       ]
     },
     "worker_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"},

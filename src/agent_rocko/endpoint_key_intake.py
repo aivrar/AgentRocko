@@ -1,5 +1,7 @@
 """User-initiated local chat intake; a model never receives or imports the key."""
+import json
 import re
+import stat
 from pathlib import Path
 
 from .application_services import ApplicationServiceError
@@ -47,7 +49,7 @@ def import_chat_keys(manager, context, prompt):
         raise ApplicationServiceError('models.endpoints.local_ui_required', 'Key intake is a direct user action.', status=403)
     if not isinstance(prompt, str) or not 0 < len(prompt.encode()) <= MAX_BYTES:
         raise ValueError('Connection message must be at most 48 KiB')
-    source = prompt
+    file_source = None
     file_match = re.search(r'(?im)^\s*API keys file:\s*(.+?)\s*$', prompt)
     if file_match:
         path = Path(file_match[1].strip('"\'' )).expanduser()
@@ -55,38 +57,58 @@ def import_chat_keys(manager, context, prompt):
         if path.drive == '' and re.match(r'^[A-Za-z]:\\', str(path)):
             raw = str(path)
             path = Path('/mnt') / raw[0].lower() / raw[3:].replace('\\', '/')
-        if not path.is_absolute() or not path.is_file() or path.stat().st_size > MAX_BYTES:
+        if not path.is_absolute():
+            raise ValueError('API keys file must be an existing absolute file up to 48 KiB')
+        try:
+            meta = path.lstat()
+        except OSError:
+            raise ValueError('API keys file must be an existing absolute file up to 48 KiB') from None
+        if (stat.S_ISLNK(meta.st_mode)
+                or (getattr(meta, 'st_file_attributes', 0) & 0x400)
+                or not stat.S_ISREG(meta.st_mode)
+                or meta.st_size > MAX_BYTES):
             raise ValueError('API keys file must be an existing absolute file up to 48 KiB')
         with path.open('rb') as stream:
             data = stream.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
             raise ValueError('API keys file exceeds 48 KiB')
-        source = data.decode('utf-8-sig')
-    variables, assignments = {}, {}
-    for match in re.finditer(r'(?m)^[^\S\r\n]*(?:export[^\S\r\n]+)?([A-Z][A-Z0-9_]*)[^\S\r\n]*=[^\S\r\n]*([^\r\n]+)', source):
-        variables[match[1]] = match[2].strip().strip('"\'')
-        assignments.setdefault(match[1], []).append(variables[match[1]])
-    endpoint_match, custom_found = _custom_secrets(source)
+        file_source = data.decode('utf-8-sig')
+    # SEC-05: Always scan inline prompt keys even when API keys file: is present.
+    scan_sources = (file_source, prompt) if file_source is not None else (prompt,)
+    variables, assignments, file_only_vars = {}, {}, set()
+    for idx, text_source in enumerate(scan_sources):
+        for match in re.finditer(r'(?m)^[^\S\r\n]*(?:export[^\S\r\n]+)?([A-Z][A-Z0-9_]*)[^\S\r\n]*=[^\S\r\n]*([^\r\n]+)', text_source):
+            val = match[2].strip().strip('"\'')
+            variables[match[1]] = val
+            assignments.setdefault(match[1], []).append(val)
+            if file_source is not None and idx == 0:
+                file_only_vars.add((match[1], val))
+    endpoint_match, custom_found = None, []
+    for text_source in scan_sources:
+        cue, found = _custom_secrets(text_source)
+        if found:
+            if endpoint_match is None:
+                endpoint_match = cue
+            custom_found.extend(found)
     if custom_found:
         # Fail closed: every candidate, including repeated ones, must be one secret.
         candidates = set(custom_found)
         for row in hosted_providers():
             candidates.update(v for v in assignments.get(row['key_variable'], ()) if v)
-            if not file_match:
-                candidates.update(m[1] for m in re.finditer(
-                    r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*([^\s`"\']+)', prompt))
+            candidates.update(m[1] for m in re.finditer(
+                r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*([^\s`"\']+)', prompt))
         if len(candidates) > 1:
             raise ValueError('Multiple different API keys found; send one custom endpoint key at a time')
-    selected, unavailable = [], []
+    selected, unavailable, retired_inline_secrets = [], [], []
     for row in hosted_providers():
         provider_values = [v for v in assignments.get(row['key_variable'], ()) if v]
-        if not file_match:
-            provider_values.extend(
-                m[1] for m in re.finditer(
-                    r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*([^\s`"\']+)',
-                    prompt,
-                )
+        inline_labeled = [
+            m[1] for m in re.finditer(
+                r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*([^\s`"\']+)',
+                prompt,
             )
+        ]
+        provider_values.extend(inline_labeled)
         distinct = list(dict.fromkeys(provider_values))
         if len(distinct) > 1:
             raise ValueError(
@@ -94,20 +116,33 @@ def import_chat_keys(manager, context, prompt):
             )
         secret = distinct[0] if distinct else None
         if secret and not row['available']:
-            if not file_match:
+            from_file_only = (
+                file_source is not None
+                and not inline_labeled
+                and (row['key_variable'], secret) in file_only_vars
+                and secret not in prompt
+            )
+            if not from_file_only:
                 raise ValueError('GitHub Models has retired; its key cannot enable inference')
-            unavailable.append({'provider_id':row['provider_id'], 'reason':'Service retired; key not imported.'})
+            unavailable.append({'provider_id': row['provider_id'], 'reason': 'Service retired; key not imported.'})
+            retired_inline_secrets.append(secret)
             continue
         if not secret:
             continue
-        if len(secret) < 12 or len(secret) > 16384 or any(ord(c) < 33 for c in secret):
+        if len(secret) < 12 or len(secret) > 16384 or any(ord(c) < 33 or ord(c) >= 127 for c in secret):
             raise ValueError('An API key must be nonempty single-line text')
         preset = provider_preset(row['provider_id'], account_id=variables.get('CLOUDFLARE_ACCOUNT_ID', ''))
         selected.append((preset, secret))
     # A new compatible service needs no code or provider-specific SDK. Users
     # explicitly identify its origin; intake never guesses where to send a key.
-    custom = {name: re.search(r'(?im)^\s*' + name + r':\s*(.+?)\s*$', source)
-              for name in ('Provider', 'Endpoint', 'API key')}
+    custom = {
+        name: next(
+            (m for text_source in scan_sources
+             if (m := re.search(r'(?im)^\s*' + name + r':\s*(.+?)\s*$', text_source)) is not None),
+            None,
+        )
+        for name in ('Provider', 'Endpoint', 'API key')
+    }
     # A single explicit endpoint cue and key label may also appear in ordinary
     # prose. Do not treat a documentation link elsewhere as a credential target.
     if endpoint_match and custom_found:
@@ -116,39 +151,33 @@ def import_chat_keys(manager, context, prompt):
         provider = normalize_provider(custom['Provider'][1].strip() if custom['Provider'] else provider_for_endpoint(endpoint))
         secret = _bounded_secret(custom_found[0])
         selected = [(preset, value) for preset, value in selected if value != secret]
-        selected.append(({'provider_id':provider, 'endpoint':endpoint, 'key_variable':'CUSTOM_API_KEY'},secret))
+        selected.append(({'provider_id': provider, 'endpoint': endpoint, 'key_variable': 'CUSTOM_API_KEY'}, secret))
     if not selected:
         raise ValueError('No supported key found. Use PROVIDER_API_KEY=value, Groq API key: value, or API keys file: /absolute/path.env')
-    if any(any(ord(char)<33 or ord(char)==127 for char in secret) for _,secret in selected):
+    if any(any(ord(char) < 33 or ord(char) >= 127 for char in secret) for _, secret in selected):
         raise ValueError('An API key must be single-line HTTP header text')
     # Exact retries reuse an equal saved key. A different user-supplied account
     # gets its own reference, preserving every existing connection and version.
     existing = {row['credential_ref']: row for row in manager.credentials.list()}
     planned = []
     for row, secret in selected:
-        if any(old['provider_id']==row['provider_id'] and value==secret and old['endpoint']==row['endpoint']
-               for old,value,_,_ in planned):
+        if any(old['provider_id'] == row['provider_id'] and value == secret and old['endpoint'] == row['endpoint']
+               for old, value, _, _ in planned):
             continue
         reference = next((ref for ref, saved in existing.items()
-            if saved['provider']==row['provider_id'] and saved['base_url']==row['endpoint']
-            and manager.credentials.get_for_endpoint(ref,provider=row['provider_id'],base_url=row['endpoint'])==secret),None)
+            if saved['provider'] == row['provider_id'] and saved['base_url'] == row['endpoint']
+            and manager.credentials.get_for_endpoint(ref, provider=row['provider_id'], base_url=row['endpoint']) == secret), None)
         prior = existing.get(reference)
         if reference is None:
-            used=set(existing)|{ref for _,_,ref,_ in planned}
-            reference=next((row['provider_id']+':chat'+('' if number==1 else str(number))
-                for number in range(1,129) if row['provider_id']+':chat'+('' if number==1 else str(number)) not in used),None)
-            if reference is None or len(used)>=128:
+            used = set(existing) | {ref for _, _, ref, _ in planned}
+            reference = next((row['provider_id'] + ':chat' + ('' if number == 1 else str(number))
+                for number in range(1, 129) if row['provider_id'] + ':chat' + ('' if number == 1 else str(number)) not in used), None)
+            if reference is None or len(used) >= 128:
                 raise ValueError('The saved key limit is reached; remove an unused account in Connections')
         planned.append((row, secret, reference, prior))
+    # SEC-05: Build and size-validate the scrubbed prompt (including notice & unavailable) BEFORE any vault writes.
     result, cleaned = [], prompt
-    def check_active():
-        if context.cancelled() or context.deadline_expired():
-            raise ApplicationServiceError('models.endpoints.cancelled', 'Key intake cancelled.', status=409)
-    for row, secret, reference, prior in planned:
-        if context.cancelled() or context.deadline_expired():
-            raise ApplicationServiceError('models.endpoints.cancelled', 'Key intake cancelled.', status=409)
-        if prior is None:
-            manager.credentials.save(row['provider_id'], reference.split(':',1)[1], secret, base_url=row['endpoint'], expected_version=None, before_commit=check_active)
+    for row, secret, reference, _prior in planned:
         cleaned = re.sub(r'(?m)^[^\S\r\n]*(?:export[^\S\r\n]+)?' + re.escape(row['key_variable']) + r'[^\S\r\n]*=[^\S\r\n]*[^\r\n]+',
                          row['provider_id'] + ' saved credential: ' + reference, cleaned)
         cleaned = re.sub(r'(?i)\b' + re.escape(row['provider_id']) + r'\s+(?:API\s+)?key\s*:\s*' + re.escape(secret),
@@ -161,13 +190,23 @@ def import_chat_keys(manager, context, prompt):
             cleaned = _NEW.sub(rewrite_new, cleaned)
         cleaned = cleaned.replace(secret, '[saved API key]')
         result.append({'provider_id': row['provider_id'], 'endpoint': row['endpoint'], 'credential_ref': reference})
+    for secret in retired_inline_secrets:
+        cleaned = cleaned.replace(secret, '[unavailable API key]')
     if file_match:
         cleaned = cleaned.replace(file_match[0], 'API keys imported from the user-selected file.')
     notice = '\n\n[Connection intake: keys saved in the encrypted vault before model dispatch. Use these credential references, never ask for the key again: '
-    import json
     cleaned += notice + json.dumps(result, separators=(',', ':')) + '. Check the connection with endpoints.check before saving it or claiming readiness. Use its verified model; on failure follow its diagnosis and official docs instead of guessing. Save only the connections requested and preserve the current main model unless asked. Account balance is unknown until verified.]'
-    if len(cleaned.encode()) > MAX_BYTES:
-        raise ValueError('Connection message exceeds its limit after intake')
     if unavailable:
         cleaned += '\nUnavailable providers (not imported): ' + json.dumps(unavailable)
-    return {'schema_version': 1, 'prompt': cleaned, 'credentials': result, 'secret_included': False, 'unavailable_providers':unavailable}
+    if len(cleaned.encode('utf-8')) > MAX_BYTES:
+        raise ValueError('Connection message exceeds its limit after intake')
+
+    def check_active():
+        if context.cancelled() or context.deadline_expired():
+            raise ApplicationServiceError('models.endpoints.cancelled', 'Key intake cancelled.', status=409)
+    for row, secret, reference, prior in planned:
+        if context.cancelled() or context.deadline_expired():
+            raise ApplicationServiceError('models.endpoints.cancelled', 'Key intake cancelled.', status=409)
+        if prior is None:
+            manager.credentials.save(row['provider_id'], reference.split(':', 1)[1], secret, base_url=row['endpoint'], expected_version=None, before_commit=check_active)
+    return {'schema_version': 1, 'prompt': cleaned, 'credentials': result, 'secret_included': False, 'unavailable_providers': unavailable}

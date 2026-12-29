@@ -1153,8 +1153,22 @@ def build_omni_management_application_service_binding(
                     ApplicationServiceError,
                     TypeError,
                     ValueError,
+                ) as error:
+                    raise ApplicationServiceError(
+                        "omni.unload_unverified",
+                        f"Post-unload status verification failed for {worker_id}: {error}",
+                        status=503,
+                    ) from None
+                if (
+                    not isinstance(post_status, Mapping)
+                    or post_status.get("state") != "ready"
+                    or ("loaded" in post_status and post_status.get("loaded") is not False)
                 ):
-                    post_status = None
+                    raise ApplicationServiceError(
+                        "omni.unload_unverified",
+                        f"Post-unload status for {worker_id} did not confirm an unloaded ready worker",
+                        status=503,
+                    )
                 receipt_worker_id = unloaded.get("worker_id")
                 if not isinstance(receipt_worker_id, str) or not receipt_worker_id:
                     receipt_worker_id = worker_id

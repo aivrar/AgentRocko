@@ -129,14 +129,41 @@ static int shell_launch(wsl_state_t *state) {
     }
     SetHandleInformation(stdout_read, HANDLE_FLAG_INHERIT, 0);
 
-    /* Launch wsl.exe with CREATE_NO_WINDOW to prevent visible console.
+    /* Launch System32\wsl.exe with CREATE_NO_WINDOW to prevent visible console.
      * We use CreateProcessW instead of WslLaunch so we can control
      * the window flags — WslLaunch always shows a console. */
-    wchar_t cmdline[512];
-    _snwprintf(cmdline, 512,
-        L"wsl.exe -d %s -- /bin/bash --norc --noprofile",
-        state->distro_name);
-    cmdline[511] = L'\0';
+    if (!state->distro_name[0]) {
+        CloseHandle(stdin_read); CloseHandle(stdin_write);
+        CloseHandle(stdout_read); CloseHandle(stdout_write);
+        wsl_set_error(state, "Invalid empty WSL distribution name");
+        return -1;
+    }
+    for (const wchar_t *p = state->distro_name; *p; p++) {
+        wchar_t c = *p;
+        int ok_ch = (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+                    (c >= L'0' && c <= L'9') || c == L'.' || c == L'_' || c == L'-';
+        if (!ok_ch) {
+            CloseHandle(stdin_read); CloseHandle(stdin_write);
+            CloseHandle(stdout_read); CloseHandle(stdout_write);
+            wsl_set_error(state, "Invalid WSL distribution name");
+            return -1;
+        }
+    }
+    wchar_t wsl_exe[MAX_PATH];
+    UINT sys_len = GetSystemDirectoryW(wsl_exe, MAX_PATH);
+    if (sys_len == 0 || sys_len + 9 >= MAX_PATH) {
+        CloseHandle(stdin_read); CloseHandle(stdin_write);
+        CloseHandle(stdout_read); CloseHandle(stdout_write);
+        wsl_set_error(state, "Could not resolve System32\\wsl.exe");
+        return -1;
+    }
+    wcscpy(wsl_exe + sys_len, L"\\wsl.exe");
+
+    wchar_t cmdline[MAX_PATH + 512];
+    _snwprintf(cmdline, MAX_PATH + 512,
+        L"\"%ls\" -d %ls -- /bin/bash --norc --noprofile",
+        wsl_exe, state->distro_name);
+    cmdline[MAX_PATH + 511] = L'\0';
 
     STARTUPINFOW si = {0};
     si.cb = sizeof(si);
@@ -147,7 +174,7 @@ static int shell_launch(wsl_state_t *state) {
     si.wShowWindow = SW_HIDE;
 
     PROCESS_INFORMATION pi = {0};
-    BOOL ok = CreateProcessW(NULL, cmdline, NULL, NULL, TRUE,
+    BOOL ok = CreateProcessW(wsl_exe, cmdline, NULL, NULL, TRUE,
                               CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
 
     /* Close child-side handles */
@@ -333,18 +360,40 @@ static linux_error_t wsl_start(linux_backend_t *self,
                 snprintf(install_dir, sizeof(install_dir), "%s\\wsl", exe_dir);
                 CreateDirectoryA(install_dir, NULL);
 
-                char import_cmd[MAX_PATH * 3];
-                snprintf(import_cmd, sizeof(import_cmd),
-                    "wsl.exe --import %s \"%s\" \"%s\"",
-                    name, install_dir, base_path);
+                wchar_t wsl_exe[MAX_PATH];
+                UINT sys_len = GetSystemDirectoryW(wsl_exe, MAX_PATH);
+                wchar_t w_install_dir[MAX_PATH] = L"";
+                wchar_t w_base_path[MAX_PATH] = L"";
+                MultiByteToWideChar(CP_ACP, 0, install_dir, -1, w_install_dir, MAX_PATH);
+                MultiByteToWideChar(CP_ACP, 0, base_path, -1, w_base_path, MAX_PATH);
 
-                STARTUPINFOA si = {0};
+                int name_valid = state->distro_name[0] != L'\0';
+                for (const wchar_t *p = state->distro_name; name_valid && *p; p++) {
+                    wchar_t c = *p;
+                    if (!((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+                          (c >= L'0' && c <= L'9') || c == L'.' || c == L'_' || c == L'-'))
+                        name_valid = 0;
+                }
+                if (!name_valid || sys_len == 0 || sys_len + 9 >= MAX_PATH) {
+                    wsl_set_error(state,
+                        "Failed to resolve System32\\wsl.exe or invalid distribution name '%s'.", name);
+                    return LINUX_ERR_START_FAILED;
+                }
+                wcscpy(wsl_exe + sys_len, L"\\wsl.exe");
+
+                wchar_t import_cmd[MAX_PATH * 4];
+                _snwprintf(import_cmd, MAX_PATH * 4,
+                    L"\"%ls\" --import %ls \"%ls\" \"%ls\"",
+                    wsl_exe, state->distro_name, w_install_dir, w_base_path);
+                import_cmd[MAX_PATH * 4 - 1] = L'\0';
+
+                STARTUPINFOW si = {0};
                 si.cb = sizeof(si);
                 si.dwFlags = STARTF_USESHOWWINDOW;
                 si.wShowWindow = SW_HIDE;
                 PROCESS_INFORMATION pi = {0};
 
-                BOOL ok = CreateProcessA(NULL, import_cmd, NULL, NULL, FALSE,
+                BOOL ok = CreateProcessW(wsl_exe, import_cmd, NULL, NULL, FALSE,
                                          CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
                 if (ok) {
                     WaitForSingleObject(pi.hProcess, 600000); /* 10 min for large rootfs */
@@ -543,12 +592,26 @@ static linux_error_t wsl_exec(linux_backend_t *self,
                 break;
             }
 
-            /* Look for start marker (skip everything before it) */
+            /* Look for start marker (binary scan so NUL bytes in output cannot hide it) */
             if (!found_start) {
-                char *sp = strstr(output.data, start_marker);
+                size_t sm_len = strlen(start_marker);
+                char *sp = NULL;
+                if (output.len >= sm_len) {
+                    const char *cur = output.data;
+                    const char *limit = output.data + output.len - sm_len + 1;
+                    while (cur < limit) {
+                        const char *hit = (const char *)memchr(cur, start_marker[0], (size_t)(limit - cur));
+                        if (!hit) break;
+                        if (memcmp(hit, start_marker, sm_len) == 0) {
+                            sp = (char *)hit;
+                            break;
+                        }
+                        cur = hit + 1;
+                    }
+                }
                 if (sp) {
-                    sp += strlen(start_marker);
-                    if (*sp == '\n') sp++;
+                    sp += sm_len;
+                    if ((size_t)(sp - output.data) < output.len && *sp == '\n') sp++;
                     size_t skip = (size_t)(sp - output.data);
                     memmove(output.data, sp, output.len - skip + 1);
                     output.len -= skip;
@@ -556,12 +619,52 @@ static linux_error_t wsl_exec(linux_backend_t *self,
                 }
             }
 
-            /* Look for end marker */
+            /* Look for end marker and require full closing "__" delimiter before parsing exit code */
             if (found_start) {
-                char *ep = strstr(output.data, end_prefix);
+                size_t ep_len = strlen(end_prefix);
+                char *ep = NULL;
+                if (output.len >= ep_len + 2) {
+                    const char *cur = output.data;
+                    const char *limit = output.data + output.len - ep_len + 1;
+                    while (cur < limit) {
+                        const char *hit = (const char *)memchr(cur, end_prefix[0], (size_t)(limit - cur));
+                        if (!hit) break;
+                        if (memcmp(hit, end_prefix, ep_len) == 0) {
+                            const char *code_start = hit + ep_len;
+                            size_t tail_len = output.len - (size_t)(code_start - output.data);
+                            const char *close_cur = code_start;
+                            const char *close_lim = code_start + (tail_len >= 2 ? tail_len - 1 : 0);
+                            const char *close_hit = NULL;
+                            while (close_cur < close_lim) {
+                                const char *u = (const char *)memchr(close_cur, '_', (size_t)(close_lim - close_cur));
+                                if (!u) break;
+                                if (u[1] == '_') {
+                                    close_hit = u;
+                                    break;
+                                }
+                                close_cur = u + 1;
+                            }
+                            if (close_hit && close_hit > code_start) {
+                                /* Parse exact integer between end_prefix and closing "__" */
+                                char code_buf[32];
+                                size_t digits = (size_t)(close_hit - code_start);
+                                if (digits < sizeof(code_buf)) {
+                                    memcpy(code_buf, code_start, digits);
+                                    code_buf[digits] = '\0';
+                                    char *endptr = NULL;
+                                    long parsed = strtol(code_buf, &endptr, 10);
+                                    if (endptr == code_buf + digits) {
+                                        cmd_exit_code = (int)parsed;
+                                        ep = (char *)hit;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        cur = hit + 1;
+                    }
+                }
                 if (ep) {
-                    char *code_str = ep + strlen(end_prefix);
-                    cmd_exit_code = atoi(code_str);
                     /* Truncate output at marker */
                     *ep = '\0';
                     output.len = (size_t)(ep - output.data);

@@ -14,6 +14,62 @@ from .rocko_apps_host import RockoAppsHost
 
 _HOST_UNAVAILABLE_REASON = "Rocko Apps host is not enabled in this runtime"
 
+APPS_ACTION_NAMES = frozenset(
+    {
+        "preflight",
+        "install_preview",
+        "install",
+        "update",
+        "scaffold",
+        "wrap_github",
+        "enable",
+        "disable",
+        "remove",
+        "invoke",
+        "start_job",
+        "cancel_job",
+        "promote_artifact",
+        "search_github",
+        "publish_preview",
+        "publish",
+    }
+)
+
+
+def _require_fields(
+    payload: Mapping[str, Any],
+    *,
+    required: set[str],
+    optional: set[str] = set(),
+) -> None:
+    if not isinstance(payload, Mapping):
+        raise RockoAppError("apps.invalid_request", "request must be an object", status=400)
+    fields = set(payload)
+    missing = sorted(required - fields)
+    unexpected = sorted(fields - (required | optional))
+    if missing or unexpected:
+        parts: list[str] = []
+        if missing:
+            parts.append(f"missing required fields: {', '.join(missing)}")
+        if unexpected:
+            parts.append(f"unsupported fields: {', '.join(unexpected)}")
+        raise RockoAppError(
+            "apps.invalid_request",
+            f"request fields are invalid ({'; '.join(parts)})",
+            status=400,
+        )
+
+
+def _is_local_first_party_ui(context: ApplicationServiceContext) -> bool:
+    principal = context.principal
+    return (
+        bool(principal.authenticated)
+        and not principal.remote
+        and principal.transport == "http"
+        and principal.principal_id.startswith("first-party-ui:")
+        and context.mediated_workload_id is None
+    )
+
 
 def _translate(exc: Exception) -> ApplicationServiceError:
     if isinstance(exc, ApplicationServiceError):
@@ -79,9 +135,12 @@ def build_rocko_apps_application_service_bindings(
                 "apps.unavailable", _HOST_UNAVAILABLE_REASON, status=503
             )
         try:
+            if not isinstance(payload, Mapping):
+                raise RockoAppError("apps.invalid_request", "request must be an object")
             action = str(payload.get("action") or "").strip()
             app_id = payload.get("app_id")
             if action == "jobs":
+                _require_fields(payload, required={"action", "app_id"}, optional={"limit"})
                 if not app_id:
                     raise RockoAppError("apps.invalid_request", "app_id is required for action=jobs")
                 return host.list_jobs(
@@ -89,16 +148,24 @@ def build_rocko_apps_application_service_bindings(
                     limit=_optional_int(payload.get("limit"), "limit") or 25,
                 )
             if action == "job":
+                _require_fields(payload, required={"action", "app_id", "job_id"})
                 job_id = str(payload.get("job_id") or "").strip()
                 if not app_id or not job_id:
                     raise RockoAppError("apps.invalid_request", "app_id and job_id are required for action=job")
                 return host.get_job(app_id=str(app_id), job_id=job_id)
+            if action == "bundled":
+                _require_fields(payload, required={"action"})
+                return {"bundled_apps": host.list_bundled_apps()}
+            if action:
+                raise RockoAppError("apps.invalid_request", f"Unsupported apps.read action: {action!r}")
+            _require_fields(payload, required=set(), optional={"action", "app_id", "since_revision"})
             if app_id:
                 since_rev = _optional_int(payload.get("since_revision"), "since_revision")
                 return host.get_app(str(app_id), since_revision=since_rev)
-            if action == "bundled":
-                return {"bundled_apps": host.list_bundled_apps()}
-            return host.list_apps()
+            listed = host.list_apps()
+            if context.principal.remote:
+                listed = {k: v for k, v in listed.items() if k != "apps_root"}
+            return listed
         except Exception as exc:
             raise _translate(exc) from None
 
@@ -111,10 +178,24 @@ def build_rocko_apps_application_service_bindings(
                 "apps.unavailable", _HOST_UNAVAILABLE_REASON, status=503
             )
         try:
+            if not isinstance(payload, Mapping):
+                raise RockoAppError("apps.invalid_request", "request must be an object")
             action = str(payload.get("action") or "").strip()
             principal_id = str(context.principal.principal_id or "local")
 
             if action in {"preflight", "install_preview"}:
+                _require_fields(
+                    payload,
+                    required={"action"},
+                    optional={
+                        "source_kind",
+                        "bundled_app_id",
+                        "local_path",
+                        "repo_url",
+                        "source",
+                        "ref",
+                    },
+                )
                 source_kind = str(payload.get("source_kind") or "").strip()
                 if not source_kind:
                     if payload.get("bundled_app_id"):
@@ -123,6 +204,12 @@ def build_rocko_apps_application_service_bindings(
                         source_kind = "local"
                     else:
                         source_kind = "github"
+                if (source_kind == "local" or payload.get("local_path")) and not _is_local_first_party_ui(context):
+                    raise RockoAppError(
+                        "apps.forbidden",
+                        "Local filesystem app staging requires the local first-party UI",
+                        status=403,
+                    )
                 return host.preflight(
                     source_kind=source_kind,
                     principal_id=principal_id,
@@ -142,6 +229,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "install":
+                _require_fields(
+                    payload,
+                    required={"action"},
+                    optional={"plan_id", "bundled_app_id", "install_packages"},
+                )
                 plan_id = str(payload.get("plan_id") or "").strip()
                 if not plan_id and payload.get("bundled_app_id"):
                     plan = host.preflight(
@@ -164,6 +256,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "update":
+                _require_fields(
+                    payload,
+                    required={"action", "plan_id"},
+                    optional={"install_packages"},
+                )
                 plan_id = str(payload.get("plan_id") or "").strip()
                 if not plan_id:
                     raise RockoAppError(
@@ -179,6 +276,18 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "scaffold":
+                _require_fields(
+                    payload,
+                    required={"action", "app_id"},
+                    optional={
+                        "name",
+                        "description",
+                        "tier",
+                        "uses_rocko_components",
+                        "python_requirements",
+                        "isolate_from_shared",
+                    },
+                )
                 return host.scaffold_app(
                     app_id=str(payload.get("app_id") or ""),
                     name=str(payload.get("name") or ""),
@@ -193,6 +302,16 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "wrap_github":
+                _require_fields(
+                    payload,
+                    required={"action", "app_id", "repo_url"},
+                    optional={
+                        "name",
+                        "upstream_commit",
+                        "isolate_from_shared",
+                        "python_requirements",
+                    },
+                )
                 return host.wrap_github_repo(
                     app_id=str(payload.get("app_id") or ""),
                     name=str(payload.get("name") or ""),
@@ -210,6 +329,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action in ("enable", "disable"):
+                _require_fields(
+                    payload,
+                    required={"action", "app_id"},
+                    optional={"enabled", "expected_revision"},
+                )
                 default_enabled = action == "enable"
                 return host.enable(
                     app_id=str(payload.get("app_id") or ""),
@@ -222,6 +346,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "remove":
+                _require_fields(
+                    payload,
+                    required={"action", "app_id"},
+                    optional={"expected_revision", "keep_data"},
+                )
                 return host.remove(
                     app_id=str(payload.get("app_id") or ""),
                     expected_revision=_optional_int(
@@ -231,6 +360,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "invoke":
+                _require_fields(
+                    payload,
+                    required={"action", "app_id", "tool"},
+                    optional={"arguments", "expected_revision"},
+                )
                 return host.invoke(
                     app_id=str(payload.get("app_id") or ""),
                     tool=str(payload.get("tool") or ""),
@@ -244,6 +378,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "start_job":
+                _require_fields(
+                    payload,
+                    required={"action", "app_id", "tool"},
+                    optional={"arguments", "timeout_seconds", "gpu_device", "gpu_vram_mb"},
+                )
                 raw_timeout = payload.get("timeout_seconds")
                 timeout_s = float(raw_timeout) if raw_timeout not in (None, "") else None
                 return host.start_job(
@@ -261,12 +400,18 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "cancel_job":
+                _require_fields(payload, required={"action", "app_id", "job_id"})
                 return host.cancel_job(
                     app_id=str(payload.get("app_id") or ""),
                     job_id=str(payload.get("job_id") or ""),
                 )
 
             if action == "promote_artifact":
+                _require_fields(
+                    payload,
+                    required={"action", "app_id", "relative_path"},
+                    optional={"media_type", "title", "description", "operation_id"},
+                )
                 raw_rel = payload.get("relative_path")
                 return host.promote_artifact(
                     app_id=str(payload.get("app_id") or ""),
@@ -279,6 +424,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "search_github":
+                _require_fields(
+                    payload,
+                    required={"action"},
+                    optional={"query", "topic", "page", "limit"},
+                )
                 return host.search_github_apps(
                     query=str(payload.get("query") or ""),
                     topic=str(payload.get("topic") or "agent-rocko-app"),
@@ -287,6 +437,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "publish_preview":
+                _require_fields(
+                    payload,
+                    required={"action", "app_id"},
+                    optional={"repo_name", "description", "visibility"},
+                )
                 return host.publish_preview(
                     app_id=str(payload.get("app_id") or ""),
                     repo_name=(
@@ -301,6 +456,11 @@ def build_rocko_apps_application_service_bindings(
                 )
 
             if action == "publish":
+                _require_fields(
+                    payload,
+                    required={"action", "app_id"},
+                    optional={"repo_name", "description", "visibility"},
+                )
                 return host.publish(
                     app_id=str(payload.get("app_id") or ""),
                     repo_name=(
@@ -339,8 +499,13 @@ def build_rocko_apps_application_service_bindings(
 
     return (
         ApplicationServiceBinding("apps.read", read, lambda: status("apps.read")),
-        ApplicationServiceBinding("apps.actions", actions, lambda: status("apps.actions")),
+        ApplicationServiceBinding(
+            "apps.actions",
+            actions,
+            lambda: status("apps.actions"),
+            actions=APPS_ACTION_NAMES,
+        ),
     )
 
 
-__all__ = ["build_rocko_apps_application_service_bindings"]
+__all__ = ["APPS_ACTION_NAMES", "build_rocko_apps_application_service_bindings"]

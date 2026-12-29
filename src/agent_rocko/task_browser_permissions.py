@@ -41,10 +41,17 @@ def _verify_session_lineage(fabric, context, payload, reserved_hashes, *, requir
         principal=ApplicationPrincipal.internal(context.principal.principal_id, ('browser:control',)),
     )
     result = registry.invoke('browser.control', read_context, {'action': 'session.list'})
-    if not result.ok:
+    if not result.ok or not isinstance(result.result, dict):
+        return False
+    sessions = result.result.get('sessions')
+    if not isinstance(sessions, list):
         return False
     session = next(
-        (s for s in result.result['sessions'] if s['session_id'] == payload.get('session_id')),
+        (
+            s
+            for s in sessions
+            if isinstance(s, dict) and s.get('session_id') == payload.get('session_id')
+        ),
         None,
     )
     if session is None:
@@ -61,34 +68,42 @@ def _verify_session_lineage(fabric, context, payload, reserved_hashes, *, requir
     completed = [e for e in events if e.event_type == 'mediated_tool.succeeded']
     if len(completed) != 1:
         return False
-    _, invocation, receipt = ExecutionSourceReader(fabric.event_store, fabric.artifact_store)._tool(completed[0])
-    arguments = invocation.arguments
-    if 'payload' in arguments:
-        from .structured_application_inputs import legacy_arguments
-        arguments = legacy_arguments(arguments, limit=4096)
-    if (
-        receipt is None
-        or invocation.tool_id != 'application.browser.control.effects'
-        or invocation.invocation_sha256 not in reserved_hashes
-    ):
+    try:
+        _, invocation, receipt = ExecutionSourceReader(fabric.event_store, fabric.artifact_store)._tool(completed[0])
+        arguments = invocation.arguments
+        if 'payload' in arguments:
+            from .structured_application_inputs import legacy_arguments
+            arguments = legacy_arguments(arguments, limit=4096)
+        if (
+            receipt is None
+            or invocation.tool_id != 'application.browser.control.effects'
+            or invocation.invocation_sha256 not in reserved_hashes
+        ):
+            return False
+        open_payload = json.loads(arguments['payload_json'])
+        if not isinstance(open_payload, dict) or open_payload.get('action') != 'session.open':
+            return False
+        if require_mode == 'unrestricted' and open_payload.get('policy') != 'unrestricted':
+            return False
+        artifact = receipt.result_artifact
+        if artifact is None or artifact.size_bytes > 32 * 1024:
+            return False
+        raw = fabric.artifact_store.read(artifact)
+        if hashlib.sha256(raw).hexdigest() != artifact.sha256:
+            return False
+        saved = json.loads(raw)
+        if not isinstance(saved, dict):
+            return False
+        saved_result = saved.get('result')
+        if not isinstance(saved_result, dict):
+            return False
+        return (
+            saved.get('ok') is True
+            and saved_result.get('session_id') == session['session_id']
+            and saved_result.get('created_request_id') == request
+        )
+    except (KeyError, TypeError, ValueError, RecursionError, AttributeError):
         return False
-    open_payload = json.loads(arguments['payload_json'])
-    if open_payload.get('action') != 'session.open':
-        return False
-    if require_mode == 'unrestricted' and open_payload.get('policy') != 'unrestricted':
-        return False
-    artifact = receipt.result_artifact
-    if artifact is None or artifact.size_bytes > 32 * 1024:
-        return False
-    raw = fabric.artifact_store.read(artifact)
-    if hashlib.sha256(raw).hexdigest() != artifact.sha256:
-        return False
-    saved = json.loads(raw)
-    return (
-        saved.get('ok') is True
-        and saved.get('result', {}).get('session_id') == session['session_id']
-        and saved['result'].get('created_request_id') == request
-    )
 
 
 def permits(fabric, context, payload, options, reserved_hashes):

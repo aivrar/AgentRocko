@@ -125,6 +125,8 @@ int ar_index_parse(const char *text, size_t size, ar_index *index) {
         int parts = 0;
         for (int p = 0; p < index->part_count; p++) {
             if (strcmp(index->parts[p].layer, layer->id) == 0) {
+                if (index->parts[p].bytes > UINT64_MAX - total)
+                    return ar_fail("layer %s part sizes overflow", layer->id);
                 total += index->parts[p].bytes;
                 parts++;
             }

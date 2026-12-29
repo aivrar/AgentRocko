@@ -46,6 +46,21 @@ STRESS_PHASE = "rapid_switching"
 UNCLASSIFIED_PHASE = "unclassified"
 MAX_EVIDENCE_BYTES = 1024 * 1024
 
+def _portable_temp_dir() -> str | None:
+    candidate = os.environ.get("AR_TEMP_DIR") or os.environ.get("TEMP")
+    if candidate and not candidate.lstrip().upper().startswith("C:"):
+        Path(candidate).mkdir(parents=True, exist_ok=True)
+        return candidate
+    if SOURCE_ROOT.drive and not SOURCE_ROOT.drive.upper().startswith("C:"):
+        fallback = Path(f"{SOURCE_ROOT.drive}/AgentRocko_tmp/temp")
+        fallback.mkdir(parents=True, exist_ok=True)
+        return str(fallback)
+    if candidate:
+        Path(candidate).mkdir(parents=True, exist_ok=True)
+        return candidate
+    return None
+
+
 EXPECTED_NAVIGATION = (
     ("welcome", "Welcome", ("start",)),
     ("home", "Home", ("overview",)),
@@ -75,6 +90,7 @@ EXPECTED_NAVIGATION = (
     ),
     ("media", "Media", ("library", "player", "lineage")),
     ("projects", "Projects", ("all", "video", "deliverables")),
+    ("apps", "Apps", ("installed", "discover", "publish")),
     (
         "models",
         "Models",
@@ -83,8 +99,8 @@ EXPECTED_NAVIGATION = (
             "library",
             "install",
             "load",
-            "lmstudio",
             "loaded",
+            "lmstudio",
             "routes",
             "connections",
             "capacity",
@@ -1780,7 +1796,7 @@ def best_effort_ui_shutdown(page: Page | None) -> None:
             if toggle.count() == 1:
                 toggle.click(timeout=2_000)
         shutdown_open.click(timeout=3_000)
-        page.get_by_role("button", name="Stop everything", exact=True).click(
+        page.get_by_role("button", name="Shut down", exact=True).click(
             timeout=3_000
         )
         wait_for_listener_close(20)
@@ -1790,7 +1806,8 @@ def best_effort_ui_shutdown(page: Page | None) -> None:
 
 def safe_remove_replay_root(replay_root: Path) -> None:
     resolved = replay_root.resolve()
-    temporary_root = Path(tempfile.gettempdir()).resolve()
+    configured_temp = _portable_temp_dir()
+    temporary_root = Path(configured_temp or tempfile.gettempdir()).resolve()
     require(
         resolved.parent == temporary_root
         and resolved.name.startswith("agent-rocko-full-ui-qualification-"),
@@ -1889,7 +1906,10 @@ def main() -> int:
     try:
         if not args.attach:
             replay_root = Path(
-                tempfile.mkdtemp(prefix="agent-rocko-full-ui-qualification-")
+                tempfile.mkdtemp(
+                    prefix="agent-rocko-full-ui-qualification-",
+                    dir=_portable_temp_dir(),
+                )
             ).resolve()
             checkpoint = replay_root / "state" / "repository-slice.json"
             initialize_fresh_state(replay_root, checkpoint)

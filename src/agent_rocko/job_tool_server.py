@@ -641,7 +641,8 @@ class JobToolServer:
         listener.settimeout(0.2)
         self._listener = listener
         thread = threading.Thread(target=self._accept, name="ar-job-tools", daemon=True)
-        self._threads.append(thread)
+        with self._lock:
+            self._threads.append(thread)
         thread.start()
 
     def stop(self, timeout: float = 15.0) -> None:
@@ -654,8 +655,10 @@ class JobToolServer:
                 self._listener.close()
             except OSError:
                 pass
+        with self._lock:
+            threads = list(self._threads)
         ends = time.monotonic() + timeout
-        for thread in list(self._threads):
+        for thread in threads:
             thread.join(max(0.0, ends - time.monotonic()))
         if self._uncancelled is not None:  # Fix 2b: once more; if it fails again the record stays for a later look.
             self._cancel(self._uncancelled, {})
@@ -692,9 +695,17 @@ class JobToolServer:
                                  "The job's tool socket stopped accepting connections; the job gets no new tool calls.",
                                  component="job_tool_server", error=noted, code="accept_failed")
                 return
-            pid, uid, gid = struct.unpack("3i", connection.getsockopt(
-                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+            try:
+                pid, uid, gid = struct.unpack("3i", connection.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+            except OSError:
+                try:
+                    connection.close()
+                except OSError:
+                    pass
+                continue
             with self._lock:
+                self._threads = [t for t in self._threads if t.is_alive()]
                 full = len(self._connections) >= MAX_CONNECTIONS
                 if uid == os.getuid() and not full:
                     self._connections.add(connection)
@@ -703,7 +714,8 @@ class JobToolServer:
                 continue
             thread = threading.Thread(target=self._serve, args=(_Connection(connection),),
                                       name="ar-job-tools-call", daemon=True)
-            self._threads.append(thread)
+            with self._lock:
+                self._threads.append(thread)
             thread.start()
 
     def _serve(self, connection: "_Connection") -> None:
@@ -1232,10 +1244,16 @@ class _Connection:
     """One CLI's connection: lines in, replies out. While a call is running, poll() reads what the CLI sends
     meanwhile: a cancel of that call is reported, other messages wait their turn, and a closed socket is reported."""
 
+    MAX_QUEUED_LINES = 64
+    MAX_QUEUED_BYTES = 2 * 1024 * 1024
+    _UNPARSED = object()
+
     def __init__(self, sock: socket.socket) -> None:
         self.socket = sock
         self.buffer = bytearray()
         self.lines: deque[bytes] = deque()
+        self._parsed_lines: deque[Any] = deque()
+        self._queued_bytes = 0
         self.closed = False
 
     def _read(self, timeout: float) -> None:
@@ -1255,8 +1273,19 @@ class _Connection:
         while b"\n" in self.buffer:
             line, _, rest = bytes(self.buffer).partition(b"\n")
             self.buffer = bytearray(rest)
+            if len(line) > MAX_LINE:
+                self.closed = True
+                return
             if line.strip():
+                if (
+                    len(self.lines) >= self.MAX_QUEUED_LINES
+                    or self._queued_bytes + len(line) > self.MAX_QUEUED_BYTES
+                ):
+                    self.closed = True
+                    return
                 self.lines.append(line)
+                self._parsed_lines.append(self._UNPARSED)
+                self._queued_bytes += len(line)
         if len(self.buffer) > MAX_LINE:
             self.closed = True  # A message past the bound: the connection ends.
 
@@ -1264,20 +1293,31 @@ class _Connection:
         if not self.lines:
             self._read(timeout)
         if self.lines:
-            return self.lines.popleft()
+            line = self.lines.popleft()
+            if self._parsed_lines:
+                self._parsed_lines.popleft()
+            self._queued_bytes = max(0, self._queued_bytes - len(line))
+            return line
         return _CLOSED if self.closed else None
 
     def poll(self, identity: Any) -> str | None:
         """'cancelled' when the CLI cancelled request `identity`, 'cut_short' when it went away, else None."""
         self._read(0)
-        for line in list(self.lines):
-            try:
-                message = json.loads(line)
-            except (ValueError, UnicodeDecodeError):
-                continue
-            if (isinstance(message, dict) and message.get("method") == "notifications/cancelled"
-                    and isinstance(message.get("params"), dict) and message["params"].get("requestId") == identity):
-                self.lines.remove(line)
+        while len(self._parsed_lines) < len(self.lines):
+            self._parsed_lines.append(self._UNPARSED)
+        for idx, line in enumerate(list(self.lines)):
+            parsed = self._parsed_lines[idx]
+            if parsed is self._UNPARSED:
+                try:
+                    parsed = json.loads(line)
+                except (ValueError, UnicodeDecodeError):
+                    parsed = None
+                self._parsed_lines[idx] = parsed
+            if (isinstance(parsed, dict) and parsed.get("method") == "notifications/cancelled"
+                    and isinstance(parsed.get("params"), dict) and parsed["params"].get("requestId") == identity):
+                del self.lines[idx]
+                del self._parsed_lines[idx]
+                self._queued_bytes = max(0, self._queued_bytes - len(line))
                 return "cancelled"
         return "cut_short" if self.closed else None
 
@@ -1285,6 +1325,7 @@ class _Connection:
         if self.closed:
             return False
         try:
+            self.socket.settimeout(5.0)
             self.socket.sendall(json.dumps(reply, separators=(",", ":")).encode("utf-8") + b"\n")
             return True
         except OSError:

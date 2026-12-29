@@ -9,6 +9,7 @@ lean installation without the optional component remains green.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -50,8 +51,26 @@ def _vector(
     )
 
 
+def _portable_temp_dir() -> str | None:
+    candidate = os.environ.get("AR_TEMP_DIR") or os.environ.get("TEMP")
+    if candidate and not candidate.lstrip().upper().startswith("C:"):
+        Path(candidate).mkdir(parents=True, exist_ok=True)
+        return candidate
+    if ROOT.drive and not ROOT.drive.upper().startswith("C:"):
+        fallback = Path(f"{ROOT.drive}/AgentRocko_tmp/temp")
+        fallback.mkdir(parents=True, exist_ok=True)
+        return str(fallback)
+    if candidate:
+        Path(candidate).mkdir(parents=True, exist_ok=True)
+        return candidate
+    return None
+
+
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="ar-browser-qualification-") as root:
+    with tempfile.TemporaryDirectory(
+        prefix="ar-browser-qualification-",
+        dir=_portable_temp_dir(),
+    ) as root:
         state_root = Path(root)
         resource_broker = GlobalResourceBroker(
             state_root / "resources.sqlite3",

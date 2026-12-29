@@ -384,7 +384,7 @@ class LMStudioManagement:
             raise ValueError("instance_id must be an explicit bounded identifier")
         _validate(ttl_seconds, load_options(model_type)["ttl_seconds"], "ttl_seconds")
         config = validate_load_config(config, model_type, full_sdk=self.extended_sdk is not None)
-        if "contextLength" not in config:
+        if "contextLength" not in config and config.get("autoFit") is not True:
             raise ValueError("An explicit contextLength is required for a managed load")
         if self.extended_sdk is not None:
             from .lm_studio_js_sdk import PublicSDKError

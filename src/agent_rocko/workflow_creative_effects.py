@@ -79,6 +79,20 @@ CREATIVE_EFFECT_TOOL_IDS = frozenset(
     for capability_id in CREATIVE_EFFECT_CAPABILITY_IDS
 )
 
+# CRIT-01: Explicit creative-studio Rocko Apps allowlist for worker.creative-effect.
+# Strictly excludes code/shell, torrent, training, app-manager, and unknown apps.
+CREATIVE_EFFECT_ALLOWED_APP_IDS = frozenset(
+    {
+        "rocko-motion-studio",
+        "rocko-daw",
+        "rocko-3d-studio",
+        "rocko-cad-studio",
+        "rocko-game-studio",
+        "rocko-talking-studio",
+        "rocko-lora-studio",
+    }
+)
+
 # Defense-in-depth denylist for destructive, lifecycle, install, and delete
 # actions that a creative-effect worker may never run even if Full Auto stop
 # overrides are configured in host settings.
@@ -310,7 +324,8 @@ def preflight_creative_effect(
     used = sum(row.event_type == _RESERVE for row in rows)
     standing = getattr(authority, "standing", None)
     if standing is not None and standing.has_any_grants(owner):
-        used += standing.turn_effect_count(owner, event.correlation_id)
+        turn_request_id = origin.get("request_id") or event.correlation_id
+        used += standing.turn_effect_count(owner, turn_request_id)
     maximum = int(value["options"]["max_effects"])
     if require_remaining and used >= maximum:
         raise PermissionError(
@@ -408,8 +423,27 @@ class ScopedCreativeEffectAuthority:
                 f"creative-effect worker scope under inherited policy version "
                 f"{grant_info['policy_version']}."
             )
+        if invocation.tool_id == "application.apps.actions":
+            app_id = payload.get("app_id")
+            if not isinstance(app_id, str) or app_id not in CREATIVE_EFFECT_ALLOWED_APP_IDS:
+                raise MediatedToolGrantRefused(
+                    f"App {app_id!r} on application.apps.actions is outside the bounded "
+                    "creative-studio allowlist for worker.creative-effect."
+                )
+        if previous is not None and str(getattr(previous, "approval_id", "")).startswith(
+            "standing-approval-"
+        ):
+            raise MediatedToolGrantRefused(
+                "Creative-effect workflow execution requires the parent user's active "
+                "Full Auto grant, not a standing autonomous grant."
+            )
 
-        approval = self._router.authorize(invocation, previous=previous)
+        approval = self.execution.authorize(
+            invocation,
+            previous=previous,
+            allow_standing=False,
+            allow_never_asks=False,
+        )
         if approval is None:
             raise MediatedToolGrantRefused(
                 "Creative-effect workflow execution requires an active user Full Auto "
@@ -444,6 +478,7 @@ class ScopedCreativeEffectAuthority:
 
 
 __all__ = [
+    "CREATIVE_EFFECT_ALLOWED_APP_IDS",
     "CREATIVE_EFFECT_ALLOWED_CAPABILITY_IDS",
     "CREATIVE_EFFECT_AUTHORITY",
     "CREATIVE_EFFECT_CAPABILITY_IDS",

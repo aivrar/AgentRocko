@@ -28,6 +28,7 @@ import select as select_module
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -757,15 +758,61 @@ def full_check(environment: Path, expected: tuple[str, int] | None = None,
                 unhashed += 1
     checked = sum(len(owners) for owners in claims.values())
     shared = {}
+    lib_resolved = lib.resolve()
+    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     for relative, owners in claims.items():
         _check_cancelled(cancelled, "checking the environment's files")
+        if (
+            not isinstance(relative, str)
+            or not relative
+            or "\x00" in relative
+            or "\\" in relative
+        ):
+            problems.append(relative)
+            continue
+        posix_rel = PurePosixPath(relative)
+        if (
+            posix_rel.is_absolute()
+            or not posix_rel.parts
+            or any(part in {"", ".", ".."} for part in posix_rel.parts)
+            or posix_rel.parts[0].endswith(":")
+        ):
+            problems.append(relative)
+            continue
+        target = lib_resolved
+        symlink_hit = False
+        for part in posix_rel.parts:
+            target = target / part
+            try:
+                if target.is_symlink():
+                    symlink_hit = True
+                    break
+            except OSError:
+                symlink_hit = True
+                break
+        if symlink_hit:
+            problems.append(relative)
+            continue
+        resolved_target = target.resolve(strict=False)
+        if resolved_target == lib_resolved or not resolved_target.is_relative_to(lib_resolved):
+            problems.append(relative)
+            continue
         digests = {algorithm: hashlib.new(algorithm) for algorithm in {"sha256", *(a for a, _, _ in owners)}}
         try:
-            with open(lib / relative, "rb") as stream:
-                while chunk := stream.read(1 << 20):
-                    _check_cancelled(cancelled, "checking the environment's files")
-                    for each in digests.values():
-                        each.update(chunk)
+            fd = os.open(target, open_flags)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    problems.append(relative)
+                    continue
+                with os.fdopen(fd, "rb") as stream:
+                    fd = -1
+                    while chunk := stream.read(1 << 20):
+                        _check_cancelled(cancelled, "checking the environment's files")
+                        for each in digests.values():
+                            each.update(chunk)
+            finally:
+                if fd >= 0:
+                    os.close(fd)
         except OSError:
             problems.append(relative)
             continue

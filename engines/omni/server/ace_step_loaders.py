@@ -43,6 +43,7 @@ import shutil
 import tempfile
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -2552,26 +2553,15 @@ def infer_train_lora(state: _AceStepState, req: dict) -> dict:
                 target_modules = _discover_lora_linear_targets(decoder)
                 if not target_modules:
                     raise RuntimeError("Loaded ACE-Step decoder exposes no supported Linear attention projections for LoRA.")
-                lora_cfg = LoraConfig(
-                    r=rank,
-                    lora_alpha=alpha,
-                    target_modules=target_modules,
-                    lora_dropout=0.05,
-                    bias="none",
-                )
-                peft_decoder = get_peft_model(decoder, lora_cfg)
-                peft_decoder.train()
-                trainable_params = [p for p in peft_decoder.parameters() if p.requires_grad]
-                optimizer = torch.optim.AdamW(trainable_params, lr=learning_rate)
-
                 vae = getattr(state.model_pipe, "vae", None) or getattr(model, "vae", None)
                 audio_tensor = waveform if isinstance(waveform, torch.Tensor) else torch.as_tensor(waveform, dtype=torch.float32)
                 if audio_tensor.ndim == 1:
                     audio_tensor = audio_tensor.unsqueeze(0)
                 if audio_tensor.ndim == 2:
                     audio_tensor = audio_tensor.unsqueeze(0)
-                device = next(peft_decoder.parameters()).device
-                dtype = next(peft_decoder.parameters()).dtype
+                first_param = next(decoder.parameters())
+                device = first_param.device
+                dtype = first_param.dtype
                 audio_tensor = audio_tensor.to(device=device, dtype=dtype)
 
                 with torch.no_grad():
@@ -2581,9 +2571,22 @@ def infer_train_lora(state: _AceStepState, req: dict) -> dict:
                     else:
                         target_latents = audio_tensor
 
+                lora_cfg = LoraConfig(
+                    r=rank,
+                    lora_alpha=alpha,
+                    target_modules=target_modules,
+                    lora_dropout=0.05,
+                    bias="none",
+                )
+                peft_decoder = get_peft_model(decoder, lora_cfg)
+                optimizer = None
+                trainable_params = None
                 steps_completed = 0
                 final_loss = 0.0
                 try:
+                    peft_decoder.train()
+                    trainable_params = [p for p in peft_decoder.parameters() if p.requires_grad]
+                    optimizer = torch.optim.AdamW(trainable_params, lr=learning_rate)
                     for step_idx in range(steps):
                         if state.cancel_event.is_set():
                             raise RuntimeError(f"ACE-Step LoRA training cancelled at step {step_idx}")
@@ -2609,14 +2612,26 @@ def infer_train_lora(state: _AceStepState, req: dict) -> dict:
                         model.decoder = base_decoder
                     elif hasattr(state.model_pipe, "transformer"):
                         state.model_pipe.transformer = base_decoder
-                    del optimizer, peft_decoder
+                    del optimizer, peft_decoder, trainable_params, target_latents, audio_tensor
                     gc.collect()
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
 
+            backup_dir: Path | None = None
             if out_dir.exists():
-                shutil.rmtree(out_dir)
-            os.replace(staging_dir, out_dir)
+                backup_dir = out_dir.with_name(f".{out_dir.name}.bak-{uuid.uuid4().hex[:8]}")
+                os.replace(out_dir, backup_dir)
+            try:
+                os.replace(staging_dir, out_dir)
+            except BaseException:
+                if backup_dir is not None and backup_dir.exists() and not out_dir.exists():
+                    try:
+                        os.replace(backup_dir, out_dir)
+                    except OSError:
+                        pass
+                raise
+            if backup_dir is not None and backup_dir.exists():
+                shutil.rmtree(backup_dir, ignore_errors=True)
         except Exception:
             shutil.rmtree(staging_dir, ignore_errors=True)
             raise

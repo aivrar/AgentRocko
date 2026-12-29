@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -27,6 +28,10 @@ MAX_ARCHIVE_EXPANDED_BYTES = 250 * 1024 * 1024
 MAX_ARCHIVE_SINGLE_FILE_BYTES = 32 * 1024 * 1024
 MAX_ARCHIVE_FILES = 5_000
 MAX_ARCHIVE_COMPRESSION_RATIO = 100.0
+DEFAULT_TOOL_ARG_MAX_LENGTH = 16_384
+MAX_TOOL_ARG_MAX_LENGTH = 2_097_152
+DEFAULT_TOOL_ARG_MAX_ITEMS = 256
+MAX_TOOL_ARG_MAX_ITEMS = 2_048
 DEFAULT_GITHUB_TOPIC = "agent-rocko-app"
 
 APP_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}\Z")
@@ -77,7 +82,35 @@ SCHEMA_ALLOWED_KEYS = frozenset(
 SCHEMA_ALLOWED_TYPES = frozenset(
     {"object", "array", "string", "integer", "number", "boolean"}
 )
-PRIVATE_TOP_LEVEL_DIRS = frozenset({".venv", "data", ".rocko", "__pycache__", ".git"})
+PRIVATE_TOP_LEVEL_DIRS = frozenset(
+    {
+        ".venv",
+        "data",
+        ".rocko",
+        "__pycache__",
+        ".git",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        "state",
+        "models",
+        "weights",
+        "checkpoints",
+        "node_modules",
+        "cache",
+    }
+)
+_EXCLUDED_ANY_DEPTH_DIRS = frozenset(
+    {
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        "node_modules",
+        ".git",
+    }
+)
+_EXCLUDED_DISTRIBUTABLE_SUFFIXES = (".pyc", ".pyo")
 WINDOWS_RESERVED_NAMES = frozenset(
     {
         "CON",
@@ -417,11 +450,26 @@ def _validate_tool_schema(
                 raise RockoAppError(
                     "apps.invalid_manifest", f"{field}.required entries must name declared properties"
                 )
-    elif stype == "array" and "items" in schema:
-        _validate_tool_schema(
-            schema["items"], field=f"{field}.items", depth=depth + 1,
-            allow_open_objects=allow_open_objects,
-        )
+    elif stype == "array":
+        if "maxItems" in schema:
+            max_items = schema["maxItems"]
+            if isinstance(max_items, bool) or not isinstance(max_items, int) or not (0 <= max_items <= MAX_TOOL_ARG_MAX_ITEMS):
+                raise RockoAppError(
+                    "apps.invalid_manifest",
+                    f"{field}.maxItems must be an integer 0..{MAX_TOOL_ARG_MAX_ITEMS}",
+                )
+        if "items" in schema:
+            _validate_tool_schema(
+                schema["items"], field=f"{field}.items", depth=depth + 1,
+                allow_open_objects=allow_open_objects,
+            )
+    elif stype == "string" and "maxLength" in schema:
+        max_len = schema["maxLength"]
+        if isinstance(max_len, bool) or not isinstance(max_len, int) or not (1 <= max_len <= MAX_TOOL_ARG_MAX_LENGTH):
+            raise RockoAppError(
+                "apps.invalid_manifest",
+                f"{field}.maxLength must be an integer 1..{MAX_TOOL_ARG_MAX_LENGTH}",
+            )
     return dict(schema)
 
 
@@ -868,6 +916,19 @@ def parse_github_app_url(raw_url: str, *, ref_override: str | None = None) -> tu
     return owner, repo, final_ref
 
 
+def _should_skip_distributable_dir(rel_root: Path, dirname: str) -> bool:
+    if dirname in _EXCLUDED_ANY_DEPTH_DIRS or dirname.startswith("tmp_test_"):
+        return True
+    if rel_root == Path(".") and dirname in PRIVATE_TOP_LEVEL_DIRS:
+        return True
+    return False
+
+
+def _should_skip_distributable_file(filename: str) -> bool:
+    lower = filename.lower()
+    return lower.endswith(_EXCLUDED_DISTRIBUTABLE_SUFFIXES)
+
+
 def compute_directory_digest(app_dir: Path) -> str:
     """Deterministic SHA-256 content digest over distributable files only."""
     hasher = hashlib.sha256()
@@ -875,9 +936,11 @@ def compute_directory_digest(app_dir: Path) -> str:
     for root, dirs, files in os.walk(app_dir, followlinks=False):
         rel_root = Path(root).relative_to(app_dir)
         dirs[:] = sorted(
-            d for d in dirs if not (rel_root == Path(".") and d in PRIVATE_TOP_LEVEL_DIRS)
+            d for d in dirs if not _should_skip_distributable_dir(rel_root, d)
         )
         for fname in sorted(files):
+            if _should_skip_distributable_file(fname):
+                continue
             fpath = Path(root) / fname
             if fpath.is_symlink():
                 continue
@@ -894,15 +957,38 @@ def compute_directory_digest(app_dir: Path) -> str:
 def collect_distributable_files(app_dir: Path) -> list[tuple[str, bytes]]:
     """Return sorted (posix_path, bytes) for distributable app files only."""
     result: list[tuple[str, bytes]] = []
+    total_bytes = 0
     for root, dirs, files in os.walk(app_dir, followlinks=False):
         rel_root = Path(root).relative_to(app_dir)
         dirs[:] = sorted(
-            d for d in dirs if not (rel_root == Path(".") and d in PRIVATE_TOP_LEVEL_DIRS)
+            d for d in dirs if not _should_skip_distributable_dir(rel_root, d)
         )
         for fname in sorted(files):
+            if _should_skip_distributable_file(fname):
+                continue
             fpath = Path(root) / fname
             if fpath.is_symlink() or not fpath.is_file():
                 continue
+            if len(result) >= MAX_ARCHIVE_FILES:
+                raise RockoAppError(
+                    "apps.too_large",
+                    f"Distributable file count exceeds {MAX_ARCHIVE_FILES} file limit",
+                    status=413,
+                )
+            size = fpath.stat().st_size
+            if size > MAX_ARCHIVE_SINGLE_FILE_BYTES:
+                raise RockoAppError(
+                    "apps.too_large",
+                    f"Distributable file too large: {fpath.relative_to(app_dir).as_posix()}",
+                    status=413,
+                )
+            total_bytes += size
+            if total_bytes > MAX_ARCHIVE_EXPANDED_BYTES:
+                raise RockoAppError(
+                    "apps.too_large",
+                    "Distributable tree exceeds maximum byte limit",
+                    status=413,
+                )
             rel_posix = fpath.relative_to(app_dir).as_posix()
             result.append((rel_posix, fpath.read_bytes()))
     result.sort(key=lambda item: item[0])
@@ -1050,12 +1136,29 @@ def extract_safe_archive(archive_bytes: bytes, dest_dir: Path, *, kind: str = "t
                     raise RockoAppError("apps.too_large", "Archive exceeds maximum file count", status=413)
                 if info.file_size > MAX_ARCHIVE_SINGLE_FILE_BYTES:
                     raise RockoAppError("apps.too_large", f"Archive file too large: {rel}", status=413)
-                total_expanded += info.file_size
-                if total_expanded > MAX_ARCHIVE_EXPANDED_BYTES:
-                    raise RockoAppError("apps.too_large", "Archive exceeds expanded byte limit", status=413)
-                if total_expanded > max(1024 * 1024, compressed_size * MAX_ARCHIVE_COMPRESSION_RATIO):
+                ratio_limit = max(1024 * 1024, compressed_size * MAX_ARCHIVE_COMPRESSION_RATIO)
+                remaining_total = MAX_ARCHIVE_EXPANDED_BYTES - total_expanded
+                remaining_ratio = int(ratio_limit) - total_expanded
+                read_budget = min(MAX_ARCHIVE_SINGLE_FILE_BYTES, remaining_total, remaining_ratio)
+                if read_budget < 0:
                     raise RockoAppError("apps.unsafe_archive", "Archive compression ratio exceeds safe bound")
-                data = zf.read(info)
+                chunks: list[bytes] = []
+                entry_bytes = 0
+                with zf.open(info, "r") as zfp:
+                    while True:
+                        chunk = zfp.read(min(65_536, read_budget - entry_bytes + 1))
+                        if not chunk:
+                            break
+                        entry_bytes += len(chunk)
+                        if entry_bytes > MAX_ARCHIVE_SINGLE_FILE_BYTES:
+                            raise RockoAppError("apps.too_large", f"Archive file too large: {rel}", status=413)
+                        if total_expanded + entry_bytes > MAX_ARCHIVE_EXPANDED_BYTES:
+                            raise RockoAppError("apps.too_large", "Archive exceeds expanded byte limit", status=413)
+                        if total_expanded + entry_bytes > ratio_limit:
+                            raise RockoAppError("apps.unsafe_archive", "Archive compression ratio exceeds safe bound")
+                        chunks.append(chunk)
+                total_expanded += entry_bytes
+                data = b"".join(chunks)
                 target = dest_dir / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
@@ -1093,8 +1196,11 @@ def validate_tool_arguments(schema: Mapping[str, Any], value: Any, *, path: str 
     if stype == "array":
         if not isinstance(value, list):
             raise RockoAppError("apps.invalid_arguments", f"{path} must be an array")
-        max_items = schema.get("maxItems", 256)
-        if len(value) > min(256, int(max_items)):
+        if "maxItems" in schema:
+            max_items = min(MAX_TOOL_ARG_MAX_ITEMS, int(schema["maxItems"]))
+        else:
+            max_items = DEFAULT_TOOL_ARG_MAX_ITEMS
+        if len(value) > max_items:
             raise RockoAppError("apps.invalid_arguments", f"{path} exceeds array size limit")
         item_schema = schema.get("items")
         if isinstance(item_schema, Mapping):
@@ -1106,7 +1212,10 @@ def validate_tool_arguments(schema: Mapping[str, Any], value: Any, *, path: str 
     if stype == "string":
         if not isinstance(value, str):
             raise RockoAppError("apps.invalid_arguments", f"{path} must be a string")
-        max_len = min(16_384, int(schema.get("maxLength", 16_384)))
+        if "maxLength" in schema:
+            max_len = min(MAX_TOOL_ARG_MAX_LENGTH, int(schema["maxLength"]))
+        else:
+            max_len = DEFAULT_TOOL_ARG_MAX_LENGTH
         if len(value) > max_len:
             raise RockoAppError("apps.invalid_arguments", f"{path} exceeds maxLength {max_len}")
         if "enum" in schema and value not in schema["enum"]:
@@ -1123,7 +1232,7 @@ def validate_tool_arguments(schema: Mapping[str, Any], value: Any, *, path: str 
             raise RockoAppError("apps.invalid_arguments", f"{path} must be one of {schema['enum']}")
         return value
     if stype == "number":
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise RockoAppError("apps.invalid_arguments", f"{path} must be a number")
         if "minimum" in schema and value < schema["minimum"]:
             raise RockoAppError("apps.invalid_arguments", f"{path} must be >= {schema['minimum']}")

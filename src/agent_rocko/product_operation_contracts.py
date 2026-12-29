@@ -15,7 +15,7 @@ import secrets
 import sqlite3
 import stat
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
@@ -1452,8 +1452,10 @@ def _operation_graph_directory_state(
     database_path = getattr(event_store, "database_path", None)
     if database_path is not None:
         try:
-            with sqlite3.connect(
-                f"file:{Path(os.fspath(database_path))}?mode=ro", uri=True, timeout=2.0
+            with closing(
+                sqlite3.connect(
+                    f"file:{Path(os.fspath(database_path))}?mode=ro", uri=True, timeout=2.0
+                )
             ) as conn:
                 tables = {
                     row[0]

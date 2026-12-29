@@ -132,8 +132,8 @@ fn stop_sample(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn guest_logs(distro: &str) -> Command {
-    let mut command = Command::new("wsl.exe");
+fn guest_logs(wsl: &Path, distro: &str) -> Command {
+    let mut command = Command::new(wsl);
     command.args(["-d", distro, "-u", "root", "--exec", "/usr/bin/stat", "-c", "%s:%Y",
         "/tmp/linux_template/svc_app.log", "/var/log/agent-rocko/operations.jsonl"]);
     command
@@ -167,8 +167,11 @@ pub struct Watch {
 
 impl Watch {
     pub fn launch(state: &Path, distro: Option<&str>, limits: Limits) -> Self {
-        let probe = distro.map(str::to_owned)
-            .map(|distro| Box::new(move || guest_logs(&distro)) as Probe);
+        let probe = distro.and_then(|distro| {
+            let wsl = super::windows_seam::system_wsl()?;
+            let distro = distro.to_owned();
+            Some(Box::new(move || guest_logs(&wsl, &distro)) as Probe)
+        });
         Self::with_probe(state, probe, limits)
     }
 

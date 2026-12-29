@@ -37,6 +37,7 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
     let includeLessons = true;
     let stageSkills = true;
     let publishAvailable = true;
+    let thresholdDraft = "";
 
     function el(tag, className = "", label = "") {
       const node = doc.createElement(tag);
@@ -45,10 +46,11 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
       return node;
     }
 
-    function button(label, activate, { disabled = false, primary = false } = {}) {
+    function button(label, activate, { disabled = false, primary = false, focusKey = "" } = {}) {
       const node = el("button", primary ? "button primary" : "button", label);
       node.type = "button";
       node.disabled = disabled || busy;
+      if (focusKey) node.dataset.focusKey = focusKey;
       node.addEventListener("click", activate);
       return node;
     }
@@ -148,6 +150,7 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
         return read("role_packs_seasoning", { capsule_id: selected });
       }, (summary) => {
         seasoning = summary;
+        thresholdDraft = summary ? String(summary.milestone_threshold ?? "") : "";
         return summary ? "" : "No readable roles are available.";
       });
     }
@@ -158,7 +161,7 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
       generation += 1;
       busy = false;
       seasoning = drafts = importPreview = exportPreview = publishPreview = null;
-      packId = version = repoName = "";
+      packId = version = repoName = thresholdDraft = "";
       draw();
       void loadRole();
     }
@@ -189,28 +192,35 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
 
     function previewCard(preview, title) {
       const card = section(title);
-      const manifest = preview.manifest;
+      const manifest = preview.manifest || {};
+      const skills = Array.isArray(preview.skills) ? preview.skills : [];
+      const lessons = Array.isArray(preview.lessons) ? preview.lessons : [];
+      const knowledge = Array.isArray(preview.knowledge) ? preview.knowledge : [];
+      const recommendedCaps = Array.isArray(preview.recommended_capabilities) ? preview.recommended_capabilities : [];
+      const recommendedApps = Array.isArray(manifest.recommended_apps) ? manifest.recommended_apps : [];
       card.append(facts([
         ["Pack", manifest.name], ["Version", manifest.version], ["Secret scan", preview.secret_scan],
         ["Redactions", preview.redactions_applied],
-        ...(preview.source.commit_sha ? [["Commit SHA", preview.source.commit_sha]] : []),
+        ...(preview.source?.commit_sha ? [["Commit SHA", preview.source.commit_sha]] : []),
         ...(preview.topic ? [["Repository", preview.repo_name], ["Visibility", preview.visibility], ["Topic", preview.topic]] : []),
         ...(preview.install_kind ? [["Install", preview.install_kind === "upgrade"
           ? "v" + preview.installed_version + " → v" + manifest.version
           : preview.install_kind === "fresh" ? "Fresh install" : "Same version"]] : []),
-        ["Skills", preview.skills.length], ["Lessons", preview.lessons.length], ["Knowledge", preview.knowledge.length],
-        ["Capabilities", preview.recommended_capabilities.join(", ") || "None recommended"],
-        ["Recommended apps", manifest.recommended_apps.join(", ") || "None"],
+        ["Skills", skills.length], ["Lessons", lessons.length], ["Knowledge", knowledge.length],
+        ["Capabilities", recommendedCaps.join(", ") || "None recommended"],
+        ["Recommended apps", recommendedApps.join(", ") || "None"],
       ]));
       if (manifest.role_template) {
         card.append(el("p", "", manifest.role_template.objective));
       }
       const entries = [
-        ...preview.skills.map((item) => ["skill/" + item.name, item.description, item.procedure, item.allowed_tools]),
-        ...preview.lessons.map((item) => ["lesson/" + item.item_id, item.title, item.content, []]),
-        ...preview.knowledge.map((item) => ["knowledge/" + item.item_id, item.title, item.content, []]),
+        ...skills.map((item) => ["skill/" + item.name, item.description, item.procedure, Array.isArray(item.allowed_tools) ? item.allowed_tools : []]),
+        ...lessons.map((item) => ["lesson/" + item.item_id, item.title, item.content, []]),
+        ...knowledge.map((item) => ["knowledge/" + item.item_id, item.title, item.content, []]),
       ];
-      const recent = new Map(Object.entries(preview.diff || {}).flatMap(([change, keys]) => keys.map((key) => [key, change])));
+      const recent = new Map(
+        Object.entries(preview.diff || {}).flatMap(([change, keys]) => (Array.isArray(keys) ? keys : []).map((key) => [key, change]))
+      );
       for (const [key, titleText, body, tools] of entries) {
         const details = el("details", "role-packs-draft");
         const label = recent.has(key) ? titleText + " (" + recent.get(key) + ")" : titleText;
@@ -219,7 +229,7 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
         details.append(el("pre", "role-packs-procedure", body));
         card.append(details);
       }
-      if (preview.diff?.removed.length) {
+      if (preview.diff?.removed?.length) {
         card.append(el("p", "muted", preview.diff.removed.length + " items no longer shipped upstream. Local copies are retained."));
       }
       return card;
@@ -235,29 +245,39 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
           ["New lessons", seasoning.delta_lessons], ["New skills", seasoning.delta_skills],
         ]));
         if (seasoning.update_ready) card.append(el("p", "role-packs-ready", "Update ready"));
-        let threshold = String(seasoning.milestone_threshold);
+        if (!thresholdDraft) thresholdDraft = String(seasoning.milestone_threshold ?? "");
         const milestone = el("div", "role-packs-controls");
-        milestone.append(textField("Milestone threshold", threshold, (value) => { threshold = value; }),
-          button("Save threshold", () => run("Saving milestone…", () => manage("role_packs_configure_milestone", {
-            milestone_threshold: Number(threshold),
-          }), (receipt) => {
-            seasoning.milestone_threshold = receipt.milestone_threshold;
-            seasoning.update_ready = seasoning.delta_lessons + seasoning.delta_skills >= receipt.milestone_threshold;
-            return "Milestone threshold saved.";
-          })));
+        milestone.append(textField("Milestone threshold", thresholdDraft, (value) => { thresholdDraft = value; }),
+          button("Save threshold", () => {
+            const trimmed = thresholdDraft.trim();
+            const parsed = trimmed && /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+            if (!Number.isSafeInteger(parsed) || parsed < 1) {
+              status.textContent = "Enter a whole milestone threshold of at least 1.";
+              return;
+            }
+            void run("Saving milestone…", () => manage("role_packs_configure_milestone", {
+              milestone_threshold: parsed,
+            }), (receipt) => {
+              seasoning.milestone_threshold = receipt.milestone_threshold;
+              thresholdDraft = String(receipt.milestone_threshold);
+              seasoning.update_ready = seasoning.delta_lessons + seasoning.delta_skills >= receipt.milestone_threshold;
+              return "Milestone threshold saved.";
+            });
+          }, { focusKey: "save-threshold" }));
         card.append(milestone);
       }
-      card.append(button("Refresh readiness", () => { void loadRole(); }, { disabled: !selected }));
+      card.append(button("Refresh readiness", () => { void loadRole(); }, { disabled: !selected, focusKey: "refresh-readiness" }));
       card.append(button("Distill Skills from History", () => run("Distilling skill drafts…",
         () => read("distill_skills_preview", { capsule_id: selected }),
         (result) => {
-          drafts = result.candidates;
+          drafts = Array.isArray(result?.candidates) ? result.candidates : [];
           return drafts.length ? "" : "No new skill drafts were found.";
-        }), { primary: true, disabled: !selected }));
+        }), { primary: true, disabled: !selected, focusKey: "distill-skills" }));
       for (const draft of drafts || []) {
         const article = el("article", "role-packs-draft");
+        const allowedTools = Array.isArray(draft.allowed_tools) ? draft.allowed_tools : [];
         article.append(el("h3", "", draft.description), facts([
-          ["Skill name", draft.name], ["Tools", draft.allowed_tools.join(", ") || "None requested"],
+          ["Skill name", draft.name], ["Tools", allowedTools.join(", ") || "None requested"],
           ["Redactions", draft.redactions_applied],
         ]), el("pre", "role-packs-procedure", draft.procedure),
         button("Stage to Skill Inbox", () => run("Running the mandatory Value Check…", () => manage("distill_skills_stage", {
@@ -268,7 +288,7 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
             if (seasoning) seasoning.existing_skill_count += 1;
           }
           return receipt.warning_text;
-        })));
+        }), { focusKey: "stage:" + draft.name }));
         card.append(article);
       }
       const exporter = section("Export a pack ZIP");
@@ -388,8 +408,10 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
             publishPreview = null;
             if (seasoning) {
               seasoning.last_published_version = result.version;
-              const [major, minor] = result.version.split(".").map(Number);
-              seasoning.suggested_version = major + "." + (minor + 1) + ".0";
+              const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(result.version || ""));
+              if (match) {
+                seasoning.suggested_version = Number(match[1]) + "." + (Number(match[2]) + 1) + ".0";
+              }
               seasoning.delta_lessons = seasoning.delta_skills = 0;
               seasoning.update_ready = false;
             }
@@ -411,10 +433,17 @@ export function createRolePacksPanel({ panel, applicationClient, getRoles, getSe
         control.setAttribute("aria-pressed", String(id === view));
         navigation.append(control);
       }
-      const focusLabel = doc.activeElement?.closest(".role-packs") === root ? doc.activeElement.textContent : null;
+      const active = doc.activeElement?.closest?.(".role-packs") === root ? doc.activeElement : null;
+      const focusKey = active?.dataset?.focusKey || null;
+      const focusLabel = !focusKey && active?.tagName === "BUTTON" ? active.textContent : null;
       content.replaceChildren();
       ({ distill: renderDistill, discover: renderDiscover, publish: renderPublish })[view]();
-      if (focusLabel) {
+      if (focusKey) {
+        const next = Array.from(root.querySelectorAll("button")).find(
+          (node) => !node.disabled && node.dataset?.focusKey === focusKey
+        );
+        next?.focus({ preventScroll: true });
+      } else if (focusLabel) {
         const next = Array.from(root.querySelectorAll("button")).find((node) => !node.disabled && node.textContent === focusLabel);
         next?.focus({ preventScroll: true });
       }

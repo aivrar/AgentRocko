@@ -293,6 +293,40 @@ def _validated_plan(
         raise InferenceTeamAdoptionError(
             "reviewed plan must have exactly one coordinator role"
         )
+    reviewer_independence_required = plan.get("reviewer_independence_required")
+    if not isinstance(reviewer_independence_required, bool):
+        raise InferenceTeamAdoptionError(
+            "reviewed plan reviewer_independence_required flag is invalid"
+        )
+    if reviewer_independence_required:
+        non_reviewer_routes: set[str] = set()
+        non_reviewer_models: set[tuple[str, str]] = set()
+        independent_reviewers: list[dict[str, Any]] = []
+        for role in roles:
+            route = role["route"]
+            r_ref = route["route_ref"]
+            if role.get("role_kind") == "reviewer" and role.get("independent") is True:
+                independent_reviewers.append(role)
+            elif role.get("role_kind") != "reviewer":
+                non_reviewer_routes.add(r_ref)
+                if isinstance(route.get("provider_id"), str) and isinstance(route.get("model"), str):
+                    non_reviewer_models.add((route["provider_id"], route["model"]))
+        if not independent_reviewers:
+            raise InferenceTeamAdoptionError(
+                "reviewed plan requires an independent reviewer role"
+            )
+        for reviewer_role in independent_reviewers:
+            r_route = reviewer_role["route"]
+            r_ref = r_route["route_ref"]
+            r_pair = (r_route.get("provider_id"), r_route.get("model"))
+            if r_ref in non_reviewer_routes or (
+                isinstance(r_pair[0], str)
+                and isinstance(r_pair[1], str)
+                and r_pair in non_reviewer_models
+            ):
+                raise InferenceTeamAdoptionError(
+                    f"independent reviewer role {reviewer_role['role_id']!r} cannot share route {r_ref!r} with non-reviewer roles"
+                )
     if any(
         not isinstance(action, dict)
         or action.get("action") != "adopt_existing_model_route"

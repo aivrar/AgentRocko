@@ -484,11 +484,25 @@ _SWITCH_TEXT = MappingProxyType({
 # These destructive effects require the person’s card even with every Full auto switch enabled.
 _CARD_ONLY = frozenset({'application.storage.manage.effects', 'application.models.hub.remove'})
 # The effect projection is .effects; the bare id is listed too so a renamed projection can't drop the rule.
+_CONNECTOR_CARD_ONLY_TOOLS = frozenset({
+    'application.connectors.invoke.effects',
+    'application.connectors.invoke',
+})
+_APPS_LIFECYCLE_CARD_ACTIONS = frozenset({
+    'install', 'update', 'remove', 'scaffold', 'wrap_github', 'enable', 'disable', 'publish',
+})
+_SERVER_NETWORK_CARD_TOOLS = frozenset({
+    'application.server.manage',
+    'application.server.manage.effects',
+})
 _CARD_ONLY_ACTIONS = frozenset({
     ('application.connectors.invoke.effects', 'account_access'),
     ('application.connectors.invoke', 'account_access'),
     ('application.connectors.invoke.effects', 'github.delete_repository'),
     ('application.connectors.invoke', 'github.delete_repository'),
+    *(('application.apps.actions', action) for action in _APPS_LIFECYCLE_CARD_ACTIONS),
+    ('application.server.manage', 'network.configure'),
+    ('application.server.manage.effects', 'network.configure'),
 })
 _CARD_ONLY_ACTION_TOOLS = frozenset(tool for tool, _action in _CARD_ONLY_ACTIONS)
 
@@ -497,8 +511,15 @@ def _card_only_payload(invocation):
     """The call's payload for a tool with card-only actions, read even when no grant table lists the tool."""
     try:
         arguments = invocation.arguments
+    except AttributeError:
+        return None
+    if isinstance(arguments, Mapping) and 'payload' in arguments and 'payload_json' in arguments:
+        raise MediatedToolInvalidArguments(
+            'Supply payload or payload_json, never both; nothing was approved or executed'
+        )
+    try:
         if 'payload' in arguments:
-            payload = arguments['payload'] if 'payload_json' not in arguments else None
+            payload = arguments['payload']
         else:
             payload = json.loads(arguments.get('payload_json', '{}'))
     except (ValueError, TypeError, RecursionError, AttributeError):
@@ -524,7 +545,7 @@ _UPSTREAM_CARD_ACTIONS = _UPSTREAM_AUTO_ACTIONS | _STANDING_UPSTREAM_ISSUE_ACTIO
 
 
 def _upstream_auto_allowed(invocation):
-    if invocation.tool_id not in _CARD_ONLY_ACTION_TOOLS:
+    if invocation.tool_id not in _CONNECTOR_CARD_ONLY_TOOLS:
         return False
     payload = _card_only_payload(invocation)
     action = payload.get('action') if payload is not None else None
@@ -535,7 +556,7 @@ def _upstream_auto_allowed(invocation):
 
 
 def _upstream_standing_auto_allowed(invocation):
-    if invocation.tool_id not in _CARD_ONLY_ACTION_TOOLS:
+    if invocation.tool_id not in _CONNECTOR_CARD_ONLY_TOOLS:
         return False
     payload = _card_only_payload(invocation)
     action = payload.get('action') if payload is not None else None
@@ -546,7 +567,7 @@ def _upstream_standing_auto_allowed(invocation):
 
 
 def _card_only_action(tool_id, action, payload=None):
-    if tool_id in _CARD_ONLY_ACTION_TOOLS and isinstance(action, str) and action in _UPSTREAM_CARD_ACTIONS:
+    if tool_id in _CONNECTOR_CARD_ONLY_TOOLS and isinstance(action, str) and action in _UPSTREAM_CARD_ACTIONS:
         from .upstream_bugfix_contribution import upstream_action_needs_card
         return upstream_action_needs_card(action, payload)
     return tool_id in _CARD_ONLY_ACTION_TOOLS and (
@@ -554,7 +575,7 @@ def _card_only_action(tool_id, action, payload=None):
 
 
 def requires_local_tool_approval(invocation):
-    if invocation.tool_id not in _CARD_ONLY_ACTION_TOOLS:
+    if invocation.tool_id not in _CONNECTOR_CARD_ONLY_TOOLS:
         return False
     payload = _card_only_payload(invocation)
     return _card_only_action(invocation.tool_id, payload.get('action') if payload is not None else None, payload)
@@ -594,20 +615,46 @@ def ecosystem_pack_effect_requires_card(invocation):
     return isinstance(action, str) and action in ECOSYSTEM_PACK_EFFECT_ACTIONS
 
 
+def apps_lifecycle_effect_requires_card(invocation):
+    """CRIT-02 / SEC-08: Rocko App lifecycle mutations always require local human card approval."""
+    if invocation.tool_id != 'application.apps.actions':
+        return False
+    payload = _card_only_payload(invocation)
+    if payload is None:
+        return True
+    action = payload.get('action')
+    return not isinstance(action, str) or action in _APPS_LIFECYCLE_CARD_ACTIONS
+
+
+def server_network_effect_requires_card(invocation):
+    """CRIT-02 / SEC-08: Server LAN/network exposure changes always require local human card approval."""
+    if invocation.tool_id not in _SERVER_NETWORK_CARD_TOOLS:
+        return False
+    payload = _card_only_payload(invocation)
+    if payload is None:
+        return True
+    action = payload.get('action')
+    return not isinstance(action, str) or (invocation.tool_id, action) in _CARD_ONLY_ACTIONS
+
+
 def requires_local_card_approval(invocation):
     """A non-connector card only the local person may approve: a _CARD_ONLY destructive effect, any self-build card,
-    or retiring agents (Wave 17)."""
+    retiring agents, pack/app lifecycle actions, or server network configuration."""
     tool_id = invocation.tool_id
     return (tool_id in _CARD_ONLY or tool_id.startswith(_LOCAL_CARD_TOOL_PREFIX)
             or _retires_agents(invocation) or role_pack_effect_requires_card(invocation)
-            or ecosystem_pack_effect_requires_card(invocation))
+            or ecosystem_pack_effect_requires_card(invocation)
+            or apps_lifecycle_effect_requires_card(invocation)
+            or server_network_effect_requires_card(invocation))
 
 
 def _lifting_switch(tool_id, payload):
     action = payload.get('action') if isinstance(payload, Mapping) else None
+    if tool_id == 'application.browser.control.effects':
+        return None  # CRIT-04 / SEC-02: never lift unlisted browser actions around task_browser_permissions.
     if _card_only_action(tool_id, action, payload) or tool_id in _CARD_ONLY:
         return None
-    if tool_id in _CARD_ONLY_ACTION_TOOLS and isinstance(action, str) and action in _STANDING_UPSTREAM_ISSUE_ACTIONS:
+    if tool_id in _CONNECTOR_CARD_ONLY_TOOLS and isinstance(action, str) and action in _STANDING_UPSTREAM_ISSUE_ACTIONS:
         return None  # P1-2: comment_issue/update_issue require an explicit standing grant, never Full Auto Never asks.
     if isinstance(action, str) and (tool_id, action) in _FULL_AUTO_REFUSALS:
         return None  # Source207's redirects aren't stops: the covered way stays the way.
@@ -2019,6 +2066,8 @@ class TaskExecutionAuthorization:
         if (invocation.tool_id != 'application.models.fleet.effects' or not isinstance(payload, Mapping)
                 or payload.get('action') != 'endpoints.harness_save'):
             return False
+        if 'permission_blend' in payload or 'expected_plan_hash' in payload:
+            return True
         reader = getattr(self.fabric, 'connection_setup_snapshot', None)
         try:
             return bool(person_only_changes(reader()['harness']['settings'], payload['settings']))
@@ -2141,7 +2190,7 @@ class TaskExecutionAuthorization:
         return (value['options']['mode'] != 'full_auto'
                 or sum(row.event_type == _RESERVE for row in rows) < value['options']['max_effects'])
 
-    def authorize(self, invocation, *, previous=None):
+    def authorize(self, invocation, *, previous=None, allow_standing=True, allow_never_asks=True):
         # perm-levels: the level of the orchestrator this call works for decides, whoever began the work. A save that
         # changes only levels or stop choices is decided first, using the confirmation switch before the save.
         from . import orchestrator_levels as _levels
@@ -2151,7 +2200,7 @@ class TaskExecutionAuthorization:
         _levels.check_harness_save_scope(self.fabric, invocation, orchestrator, current)
         if invocation.tool_id in {_APPLICATION_RESTART, _APPLICATION_UPDATE}:
             caller_orq = orchestrator or _levels.caller_orchestrator(self.fabric, invocation)
-            if caller_orq is not None and caller_orq != 'rocko':
+            if caller_orq != 'rocko':
                 raise MediatedToolGrantRefused(
                     'Only the user or main Rocko can apply an update or restart Agent Rocko. '
                     'Sub-orchestrators may prepare and verify repairs, then report to Rocko so Rocko can coordinate the restart.'
@@ -2161,6 +2210,16 @@ class TaskExecutionAuthorization:
             _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),
                     'This connector action (account access, repository deletion or an upstream contribution in '
                     'ask mode) requires approval on its own card')
+            return None
+        if apps_lifecycle_effect_requires_card(invocation):
+            _levels.check(level, orchestrator, previous)
+            _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),
+                    "This Rocko App lifecycle action requires the person's approval on its own card")
+            return None
+        if server_network_effect_requires_card(invocation):
+            _levels.check(level, orchestrator, previous)
+            _refuse(previous is None or (previous.task_grant is None and previous.approved_by != _levels.LEVEL_RULE),
+                    "Configuring server network exposure requires the person's approval on its own card")
             return None
         if role_pack_effect_requires_card(invocation):
             _levels.check(level, orchestrator, previous)
@@ -2328,6 +2387,9 @@ class TaskExecutionAuthorization:
         root = None if 'origin' in lineage else self.runtime.delivery.journal.root(lineage['root_id'])
         origin = lineage['origin'] if root is None else root['origin']
         if origin.get('kind') == 'mailbox_wake':
+            if not allow_standing:
+                _refuse(previous is None, 'Standing autonomous grants are not permitted for this call')
+                return None
             upstream_standing = upstream_standing_auto and level != _levels.ASK_RISKY
             if stop is not None and not standing_candidate and not upstream_standing:
                 _refuse(previous is None, stop)
@@ -2351,7 +2413,8 @@ class TaskExecutionAuthorization:
             return None
 
         user_standing_eligible = (
-            level != _levels.ASK_RISKY
+            allow_standing
+            and level != _levels.ASK_RISKY
             and (stop is None or standing_candidate or upstream_standing_auto)
         )
 
@@ -2398,7 +2461,7 @@ class TaskExecutionAuthorization:
         with standing_cm:
             with self._effect_lease(correlation):
                 # P2-5: Atomically reuse an existing standing reservation for this exact invocation before touching the per-message ledger.
-                if previous is None and has_standing and self.standing.has_reservation(owner, invocation.invocation_sha256):
+                if previous is None and allow_standing and has_standing and self.standing.has_reservation(owner, invocation.invocation_sha256):
                     return _try_user_standing(lease_held=True)
                 rows = self._records(owner, event.correlation_id)
                 standing_turn_used = self.standing.turn_effect_count(owner, turn_request_id) if has_standing else 0
@@ -2435,6 +2498,8 @@ class TaskExecutionAuthorization:
                     policy_actions = policy_actions_for_version(value['policy_version'])
                     # perm-levels: Ask only for risky actions keeps every stop asking.
                     running = frozenset() if level == _levels.ASK_RISKY else _running_switches(value)
+                    if not allow_never_asks:
+                        running = running - {_NEVER_ASKS}
                     if stop is not None:
                         permitted = (lift in running) or (
                             upstream_auto and level != _levels.ASK_RISKY
@@ -2473,9 +2538,18 @@ class TaskExecutionAuthorization:
                         from .task_browser_permissions import permits, permits_unrestricted
                         browser_effect_checked = True
                         reserved_hashes = {row.payload['invocation_sha256'] for row in rows[1:] if row.event_type == _RESERVE}
-                        permitted = permits(self.fabric, context, payload, value['options'], reserved_hashes)
-                        if not permitted and value['policy_version'] >= 85:
-                            permitted = permits_unrestricted(self.fabric, context, payload, reserved_hashes)
+                        try:
+                            permitted = permits(self.fabric, context, payload, value['options'], reserved_hashes)
+                            if not permitted and value['policy_version'] >= 85:
+                                permitted = permits_unrestricted(self.fabric, context, payload, reserved_hashes)
+                        except (KeyError, OSError, ValueError, TypeError, RuntimeError) as noted:
+                            permitted = False
+                            if _check_not_done(noted):
+                                note_failure("task_authorization.browser_permit_unchecked",
+                                             "A browser call's permit could not be checked; the grant did not permit it.",
+                                             component="task_execution_authorization", error=noted,
+                                             code="browser_permit_unchecked",
+                                             correlation={"invocation_id": getattr(invocation, "invocation_id", None)})
                     if (listed and invocation.tool_id.startswith('application.canvases.')
                             and value['policy_version'] >= 48):
                         from .task_canvas_permissions import permits

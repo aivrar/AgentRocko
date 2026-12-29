@@ -42,13 +42,17 @@ _KNOWN: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (_prefixed("sk-or-v1-", r"[A-Za-z0-9]{20,}"), "OpenRouter API key"),
         (_prefixed("sk-ant-", r"[A-Za-z0-9_-]{20,}"), "Anthropic API key"),
         (_prefixed("sk-proj-", r"[A-Za-z0-9_-]{20,}"), "OpenAI API key"),
+        (_prefixed("sk-svcacct-", r"[A-Za-z0-9_-]{20,}"), "OpenAI API key"),
+        (_prefixed("sk-admin-", r"[A-Za-z0-9_-]{20,}"), "OpenAI API key"),
         (_prefixed("xai-", r"[A-Za-z0-9]{20,}"), "xAI API key"),
         (_prefixed("gsk_", r"[A-Za-z0-9]{20,}"), "Groq API key"),
         (_prefixed("hf_", r"[A-Za-z0-9]{20,}"), "Hugging Face API key"),
         (_prefixed("AIza", r"[0-9A-Za-z_-]{30,}"), "Gemini API key"),
         (_prefixed("xox[baprs]-", r"[A-Za-z0-9-]{12,}"), "Slack token"),
-        # AWS access key ID: the fixed AKIA prefix and exactly 16 upper-case letters or digits.
+        # AWS access key IDs: permanent AKIA and temporary STS ASIA prefixes + 16 upper-case letters or digits.
         (_prefixed("AKIA", r"[0-9A-Z]{16}"), "AWS access key"),
+        (_prefixed("ASIA", r"[0-9A-Z]{16}"), "AWS access key"),
+        (r"-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----", "private key"),
         (r"(?<![A-Za-z0-9_:-])[0-9]{8,11}:[A-Za-z0-9_-]{30,}" + _E, "Telegram bot token"),
         (r"(?<![A-Za-z0-9_.-])[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"
          + _E + r"(?!\.[A-Za-z0-9_-])", "Discord bot token"),
@@ -61,13 +65,25 @@ _KNOWN: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 _ASSIGNED = re.compile(
     r"\b[A-Z][A-Z0-9_]*(?:TOKEN|SECRET|_KEY|_PAT|PASSWORD)[ \t]*=[ \t]*([^\s<>]+)", re.ASCII,
 )
-# Match the required credential keyword directly (service/modifier words before
-# it do not affect the label or value, and keeping it anchored on the keyword
-# eliminates backtracking on long hyphenated words).
+# Match the required credential keyword directly (including underscore-prefixed
+# forms like api_key=, API_KEY:, access_token:, and password: while keeping
+# scanning linear without backtracking).
 _LABELED = re.compile(
-    r"\b(?:token|secret|pat|key)\b(?:[ \t]*[:=][ \t]*|[ \t]+is[ \t]+)([^\s<>]+)",
+    r"(?:(?<![A-Za-z0-9])|_)(?:token|secret|pat|key|password|passwd)\b(?:[ \t]*[:=][ \t]*|[ \t]+is[ \t]+)([^\s<>]+)",
     re.ASCII | re.IGNORECASE,
 )
+_BEARER = re.compile(
+    r"\bAuthorization[ \t]*:[ \t]*Bearer[ \t]+([^\s<>]+)",
+    re.ASCII | re.IGNORECASE,
+)
+_CREDENTIALED_URL = re.compile(
+    r"[a-z][a-z0-9+.-]{1,15}://([^/\s:@\"'`<>]{1,128}):([^/\s@\"'`<>]{4,512})@[A-Za-z0-9._:-]{1,255}",
+    re.ASCII | re.IGNORECASE,
+)
+_URL_PLACEHOLDER_PASSWORDS = frozenset({
+    "pass", "passwd", "password", "secret", "token", "changeme", "example",
+    "your_password", "your-password", "placeholder", "xxxx", "****",
+})
 
 _URL = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)", re.ASCII | re.IGNORECASE)
 _GIT_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}", re.ASCII | re.IGNORECASE)
@@ -91,9 +107,26 @@ def plausible_secret(raw: str) -> bool:
     return candidate is not None and _plausible_value(candidate[0])
 
 
+def _plausible_url_password(password: str) -> bool:
+    if not 6 <= len(password) <= 512:
+        return False
+    if _SHELL_REFERENCE.fullmatch(password) or password.casefold() in _URL_PLACEHOLDER_PASSWORDS:
+        return False
+    classes = sum((
+        bool(_LETTER.search(password)),
+        bool(_DIGIT.search(password)),
+        any("A" <= c <= "Z" for c in password) and any("a" <= c <= "z" for c in password),
+        any(not c.isalnum() for c in password),
+    ))
+    return classes >= 2
+
+
 def _plausible_value(value: str) -> bool:
     if not 16 <= len(value) <= MAX_TOKEN_CHARS:
         return False
+    if _CREDENTIALED_URL.match(value):
+        match = _CREDENTIALED_URL.match(value)
+        return match is not None and _plausible_url_password(match[2])
     if (_URL.match(value) or _GIT_SHA.fullmatch(value) or _UUID.fullmatch(value) or _PATH_START.match(value)
             or _DIGEST_OR_DATA.match(value) or _RELATIVE_FILE.fullmatch(value)):
         return False
@@ -122,6 +155,14 @@ def detect_known_provider_secret(text: str) -> str | None:
     for pattern, label in _KNOWN:
         if pattern.search(text):
             return label
+    for match in _BEARER.finditer(text):
+        candidate = _credential_value(match[1])
+        if candidate is not None and _plausible_value(candidate[0]):
+            return "Bearer token"
+    if "://" in text and "@" in text:
+        for match in _CREDENTIALED_URL.finditer(text):
+            if _plausible_url_password(match[2]):
+                return "credentialed URL"
     return None
 
 
@@ -157,7 +198,15 @@ def detect_unvaulted_secret(prompt: str, reviewed_sha256: tuple[str, ...] = ()) 
             if not reviewed(match.start(), match[0]):
                 return label
             known_starts.add(match.start())
-    for pattern, label in ((_ASSIGNED, "credential assignment"), (_LABELED, "labeled credential")):
+    if "://" in prompt and "@" in prompt:
+        for match in _CREDENTIALED_URL.finditer(prompt):
+            if _plausible_url_password(match[2]) and not reviewed(match.start(), match[0]):
+                return "credentialed URL"
+    for pattern, label in (
+        (_BEARER, "Bearer token"),
+        (_ASSIGNED, "credential assignment"),
+        (_LABELED, "labeled credential"),
+    ):
         for match in pattern.finditer(prompt):
             raw = match[1]
             start = match.start(1)

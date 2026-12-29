@@ -8,10 +8,12 @@ import {
   classifyArtifact,
   classifyUrl,
   formatBytes,
+  isSameOriginOrLocalMediaUrl,
   isTextReadableArtifact,
   renderDirectUrlMedia,
   renderMarkdown,
-  renderRichArtifact
+  renderRichArtifact,
+  safeHref
 } from "./canvas-renderers.js";
 
 const NODE_KINDS = Object.freeze(["note", "artifact", "document", "url"]);
@@ -1055,7 +1057,11 @@ function createRenderer(deps) {
     function openExpandDialog(title, buildContent) {
       const dialog = element("dialog", "canvas-expand-dialog");
       const head = element("header", "canvas-expand-head");
-      head.append(element("strong", "", title));
+      const titleEl = element("strong", "", title);
+      const titleId = deps.makeIdentity("canvas-expand-title");
+      titleEl.id = titleId;
+      dialog.setAttribute("aria-labelledby", titleId);
+      head.append(titleEl);
       const closeBtn = button("Close", "button secondary");
       closeBtn.addEventListener("click", () => dialog.close());
       head.append(closeBtn);
@@ -1090,17 +1096,20 @@ function createRenderer(deps) {
           const caption = element("small", "canvas-reference-host", info.host);
           body.append(caption);
         } else {
+          const validHref = info.href || safeHref(node.reference_id);
           const urlCard = element("div", "canvas-url-card");
           urlCard.append(element("strong", "canvas-reference-host", info.host || node.reference_id));
-          try {
-            const parsed = new URL(node.reference_id);
-            const path = `${parsed.pathname}${parsed.search}`;
-            if (path && path !== "/") urlCard.append(element("small", "canvas-url-path", path));
-          } catch { /* ignore */ }
+          if (validHref) {
+            try {
+              const parsed = new URL(validHref);
+              const path = `${parsed.pathname}${parsed.search}`;
+              if (path && path !== "/") urlCard.append(element("small", "canvas-url-path", path));
+            } catch { /* ignore */ }
+          }
           body.append(urlCard);
-          if (!compact) {
+          if (!compact && validHref) {
             const link = element("a", "button secondary canvas-external-link", "Open in system browser");
-            link.href = node.reference_id;
+            link.href = validHref;
             link.target = "_blank";
             link.rel = "noopener noreferrer";
             body.append(link);
@@ -1323,14 +1332,20 @@ function createRenderer(deps) {
         const grid = element("div", "canvas-local-media-grid");
         for (const item of localMediaDraft.items) {
           const tile = element("div", "canvas-local-media-tile");
-          if (item.kind === "video" && /\.(mp4|webm|mov)$/i.test(item.thumbUrl)) {
+          const makeThumbFallback = () =>
+            element("div", "canvas-local-media-thumb canvas-local-media-placeholder", `${item.kind === "video" ? "Video" : "Photo"} · Pin to preview`);
+          if (item.kind === "video" && /\.(mp4|webm|mov)$/i.test(item.thumbUrl) && isSameOriginOrLocalMediaUrl(item.thumbUrl)) {
             const vid = element("video", "canvas-local-media-thumb");
             vid.muted = true; vid.preload = "metadata"; vid.src = item.thumbUrl;
+            vid.addEventListener("error", () => { vid.replaceWith(makeThumbFallback()); }, { once: true });
             tile.append(vid);
-          } else {
+          } else if (isSameOriginOrLocalMediaUrl(item.thumbUrl, { allowData: true })) {
             const img = element("img", "canvas-local-media-thumb");
             img.src = item.thumbUrl; img.alt = item.title; img.loading = "lazy";
+            img.addEventListener("error", () => { img.replaceWith(makeThumbFallback()); }, { once: true });
             tile.append(img);
+          } else {
+            tile.append(makeThumbFallback());
           }
           tile.append(element("small", "canvas-local-media-caption", `${item.source} · ${item.title}`));
           const pin = button("Pin to Canvas", "button secondary canvas-mini-btn");

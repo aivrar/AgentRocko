@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows unit-test import guard
+    fcntl = None  # type: ignore[assignment]
 import hashlib
 import json
 import os
@@ -297,7 +300,36 @@ def engine_arguments(args, prepared, source, *, total_vram_mib, q4_lite=False, s
     return values
 
 
-def hardware(gpu):
+def _compiled_cuda_archs(root: Path | None) -> set[int]:
+    if root is None:
+        return set()
+    archs: set[int] = set()
+    build_json = root / 'native/BUILD.json'
+    if build_json.is_file() and not build_json.is_symlink():
+        try:
+            meta = json.loads(build_json.read_text(encoding='utf-8'))
+            for val in meta.get('archs', ()):
+                if isinstance(val, int):
+                    archs.add(val)
+                elif isinstance(val, str) and val.isdigit():
+                    archs.add(int(val))
+        except (OSError, ValueError):
+            pass
+    ar_build = root / 'native/ar-native-build.json'
+    if ar_build.is_file() and not ar_build.is_symlink():
+        try:
+            proof = json.loads(ar_build.read_text(encoding='utf-8'))
+            raw = str((proof.get('review') or {}).get('cuda_architectures') or '')
+            for part in raw.split(';'):
+                part = part.strip()
+                if part.isdigit():
+                    archs.add(int(part))
+        except (OSError, ValueError):
+            pass
+    return archs
+
+
+def hardware(gpu, *, root: Path | None = None):
     if not gpu or ',' in gpu:
         raise ValueError("Strata requires one AR-selected physical NVIDIA GPU UUID")
     r=subprocess.run(['nvidia-smi','-i',gpu,'--query-gpu=uuid,compute_cap,memory.total,driver_version',
@@ -306,8 +338,16 @@ def hardware(gpu):
     if len(rows)!=1 or len(rows[0])!=4:
         raise ValueError("Cannot verify the selected Strata GPU")
     uuid,cap,memory,driver=(v.strip() for v in rows[0])
-    if uuid!=gpu or cap!='8.6' or int(driver.split('.')[0])<580:
-        raise ValueError("This Strata package requires NVIDIA sm86 (RTX 30 series) and driver 580 or newer")
+    cap_match = re.fullmatch(r'(\d+)\.(\d+)', cap)
+    if cap_match is None:
+        raise ValueError("Cannot verify compute capability of the selected Strata GPU")
+    major, minor = int(cap_match.group(1)), int(cap_match.group(2))
+    arch_code = int(f"{major}{minor}")
+    resolved_root = Path(__file__).resolve().parent if root is None else Path(root)
+    compiled_archs = _compiled_cuda_archs(resolved_root)
+    compatible_gpu = (arch_code in compiled_archs) or ((major, minor) >= (8, 0))
+    if uuid!=gpu or not compatible_gpu or int(driver.split('.')[0])<580:
+        raise ValueError("This Strata package requires an NVIDIA sm80+ (or natively rebuilt) GPU and driver 580 or newer")
     if 'avx2' not in Path('/proc/cpuinfo').read_text():
         raise ValueError("This Strata package requires an AVX2-capable CPU")
     return int(float(memory))
@@ -347,8 +387,8 @@ def main():
         raise ValueError("Strata launch arguments are outside the reviewed contract")
     def interrupted(_signal,_frame):raise InterruptedError('Strata preparation cancelled')
     signal.signal(signal.SIGTERM,interrupted);signal.signal(signal.SIGINT,interrupted)
-    total=hardware(os.environ.get('CUDA_VISIBLE_DEVICES',''))
     root=Path(__file__).resolve().parent;source=root/'source'
+    total=hardware(os.environ.get('CUDA_VISIBLE_DEVICES',''), root=root)
     prepared=prepare(Path(args.native),Path(args.companion),Path(args.draft) if args.draft else None,
         args.native_name,Path(args.prepared_cache),args.source_identity,args.draft_identity,source)
     q4_lite=_use_q4_lite(args,prepared,root)
@@ -361,7 +401,7 @@ def main():
     if not stat.S_ISREG(os.fstat(2).st_mode) or not fcntl.fcntl(2,fcntl.F_GETFL)&os.O_APPEND:
         raise ValueError('Strata native diagnostics require the AR-owned append log')
     native_log='/proc/self/fd/2'
-    native_exe = 'native/strata-q4-lite' if (q4_lite and (root/'native/strata-q4-lite').is_file() and args.native_name.lower().endswith('.strata')) else 'native/strata'
+    native_exe = 'native/strata-q4-lite' if (q4_lite and (root/'native/strata-q4-lite').is_file()) else 'native/strata'
     config={'exe':str(root/native_exe),'args':arguments,'cwd':str(source),
         'tokenizer':str(prepared/'pack/tokenizer'),'parallel':args.parallel,'model_name':args.model_id,
         'log':native_log,'host':'127.0.0.1','open_browser':False,'reasoning_effort':args.reasoning_effort,

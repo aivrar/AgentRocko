@@ -17,6 +17,27 @@ export const APPS_PANEL_LIMITS = Object.freeze({
 });
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+const LIGHT_THEME_IDS = new Set(["light", "daylight", "sand"]);
+
+export function resolveBridgeTheme(rawTheme = null) {
+  const candidate =
+    typeof rawTheme === "string" && rawTheme.trim()
+      ? rawTheme.trim().toLowerCase()
+      : typeof document !== "undefined" && typeof document.documentElement?.dataset?.theme === "string"
+        ? document.documentElement.dataset.theme.trim().toLowerCase()
+        : "";
+  return LIGHT_THEME_IDS.has(candidate) ? "light" : "dark";
+}
+
+export function resolveBridgeDensity(rawDensity = null) {
+  const candidate =
+    typeof rawDensity === "string" && rawDensity.trim()
+      ? rawDensity.trim().toLowerCase()
+      : typeof document !== "undefined" && typeof document.documentElement?.dataset?.density === "string"
+        ? document.documentElement.dataset.density.trim().toLowerCase()
+        : "";
+  return candidate === "compact" ? "compact" : "normal";
+}
 
 export function validateAppId(value) {
   return typeof value === "string" && APP_ID_PATTERN.test(value);
@@ -105,7 +126,14 @@ export function validateBridgeMessage(raw, expectedAppId, expectedNonce) {
     }
     return { ok: true, message: raw };
   }
-  if (raw.type === "app.state.request" || raw.type === "app.resize") {
+  if (raw.type === "app.state.request") {
+    return { ok: true, message: raw };
+  }
+  if (raw.type === "app.resize") {
+    const height = Number(raw.height);
+    if (!Number.isFinite(height) || height <= 0) {
+      return { ok: false, reason: "Invalid resize height" };
+    }
     return { ok: true, message: raw };
   }
   return { ok: false, reason: "Unsupported bridge message type" };
@@ -165,9 +193,9 @@ export function mountCanvasAppHost({
   host,
   app,
   client,
-  theme = "dark",
-  density = "standard",
-  dashboardLevel = "standard",
+  theme = null,
+  density = null,
+  dashboardLevel = null,
   onClose = null,
   onOpenManager = null,
   notify = null,
@@ -178,6 +206,20 @@ export function mountCanvasAppHost({
   }
   const appName = (typeof app === "object" && app?.name) || appId;
   const sessionNonce = generateNonce();
+  let activeThemeId =
+    (typeof theme === "string" && theme.trim()) ||
+    (typeof document !== "undefined" && document.documentElement?.dataset?.theme) ||
+    "midnight";
+  let activeTheme = resolveBridgeTheme(theme);
+  let activeDensity = resolveBridgeDensity(density);
+  let activeDashboardLevel =
+    (typeof dashboardLevel === "string" && dashboardLevel.trim()) ||
+    (typeof document !== "undefined" && document.documentElement?.dataset?.dashboardLevel) ||
+    "standard";
+  let frameReady = false;
+  let cachedTools = [];
+  let cachedState = {};
+  let cachedActivity = [];
   let disposed = false;
   let suspended = false;
   let lastSeenRevision = (typeof app === "object" && Number(app?.state_revision)) || 0;
@@ -259,27 +301,38 @@ export function mountCanvasAppHost({
     return unwrapResult(res);
   }
 
+  function postHostInitPayload() {
+    const hostOrigin =
+      typeof window !== "undefined" && window.location?.origin ? window.location.origin : "";
+    postToFrame({
+      protocol: "rocko-app-bridge",
+      version: BRIDGE_VERSION,
+      type: "host.init",
+      app_id: appId,
+      session_nonce: sessionNonce,
+      host_origin: hostOrigin,
+      theme: activeTheme,
+      theme_id: activeThemeId,
+      density: activeDensity,
+      dashboard_level: activeDashboardLevel,
+      tools: cachedTools,
+      state_revision: lastSeenRevision,
+      initial_state: cachedState,
+      recent_activity: cachedActivity,
+    });
+  }
+
   async function sendHostInit() {
     try {
       const detail = await fetchDetail({ poll: false });
       if (disposed || !detail) return;
+      frameReady = true;
       lastSeenRevision = Number(detail.state_revision || 1);
+      cachedTools = detail.tools || [];
+      cachedState = detail.state || {};
+      cachedActivity = detail.recent_activity || [];
       updateActorPill(detail.last_actor, detail.last_tool, lastSeenRevision);
-      postToFrame({
-        protocol: "rocko-app-bridge",
-        version: BRIDGE_VERSION,
-        type: "host.init",
-        app_id: appId,
-        session_nonce: sessionNonce,
-        host_origin: window.location.origin,
-        theme,
-        density,
-        dashboard_level: dashboardLevel,
-        tools: detail.tools || [],
-        state_revision: lastSeenRevision,
-        initial_state: detail.state || {},
-        recent_activity: detail.recent_activity || [],
-      });
+      postHostInitPayload();
     } catch (err) {
       if (!disposed) {
         actorPill.textContent = "Could not load app state";
@@ -441,16 +494,39 @@ export function mountCanvasAppHost({
       handleAppInvoke(msg);
     } else if (msg.type === "app.state.request") {
       sendHostInit();
+    } else if (msg.type === "app.resize") {
+      const requested = Number(msg.height);
+      if (Number.isFinite(requested) && requested > 0) {
+        const clamped = Math.min(
+          APPS_PANEL_LIMITS.maxFrameHeightPx,
+          Math.max(APPS_PANEL_LIMITS.minFrameHeightPx, Math.round(requested))
+        );
+        iframe.style.height = `${clamped}px`;
+        iframe.style.minHeight = `${clamped}px`;
+      }
     }
   }
 
-  window.addEventListener("message", onWindowMessage);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("message", onWindowMessage);
+  }
   reloadBtn.addEventListener("click", () => {
     iframe.src = `/apps/${encodeURIComponent(appId)}/?r=${Date.now()}`;
   });
 
   return {
     element: root,
+    iframe,
+    setAppearance({ theme: nextTheme = null, density: nextDensity = null, dashboardLevel: nextLevel = null } = {}) {
+      if (disposed) return;
+      if (nextTheme !== null) {
+        activeThemeId = String(nextTheme);
+        activeTheme = resolveBridgeTheme(nextTheme);
+      }
+      if (nextDensity !== null) activeDensity = resolveBridgeDensity(nextDensity);
+      if (nextLevel !== null) activeDashboardLevel = String(nextLevel);
+      if (frameReady) postHostInitPayload();
+    },
     suspend() {
       suspended = true;
       clearTimeout(pollTimer);
@@ -464,7 +540,9 @@ export function mountCanvasAppHost({
       disposed = true;
       clearTimeout(pollTimer);
       abortController.abort();
-      window.removeEventListener("message", onWindowMessage);
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("message", onWindowMessage);
+      }
       root.remove();
     },
   };
@@ -474,6 +552,10 @@ export function createAppsPanel({
   client,
   initialTab = "installed",
   initialAppId = null,
+  initialPublishAppId = null,
+  theme = null,
+  density = null,
+  dashboardLevel = null,
   navigate = null,
   notify = null,
   openInCanvas = null,
@@ -482,6 +564,9 @@ export function createAppsPanel({
   let suspended = false;
   let busy = false;
   let currentTab = ["installed", "discover", "publish"].includes(initialTab) ? initialTab : "installed";
+  let currentTheme = theme;
+  let currentDensity = density;
+  let currentDashboardLevel = dashboardLevel;
   let installedApps = [];
   let bundledApps = [];
   let appsRootPath = "";
@@ -489,7 +574,12 @@ export function createAppsPanel({
   let searchStatus = "idle";
   let searchError = null;
   let activeCanvasHost = null;
-  let activeStageAppId = initialAppId && validateAppId(initialAppId) ? initialAppId : null;
+  let activeStageAppId =
+    currentTab === "installed" && initialAppId && validateAppId(initialAppId) ? initialAppId : null;
+  let pendingPublishAppId =
+    currentTab === "publish" && initialPublishAppId && validateAppId(initialPublishAppId)
+      ? initialPublishAppId
+      : null;
   let preflightData = null;
   let publishPreviewData = null;
   const abortController = new AbortController();
@@ -522,6 +612,10 @@ export function createAppsPanel({
   offlineBanner.setAttribute("role", "status");
   offlineBanner.hidden = typeof navigator === "undefined" ? true : navigator.onLine !== false;
 
+  const statusBanner = el("div", "apps-offline-banner");
+  statusBanner.setAttribute("role", "status");
+  statusBanner.hidden = true;
+
   const stageWrap = el("div", "apps-stage-wrap");
   stageWrap.hidden = true;
 
@@ -530,10 +624,29 @@ export function createAppsPanel({
   // Dialogs
   const preflightDialog = document.createElement("dialog");
   preflightDialog.className = "apps-dialog";
+  preflightDialog.addEventListener("cancel", (e) => {
+    if (busy) e.preventDefault();
+  });
   const removeDialog = document.createElement("dialog");
   removeDialog.className = "apps-dialog";
+  removeDialog.addEventListener("cancel", (e) => {
+    if (busy) e.preventDefault();
+  });
 
-  root.append(focusTabs, offlineBanner, stageWrap, bodyEl, preflightDialog, removeDialog);
+  root.append(focusTabs, offlineBanner, statusBanner, stageWrap, bodyEl, preflightDialog, removeDialog);
+
+  function reportNotice(message, { isError = false } = {}) {
+    const text = String(message || "").trim();
+    if (!text) return;
+    if (isError) {
+      statusBanner.textContent = text;
+      statusBanner.hidden = false;
+    } else {
+      statusBanner.hidden = true;
+      statusBanner.textContent = "";
+    }
+    if (typeof notify === "function") notify(text);
+  }
 
   function isOffline() {
     return typeof navigator !== "undefined" && navigator.onLine === false;
@@ -545,17 +658,26 @@ export function createAppsPanel({
     }
   }
 
-  function switchTab(tabId) {
+  function switchTab(tabId, { publishAppId = null } = {}) {
     currentTab = tabId;
+    pendingPublishAppId = tabId === "publish" ? publishAppId : null;
     if (activeCanvasHost) {
       activeCanvasHost.dispose();
       activeCanvasHost = null;
-      activeStageAppId = null;
-      stageWrap.hidden = true;
     }
+    activeStageAppId = null;
+    stageWrap.hidden = true;
     bodyEl.hidden = false;
+    statusBanner.hidden = true;
     syncFocusTabs();
-    renderBody();
+    renderBody(publishAppId);
+    if (typeof navigate === "function") {
+      if (publishAppId && validateAppId(publishAppId)) {
+        navigate("apps", tabId, { appId: publishAppId });
+      } else {
+        navigate("apps", tabId);
+      }
+    }
   }
 
   function openStage(app) {
@@ -574,6 +696,9 @@ export function createAppsPanel({
       host: stageWrap,
       app,
       client,
+      theme: currentTheme,
+      density: currentDensity,
+      dashboardLevel: currentDashboardLevel,
       notify,
       onClose() {
         if (activeCanvasHost) {
@@ -601,9 +726,13 @@ export function createAppsPanel({
       installedApps = Array.isArray(data.apps) ? data.apps : [];
       bundledApps = Array.isArray(data.bundled_apps) ? data.bundled_apps : [];
       appsRootPath = data.apps_root || "";
-      renderBody();
-      if (activeStageAppId) {
-        const match = installedApps.find((a) => a.app_id === activeStageAppId);
+      renderBody(pendingPublishAppId);
+      if (currentTab === "installed" && activeStageAppId) {
+        const requestedId = activeStageAppId;
+        activeStageAppId = null;
+        const match = installedApps.find(
+          (a) => a && a.app_id === requestedId && a.enabled !== false && a.status !== "error"
+        );
         if (match && !activeCanvasHost) openStage(match);
       }
     } catch (err) {
@@ -625,7 +754,11 @@ export function createAppsPanel({
     preflightData = preview;
     preflightDialog.replaceChildren();
     const box = el("div", "apps-dialog-card");
-    box.append(el("h3", "apps-dialog-title", `Install ${preview.name || preview.app_id}?`));
+    const heading = el("h3", "apps-dialog-title", `Install ${preview.name || preview.app_id}?`);
+    const titleId = `preflight-app-title-${preview.app_id || "preview"}`;
+    heading.id = titleId;
+    preflightDialog.setAttribute("aria-labelledby", titleId);
+    box.append(heading);
 
     const meta = el("dl", "apps-meta-list");
     const addRow = (k, v) => {
@@ -677,7 +810,7 @@ export function createAppsPanel({
           btn.type = "button";
           btn.addEventListener("click", () => {
             preflightDialog.close();
-            navigate("settings", "system", { componentId: comp.component_id });
+            navigate("models", "install", { componentId: comp.component_id });
           });
           row.append(btn);
         }
@@ -715,9 +848,11 @@ export function createAppsPanel({
           signal: abortController.signal,
         });
         preflightDialog.close();
-        if (typeof notify === "function") notify(`Installed ${preview.name || preview.app_id}.`);
+        reportNotice(`Installed ${preview.name || preview.app_id}.`);
         currentTab = "installed";
+        pendingPublishAppId = null;
         syncFocusTabs();
+        if (typeof navigate === "function") navigate("apps", "installed");
         await loadInstalled();
       } catch (err) {
         statusLine.replaceChildren(
@@ -825,7 +960,7 @@ export function createAppsPanel({
       const preview = unwrapResult(res);
       if (!disposed && preview) showPreflightModal(preview);
     } catch (err) {
-      if (typeof notify === "function") notify(err?.message || "Pre-flight check failed.");
+      reportNotice(err?.message || "Pre-flight check failed.", { isError: true });
     } finally {
       busy = false;
     }
@@ -899,7 +1034,7 @@ export function createAppsPanel({
             });
             await loadInstalled();
           } catch (err) {
-            if (typeof notify === "function") notify(err?.message || "Could not update app state.");
+            reportNotice(err?.message || "Could not update app state.", { isError: true });
             toggleBtn.disabled = false;
           } finally {
             busy = false;
@@ -911,9 +1046,7 @@ export function createAppsPanel({
         pubBtn.dataset.onlineOnly = "true";
         pubBtn.disabled = isOffline();
         pubBtn.addEventListener("click", () => {
-          currentTab = "publish";
-          syncFocusTabs();
-          renderBody(app.app_id);
+          switchTab("publish", { publishAppId: app.app_id });
         });
 
         const rmBtn = el("button", "button danger compact", "Remove");
@@ -1013,6 +1146,7 @@ export function createAppsPanel({
     refInput.type = "text";
     refInput.placeholder = "Branch or SHA (optional)";
     refInput.maxLength = 128;
+    refInput.setAttribute("aria-label", "Git branch or commit SHA (optional)");
     const uBtn = el("button", "button primary", "Check app");
     uBtn.type = "submit";
     uBtn.dataset.onlineOnly = "true";
@@ -1043,13 +1177,16 @@ export function createAppsPanel({
     wId.placeholder = "app-id (lowercase, e.g. my-daw)";
     wId.maxLength = 64;
     wId.required = true;
+    wId.setAttribute("aria-label", "App ID");
     const wName = document.createElement("input");
     wName.placeholder = "Display name (e.g. My Rocko DAW)";
     wName.maxLength = 80;
     wName.required = true;
+    wName.setAttribute("aria-label", "App display name");
     const wRepo = document.createElement("input");
     wRepo.placeholder = "Optional external GitHub repo URL to wrap (leave blank for new local app)";
     wRepo.maxLength = 2048;
+    wRepo.setAttribute("aria-label", "External GitHub repository URL to wrap (optional)");
     const wStatus = el("div", "apps-field-error");
     const wBtn = el("button", "button secondary", "Create / Wrap app");
     wBtn.type = "submit";
@@ -1064,6 +1201,10 @@ export function createAppsPanel({
       }
       const repoRaw = wRepo.value.trim();
       if (repoRaw) {
+        if (isOffline()) {
+          wStatus.textContent = "Wrapping a GitHub repository requires an internet connection. Leave the URL blank to create a local app.";
+          return;
+        }
         const check = validateGithubRepoUrl(repoRaw);
         if (!check.ok) {
           wStatus.textContent = check.error;
@@ -1097,9 +1238,11 @@ export function createAppsPanel({
             signal: abortController.signal,
           });
         }
-        if (typeof notify === "function") notify(`Created app ${appId}.`);
+        reportNotice(`Created app ${appId}.`);
         currentTab = "installed";
+        pendingPublishAppId = null;
         syncFocusTabs();
+        if (typeof navigate === "function") navigate("apps", "installed");
         await loadInstalled();
       } catch (err) {
         wStatus.textContent = err?.message || "Could not create app.";
@@ -1174,6 +1317,7 @@ export function createAppsPanel({
     }
     const repoInput = document.createElement("input");
     repoInput.placeholder = "GitHub repository name";
+    repoInput.setAttribute("aria-label", "GitHub repository name");
     repoInput.value = selectedAppId || installedApps[0].app_id;
     select.addEventListener("change", () => {
       repoInput.value = select.value;
@@ -1308,6 +1452,12 @@ export function createAppsPanel({
     element: root,
     mount(container) {
       if (container) container.replaceChildren(root);
+    },
+    setAppearance(appearance = {}) {
+      if (appearance.theme !== undefined) currentTheme = appearance.theme;
+      if (appearance.density !== undefined) currentDensity = appearance.density;
+      if (appearance.dashboardLevel !== undefined) currentDashboardLevel = appearance.dashboardLevel;
+      activeCanvasHost?.setAppearance?.(appearance);
     },
     unmount() {
       root.remove();

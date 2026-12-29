@@ -154,7 +154,11 @@ def running_source_revision(expected: str | None) -> str | None:
     if len(records) != 1:
         raise ValueError('Installed application RECORD is ambiguous or absent')
     return verify_source_update(Path(distribution.locate_file(records[0])), expected,
-                                Path('/var/lib/agent-rocko/application-updates'))
+                                _application_updates_root())
+
+
+def _application_updates_root() -> Path:
+    return Path(os.environ.get('AR_STATE_ROOT') or '/var/lib/agent-rocko') / 'application-updates'
 
 
 def main() -> int:
@@ -168,7 +172,7 @@ def main() -> int:
         raise ValueError('Installed runtime build identity is missing or unsafe')
     if marker.read_text(encoding='ascii').strip() != expected:
         raise ValueError('Installed runtime belongs to a different guardian build')
-    update_root = Path('/var/lib/agent-rocko/application-updates')
+    update_root = _application_updates_root()
     pending_update = update_root / 'pending.json'
     if pending_update.is_symlink() or pending_update.exists():
         raise ValueError('Interrupted application source update requires recovery')

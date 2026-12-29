@@ -1,5 +1,6 @@
 """Small, owned build staging; no apt, global pip or application mutation."""
 import hashlib
+import os
 from pathlib import Path,PurePosixPath
 import shutil
 import shlex
@@ -39,7 +40,8 @@ CUDA_MATH_WHEELS=(
 
 
 def _cached_pack_blob(sha256, expected_bytes):
-    candidate = Path('/var/cache/agent-rocko/component-pack-artifacts/sha256') / sha256
+    cache_root = Path(os.environ.get('AR_CACHE_ROOT') or '/var/cache/agent-rocko')
+    candidate = cache_root / 'component-pack-artifacts' / 'sha256' / sha256
     if not candidate.is_file() or candidate.is_symlink():
         return None
     try:

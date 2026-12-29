@@ -317,7 +317,7 @@ elif [[ -n "$AR_PYTHON_GROUPS" ]]; then
 fi
 # Chromium is in every image build (baby step 8, step 5), as the browser group triggered it before.
 if [[ "$AR_IMAGE_BUILD" == "1" || ",$AR_PYTHON_GROUPS," == *",python.browser-control,"* ]]; then
-  "$AR_PYTHON" -I -B "$AR_INSTALLED_SOURCE/packaging/linux/install_browser_runtime.py" \
+  AR_IMAGE_BUILD=1 "$AR_PYTHON" -I -B "$AR_INSTALLED_SOURCE/packaging/linux/install_browser_runtime.py" \
     --source "$AR_INSTALLED_SOURCE/config/product/browser-runtime" \
     --destination /usr/local/share/agent-rocko/browsers
 fi

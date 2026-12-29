@@ -75,8 +75,10 @@ class WorkflowInbox:
     def _mailbox(self, state):
         owner = state["config"]["owner_capsule_id"]
         graph = self.fabric.agent_graph.snapshot()
-        capsule = next(item for item in graph.capsules if item.capsule_id == owner)
-        mailbox = next(item for item in graph.mailboxes if item.owner_agent_id == owner)
+        capsule = next((item for item in graph.capsules if item.capsule_id == owner), None)
+        mailbox = next((item for item in graph.mailboxes if item.owner_agent_id == owner), None)
+        if capsule is None or mailbox is None:
+            raise KeyError(owner)
         return graph, capsule, mailbox
 
     def _access(self, state):
@@ -143,14 +145,22 @@ class WorkflowInbox:
             self._access(state)
             captured = state.get("inbox_inputs", [])
             if len(captured) < index:
-                message = self.next_message(state)
-                if message is None:
-                    return None
-                selected = dict(index=index, message=message.as_dict(),
-                    message_sha256=hashlib.sha256(_json(message.as_dict())).hexdigest(), selected_at_ns=time.time_ns())
-                if message.deadline_at_ms is not None and selected["selected_at_ns"] >= message.deadline_at_ms * 1_000_000:
-                    return None
-                state = journal.select_inbox(selected)
+                while True:
+                    message = self.next_message(state)
+                    if message is None:
+                        return None
+                    selected = dict(index=index, message=message.as_dict(),
+                        message_sha256=hashlib.sha256(_json(message.as_dict())).hexdigest(), selected_at_ns=time.time_ns())
+                    if message.deadline_at_ms is not None and selected["selected_at_ns"] >= message.deadline_at_ms * 1_000_000:
+                        return None
+                    _, latest_capsule, latest_mailbox = self._mailbox(state)
+                    if latest_capsule.status not in {"active", "waiting"}:
+                        return None
+                    live = next((item for item in latest_mailbox.messages if item.message_id == message.message_id), None)
+                    if live is None or live.state != "queued":
+                        continue
+                    state = journal.select_inbox(selected)
+                    break
             selected = state["inbox_inputs"][index - 1]
             # Graph CAS conflicts remain retryable without recapturing input.
             # Each transition has a stable receipt across process interruption.

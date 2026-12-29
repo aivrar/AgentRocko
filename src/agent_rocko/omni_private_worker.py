@@ -2466,19 +2466,25 @@ class OmniPrivateWorkerSupervisor:
             self._transition("unloading")
             self._renew_resources()
             try:
-                if runtime.load_strategy == "ace_step":
-                    self._client.post(
-                        "/ace_step/unload",
-                        {"component": "all"},
-                        timeout_seconds=600,
-                    )
-                elif runtime.load_strategy == "audio_lab":
-                    self._client.post(
-                        "/audio_lab/unload",
-                        {"component": "all"},
-                        timeout_seconds=600,
-                    )
+                if health["loaded"] is True:
+                    if runtime.load_strategy == "ace_step":
+                        self._client.post(
+                            "/ace_step/unload",
+                            {"component": "all"},
+                            timeout_seconds=600,
+                        )
+                    elif runtime.load_strategy == "audio_lab":
+                        self._client.post(
+                            "/audio_lab/unload",
+                            {"component": "all"},
+                            timeout_seconds=600,
+                        )
                 self._client.post("/unload", {}, timeout_seconds=600)
+                post_health = self._health_checked()
+                if post_health.get("loaded") is not False:
+                    raise OmniPrivateWorkerError(
+                        "Omni worker still reports loaded after unload"
+                    )
                 self._transition("ready")
             except BaseException:
                 self._degrade("worker.unload_failed")

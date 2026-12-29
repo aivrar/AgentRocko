@@ -31,7 +31,7 @@
         "package_id": {"$ref": "#/$defs/id"},
         "skill_name": {"$ref": "#/$defs/skill_name"},
         "description": {"type": "string", "minLength": 1, "maxLength": 1024},
-        "instructions": {"type": "string", "minLength": 1, "maxLength": 16384},
+        "instructions": {"type": "string", "minLength": 1, "maxLength": 32768},
         "license": {"type": "string", "maxLength": 512},
         "compatibility": {"type": "string", "maxLength": 500},
         "metadata_json": {"type": "string", "minLength": 2, "maxLength": 16384},

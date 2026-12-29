@@ -5,12 +5,10 @@ export function createComfyPreviewPanel(client) {
   const summary = document.createElement('summary'); summary.textContent = 'Live preview';
   const status = document.createElement('p'); status.className = 'creator-runtime-status';
   status.setAttribute('role', 'status');
-  const progress = document.createElement('progress'); progress.max = 1; progress.hidden = true;
-  progress.style.cssText = 'width:100%;max-width:100%';
+  const progress = document.createElement('progress'); progress.className = 'comfy-preview-progress'; progress.max = 1; progress.hidden = true;
   progress.setAttribute('aria-label', 'Current sampling step progress');
-  const image = document.createElement('img'); image.hidden = true;
+  const image = document.createElement('img'); image.className = 'comfy-preview-image'; image.hidden = true;
   image.alt = 'Sampling preview, not the saved final output';
-  image.style.cssText = 'max-width:100%;max-height:360px;object-fit:contain';
   const note = document.createElement('p'); note.className = 'creator-field-help';
   note.textContent = 'Shows this run only. Preview frames are temporary; final outputs are saved separately. Close to stop watching.';
   const body = document.createElement('div'); body.className = 'work-stack';

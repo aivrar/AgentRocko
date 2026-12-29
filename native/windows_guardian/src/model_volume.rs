@@ -50,19 +50,19 @@ fn bounded(mut command: Command) -> Result<bool> {
     }
 }
 
-fn linux(config: &WslDistroConfig, volume: &Volume, action: &str) -> Command {
-    let mut command = Command::new("wsl.exe");
+fn linux(config: &WslDistroConfig, volume: &Volume, action: &str) -> Result<Command> {
+    let mut command = super::wsl_command()?;
     command.args(["-d", &config.distro_name, "-u", "root", "--exec",
         "/usr/local/bin/python3.14", "-I", "-B",
         "/usr/local/share/agent-rocko/source/packaging/linux/model_volume.py", action,
         "--volume-id", &volume.id, "--filesystem-uuid", &volume.uuid]);
-    command
+    Ok(command)
 }
 
 fn windows(root: &Path, action: &str) -> Result<Command> {
     let helper = root.join("packaging/windows/manage_model_storage.ps1");
     managed_child(root, &helper)?;
-    let mut command = Command::new("powershell.exe");
+    let mut command = super::powershell_command()?;
     command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(helper)
         .arg("-InstallRoot").arg(root).arg("-Action").arg(action);
     Ok(command)
@@ -73,7 +73,7 @@ fn windows(root: &Path, action: &str) -> Result<Command> {
 pub fn attach(root: &Path, config: &WslDistroConfig) -> Result<()> {
     let control = root.join("storage/models.guard");
     let volume = parse(&read_bounded(&control, 1024)?)?;
-    if !bounded(linux(config, &volume, "bind"))? {
+    if !bounded(linux(config, &volume, "bind")?)? {
         return Err(fail("Model-volume binding refused; application was not started"));
     }
     Ok(())
@@ -135,9 +135,9 @@ pub fn prepare(root: &Path, config: &WslDistroConfig, feedback: Option<&Status>)
     if !image.is_file() {
         return Err(fail("Portable model disk is missing: storage/models.vhdx"));
     }
-    if !bounded(linux(config, &volume, "inspect"))? {
+    if !bounded(linux(config, &volume, "inspect")?)? {
         super::elevation::attach(root, false, feedback)?;
-        if !bounded(linux(config, &volume, "inspect"))? {
+        if !bounded(linux(config, &volume, "inspect")?)? {
             return Err(fail("Cannot attach the portable ext4 model disk; check WSL mount permissions and storage"));
         }
     }
@@ -154,7 +154,7 @@ pub fn detach(root: &Path, config: &WslDistroConfig) -> Result<()> {
     let directory = root.join("storage");
     managed_child(root, &directory.join("models.vhdx"))?;
     detach_checked(|action| match action {
-        "inspect" | "unbind" => bounded(linux(config, &volume, action)),
+        "inspect" | "unbind" => bounded(linux(config, &volume, action)?),
         _ => bounded(windows(root, "Detach")?),
     })
 }

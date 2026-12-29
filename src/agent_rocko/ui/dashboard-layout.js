@@ -66,7 +66,8 @@ export function dashboardPreferencesFromSnapshot(snapshot) {
   const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
   const byKey = new Map();
   for (const item of items) {
-    if (item && typeof item.key === "string") byKey.set(item.key, item.effective_value);
+    const key = item?.definition?.key ?? item?.key;
+    if (typeof key === "string") byKey.set(key, item.effective_value);
   }
   return normalizeDashboardPrefs({
     dashboardLevel: byKey.get("appearance.dashboard_level"),

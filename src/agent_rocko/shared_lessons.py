@@ -260,43 +260,27 @@ class SharedLessonsStore:
         if type(archived) is not bool:
             raise ValueError("archived must be boolean")
 
-        if enforce_policy and not caller_is_user:
-            pol = self.get_policy()["policy"]
-            if pol["shared_lesson_publish_mode"] == "off":
-                raise PermissionError("Shared lesson publishing is disabled by user policy")
-            if pol["shared_lesson_publish_mode"] == "ask":
-                raise PermissionError("Shared lesson publishing requires user approval under current policy")
-            if source_orq_id in pol["isolated_orq_ids"] and scope != "orq":
-                scope = "orq"
-
         now_ms = time.time_ns() // 1_000_000
-        if lesson_id is None:
-            digest = hashlib.sha256(f"{role_id}\0{topic}\0{title.strip().casefold()}".encode("utf-8")).hexdigest()[:20]
-            lesson_id = f"slesson-{digest}"
-        else:
-            lesson_id = _id(lesson_id, "lesson_id")
-
-        payload = {
-            "lesson_id": lesson_id,
-            "role_id": role_id,
-            "topic": topic,
-            "category": category,
-            "title": title,
-            "summary": summary,
-            "lesson": lesson,
-            "tags": clean_tags,
-            "source_capsule_id": source_capsule_id,
-            "source_orq_id": source_orq_id,
-            "scope": scope,
-            "archived": archived,
-        }
-        sha = hashlib.sha256(_encoded(payload)).hexdigest()
+        explicit_lesson_id = _id(lesson_id, "lesson_id") if lesson_id is not None else None
 
         with self._connect(create=True) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                pol_row = conn.execute(
+                    "SELECT policy_json FROM lesson_policy WHERE singleton=1"
+                ).fetchone()
+                pol = (
+                    validate_lesson_policy(json.loads(pol_row["policy_json"]))
+                    if pol_row is not None
+                    else dict(DEFAULT_LESSON_POLICY)
+                )
                 if enforce_policy and not caller_is_user:
-                    pol = self.get_policy()["policy"]
+                    if pol["shared_lesson_publish_mode"] == "off":
+                        raise PermissionError("Shared lesson publishing is disabled by user policy")
+                    if pol["shared_lesson_publish_mode"] == "ask":
+                        raise PermissionError("Shared lesson publishing requires user approval under current policy")
+                    if source_orq_id in pol["isolated_orq_ids"] and scope != "orq":
+                        scope = "orq"
                     day_ago = now_ms - 86_400_000
                     recent_cnt = conn.execute(
                         "SELECT COUNT(*) FROM shared_lessons WHERE created_at_ms >= ?",
@@ -305,9 +289,37 @@ class SharedLessonsStore:
                     if recent_cnt >= pol["max_shared_lessons_per_day"]:
                         raise PermissionError("Daily shared lesson publish limit reached")
 
+                if explicit_lesson_id is None:
+                    key_material = (
+                        f"{source_orq_id}\0{role_id}\0{topic}\0{title.strip().casefold()}"
+                        if scope == "orq"
+                        else f"{role_id}\0{topic}\0{title.strip().casefold()}"
+                    )
+                    digest = hashlib.sha256(key_material.encode("utf-8")).hexdigest()[:20]
+                    resolved_lesson_id = f"slesson-{digest}"
+                else:
+                    resolved_lesson_id = explicit_lesson_id
+
+                payload = {
+                    "lesson_id": resolved_lesson_id,
+                    "role_id": role_id,
+                    "topic": topic,
+                    "category": category,
+                    "title": title,
+                    "summary": summary,
+                    "lesson": lesson,
+                    "tags": clean_tags,
+                    "source_capsule_id": source_capsule_id,
+                    "source_orq_id": source_orq_id,
+                    "scope": scope,
+                    "archived": archived,
+                }
+                sha = hashlib.sha256(_encoded(payload)).hexdigest()
+
                 existing = conn.execute(
-                    "SELECT rowid, created_at_ms, helpful_count, recall_count FROM shared_lessons WHERE lesson_id=?",
-                    (lesson_id,),
+                    "SELECT rowid, created_at_ms, helpful_count, recall_count, source_orq_id, source_capsule_id "
+                    "FROM shared_lessons WHERE lesson_id=?",
+                    (resolved_lesson_id,),
                 ).fetchone()
                 if existing is None:
                     total = conn.execute("SELECT COUNT(*) FROM shared_lessons").fetchone()[0]
@@ -317,6 +329,15 @@ class SharedLessonsStore:
                     helpful_count = 0
                     recall_count = 0
                 else:
+                    if not caller_is_user:
+                        if existing["source_orq_id"] != source_orq_id:
+                            raise PermissionError(
+                                "Cannot overwrite a shared lesson owned by another orchestrator"
+                            )
+                        if existing["source_capsule_id"] != source_capsule_id:
+                            raise PermissionError(
+                                "Cannot overwrite a shared lesson owned by another capsule or user"
+                            )
                     created_at_ms = int(existing["created_at_ms"])
                     helpful_count = int(existing["helpful_count"])
                     recall_count = int(existing["recall_count"])
@@ -342,14 +363,16 @@ class SharedLessonsStore:
                            updated_at_ms=excluded.updated_at_ms,
                            sha256=excluded.sha256""",
                     (
-                        lesson_id, role_id, topic, category, title, summary, lesson,
+                        resolved_lesson_id, role_id, topic, category, title, summary, lesson,
                         json.dumps(clean_tags, ensure_ascii=False),
                         source_capsule_id, source_orq_id, scope,
                         helpful_count, recall_count, int(archived),
                         created_at_ms, now_ms, sha,
                     ),
                 )
-                rowid = conn.execute("SELECT rowid FROM shared_lessons WHERE lesson_id=?", (lesson_id,)).fetchone()[0]
+                rowid = conn.execute(
+                    "SELECT rowid FROM shared_lessons WHERE lesson_id=?", (resolved_lesson_id,)
+                ).fetchone()[0]
                 conn.execute("DELETE FROM shared_lessons_fts WHERE rowid=?", (rowid,))
                 conn.execute(
                     "INSERT INTO shared_lessons_fts(rowid, title, topic, summary, lesson, tags, role_id) VALUES(?,?,?,?,?,?,?)",
@@ -411,8 +434,10 @@ class SharedLessonsStore:
             pol = self.get_policy()["policy"]
             if pol["shared_lesson_read_mode"] == "off":
                 return {"schema_version": 1, "lessons": [], "total": 0, "has_more": False, "instruction_authority": False}
-            if pol["shared_lesson_read_mode"] == "role_only" and caller_role_id:
-                role_id = caller_role_id
+            if pol["shared_lesson_read_mode"] == "role_only":
+                if not isinstance(caller_role_id, str) or not caller_role_id.strip():
+                    return {"schema_version": 1, "lessons": [], "total": 0, "has_more": False, "instruction_authority": False}
+                role_id = caller_role_id.strip()
 
         with self._connect(create=False) as conn:
             if conn is None:
@@ -444,7 +469,7 @@ class SharedLessonsStore:
             if scope:
                 where.append("l.scope = ?")
                 params.append(scope)
-            elif caller_orq_id is not None:
+            if caller_orq_id is not None:
                 # Private 'orq'-scoped lessons are visible only inside their owning orq.
                 where.append("(l.scope != 'orq' OR l.source_orq_id = ?)")
                 params.append(caller_orq_id)

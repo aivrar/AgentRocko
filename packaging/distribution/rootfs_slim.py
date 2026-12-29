@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import hashlib
 import json
 import re
@@ -95,14 +96,19 @@ def scan(source: str, rules_path: Path):
     }
 
 
+@contextlib.contextmanager
 def open_output(path: str):
     if path.endswith(".zst"):
         if zstd is None:
             raise SystemExit("zstd output needs Python 3.14+ (compression.zstd)")
-        return tarfile.open(fileobj=zstd.ZstdFile(path, "wb", level=19), mode="w|",
-                            format=tarfile.PAX_FORMAT)
+        with zstd.ZstdFile(path, "wb", level=19) as zf, tarfile.open(
+            fileobj=zf, mode="w|", format=tarfile.PAX_FORMAT
+        ) as tf:
+            yield tf
+        return
     mode = "w|xz" if path.endswith(".xz") else "w|gz" if path.endswith(".gz") else "w|"
-    return tarfile.open(path, mode, format=tarfile.PAX_FORMAT)
+    with tarfile.open(path, mode, format=tarfile.PAX_FORMAT) as tf:
+        yield tf
 
 
 def write(source: str, output: str, duplicates: dict[str, str], rules) -> dict:

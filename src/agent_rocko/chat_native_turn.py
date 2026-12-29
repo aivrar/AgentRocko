@@ -612,8 +612,11 @@ def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancel
     # AR's own loop with one row (turn_setup_failed), never a failed chat.
     started = time.monotonic()
     try:
-        prompt = turn_prompt(request, turn, capsule_id=capsule.capsule_id)
-        page_definitions, page_bindings, visibility, limit = first_page(runner, request, cancellation, native_prompt=prompt)
+        initial_prompt = turn_prompt(request, turn, capsule_id=capsule.capsule_id)
+        page_definitions, page_bindings, visibility, limit = first_page(
+            runner, request, cancellation, native_prompt=initial_prompt
+        )
+        prompt = turn_prompt(request, turn, capsule_id=capsule.capsule_id, page_bindings=page_bindings)
         area = turn_area(fabric, capsule.capsule_id)
         area.mkdir(parents=True, exist_ok=True, mode=0o700)
         lock = _area_lock(area)  # One own-tools turn of this chat at a time in this process, its look included.

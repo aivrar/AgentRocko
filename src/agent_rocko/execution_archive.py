@@ -110,8 +110,10 @@ class ExecutionArchiveIndex:
         db = sqlite3.connect(self.fts_database_path, timeout=5)
         try:
             db.row_factory = sqlite3.Row
+            db.execute("PRAGMA busy_timeout=5000")
             if create:
                 try:
+                    db.execute("PRAGMA journal_mode=WAL")
                     db.execute(_FTS_SCHEMA)
                 except sqlite3.OperationalError:
                     self._fts_available = False
@@ -298,44 +300,57 @@ class ExecutionArchiveIndex:
             db.execute("UPDATE execution_archive_meta SET generation=generation+? WHERE singleton=1", (int(changed),))
         return {**self.status(), "refresh": "bounded_pass_finished"}, changed, reached_end
 
-    def backfill_fts(self, *, max_records: int = 64) -> int:
-        """Incrementally index execution_archive_records rows into the sibling FTS5 sidecar DB."""
+    def _backfill_fts_locked(self, *, max_records: int = 64) -> int:
         if not self._fts_available:
             return 0
         if type(max_records) is not int or not 1 <= max_records <= 256:
             raise ValueError("max_records must be between 1 and 256")
-        reader = ExecutionSourceReader(self.events, self.artifacts)
         with self._connect_fts(create=True) as fts_db:
             if fts_db is None:
                 return 0
             existing_ids = {
                 row[0] for row in fts_db.execute("SELECT record_id FROM execution_archive_fts").fetchall()
             }
-            with self._connect() as db:
-                candidates = db.execute(
-                    "SELECT record_id, capsule_id, stream_id, sequence, tool_id, selector, status, workload_id "
-                    "FROM execution_archive_records ORDER BY record_id"
-                ).fetchall()
-            missing = [row for row in candidates if row["record_id"] not in existing_ids][:max_records]
-            if not missing:
-                return 0
-            indexed = 0
-            fts_db.execute("BEGIN IMMEDIATE")
-            for row in missing:
+        with self._connect() as db:
+            candidates = db.execute(
+                "SELECT record_id, capsule_id, stream_id, sequence, tool_id, selector, status, workload_id "
+                "FROM execution_archive_records ORDER BY record_id"
+            ).fetchall()
+        missing = [row for row in candidates if row["record_id"] not in existing_ids][:max_records]
+        if not missing:
+            return 0
+        # Resolve artifacts (up to 8 MiB disk I/O) and run secret scrubbing outside BEGIN IMMEDIATE.
+        reader = ExecutionSourceReader(self.events, self.artifacts)
+        prepared_rows: list[tuple[str, str, str]] = []
+        for row in missing:
+            body_bytes = None
+            try:
+                resolved = reader.resolve(row["stream_id"], row["sequence"])
+                body_bytes = reader.content(resolved)
+            except (ExecutionArchiveBudgetExhausted, ExecutionArchiveIntegrityError):
                 body_bytes = None
-                try:
-                    resolved = reader.resolve(row["stream_id"], row["sequence"])
-                    body_bytes = reader.content(resolved)
-                except (ExecutionArchiveBudgetExhausted, ExecutionArchiveIntegrityError):
-                    body_bytes = None
-                text = _fts_index_text(dict(row), body_bytes)
-                fts_db.execute("DELETE FROM execution_archive_fts WHERE record_id=?", (row["record_id"],))
+            text = _fts_index_text(dict(row), body_bytes)
+            prepared_rows.append((row["record_id"], row["capsule_id"], text))
+        with self._connect_fts(create=True) as fts_db:
+            if fts_db is None:
+                return 0
+            fts_db.execute("BEGIN IMMEDIATE")
+            for record_id, capsule_id, text in prepared_rows:
+                fts_db.execute("DELETE FROM execution_archive_fts WHERE record_id=?", (record_id,))
                 fts_db.execute(
                     "INSERT INTO execution_archive_fts(record_id, capsule_id, text) VALUES(?, ?, ?)",
-                    (row["record_id"], row["capsule_id"], text),
+                    (record_id, capsule_id, text),
                 )
-                indexed += 1
-        return indexed
+        return len(prepared_rows)
+
+    def backfill_fts(self, *, max_records: int = 64) -> int:
+        """Incrementally index execution_archive_records rows into the sibling FTS5 sidecar DB."""
+        if not self._fts_available:
+            return 0
+        if type(max_records) is not int or not 1 <= max_records <= 256:
+            raise ValueError("max_records must be between 1 and 256")
+        with self._refresh_lock:
+            return self._backfill_fts_locked(max_records=max_records)
 
     def ensure_fresh(self, *, max_passes: int = 4, operation_id: str | None = None) -> dict[str, Any]:
         """Bounded non-blocking incremental refresh + FTS backfill to eliminate index_behind lag."""
@@ -351,7 +366,7 @@ class ExecutionArchiveIndex:
                 _, changed, caught_up = self._refresh_pass(operation_id=operation_id)
                 if caught_up and not changed:
                     break
-            backfilled = self.backfill_fts(max_records=64)
+            backfilled = self._backfill_fts_locked(max_records=64)
             return {"passes": passes, "caught_up": caught_up, "busy": False, "fts_backfilled": backfilled}
         finally:
             self._refresh_lock.release()
@@ -572,7 +587,9 @@ class ExecutionArchiveIndex:
                                   or len(query.encode("utf-8")) > 4096):
             raise ValueError("Execution content query must contain 1-4096 UTF-8 bytes")
         if mode == "fts" and query is not None and self._fts_available:
-            return self._search_fts(authority=authority, filters=filters, limit=limit, query=query)
+            return self._search_fts(
+                authority=authority, filters=filters, cursor=cursor, limit=limit, query=query
+            )
         needle = None if query is None else query.casefold()
         owners = tuple(sorted(authority.readable_capsule_ids))
         reader = ExecutionSourceReader(self.events, self.artifacts)
@@ -645,10 +662,47 @@ class ExecutionArchiveIndex:
         filters: dict[str, str],
         limit: int,
         query: str,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
         """BM25-ranked FTS5 candidate search over sibling FTS DB with canonical ownership verification."""
         fts_expr = _safe_fts_query(query)
         owners = tuple(sorted(authority.readable_capsule_ids))
+        # Backfill only on the initial uncursored search and only if no concurrent refresh holds _refresh_lock.
+        if cursor is None and owners and self._refresh_lock.acquire(blocking=False):
+            try:
+                self._backfill_fts_locked(max_records=64)
+            finally:
+                self._refresh_lock.release()
+
+        with self._connect() as db:
+            db.execute("BEGIN")
+            generation = db.execute(
+                "SELECT generation FROM execution_archive_meta WHERE singleton=1"
+            ).fetchone()[0]
+
+        fts_count = 0
+        with self._connect_fts(create=False) as fts_db:
+            if fts_db is not None:
+                fts_count = int(
+                    fts_db.execute("SELECT count(*) FROM execution_archive_fts").fetchone()[0]
+                )
+
+        scope = [_POLICY, "fts-query-v1", generation, fts_count, authority.caller_id, owners, filters, limit, query]
+        binding = digest(scope)
+        offset = 0
+        if cursor is not None:
+            try:
+                if not isinstance(cursor, str) or len(cursor) > 1024:
+                    raise ValueError()
+                decoded = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
+                if set(decoded) != {"binding", "offset"} or decoded["binding"] != binding:
+                    raise ValueError()
+                offset = decoded["offset"]
+                if type(offset) is not int or not 0 <= offset <= 1_000_000:
+                    raise ValueError()
+            except (ValueError, TypeError):
+                raise ValueError("Execution cursor expired; start a new search") from None
+
         if not owners:
             return {
                 "schema_version": EXECUTION_SOURCE_VERSION,
@@ -658,19 +712,21 @@ class ExecutionArchiveIndex:
                 "search_mode": "fts5_bm25_verified",
                 "coverage": self.status(),
             }
-        # Ensure sibling FTS DB has indexed existing records
-        self.backfill_fts(max_records=64)
+
+        window = max(limit * 4, 64)
         ranked_ids: list[str] = []
+        has_more_in_fts = False
         with self._connect_fts(create=False) as fts_db:
             if fts_db is not None:
                 owner_slots = ",".join("?" for _ in owners)
                 ranked_rows = fts_db.execute(
                     f"SELECT record_id FROM execution_archive_fts "
                     f"WHERE text MATCH ? AND capsule_id IN ({owner_slots}) "
-                    f"ORDER BY bm25(execution_archive_fts), record_id LIMIT ?",
-                    (fts_expr, *owners, max(limit * 4, 64)),
+                    f"ORDER BY bm25(execution_archive_fts), record_id LIMIT ? OFFSET ?",
+                    (fts_expr, *owners, window + 1, offset),
                 ).fetchall()
-                ranked_ids = [r[0] for r in ranked_rows]
+                has_more_in_fts = len(ranked_rows) > window
+                ranked_ids = [r[0] for r in ranked_rows[:window]]
         if not ranked_ids:
             return {
                 "schema_version": EXECUTION_SOURCE_VERSION,
@@ -699,9 +755,12 @@ class ExecutionArchiveIndex:
             }
             hits = []
             scanned = 0
-            for rid in ranked_ids:
+            consumed = 0
+            budget_stopped = False
+            for idx_pos, rid in enumerate(ranked_ids):
                 row = rows_by_id.get(rid)
                 if row is None:
+                    consumed = idx_pos + 1
                     continue
                 if len(hits) >= limit:
                     break
@@ -711,13 +770,29 @@ class ExecutionArchiveIndex:
                     if record.metadata["capsule_id"] not in owners:
                         raise PermissionError("Execution record is not readable")
                 except ExecutionArchiveBudgetExhausted:
+                    budget_stopped = True
                     break
                 hits.append(record.metadata)
                 scanned += 1
+                consumed = idx_pos + 1
+            more = budget_stopped or has_more_in_fts or any(
+                rid in rows_by_id for rid in ranked_ids[consumed:]
+            )
+            if more and not scanned and budget_stopped:
+                raise ExecutionArchiveIntegrityError(
+                    "Execution record exceeds the bounded verification budget"
+                )
+            next_cursor = (
+                base64.urlsafe_b64encode(
+                    canonical_bytes({"binding": binding, "offset": offset + consumed})
+                ).decode("ascii")
+                if more and consumed > 0
+                else None
+            )
         return {
             "schema_version": EXECUTION_SOURCE_VERSION,
             "hits": hits,
-            "next_cursor": None,
+            "next_cursor": next_cursor,
             "records_checked": scanned,
             "search_mode": "fts5_bm25_verified",
             "coverage": self.status(),

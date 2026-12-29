@@ -56,7 +56,7 @@ def status(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     pending = None
     try:
         request = folder / REQUEST
-        if request.is_file() and request.stat().st_size <= 128:
+        if request.is_file() and not request.is_symlink() and request.stat().st_size <= 128:
             pending = request.read_text(encoding="ascii").strip() or None
     except (OSError, ValueError):
         pending = None

@@ -1,10 +1,14 @@
 """Self-contained Rocko Apps v1 host: registry, isolated SQLite, Canvas assets, GitHub, and invoke."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import base64
+import errno
 import hashlib
+import inspect
 import json
+import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -13,6 +17,7 @@ import signal
 import sqlite3
 import stat
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Callable, Mapping
@@ -22,6 +27,7 @@ import urllib.request
 import uuid
 
 from .git_attribution_filter import strip_ai_contributor_trailers
+from .process_identity import observe_process_identity
 from .product_artifacts import (
     ProductArtifactConflict,
     ProductArtifactError,
@@ -59,7 +65,43 @@ DEFAULT_BACKGROUND_JOB_TIMEOUT_S = 3600.0
 MAX_BACKGROUND_JOB_TIMEOUT_S = 86_400.0
 MAX_CONCURRENT_APP_JOBS = 8
 MAX_JOB_LOG_BYTES = 256 * 1024
+MAX_JOB_LINE_BYTES = 2 * 1024 * 1024
+MAX_JOB_RESULT_BYTES = 1024 * 1024
 PLAN_TTL_SECONDS = 900
+_SQLITE_CONNECT_TIMEOUT_S = 30.0
+_SQLITE_BUSY_TIMEOUT_MS = 30_000
+_SQLITE_BUSY_RETRIES = 4
+_SQLITE_BUSY_BACKOFF_S = 0.1
+_BROKER_RELEASE_BUSY_RETRIES = 5
+_BROKER_RELEASE_BUSY_BACKOFF_S = 0.15
+_SAFE_MIME_TYPE_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,127}\Z"
+)
+_FORBIDDEN_PROMOTE_MIME_TYPES = frozenset(
+    {
+        "text/html",
+        "application/xhtml+xml",
+        "text/javascript",
+        "application/javascript",
+    }
+)
+_FORBIDDEN_PROMOTE_EXTENSIONS = (
+    ".sqlite",
+    ".sqlite3",
+    ".sqlite3-wal",
+    ".sqlite3-shm",
+    ".sqlite3-journal",
+    ".sqlite-wal",
+    ".sqlite-shm",
+    ".sqlite-journal",
+    ".db",
+    ".db-wal",
+    ".db-shm",
+    ".db-journal",
+    ".key",
+    ".pem",
+)
+logger = logging.getLogger(__name__)
 PROMOTABLE_ARTIFACT_MEDIA_TYPES: dict[str, str] = {
     ".mp4": "video/mp4",
     ".mov": "video/quicktime",
@@ -201,12 +243,145 @@ def _directory_size_bytes(
     return total
 
 
+def _connect_app_sqlite(db_path: Path) -> sqlite3.Connection:
+    con = sqlite3.connect(str(db_path), timeout=_SQLITE_CONNECT_TIMEOUT_S)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    con.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
+    return con
+
+
+def _is_sqlite_busy_error(exc: BaseException) -> bool:
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
+def _normalize_tree_permissions(root: Path, *, _force_posix: bool = False) -> None:
+    """Normalize app directory/file permissions (0o755 dirs, 0o644 non-exec files, never 0o777)."""
+    if (os.name == "nt" and not _force_posix) or not root.exists():
+        return
+    try:
+        st_root = os.lstat(root)
+        if stat.S_ISDIR(st_root.st_mode) and not stat.S_ISLNK(st_root.st_mode):
+            os.chmod(root, 0o755)
+    except OSError:
+        pass
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        cur_dir = Path(dirpath)
+        rel_parts = cur_dir.relative_to(root).parts
+        in_bin = bool(rel_parts) and (
+            rel_parts[0] == "bin"
+            or (len(rel_parts) >= 2 and rel_parts[0] == ".venv" and rel_parts[1] == "bin")
+        )
+        for dname in dirnames:
+            dpath = cur_dir / dname
+            try:
+                st = os.lstat(dpath)
+                if not stat.S_ISLNK(st.st_mode) and stat.S_ISDIR(st.st_mode):
+                    os.chmod(dpath, 0o755)
+            except OSError:
+                pass
+        for fname in filenames:
+            fpath = cur_dir / fname
+            try:
+                st = os.lstat(fpath)
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                    continue
+                target_mode = 0o755 if in_bin else 0o644
+                os.chmod(fpath, target_mode)
+            except OSError:
+                pass
+
+
+def _read_linux_boot_id() -> str | None:
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        raw = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip().lower()
+        if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", raw):
+            return raw
+    except (OSError, UnicodeDecodeError):
+        pass
+    return None
+
+
+def _read_linux_proc_starttime(pid: int) -> str | None:
+    if not sys.platform.startswith("linux") or pid <= 0:
+        return None
+    try:
+        raw = (Path("/proc") / str(pid) / "stat").read_bytes()
+    except OSError:
+        return None
+    boundary = raw.rfind(b") ")
+    if boundary < 1:
+        return None
+    fields = raw[boundary + 2 :].split()
+    if len(fields) <= 19 or not fields[19].isdigit():
+        return None
+    return fields[19].decode("ascii")
+
+
+def _capture_pid_identity(pid: int) -> tuple[str | None, str | None, str | None]:
+    """Return (pid_start_token, pid_starttime, pid_boot_id) for safe cross-restart PID matching."""
+    token: str | None = None
+    try:
+        obs = observe_process_identity(pid, observed_at_ns=max(time.time_ns(), 1))
+        if obs.state == "running" and obs.process_start_token:
+            token = obs.process_start_token
+    except Exception:
+        pass
+    starttime = _read_linux_proc_starttime(pid)
+    boot_id = _read_linux_boot_id()
+    return token, starttime, boot_id
+
+
+def _live_pid_matches_persisted(
+    pid: int,
+    *,
+    pid_start_token: str | None,
+    pid_starttime: str | None,
+    pid_boot_id: str | None,
+) -> bool:
+    """Return True ONLY when live PID matches persisted process identity (never kill recycled PIDs)."""
+    if not isinstance(pid, int) or pid <= 0 or pid == os.getpid():
+        return False
+    if not pid_start_token and not (pid_starttime and pid_boot_id):
+        return False
+    if os.name != "nt":
+        try:
+            if os.getpgid(pid) == os.getpgid(os.getpid()):
+                return False
+        except OSError:
+            return False
+    if sys.platform.startswith("linux") and (pid_starttime or pid_boot_id):
+        live_boot = _read_linux_boot_id()
+        live_start = _read_linux_proc_starttime(pid)
+        if not pid_starttime or not pid_boot_id:
+            return False
+        if live_boot != pid_boot_id or live_start != pid_starttime:
+            return False
+        if pid_start_token:
+            try:
+                obs = observe_process_identity(pid, observed_at_ns=max(time.time_ns(), 1))
+                return obs.state == "running" and obs.process_start_token == pid_start_token
+            except Exception:
+                return False
+        return True
+    if pid_start_token:
+        try:
+            obs = observe_process_identity(pid, observed_at_ns=max(time.time_ns(), 1))
+            return obs.state == "running" and obs.process_start_token == pid_start_token
+        except Exception:
+            return False
+    return False
+
+
 def _init_app_sqlite(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(str(db_path))
+    con = _connect_app_sqlite(db_path)
     try:
-        con.execute("PRAGMA journal_mode=WAL")
-        con.execute("PRAGMA synchronous=NORMAL")
         con.execute(
             """
             CREATE TABLE IF NOT EXISTS app_state (
@@ -250,7 +425,11 @@ def _init_app_sqlite(db_path: Path) -> None:
                 updated_at_ns INTEGER NOT NULL,
                 completed_at_ns INTEGER,
                 result_json TEXT,
-                error_json TEXT
+                error_json TEXT,
+                pid INTEGER,
+                pid_start_token TEXT,
+                pid_starttime TEXT,
+                pid_boot_id TEXT
             )
             """
         )
@@ -273,7 +452,7 @@ def _init_app_sqlite(db_path: Path) -> None:
 def _read_app_state(db_path: Path) -> dict[str, Any]:
     if not db_path.is_file():
         _init_app_sqlite(db_path)
-    con = sqlite3.connect(str(db_path))
+    con = _connect_app_sqlite(db_path)
     try:
         row = con.execute(
             """
@@ -346,7 +525,7 @@ def _mutate_app_state(
     if len(encoded.encode("utf-8")) > 256 * 1024:
         raise RockoAppError("apps.too_large", "App state document exceeds 256 KiB limit", status=413)
     now_ns = time.time_ns()
-    con = sqlite3.connect(str(db_path))
+    con = _connect_app_sqlite(db_path)
     try:
         con.execute("BEGIN IMMEDIATE")
         row = con.execute(
@@ -488,7 +667,7 @@ def _record_app_activity(
     if not db_path.is_file():
         return
     now_ns = time.time_ns()
-    con = sqlite3.connect(str(db_path))
+    con = _connect_app_sqlite(db_path)
     try:
         con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT MAX(revision) FROM app_activity").fetchone()
@@ -509,7 +688,8 @@ def _record_app_activity(
             ),
         )
         con.commit()
-    except Exception:
+    except sqlite3.Error as exc:
+        logger.warning("Failed to record Rocko App activity for %s: %s", tool, exc)
         try:
             con.rollback()
         except Exception:
@@ -536,13 +716,22 @@ def _ensure_jobs_table(con: sqlite3.Connection) -> None:
             completed_at_ns INTEGER,
             result_json TEXT,
             error_json TEXT,
-            pid INTEGER
+            pid INTEGER,
+            pid_start_token TEXT,
+            pid_starttime TEXT,
+            pid_boot_id TEXT
         )
         """
     )
     cols = {r[1] for r in con.execute("PRAGMA table_info(app_jobs)").fetchall()}
     if "pid" not in cols:
         con.execute("ALTER TABLE app_jobs ADD COLUMN pid INTEGER")
+    if "pid_start_token" not in cols:
+        con.execute("ALTER TABLE app_jobs ADD COLUMN pid_start_token TEXT")
+    if "pid_starttime" not in cols:
+        con.execute("ALTER TABLE app_jobs ADD COLUMN pid_starttime TEXT")
+    if "pid_boot_id" not in cols:
+        con.execute("ALTER TABLE app_jobs ADD COLUMN pid_boot_id TEXT")
 
 
 def _job_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
@@ -589,41 +778,53 @@ def _create_job_row(
     if not db_path.is_file():
         _init_app_sqlite(db_path)
     now_ns = time.time_ns()
-    con = sqlite3.connect(str(db_path))
-    try:
-        _ensure_jobs_table(con)
-        con.execute(
-            """
-            INSERT INTO app_jobs (
-                job_id, tool, status, actor_json, progress_pct, progress_message,
-                gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns
-            ) VALUES (?, ?, 'running', ?, 0.0, 'Starting...', ?, ?, ?, ?, ?)
-            """,
-            (
-                job_id,
-                tool,
-                json.dumps(dict(actor), separators=(",", ":")),
-                gpu_device,
-                gpu_lease_id,
-                float(timeout_seconds),
-                now_ns,
-                now_ns,
-            ),
-        )
-        con.commit()
-        row = con.execute(
-            """
-            SELECT job_id, tool, status, actor_json, progress_pct, progress_message,
-                   gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns,
-                   completed_at_ns, result_json, error_json
-            FROM app_jobs WHERE job_id = ?
-            """,
-            (job_id,),
-        ).fetchone()
-    finally:
-        con.close()
-    assert row is not None
-    return _job_row_to_dict(row)
+    for attempt in range(_SQLITE_BUSY_RETRIES):
+        con = _connect_app_sqlite(db_path)
+        try:
+            _ensure_jobs_table(con)
+            con.execute("BEGIN IMMEDIATE")
+            con.execute(
+                """
+                INSERT INTO app_jobs (
+                    job_id, tool, status, actor_json, progress_pct, progress_message,
+                    gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns
+                ) VALUES (?, ?, 'running', ?, 0.0, 'Starting...', ?, ?, ?, ?, ?)
+                """,
+                (
+                    job_id,
+                    tool,
+                    json.dumps(dict(actor), separators=(",", ":")),
+                    gpu_device,
+                    gpu_lease_id,
+                    float(timeout_seconds),
+                    now_ns,
+                    now_ns,
+                ),
+            )
+            con.commit()
+            row = con.execute(
+                """
+                SELECT job_id, tool, status, actor_json, progress_pct, progress_message,
+                       gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns,
+                       completed_at_ns, result_json, error_json
+                FROM app_jobs WHERE job_id = ?
+                """,
+                (job_id,),
+            ).fetchone()
+            assert row is not None
+            return _job_row_to_dict(row)
+        except sqlite3.OperationalError as exc:
+            try:
+                con.rollback()
+            except Exception:
+                pass
+            if _is_sqlite_busy_error(exc) and attempt + 1 < _SQLITE_BUSY_RETRIES:
+                time.sleep(_SQLITE_BUSY_BACKOFF_S * (attempt + 1))
+                continue
+            raise
+        finally:
+            con.close()
+    raise sqlite3.OperationalError("database is locked")
 
 
 def _update_job_row(
@@ -638,6 +839,9 @@ def _update_job_row(
     set_result: bool = False,
     error: Mapping[str, Any] | None = None,
     pid: int | None = None,
+    pid_start_token: str | None = None,
+    pid_starttime: str | None = None,
+    pid_boot_id: str | None = None,
 ) -> dict[str, Any] | None:
     if not db_path.is_file():
         return None
@@ -657,38 +861,65 @@ def _update_job_row(
         sets.append("completed_at_ns = ?")
         vals.append(now_ns)
     if set_result:
+        encoded_result = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
+        if len(encoded_result.encode("utf-8")) > MAX_JOB_RESULT_BYTES:
+            encoded_result = json.dumps(
+                {"truncated": True, "reason": "Job result exceeded 1 MiB limit"},
+                separators=(",", ":"),
+            )
         sets.append("result_json = ?")
-        vals.append(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
+        vals.append(encoded_result)
     if error is not None:
         sets.append("error_json = ?")
         vals.append(json.dumps(dict(error), separators=(",", ":"), ensure_ascii=False))
     if pid is not None:
         sets.append("pid = ?")
         vals.append(int(pid))
+    if pid_start_token is not None:
+        sets.append("pid_start_token = ?")
+        vals.append(str(pid_start_token))
+    if pid_starttime is not None:
+        sets.append("pid_starttime = ?")
+        vals.append(str(pid_starttime))
+    if pid_boot_id is not None:
+        sets.append("pid_boot_id = ?")
+        vals.append(str(pid_boot_id))
     vals.append(job_id)
-    con = sqlite3.connect(str(db_path))
-    try:
-        _ensure_jobs_table(con)
-        con.execute(f"UPDATE app_jobs SET {', '.join(sets)} WHERE job_id = ?", vals)
-        con.commit()
-        row = con.execute(
-            """
-            SELECT job_id, tool, status, actor_json, progress_pct, progress_message,
-                   gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns,
-                   completed_at_ns, result_json, error_json
-            FROM app_jobs WHERE job_id = ?
-            """,
-            (job_id,),
-        ).fetchone()
-    finally:
-        con.close()
-    return _job_row_to_dict(row) if row is not None else None
+    for attempt in range(_SQLITE_BUSY_RETRIES):
+        con = _connect_app_sqlite(db_path)
+        try:
+            _ensure_jobs_table(con)
+            con.execute("BEGIN IMMEDIATE")
+            con.execute(f"UPDATE app_jobs SET {', '.join(sets)} WHERE job_id = ?", vals)
+            con.commit()
+            row = con.execute(
+                """
+                SELECT job_id, tool, status, actor_json, progress_pct, progress_message,
+                       gpu_device, gpu_lease_id, timeout_seconds, started_at_ns, updated_at_ns,
+                       completed_at_ns, result_json, error_json
+                FROM app_jobs WHERE job_id = ?
+                """,
+                (job_id,),
+            ).fetchone()
+            return _job_row_to_dict(row) if row is not None else None
+        except sqlite3.OperationalError as exc:
+            try:
+                con.rollback()
+            except Exception:
+                pass
+            if _is_sqlite_busy_error(exc) and attempt + 1 < _SQLITE_BUSY_RETRIES:
+                time.sleep(_SQLITE_BUSY_BACKOFF_S * (attempt + 1))
+                continue
+            raise
+        finally:
+            con.close()
+    return None
 
 
 def _read_job_row(db_path: Path, job_id: str) -> dict[str, Any] | None:
     if not db_path.is_file():
         return None
-    con = sqlite3.connect(str(db_path))
+    con = _connect_app_sqlite(db_path)
     try:
         _ensure_jobs_table(con)
         row = con.execute(
@@ -709,7 +940,7 @@ def _list_job_rows(db_path: Path, limit: int = 25) -> list[dict[str, Any]]:
     if not db_path.is_file():
         return []
     safe_limit = max(1, min(100, int(limit)))
-    con = sqlite3.connect(str(db_path))
+    con = _connect_app_sqlite(db_path)
     try:
         _ensure_jobs_table(con)
         rows = con.execute(
@@ -734,6 +965,8 @@ class _RunningJobHandle:
     cancel_event: threading.Event
     proc: subprocess.Popen[bytes] | None = None
     gpu_lease_id: str | None = None
+    thread: threading.Thread | None = None
+    proc_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 @dataclass
@@ -800,7 +1033,141 @@ def _validate_promote_relative_path(raw_path: Any) -> tuple[str, tuple[str, ...]
             "relative_path must point to a file inside the app's data/ directory",
             status=403,
         )
+    if parts[1].lower() == "cache":
+        raise RockoAppError(
+            "apps.forbidden",
+            "Internal data/cache/ files cannot be promoted as artifacts",
+            status=403,
+        )
+    leaf_lower = parts[-1].lower()
+    if (
+        leaf_lower == ".env"
+        or leaf_lower.startswith(".env.")
+        or any(leaf_lower.endswith(ext) for ext in _FORBIDDEN_PROMOTE_EXTENSIONS)
+    ):
+        raise RockoAppError(
+            "apps.forbidden",
+            f"Private database or secret file cannot be promoted: {parts[-1]}",
+            status=403,
+        )
     return "/".join(parts), tuple(parts)
+
+
+def _open_data_file_nofollow(
+    data_root: Path, sub_parts: tuple[str, ...], rel_posix: str
+) -> tuple[int, os.stat_result]:
+    """Open <data_root>/<sub_parts> with O_NOFOLLOW (POSIX dir_fd walk) to prevent symlink TOCTOU."""
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    o_directory = getattr(os, "O_DIRECTORY", 0)
+    o_binary = getattr(os, "O_BINARY", 0)
+
+    cur = data_root
+    leaf_lstat: os.stat_result | None = None
+    for idx, segment in enumerate(sub_parts):
+        cur = cur / segment
+        try:
+            seg_st = os.lstat(cur)
+        except FileNotFoundError as exc:
+            raise RockoAppError(
+                "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
+            ) from exc
+        if _is_symlink_or_junction(cur, seg_st):
+            raise RockoAppError(
+                "apps.forbidden",
+                f"Symbolic links are not allowed in artifact path: {rel_posix}",
+                status=403,
+            )
+        if idx < len(sub_parts) - 1:
+            if not stat.S_ISDIR(seg_st.st_mode):
+                raise RockoAppError(
+                    "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
+                )
+        else:
+            if stat.S_ISDIR(seg_st.st_mode):
+                raise RockoAppError(
+                    "apps.invalid_request",
+                    f"Artifact path is a directory, not a file: {rel_posix}",
+                    status=400,
+                )
+            if not stat.S_ISREG(seg_st.st_mode):
+                raise RockoAppError(
+                    "apps.invalid_request",
+                    f"Artifact path must be a regular file: {rel_posix}",
+                    status=400,
+                )
+            leaf_lstat = seg_st
+
+    assert leaf_lstat is not None
+    if os.name != "nt" and o_nofollow and os.open in os.supports_dir_fd:
+        dir_fd: int | None = None
+        try:
+            dir_fd = os.open(str(data_root), os.O_RDONLY | o_directory | o_nofollow)
+            for segment in sub_parts[:-1]:
+                next_fd = os.open(segment, os.O_RDONLY | o_directory | o_nofollow, dir_fd=dir_fd)
+                os.close(dir_fd)
+                dir_fd = next_fd
+            file_fd = os.open(sub_parts[-1], os.O_RDONLY | o_nofollow, dir_fd=dir_fd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise RockoAppError(
+                    "apps.forbidden",
+                    f"Symbolic links are not allowed in artifact path: {rel_posix}",
+                    status=403,
+                ) from exc
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                raise RockoAppError(
+                    "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
+                ) from exc
+            if exc.errno == errno.EISDIR:
+                raise RockoAppError(
+                    "apps.invalid_request",
+                    f"Artifact path is a directory, not a file: {rel_posix}",
+                    status=400,
+                ) from exc
+            raise RockoAppError(
+                "apps.forbidden", f"Unable to safely open artifact file: {rel_posix}", status=403
+            ) from exc
+        finally:
+            if dir_fd is not None:
+                os.close(dir_fd)
+    else:
+        try:
+            file_fd = os.open(str(cur), os.O_RDONLY | o_binary | o_nofollow)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise RockoAppError(
+                    "apps.forbidden",
+                    f"Symbolic links are not allowed in artifact path: {rel_posix}",
+                    status=403,
+                ) from exc
+            if exc.errno == errno.ENOENT:
+                raise RockoAppError(
+                    "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
+                ) from exc
+            raise RockoAppError(
+                "apps.forbidden", f"Unable to safely open artifact file: {rel_posix}", status=403
+            ) from exc
+
+    try:
+        fst = os.fstat(file_fd)
+        if not stat.S_ISREG(fst.st_mode):
+            raise RockoAppError(
+                "apps.invalid_request",
+                f"Artifact path must be a regular file: {rel_posix}",
+                status=400,
+            )
+        if leaf_lstat.st_ino and fst.st_ino and (
+            fst.st_ino != leaf_lstat.st_ino or fst.st_dev != leaf_lstat.st_dev
+        ):
+            raise RockoAppError(
+                "apps.forbidden",
+                f"Artifact file changed concurrently during open: {rel_posix}",
+                status=403,
+            )
+        return file_fd, fst
+    except Exception:
+        os.close(file_fd)
+        raise
 
 
 def _is_symlink_or_junction(path: Path, st: os.stat_result) -> bool:
@@ -818,6 +1185,8 @@ def _is_symlink_or_junction(path: Path, st: os.stat_result) -> bool:
 
 class RockoAppsHost:
     """Authoritative local host for Rocko Apps v1 under <AR_STATE_ROOT>/apps."""
+
+    participant_id: str = "rocko-apps-host"
 
     def __init__(
         self,
@@ -898,14 +1267,25 @@ class RockoAppsHost:
                     continue
                 con = None
                 try:
-                    con = sqlite3.connect(str(db_path))
+                    con = _connect_app_sqlite(db_path)
                     _ensure_jobs_table(con)
                     rows = con.execute(
-                        "SELECT job_id, pid FROM app_jobs WHERE status IN ('queued', 'running')"
+                        """
+                        SELECT job_id, pid, pid_start_token, pid_starttime, pid_boot_id, gpu_lease_id
+                        FROM app_jobs
+                        WHERE status IN ('queued', 'running')
+                        """
                     ).fetchall()
-                    for jid, pid in rows:
-                        if isinstance(pid, int) and pid > 0 and pid != os.getpid():
+                    for jid, pid, start_token, starttime, boot_id, gpu_lease_id in rows:
+                        if isinstance(pid, int) and _live_pid_matches_persisted(
+                            pid,
+                            pid_start_token=start_token,
+                            pid_starttime=starttime,
+                            pid_boot_id=boot_id,
+                        ):
                             _terminate_pid_group(pid, wait_proc=None, grace_s=1.0)
+                        if gpu_lease_id:
+                            self._release_gpu_lease(str(gpu_lease_id))
                         con.execute(
                             """
                             UPDATE app_jobs
@@ -928,11 +1308,61 @@ class RockoAppsHost:
                         )
                     if rows:
                         con.commit()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("Failed to recover interrupted jobs in %s: %s", db_path, exc)
                 finally:
                     if con is not None:
                         con.close()
+
+    def shutdown(self, *, timeout_s: float = 5.0) -> dict[str, Any]:
+        """Cleanly cancel/terminate active background app jobs and release all GPU leases."""
+        with self._jobs_lock:
+            handles = list(self._active_jobs.values())
+        stopped_jobs = 0
+        for handle in handles:
+            handle.cancel_event.set()
+            with handle.proc_lock:
+                proc = handle.proc
+                if proc is not None and proc.poll() is None:
+                    _terminate_pid_group(proc.pid, wait_proc=None, grace_s=min(2.0, max(0.5, timeout_s / 2.0)))
+            stopped_jobs += 1
+        deadline = time.monotonic() + max(0.1, float(timeout_s))
+        for handle in handles:
+            thread = handle.thread
+            if thread is not None and thread.is_alive():
+                remaining = max(0.0, deadline - time.monotonic())
+                thread.join(timeout=remaining)
+            try:
+                _update_job_row(
+                    handle.db_path,
+                    handle.job_id,
+                    status="interrupted",
+                    progress_message="Stopped during shutdown",
+                    completed=True,
+                    error={"code": "apps.interrupted", "message": "App job stopped during Agent Rocko shutdown"},
+                )
+            except sqlite3.Error as exc:
+                logger.warning("Failed to persist shutdown status for job %s: %s", handle.job_id, exc)
+        with self._jobs_lock:
+            remaining_leases = list(self._active_gpu_leases.keys())
+            self._active_jobs.clear()
+        released_leases = 0
+        for lease_id in remaining_leases:
+            self._release_gpu_lease(lease_id)
+            released_leases += 1
+        return {
+            "status": "stopped",
+            "stopped_jobs": stopped_jobs,
+            "released_gpu_leases": released_leases,
+        }
+
+    def stop(self) -> Mapping[str, Any]:
+        """DistroShutdownParticipant entrypoint."""
+        return self.shutdown()
+
+    def close(self) -> None:
+        """Close the host and release active jobs and GPU leases."""
+        self.shutdown()
 
     def _app_dir(self, app_id: str) -> Path:
         if not isinstance(app_id, str) or not APP_ID_PATTERN.fullmatch(app_id):
@@ -1221,6 +1651,7 @@ class RockoAppsHost:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(raw)
             total += len(raw)
+        _normalize_tree_permissions(dst_dir)
         return total
 
     def _default_github_fetch(
@@ -1335,6 +1766,7 @@ class RockoAppsHost:
                     source_commit = sha
                 download_bytes = len(archive_bytes)
                 extract_safe_archive(archive_bytes, staging_dir, kind="tar.gz")
+                _normalize_tree_permissions(staging_dir)
             else:
                 raise RockoAppError("apps.invalid_request", f"Unsupported source_kind: {source_kind}")
 
@@ -1471,6 +1903,7 @@ class RockoAppsHost:
                 ),
             }
             self._write_install_receipt(plan.staging_dir, receipt)
+            _normalize_tree_permissions(plan.staging_dir)
             with self._lock:
                 if target.exists():
                     raise RockoAppError(
@@ -1560,6 +1993,7 @@ class RockoAppsHost:
                     ),
                 }
                 self._write_install_receipt(plan.staging_dir, receipt)
+                _normalize_tree_permissions(plan.staging_dir)
                 os.replace(target, backup_dir)
                 swapped = True
                 os.replace(plan.staging_dir, target)
@@ -2098,9 +2532,33 @@ class RockoAppsHost:
         job_id: str,
         min_vram_mb: int,
         preferred_device: str | None,
+        *,
+        timeout_seconds: float | None = None,
     ) -> dict[str, Any]:
         if self._gpu_lease_acquire is not None:
-            lease = self._gpu_lease_acquire(app_id, job_id, int(min_vram_mb), preferred_device)
+            acquire_fn = self._gpu_lease_acquire
+            lease: Any
+            try:
+                sig = inspect.signature(acquire_fn)
+                accepts_timeout = (
+                    "timeout_seconds" in sig.parameters
+                    or any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD
+                        for p in sig.parameters.values()
+                    )
+                )
+            except (TypeError, ValueError):
+                accepts_timeout = False
+            if accepts_timeout:
+                lease = acquire_fn(
+                    app_id,
+                    job_id,
+                    int(min_vram_mb),
+                    preferred_device,
+                    timeout_seconds=timeout_seconds,
+                )
+            else:
+                lease = acquire_fn(app_id, job_id, int(min_vram_mb), preferred_device)
             if not isinstance(lease, Mapping) or not lease.get("lease_id"):
                 raise RockoAppError(
                     "apps.gpu_unavailable",
@@ -2136,8 +2594,8 @@ class RockoAppsHost:
         if self._gpu_lease_release is not None:
             try:
                 self._gpu_lease_release(lease_id)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to release GPU lease %s: %s", lease_id, exc)
 
     def start_job(
         self,
@@ -2224,7 +2682,13 @@ class RockoAppsHost:
                     f"App '{app_id}' must declare 'gpu.use' permission to reserve a GPU",
                     status=403,
                 )
-            lease = self._acquire_gpu_lease(app_id, job_id, min_vram, gpu_device)
+            lease = self._acquire_gpu_lease(
+                app_id,
+                job_id,
+                min_vram,
+                gpu_device,
+                timeout_seconds=effective_timeout,
+            )
             reserved_device = lease.get("device")
             lease_id = lease.get("lease_id")
 
@@ -2301,8 +2765,17 @@ class RockoAppsHost:
                     env=env,
                     **_popen_isolated_kwargs(),
                 )
-                handle.proc = proc
-                _update_job_row(db_path, job_id, pid=proc.pid)
+                with handle.proc_lock:
+                    handle.proc = proc
+                start_token, starttime, boot_id = _capture_pid_identity(proc.pid)
+                _update_job_row(
+                    db_path,
+                    job_id,
+                    pid=proc.pid,
+                    pid_start_token=start_token,
+                    pid_starttime=starttime,
+                    pid_boot_id=boot_id,
+                )
 
                 # Early cancel check right after spawn (APP-14)
                 if handle.cancel_event.is_set():
@@ -2338,8 +2811,10 @@ class RockoAppsHost:
                 def _on_timeout() -> None:
                     nonlocal timed_out
                     timed_out = True
-                    if proc is not None:
-                        _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=3.0)
+                    with handle.proc_lock:
+                        p = handle.proc
+                        if p is not None and p.poll() is None:
+                            _terminate_pid_group(p.pid, wait_proc=None, grace_s=3.0)
 
                 timer = threading.Timer(effective_timeout, _on_timeout)
                 timer.daemon = True
@@ -2354,7 +2829,17 @@ class RockoAppsHost:
                 final_resp: dict[str, Any] | None = None
                 log_bytes = 0
                 with log_path.open("wb") as log_fh:
-                    for raw_line in proc.stdout:
+                    while True:
+                        raw_line = proc.stdout.readline(MAX_JOB_LINE_BYTES + 1)
+                        if not raw_line:
+                            break
+                        if len(raw_line) > MAX_JOB_LINE_BYTES:
+                            _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=2.0)
+                            raise RockoAppError(
+                                "apps.too_large",
+                                "App job stdout line exceeded 2 MiB limit",
+                                status=502,
+                            )
                         if log_bytes < MAX_JOB_LOG_BYTES:
                             chunk = raw_line[: MAX_JOB_LOG_BYTES - log_bytes]
                             log_fh.write(chunk)
@@ -2369,12 +2854,19 @@ class RockoAppsHost:
                         if not isinstance(parsed, dict) or parsed.get("protocol") != 1 or parsed.get("job_id") != job_id:
                             continue
                         if parsed.get("type") == "progress":
-                            _update_job_row(
-                                db_path,
-                                job_id,
-                                progress_pct=parsed.get("percent", 0.0),
-                                progress_message=str(parsed.get("message") or ""),
-                            )
+                            try:
+                                _update_job_row(
+                                    db_path,
+                                    job_id,
+                                    progress_pct=parsed.get("percent", 0.0),
+                                    progress_message=str(parsed.get("message") or ""),
+                                )
+                            except sqlite3.OperationalError as prog_exc:
+                                logger.warning(
+                                    "Transient SQLite lock updating progress for job %s: %s",
+                                    job_id,
+                                    prog_exc,
+                                )
                         else:
                             final_resp = parsed
                     if stderr_thread is not None:
@@ -2475,6 +2967,7 @@ class RockoAppsHost:
                     self._release_gpu_lease(lease_id)
 
         thread = threading.Thread(target=_worker, name=f"rocko-app-{job_id}", daemon=True)
+        handle.thread = thread
         thread.start()
         return {"ok": True, "app_id": app_id, "job": job_row}
 
@@ -2506,9 +2999,10 @@ class RockoAppsHost:
             handle = self._active_jobs.get(job_id)
         if handle is not None and handle.app_id == app_id:
             handle.cancel_event.set()
-            proc = handle.proc
-            if proc is not None and proc.poll() is None:
-                _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=3.0)
+            with handle.proc_lock:
+                proc = handle.proc
+                if proc is not None and proc.poll() is None:
+                    _terminate_pid_group(proc.pid, wait_proc=None, grace_s=3.0)
             updated = _update_job_row(
                 app_dir / "data" / "app.sqlite3",
                 job_id,
@@ -2528,6 +3022,9 @@ class RockoAppsHost:
         app_dir = self._app_dir(app_id)
         if not (app_dir / "rocko-app.json").is_file():
             raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+        receipt = self._read_install_receipt(app_dir)
+        if not receipt.get("enabled", True):
+            raise RockoAppError("apps.forbidden", f"App '{app_id}' is disabled", status=403)
         manifest = load_manifest_file(app_dir / "rocko-app.json", expected_app_id=app_id)
         ui_root = (app_dir / "ui").resolve()
         cleaned = (relative_path or "").lstrip("/")
@@ -2611,185 +3108,161 @@ class RockoAppsHost:
                 "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
             )
 
-        cur = data_root
-        leaf_st: os.stat_result | None = None
         sub_parts = parts[1:]
-        for idx, segment in enumerate(sub_parts):
-            cur = cur / segment
-            try:
-                seg_st = os.lstat(cur)
-            except FileNotFoundError as exc:
+        target = data_root.joinpath(*sub_parts)
+        file_fd, leaf_st = _open_data_file_nofollow(data_root, sub_parts, rel_posix)
+        try:
+            resolved_data = data_root.resolve()
+            resolved_target = target.resolve()
+            if resolved_target == resolved_data or resolved_data not in resolved_target.parents:
                 raise RockoAppError(
-                    "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
-                ) from exc
-            if _is_symlink_or_junction(cur, seg_st):
-                raise RockoAppError(
-                    "apps.forbidden",
-                    f"Symbolic links are not allowed in artifact path: {rel_posix}",
-                    status=403,
+                    "apps.forbidden", "Artifact path escapes data/ root", status=403
                 )
-            if idx < len(sub_parts) - 1:
-                if not stat.S_ISDIR(seg_st.st_mode):
-                    raise RockoAppError(
-                        "apps.not_found", f"Artifact file not found: {rel_posix}", status=404
-                    )
-            else:
-                if stat.S_ISDIR(seg_st.st_mode):
-                    raise RockoAppError(
-                        "apps.invalid_request",
-                        f"Artifact path is a directory, not a file: {rel_posix}",
-                        status=400,
-                    )
-                if not stat.S_ISREG(seg_st.st_mode):
-                    raise RockoAppError(
-                        "apps.invalid_request",
-                        f"Artifact path must be a regular file: {rel_posix}",
-                        status=400,
-                    )
-                leaf_st = seg_st
 
-        assert leaf_st is not None
-        target = cur
-        resolved_data = data_root.resolve()
-        resolved_target = target.resolve()
-        if resolved_target == resolved_data or resolved_data not in resolved_target.parents:
-            raise RockoAppError(
-                "apps.forbidden", "Artifact path escapes data/ root", status=403
-            )
-
-        if leaf_st.st_size <= 0:
-            raise RockoAppError(
-                "apps.invalid_request",
-                f"Artifact file is empty (0 bytes): {rel_posix}",
-                status=400,
-            )
-        if leaf_st.st_size > MAX_PROMOTE_ARTIFACT_BYTES:
-            raise RockoAppError(
-                "apps.too_large",
-                f"Artifact file exceeds {MAX_PROMOTE_ARTIFACT_BYTES} byte limit",
-                status=413,
-            )
-
-        if media_type is None or (isinstance(media_type, str) and not media_type.strip()):
-            resolved_media_type = PROMOTABLE_ARTIFACT_MEDIA_TYPES.get(
-                target.suffix.lower(),
-                "application/octet-stream",
-            )
-        else:
-            if not isinstance(media_type, str):
-                raise RockoAppError(
-                    "apps.invalid_request", "media_type must be a MIME string", status=400
-                )
-            cleaned_mt = media_type.strip()
-            if (
-                not cleaned_mt
-                or len(cleaned_mt) > 255
-                or "/" not in cleaned_mt
-                or len(cleaned_mt.encode("ascii", "ignore")) != len(cleaned_mt)
-                or any(ch in cleaned_mt for ch in "\r\n\0")
-            ):
+            if leaf_st.st_size <= 0:
                 raise RockoAppError(
                     "apps.invalid_request",
-                    "media_type must be bounded ASCII MIME text",
+                    f"Artifact file is empty (0 bytes): {rel_posix}",
                     status=400,
                 )
-            resolved_media_type = cleaned_mt
-
-        clean_title: str | None = None
-        if title is not None:
-            if not isinstance(title, str):
+            if leaf_st.st_size > MAX_PROMOTE_ARTIFACT_BYTES:
                 raise RockoAppError(
-                    "apps.invalid_request", "title must be a string", status=400
+                    "apps.too_large",
+                    f"Artifact file exceeds {MAX_PROMOTE_ARTIFACT_BYTES} byte limit",
+                    status=413,
                 )
-            t = title.strip()
-            if t:
-                if len(t) > 240 or PRINTABLE_CONTROL_PATTERN.search(t):
+
+            if media_type is None or (isinstance(media_type, str) and not media_type.strip()):
+                resolved_media_type = PROMOTABLE_ARTIFACT_MEDIA_TYPES.get(
+                    target.suffix.lower(),
+                    "application/octet-stream",
+                )
+            else:
+                if not isinstance(media_type, str):
+                    raise RockoAppError(
+                        "apps.invalid_request", "media_type must be a MIME string", status=400
+                    )
+                cleaned_mt = media_type.strip()
+                if (
+                    not cleaned_mt
+                    or not _SAFE_MIME_TYPE_RE.fullmatch(cleaned_mt)
+                    or cleaned_mt.lower() in _FORBIDDEN_PROMOTE_MIME_TYPES
+                ):
                     raise RockoAppError(
                         "apps.invalid_request",
-                        "title must be printable text up to 240 characters",
+                        "media_type must be a valid safe MIME type",
                         status=400,
                     )
-                clean_title = t
+                resolved_media_type = cleaned_mt
 
-        clean_description: str | None = None
-        if description is not None:
-            if not isinstance(description, str):
-                raise RockoAppError(
-                    "apps.invalid_request", "description must be a string", status=400
-                )
-            d = description.strip()
-            if d:
-                if len(d) > 1000 or PRINTABLE_CONTROL_PATTERN.search(d):
+            clean_title: str | None = None
+            if title is not None:
+                if not isinstance(title, str):
                     raise RockoAppError(
-                        "apps.invalid_request",
-                        "description must be printable text up to 1000 characters",
-                        status=400,
+                        "apps.invalid_request", "title must be a string", status=400
                     )
-                clean_description = d
+                t = title.strip()
+                if t:
+                    if len(t) > 240 or PRINTABLE_CONTROL_PATTERN.search(t):
+                        raise RockoAppError(
+                            "apps.invalid_request",
+                            "title must be printable text up to 240 characters",
+                            status=400,
+                        )
+                    clean_title = t
 
-        clean_operation_id: str | None = None
-        if operation_id is not None:
-            if not isinstance(operation_id, str):
-                raise RockoAppError(
-                    "apps.invalid_request", "operation_id must be a string", status=400
-                )
-            op = operation_id.strip()
-            if op:
-                clean_operation_id = op
+            clean_description: str | None = None
+            if description is not None:
+                if not isinstance(description, str):
+                    raise RockoAppError(
+                        "apps.invalid_request", "description must be a string", status=400
+                    )
+                d = description.strip()
+                if d:
+                    if len(d) > 1000 or PRINTABLE_CONTROL_PATTERN.search(d):
+                        raise RockoAppError(
+                            "apps.invalid_request",
+                            "description must be printable text up to 1000 characters",
+                            status=400,
+                        )
+                    clean_description = d
 
-        metadata: dict[str, Any] = {
-            "filename": target.name,
-            "app_id": app_id,
-            "relative_path": rel_posix,
-        }
-        if clean_title is not None:
-            metadata["title"] = clean_title
-        if clean_description is not None:
-            metadata["description"] = clean_description
+            clean_operation_id: str | None = None
+            if operation_id is not None:
+                if not isinstance(operation_id, str):
+                    raise RockoAppError(
+                        "apps.invalid_request", "operation_id must be a string", status=400
+                    )
+                op = operation_id.strip()
+                if op:
+                    clean_operation_id = op
 
-        producer = f"rocko-app:{app_id}"
-        try:
-            manifest, created = self.artifact_store.ensure_file(
-                target,
-                media_type=resolved_media_type,
-                producer=producer,
-                operation_id=clean_operation_id,
-                metadata=metadata,
-            )
-            verified = self.artifact_store.verify(manifest.artifact_id)
-        except ProductArtifactConflict as exc:
-            if "already exists" not in str(exc):
-                raise RockoAppError("apps.conflict", str(exc), status=409) from exc
+            metadata: dict[str, Any] = {
+                "filename": target.name,
+                "app_id": app_id,
+                "relative_path": rel_posix,
+            }
+            if clean_title is not None:
+                metadata["title"] = clean_title
+            if clean_description is not None:
+                metadata["description"] = clean_description
+
+            def _open_pinned_stream() -> Any:
+                dup_fd = os.dup(file_fd)
+                os.lseek(dup_fd, 0, os.SEEK_SET)
+                return os.fdopen(dup_fd, "rb")
+
+            producer = f"rocko-app:{app_id}"
             try:
-                recheck_st = os.lstat(target)
-            except FileNotFoundError as fnf_exc:
+                put_stream = getattr(self.artifact_store, "_put_stream", None)
+                if callable(put_stream):
+                    manifest, created = put_stream(
+                        stream_factory=_open_pinned_stream,
+                        expected_size=leaf_st.st_size,
+                        media_type=resolved_media_type,
+                        producer=producer,
+                        operation_id=clean_operation_id,
+                        job_id=None,
+                        parent_artifact_ids=(),
+                        provenance=None,
+                        metadata=metadata,
+                        created_at_ns=None,
+                        cancel_check=None,
+                        expected_sha256=None,
+                        expected_size_bytes=None,
+                    )
+                else:
+                    manifest, created = self.artifact_store.ensure_file(
+                        target,
+                        media_type=resolved_media_type,
+                        producer=producer,
+                        operation_id=clean_operation_id,
+                        metadata=metadata,
+                    )
+                verified = self.artifact_store.verify(manifest.artifact_id)
+            except ProductArtifactConflict as exc:
+                if "already exists" not in str(exc):
+                    raise RockoAppError("apps.conflict", str(exc), status=409) from exc
+                hasher = hashlib.sha256()
+                with _open_pinned_stream() as fh:
+                    while chunk := fh.read(1024 * 1024):
+                        hasher.update(chunk)
+                existing_id = f"sha256:{hasher.hexdigest()}"
+                try:
+                    verified = self.artifact_store.verify(existing_id)
+                except Exception as verify_exc:
+                    raise RockoAppError("apps.conflict", str(exc), status=409) from verify_exc
+                created = False
+            except ProductArtifactIntegrityError as exc:
                 raise RockoAppError(
-                    "apps.not_found", f"Artifact file disappeared: {rel_posix}", status=404
-                ) from fnf_exc
-            if _is_symlink_or_junction(target, recheck_st) or not stat.S_ISREG(recheck_st.st_mode):
-                raise RockoAppError(
-                    "apps.forbidden",
-                    f"Symbolic links are not allowed in artifact path: {rel_posix}",
-                    status=403,
+                    "apps.artifact_integrity_error", str(exc), status=500
                 ) from exc
-            hasher = hashlib.sha256()
-            with target.open("rb") as fh:
-                while chunk := fh.read(1024 * 1024):
-                    hasher.update(chunk)
-            existing_id = f"sha256:{hasher.hexdigest()}"
-            try:
-                verified = self.artifact_store.verify(existing_id)
-            except Exception as verify_exc:
-                raise RockoAppError("apps.conflict", str(exc), status=409) from verify_exc
-            created = False
-        except ProductArtifactIntegrityError as exc:
-            raise RockoAppError(
-                "apps.artifact_integrity_error", str(exc), status=500
-            ) from exc
-        except ProductArtifactError as exc:
-            raise RockoAppError("apps.artifact_error", str(exc), status=500) from exc
-        except (ValueError, TypeError) as exc:
-            raise RockoAppError("apps.invalid_request", str(exc), status=400) from exc
+            except ProductArtifactError as exc:
+                raise RockoAppError("apps.artifact_error", str(exc), status=500) from exc
+            except (ValueError, TypeError) as exc:
+                raise RockoAppError("apps.invalid_request", str(exc), status=400) from exc
+        finally:
+            os.close(file_fd)
 
         if actor is not None:
             actor_info = {
@@ -2845,8 +3318,9 @@ class RockoAppsHost:
                 "User-Agent": "Agent-Rocko-Apps/1",
             },
         )
+        opener = urllib.request.build_opener(_AllowedHostRedirectHandler())
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with opener.open(req, timeout=15) as resp:
                 data = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
         except urllib.error.HTTPError as exc:
             retry_after = exc.headers.get("Retry-After") if exc.headers else None
@@ -3034,15 +3508,27 @@ const statusEl = document.getElementById("status");
 const saveBtn = document.getElementById("save-btn");
 
 window.addEventListener("message", (event) => {{
+  if (event.source !== window.parent) return;
   const msg = event.data;
   if (!msg || msg.protocol !== "rocko-app-bridge" || msg.version !== 1 || msg.app_id !== APP_ID) return;
   if (msg.type === "host.init") {{
+    if (typeof msg.session_nonce !== "string" || !msg.session_nonce) return;
+    if (sessionNonce !== null && hostOrigin !== "*" && event.origin !== hostOrigin) return;
     sessionNonce = msg.session_nonce;
-    hostOrigin = msg.host_origin || "*";
+    hostOrigin =
+      event.origin && event.origin !== "null"
+        ? event.origin
+        : typeof msg.host_origin === "string" && msg.host_origin
+          ? msg.host_origin
+          : "*";
     stateRevision = msg.state_revision || 1;
     noteEl.value = (msg.initial_state && msg.initial_state.note) || "";
     statusEl.textContent = `Connected · rev ${{stateRevision}}`;
-  }} else if (msg.type === "host.state.changed") {{
+    return;
+  }}
+  if (!sessionNonce || msg.session_nonce !== sessionNonce) return;
+  if (hostOrigin !== "*" && event.origin !== hostOrigin) return;
+  if (msg.type === "host.state.changed") {{
     stateRevision = msg.state_revision || stateRevision;
     if (msg.state && typeof msg.state.note === "string") noteEl.value = msg.state.note;
     const who = (msg.actor && msg.actor.label) || "Host";
@@ -3248,14 +3734,27 @@ def build_connector_github_publisher(
                 },
             )
             repo_meta = created.get("repository") if isinstance(created.get("repository"), Mapping) else created
+            if "private" in repo_meta and bool(repo_meta.get("private")) is not private:
+                raise RockoAppError(
+                    "apps.github_visibility_conflict",
+                    f"Created repository {owner}/{repo_name} visibility does not match requested visibility={payload.get('visibility')!r}",
+                    status=409,
+                )
             default_branch = str(repo_meta.get("default_branch") or "main")
             html_url = str(repo_meta.get("html_url") or f"https://github.com/{owner}/{repo_name}")
         else:
+            existing_private = existing_repo.get("private")
+            if not isinstance(existing_private, bool) or existing_private is not private:
+                raise RockoAppError(
+                    "apps.github_visibility_conflict",
+                    f"Existing GitHub repository {owner}/{repo_name} visibility (private={existing_private!r}) "
+                    f"conflicts with requested visibility={payload.get('visibility')!r}",
+                    status=409,
+                )
             default_branch = str(existing_repo.get("default_branch") or "main")
             html_url = str(existing_repo.get("html_url") or f"https://github.com/{owner}/{repo_name}")
 
-        last_sha = ""
-        uploaded_paths: list[str] = []
+        prepared_entries: list[tuple[str, dict[str, Any]]] = []
         for entry in payload.get("file_contents") or []:
             rel_path = str(entry["path"])
             raw_bytes: bytes = entry["content_bytes"]
@@ -3269,11 +3768,27 @@ def build_connector_github_publisher(
                 "branch": default_branch,
             }
             try:
-                file_args["content"] = raw_bytes.decode("utf-8")
+                text_content = raw_bytes.decode("utf-8")
+                if len(raw_bytes) > 1 * 1024 * 1024:
+                    raise RockoAppError(
+                        "apps.too_large",
+                        f"Text file '{rel_path}' exceeds GitHub 1 MiB publish limit",
+                        status=413,
+                    )
+                file_args["content"] = text_content
             except UnicodeDecodeError:
                 if len(raw_bytes) > 2 * 1024 * 1024:
-                    continue
+                    raise RockoAppError(
+                        "apps.too_large",
+                        f"Binary file '{rel_path}' exceeds GitHub 2 MiB publish limit",
+                        status=413,
+                    )
                 file_args["content_base64"] = base64.b64encode(raw_bytes).decode("ascii")
+            prepared_entries.append((rel_path, file_args))
+
+        last_sha = ""
+        uploaded_paths: list[str] = []
+        for rel_path, file_args in prepared_entries:
             res = adapter.execute("create_or_update_file", token, file_args)
             if res.get("commit_sha"):
                 last_sha = str(res["commit_sha"])
@@ -3419,7 +3934,14 @@ def build_resource_broker_gpu_hooks(
             return []
         return []
 
-    def _admit_broker_lease(app_id: str, job_id: str, device: str, min_vram_mb: int) -> dict[str, Any] | None:
+    def _admit_broker_lease(
+        app_id: str,
+        job_id: str,
+        device: str,
+        min_vram_mb: int,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, Any] | None:
         admit_fn = getattr(resource_broker, "admit", None)
         if not callable(admit_fn):
             return None
@@ -3430,6 +3952,13 @@ def build_resource_broker_gpu_hooks(
         owner_id = f"rocko-app:{app_id}"
         op_id = f"rocko-app-{app_id}"
         vram_bytes = max(1, int(min_vram_mb)) * 1024 * 1024 if min_vram_mb > 0 else 1
+        if timeout_seconds is not None and math.isfinite(float(timeout_seconds)) and float(timeout_seconds) > 0:
+            lease_duration_s = max(
+                60.0,
+                min(MAX_BACKGROUND_JOB_TIMEOUT_S + 60.0, float(timeout_seconds) + 60.0),
+            )
+        else:
+            lease_duration_s = DEFAULT_BACKGROUND_JOB_TIMEOUT_S
         req = GlobalResourceRequest(
             schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
             request_id=f"rocko-app/{app_id}/{job_id}",
@@ -3447,7 +3976,7 @@ def build_resource_broker_gpu_hooks(
                 vram_bytes_by_device={device: vram_bytes},
             ),
             submitted_at_ns=now_ns,
-            lease_duration_ns=int(DEFAULT_BACKGROUND_JOB_TIMEOUT_S) * 1_000_000_000,
+            lease_duration_ns=int(math.ceil(lease_duration_s)) * 1_000_000_000,
             priority=50,
             preemptible=True,
         )
@@ -3458,8 +3987,7 @@ def build_resource_broker_gpu_hooks(
                 outcome = admit_fn(req, now_ns=call_now_ns)
                 break
             except sqlite3.OperationalError as exc:
-                msg = str(exc).lower()
-                if "locked" not in msg and "busy" not in msg:
+                if not _is_sqlite_busy_error(exc):
                     raise
                 if attempt + 1 < _BROKER_ADMIT_BUSY_RETRIES:
                     time.sleep(_BROKER_ADMIT_BUSY_BACKOFF_S * (attempt + 1))
@@ -3484,7 +4012,14 @@ def build_resource_broker_gpu_hooks(
             "broker_operation_id": op_id,
         }
 
-    def _acquire(app_id: str, job_id: str, min_vram_mb: int, preferred_device: str | None) -> dict[str, Any]:
+    def _acquire(
+        app_id: str,
+        job_id: str,
+        min_vram_mb: int,
+        preferred_device: str | None,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, Any]:
         with lock:
             gpus = _discover_gpus()
             reserved_by_dev: dict[str, int] = {}
@@ -3515,7 +4050,17 @@ def build_resource_broker_gpu_hooks(
                         status=409,
                     )
             device_id = chosen or "cuda:0"
-            broker_meta = _admit_broker_lease(app_id, job_id, device_id, min_vram_mb) if gpus else None
+            broker_meta = (
+                _admit_broker_lease(
+                    app_id,
+                    job_id,
+                    device_id,
+                    min_vram_mb,
+                    timeout_seconds=timeout_seconds,
+                )
+                if gpus
+                else None
+            )
             broker_lease_id = broker_meta["broker_lease_id"] if broker_meta else None
             lease_id = broker_lease_id or f"app-gpu-{uuid.uuid4().hex[:12]}"
             rec: dict[str, Any] = {
@@ -3536,17 +4081,26 @@ def build_resource_broker_gpu_hooks(
             rec = active.pop(lease_id, None)
         broker_lid = rec.get("broker_lease_id") if isinstance(rec, Mapping) else None
         if broker_lid and callable(getattr(resource_broker, "release", None)):
-            try:
-                resource_broker.release(
-                    lease_id=broker_lid,
-                    fencing_token=int(rec["broker_fencing_token"]),
-                    owner_instance_id=str(rec["broker_owner_instance_id"]),
-                    operation_id=str(rec["broker_operation_id"]),
-                    now_ns=max(time.time_ns(), 1),
-                    reason="rocko_app_job_finished",
-                )
-            except Exception:
-                pass
+            for attempt in range(_BROKER_RELEASE_BUSY_RETRIES):
+                try:
+                    resource_broker.release(
+                        lease_id=broker_lid,
+                        fencing_token=int(rec["broker_fencing_token"]),
+                        owner_instance_id=str(rec["broker_owner_instance_id"]),
+                        operation_id=str(rec["broker_operation_id"]),
+                        now_ns=max(time.time_ns(), 1),
+                        reason="rocko_app_job_finished",
+                    )
+                    return
+                except sqlite3.OperationalError as exc:
+                    if _is_sqlite_busy_error(exc) and attempt + 1 < _BROKER_RELEASE_BUSY_RETRIES:
+                        time.sleep(_BROKER_RELEASE_BUSY_BACKOFF_S * (attempt + 1))
+                        continue
+                    logger.warning("Failed to release broker GPU lease %s: %s", broker_lid, exc)
+                    return
+                except Exception as exc:
+                    logger.warning("Failed to release broker GPU lease %s: %s", broker_lid, exc)
+                    return
 
     return _acquire, _release
 

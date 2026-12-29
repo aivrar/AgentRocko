@@ -28,9 +28,14 @@ GITHUB_REPOSITORY_OPERATIONS = frozenset({
     'list_pull_request_requested_reviewers', 'list_pull_request_reviews', 'list_pull_requests', 'list_releases',
     'list_secret_scanning_alerts', 'list_workflow_jobs', 'list_workflow_runs', 'list_workflows',
     'mark_notifications_read', 'mark_pull_request_ready', 'merge_pull_request', 'merge_pull_requests',
-    'open_file_patch_pull_request', 'open_pull_request', 'request_pull_request_reviewers', 'rerun_workflow',
+    'open_file_patch_pull_request', 'open_pull_request', 'publish_workspace_changes',
+    'request_pull_request_reviewers', 'rerun_workflow',
     'revert_pull_request_head_commit', 'search_code', 'sync_fork', 'update_issue', 'update_pull_request',
     'update_pull_request_branch', 'update_release', 'update_repository', 'upload_release_asset',
+})
+GITHUB_ACCOUNT_WRITE_OPERATIONS = frozenset({
+    'mark_notification_thread_read',
+    'mark_notification_thread_done',
 })
 
 
@@ -177,19 +182,27 @@ def scoped_arguments(connection: Mapping[str, Any], caller: ConnectorCaller, pro
             if (owner is not None or repo is not None) and f'{owner}/{repo}'.casefold() != upstream.casefold():
                 raise ConnectorPolicyError('owner/repo must name the upstream repository targeted')
             owner, repo = target_owner, target_repo
-        if (writing or allowed) and operation not in GITHUB_REPOSITORY_OPERATIONS:
-            raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed repositories')
-        if writing or allowed:
-            require_github_repository(rules, owner, repo)
+        if operation in GITHUB_ACCOUNT_WRITE_OPERATIONS:
+            if not caller.local_ui and not (rules['allow_all_repositories'] and not allowed):
+                raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed repositories')
+        else:
+            if (writing or allowed) and operation not in GITHUB_REPOSITORY_OPERATIONS:
+                raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed repositories')
+            if writing or allowed:
+                require_github_repository(rules, owner, repo)
     elif provider in {'discord', 'telegram'}:
         key, rule = ('channel_id', 'discord_channels') if provider == 'discord' else ('chat_id', 'telegram_chats')
         allowed = rules[rule]
         target = str(args.get(key) or '').casefold()
         scoped_ops = {'get_channel', 'list_channel_messages', 'send_channel_message'} if provider == 'discord' else {'get_chat', 'send_message'}
-        if (writing or allowed) and operation not in scoped_ops:
-            raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed chats')
-        if (writing or allowed) and (not allowed or not target or target not in allowed):
-            raise ConnectorPolicyError('Chat operation is outside the allowed channel/chat list')
+        if provider == 'telegram' and operation == 'ack_updates_through':
+            if not caller.local_ui and allowed:
+                raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed chats')
+        else:
+            if (writing or allowed) and operation not in scoped_ops:
+                raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed chats')
+            if (writing or allowed) and (not allowed or not target or target not in allowed):
+                raise ConnectorPolicyError('Chat operation is outside the allowed channel/chat list')
     elif provider == 'x':
         if writing and (operation != 'create_post' or not rules['allow_public_posts']):
             raise ConnectorPolicyError('Public posting is not allowed for this account')

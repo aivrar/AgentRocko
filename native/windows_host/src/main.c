@@ -520,7 +520,56 @@ static int append_opt_app_link_script(growbuf_t *script) {
     return growbuf_append_printed(script, line, n, sizeof(line)) == 0 ? 0 : -1;
 }
 
-/* Forward declaration — defined below, used in both app.json GUI and setup dialog */
+/* Forward declarations */
+static char *html_escape_text(const char *text);
+#ifdef _WIN32
+static int is_safe_distro_name(const char *name) {
+    if (!name || !name[0]) return 0;
+    for (const char *p = name; *p; p++) {
+        char c = *p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+static int run_system_wsl_w(const wchar_t *args, DWORD timeout_ms, DWORD *exit_code_out) {
+    wchar_t wsl_exe[MAX_PATH];
+    UINT sys_len = GetSystemDirectoryW(wsl_exe, MAX_PATH);
+    if (sys_len == 0 || sys_len + 9 >= MAX_PATH) return 0;
+    wcscpy(wsl_exe + sys_len, L"\\wsl.exe");
+
+    size_t cap = wcslen(wsl_exe) + wcslen(args) + 8;
+    wchar_t *cmdline = (wchar_t *)calloc(cap, sizeof(wchar_t));
+    if (!cmdline) return 0;
+    _snwprintf(cmdline, cap, L"\"%ls\" %ls", wsl_exe, args);
+    cmdline[cap - 1] = L'\0';
+
+    STARTUPINFOW si = {0};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi = {0};
+    BOOL ok = CreateProcessW(wsl_exe, cmdline, NULL, NULL, FALSE,
+                             CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    free(cmdline);
+    if (!ok) return 0;
+
+    DWORD wait_rc = WaitForSingleObject(pi.hProcess, timeout_ms);
+    DWORD exit_code = 1;
+    if (wait_rc == WAIT_OBJECT_0) {
+        GetExitCodeProcess(pi.hProcess, &exit_code);
+    } else {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    if (exit_code_out) *exit_code_out = exit_code;
+    return 1;
+}
+#endif
 #ifdef HAVE_WEBVIEW
 static void on_close_app(const char *seq, const char *req, void *arg);
 #endif
@@ -632,6 +681,7 @@ static const char *APP_JSON_HTML_TEMPLATE =
 "      if(_i%5===4)L('.');\n"
 "    }\n"
 "    if(_uiReady){\n"
+"      try{await appUrl();}catch(_e){}\n"
 "      S('Running','ready');\n"
 "      window.location.href=_target;\n"
 "    }else{S('Error','error');L('UI server did not become ready within the configured startup deadline. Check the startup log.');}\n"
@@ -640,12 +690,77 @@ static const char *APP_JSON_HTML_TEMPLATE =
 "</script></body></html>\n";
 
 typedef struct {
-    webview_t        w;
-    linux_backend_t *backend;
+    compat_mutex_t     lock;
+    int                refcount;
+    int                closing;
+    webview_t          w;
+    linux_backend_t   *backend;
     service_manager_t *svc_mgr;
-    app_config_t    *app;
-    int setup_failed;
+    app_config_t      *app;
+    int                setup_failed;
 } app_json_ctx_t;
+
+static app_json_ctx_t *app_ctx_create(webview_t w, linux_backend_t *backend,
+                                      service_manager_t *svc_mgr, app_config_t *app) {
+    app_json_ctx_t *ctx = (app_json_ctx_t *)calloc(1, sizeof(app_json_ctx_t));
+    if (!ctx) return NULL;
+    COMPAT_MUTEX_INIT(ctx->lock);
+    ctx->refcount = 1;
+    ctx->closing = 0;
+    ctx->w = w;
+    ctx->backend = backend;
+    ctx->svc_mgr = svc_mgr;
+    ctx->app = app;
+    return ctx;
+}
+
+static void app_ctx_retain(app_json_ctx_t *ctx) {
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    ctx->refcount++;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+}
+
+static void app_ctx_release(app_json_ctx_t *ctx) {
+    int destroy = 0;
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    if (--ctx->refcount == 0) destroy = 1;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+    if (destroy) {
+        COMPAT_MUTEX_DESTROY(ctx->lock);
+        free(ctx);
+    }
+}
+
+static int app_ctx_is_closing(app_json_ctx_t *ctx) {
+    int closing;
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    closing = ctx->closing;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+    return closing;
+}
+
+static void app_ctx_return(app_json_ctx_t *ctx, const char *seq,
+                           int status, const char *result) {
+    if (!ctx) return;
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    webview_t w = ctx->closing ? NULL : ctx->w;
+    if (w) webview_return(w, seq, status, result);
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+}
+
+static int app_ctx_dispatch(app_json_ctx_t *ctx,
+                            void (*fn)(webview_t, void *), void *arg) {
+    int sent = 0;
+    if (!ctx) return 0;
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    webview_t w = ctx->closing ? NULL : ctx->w;
+    if (w) {
+        webview_dispatch(w, fn, arg);
+        sent = 1;
+    }
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+    return sent;
+}
 
 /* app_json_escape replaced by shared json_escape() from bridge/json_escape.h */
 #define app_json_escape json_escape
@@ -665,20 +780,26 @@ static void dispatch_eval(webview_t w, void *arg) {
 
 static void dispatch_setup_failure(webview_t w, void *arg) {
     app_json_ctx_t *ctx = (app_json_ctx_t *)arg;
+    COMPAT_MUTEX_LOCK(ctx->lock);
     ctx->setup_failed = 1;
-    webview_terminate(w);
+    int active = !ctx->closing;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+    if (active) webview_terminate(w);
+    app_ctx_release(ctx);
 }
 
 /* Push a line of text to the log in real-time from any thread */
 static void push_log(app_json_ctx_t *ctx, const char *text) {
     if (!text || !text[0]) return;
     if (guardian_image_verified) { fprintf(stderr, "%s\n", text); fflush(stderr); }
+    if (app_ctx_is_closing(ctx)) return;
     char *esc = app_json_escape(text);
     size_t sz = strlen(esc) + 64;
     char *js = (char *)malloc(sz);
     if (js) {
         snprintf(js, sz, "L(\"%s\");", esc);
-        webview_dispatch(ctx->w, dispatch_eval, js);
+        if (!app_ctx_dispatch(ctx, dispatch_eval, js))
+            free(js);
         /* js is freed by dispatch_eval after it runs */
     }
     free(esc);
@@ -686,11 +807,13 @@ static void push_log(app_json_ctx_t *ctx, const char *text) {
 
 /* Push a status badge update */
 static void push_status(app_json_ctx_t *ctx, const char *text, const char *cls) {
+    if (app_ctx_is_closing(ctx)) return;
     size_t sz = strlen(text) + strlen(cls) + 32;
     char *js = (char *)malloc(sz);
     if (js) {
         snprintf(js, sz, "S('%s','%s');", text, cls);
-        webview_dispatch(ctx->w, dispatch_eval, js);
+        if (!app_ctx_dispatch(ctx, dispatch_eval, js))
+            free(js);
     }
 }
 
@@ -919,10 +1042,13 @@ static THREAD_FUNC_DECL setup_thread(THREAD_PARAM param) {
     if (rc != 0) {
         push_log(ctx, "Setup failed!");
         push_status(ctx, "Failed", "error");
-        webview_return(ctx->w, task->seq, 0,
+        app_ctx_return(ctx, task->seq, 0,
                        "{\"log\":\"\",\"error\":\"Setup failed\"}");
-        if (guardian_image_verified)
-            webview_dispatch(ctx->w, dispatch_setup_failure, ctx);
+        if (guardian_image_verified) {
+            app_ctx_retain(ctx);
+            if (!app_ctx_dispatch(ctx, dispatch_setup_failure, ctx))
+                app_ctx_release(ctx);
+        }
     } else {
         push_log(ctx, "Setup complete!");
 
@@ -947,31 +1073,18 @@ static THREAD_FUNC_DECL setup_thread(THREAD_PARAM param) {
                 char distro[256];
                 make_distro_name(ctx->app->name, distro, sizeof(distro));
 
-                char wsl_cmd[MAX_PATH * 2];
-                snprintf(wsl_cmd, sizeof(wsl_cmd),
-                         "wsl.exe --export %s \"%s\"", distro, export_path);
+                wchar_t w_distro[256] = L"";
+                wchar_t w_export[MAX_PATH] = L"";
+                MultiByteToWideChar(CP_ACP, 0, distro, -1, w_distro, 256);
+                MultiByteToWideChar(CP_ACP, 0, export_path, -1, w_export, MAX_PATH);
+                wchar_t wsl_args[MAX_PATH + 320];
+                _snwprintf(wsl_args, MAX_PATH + 320,
+                           L"--export %ls \"%ls\"", w_distro, w_export);
+                wsl_args[MAX_PATH + 319] = L'\0';
 
-                STARTUPINFOA si = {0};
-                si.cb = sizeof(si);
-                si.dwFlags = STARTF_USESHOWWINDOW;
-                si.wShowWindow = SW_HIDE;
-                PROCESS_INFORMATION pi = {0};
-                if (CreateProcessA(NULL, wsl_cmd, NULL, NULL, FALSE,
-                                   CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
-                    /* 4 hours — large distros (27+ GB with CUDA + vLLM + llama.cpp)
-                     * can take 1-3 hours to export on HDDs or slow SSDs. */
-                    DWORD wait_rc = WaitForSingleObject(pi.hProcess, 14400000);
-                    DWORD exit_code = 1;
-                    if (wait_rc == WAIT_OBJECT_0) {
-                        GetExitCodeProcess(pi.hProcess, &exit_code);
-                    } else {
-                        /* Timed out — kill the export process */
-                        TerminateProcess(pi.hProcess, 1);
-                        WaitForSingleObject(pi.hProcess, 5000);
-                    }
-                    CloseHandle(pi.hThread);
-                    CloseHandle(pi.hProcess);
-
+                DWORD exit_code = 1;
+                if (is_safe_distro_name(distro) &&
+                    run_system_wsl_w(wsl_args, 14400000, &exit_code)) {
                     /* Verify: export succeeded (exit 0) AND file is non-trivial size.
                      * A corrupt/partial export would mark setup "done" but break next launch. */
                     BOOL export_ok = (exit_code == 0);
@@ -1007,27 +1120,34 @@ static THREAD_FUNC_DECL setup_thread(THREAD_PARAM param) {
 #endif
 
         push_status(ctx, "Ready", "ready");
-        webview_return(ctx->w, task->seq, 0,
+        app_ctx_return(ctx, task->seq, 0,
                        "{\"log\":\"\",\"error\":null}");
     }
 
+    app_ctx_release(ctx);
     free(task);
     THREAD_FUNC_RET;
 }
 
 static void on_app_setup(const char *seq, const char *req, void *arg) {
     (void)req;
+    app_json_ctx_t *ctx = (app_json_ctx_t *)arg;
+    if (!ctx || app_ctx_is_closing(ctx)) return;
     async_task_t *task = (async_task_t *)calloc(1, sizeof(async_task_t));
     if (!task) return;
-    task->ctx = (app_json_ctx_t *)arg;
+    app_ctx_retain(ctx);
+    task->ctx = ctx;
     strncpy(task->seq, seq, sizeof(task->seq) - 1);
-    compat_thread_launch(setup_thread, task);
+    if (!compat_thread_launch(setup_thread, task)) {
+        app_ctx_release(ctx);
+        free(task);
+    }
 }
 
 static THREAD_FUNC_DECL start_thread(THREAD_PARAM param) {
     async_task_t *task = (async_task_t *)param;
     app_json_ctx_t *ctx = task->ctx;
-    if (ctx->app->start[0]) {
+    if (!app_ctx_is_closing(ctx) && ctx->app->start[0]) {
         char health[256] = "";
         if (ctx->app->port > 0)
             /* Match AR's declared IPv4 ingress. "localhost" can try IPv6 first
@@ -1044,51 +1164,67 @@ static THREAD_FUNC_DECL start_thread(THREAD_PARAM param) {
         else
             snprintf(resp, sizeof(resp),
                 "{\"started\":false,\"error\":\"Application start failed. Check the log.\",\"error_code\":%d}", result);
-        webview_return(ctx->w, task->seq, 0, resp);
-    } else {
-        webview_return(ctx->w, task->seq, 0, "{\"started\":false}");
+        app_ctx_return(ctx, task->seq, 0, resp);
+    } else if (!app_ctx_is_closing(ctx)) {
+        app_ctx_return(ctx, task->seq, 0, "{\"started\":false}");
     }
+    app_ctx_release(ctx);
     free(task);
     THREAD_FUNC_RET;
 }
 
 static void on_app_start(const char *seq, const char *req, void *arg) {
     (void)req;
+    app_json_ctx_t *ctx = (app_json_ctx_t *)arg;
+    if (!ctx || app_ctx_is_closing(ctx)) return;
     async_task_t *task = (async_task_t *)calloc(1, sizeof(async_task_t));
     if (!task) return;
-    task->ctx = (app_json_ctx_t *)arg;
+    app_ctx_retain(ctx);
+    task->ctx = ctx;
     strncpy(task->seq, seq, sizeof(task->seq) - 1);
-    compat_thread_launch(start_thread, task);
+    if (!compat_thread_launch(start_thread, task)) {
+        app_ctx_release(ctx);
+        free(task);
+    }
 }
 
 static THREAD_FUNC_DECL check_thread(THREAD_PARAM param) {
     async_task_t *task = (async_task_t *)param;
     app_json_ctx_t *ctx = task->ctx;
-    int idx = svc_find(ctx->svc_mgr, "app");
-    int ready = idx >= 0 && svc_check(ctx->svc_mgr, idx) == SVC_RUNNING;
+    if (!app_ctx_is_closing(ctx)) {
+        int idx = svc_find(ctx->svc_mgr, "app");
+        int ready = idx >= 0 && svc_check(ctx->svc_mgr, idx) == SVC_RUNNING;
 #ifdef _WIN32
-    if (ready && guardian_image_verified) {
-        const wchar_t *path = _wgetenv(L"AGENT_ROCKO_GUARDIAN_READY_PATH");
-        FILE *file = path ? _wfopen(path, L"rb") : NULL;
-        ready = ar_runtime_ready_file(file, getenv("AR_DISTRO_INSTANCE_ID"));
-        if (file) fclose(file);
-    }
+        if (ready && guardian_image_verified) {
+            const wchar_t *path = _wgetenv(L"AGENT_ROCKO_GUARDIAN_READY_PATH");
+            FILE *file = path ? _wfopen(path, L"rb") : NULL;
+            ready = ar_runtime_ready_file(file, getenv("AR_DISTRO_INSTANCE_ID"));
+            if (file) fclose(file);
+        }
 #endif
-    if (ready)
-        webview_return(ctx->w, task->seq, 0, "{\"ready\":true}");
-    else
-        webview_return(ctx->w, task->seq, 0, "{\"ready\":false}");
+        if (ready)
+            app_ctx_return(ctx, task->seq, 0, "{\"ready\":true}");
+        else
+            app_ctx_return(ctx, task->seq, 0, "{\"ready\":false}");
+    }
+    app_ctx_release(ctx);
     free(task);
     THREAD_FUNC_RET;
 }
 
 static void on_app_check(const char *seq, const char *req, void *arg) {
     (void)req;
+    app_json_ctx_t *ctx = (app_json_ctx_t *)arg;
+    if (!ctx || app_ctx_is_closing(ctx)) return;
     async_task_t *task = (async_task_t *)calloc(1, sizeof(async_task_t));
     if (!task) return;
-    task->ctx = (app_json_ctx_t *)arg;
+    app_ctx_retain(ctx);
+    task->ctx = ctx;
     strncpy(task->seq, seq, sizeof(task->seq) - 1);
-    compat_thread_launch(check_thread, task);
+    if (!compat_thread_launch(check_thread, task)) {
+        app_ctx_release(ctx);
+        free(task);
+    }
 }
 
 static void on_app_url(const char *seq, const char *req, void *arg) {
@@ -1098,14 +1234,17 @@ static void on_app_url(const char *seq, const char *req, void *arg) {
     snprintf(resp, sizeof(resp), "{\"url\":\"http://127.0.0.1:%d\"}", ctx->app->port);
     /* Finish replacing document-created bindings before resolving appUrl.
      * WebView2 pumps messages during replacement; replying first can navigate
-     * midway through it and lose closeApp on the product document. */
+     * midway through it and lose closeApp on the product document. Unbind
+     * every bootstrap/token/exec binding so navigated documents cannot call them. */
     webview_unbind(ctx->w, "appSetup");
     webview_unbind(ctx->w, "appStart");
     webview_unbind(ctx->w, "appCheck");
     webview_unbind(ctx->w, "appStartBridge");
     webview_unbind(ctx->w, "appExec");
     webview_unbind(ctx->w, "appNavigate");
-    webview_return(ctx->w, seq, 0, resp);
+    webview_unbind(ctx->w, "appGetToken");
+    webview_unbind(ctx->w, "appUrl");
+    app_ctx_return(ctx, seq, 0, resp);
 }
 
 /* Launch bridge.py inside WSL using the backend exec.
@@ -1357,9 +1496,27 @@ static void on_app_get_token(const char *seq, const char *req, void *arg) {
     webview_return(ctx->w, seq, 0, resp);
 }
 
+static int is_allowed_app_nav_url(const char *url, int app_port, int br_port) {
+    if (!url || !url[0]) return 0;
+    int ports[2] = { app_port, br_port };
+    const char *hosts[2] = { "http://127.0.0.1:", "http://localhost:" };
+    for (int p = 0; p < 2; p++) {
+        if (ports[p] < 1 || ports[p] > 65535) continue;
+        for (int h = 0; h < 2; h++) {
+            char prefix[64];
+            int plen = snprintf(prefix, sizeof(prefix), "%s%d", hosts[h], ports[p]);
+            if (plen > 0 && strncmp(url, prefix, (size_t)plen) == 0) {
+                char next = url[plen];
+                if (next == '\0' || next == '/' || next == '?' || next == '#') return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void on_app_navigate(const char *seq, const char *req, void *arg) {
     app_json_ctx_t *ctx = (app_json_ctx_t *)arg;
-    /* req is JSON array: ["http://localhost:8080"] */
+    /* req is JSON array: ["http://127.0.0.1:8080"] */
     char url[512] = "";
     if (req && req[0] == '[' && req[1] == '"') {
         const char *s = req + 2;
@@ -1369,8 +1526,12 @@ static void on_app_navigate(const char *seq, const char *req, void *arg) {
             url[e - s] = '\0';
         }
     }
-    if (url[0]) webview_navigate(ctx->w, url);
-    webview_return(ctx->w, seq, 0, "{}");
+    if (is_allowed_app_nav_url(url, ctx->app->port, bridge_port)) {
+        webview_navigate(ctx->w, url);
+        app_ctx_return(ctx, seq, 0, "{}");
+    } else {
+        app_ctx_return(ctx, seq, 1, "\"Navigation target must be the local application origin\"");
+    }
 }
 
 /* appExec — terminal command execution for app.json apps */
@@ -1380,29 +1541,58 @@ typedef struct {
     char *req;
 } exec_task_t;
 
+static char *unescape_json_first_arg(const char *req) {
+    if (!req) return NULL;
+    const char *p = strchr(req, '"');
+    if (!p) return NULL;
+    p++;
+    size_t cap = strlen(p) + 1;
+    char *out = (char *)malloc(cap);
+    if (!out) return NULL;
+    size_t j = 0;
+    while (*p) {
+        if (*p == '\\' && p[1]) {
+            p++;
+            switch (*p) {
+            case '"':  out[j++] = '"';  break;
+            case '\\': out[j++] = '\\'; break;
+            case '/':  out[j++] = '/';  break;
+            case 'n':  out[j++] = '\n'; break;
+            case 'r':  out[j++] = '\r'; break;
+            case 't':  out[j++] = '\t'; break;
+            case 'b':  out[j++] = '\b'; break;
+            case 'f':  out[j++] = '\f'; break;
+            default:   out[j++] = *p;   break;
+            }
+            p++;
+        } else if (*p == '"') {
+            out[j] = '\0';
+            return out;
+        } else {
+            out[j++] = *p++;
+        }
+    }
+    free(out);
+    return NULL;
+}
+
 static THREAD_FUNC_DECL app_exec_thread(THREAD_PARAM param) {
     exec_task_t *task = (exec_task_t *)param;
     app_json_ctx_t *ctx = task->ctx;
 
-    /* Extract command string from ["..."] */
-    const char *req = task->req;
-    const char *s = req ? strchr(req, '"') : NULL;
-    const char *e = s ? strrchr(req, '"') : NULL;
-    if (!s || !e || s == e) {
-        webview_return(ctx->w, task->seq, 1, "\"Invalid command\"");
+    if (app_ctx_is_closing(ctx)) {
+        app_ctx_release(ctx);
         free(task->req); free(task);
-        return 0;
+        THREAD_FUNC_RET;
     }
-    s++;
-    size_t len = (size_t)(e - s);
-    char *cmd = (char *)malloc(len + 1);
+
+    char *cmd = unescape_json_first_arg(task->req);
     if (!cmd) {
-        webview_return(ctx->w, task->seq, 1, "\"Out of memory\"");
+        app_ctx_return(ctx, task->seq, 1, "\"Invalid command\"");
+        app_ctx_release(ctx);
         free(task->req); free(task);
-        return 0;
+        THREAD_FUNC_RET;
     }
-    memcpy(cmd, s, len);
-    cmd[len] = '\0';
 
     char *out = NULL, *err = NULL;
     int code = -1;
@@ -1413,21 +1603,48 @@ static THREAD_FUNC_DECL app_exec_thread(THREAD_PARAM param) {
     char *err_esc = app_json_escape(err ? err : "");
     size_t sz = strlen(out_esc) + strlen(err_esc) + 128;
     char *resp = (char *)malloc(sz);
-    snprintf(resp, sz, "{\"stdout\":\"%s\",\"stderr\":\"%s\",\"exit_code\":%d}",
-             out_esc, err_esc, code);
-    webview_return(ctx->w, task->seq, 0, resp);
+    if (resp) {
+        snprintf(resp, sz, "{\"stdout\":\"%s\",\"stderr\":\"%s\",\"exit_code\":%d}",
+                 out_esc, err_esc, code);
+        app_ctx_return(ctx, task->seq, 0, resp);
+    } else {
+        app_ctx_return(ctx, task->seq, 1, "\"Out of memory\"");
+    }
     free(out); free(err); free(out_esc); free(err_esc); free(resp);
+    app_ctx_release(ctx);
     free(task->req); free(task);
     THREAD_FUNC_RET;
 }
 
 static void on_app_exec(const char *seq, const char *req, void *arg) {
+    app_json_ctx_t *ctx = (app_json_ctx_t *)arg;
+    if (!ctx || app_ctx_is_closing(ctx)) return;
     exec_task_t *task = (exec_task_t *)calloc(1, sizeof(exec_task_t));
     if (!task) return;
-    task->ctx = (app_json_ctx_t *)arg;
+    app_ctx_retain(ctx);
+    task->ctx = ctx;
     strncpy(task->seq, seq, sizeof(task->seq) - 1);
     task->req = req ? strdup(req) : NULL;
-    compat_thread_launch(app_exec_thread, task);
+    if (!compat_thread_launch(app_exec_thread, task)) {
+        app_ctx_release(ctx);
+        free(task->req);
+        free(task);
+    }
+}
+
+static void on_app_close_app(const char *seq, const char *req, void *arg) {
+    (void)req;
+    app_json_ctx_t *ctx = (app_json_ctx_t *)arg;
+    if (!ctx || app_ctx_is_closing(ctx)) return;
+#ifdef _WIN32
+    if (!ar_webview_is_local_source(ctx->w, ctx->app->port, bridge_port)) {
+        app_ctx_return(ctx, seq, 1, "\"closeApp is restricted to the local application origin\"");
+        return;
+    }
+#else
+    (void)seq;
+#endif
+    webview_terminate(ctx->w);
 }
 
 static webview_t create_webview_or_die(void) {
@@ -1465,12 +1682,23 @@ static int run_app_json(linux_backend_t *backend, service_manager_t *svc_mgr,
         if (end != deadline_env && *end == '\0' && parsed >= 1000 && parsed <= 900000)
             startup_timeout_ms = parsed;
     }
-    char html[16384];
-    snprintf(html, sizeof(html), APP_JSON_HTML_TEMPLATE,
-             display, display, startup_timeout_ms, app->terminal ? "true" : "false");
+    char *display_esc = html_escape_text(display);
+    if (!display_esc) return 1;
+    size_t html_cap = strlen(APP_JSON_HTML_TEMPLATE) + strlen(display_esc) * 2 + 128;
+    char *html = (char *)malloc(html_cap);
+    if (!html) {
+        free(display_esc);
+        return 1;
+    }
+    snprintf(html, html_cap, APP_JSON_HTML_TEMPLATE,
+             display_esc, display_esc, startup_timeout_ms, app->terminal ? "true" : "false");
+    free(display_esc);
 
     webview_t w = create_webview_or_die();
-    if (!w) return 1;
+    if (!w) {
+        free(html);
+        return 1;
+    }
 
     webview_set_title(w, display);
     webview_set_size(w, app->width, app->height, WEBVIEW_HINT_NONE);
@@ -1491,27 +1719,42 @@ static int run_app_json(linux_backend_t *backend, service_manager_t *svc_mgr,
     bridge_port = app->bridge_port > 0 ? app->bridge_port : app->port + 1000;
     if (bridge_port < 1 || bridge_port > 65535) bridge_port = 9091;
 
-    app_json_ctx_t ctx = { w, backend, svc_mgr, app };
-    webview_bind(w, "appSetup", on_app_setup, &ctx);
-    webview_bind(w, "appStart", on_app_start, &ctx);
-    webview_bind(w, "appCheck", on_app_check, &ctx);
-    webview_bind(w, "appUrl",   on_app_url,   &ctx);
-    webview_bind(w, "appNavigate", on_app_navigate, &ctx);
-    webview_bind(w, "appStartBridge", on_app_start_bridge, &ctx);
-    webview_bind(w, "appGetToken", on_app_get_token, &ctx);
-    if (app->terminal) webview_bind(w, "appExec", on_app_exec, &ctx);
-    webview_bind(w, "closeApp", on_close_app, w);
+    app_json_ctx_t *ctx = app_ctx_create(w, backend, svc_mgr, app);
+    if (!ctx) {
+        free(html);
+        webview_destroy(w);
+        return 1;
+    }
+    webview_bind(w, "appSetup", on_app_setup, ctx);
+    webview_bind(w, "appStart", on_app_start, ctx);
+    webview_bind(w, "appCheck", on_app_check, ctx);
+    webview_bind(w, "appUrl",   on_app_url,   ctx);
+    webview_bind(w, "appNavigate", on_app_navigate, ctx);
+    webview_bind(w, "appStartBridge", on_app_start_bridge, ctx);
+    webview_bind(w, "appGetToken", on_app_get_token, ctx);
+    if (app->terminal) webview_bind(w, "appExec", on_app_exec, ctx);
+    webview_bind(w, "closeApp", on_app_close_app, ctx);
 #ifdef _WIN32
+    void *nav_guard = ar_navigation_guard_attach(w, app->port, bridge_port);
     void *storage_binding = ar_storage_bind(w, app->port);
 #endif
 
     webview_set_html(w, html);
+    free(html);
     webview_run(w);
 #ifdef _WIN32
     ar_storage_unbind(storage_binding);
+    ar_navigation_guard_detach(nav_guard);
 #endif
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    ctx->closing = 1;
+    ctx->w = NULL;
+    int setup_failed = ctx->setup_failed;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+
     webview_destroy(w);
-    return ctx.setup_failed ? 86 : 0;
+    app_ctx_release(ctx);
+    return setup_failed ? 86 : 0;
 }
 #endif /* HAVE_WEBVIEW && (_WIN32 || __APPLE__) */
 
@@ -1752,28 +1995,18 @@ static void export_app_distro(const app_config_t *app) {
 
     printf("[snapshot] Saving environment to %s ...\n", export_path);
 
-    char wsl_cmd[MAX_PATH * 2];
-    snprintf(wsl_cmd, sizeof(wsl_cmd),
-             "wsl.exe --export %s \"%s\"", distro, export_path);
+    wchar_t w_distro[256] = L"";
+    wchar_t w_export[MAX_PATH] = L"";
+    MultiByteToWideChar(CP_ACP, 0, distro, -1, w_distro, 256);
+    MultiByteToWideChar(CP_ACP, 0, export_path, -1, w_export, MAX_PATH);
+    wchar_t wsl_args[MAX_PATH + 320];
+    _snwprintf(wsl_args, MAX_PATH + 320,
+               L"--export %ls \"%ls\"", w_distro, w_export);
+    wsl_args[MAX_PATH + 319] = L'\0';
 
-    STARTUPINFOA si = {0};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION pi = {0};
-    if (CreateProcessA(NULL, wsl_cmd, NULL, NULL, FALSE,
-                       CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
-        /* 4 hours — large distros (27+ GB) can take 1-3 hours on slow disks */
-        DWORD wait_rc = WaitForSingleObject(pi.hProcess, 14400000);
-        DWORD exit_code = 1;
-        if (wait_rc == WAIT_OBJECT_0) {
-            GetExitCodeProcess(pi.hProcess, &exit_code);
-        } else {
-            TerminateProcess(pi.hProcess, 1);
-            WaitForSingleObject(pi.hProcess, 5000);
-        }
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
+    DWORD exit_code = 1;
+    if (is_safe_distro_name(distro) &&
+        run_system_wsl_w(wsl_args, 14400000, &exit_code)) {
 
         /* Verify export succeeded and file is non-trivial size */
         BOOL export_ok = (exit_code == 0);
@@ -2007,15 +2240,57 @@ int main(int argc, char *argv[]) {
         /* hmutex intentionally not closed — stays alive with process */
     }
 
-    /* Redirect WebView2 cache to a 'cache' subdirectory next to our exe */
+    /* Redirect WebView2 cache to a 'cache' subdirectory next to our exe.
+     * Use wide Win32 APIs with a dynamic buffer so Unicode or long paths
+     * never truncate or silently fall back to %LOCALAPPDATA% on C:. */
     {
-        char cache_dir[MAX_PATH];
-        GetModuleFileNameA(NULL, cache_dir, MAX_PATH);
-        char *s = strrchr(cache_dir, '\\');
-        if (s) *s = '\0';
-        strncat(cache_dir, "\\cache", MAX_PATH - strlen(cache_dir) - 1);
-        CreateDirectoryA(cache_dir, NULL);
-        SetEnvironmentVariableA("WEBVIEW2_USER_DATA_FOLDER", cache_dir);
+        DWORD cap = 1024;
+        wchar_t *exe_w = NULL;
+        DWORD len = 0;
+        while (cap <= 32768) {
+            wchar_t *buf = (wchar_t *)realloc(exe_w, (size_t)cap * sizeof(wchar_t));
+            if (!buf) { free(exe_w); exe_w = NULL; break; }
+            exe_w = buf;
+            len = GetModuleFileNameW(NULL, exe_w, cap);
+            if (len == 0) { free(exe_w); exe_w = NULL; break; }
+            if (len < cap - 1) break;
+            cap *= 2;
+        }
+        int cache_ok = 0;
+        if (exe_w && len > 0) {
+            wchar_t *slash = wcsrchr(exe_w, L'\\');
+            if (slash) {
+                *slash = L'\0';
+                size_t dir_len = wcslen(exe_w);
+                wchar_t *cache_dir = (wchar_t *)malloc((dir_len + 8) * sizeof(wchar_t));
+                if (cache_dir) {
+                    memcpy(cache_dir, exe_w, dir_len * sizeof(wchar_t));
+                    wcscpy(cache_dir + dir_len, L"\\cache");
+                    if (CreateDirectoryW(cache_dir, NULL)) {
+                        cache_ok = 1;
+                    } else {
+                        DWORD err = GetLastError();
+                        if (err == ERROR_ALREADY_EXISTS) {
+                            DWORD attrs = GetFileAttributesW(cache_dir);
+                            if (attrs != INVALID_FILE_ATTRIBUTES &&
+                                (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+                                !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+                                cache_ok = 1;
+                            }
+                        }
+                    }
+                    if (cache_ok && !SetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", cache_dir)) {
+                        cache_ok = 0;
+                    }
+                    free(cache_dir);
+                }
+            }
+            free(exe_w);
+        }
+        if (!cache_ok) {
+            fprintf(stderr, "Could not prepare portable WebView2 cache directory.\n");
+            return 1;
+        }
     }
 
     /* Create a Job Object so ALL child processes (including WebView2)
@@ -2145,8 +2420,12 @@ int main(int argc, char *argv[]) {
             strncmp(app_distro, "linbox-Agent_Rocko_", sizeof("linbox-Agent_Rocko_") - 1) == 0) {
             char *stop_out = NULL, *stop_err = NULL;
             int stop_code = -1;
-            linux_error_t stopped = backend->exec(backend,
-                "bash /opt/app/packaging/linux/stop.sh", &stop_out, &stop_err, &stop_code);
+            const char *stop_cmd = guardian_image_verified
+                ? "bash /usr/local/share/agent-rocko/source/packaging/linux/stop.sh"
+                : "if [ -f /usr/local/share/agent-rocko/source/packaging/linux/stop.sh ]; then "
+                  "bash /usr/local/share/agent-rocko/source/packaging/linux/stop.sh; "
+                  "else bash /opt/app/packaging/linux/stop.sh; fi";
+            linux_error_t stopped = backend->exec(backend, stop_cmd, &stop_out, &stop_err, &stop_code);
             if (stopped != LINUX_OK || stop_code != 0)
                 fprintf(stderr, "Orderly AR stop was incomplete; containment fallback follows. %s\n",
                         stop_err ? stop_err : "Inspect the saved runtime shutdown report.");
@@ -2163,18 +2442,13 @@ int main(int argc, char *argv[]) {
          * Windows host where it works. Silent on errors — if WSL is gone
          * already, or never installed, a popup would be worse than
          * nothing. CREATE_NO_WINDOW keeps the wsl.exe console flash hidden. */
-        if (!getenv("AGENT_ROCKO_EXPECTED_BUILD_ID")) {
-            char wsl_cmd[512];
-            snprintf(wsl_cmd, sizeof(wsl_cmd),
-                     "wsl.exe --terminate %s", app_distro);
-            STARTUPINFOA wsi = { sizeof(wsi) };
-            PROCESS_INFORMATION wpi = { 0 };
-            if (CreateProcessA(NULL, wsl_cmd, NULL, NULL, FALSE,
-                               CREATE_NO_WINDOW, NULL, NULL, &wsi, &wpi)) {
-                WaitForSingleObject(wpi.hProcess, 5000);
-                CloseHandle(wpi.hProcess);
-                CloseHandle(wpi.hThread);
-            }
+        if (!getenv("AGENT_ROCKO_EXPECTED_BUILD_ID") && is_safe_distro_name(app_distro)) {
+            wchar_t w_distro[256] = L"";
+            MultiByteToWideChar(CP_ACP, 0, app_distro, -1, w_distro, 256);
+            wchar_t wsl_args[320];
+            _snwprintf(wsl_args, 320, L"--terminate %ls", w_distro);
+            wsl_args[319] = L'\0';
+            run_system_wsl_w(wsl_args, 5000, NULL);
         }
 #else
         /* On Windows, skip destroy — ExitProcess() in WinMain kills all

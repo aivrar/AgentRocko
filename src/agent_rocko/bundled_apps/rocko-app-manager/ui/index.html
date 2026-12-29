@@ -130,7 +130,7 @@
   <div class="shell">
     <header class="hdr">
       <div class="hdr-title">
-        <h1>Rocko App Manager <span class="badge">v1.2</span></h1>
+        <h1>Rocko App Manager <span class="badge">v1.2.1</span></h1>
         <p>Tier 0 Workspace Hub &amp; Visual App Builder · Shared between you (Canvas) and Rocko / Sub-Orqs via isolated SQLite</p>
       </div>
       <span class="pill"><span class="dot"></span><span id="codrive-pill">Connecting to Rocko bridge…</span></span>
@@ -155,7 +155,7 @@
       </form>
       <div id="pins-list" class="list"></div>
       <h2>Shared Workspace Notes (You + Rocko)</h2>
-      <textarea id="note-input" placeholder="Jot app ideas, wrap targets, or instructions for Rocko and sub-orqs..."></textarea>
+      <textarea id="note-input" maxlength="4000" placeholder="Jot app ideas, wrap targets, or instructions for Rocko and sub-orqs..."></textarea>
       <div class="row">
         <button id="save-note-btn" class="btn" type="button">Save note</button>
         <button id="reset-btn" class="btn danger" type="button">Reset all</button>
@@ -194,7 +194,7 @@
       <div class="grid-2">
         <div class="field">
           <label for="b-name">App Name</label>
-          <input id="b-name" type="text" placeholder="e.g. Rocko Mini DAW" maxlength="120" value="My Rocko App" />
+          <input id="b-name" type="text" placeholder="e.g. Rocko Mini DAW" maxlength="80" value="My Rocko App" />
         </div>
         <div class="field">
           <label for="b-app-id">App ID (lowercase slug)</label>
@@ -231,6 +231,7 @@
           <label for="b-py-version">Per-App Python Version (managed on E:)</label>
           <select id="b-py-version" aria-label="Python version">
             <option value="3.14.7">3.14.7 (Host Rocko Python — shares libs)</option>
+            <option value="3.13.2">3.13.2 (Managed Python 3.13 .venv on E:)</option>
             <option value="3.12.8">3.12.8 (Isolated ML/CUDA .venv on E:)</option>
             <option value="3.11.11">3.11.11 (Legacy ML/PyTorch .venv on E:)</option>
           </select>
@@ -284,7 +285,7 @@
 
       <div class="field">
         <label for="b-notes">Build instructions for Master Rocko</label>
-        <textarea id="b-notes" placeholder="Describe the UI layout, controls, workflows, or external repo features you want Rocko to wire up..."></textarea>
+        <textarea id="b-notes" maxlength="2000" placeholder="Describe the UI layout, controls, workflows, or external repo features you want Rocko to wire up..."></textarea>
       </div>
 
       <h3>4. Pre-Publish Readiness Checklist</h3>

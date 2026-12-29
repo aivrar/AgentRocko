@@ -8,11 +8,44 @@ Source291: a CLI job runs in its own network namespace. With `--proxy SOCKET POR
 listens on 127.0.0.1:PORT inside the namespace and joins each connection to AR's proxy socket, before the
 CLI starts. It dies with the namespace when the CLI ends.
 """
+import errno
 import os
 import socket
 import sys
 import threading
 import time
+
+
+_TRANSIENT_ACCEPT_ERRNOS = frozenset(
+    code
+    for code in (
+        getattr(errno, "EINTR", None),
+        getattr(errno, "EAGAIN", None),
+        getattr(errno, "EWOULDBLOCK", None),
+        getattr(errno, "ECONNABORTED", None),
+        getattr(errno, "EPROTO", None),
+    )
+    if code is not None
+)
+_RESOURCE_ACCEPT_ERRNOS = frozenset(
+    code
+    for code in (
+        getattr(errno, "EMFILE", None),
+        getattr(errno, "ENFILE", None),
+        getattr(errno, "ENOBUFS", None),
+        getattr(errno, "ENOMEM", None),
+    )
+    if code is not None
+)
+_FATAL_LISTENER_ERRNOS = frozenset(
+    code
+    for code in (
+        getattr(errno, "EBADF", None),
+        getattr(errno, "EINVAL", None),
+        getattr(errno, "ENOTSOCK", None),
+    )
+    if code is not None
+)
 
 
 def _join(client, socket_path):
@@ -39,7 +72,12 @@ def _join(client, socket_path):
             pass
 
     other = threading.Thread(target=copy, args=(upstream, client), daemon=True)
-    other.start()
+    try:
+        other.start()
+    except (RuntimeError, OSError):
+        client.close()
+        upstream.close()
+        return
     copy(client, upstream)
     other.join()
     client.close()
@@ -48,14 +86,42 @@ def _join(client, socket_path):
 
 def _forward(socket_path, port, ready):
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    listener.bind(("127.0.0.1", port))
-    listener.listen(64)
-    os.write(ready, b"1")
-    os.close(ready)
-    while True:
-        client, _ = listener.accept()
-        threading.Thread(target=_join, args=(client, socket_path), daemon=True).start()
+    try:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+        listener.listen(64)
+        os.write(ready, b"1")
+        os.close(ready)
+        ready = -1
+        while True:
+            try:
+                client, _ = listener.accept()
+            except OSError as exc:
+                if exc.errno in _FATAL_LISTENER_ERRNOS:
+                    break
+                if exc.errno in _RESOURCE_ACCEPT_ERRNOS:
+                    time.sleep(0.05)
+                elif exc.errno not in _TRANSIENT_ACCEPT_ERRNOS:
+                    time.sleep(0.01)
+                continue
+            try:
+                threading.Thread(target=_join, args=(client, socket_path), daemon=True).start()
+            except (RuntimeError, OSError):
+                try:
+                    client.close()
+                except OSError:
+                    pass
+                time.sleep(0.05)
+    finally:
+        if ready >= 0:
+            try:
+                os.close(ready)
+            except OSError:
+                pass
+        try:
+            listener.close()
+        except OSError:
+            pass
 
 
 def _start_forwarder(socket_path, port):
@@ -64,13 +130,26 @@ def _start_forwarder(socket_path, port):
     if child == 0:
         try:
             os.close(read_end)
+            # Double-fork so Bubblewrap PID 1 adopts the forwarder instead of leaving
+            # PID 3 as an unexpected direct child of the exec'd vendor CLI (PID 2).
+            grandchild = os.fork()
+            if grandchild > 0:
+                os._exit(0)
             null = os.open(os.devnull, os.O_RDWR)
-            for fd in (0, 1, 2):
-                os.dup2(null, fd)
+            try:
+                for fd in (0, 1, 2):
+                    os.dup2(null, fd)
+            finally:
+                if null > 2:
+                    os.close(null)
             _forward(socket_path, port, write_end)
         finally:
             os._exit(0)
     os.close(write_end)
+    try:
+        os.waitpid(child, 0)
+    except ChildProcessError:
+        pass
     ready = os.read(read_end, 1)
     os.close(read_end)
     return ready == b"1"

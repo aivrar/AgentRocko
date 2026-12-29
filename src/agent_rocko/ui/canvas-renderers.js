@@ -12,12 +12,27 @@ function el(tag, className = "", text = null) {
   return node;
 }
 
-function safeHref(raw) {
+export function safeHref(raw) {
   try {
     const parsed = new URL(String(raw || "").trim());
     if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.href;
   } catch { /* ignore invalid URLs */ }
   return null;
+}
+
+export function isSameOriginOrLocalMediaUrl(raw, { allowData = false } = {}) {
+  const text = String(raw || "").trim();
+  if (!text) return false;
+  if (text.startsWith("blob:")) return true;
+  if (allowData && text.startsWith("data:image/")) return true;
+  const origin = globalThis.window?.location?.origin;
+  if (!origin || origin === "null") return Boolean(safeHref(text));
+  try {
+    const parsed = new URL(text, origin);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin === origin;
+  } catch {
+    return false;
+  }
 }
 
 export function formatBytes(bytes) {
@@ -651,7 +666,9 @@ export function renderRichArtifact({
 // --- Direct URL media preview (photos, videos, audio, PDFs, e.g. from local media API or web) ---
 export function renderDirectUrlMedia(rawUrl, { title = "Media", compact = false, tall = false, onExpand = null, cleanups = null } = {}) {
   const info = classifyUrl(rawUrl);
+  if (!info.href) return null;
   if (info.kind === "image" || info.kind === "svg") {
+    if (!isSameOriginOrLocalMediaUrl(info.href, { allowData: true })) return null;
     const stage = el("div", `canvas-media-stage${compact ? " is-card" : ""}`);
     const img = el("img", `canvas-artifact-image${compact ? " is-card-thumb" : ""}${tall ? " is-tall" : ""}`);
     img.alt = title;
@@ -670,6 +687,7 @@ export function renderDirectUrlMedia(rawUrl, { title = "Media", compact = false,
     stage.append(img);
     return stage;
   }
+  if (!isSameOriginOrLocalMediaUrl(info.href)) return null;
   if (info.kind === "video") {
     const stage = el("div", `canvas-media-stage is-video${compact ? " is-card" : ""}`);
     const video = el("video", `canvas-artifact-media${compact ? " is-card-thumb" : ""}${tall ? " is-tall" : ""}`);
@@ -677,6 +695,11 @@ export function renderDirectUrlMedia(rawUrl, { title = "Media", compact = false,
     video.playsInline = true;
     video.preload = "metadata";
     video.src = info.href;
+    video.addEventListener("error", () => {
+      stage.replaceChildren(
+        el("div", "canvas-binary-card", `${info.host || "Video"} — could not load inline preview`)
+      );
+    }, { once: true });
     stage.append(video);
     cleanups?.add(() => { video.pause(); video.removeAttribute("src"); video.load(); });
     return stage;
@@ -687,6 +710,11 @@ export function renderDirectUrlMedia(rawUrl, { title = "Media", compact = false,
     audio.controls = true;
     audio.preload = "metadata";
     audio.src = info.href;
+    audio.addEventListener("error", () => {
+      stage.replaceChildren(
+        el("div", "canvas-binary-card", `${info.host || "Audio"} — could not load inline preview`)
+      );
+    }, { once: true });
     stage.append(audio);
     cleanups?.add(() => { audio.pause(); audio.removeAttribute("src"); audio.load(); });
     return stage;
@@ -694,6 +722,7 @@ export function renderDirectUrlMedia(rawUrl, { title = "Media", compact = false,
   if (info.kind === "pdf" && !compact) {
     const frame = document.createElement("iframe");
     frame.className = `canvas-pdf-frame${tall ? " is-tall" : ""}`;
+    frame.referrerPolicy = "no-referrer";
     frame.src = info.href;
     frame.title = title;
     return frame;

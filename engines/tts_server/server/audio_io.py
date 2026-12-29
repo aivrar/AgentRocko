@@ -1,11 +1,28 @@
 """Bounded audio decoding shared by references and the editor."""
 
 from contextlib import contextmanager
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 
 import soundfile as sf
+
+
+def _decode_temp_dir() -> Path:
+    try:
+        from config import TMP_DIR
+        target = Path(TMP_DIR)
+    except Exception:
+        base = (
+            os.environ.get("AR_CACHE_ROOT")
+            or os.environ.get("TMPDIR")
+            or os.environ.get("TEMP")
+            or os.environ.get("TMP")
+        )
+        target = (Path(base) / "tts_decode") if base else (Path(__file__).resolve().parent / ".tmp")
+    target.mkdir(parents=True, exist_ok=True)
+    return target
 
 
 @contextmanager
@@ -16,7 +33,7 @@ def open_audio(path, max_seconds=None):
         with sf.SoundFile(str(path)) as stream:
             yield stream
         return
-    with tempfile.TemporaryDirectory(prefix="tts_decode_") as directory:
+    with tempfile.TemporaryDirectory(prefix="tts_decode_", dir=str(_decode_temp_dir())) as directory:
         decoded = Path(directory) / "decoded.wav"
         command = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path)]
         if max_seconds is not None:

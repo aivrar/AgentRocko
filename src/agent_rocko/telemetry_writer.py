@@ -131,7 +131,14 @@ class TelemetryWriter:
             if warning is not None:
                 logger.warning("The telemetry queue is full: %d rows dropped so far (%d waiting)", *warning)
                 return
-            sink(item)
+            try:
+                sink(item)
+                with self._ready:
+                    self.written += 1
+            except Exception as error:
+                with self._ready:
+                    self.failed += 1
+                self._log_failure("A telemetry row could not be written", error)
 
         return emit
 
@@ -245,14 +252,15 @@ class TelemetryWriter:
         """
         key = (message, type(error).__name__, str(error)[:200])
         now = time.monotonic()
-        entry = self._failure_logs.get(key)
-        if entry is not None and now < entry[0]:
-            entry[1] += 1
-            return
-        repeats = 0 if entry is None else entry[1]
-        if entry is None and len(self._failure_logs) >= 64:
-            self._failure_logs.clear()
-        self._failure_logs[key] = [now + WARN_SECONDS, 0]
+        with self._ready:
+            entry = self._failure_logs.get(key)
+            if entry is not None and now < entry[0]:
+                entry[1] += 1
+                return
+            repeats = 0 if entry is None else entry[1]
+            if entry is None and len(self._failure_logs) >= 64:
+                self._failure_logs.clear()
+            self._failure_logs[key] = [now + WARN_SECONDS, 0]
         if repeats:
             logger.error("%s (the same failure repeated %d times in the last minute)", message, repeats,
                          exc_info=(type(error), error, error.__traceback__))

@@ -718,15 +718,30 @@ def state_list(section_selector: str, page: Page) -> dict[str, str]:
     )
 
 
+def _portable_temp_dir() -> str | None:
+    candidate = os.environ.get("AR_TEMP_DIR") or os.environ.get("TEMP")
+    if candidate and not candidate.lstrip().upper().startswith("C:"):
+        Path(candidate).mkdir(parents=True, exist_ok=True)
+        return candidate
+    if SOURCE_ROOT.drive and not SOURCE_ROOT.drive.upper().startswith("C:"):
+        fallback = Path(f"{SOURCE_ROOT.drive}/AgentRocko_tmp/temp")
+        fallback.mkdir(parents=True, exist_ok=True)
+        return str(fallback)
+    if candidate:
+        Path(candidate).mkdir(parents=True, exist_ok=True)
+        return candidate
+    return None
+
+
 def exercise_work_views(page: Page) -> dict[str, object]:
     page.get_by_role("button", name="Open Work", exact=True).click()
     active_tab = page.get_by_role("tab", name="Active", exact=True)
     active_tab.wait_for(timeout=10_000)
     active_tab.click()
     page.get_by_role(
-        "heading", name="Bounded operation inventory", exact=True
+        "heading", name="Tasks", exact=True
     ).wait_for(timeout=10_000)
-    page.get_by_role("heading", name="Operation summaries", exact=True).wait_for(
+    page.get_by_role("heading", name="Tasks on this page", exact=True).wait_for(
         timeout=10_000
     )
     require(
@@ -740,22 +755,22 @@ def exercise_work_views(page: Page) -> dict[str, object]:
         "Work Active omitted provider health",
     )
 
-    page.get_by_role("tab", name="Orchestrators", exact=True).click()
+    page.get_by_role("tab", name="Agents", exact=True).click()
     page.get_by_role(
         "heading", name="Your agents", exact=True
     ).wait_for(timeout=10_000)
-    page.get_by_role("heading", name="Agents and their coordinators", exact=True).wait_for(
+    page.get_by_role("heading", name="Agents and their team leaders", exact=True).wait_for(
         timeout=10_000
     )
     master = page.locator(".capsule-card").filter(
-        has=page.locator("code", has_text="rocko")
+        has=page.locator(".work-card-id", has_text="Rocko")
     )
     master.wait_for(timeout=20_000)
-    require(master.count() == 1, "Work Orchestrators did not render one Rocko master")
+    require(master.count() == 1, "Work Agents did not render one Rocko coordinator")
     require(
         (master.locator(".work-card-label").text_content() or "").strip()
-        == "Master orchestrator",
-        "Rocko was not labelled as the master orchestrator",
+        == "Coordinator",
+        "Rocko was not labelled as the coordinator",
     )
     master_metadata = master.locator(".work-card-meta > div").evaluate_all(
         """rows => Object.fromEntries(rows.map(row => [
@@ -770,8 +785,9 @@ def exercise_work_views(page: Page) -> dict[str, object]:
         "section[aria-labelledby='work-orchestrator-summary-title']", page
     )
     require(
-        orchestrators.get("Loaded master capsules") == "1",
-        "Work Orchestrators master count is wrong",
+        orchestrators.get("Main agent") == "Rocko"
+        and orchestrators.get("Coordinator") == "rocko",
+        "Work Agents coordinator summary is wrong",
     )
     return {
         "active_page": active,
@@ -791,7 +807,7 @@ def shutdown_from_ui(page: Page, diagnostics: BrowserDiagnostics) -> dict[str, o
         lambda response: urlparse(response.url).path == "/api/ui/v1/system/shutdown",
         timeout=25_000,
     ) as response_info:
-        page.get_by_role("button", name="Stop everything", exact=True).click()
+        page.get_by_role("button", name="Shut down", exact=True).click()
     body = response_info.value.json()
     require(body.get("ok") is True, "Whole-product Stop was rejected")
     receipt = body.get("result")
@@ -874,7 +890,10 @@ def main() -> None:
     desktop_attempt = attempt_path(args.desktop_screenshot, attempt_id)
     mobile_attempt = attempt_path(args.mobile_screenshot, attempt_id)
     replay_root = Path(
-        tempfile.mkdtemp(prefix="agent-rocko-conversation-work-qualification-")
+        tempfile.mkdtemp(
+            prefix="agent-rocko-conversation-work-qualification-",
+            dir=_portable_temp_dir(),
+        )
     ).resolve()
     checkpoint = replay_root / "state" / "repository-slice.json"
     initialize_fresh_state(replay_root, checkpoint)

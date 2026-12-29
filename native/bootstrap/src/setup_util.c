@@ -105,7 +105,13 @@ int ar_sha256_file(const wchar_t *path, char out_hex[AR_SHA256_HEX], uint64_t *s
     uint64_t total = 0;
     int ok = buffer != NULL;
     DWORD read = 0;
-    while (ok && ReadFile(file, buffer, CHUNK, &read, NULL) && read > 0) {
+    while (ok) {
+        BOOL got = ReadFile(file, buffer, CHUNK, &read, NULL);
+        if (!got) {
+            ok = 0;
+            break;
+        }
+        if (read == 0) break;
         ok = BCryptHashData(state.hash, buffer, read, 0) == 0;
         total += read;
     }
@@ -149,8 +155,10 @@ int ar_path_join(wchar_t *out, size_t capacity, const wchar_t *dir, const wchar_
 
 int ar_ensure_directory(const wchar_t *path) {
     if (CreateDirectoryW(path, NULL)) return 1;
+    DWORD err = GetLastError();
+    if (err != ERROR_ALREADY_EXISTS) return 0;
     DWORD attributes = GetFileAttributesW(path);
-    return GetLastError() == ERROR_ALREADY_EXISTS && attributes != INVALID_FILE_ATTRIBUTES
+    return attributes != INVALID_FILE_ATTRIBUTES
         && (attributes & FILE_ATTRIBUTE_DIRECTORY) && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
 }
 

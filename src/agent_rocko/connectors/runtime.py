@@ -44,6 +44,23 @@ log = logging.getLogger("bridge.connectors")
 _DEVICE_POLL_MAX_BACKOFF = 300.0
 
 
+def _validate_https_oauth_url(value: Any, label: str) -> str:
+    if not isinstance(value, str):
+        raise ConnectorAuthError(f"{label} must be an https:// URL")
+    cleaned = value.strip()
+    if not cleaned or len(cleaned) > 2048 or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        raise ConnectorAuthError(f"{label} must be a bounded https:// URL")
+    parsed = urllib.parse.urlsplit(cleaned)
+    if (
+        parsed.scheme.lower() != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise ConnectorAuthError(f"{label} must be a valid https:// URL")
+    return cleaned
+
+
 def _is_transient_timeout(exc: ConnectorError) -> bool:
     """Only the generic open/body-read wrappers around a timeout (core.py:509, 517)."""
     if type(exc) is not ConnectorError:
@@ -211,8 +228,13 @@ class ConnectorManager:
                 payload = adapter.begin_device_flow(registration["client_id"])
                 flow.device_code = str(payload["device_code"])
                 flow.user_code = str(payload["user_code"])
-                flow.verification_uri = str(payload["verification_uri"])
-                flow.authorization_url = str(payload.get("verification_uri_complete") or flow.verification_uri)
+                flow.verification_uri = _validate_https_oauth_url(
+                    payload.get("verification_uri"), "verification_uri"
+                )
+                flow.authorization_url = _validate_https_oauth_url(
+                    payload.get("verification_uri_complete") or flow.verification_uri,
+                    "authorization_url",
+                )
                 flow.expires_at = utc_now() + min(900, max(60, int(payload["expires_in"])))
                 flow.interval = max(1.0, min(float(payload.get("interval") or 5), 30.0))
                 with self._flow_lock:
@@ -221,6 +243,9 @@ class ConnectorManager:
                                  daemon=True, name=f"connector-github-{flow.id[:6]}").start()
             else:
                 self._begin_pkce(flow, registration, adapter)
+                flow.authorization_url = _validate_https_oauth_url(
+                    flow.authorization_url, "authorization_url"
+                )
                 with self._flow_lock:
                     self._flows[flow.id] = flow
             self.store.audit(provider, "authorize_begin", "waiting", connection["id"])

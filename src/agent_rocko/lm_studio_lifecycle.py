@@ -707,7 +707,7 @@ class LMStudioLifecycle:
         if type(ttl_seconds) is not int or not 0 <= ttl_seconds <= 604800:
             raise ValueError("TTL must be 0 (no automatic unload) or between 1 and 604800 seconds")
         config = validate_load_config(config, model_type, full_sdk=getattr(self.management, "extended_sdk", None) is not None)
-        if "contextLength" not in config:
+        if "contextLength" not in config and config.get("autoFit") is not True:
             raise ValueError("An explicit context length is required")
         resources = resources if isinstance(resources, ResourceVector) else ResourceVector.from_dict(resources)
         if resources.ram_bytes < 1024 * 1024 or resources.provider_slots_by_provider:

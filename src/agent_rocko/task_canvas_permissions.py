@@ -1,4 +1,5 @@
 """Full auto Canvas delivery only for the current AR-created project task."""
+from collections.abc import Mapping
 import time
 from .canvas_preview import preview_manifest
 from .task_new_projects import assignment, path_granted
@@ -12,9 +13,13 @@ ACTIONS = {
     'application.canvases.preview_interact': 'preview.interact',
     'application.canvases.preview_close': 'preview.close',
 }
+_PREVIEW_SESSION_ACTIONS = frozenset({'preview.open', 'preview.interact', 'preview.close'})
+_ALLOWED_ACTION_VALUES = frozenset(ACTIONS.values())
 
 
 def permits(fabric, context, payload, origin):
+    if not isinstance(payload, Mapping) or payload.get('action') not in _ALLOWED_ACTION_VALUES:
+        return False
     runtime = getattr(fabric, 'canvas_preview_runtime', None)
     if runtime is None:
         return False
@@ -35,7 +40,7 @@ def permits(fabric, context, payload, origin):
     elif payload['action'] == 'preview.publish':
         manifest = preview_manifest(payload)
         experiment, paths = manifest['experiment_id'], {e['path'] for e in manifest['files']}
-    else:
+    elif payload['action'] in _PREVIEW_SESSION_ACTIONS:
         manifest = runtime._authorize(context, payload['canvas_id'], payload['artifact_id'], write=True)
         manifest = runtime._manifest(manifest)
         experiment, paths = manifest['experiment_id'], {e['path'] for e in manifest['files']}
@@ -48,6 +53,8 @@ def permits(fabric, context, payload, origin):
             return False
         if existing is not None and existing.origin != origin:
             return False  # Never auto-control or close another request's browser.
+    else:
+        return False
     binding = _binding(fabric.workspace_experiments, fabric, experiment,
                        context.principal.principal_id)
     selected = assignment(fabric, binding['capsule_id'], origin)

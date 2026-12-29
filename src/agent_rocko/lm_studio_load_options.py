@@ -65,8 +65,12 @@ def context_matches(config, snapshot, model_type="llm"):
     # Python1.5 reports embedding context in get_load_config(), but does not
     # provide our extra LLM-only context_length field. Preserve those loads.
     actual = snapshot.get("context_length", applied if model_type == "embedding" else None)
-    requested = config["contextLength"]
-    if type(actual) is not int or type(applied) is not int or applied != actual or not 512 <= actual <= requested:
+    requested = config.get("contextLength")
+    if type(actual) is not int or type(applied) is not int or applied != actual:
+        return False
+    if config.get("autoFit") is True and requested is None:
+        return 512 <= actual <= 2097152
+    if type(requested) is not int or not 512 <= actual <= requested:
         return False
     return actual == requested or config.get("autoFit") is True
 
@@ -86,7 +90,7 @@ def request_context_tokens(snapshot):
         raise ValueError("LM Studio context or parallel readback is invalid")
     effective = context if config.get("useUnifiedKvCache") is False else context // capacity
     if effective < 512:
-        raise ValueError("LM Studio has less than512 tokens per concurrent prediction")
+        raise ValueError("LM Studio has less than 512 tokens per concurrent prediction")
     return effective
 
 

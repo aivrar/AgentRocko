@@ -817,8 +817,8 @@ class Activation:
             if isinstance(record, dict) and isinstance(record.get("groups"), list):
                 if (
                     folder is not None
-                    and isinstance(record.get("name"), str)
-                    and environments_root(self.environ) / record["name"] != folder
+                    and isinstance(record.get("environment"), str)
+                    and environments_root(self.environ) / record["environment"] != folder
                 ):
                     return
                 self._row("repair", "Repairing the selected Python environment once",

@@ -268,6 +268,10 @@ def level_only(before, after):
     return bool(changed) and changed.issubset(FIELDS)
 
 
+_SAVE_REQUIRED_KEYS = frozenset({"action", "settings", "expected_revision", "command_id"})
+_SAVE_ALLOWED_KEYS = _SAVE_REQUIRED_KEYS | frozenset({"permission_blend", "expected_plan_hash"})
+
+
 def _save_payload(invocation):
     if getattr(invocation, "tool_id", None) != _SETTINGS_TOOL:
         return None
@@ -280,9 +284,24 @@ def _save_payload(invocation):
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         return None
     if (not isinstance(payload, Mapping) or payload.get("action") != _SAVE_ACTION
-            or set(payload) != {"action", "settings", "expected_revision", "command_id"}):
+            or not (_SAVE_REQUIRED_KEYS <= set(payload) <= _SAVE_ALLOWED_KEYS)):
         return None
     return payload
+
+
+def _effective_after_settings(current_settings, payload):
+    """Resolve effective settings after applying optional permission_blend + settings overrides."""
+    from .harness_settings import normalize_settings
+    raw_settings = payload.get("settings")
+    if "permission_blend" in payload:
+        from .permission_blend_plan import apply_permission_blend
+        blended = apply_permission_blend(current_settings, payload["permission_blend"])
+        if isinstance(raw_settings, Mapping):
+            blended.update(raw_settings)
+        elif raw_settings is not None:
+            raise ValueError("settings must be a mapping")
+        raw_settings = blended
+    return normalize_settings(raw_settings)
 
 
 def level_save(fabric, invocation, current):
@@ -294,8 +313,7 @@ def level_save(fabric, invocation, current):
             or payload["expected_revision"] != current["revision"]):
         return None
     try:
-        from .harness_settings import normalize_settings
-        after = normalize_settings(payload.get("settings"))
+        after = _effective_after_settings(current["settings"], payload)
     except (TypeError, ValueError, KeyError):
         return None
     before = current["settings"]
@@ -361,9 +379,12 @@ def check_harness_save_scope(fabric, invocation, orchestrator_id, current):
     if not orchestrator_id or orchestrator_id == "rocko":
         return
     try:
-        from .harness_settings import normalize_settings
-        after = normalize_settings(payload.get("settings"))
+        after = _effective_after_settings(current["settings"], payload)
     except (TypeError, ValueError, KeyError):
+        if "permission_blend" in payload or "expected_plan_hash" in payload:
+            raise MediatedToolGrantRefused(
+                f"Sub-orchestrator {orchestrator_id} cannot apply an invalid permission_blend save."
+            ) from None
         return
     check_sub_orchestrator_scope(fabric, orchestrator_id, current["settings"], after)
 
@@ -382,6 +403,9 @@ def save_decision(fabric, invocation, level, orchestrator_id, previous, current)
     raising = raises(before, after)
     if raising and level == READ_ONLY:
         raise MediatedToolGrantRefused(_read_only_raise_words(orchestrator_id))
+    payload = _save_payload(invocation)
+    if payload is not None and ("permission_blend" in payload or "expected_plan_hash" in payload):
+        return "card"
     if raising:
         return "card" if before.get(CONFIRM_FIELD) is True else "raise"
     return "lower"

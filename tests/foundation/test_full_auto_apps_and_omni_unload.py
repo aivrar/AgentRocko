@@ -163,7 +163,13 @@ def test_discovery_144_stays_byte_identical_and_145_updates_only_apps_actions_an
         for tool_id in map_144:
             if map_144[tool_id] != map_145[tool_id]:
                 changed_ids.add(tool_id)
-    assert changed_ids == {"application.apps.actions", "application.omni.manage"}
+    assert changed_ids == {
+        "application.apps.actions",
+        "application.omni.manage",
+        "application.orchestrators.create_workflow",
+        "application.orchestrators.create_operation",
+        "application.orchestrators.capture_skill_candidate",
+    }
 
     defs_by_id = {d.capability_id: d for d in defs}
     pre_145 = _tool_definition(defs_by_id["apps.actions"], discovery_version=145)

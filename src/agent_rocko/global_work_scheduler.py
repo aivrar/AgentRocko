@@ -743,15 +743,22 @@ def _fair_ready_order(
     *,
     critical_path_ns: Mapping[str, int],
 ) -> tuple[GlobalScheduledWork, ...]:
-    """Round-robin operations while preserving class and priority ordering."""
+    """Round-robin operations within each admission class while preserving strict class priority."""
 
     queues: dict[str, deque[GlobalScheduledWork]] = {}
     for item in sorted(items, key=lambda item: _ready_key(item, critical_path_ns)):
         queues.setdefault(item.request.operation_id, deque()).append(item)
     ordered: list[GlobalScheduledWork] = []
     while queues:
+        best_class = min(
+            _ready_key(queue[0], critical_path_ns)[0] for queue in queues.values()
+        )
         operation_ids = sorted(
-            queues,
+            (
+                key
+                for key, queue in queues.items()
+                if _ready_key(queue[0], critical_path_ns)[0] == best_class
+            ),
             key=lambda key: _ready_key(queues[key][0], critical_path_ns),
         )
         for operation_id in operation_ids:

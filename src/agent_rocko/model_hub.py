@@ -133,6 +133,26 @@ def _bounded_integer(value: Any, name: str, minimum: int, maximum: int) -> int:
     return value
 
 
+class _PublicHuggingFaceRedirectHandler(HuggingFaceRedirectHandler):
+    """Strip HF auth off huggingface.co and reject redirects to non-public/non-443 URLs."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        from .model_hub_download_worker import _public_https_url
+
+        _public_https_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _public_hf_opener(token: str | None) -> urllib.request.OpenerDirector:
+    from .model_hub_download_worker import _PublicHttpsHandler
+
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _PublicHuggingFaceRedirectHandler(token),
+        _PublicHttpsHandler(),
+    )
+
+
 def _read_json(url: str, *, token: str | None = None) -> Any:
     request = urllib.request.Request(
         url,
@@ -143,7 +163,7 @@ def _read_json(url: str, *, token: str | None = None) -> Any:
         },
         method="GET",
     )
-    opener = urllib.request.build_opener(HuggingFaceRedirectHandler(token))
+    opener = _public_hf_opener(token)
     try:
         with opener.open(request, timeout=20.0) as response:
             payload = response.read(MAX_API_RESPONSE_BYTES + 1)
@@ -170,7 +190,7 @@ def model_card(repository_id: str, revision: str, *, token: str | None = None) -
     url = f"{HF_BASE}/{quote(repository_id, safe='/')}/raw/{revision}/README.md"
     request = urllib.request.Request(url, headers={"Accept":"text/plain", "User-Agent":"AgentRocko/0.1 model-hub",
                                                  **hugging_face_headers(url,token)}, method="GET")
-    opener = urllib.request.build_opener(HuggingFaceRedirectHandler(token))
+    opener = _public_hf_opener(token)
     found = True
     try:
         with opener.open(request, timeout=20.0) as response:

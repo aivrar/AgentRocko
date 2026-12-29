@@ -415,6 +415,20 @@ class GitHubAdapter(ProviderAdapter):
         required = ("device_code", "user_code", "verification_uri", "expires_in")
         if not all(payload.get(key) for key in required):
             raise ConnectorAuthError("GitHub did not return a complete device authorization")
+        for key in ("verification_uri", "verification_uri_complete"):
+            raw_uri = payload.get(key)
+            if not raw_uri:
+                continue
+            if not isinstance(raw_uri, str) or len(raw_uri) > 2048 or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_uri):
+                raise ConnectorAuthError(f"GitHub returned an invalid {key}")
+            parsed_uri = urllib.parse.urlsplit(raw_uri.strip())
+            if (
+                parsed_uri.scheme.lower() != "https"
+                or not parsed_uri.hostname
+                or parsed_uri.username is not None
+                or parsed_uri.password is not None
+            ):
+                raise ConnectorAuthError(f"GitHub {key} must be a valid https:// URL")
         return payload
 
     def poll_device_flow(self, client_id: str, device_code: str) -> dict:
@@ -3408,7 +3422,13 @@ class TelegramBotAdapter(ProviderAdapter):
             return _untrusted({"updates": updates[:limit], "acknowledged": False,
                                "note": "Reading without offset does not acknowledge updates."})
         if operation == "ack_updates_through":
-            update_id = int(args.get("update_id"))
+            raw_uid = args.get("update_id")
+            if isinstance(raw_uid, bool) or raw_uid is None:
+                raise ConnectorError("update_id must be a non-negative integer")
+            try:
+                update_id = int(raw_uid)
+            except (TypeError, ValueError) as exc:
+                raise ConnectorError("update_id must be a non-negative integer") from exc
             if update_id < 0:
                 raise ConnectorError("update_id must be non-negative")
             self._request(access_token, "getUpdates", body={"offset": update_id + 1, "limit": 1, "timeout": 0})

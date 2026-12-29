@@ -60,7 +60,7 @@
         "instruction_sha256": {"$ref": "#/$defs/sha256"},
         "authorities": {"$ref": "#/$defs/identifier_array"},
         "allowed_skills": {"$ref": "#/$defs/identifier_array"},
-        "instructions": {"type": "string", "minLength": 1, "maxLength": 16384}
+        "instructions": {"type": "string", "minLength": 1, "maxLength": 32768}
       }
     },
     "skill": {
@@ -84,7 +84,7 @@
         "description": {"type": "string", "minLength": 1, "maxLength": 2048},
         "instruction_sha256": {"$ref": "#/$defs/sha256"},
         "required_authorities": {"$ref": "#/$defs/identifier_array"},
-        "instructions": {"type": "string", "minLength": 1, "maxLength": 16384},
+        "instructions": {"type": "string", "minLength": 1, "maxLength": 32768},
         "allowed_roles": {
           "allOf": [
             {"$ref": "#/$defs/identifier_array"},

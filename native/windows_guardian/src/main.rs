@@ -283,14 +283,26 @@ fn now_ns() -> Result<u128> {
         .map_err(|_| fail("system clock precedes the Unix epoch"))
 }
 
+fn wsl_command() -> Result<Command> {
+    let wsl = windows_seam::system_wsl().ok_or_else(|| fail("Cannot find System32\\wsl.exe"))?;
+    Ok(Command::new(wsl))
+}
+
+fn powershell_command() -> Result<Command> {
+    let ps = windows_seam::system_powershell()
+        .ok_or_else(|| fail("Cannot find Windows PowerShell"))?;
+    Ok(Command::new(ps))
+}
+
 fn validate_id(value: &str, field: &str) -> Result<()> {
     let bytes = value.as_bytes();
     if bytes.is_empty()
         || bytes.len() > 256
         || !bytes[0].is_ascii_alphanumeric()
         || !bytes.iter().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'/' | b'-')
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
         })
+        || value.contains("..")
     {
         return Err(fail(format!("{field} is not a bounded opaque identifier")));
     }
@@ -437,11 +449,11 @@ fn wsl_config_content(config: &WslDistroConfig) -> Vec<u8> {
 fn load_wsl_config(state_root: &Path) -> Result<Option<WslDistroConfig>> {
     let path = state_root.join("wsl-distro.guard");
     let settings = instance::load(state_root)?;
+    recover_atomic_file(&path)?;
     if !path.exists() {
         if settings.is_some() { return Err(fail("Per-copy Linux identity is missing; use Create another copy")); }
         return Ok(None);
     }
-    recover_atomic_file(&path)?;
     let config = parse_wsl_config(&read_bounded(&path, 1024)?)?;
     if settings.is_some_and(|value| value.distro != config.distro_name) {
         return Err(fail("Instance settings differ from this copy's Linux identity; create a separate copy instead"));
@@ -560,7 +572,6 @@ fn parse_plan(payload: &[u8]) -> Result<ReplacementPlan> {
     let checkpoint_id = singleton(&mut fields, "checkpoint_id")?;
     for (name, value) in [
         ("transaction_id", transaction_id.as_str()),
-        ("guardian_id", guardian_id.as_str()),
         (
             "expected_active_build_id",
             expected_active_build_id.as_str(),
@@ -958,9 +969,12 @@ fn stage_and_backup(
     state_root: &Path,
     active: &ActiveState,
     plan: &ReplacementPlan,
-) -> Result<(PathBuf, PathBuf)> {
-    let staging_root = state_root.join("staging").join(&plan.transaction_id);
-    let backup_root = state_root.join("backups").join(&plan.transaction_id);
+) -> Result<(PathBuf, PathBuf, Vec<u8>)> {
+    validate_id(&plan.transaction_id, "transaction_id")?;
+    let staging_dir = state_root.join("staging");
+    let backups_dir = state_root.join("backups");
+    let staging_root = staging_dir.join(&plan.transaction_id);
+    let backup_root = backups_dir.join(&plan.transaction_id);
     if staging_root.exists() || backup_root.exists() {
         return Err(fail("replacement transaction already has staging state"));
     }
@@ -978,6 +992,8 @@ fn stage_and_backup(
     }
     fs::create_dir_all(&staging_root)?;
     fs::create_dir_all(&backup_root)?;
+    managed_child(&staging_dir, &staging_root)?;
+    managed_child(&backups_dir, &backup_root)?;
     for identity in &plan.files {
         let staged = staging_root.join(Path::new(&identity.relative_path));
         materialize_file(
@@ -996,7 +1012,7 @@ fn stage_and_backup(
     }
     atomic_write(&backup_root.join("active.guard"), &active_content(active))?;
     atomic_write(&backup_root.join("recovery-handoff.json"), &handoff)?;
-    Ok((staging_root, backup_root))
+    Ok((staging_root, backup_root, handoff))
 }
 
 fn switch_one_file(
@@ -1045,14 +1061,12 @@ fn apply_plan(
     if canonical_install_root.components().next() != candidate_root.components().next() {
         return Err(fail("candidate and installation must share one volume"));
     }
-    let (staging_root, backup_root) = stage_and_backup(install_root, state_root, &active, &plan)?;
+    let (staging_root, backup_root, handoff) =
+        stage_and_backup(install_root, state_root, &active, &plan)?;
     let stable_handoff = state_root
         .join("handoffs")
         .join(format!("{}.json", plan.transaction_id));
-    atomic_write(
-        &stable_handoff,
-        &read_bounded(&plan.handoff_path, 64 * 1024)?,
-    )?;
+    atomic_write(&stable_handoff, &handoff)?;
     let mut journal = ActivationJournal {
         transaction_id: plan.transaction_id.clone(),
         request_sha256: plan.request_sha256.clone(),
@@ -1220,7 +1234,7 @@ fn health_payload_matches(payload: &[u8], build_id: &str, copy: Option<&str>, in
 }
 
 fn wsl_distribution_registered(config: &WslDistroConfig) -> Result<bool> {
-    let output = helper::output(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let output = helper::output(wsl_command()?.creation_flags(0x0800_0000)
         .args(["--list", "--quiet"]), "Listing Linux installations", &[])?;
     if !output.status.success() {
         return Err(fail("could not enumerate WSL distributions"));
@@ -1230,7 +1244,7 @@ fn wsl_distribution_registered(config: &WslDistroConfig) -> Result<bool> {
 }
 
 fn wsl_installed_build_id(config: &WslDistroConfig) -> Result<Option<String>> {
-    let output = helper::output(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let output = helper::output(wsl_command()?.creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -1278,7 +1292,9 @@ fn wsl_registration_owned(config: &WslDistroConfig, state_root: &Path) -> Result
 fn wsl_owned_disk(config: &WslDistroConfig, state_root: &Path,
     run: impl FnOnce(&mut Command) -> io::Result<std::process::Output>) -> io::Result<Option<PathBuf>> {
     let install_root = state_root.parent().ok_or_else(|| io::Error::other("guardian state has no installation directory"))?;
-    let output = run(Command::new("powershell.exe")
+    let ps = windows_seam::system_powershell()
+        .ok_or_else(|| io::Error::other("Cannot find Windows PowerShell"))?;
+    let output = run(Command::new(ps)
         .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("wsl_owner.ps1")])
         .env("AR_GUARDIAN_INSTALL", install_root).env("AR_GUARDIAN_STATE", state_root)
         .env("AR_GUARDIAN_DISTRO", &config.distro_name)
@@ -1310,7 +1326,7 @@ fn terminate_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
     if !wsl_registration_owned(config, state_root)? {
         return Ok(());
     }
-    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(wsl_command()?.creation_flags(0x0800_0000)
         .args(["--terminate", &config.distro_name]), "Stopping Linux", &[])?;
     if status.success() || !wsl_distribution_registered(config)? {
         return Ok(());
@@ -1326,7 +1342,7 @@ fn unregister_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
     if disk.as_os_str().is_empty() {
         return Err(fail("Cannot identify the disk to unregister"));
     }
-    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(wsl_command()?.creation_flags(0x0800_0000)
         .args(["--unregister", &config.distro_name]), "Removing the Linux installation", &[&disk])?;
     if !status.success() || wsl_distribution_registered(config)? {
         return Err(fail(
@@ -1380,7 +1396,7 @@ fn archive_wsl_persistent_state(install_root: &Path, config: &WslDistroConfig, d
     // The guardian owns the exact policy even when replacing an older image.
     // A present but unreadable configuration must never become guessed excludes.
     let script = persistent_archive_code();
-    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(wsl_command()?.creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -1403,7 +1419,7 @@ fn archive_wsl_persistent_state(install_root: &Path, config: &WslDistroConfig, d
 }
 
 fn export_wsl_backup(config: &WslDistroConfig, destination: &Path) -> Result<()> {
-    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(wsl_command()?.creation_flags(0x0800_0000)
         .arg("--export")
         .arg(&config.distro_name)
         .arg(destination)
@@ -1421,7 +1437,7 @@ fn import_wsl_archive(
     archive: &Path,
 ) -> Result<()> {
     let disk = install_directory.join("ext4.vhdx");
-    let result = helper::output(Command::new("wsl.exe").arg("--import").arg(&config.distro_name)
+    let result = helper::output(wsl_command()?.arg("--import").arg(&config.distro_name)
         .arg(install_directory).arg(archive).args(["--version", "2"]).stdin(Stdio::null()),
         "Installing Linux", &[&disk]);
     if let Ok(out) = &result && !out.status.success() {
@@ -1464,7 +1480,7 @@ fn restore_wsl_persistent_state(config: &WslDistroConfig, archive: &Path) -> Res
     let stream = helper::read_disk("Opening the Linux backup", move || File::open(path))?;
     let disk = windows_seam::registered_disk(&config.distro_name).ok().flatten().map(|(_, p)| p);
     let watched: Vec<_> = disk.as_deref().into_iter().collect();
-    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(wsl_command()?.creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -1527,7 +1543,7 @@ fn catalog_after_switch(state_root: &Path, journal: &ActivationJournal, phase: &
     }
     let mut wslenv = merge_wslenv(env::var_os("WSLENV"));
     wslenv.push(":AGENT_ROCKO_RECOVERY_ACTIVE_GUARD/pu");
-    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(wsl_command()?.creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -1562,7 +1578,7 @@ fn live_source_updates(config: &WslDistroConfig, installed_build_id: Option<&str
     // Uncertain metadata remains conservative; reusable images are verified later.
     let code = format!("{}\n{}", application_source::catalog_validation_code(),
         include_str!("live_source_recovery.py"));
-    let output = helper::output(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let output = helper::output(wsl_command()?.creation_flags(0x0800_0000)
         .args(["-d", &config.distro_name, "-u", "root", "--exec",
             "/usr/local/bin/python3.14", "-I", "-B", "-c", &code,
             installed_build_id.unwrap_or("")]), "Checking installed updates", &[]);
@@ -1667,7 +1683,7 @@ fn recover_verified_wsl_image(
     restore_wsl_persistent_state(config, persistent_archive)?;
     // The image digest was proved against the prior guardian envelope. Unlike
     // a full WSL export, a portable image has no installed build marker yet.
-    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(wsl_command()?.creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -2027,9 +2043,9 @@ fn confirm_stop_worker(files: &[PathBuf], unregistering: bool) -> Result<()> {
     let config = load_wsl_config(&state)?.ok_or_else(|| fail("Missing Linux configuration"))?;
     confirm_stop(files, unregistering,
         || Ok(wsl_owned_disk(&config, &state, Command::output)?),
-        || Ok(Command::new("wsl.exe").args(["--terminate", &config.distro_name]).status()?.success()),
+        || Ok(wsl_command()?.args(["--terminate", &config.distro_name]).status()?.success()),
         || {
-            let list = Command::new("wsl.exe").args(["--list", "--running", "--quiet"]).output()?;
+            let list = wsl_command()?.args(["--list", "--running", "--quiet"]).output()?;
             let names = backend_check::decode(&list.stdout).ok_or_else(|| fail("Unreadable Linux state"))?;
             let names = names.trim_end_matches('\0');
             Ok(list.status.success() && !names.contains('\0')
@@ -2093,8 +2109,8 @@ fn confirm_stop<T: Eq>(files: &[PathBuf], unregistering: bool,
 
 /// The guest's own stop, with the application-source folder the start was given: the shutdown records its
 /// state word there even when it was not started by this guardian.
-fn guest_stop_command(config: &WslDistroConfig, state_root: &Path) -> Command {
-    let mut command = Command::new("wsl.exe");
+fn guest_stop_command(config: &WslDistroConfig, state_root: &Path) -> Result<Command> {
+    let mut command = wsl_command()?;
     // The installed copy, as the host's start uses: it matches the image, and /opt/app may name another folder.
     command.args(["-d", &config.distro_name, "-u", "root", "--exec", "/bin/bash",
         "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"]);
@@ -2102,11 +2118,11 @@ fn guest_stop_command(config: &WslDistroConfig, state_root: &Path) -> Command {
     wslenv.push(":AGENT_ROCKO_SOURCE_UPDATE_ROOT/pu");
     command.env("WSLENV", wslenv).env("AGENT_ROCKO_SOURCE_UPDATE_ROOT", state_root.join("application-source"))
         .creation_flags(0x0800_0000).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    command
+    Ok(command)
 }
 
 fn request_guest_stop(config: &WslDistroConfig, state_root: &Path) -> Result<bool> {
-    let mut child = guest_stop_command(config, state_root).spawn()?;
+    let mut child = guest_stop_command(config, state_root)?.spawn()?;
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
         if let Some(status) = child.try_wait()? { return Ok(status.success()); }
@@ -3743,6 +3759,7 @@ fn main_result() -> Result<u8> {
         if arguments[0] == "--guardian-disk-work" && arguments.len() == 3 {
             return elevation::disk_work(&install_root, &arguments[1], &arguments[2]);
         }
+        return Err(fail("Invalid permission request"));
     }
     let read_only_status = arguments
         .first()
@@ -3814,9 +3831,9 @@ fn main_result() -> Result<u8> {
                 .get(1)
                 .ok_or_else(|| fail("--guardian-rollback requires a transaction ID"))?;
             validate_id(transaction_id, "transaction_id")?;
-            let path = state_root
-                .join("transactions")
-                .join(format!("{transaction_id}.guard"));
+            let transactions_dir = state_root.join("transactions");
+            let path = transactions_dir.join(format!("{transaction_id}.guard"));
+            managed_child(&transactions_dir, &path)?;
             let mut journal = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
             require_owned_registration(&state_root)?;
             rollback_transaction(&install_root, &state_root, &mut journal)?;
@@ -4119,10 +4136,40 @@ mod tests {
 
     #[test]
     fn strict_identifiers_and_json_escaping_are_bounded() {
-        assert!(validate_id("build-123/ok", "id").is_ok());
+        assert!(validate_id("build-123_ok.1", "id").is_ok());
+        assert!(validate_id("a/../../escape", "id").is_err());
+        assert!(validate_id("..", "id").is_err());
+        assert!(validate_id(".", "id").is_err());
+        assert!(validate_id("a/b", "id").is_err());
+        assert!(validate_id("a\\b", "id").is_err());
+        assert!(validate_id("a:b", "id").is_err());
+        assert!(validate_id("tx..1", "id").is_err());
+        assert!(validate_id("build-123/ok", "id").is_err());
         assert!(validate_id("../escape", "id").is_err());
         assert!(validate_id("bad value", "id").is_err());
         assert_eq!(json_escape("a\"b\\c\n"), "a\\\"b\\\\c\\n");
+    }
+
+    #[test]
+    fn load_wsl_config_recovers_interrupted_atomic_write() -> super::Result<()> {
+        let state = std::env::temp_dir().join(format!(
+            "agent-rocko-wsl-config-recover-{}-{}",
+            std::process::id(),
+            super::now_ns()?
+        ));
+        std::fs::create_dir_all(&state)?;
+        let expected = super::WslDistroConfig {
+            distro_name: "linbox-Agent_Rocko".to_owned(),
+        };
+        let previous = state.join(".wsl-distro.guard.previous");
+        std::fs::write(&previous, super::wsl_config_content(&expected))?;
+        assert!(!state.join("wsl-distro.guard").exists());
+        let loaded = super::load_wsl_config(&state)?;
+        assert_eq!(loaded, Some(expected));
+        assert!(state.join("wsl-distro.guard").exists());
+        assert!(!previous.exists());
+        std::fs::remove_dir_all(&state)?;
+        Ok(())
     }
 
     #[test]

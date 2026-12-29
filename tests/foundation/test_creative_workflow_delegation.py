@@ -484,7 +484,7 @@ def test_creative_effect_workflow_executes_and_shares_parent_max_effects_counter
                     ModelToolCall(
                         "call-apps-2",
                         "application_apps_actions",
-                        {"payload": {"action": "invoke", "app_id": "demo-app", "tool": "render"}},
+                        {"payload": {"action": "invoke", "app_id": "rocko-motion-studio", "tool": "render"}},
                     ),
                 ),
                 finish_reason="tool_calls",
@@ -520,7 +520,7 @@ def test_creative_effect_workflow_executes_and_shares_parent_max_effects_counter
     # Exactly 2 service calls succeeded; the 3rd over-limit call never touched the service!
     assert len(calls) == 2
     assert calls[0] == ("tts.synthesize", {"action": "submit", "text": "Hello from creative worker"})
-    assert calls[1] == ("apps.actions", {"action": "invoke", "app_id": "demo-app", "tool": "render"})
+    assert calls[1] == ("apps.actions", {"action": "invoke", "app_id": "rocko-motion-studio", "tool": "render"})
 
     # The parent user's exact Full Auto grant counter reflects the 2 shared effects.
     grant_status = authority.status(permissions.USER, capsule_id="rocko")["grants"][0]

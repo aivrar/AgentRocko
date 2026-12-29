@@ -69,6 +69,8 @@ class InlineArtifactTable:
         self.root, self.read_only = root, read_only
         self.path = root / INLINE_DATABASE
         self._readers = threading.local()  # one mode=ro connection per thread, so reads never queue on a lock
+        self._reader_lock = threading.Lock()
+        self._reader_dbs: list[sqlite3.Connection] = []
         self._write_lock = threading.Lock()
         self._writer_db = None
         self._verified = threading.Event()
@@ -97,15 +99,19 @@ class InlineArtifactTable:
         if not self.read_only:
             db = getattr(self._readers, "db", None)
             if db is None:
-                db = self._readers.db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None,
-                                                        timeout=_LOCK_TIMEOUT_SECONDS)
+                db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None,
+                                     timeout=_LOCK_TIMEOUT_SECONDS)
+                with self._reader_lock:
+                    self._reader_dbs.append(db)
+                self._readers.db = db
             # One snapshot per read, always ended: an idle pool thread never holds a read transaction that would
             # stop checkpoints and let the WAL outgrow its limits.
             db.execute("BEGIN")
             try:
                 return query(db)
             finally:
-                db.execute("ROLLBACK")
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
         # A read-only store (the archive CLI) creates nothing: immutable while no -wal exists, else mode=ro. Either way
         # the files are compared before and after, so a writer arriving mid-read is a retry, not corruption.
         wal = Path(f"{path}-wal")
@@ -347,12 +353,39 @@ class InlineArtifactTable:
                                      "(auto_vacuum is not incremental)")
                 db.execute("COMMIT")
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
                 raise
         except BaseException:
             db.close()
             raise
         return db
+
+    def close(self) -> None:
+        """Close tracked writer and per-thread reader connections cleanly."""
+        with self._write_lock:
+            writer = self._writer_db
+            self._writer_db = None
+            if writer is not None:
+                try:
+                    if writer.in_transaction:
+                        writer.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                writer.close()
+        with self._reader_lock:
+            readers, self._reader_dbs = self._reader_dbs, []
+            self._readers = threading.local()
+        for reader in readers:
+            try:
+                if reader.in_transaction:
+                    reader.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            try:
+                reader.close()
+            except sqlite3.Error:
+                pass
 
     def put(self, digest: str, content: bytes, *, ledger) -> bool:
         """Hold content as one row and return True. Equal content already held returns True; different bytes under

@@ -8,7 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_rocko.application_services import ApplicationServiceError
+from agent_rocko.application_services import (
+    ApplicationPrincipal,
+    ApplicationServiceContext,
+    ApplicationServiceError,
+)
 from agent_rocko.browser_control import (
     BROWSER_DEVICE_PRESETS,
     MAX_BROWSER_JOURNAL_ENTRIES,
@@ -271,7 +275,10 @@ def test_upload_sends_exact_artifacts_only_with_confirmation_and_journals_names(
     factory = _UploadFactory()
     runtime = _runtime(tmp_path, factory)
     binding = build_browser_control_application_service_binding(runtime)
-    context = _context()
+    context = ApplicationServiceContext(
+        "request-alice",
+        ApplicationPrincipal.internal("alice", ("browser:control", "artifacts:content")),
+    )
     first = runtime.artifact_store.put_bytes(b"%PDF-1.7 fake", media_type="application/pdf", producer="test")
     second = runtime.artifact_store.put_bytes(b"\x89PNG\r\n\x1a\nimg", media_type="image/png", producer="test")
     session_id = binding.handler(context, {"action": "session.open"})["session_id"]
@@ -330,7 +337,10 @@ def test_failed_upload_invalidates_the_reference_before_retry(tmp_path):
     factory = _UploadFactory()
     runtime = _runtime(tmp_path, factory)
     binding = build_browser_control_application_service_binding(runtime)
-    context = _context()
+    context = ApplicationServiceContext(
+        "request-alice",
+        ApplicationPrincipal.internal("alice", ("browser:control", "artifacts:content")),
+    )
     artifact = runtime.artifact_store.put_bytes(b"fixture", media_type="text/plain", producer="test")
     session = binding.handler(context, {"action": "session.open"})["session_id"]
     calls = []

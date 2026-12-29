@@ -14,7 +14,8 @@ acceptance and verification metadata. Legacy receipts without
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from collections.abc import Callable
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import fnmatch
@@ -25,18 +26,33 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tarfile
+import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows uses msvcrt
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX uses fcntl
+    msvcrt = None  # type: ignore[assignment]
 
 from ._native_model_paths import _is_link, is_regular_file, local_path, open_directory
 
 
 _STATE_DIRECTORY = "optional_ecosystem_packs"
+_STDLIB_URLOPEN = urllib.request.urlopen
 _MAX_RECEIPT_BYTES = 4096
 _MAX_API_BYTES = 4 * 1024 * 1024
 _MAX_CHECKSUM_BYTES = 1024 * 1024
@@ -61,6 +77,21 @@ _ALLOWED_RECEIPT_KEYS = frozenset({
 _REQUIRED_RECEIPT_KEYS = frozenset({"schema_version", "pack_id", "payload"})
 _DEFAULT_USER_AGENT = "Agent-Rocko-Ecosystem-Packs/1.0"
 _CHECKSUM_PATTERNS = ("SHA256SUMS", "SHA256SUMS.txt", "checksums.txt", "*.sha256", "*.sha256sum")
+_MAX_REDIRECTS = 5
+_GITHUB_ORIGIN_HOSTS = frozenset({"api.github.com", "github.com"})
+_ALLOWED_GITHUB_REDIRECT_HOSTS = frozenset({
+    "api.github.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "codeload.github.com",
+})
+_PACK_LOCKS_GUARD = threading.Lock()
+_PACK_LOCKS: dict[str, threading.Lock] = {}
+
+
+class EcosystemPackCancelledError(RuntimeError):
+    """Raised when an ecosystem pack operation is cancelled."""
 
 
 @dataclass(frozen=True)
@@ -296,16 +327,54 @@ def _validate_https_url(url: object) -> str:
         raise ValueError("Only bounded https:// URLs are permitted")
     if any(ch in url for ch in ("\r", "\n", "\0", " ")):
         raise ValueError("URL contains unsafe characters")
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("Only valid https:// URLs with a hostname are permitted")
     return url
+
+
+def _is_allowed_github_redirect_host(host: str) -> bool:
+    low = host.lower()
+    return low in _ALLOWED_GITHUB_REDIRECT_HOSTS or low.endswith(".githubusercontent.com")
+
+
+class _BoundedHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, origin_host: str) -> None:
+        super().__init__()
+        self._origin_host = origin_host.lower()
+        self._redirects = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._redirects += 1
+        if self._redirects > _MAX_REDIRECTS:
+            raise urllib.error.HTTPError(req.full_url, code, "Too many redirects", headers, fp)
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_https_url(resolved)
+        old_host = (urllib.parse.urlsplit(req.full_url).hostname or "").lower()
+        new_host = (urllib.parse.urlsplit(resolved).hostname or "").lower()
+        if self._origin_host in _GITHUB_ORIGIN_HOSTS and not _is_allowed_github_redirect_host(new_host):
+            raise ValueError(f"Disallowed redirect host '{new_host}' for GitHub release download")
+        redirected = super().redirect_request(req, fp, code, msg, headers, resolved)
+        if redirected is None:
+            return None
+        if new_host != old_host:
+            for sensitive in ("Authorization", "authorization", "Cookie", "cookie"):
+                redirected.headers.pop(sensitive, None)
+                redirected.unredirected_hdrs.pop(sensitive, None)
+        return redirected
 
 
 def _http_open(url: str, *, headers: dict[str, str] | None = None, timeout_seconds: float = 60.0):
     safe_url = _validate_https_url(url)
+    origin_host = urllib.parse.urlsplit(safe_url).hostname or ""
     req_headers = {"User-Agent": _DEFAULT_USER_AGENT}
     if headers:
         req_headers.update(headers)
     request = urllib.request.Request(safe_url, headers=req_headers, method="GET")
-    return urllib.request.urlopen(request, timeout=timeout_seconds)
+    if urllib.request.urlopen is not _STDLIB_URLOPEN:
+        return urllib.request.urlopen(request, timeout=timeout_seconds)
+    opener = urllib.request.build_opener(_BoundedHttpsRedirectHandler(origin_host))
+    return opener.open(request, timeout=timeout_seconds)
 
 
 def _read_bounded_bytes(response, *, max_bytes: int) -> bytes:
@@ -443,26 +512,45 @@ def _parse_expected_sha256(checksum_text: str, asset_name: str, checksum_asset_n
     raise ValueError(f"Checksum asset {checksum_asset_name} does not contain a SHA-256 entry for {asset_name}")
 
 
-def _verify_release_sha256(release: dict, asset: dict, actual_sha256: str, pack: _Pack, *, timeout_seconds: float) -> None:
+def _verify_release_sha256(
+    release: dict,
+    asset: dict,
+    actual_sha256: str,
+    pack: _Pack,
+    *,
+    timeout_seconds: float,
+    allow_unpinned_sha256: bool = False,
+) -> None:
     asset_name = str(asset["name"])
+    verified = False
     # Check GitHub API native digest field if present (format "sha256:<hex>").
     api_digest = asset.get("digest")
-    if isinstance(api_digest, str) and api_digest.startswith("sha256:"):
+    if api_digest is not None:
+        if not isinstance(api_digest, str) or not api_digest.startswith("sha256:"):
+            raise ValueError(f"Unsupported or malformed digest metadata for {asset_name}")
         expected_api = api_digest.removeprefix("sha256:").strip().lower()
-        if _SHA256_RE.fullmatch(expected_api) and actual_sha256.lower() != expected_api:
+        if _SHA256_RE.fullmatch(expected_api) is None:
+            raise ValueError(f"Malformed SHA-256 digest metadata for {asset_name}")
+        if actual_sha256.lower() != expected_api:
             raise ValueError(
                 f"SHA-256 mismatch for {asset_name}: expected {expected_api}, got {actual_sha256.lower()}"
             )
+        verified = True
 
     checksum_asset = _select_checksum_asset(release, asset_name, pack.checksum_patterns)
-    if checksum_asset is None:
-        return
-    with _http_open(checksum_asset["browser_download_url"], timeout_seconds=timeout_seconds) as response:
-        text = _read_bounded_bytes(response, max_bytes=_MAX_CHECKSUM_BYTES).decode("utf-8")
-    expected = _parse_expected_sha256(text, asset_name, str(checksum_asset["name"]))
-    if actual_sha256.lower() != expected.lower():
+    if checksum_asset is not None:
+        with _http_open(checksum_asset["browser_download_url"], timeout_seconds=timeout_seconds) as response:
+            text = _read_bounded_bytes(response, max_bytes=_MAX_CHECKSUM_BYTES).decode("utf-8")
+        expected = _parse_expected_sha256(text, asset_name, str(checksum_asset["name"]))
+        if actual_sha256.lower() != expected.lower():
+            raise ValueError(
+                f"SHA-256 mismatch for {asset_name}: expected {expected}, got {actual_sha256.lower()}"
+            )
+        verified = True
+
+    if not verified and not allow_unpinned_sha256:
         raise ValueError(
-            f"SHA-256 mismatch for {asset_name}: expected {expected}, got {actual_sha256.lower()}"
+            f"Missing SHA-256 digest or checksum asset for {asset_name}; unverified release binary refused"
         )
 
 
@@ -540,21 +628,82 @@ def _safe_extract_tar(archive_path: Path, destination: Path) -> list[Path]:
 
 
 def _locate_extracted_binary(extracted_files: list[Path], target_name: str) -> Path:
-    exact = [p for p in extracted_files if p.name == target_name and p.is_file() and p.stat().st_size > 0]
-    if exact:
-        exact.sort(key=lambda p: (len(p.parts), str(p)))
-        return exact[0]
-    prefixed = [
-        p for p in extracted_files
-        if p.name.startswith(target_name)
-        and not p.name.endswith((".txt", ".md", ".json", ".yaml", ".yml", ".sha256", ".sig"))
-        and p.is_file()
-        and p.stat().st_size > 0
+    allowed_names = {target_name, f"{target_name}.exe"} if os.name == "nt" else {target_name}
+    exact = [
+        p
+        for p in extracted_files
+        if p.name in allowed_names and p.is_file() and not p.is_symlink() and p.stat().st_size > 0
     ]
-    if prefixed:
-        prefixed.sort(key=lambda p: (len(p.name), len(p.parts), str(p)))
-        return prefixed[0]
-    raise ValueError(f"Could not locate extracted executable '{target_name}' in release archive")
+    if exact:
+        exact.sort(
+            key=lambda p: (
+                0 if "bin" in p.parts else 1,
+                0 if (os.name == "nt" or (p.stat().st_mode & 0o111)) else 1,
+                len(p.parts),
+                str(p),
+            )
+        )
+        return exact[0]
+    raise ValueError(f"Could not locate exact extracted executable '{target_name}' in release archive")
+
+
+@contextmanager
+def _pack_operation_lock(packs_root: Path, pack_id: str):
+    packs_root.mkdir(parents=True, exist_ok=True)
+    lock_key = str((packs_root / pack_id).resolve())
+    with _PACK_LOCKS_GUARD:
+        thread_lock = _PACK_LOCKS.get(lock_key)
+        if thread_lock is None:
+            thread_lock = threading.Lock()
+            _PACK_LOCKS[lock_key] = thread_lock
+    if not thread_lock.acquire(blocking=False):
+        raise RuntimeError(f"Another operation is already in progress for ecosystem pack {pack_id}")
+    lock_path = packs_root / f".{pack_id}.lock"
+    if lock_path.is_symlink():
+        thread_lock.release()
+        raise ValueError("Symbolic links are not allowed for ecosystem pack lock files")
+    handle = None
+    file_locked = False
+    try:
+        handle = lock_path.open("a+b")
+        if fcntl is not None:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                file_locked = True
+            except BlockingIOError as exc:
+                raise RuntimeError(
+                    f"Another process is already modifying ecosystem pack {pack_id}"
+                ) from exc
+        elif msvcrt is not None:
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"\0")
+                handle.flush()
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                file_locked = True
+            except OSError as exc:
+                raise RuntimeError(
+                    f"Another process is already modifying ecosystem pack {pack_id}"
+                ) from exc
+        yield
+    finally:
+        if handle is not None:
+            if file_locked:
+                try:
+                    if fcntl is not None:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                    elif msvcrt is not None:
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+            try:
+                handle.close()
+            except OSError:
+                pass
+        thread_lock.release()
 
 
 def _safe_env(work_tmp: Path) -> dict[str, str]:
@@ -573,22 +722,82 @@ def _safe_env(work_tmp: Path) -> dict[str, str]:
     return env
 
 
+def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        return
+    if os.name != "nt":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    else:
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def _run_subprocess(
     argv: list[str],
     *,
     env: dict[str, str],
     timeout_seconds: float,
     cwd: Path | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    if cancel_check is not None and cancel_check():
+        raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
+    popen_kwargs: dict[str, object] = {}
+    if os.name != "nt":
+        popen_kwargs["start_new_session"] = True
+    else:
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    proc = subprocess.Popen(
         argv,
         cwd=str(cwd) if cwd is not None else None,
         env=env,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        timeout=timeout_seconds,
-        check=False,
+        **popen_kwargs,  # type: ignore[arg-type]
     )
+    deadline = time.monotonic() + float(timeout_seconds)
+    try:
+        while True:
+            if cancel_check is not None and cancel_check():
+                _terminate_process_group(proc)
+                raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                _terminate_process_group(proc)
+                raise subprocess.TimeoutExpired(argv, timeout_seconds)
+            try:
+                stdout, stderr = proc.communicate(timeout=min(0.25, remaining))
+                return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
+            except subprocess.TimeoutExpired:
+                continue
+    finally:
+        if proc.poll() is None:
+            _terminate_process_group(proc)
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
 
 
 def _file_sha256(path: Path) -> str:
@@ -610,7 +819,11 @@ def _install_release_pack(
     work_tmp: Path,
     *,
     timeout_seconds: float,
+    allow_unpinned_sha256: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> dict:
+    if cancel_check is not None and cancel_check():
+        raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
     release = _fetch_github_release(pack.repository, timeout_seconds=min(timeout_seconds, 60.0))
     asset = _select_release_asset(release, pack.asset_patterns)
     version = str(release.get("tag_name") or release.get("name") or "latest").strip()[:128] or "latest"
@@ -622,8 +835,15 @@ def _install_release_pack(
         max_bytes=_MAX_DOWNLOAD_BYTES,
     )
     _verify_release_sha256(
-        release, asset, actual_sha256, pack, timeout_seconds=min(timeout_seconds, 60.0)
+        release,
+        asset,
+        actual_sha256,
+        pack,
+        timeout_seconds=min(timeout_seconds, 60.0),
+        allow_unpinned_sha256=allow_unpinned_sha256,
     )
+    if cancel_check is not None and cancel_check():
+        raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
 
     staging = packs_root / f".staging-{pack_id}-{uuid.uuid4().hex}"
     staging.mkdir(parents=True, exist_ok=False)
@@ -653,6 +873,7 @@ def _install_release_pack(
             files = _safe_extract_tar(archive_path, unpacked)
             located = _locate_extracted_binary(files, entrypoint_parts[-1])
             shutil.copy2(located, entrypoint_path)
+            shutil.rmtree(unpacked, ignore_errors=True)
             if os.name != "nt":
                 os.chmod(entrypoint_path, 0o755)
         else:
@@ -702,19 +923,53 @@ def _venv_python_path(venv_dir: Path) -> Path:
 
 
 def _write_venv_launcher(pack_dir: Path, pack: _Pack) -> str:
+    module_name = pack.smoke_import or pack.entrypoint.replace("-", "_")
+    if os.name == "nt":
+        launcher_rel = f"bin/{pack.entrypoint}.cmd"
+        launcher_path = pack_dir / "bin" / f"{pack.entrypoint}.cmd"
+        launcher_path.parent.mkdir(parents=True, exist_ok=True)
+        script = f'@echo off\r\n"%~dp0..\\venv\\Scripts\\python.exe" -m {module_name} %*\r\n'
+        launcher_path.write_text(script, encoding="utf-8")
+        return launcher_rel
     launcher_rel = f"bin/{pack.entrypoint}"
     launcher_path = pack_dir / "bin" / pack.entrypoint
     launcher_path.parent.mkdir(parents=True, exist_ok=True)
-    module_name = pack.smoke_import or pack.entrypoint.replace("-", "_")
     script = (
         "#!/bin/sh\n"
         'DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"\n'
         f'exec "$DIR/venv/bin/python" -m {module_name} "$@"\n'
     )
     launcher_path.write_text(script, encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(launcher_path, 0o755)
+    os.chmod(launcher_path, 0o755)
     return launcher_rel
+
+
+def _relocate_staged_venv(staging: Path, pack_dir: Path) -> None:
+    staging_str = str(staging)
+    final_str = str(pack_dir)
+    staging_bytes = staging_str.encode("utf-8")
+    venv_dir = staging / "venv"
+    candidates: list[Path] = [venv_dir / "pyvenv.cfg"]
+    bin_dir = _venv_bin_dir(venv_dir)
+    if bin_dir.is_dir():
+        candidates.extend(p for p in bin_dir.iterdir() if p.is_file() and not p.is_symlink())
+    for item in candidates:
+        if not item.is_file() or item.is_symlink():
+            continue
+        try:
+            if item.stat().st_size > 2 * 1024 * 1024:
+                continue
+            raw = item.read_bytes()
+        except OSError:
+            continue
+        # Only rewrite UTF-8 text files (never binary .exe wrappers).
+        if b"\x00" in raw or staging_bytes not in raw:
+            continue
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        item.write_text(text.replace(staging_str, final_str), encoding="utf-8")
 
 
 def _install_git_venv_pack(
@@ -725,25 +980,25 @@ def _install_git_venv_pack(
     work_tmp: Path,
     *,
     timeout_seconds: float,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> dict:
     if not pack.git_url:
         raise ValueError(f"Pack {pack_id} is missing git_url")
     _validate_https_url(pack.git_url)
     env = _safe_env(work_tmp)
-    backup = None
-    if pack_dir.exists():
-        backup = packs_root / f".backup-{pack_id}-{uuid.uuid4().hex}"
-        os.replace(pack_dir, backup)
+    staging = packs_root / f".staging-{pack_id}-{uuid.uuid4().hex}"
+    staging.mkdir(parents=True, exist_ok=False)
 
     try:
-        pack_dir.mkdir(parents=True, exist_ok=False)
-        repo_dir = pack_dir / "repo"
-        venv_dir = pack_dir / "venv"
+        repo_dir = staging / "repo"
+        venv_dir = staging / "venv"
+        cancel_kw = {"cancel_check": cancel_check} if cancel_check is not None else {}
 
         clone = _run_subprocess(
             ["git", "clone", "--depth", "1", pack.git_url, str(repo_dir)],
             env=env,
             timeout_seconds=timeout_seconds,
+            **cancel_kw,
         )
         if clone.returncode != 0:
             detail = (clone.stderr or clone.stdout or "").strip()[:500]
@@ -753,6 +1008,7 @@ def _install_git_venv_pack(
             ["git", "-C", str(repo_dir), "rev-parse", "--short", "HEAD"],
             env=env,
             timeout_seconds=min(timeout_seconds, 30.0),
+            **cancel_kw,
         )
         version = (rev.stdout or "").strip()[:64] if rev.returncode == 0 else ""
         version = version or "git"
@@ -761,7 +1017,12 @@ def _install_git_venv_pack(
         if pack.system_site_packages:
             venv_cmd.append("--system-site-packages")
         venv_cmd.append(str(venv_dir))
-        venv_res = _run_subprocess(venv_cmd, env=env, timeout_seconds=min(timeout_seconds, 120.0))
+        venv_res = _run_subprocess(
+            venv_cmd,
+            env=env,
+            timeout_seconds=min(timeout_seconds, 120.0),
+            **cancel_kw,
+        )
         if venv_res.returncode != 0:
             detail = (venv_res.stderr or venv_res.stdout or "").strip()[:500]
             raise RuntimeError(f"venv creation failed for {pack_id}: {detail}")
@@ -786,10 +1047,17 @@ def _install_git_venv_pack(
         else:
             pip_cmd = [str(venv_python), "-m", "pip", "install", "--no-input", str(repo_dir)]
 
-        pip_res = _run_subprocess(pip_cmd, env=env, timeout_seconds=timeout_seconds)
+        pip_res = _run_subprocess(
+            pip_cmd,
+            env=env,
+            timeout_seconds=timeout_seconds,
+            **cancel_kw,
+        )
         if pip_res.returncode != 0:
             detail = (pip_res.stderr or pip_res.stdout or "").strip()[:500]
             raise RuntimeError(f"pip install failed for {pack_id}: {detail}")
+
+        _relocate_staged_venv(staging, pack_dir)
 
         # Prefer a regular non-symlink console script generated inside venv/bin (or Scripts).
         bin_dir = _venv_bin_dir(venv_dir)
@@ -803,14 +1071,14 @@ def _install_git_venv_pack(
             if candidate.exists() and not candidate.is_symlink():
                 info = candidate.lstat()
                 if is_regular_file(info) and info.st_size > 0:
-                    payload_rel = candidate.relative_to(pack_dir).as_posix()
+                    payload_rel = candidate.relative_to(staging).as_posix()
                     if os.name != "nt":
                         os.chmod(candidate, 0o755)
                     break
         if payload_rel is None:
-            payload_rel = _write_venv_launcher(pack_dir, pack)
+            payload_rel = _write_venv_launcher(staging, pack)
 
-        payload_sha256 = _file_sha256(pack_dir / Path(*PurePosixPath(payload_rel).parts))
+        payload_sha256 = _file_sha256(staging / Path(*PurePosixPath(payload_rel).parts))
         installed_at = datetime.now(timezone.utc).isoformat()
         receipt = {
             "schema_version": 1,
@@ -823,14 +1091,26 @@ def _install_git_venv_pack(
             "installed_at": installed_at,
             "sha256": payload_sha256,
         }
-        _atomic_write_receipt(pack_dir, receipt)
+        _atomic_write_receipt(staging, receipt)
+
+        if cancel_check is not None and cancel_check():
+            raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
+
+        backup = None
+        if pack_dir.exists():
+            backup = packs_root / f".backup-{pack_id}-{uuid.uuid4().hex}"
+            os.replace(pack_dir, backup)
+        try:
+            os.replace(staging, pack_dir)
+        except BaseException:
+            if backup is not None and backup.exists() and not pack_dir.exists():
+                os.replace(backup, pack_dir)
+            raise
         if backup is not None and backup.exists():
             shutil.rmtree(backup, ignore_errors=True)
         return receipt
     except BaseException:
-        shutil.rmtree(pack_dir, ignore_errors=True)
-        if backup is not None and backup.exists() and not pack_dir.exists():
-            os.replace(backup, pack_dir)
+        shutil.rmtree(staging, ignore_errors=True)
         raise
 
 
@@ -864,6 +1144,8 @@ def install_optional_ecosystem_pack(
     *,
     accept_license: bool = False,
     timeout_seconds: int = 600,
+    allow_unpinned_sha256: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> dict:
     """Download, verify, and install one native Core optional ecosystem pack off C:."""
     pack = _PACKS[pack_id]
@@ -874,55 +1156,80 @@ def install_optional_ecosystem_pack(
         )
     if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not 1 <= timeout_seconds <= 3600:
         raise ValueError("timeout_seconds must be between 1 and 3600")
+    if type(allow_unpinned_sha256) is not bool:
+        raise ValueError("allow_unpinned_sha256 must be boolean")
 
     packs_root = root / _STATE_DIRECTORY
     pack_dir = packs_root / pack_id
     tmp_parent = root / "tmp" / _STATE_DIRECTORY
     _assert_no_symlinks_under(root, pack_dir)
     _assert_no_symlinks_under(root, tmp_parent)
-    packs_root.mkdir(parents=True, exist_ok=True)
-    work_tmp = tmp_parent / f"install-{pack_id}-{uuid.uuid4().hex}"
-    work_tmp.mkdir(parents=True, exist_ok=False)
-    try:
-        if pack.install_method in {"github_release_gz", "github_release_tar"}:
-            _install_release_pack(
-                pack_id, pack, packs_root, pack_dir, work_tmp, timeout_seconds=float(timeout_seconds)
-            )
-        elif pack.install_method == "git_venv":
-            _install_git_venv_pack(
-                pack_id, pack, packs_root, pack_dir, work_tmp, timeout_seconds=float(timeout_seconds)
-            )
-        else:
-            raise ValueError(f"Unsupported install method: {pack.install_method}")
-    finally:
-        shutil.rmtree(work_tmp, ignore_errors=True)
-    return _probe(pack_id, pack, root)
+    with _pack_operation_lock(packs_root, pack_id):
+        if cancel_check is not None and cancel_check():
+            raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
+        work_tmp = tmp_parent / f"install-{pack_id}-{uuid.uuid4().hex}"
+        work_tmp.mkdir(parents=True, exist_ok=False)
+        try:
+            if pack.install_method in {"github_release_gz", "github_release_tar"}:
+                _install_release_pack(
+                    pack_id,
+                    pack,
+                    packs_root,
+                    pack_dir,
+                    work_tmp,
+                    timeout_seconds=float(timeout_seconds),
+                    allow_unpinned_sha256=allow_unpinned_sha256,
+                    cancel_check=cancel_check,
+                )
+            elif pack.install_method == "git_venv":
+                _install_git_venv_pack(
+                    pack_id,
+                    pack,
+                    packs_root,
+                    pack_dir,
+                    work_tmp,
+                    timeout_seconds=float(timeout_seconds),
+                    cancel_check=cancel_check,
+                )
+            else:
+                raise ValueError(f"Unsupported install method: {pack.install_method}")
+        finally:
+            shutil.rmtree(work_tmp, ignore_errors=True)
+        return _probe(pack_id, pack, root)
 
 
-def remove_optional_ecosystem_pack(pack_id: str, state_root: Path) -> dict:
+def remove_optional_ecosystem_pack(
+    pack_id: str,
+    state_root: Path,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+) -> dict:
     """Safely remove one installed optional ecosystem pack directory off C:."""
     pack = _PACKS[pack_id]
     root = local_path(state_root, off_c_drive=True)
     packs_root = root / _STATE_DIRECTORY
     pack_dir = packs_root / pack_id
     _assert_no_symlinks_under(root, pack_dir)
-    if not pack_dir.exists():
+    with _pack_operation_lock(packs_root, pack_id):
+        if cancel_check is not None and cancel_check():
+            raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
+        if not pack_dir.exists():
+            return {
+                "pack_id": pack_id,
+                "removed": False,
+                "status": "not_installed",
+                "pack": _probe(pack_id, pack, root),
+            }
+        info = pack_dir.lstat()
+        if _is_link(info) or not stat.S_ISDIR(info.st_mode):
+            raise ValueError("Expected a regular pack directory without symbolic links")
+        shutil.rmtree(pack_dir)
         return {
             "pack_id": pack_id,
-            "removed": False,
-            "status": "not_installed",
+            "removed": True,
+            "status": "removed",
             "pack": _probe(pack_id, pack, root),
         }
-    info = pack_dir.lstat()
-    if _is_link(info) or not stat.S_ISDIR(info.st_mode):
-        raise ValueError("Expected a regular pack directory without symbolic links")
-    shutil.rmtree(pack_dir)
-    return {
-        "pack_id": pack_id,
-        "removed": True,
-        "status": "removed",
-        "pack": _probe(pack_id, pack, root),
-    }
 
 
 def _bounded_output(stdout: str | None, stderr: str | None) -> str:
@@ -937,6 +1244,7 @@ def test_optional_ecosystem_pack(
     state_root: Path,
     *,
     timeout_seconds: int = 30,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> dict:
     """Verify payload and execute a bounded smoke check for one installed pack."""
     pack = _PACKS[pack_id]
@@ -987,9 +1295,15 @@ def test_optional_ecosystem_pack(
 
         last_returncode = -1
         last_output = ""
+        cancel_kw = {"cancel_check": cancel_check} if cancel_check is not None else {}
         for cmd in commands:
             try:
-                completed = _run_subprocess(cmd, env=env, timeout_seconds=float(timeout_seconds))
+                completed = _run_subprocess(
+                    cmd,
+                    env=env,
+                    timeout_seconds=float(timeout_seconds),
+                    **cancel_kw,
+                )
             except subprocess.TimeoutExpired:
                 return {
                     "ok": False,

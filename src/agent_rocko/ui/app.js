@@ -376,6 +376,8 @@ const uiState = {
   selectedCapsuleId: null,
   selectedCapsuleIdentity: null,
   rolePacksCapsuleId: null,
+  selectedInstallComponent: null,
+  selectedAppId: null,
   pendingCanvasFile: null,
   agentLookupDraft: "",
   agentLookupOpen: false,
@@ -406,6 +408,9 @@ const runtime = {
   settingsRecoveryNextAtMs: null,
   settingsEverReady: false,
   settingsMutationEpoch: 0,
+  pendingSettingsChanges: [],
+  pendingSettingsMessage: null,
+  pendingSettingsWaiters: [],
   capsuleRefreshEpoch: 0,
   capsuleDirectoryToken: null,
   capsuleNamesToken: null,
@@ -489,8 +494,8 @@ function currentTheme() {
 
 function saveConsensusPref(settingKey, stateField, value, feedbackMessage) {
   uiState.consensus = { ...normalizeConsensusPrefs({ ...uiState.consensus, [stateField]: value }) };
-  if (uiState.settingsReady && !uiState.settingsSaving) {
-    writeSettingsChanges([{ operation: "set", key: settingKey, value }], feedbackMessage);
+  if (uiState.settingsReady) {
+    void writeSettingsChanges([{ operation: "set", key: settingKey, value }], feedbackMessage);
   }
 }
 
@@ -498,8 +503,8 @@ function saveDashboardPref(settingKey, stateField, value, feedbackMessage) {
   uiState.dashboard = { ...normalizeDashboardPrefs({ ...uiState.dashboard, [stateField]: value }) };
   try { localStorage.setItem(`ar.dashboard.${stateField}`, String(value)); } catch (_error) { /* Local convenience only. */ }
   applyPreferences();
-  if (uiState.settingsReady && !uiState.settingsSaving) {
-    writeSettingsChanges([{ operation: "set", key: settingKey, value }], feedbackMessage);
+  if (uiState.settingsReady) {
+    void writeSettingsChanges([{ operation: "set", key: settingKey, value }], feedbackMessage);
   }
 }
 
@@ -586,6 +591,11 @@ function applyPreferences() {
   document.documentElement.dataset.sidebar = effectiveSidebar;
   syncSidebarControl();
   renderDashboardSwitcher(resolved);
+  runtime.activeMount?.setAppearance?.({
+    theme,
+    density,
+    dashboardLevel: resolved.effectiveLevel
+  });
   const themeColor = document.querySelector('meta[name="theme-color"]');
   if (themeColor) {
     // Match the browser bar to every theme's page background, not only the light ones.
@@ -1146,31 +1156,76 @@ async function initializeSettings() {
 }
 
 async function writeSettingsChanges(changes, successMessage) {
+  const mergeChanges = (target, incoming) => {
+    for (const change of Array.isArray(incoming) ? incoming : []) {
+      if (!change || typeof change !== "object") continue;
+      const index = typeof change.key === "string"
+        ? target.findIndex((item) => item && item.key === change.key && item.operation === change.operation)
+        : -1;
+      if (index >= 0) target[index] = change;
+      else target.push(change);
+    }
+  };
   if (!uiState.settingsReady || uiState.settingsSnapshot === null) {
     recordFeedback("Settings are still connecting. Try again in a moment.");
     return false;
   }
-  if (uiState.settingsSaving) return false;
-  const expectedRevision = uiState.settingsSnapshot.scope_revisions[SETTINGS_SCOPES[1]];
+  if (uiState.settingsSaving) {
+    mergeChanges(runtime.pendingSettingsChanges, changes);
+    if (successMessage) runtime.pendingSettingsMessage = successMessage;
+    runtime.settingsMutationEpoch += 1;
+    return new Promise((resolve) => {
+      if (runtime.pendingSettingsWaiters.length < 64) {
+        runtime.pendingSettingsWaiters.push(resolve);
+      } else {
+        resolve(false);
+      }
+    });
+  }
+  let expectedRevision = uiState.settingsSnapshot.scope_revisions[SETTINGS_SCOPES[1]];
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
     recordFeedback("The durable Settings revision is unavailable.");
     return false;
   }
   const restoreFocusKey = currentWorkspaceFocusKey();
+  const settledWaiters = [];
+  let nextChanges = [];
+  mergeChanges(nextChanges, changes);
+  let latestMessage = successMessage || null;
   uiState.settingsSaving = true;
   runtime.settingsMutationEpoch += 1;
   rerenderCurrentWorkspace({ focusKey: null });
   try {
-    await settingsClient.apply({
-      scope: USER_SETTINGS_SCOPE,
-      expectedRevision,
-      idempotencyKey: browserCommandId("ui-setting"),
-      changes
-    });
+    while (nextChanges.length > 0) {
+      settledWaiters.push(...runtime.pendingSettingsWaiters.splice(0));
+      runtime.settingsMutationEpoch += 1;
+      const result = await settingsClient.apply({
+        scope: USER_SETTINGS_SCOPE,
+        expectedRevision,
+        idempotencyKey: browserCommandId("ui-setting"),
+        changes: nextChanges
+      });
+      if (Number.isSafeInteger(result?.current_revision) && result.current_revision >= 0) {
+        expectedRevision = result.current_revision;
+      }
+      if (runtime.pendingSettingsChanges.length > 0) {
+        nextChanges = runtime.pendingSettingsChanges.splice(0);
+        if (runtime.pendingSettingsMessage) {
+          latestMessage = runtime.pendingSettingsMessage;
+          runtime.pendingSettingsMessage = null;
+        }
+      } else {
+        nextChanges = [];
+      }
+    }
     await refreshSettingsAfterMutation();
-    if (successMessage) recordFeedback(successMessage);
+    if (latestMessage) recordFeedback(latestMessage);
+    for (const resolve of settledWaiters) resolve(true);
     return true;
   } catch (error) {
+    runtime.pendingSettingsChanges.length = 0;
+    runtime.pendingSettingsMessage = null;
+    settledWaiters.push(...runtime.pendingSettingsWaiters.splice(0));
     reportBrowserError("settings mutation", error);
     if (error?.status === 409) {
       try {
@@ -1187,6 +1242,7 @@ async function writeSettingsChanges(changes, successMessage) {
       }
       recordFeedback(error instanceof Error ? error.message : "Settings could not be saved.");
     }
+    for (const resolve of settledWaiters) resolve(false);
     return false;
   } finally {
     uiState.settingsSaving = false;
@@ -4111,14 +4167,16 @@ function pendingComponentInstallation(value = undefined) {
 }
 
 function renderModelsInstall() {
+  const preselectedComponent = uiState.selectedInstallComponent || null;
+  uiState.selectedInstallComponent = null;
   const modelsState = {
     status: "idle",
     value: null,
     capabilities: null,
     error: null,
-    selectedId: uiState.selectedInstallComponent || null,
+    selectedId: preselectedComponent,
     bulkIds: [],
-    filters: { search: uiState.selectedInstallComponent || "", kind: "all", state: "all", expense: "all" },
+    filters: { search: preselectedComponent || "", kind: "all", state: "all", expense: "all" },
     preflight: { status: "idle", value: null, error: null, componentId: null },
     management: emptyComponentManagement(),
     pendingInstallation: pendingComponentInstallation(),
@@ -11662,17 +11720,28 @@ MOUNTED_WORKSPACE_RENDERERS.set("chat.evidence", orchestratorWorkspaceRenderers.
 MOUNTED_WORKSPACE_RENDERERS.set("chat.manage", orchestratorWorkspaceRenderers.manage);
 
 function renderAppsWorkspace(initialTab) {
+  const consumedAppId = uiState.selectedAppId || null;
+  uiState.selectedAppId = null;
+  const resolved = resolveDashboardLayout(uiState.dashboard, window.innerWidth);
   const panel = createAppsPanel({
     client: applicationClient,
     initialTab,
-    initialAppId: uiState.selectedAppId || null,
+    initialAppId: initialTab === "installed" ? consumedAppId : null,
+    initialPublishAppId: initialTab === "publish" ? consumedAppId : null,
+    theme: currentTheme(),
+    density: uiState.density === "compact" ? "compact" : "comfortable",
+    dashboardLevel: resolved.effectiveLevel,
     navigate,
     notify(message) {
-      if (elements.routeAnnouncer && message) elements.routeAnnouncer.textContent = String(message);
+      const text = String(message || "").trim();
+      if (!text) return;
+      if (elements.routeAnnouncer) elements.routeAnnouncer.textContent = text;
+      recordFeedback(text);
     },
   });
   elements.workspacePanel.replaceChildren(panel.element);
   return {
+    setAppearance: (appearance) => panel.setAppearance?.(appearance),
     suspend: () => panel.suspend(),
     resume: () => panel.resume(),
     dispose: () => panel.dispose(),

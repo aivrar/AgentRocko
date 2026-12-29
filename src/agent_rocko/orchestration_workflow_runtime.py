@@ -43,6 +43,7 @@ from .resource_governed_execution import (
 
 _TERMINAL = frozenset({"accepted", "blocked", "cancelled"})
 _PENDING_SCAN_LIMIT = 32
+_COORDINATOR_RETRY_DELAY_NS = 250_000_000
 _PRUNED_LEASE_CHUNK = 500  # Leases per batched global_resource_events lookup.
 _EXIT_READ_ATTEMPTS = 3  # S1-P2-1: reads of an exited job's journal tried while the store is busy.
 _MESSAGE_TRIGGER_POLL_NS = 1_000_000_000
@@ -1423,8 +1424,9 @@ class BoundedWorkflowRuntime:
                     return
                 if not self._pending:
                     return
+                candidates = fresh_keys if fresh_only else list(self._pending)
                 workflow_id = self._select_fair_candidate_locked(
-                    list(self._pending), owner_map, fresh_keys=fresh_keys
+                    candidates, owner_map, fresh_keys=fresh_keys
                 )
                 if workflow_id is None:
                     return
@@ -2074,6 +2076,17 @@ class BoundedWorkflowRuntime:
             if public["resource_status"] != "clear" and not cleanup_pending:
                 raise WorkflowRuntimeCleanupRequired()
         except GlobalResourceAdmissionDenied:
+            with self._lock:
+                if (
+                    self._state == "running"
+                    and not self._stop.is_set()
+                    and workflow_id not in self._cleanup_workflows
+                    and workflow_id not in self._pending
+                ):
+                    if getattr(job, "directory_head", None) is None or len(self._deferred) < _PENDING_SCAN_LIMIT:
+                        self._deferred[workflow_id] = time.time_ns() + _COORDINATOR_RETRY_DELAY_NS
+                    else:
+                        job.lease_rejected = True
             return
         except Exception as error:
             self._execution_failed(workflow_id, journal, error)

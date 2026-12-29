@@ -878,7 +878,67 @@ static int parse_valid_port(const char *text) {
 
 typedef struct bind_ctx bind_ctx_t;
 
-static void return_create_error(webview_t w, const char *seq,
+/* --------------------------------------------------------------------------
+ * Binding context — heap-allocated and reference-counted so detached worker
+ * threads never dereference a popped stack frame or destroyed webview_t.
+ * -------------------------------------------------------------------------- */
+struct bind_ctx {
+    compat_mutex_t     lock;
+    int                refcount;
+    int                closing;
+    webview_t          w;
+    linux_backend_t   *backend;
+    service_manager_t *svc_mgr;
+};
+
+static bind_ctx_t *bind_ctx_create(webview_t w, linux_backend_t *backend,
+                                   service_manager_t *svc_mgr) {
+    bind_ctx_t *ctx = (bind_ctx_t *)calloc(1, sizeof(bind_ctx_t));
+    if (!ctx) return NULL;
+    COMPAT_MUTEX_INIT(ctx->lock);
+    ctx->refcount = 1;
+    ctx->closing = 0;
+    ctx->w = w;
+    ctx->backend = backend;
+    ctx->svc_mgr = svc_mgr;
+    return ctx;
+}
+
+static void bind_ctx_retain(bind_ctx_t *ctx) {
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    ctx->refcount++;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+}
+
+static void bind_ctx_release(bind_ctx_t *ctx) {
+    int destroy = 0;
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    if (--ctx->refcount == 0) destroy = 1;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+    if (destroy) {
+        COMPAT_MUTEX_DESTROY(ctx->lock);
+        free(ctx);
+    }
+}
+
+static int bind_ctx_is_closing(bind_ctx_t *ctx) {
+    int closing;
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    closing = ctx->closing;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+    return closing;
+}
+
+static void bind_ctx_return(bind_ctx_t *ctx, const char *seq,
+                            int status, const char *result) {
+    if (!ctx) return;
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    webview_t w = ctx->closing ? NULL : ctx->w;
+    if (w) webview_return(w, seq, status, result);
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+}
+
+static void return_create_error(bind_ctx_t *ctx, const char *seq,
                                 growbuf_t *log, const char *message) {
     char *log_text = growbuf_finish(log);
     char *log_esc = json_escape(log_text ? log_text : "");
@@ -888,24 +948,15 @@ static void return_create_error(webview_t w, const char *seq,
     if (resp) {
         snprintf(resp, size, "{\"log\":\"%s\",\"error\":\"%s\"}",
                  log_esc, error_esc);
-        webview_return(w, seq, 0, resp);
+        bind_ctx_return(ctx, seq, 0, resp);
         free(resp);
     } else {
-        webview_return(w, seq, 1, "\"Out of memory\"");
+        bind_ctx_return(ctx, seq, 1, "\"Out of memory\"");
     }
     free(log_text);
     free(log_esc);
     free(error_esc);
 }
-
-/* --------------------------------------------------------------------------
- * Binding context — holds all state the JS callbacks need
- * -------------------------------------------------------------------------- */
-struct bind_ctx {
-    webview_t          w;
-    linux_backend_t   *backend;
-    service_manager_t *svc_mgr;
-};
 
 /* --------------------------------------------------------------------------
  * Async dispatch — runs WebView callbacks on background threads
@@ -920,7 +971,10 @@ typedef struct {
 
 static THREAD_FUNC_DECL async_worker(THREAD_PARAM param) {
     async_work_t *w = (async_work_t *)param;
-    w->work_fn(w->ctx, w->seq, w->req);
+    if (!bind_ctx_is_closing(w->ctx)) {
+        w->work_fn(w->ctx, w->seq, w->req);
+    }
+    bind_ctx_release(w->ctx);
     free(w->req);
     free(w);
     THREAD_FUNC_RET;
@@ -928,13 +982,20 @@ static THREAD_FUNC_DECL async_worker(THREAD_PARAM param) {
 
 static void dispatch_async(const char *seq, const char *req, void *arg,
     void (*work_fn)(bind_ctx_t*, const char*, const char*)) {
+    bind_ctx_t *ctx = (bind_ctx_t *)arg;
+    if (!ctx || bind_ctx_is_closing(ctx)) return;
     async_work_t *w = (async_work_t *)calloc(1, sizeof(async_work_t));
     if (!w) return;
-    w->ctx = (bind_ctx_t *)arg;
+    bind_ctx_retain(ctx);
+    w->ctx = ctx;
     strncpy(w->seq, seq, sizeof(w->seq) - 1);
     w->req = req ? strdup(req) : NULL;
     w->work_fn = work_fn;
-    compat_thread_launch(async_worker, w);
+    if (!compat_thread_launch(async_worker, w)) {
+        bind_ctx_release(ctx);
+        free(w->req);
+        free(w);
+    }
 }
 
 /* --------------------------------------------------------------------------
@@ -943,7 +1004,7 @@ static void dispatch_async(const char *seq, const char *req, void *arg,
 static void exec_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     char *command = extract_json_string_arg(req);
     if (!command) {
-        webview_return(ctx->w, seq, 1, "\"Invalid arguments\"");
+        bind_ctx_return(ctx, seq, 1, "\"Invalid arguments\"");
         return;
     }
 
@@ -955,7 +1016,7 @@ static void exec_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     if (rc != LINUX_OK) {
         char msg[256];
         snprintf(msg, sizeof(msg), "\"%s\"", linux_error_string(rc));
-        webview_return(ctx->w, seq, 1, msg);
+        bind_ctx_return(ctx, seq, 1, msg);
         return;
     }
 
@@ -965,7 +1026,7 @@ static void exec_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     char *resp = (char *)malloc(sz);
     snprintf(resp, sz, "{\"stdout\":\"%s\",\"stderr\":\"%s\",\"exit_code\":%d}",
              out_esc, err_esc, code);
-    webview_return(ctx->w, seq, 0, resp);
+    bind_ctx_return(ctx, seq, 0, resp);
     free(out); free(err); free(out_esc); free(err_esc); free(resp);
 }
 
@@ -978,7 +1039,7 @@ static void on_linux_exec(const char *seq, const char *req, void *arg) {
  * -------------------------------------------------------------------------- */
 static void http_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     char *json_arg = extract_json_string_arg(req);
-    if (!json_arg) { webview_return(ctx->w, seq, 1, "\"Invalid arguments\""); return; }
+    if (!json_arg) { bind_ctx_return(ctx, seq, 1, "\"Invalid arguments\""); return; }
 
     char method[8] = "GET", url[1024] = "", body[4096] = "";
     json_find_string(json_arg, "method", method, sizeof(method));
@@ -986,7 +1047,7 @@ static void http_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     json_find_string(json_arg, "body", body, sizeof(body));
     free(json_arg);
 
-    if (!url[0]) { webview_return(ctx->w, seq, 1, "\"No URL\""); return; }
+    if (!url[0]) { bind_ctx_return(ctx, seq, 1, "\"No URL\""); return; }
 
     http_response_t resp;
     linux_error_t rc = (strcmp(method, "POST") == 0)
@@ -996,7 +1057,7 @@ static void http_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     if (rc != LINUX_OK) {
         char msg[256];
         snprintf(msg, sizeof(msg), "\"HTTP failed: %s\"", linux_error_string(rc));
-        webview_return(ctx->w, seq, 1, msg);
+        bind_ctx_return(ctx, seq, 1, msg);
         return;
     }
 
@@ -1006,11 +1067,11 @@ static void http_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     if (!out) {
         free(body_esc);
         http_response_free(&resp);
-        webview_return(ctx->w, seq, 1, "\"Out of memory\"");
+        bind_ctx_return(ctx, seq, 1, "\"Out of memory\"");
         return;
     }
     snprintf(out, sz, "{\"status\":%d,\"body\":\"%s\"}", resp.status_code, body_esc);
-    webview_return(ctx->w, seq, 0, out);
+    bind_ctx_return(ctx, seq, 0, out);
     free(body_esc); free(out);
     http_response_free(&resp);
 }
@@ -1025,11 +1086,11 @@ static void on_http_request(const char *seq, const char *req, void *arg) {
 static void svc_status_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     (void)req;
     if (!ctx->svc_mgr) {
-        webview_return(ctx->w, seq, 0, "[]");
+        bind_ctx_return(ctx, seq, 0, "[]");
         return;
     }
     char *json = svc_status_json(ctx->svc_mgr);
-    webview_return(ctx->w, seq, 0, json ? json : "[]");
+    bind_ctx_return(ctx, seq, 0, json ? json : "[]");
     free(json);
 }
 
@@ -1042,11 +1103,11 @@ static void on_svc_status(const char *seq, const char *req, void *arg) {
  * -------------------------------------------------------------------------- */
 static void svc_register_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     if (!ctx->svc_mgr) {
-        webview_return(ctx->w, seq, 1, "\"No service manager\"");
+        bind_ctx_return(ctx, seq, 1, "\"No service manager\"");
         return;
     }
     char *json_arg = extract_json_string_arg(req);
-    if (!json_arg) { webview_return(ctx->w, seq, 1, "\"Invalid args\""); return; }
+    if (!json_arg) { bind_ctx_return(ctx, seq, 1, "\"Invalid args\""); return; }
 
     char name[64] = "", command[1024] = "";
     json_find_string(json_arg, "name", name, sizeof(name));
@@ -1055,7 +1116,7 @@ static void svc_register_work(bind_ctx_t *ctx, const char *seq, const char *req)
     free(json_arg);
 
     if (!name[0] || !command[0]) {
-        webview_return(ctx->w, seq, 1, "\"Name and command required\"");
+        bind_ctx_return(ctx, seq, 1, "\"Name and command required\"");
         return;
     }
 
@@ -1065,10 +1126,10 @@ static void svc_register_work(bind_ctx_t *ctx, const char *seq, const char *req)
 
     int idx = svc_register(ctx->svc_mgr, name, command, health[0] ? health : NULL, port);
     if (idx < 0) {
-        webview_return(ctx->w, seq, 1, "\"Max services reached\"");
+        bind_ctx_return(ctx, seq, 1, "\"Max services reached\"");
         return;
     }
-    webview_return(ctx->w, seq, 0, "\"ok\"");
+    bind_ctx_return(ctx, seq, 0, "\"ok\"");
 }
 
 static void on_svc_register(const char *seq, const char *req, void *arg) {
@@ -1081,11 +1142,11 @@ static void on_svc_register(const char *seq, const char *req, void *arg) {
  * -------------------------------------------------------------------------- */
 static void svc_action_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     if (!ctx->svc_mgr) {
-        webview_return(ctx->w, seq, 1, "\"No service manager\"");
+        bind_ctx_return(ctx, seq, 1, "\"No service manager\"");
         return;
     }
     char *json_arg = extract_json_string_arg(req);
-    if (!json_arg) { webview_return(ctx->w, seq, 1, "\"Invalid args\""); return; }
+    if (!json_arg) { bind_ctx_return(ctx, seq, 1, "\"Invalid args\""); return; }
 
     char action[16] = "", name[64] = "";
     json_find_string(json_arg, "action", action, sizeof(action));
@@ -1093,7 +1154,7 @@ static void svc_action_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     free(json_arg);
 
     int idx = svc_find(ctx->svc_mgr, name);
-    if (idx < 0) { webview_return(ctx->w, seq, 1, "\"Service not found\""); return; }
+    if (idx < 0) { bind_ctx_return(ctx, seq, 1, "\"Service not found\""); return; }
 
     linux_error_t result = LINUX_OK;
     if (strcmp(action, "start") == 0) result = svc_start(ctx->svc_mgr, idx);
@@ -1106,11 +1167,11 @@ static void svc_action_work(bind_ctx_t *ctx, const char *seq, const char *req) {
             result == LINUX_ERR_NOT_AVAILABLE ? "\"Service is busy or unavailable\"" :
             result == LINUX_ERR_INVALID_ARG ? "\"Invalid service action\"" :
             "\"Service command failed; check the service status\"";
-        webview_return(ctx->w, seq, 1, error);
+        bind_ctx_return(ctx, seq, 1, error);
         return;
     }
 
-    webview_return(ctx->w, seq, 0, "\"ok\"");
+    bind_ctx_return(ctx, seq, 0, "\"ok\"");
 }
 
 static void on_svc_action(const char *seq, const char *req, void *arg) {
@@ -1134,7 +1195,7 @@ static void provision_progress(int step, int total, const char *msg, void *user)
 static void provision_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     char *recipe_name = extract_json_string_arg(req);
     if (!recipe_name) {
-        webview_return(ctx->w, seq, 1, "\"Invalid recipe name\"");
+        bind_ctx_return(ctx, seq, 1, "\"Invalid recipe name\"");
         return;
     }
 
@@ -1147,7 +1208,7 @@ static void provision_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     else if (strcmp(recipe_name, "update") == 0)  recipe = provision_recipe_update();
     else {
         free(recipe_name);
-        webview_return(ctx->w, seq, 1, "\"Unknown recipe\"");
+        bind_ctx_return(ctx, seq, 1, "\"Unknown recipe\"");
         return;
     }
     free(recipe_name);
@@ -1169,7 +1230,7 @@ static void provision_work(bind_ctx_t *ctx, const char *seq, const char *req) {
                  log_esc, linux_error_string(rc));
     }
 
-    webview_return(ctx->w, seq, 0, resp);
+    bind_ctx_return(ctx, seq, 0, resp);
     free(log_text); free(log_esc); free(resp);
 }
 
@@ -1215,7 +1276,7 @@ static void port_plan_work(bind_ctx_t *ctx, const char *seq, const char *req) {
         suggested, suggested_bridge);
     growbuf_append(&json, suffix, (size_t)n);
     char *result = growbuf_finish(&json);
-    webview_return(ctx->w, seq, 0, result ? result :
+    bind_ctx_return(ctx, seq, 0, result ? result :
         "{\"assignments\":[],\"suggested_port\":7860,\"suggested_bridge_port\":8860}");
     free(result);
 }
@@ -1230,7 +1291,7 @@ static void on_get_port_plan(const char *seq, const char *req, void *arg) {
 static void create_app_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     char *config_json = extract_json_string_arg(req);
     if (!config_json) {
-        webview_return(ctx->w, seq, 1, "\"Invalid config\"");
+        bind_ctx_return(ctx, seq, 1, "\"Invalid config\"");
         return;
     }
 
@@ -1294,7 +1355,7 @@ static void create_app_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     int app_port = parse_valid_port(port_s);
     int app_bridge_port = parse_valid_port(bridge_port_s);
     if (!app_port || !app_bridge_port) {
-        return_create_error(ctx->w, seq, &log,
+        return_create_error(ctx, seq, &log,
             "App and bridge ports must be integers from 1 to 65535.");
         return;
     }
@@ -1312,7 +1373,7 @@ static void create_app_work(bind_ctx_t *ctx, const char *seq, const char *req) {
                 "Refresh assignments and use the next free pair.",
                 app_port, app_bridge_port, assignments[i].name,
                 assignments[i].port, assignments[i].bridge_port);
-            return_create_error(ctx->w, seq, &log, error);
+            return_create_error(ctx, seq, &log, error);
             return;
         }
     }
@@ -1345,7 +1406,7 @@ static void create_app_work(bind_ctx_t *ctx, const char *seq, const char *req) {
             size_t sz = strlen(esc) + 64;
             char *resp = (char *)malloc(sz);
             snprintf(resp, sz, "{\"log\":\"\",\"error\":\"%s\"}", esc);
-            webview_return(ctx->w, seq, 0, resp);
+            bind_ctx_return(ctx, seq, 0, resp);
             free(esc); free(resp); growbuf_free(&log);
             return;
         }
@@ -1433,7 +1494,7 @@ static void create_app_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     char *resp = (char *)malloc(sz);
     snprintf(resp, sz, "{\"log\":\"%s\",\"error\":null,\"path\":\"%s\"}",
              log_esc, path_esc);
-    webview_return(ctx->w, seq, 0, resp);
+    bind_ctx_return(ctx, seq, 0, resp);
     free(log_text); free(log_esc); free(path_esc); free(resp);
 }
 
@@ -1497,13 +1558,13 @@ static void list_distros_work(bind_ctx_t *ctx, const char *seq, const char *req)
         growbuf_append(&json, tail, (size_t)tn);
 
         char *result = growbuf_finish(&json);
-        webview_return(ctx->w, seq, 0, result ? result : resp);
+        bind_ctx_return(ctx, seq, 0, result ? result : resp);
         free(result);
     } else {
-        webview_return(ctx->w, seq, 0, resp);
+        bind_ctx_return(ctx, seq, 0, resp);
     }
 #else
-    webview_return(ctx->w, seq, 0, resp);
+    bind_ctx_return(ctx, seq, 0, resp);
 #endif
 }
 
@@ -1518,7 +1579,7 @@ static void on_list_distros(const char *seq, const char *req, void *arg) {
 static void stream_exec_work(bind_ctx_t *ctx, const char *seq, const char *req) {
     char *command = extract_json_string_arg(req);
     if (!command) {
-        webview_return(ctx->w, seq, 1, "\"Invalid command\"");
+        bind_ctx_return(ctx, seq, 1, "\"Invalid command\"");
         return;
     }
 
@@ -1528,7 +1589,7 @@ static void stream_exec_work(bind_ctx_t *ctx, const char *seq, const char *req) 
     char *write_cmd = (char *)malloc(write_len);
     if (!write_cmd) {
         free(command);
-        webview_return(ctx->w, seq, 1, "\"Out of memory\"");
+        bind_ctx_return(ctx, seq, 1, "\"Out of memory\"");
         return;
     }
     /* Sanitize: if command contains the delimiter, replace it */
@@ -1547,7 +1608,7 @@ static void stream_exec_work(bind_ctx_t *ctx, const char *seq, const char *req) 
     free(write_cmd);
     free(command);
     if (rc != LINUX_OK || exit_code != 0) {
-        webview_return(ctx->w, seq, 1, "\"Could not write the script\"");
+        bind_ctx_return(ctx, seq, 1, "\"Could not write the script\"");
         return;
     }
 
@@ -1557,10 +1618,10 @@ static void stream_exec_work(bind_ctx_t *ctx, const char *seq, const char *req) 
             "> /tmp/linux_template/_stream.log 2>&1; "
             "echo __DONE:$?__ >> /tmp/linux_template/_stream.log' &",
         NULL, NULL, NULL) != LINUX_OK) {
-        webview_return(ctx->w, seq, 1, "\"Could not start the script\"");
+        bind_ctx_return(ctx, seq, 1, "\"Could not start the script\"");
         return;
     }
-    webview_return(ctx->w, seq, 0, "\"started\"");
+    bind_ctx_return(ctx, seq, 0, "\"started\"");
 }
 
 static void on_stream_exec(const char *seq, const char *req, void *arg) {
@@ -1625,7 +1686,7 @@ static void stream_poll_work(bind_ctx_t *ctx, const char *seq, const char *req) 
     growbuf_append(&json, tail, (size_t)tn);
 
     char *result = growbuf_finish(&json);
-    webview_return(ctx->w, seq, 0, result ? result : "{\"lines\":[],\"done\":false,\"exitCode\":-1}");
+    bind_ctx_return(ctx, seq, 0, result ? result : "{\"lines\":[],\"done\":false,\"exitCode\":-1}");
     free(result);
 }
 
@@ -1637,14 +1698,33 @@ static void on_stream_poll(const char *seq, const char *req, void *arg) {
  * JS binding: openFolder(path) — open a Windows folder in Explorer
  * -------------------------------------------------------------------------- */
 static void on_open_folder(const char *seq, const char *req, void *arg) {
-    (void)arg;
+    bind_ctx_t *ctx = (bind_ctx_t *)arg;
     char *path = extract_json_string_arg(req);
-    if (!path) { webview_return((*(bind_ctx_t *)arg).w, seq, 0, "\"ok\""); return; }
+    if (!path) { bind_ctx_return(ctx, seq, 0, "\"ok\""); return; }
 #ifdef _WIN32
-    ShellExecuteA(NULL, "open", path, NULL, NULL, SW_SHOWNORMAL);
+    char exe_dir[MAX_PATH] = "";
+    char apps_root[MAX_PATH] = "";
+    char full_root[MAX_PATH] = "";
+    char full_target[MAX_PATH] = "";
+    DWORD exe_len = GetModuleFileNameA(NULL, exe_dir, MAX_PATH);
+    if (exe_len > 0 && exe_len < MAX_PATH) {
+        char *slash = strrchr(exe_dir, '\\');
+        if (slash) *slash = '\0';
+        snprintf(apps_root, sizeof(apps_root), "%s\\apps", exe_dir);
+        DWORD rl = GetFullPathNameA(apps_root, MAX_PATH, full_root, NULL);
+        DWORD tl = GetFullPathNameA(path, MAX_PATH, full_target, NULL);
+        if (rl > 0 && rl < MAX_PATH && tl > 0 && tl < MAX_PATH &&
+            _strnicmp(full_target, full_root, rl) == 0 &&
+            (full_target[rl] == '\0' || full_target[rl] == '\\')) {
+            DWORD attrs = GetFileAttributesA(full_target);
+            if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                ShellExecuteA(NULL, "explore", full_target, NULL, NULL, SW_SHOWNORMAL);
+            }
+        }
+    }
 #endif
     free(path);
-    webview_return(((bind_ctx_t *)arg)->w, seq, 0, "\"ok\"");
+    bind_ctx_return(ctx, seq, 0, "\"ok\"");
 }
 
 static void on_create_app(const char *seq, const char *req, void *arg) {
@@ -1667,23 +1747,34 @@ int gui_run_webview(linux_backend_t *backend, const linux_config_t *config,
     webview_set_title(w, "linux-template");
     webview_set_size(w, 1050, 900, WEBVIEW_HINT_NONE);
 
-    bind_ctx_t ctx = { w, backend, svc_mgr };
-    webview_bind(w, "linuxExec",    on_linux_exec,    &ctx);
-    webview_bind(w, "httpRequest",  on_http_request,  &ctx);
-    webview_bind(w, "svcStatus",    on_svc_status,    &ctx);
-    webview_bind(w, "svcRegister",  on_svc_register,  &ctx);
-    webview_bind(w, "svcAction",    on_svc_action,    &ctx);
-    webview_bind(w, "provisionRun", on_provision_run, &ctx);
-    webview_bind(w, "getPortPlan",  on_get_port_plan,  &ctx);
-    webview_bind(w, "createAppPackage", on_create_app, &ctx);
-    webview_bind(w, "listDistros",     on_list_distros, &ctx);
-    webview_bind(w, "streamExec",      on_stream_exec,  &ctx);
-    webview_bind(w, "streamPoll",      on_stream_poll,  &ctx);
-    webview_bind(w, "openFolder",      on_open_folder,  &ctx);
+    bind_ctx_t *ctx = bind_ctx_create(w, backend, svc_mgr);
+    if (!ctx) {
+        webview_destroy(w);
+        return -1;
+    }
+    webview_bind(w, "linuxExec",    on_linux_exec,    ctx);
+    webview_bind(w, "httpRequest",  on_http_request,  ctx);
+    webview_bind(w, "svcStatus",    on_svc_status,    ctx);
+    webview_bind(w, "svcRegister",  on_svc_register,  ctx);
+    webview_bind(w, "svcAction",    on_svc_action,    ctx);
+    webview_bind(w, "provisionRun", on_provision_run, ctx);
+    webview_bind(w, "getPortPlan",  on_get_port_plan,  ctx);
+    webview_bind(w, "createAppPackage", on_create_app, ctx);
+    webview_bind(w, "listDistros",     on_list_distros, ctx);
+    webview_bind(w, "streamExec",      on_stream_exec,  ctx);
+    webview_bind(w, "streamPoll",      on_stream_poll,  ctx);
+    webview_bind(w, "openFolder",      on_open_folder,  ctx);
 
     webview_set_html(w, GUI_HTML);
     webview_run(w);
+
+    COMPAT_MUTEX_LOCK(ctx->lock);
+    ctx->closing = 1;
+    ctx->w = NULL;
+    COMPAT_MUTEX_UNLOCK(ctx->lock);
+
     webview_destroy(w);
+    bind_ctx_release(ctx);
 
     return 0;
 }

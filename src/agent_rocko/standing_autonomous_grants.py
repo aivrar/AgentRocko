@@ -1042,6 +1042,8 @@ class StandingAutonomousGrantAuthority:
             _MEMORY_SAVE,
             _permits_own_memory_save,
             _retires_agents,
+            ecosystem_pack_effect_requires_card,
+            requires_local_card_approval,
             requires_local_tool_approval,
             role_pack_effect_requires_card,
         )
@@ -1050,8 +1052,10 @@ class StandingAutonomousGrantAuthority:
             public_search
             or invocation.tool_id in STANDING_FORBIDDEN_TOOLS
             or requires_local_tool_approval(invocation)
+            or requires_local_card_approval(invocation)
             or _retires_agents(invocation)
             or role_pack_effect_requires_card(invocation)
+            or ecosystem_pack_effect_requires_card(invocation)
             or self.task_authority._changes_person_only(invocation, payload)
         ):
             return False
@@ -1291,8 +1295,14 @@ class StandingAutonomousGrantAuthority:
         wake_request_id = notice.request_id
 
         with self._acquire_lease(owner.capsule_id):
-            # Re-verify live capsule status and wake cancellation under the standing lease.
+            # Re-verify orchestrator levels, live capsule status, and wake cancellation under the standing lease.
             try:
+                self._check_orchestrator_levels(
+                    caller=caller,
+                    owner_id=owner.capsule_id,
+                    for_coordination=False,
+                    allow_ask_risky=True,
+                )
                 owner, _wake_event, _notice = self._validate_wake_origin(origin)
             except MediatedToolGrantRefused:
                 if previous is None:

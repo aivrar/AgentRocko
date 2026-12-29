@@ -96,6 +96,32 @@ def prepare_support(review, directory, *, downloader, cancelled, deadline, progr
             'support_inputs':source_identity(), 'post_install':RECIPE}}
 
 
+_HUNK_HEADER_RE = re.compile(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@')
+_FORBIDDEN_PATCH_PREFIXES = (
+    'Index:',
+    '*** ',
+    'rename from ',
+    'rename to ',
+    'copy from ',
+    'copy to ',
+    'GIT binary patch',
+    'Binary files ',
+)
+_ALLOWED_GIT_MODES = frozenset({'100644', '100755'})
+
+
+def _validate_patch_path(raw_name):
+    name = raw_name.split('\t', 1)[0].split(' ', 1)[0]
+    if not name or '"' in raw_name or "'" in name:
+        raise ValueError('HyperQwen patch targets an unsupported package path')
+    if name == '/dev/null':
+        return
+    parts = PurePosixPath(name).parts
+    if (len(parts) < 2 or parts[0] not in {'a', 'b'} or '..' in parts or '\\' in name
+            or not name.endswith('.py')):
+        raise ValueError('HyperQwen patch targets an unsupported package path')
+
+
 def patch_inputs(source):
     lines = read_bounded_bytes(source/'patches/series', max_bytes=65536).decode().splitlines()
     names = [line.partition('#')[0].strip() for line in lines if line.partition('#')[0].strip()]
@@ -108,21 +134,74 @@ def patch_inputs(source):
     paths = [source/'patches'/name for name in names]+[source/'kvarn'/name for name in KVARN]
     for path in paths:
         text = read_bounded_bytes(path, max_bytes=4*1024**2).decode()
-        lines=text.splitlines()
-        headers=[line for index,line in enumerate(lines) if (
-            line.startswith('--- ') and index+1<len(lines) and lines[index+1].startswith('+++ ')) or (
-            line.startswith('+++ ') and index>0 and lines[index-1].startswith('--- '))]
+        patch_lines = text.splitlines()
+        headers = []
+        old_rem = 0
+        new_rem = 0
+        idx = 0
+        while idx < len(patch_lines):
+            line = patch_lines[idx]
+            if old_rem > 0 or new_rem > 0:
+                if line.startswith(' ') or line == '':
+                    old_rem = max(0, old_rem - 1)
+                    new_rem = max(0, new_rem - 1)
+                elif line.startswith('-'):
+                    old_rem = max(0, old_rem - 1)
+                elif line.startswith('+'):
+                    new_rem = max(0, new_rem - 1)
+                elif line.startswith('\\'):
+                    pass
+                else:
+                    old_rem = 0
+                    new_rem = 0
+                    continue
+                idx += 1
+                continue
+
+            hunk = _HUNK_HEADER_RE.match(line)
+            if hunk:
+                old_rem = int(hunk.group(2)) if hunk.group(2) is not None else 1
+                new_rem = int(hunk.group(4)) if hunk.group(4) is not None else 1
+                idx += 1
+                continue
+
+            if line.startswith(_FORBIDDEN_PATCH_PREFIXES):
+                raise ValueError(f'HyperQwen patch contains forbidden directive: {line[:64]}')
+
+            for mode_prefix in ('new file mode ', 'deleted file mode ', 'old mode ', 'new mode '):
+                if line.startswith(mode_prefix):
+                    mode = line[len(mode_prefix):].strip()
+                    if mode not in _ALLOWED_GIT_MODES:
+                        raise ValueError(f'HyperQwen patch contains unsupported file mode: {mode}')
+                    break
+
+            if line.startswith('diff --git '):
+                rest = line[len('diff --git '):].strip()
+                parts = rest.split(' ')
+                if len(parts) != 2:
+                    raise ValueError('HyperQwen patch contains unsupported diff --git header')
+                _validate_patch_path(parts[0])
+                _validate_patch_path(parts[1])
+                idx += 1
+                continue
+
+            if line.startswith('--- '):
+                if idx + 1 >= len(patch_lines) or not patch_lines[idx + 1].startswith('+++ '):
+                    raise ValueError('HyperQwen patch has unpaired --- header')
+                _validate_patch_path(line[4:])
+                _validate_patch_path(patch_lines[idx + 1][4:])
+                headers.append(line)
+                headers.append(patch_lines[idx + 1])
+                idx += 2
+                continue
+
+            if line.startswith('+++ '):
+                raise ValueError('HyperQwen patch has unpaired +++ header')
+
+            idx += 1
+
         if not headers:
             raise ValueError('HyperQwen patch has no supported unified file header')
-        for line in headers:
-            if line.startswith(('--- ', '+++ ')):
-                name = line[4:].split('\t', 1)[0].split(' ', 1)[0]
-                if name=='/dev/null':
-                    continue
-                parts = PurePosixPath(name).parts
-                if (len(parts)<2 or parts[0] not in {'a','b'} or '..' in parts or '\\' in name
-                        or not name.endswith('.py')):
-                    raise ValueError('HyperQwen patch targets an unsupported package path')
     return paths
 
 
