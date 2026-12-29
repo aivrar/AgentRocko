@@ -7643,20 +7643,48 @@ class OrchestratorFabric:
         seen.add(str(primary_ref))
         resolver = self.model_route_execution_resolver
         list_routes = getattr(resolver, "list_routes", None) if resolver is not None else None
+        if not callable(list_routes) and resolver is not None:
+            list_routes = getattr(resolver, "configured_model_routes", None)
+        status_reader = getattr(resolver, "route_statuses", None) if resolver is not None else None
+        statuses_by_ref: dict[str, Mapping[str, Any]] = {}
+        if callable(status_reader):
+            try:
+                for row in status_reader():
+                    if isinstance(row, Mapping) and isinstance(row.get("route_ref"), str):
+                        statuses_by_ref[row["route_ref"]] = row
+            except Exception:
+                statuses_by_ref = {}
         if callable(list_routes):
             try:
                 for entry in list_routes():
                     rref = str(getattr(entry, "route_ref", None) or (entry.get("route_ref") if isinstance(entry, Mapping) else "") or "")
                     if not rref or rref in seen:
                         continue
-                    published = getattr(entry, "published", True) if not isinstance(entry, Mapping) else entry.get("published", True)
+                    status_row = statuses_by_ref.get(rref) or {}
+                    published = (
+                        entry.get("published", status_row.get("published", True))
+                        if isinstance(entry, Mapping)
+                        else getattr(entry, "published", status_row.get("published", True))
+                    )
                     if not published:
                         continue
-                    cap = int(getattr(entry, "capacity", 1) if not isinstance(entry, Mapping) else entry.get("capacity", 1) or 1)
-                    avail = int(getattr(entry, "available_capacity", cap) if not isinstance(entry, Mapping) else entry.get("available_capacity", cap) or cap)
-                    prov = str(getattr(entry, "provider_id", "default") if not isinstance(entry, Mapping) else entry.get("provider_id", "default") or "default")
-                    mod = str(getattr(entry, "model", "") if not isinstance(entry, Mapping) else entry.get("model", "") or "")
-                    priv = str(getattr(entry, "privacy", "remote_allowed") if not isinstance(entry, Mapping) else entry.get("privacy", "remote_allowed") or "remote_allowed")
+                    state = status_row.get("state")
+                    if isinstance(state, str) and state in {"unavailable", "failed", "disabled"}:
+                        continue
+                    cap = int(
+                        (entry.get("capacity") if isinstance(entry, Mapping) else getattr(entry, "capacity", None))
+                        or status_row.get("capacity")
+                        or 1
+                    )
+                    avail_raw = (
+                        entry.get("available_capacity") if isinstance(entry, Mapping) else getattr(entry, "available_capacity", None)
+                    )
+                    if avail_raw is None:
+                        avail_raw = status_row.get("available_capacity", cap)
+                    avail = int(avail_raw if avail_raw is not None else cap)
+                    prov = str(getattr(entry, "provider_id", None) or (entry.get("provider_id") if isinstance(entry, Mapping) else None) or "default")
+                    mod = str(getattr(entry, "model", None) or (entry.get("model") if isinstance(entry, Mapping) else None) or "")
+                    priv = str(getattr(entry, "privacy", None) or (entry.get("privacy") if isinstance(entry, Mapping) else None) or "remote_allowed")
                     slots.append(
                         RouteSlotInfo(
                             route_ref=rref,
@@ -7664,7 +7692,7 @@ class OrchestratorFabric:
                             model_name=mod,
                             privacy=priv,
                             capacity=max(1, cap),
-                            available_capacity=max(1, avail),
+                            available_capacity=max(0, avail),
                         )
                     )
                     seen.add(rref)
@@ -7700,15 +7728,27 @@ class OrchestratorFabric:
                 if route_ref != default_ref and self.model_route_execution_resolver is not None:
                     resolve = getattr(self.model_route_execution_resolver, "resolve", None)
                     if callable(resolve):
+                        dispatch_id = self._model_dispatch_id("chat", capsule.capsule_id, head_req.request_id)
                         try:
                             resolved = resolve(
                                 route_ref,
-                                role="worker",
-                                request_id=head_req.request_id,
-                                dispatch_id=self._model_dispatch_id("chat", capsule.capsule_id, head_req.request_id),
+                                capsule_id=capsule.capsule_id,
+                                dispatch_id=dispatch_id,
                             )
                             if resolved is not None:
                                 head_executor = resolved
+                        except TypeError:
+                            try:
+                                resolved = resolve(
+                                    route_ref,
+                                    role="worker",
+                                    request_id=head_req.request_id,
+                                    dispatch_id=dispatch_id,
+                                )
+                                if resolved is not None:
+                                    head_executor = resolved
+                            except Exception:
+                                head_executor = provider
                         except Exception:
                             head_executor = provider
                 # Candidate heads run without side-effecting tools so no tool action is ever duplicated across heads.

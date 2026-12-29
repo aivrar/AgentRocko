@@ -5,6 +5,18 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.63] - 2026-12-29 (90-Route Model Selection Latency & Pagination Fix, True Multi-Family Consensus Routing, and Bounded Log-Index Backfill)
+
+### Fixed
+- **Paginated `application.models.available_routes` at Scale (`orchestrator_application_services.py`, `tests/foundation/test_read_bounds_model_tools.py`):**
+  - Skipped the 64 KiB `bounded_read` body-stripping transform on `model_selection` when the caller uses cursor pagination (`after_route_ref`), preventing large 90+ route catalogs from returning stripped payloads (`Configured model choices are unavailable`).
+- **90× `selection_status()` System-Context Caching (`chat_history_budget.py`, `model_route_switching.py`):**
+  - Cached the rendered `capsule_system_context` once per `selection_status()` pass instead of recomputing it per configured route, cutting 90-route `selection_status` / `available_routes` latency from ~57 s to sub-second.
+- **True Diverse-Family Multi-Head Consensus Routing (`orchestrator_fabric.py`, `tests/foundation/test_multi_head_consensus.py`):**
+  - Fixed `_consensus_route_slots()` to enumerate active routes via `configured_model_routes()` + `route_statuses()` and fixed `_execute_head()` to invoke `resolve(route_ref, capsule_id=..., dispatch_id=...)` with the current runtime signature so `diverse_families` consensus dispatches real distinct provider families instead of collapsing onto a single fallback route.
+- **Bounded Log-Index Backfill & Write-Transaction Breathing (`log_index.py`, `tests/foundation/test_log_index_340a.py`):**
+  - Enforced `PASS_BUDGET_SECONDS` yielding inside `_index_file()` and committed/released SQLite write transactions before `_breathe()` sleeps, eliminating multi-minute single-pass stalls during high-throughput orchestration logs (`119 passed` across read-bounds, multi-head consensus, and log-index suites; `ruff check` clean).
+
 ## [0.1.62] - 2026-12-28 (Full Codebase & 11-Apps Security, Native, Runtime, Contract, UI & Storage Hardening)
 
 ### Security & Authorization Hardening

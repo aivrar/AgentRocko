@@ -398,3 +398,39 @@ def test_ties_keep_their_kinds_and_a_tie_in_use_does_not_age_out(logs, monkeypat
     refreshed = dict(((a, b), when) for a, b, when in db.execute("SELECT a, b, seen_ns FROM task_links"))
     assert refreshed[("x", "op-a")] > seen[("x", "op-a")], "seen again: its time moved on"
     assert refreshed[("op-b", "x")] == seen[("op-b", "x")]
+
+
+def test_backfill_yields_at_pass_deadline_and_releases_transaction_during_breathe(tmp_path, monkeypatch):
+    import agent_rocko.log_index as li
+
+    main = OperationDebugLog(tmp_path / "biglogs", max_file_bytes=1024 * 1024, max_record_bytes=4096)
+    for i in range(120):
+        _emit(main, "test.backfill.row", message=f"row-{i:04d} " + ("x" * 200))
+
+    monkeypatch.setattr(li, "BACKFILL_CHUNK_START", 2048)
+    monkeypatch.setattr(li, "BACKFILL_CHUNK_MIN", 2048)
+    monkeypatch.setattr(li, "PASS_BUDGET_SECONDS", 0.001)
+
+    in_tx_during_wait: list[bool] = []
+    index = LogIndex(main.log_root)
+    real_wait = index._stop.wait
+
+    def spy_wait(timeout=None):
+        if index._db is not None:
+            in_tx_during_wait.append(bool(index._db.in_transaction))
+        return real_wait(0.0)
+
+    monkeypatch.setattr(index._stop, "wait", spy_wait)
+    index.run_pass(force_retain=False)
+    # First pass must yield early instead of reading the entire file past PASS_BUDGET_SECONDS.
+    assert index._behind.get("main", 0) > 0
+    assert index._caught_up_said is False
+    # Resting in _breathe must never hold an open SQLite write transaction.
+    assert in_tx_during_wait and all(flag is False for flag in in_tx_during_wait)
+
+    # Subsequent passes complete the remaining chunks cleanly with zero lost rows.
+    monkeypatch.setattr(li, "PASS_BUDGET_SECONDS", 5.0)
+    index.run_pass(force_retain=False)
+    assert not any(index._behind.values())
+    assert index._caught_up_said is True
+    assert len(_rows(index)) == 120

@@ -744,3 +744,172 @@ def test_orchestrator_model_selection_is_bounded_for_mediated_models_with_many_r
     one = bounded_read(bound, raw, {"item": "model-route:cli/route-055"}, model_read=True)
     assert one["items"][0]["route_ref"] == "model-route:cli/route-055"
     assert "list_note" in one["items"][0]
+
+
+def test_available_routes_typed_projection_skips_raw_model_selection_bound_and_paginates(tmp_path):
+    from agent_rocko.mediated_application_services import _available_routes_page
+    from agent_rocko.orchestrator_application_services import build_orchestrator_application_service_bindings
+    from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext
+
+    routes = [
+        {
+            "route_ref": f"model-route:cli/route-{i:03d}",
+            "display_name": f"Route {i:03d}",
+            "provider_id": "openai.codex-cli",
+            "model": f"gpt-6.3-astra-{i:03d}",
+            "privacy": "remote_allowed",
+            "transport": "codex_cli",
+            "supported_roles": ["orchestrator", "worker", "reviewer"],
+            "context_tokens": 272000,
+            "context_budget_source": "configured",
+            "capacity": 4,
+            "usage_policy": "included",
+            "reasoning_effort": "medium",
+            "list_note": "verbose ui description " * 25,
+        }
+        for i in range(120)
+    ]
+    raw = {
+        "schema_version": 1,
+        "capsule_id": "sub-orq-test",
+        "graph_revision": 42,
+        "capsule_revision": 3,
+        "observed_at_ns": "1798546000000000000",
+        "selected_route_ref": "model-route:cli/route-000",
+        "default_available": True,
+        "default_route_ref": "model-route:cli/route-000",
+        "default_model": "gpt-6.3-astra-000",
+        "default_display_model": "gpt-6.3-astra-000",
+        "default_provider_id": "openai.codex-cli",
+        "routes": routes,
+        "existing_requests": [],
+        "applies_to": "future_requests",
+        "restart_required": False,
+        "model_load_started": False,
+        "switch": {"tool_id": "application.orchestrators.manage", "payload": {"action": "model_select"}},
+    }
+    from agent_rocko.contract_spine import SessionIdentity
+    from agent_rocko.orchestrator_fabric import OrchestratorFabric
+    sess = SessionIdentity(schema_version=1, service_id="agent_rocko", build_id="test-build", instance_id="inst-1", session_id="sess-1")
+    class _StubFabric(OrchestratorFabric):
+        master_capsule_id = "rocko"
+
+    fabric = _StubFabric.__new__(_StubFabric)
+    fabric.state_root = tmp_path
+    fabric.operation_log = None
+    fabric.event_store = None
+    fabric.chat_backups = None
+    fabric.self_build = SimpleNamespace(state_root=tmp_path)
+    fabric.require_capsule_permission = lambda **kw: None
+    fabric.model_selection_status = lambda **kw: raw
+    fabric._operation_authority = lambda op_id: SimpleNamespace(session=sess)
+    fabric.agent_graph = SimpleNamespace(snapshot=lambda: SimpleNamespace(capsules=(), revision=1))
+    read_binding = next(
+        b for b in build_orchestrator_application_service_bindings(
+            fabric,
+            workflow_runtime=SimpleNamespace(
+                controller=SimpleNamespace(fabric=fabric),
+                delivery=SimpleNamespace(journal=SimpleNamespace()),
+            ),
+        )
+        if b.capability_id == "orchestrators.read"
+    )
+    # 1. Typed available_routes passes tool_argument_names={"after_route_ref"} and must receive raw['routes'].
+    avail_ctx = ApplicationServiceContext(
+        request_id="req-avail",
+        operation_id="op-1",
+        principal=ApplicationPrincipal.internal("capsule/sub-orq-test", ("orchestrators:read",)),
+        mediated_workload_id="wl-1",
+        mediated_lease_id="lease-1",
+        mediated_fencing_token=1,
+        tool_argument_names=frozenset({"after_route_ref"}),
+    )
+    unbounded_for_pager = read_binding.handler(avail_ctx, {"action": "model_selection", "capsule_id": "sub-orq-test"})
+    assert isinstance(unbounded_for_pager.get("routes"), list) and len(unbounded_for_pager["routes"]) == 120
+    page = _available_routes_page(unbounded_for_pager, "", capacity_snapshot=True)
+    assert page["has_more"] is True and len(page["routes"]) > 0
+    assert page["routes"][0]["route_ref"] == "model-route:cli/route-000"
+
+    # 2. Generic mediated orchestrators.read(action="model_selection") stays bounded <= READ_ANSWER_BYTES.
+    generic_ctx = ApplicationServiceContext(
+        request_id="req-generic",
+        operation_id="op-1",
+        principal=ApplicationPrincipal.internal("capsule/sub-orq-test", ("orchestrators:read",)),
+        mediated_workload_id="wl-1",
+        mediated_lease_id="lease-1",
+        mediated_fencing_token=1,
+        tool_argument_names=None,
+    )
+    bounded = read_binding.handler(generic_ctx, {"action": "model_selection", "capsule_id": "sub-orq-test"})
+    assert _size(bounded) <= READ_ANSWER_BYTES
+    assert bounded["pages"]["routes"]["total"] == 120
+
+
+def test_selection_status_caches_capsule_system_context_across_many_routes():
+    from agent_rocko.model_route_switching import selection_status
+
+    context_calls = 0
+
+    def _ctx(capsule, *, isolation=None):
+        nonlocal context_calls
+        context_calls += 1
+        return "cached system context"
+
+    routes = [
+        {
+            "route_ref": f"model-route:cli/route-{i:02d}",
+            "provider_id": "openai.codex-cli",
+            "model": f"gpt-6.3-astra-{i:02d}",
+            "privacy": "remote_allowed",
+            "transport": "codex_cli",
+            "supported_roles": ["orchestrator", "worker"],
+            "context_tokens": 131072,
+            "capacity": 4,
+            "usage_policy": "included",
+        }
+        for i in range(25)
+    ]
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class _CapsuleStub:
+        capsule_id: str
+        capsule_kind: str
+        model_route_ref: str
+        revision: int
+        updated_at_ns: int
+        session: object
+
+    from agent_rocko.contract_spine import SessionIdentity
+
+    capsule = _CapsuleStub(
+        capsule_id="sub-orq-cache",
+        capsule_kind="sub_orchestrator",
+        model_route_ref="model-route:cli/route-00",
+        revision=1,
+        updated_at_ns=100,
+        session=SessionIdentity(
+            schema_version=1,
+            service_id="agent_rocko",
+            build_id="test-build",
+            instance_id="inst-1",
+            session_id="sess-1",
+        ),
+    )
+    resolver = SimpleNamespace(
+        master_model_routes=lambda: routes,
+        configured_model_routes=lambda: routes,
+        model_route_display_metadata=lambda: {},
+        route_statuses=lambda: [],
+    )
+    fabric = SimpleNamespace(
+        _retained_capsule=lambda cid: capsule,
+        model_route_execution_resolver=resolver,
+        _capsule_system_context=_ctx,
+        agent_graph=SimpleNamespace(snapshot=lambda: SimpleNamespace(revision=7)),
+        event_store=SimpleNamespace(read_stream_events_by_type=lambda *a, **kw: []),
+        harness=None,
+    )
+    status = selection_status(fabric, "sub-orq-cache")
+    assert len(status["routes"]) == 25
+    assert context_calls == 1

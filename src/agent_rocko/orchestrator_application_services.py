@@ -1411,12 +1411,18 @@ def build_orchestrator_application_service_bindings(
                 fabric.require_capsule_permission(principal_id=context.principal.principal_id,
                                                   capsule_id=capsule_id, permission="read_content")
                 answer = fabric.model_selection_status(capsule_id=capsule_id)
+                # application.models.available_routes paginates answer['routes'] via _available_routes_page();
+                # bounding raw model_selection before pagination strips 'routes' when >64 KiB.
+                skip_model_bound = (
+                    context.tool_argument_names is not None
+                    and "after_route_ref" in context.tool_argument_names
+                )
                 try:
                     return bounded_read(
                         MODEL_READ_BOUNDS[("orchestrators.read", "model_selection")],
                         answer,
                         bound_request,
-                        model_read=context.mediated_workload_id is not None,
+                        model_read=context.mediated_workload_id is not None and not skip_model_bound,
                     )
                 except LookupError as exc:
                     raise KeyError(str(exc)) from None

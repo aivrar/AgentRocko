@@ -489,6 +489,7 @@ class LogIndex:
         self._backfill_files = 0
         self._backfill_rows = 0
         self._pass_read = False  # Y1: this pass has read a file that was not complete.
+        self._pass_deadline: float | None = None
         self._slice_ends = 0.0  # BF1: a long file's reading commits and goes on once the pass's budget is spent,
         self._slice_read = 0  # or once CHUNK_BYTES were read into it (B7).
         self._pending_rows = 0  # BF1 (B3): rows and work in the open transaction, counted once it commits.
@@ -611,6 +612,7 @@ class LogIndex:
             serving = self._asks  # Every search that asked before this point is answered by this pass.
         pass_began = time.monotonic()
         deadline = pass_began + PASS_BUDGET_SECONDS
+        self._pass_deadline = deadline
         self._pass_due = pass_began + PASS_SECONDS  # bf3 (F6): a rest paid in this pass ends by then.
         self._slice_ends, self._slice_read, self._pass_undone = deadline, 0, False
         backfill = not self._caught_up_said
@@ -704,19 +706,27 @@ class LogIndex:
             done = self._passed.wait_for(lambda: self._served >= mine, timeout)
         return bool(done) and not any(self._behind.values())
 
-    def _breathe(self) -> float | None:
+    def _breathe(self, db: sqlite3.Connection | None = None) -> float | None:
         """Source342a (X1b): while behind, after each piece of work, rest BACKFILL_REST_FACTOR times as long as it
-        took (its wall time, so a busy AR, which slows the work, also lengthens the rest). The time the work took, or
-        None when the index is stopping."""
+        took (its wall time, so a busy AR, which slows the work, also lengthens the rest). Release any open SQLite
+        write transaction before sleeping so readers and foreground writes never stall on a resting writer. Returns
+        the time the work took, or None when the index is stopping."""
         took = max(0.0, time.monotonic() - self._work_began)
         self._backfill_busy += took
         self._pending_busy += took
+        reopen = False
+        if db is not None and db.in_transaction:
+            self._commit_open(db)
+            reopen = True
         owed = self._rest_owed()
         rest_began = time.monotonic()
         # BF1: the rest owed over the whole backfill; Y2: one rest never past its ceiling (the rest is carried).
         if self._stop.wait(min(owed, BACKFILL_MAX_REST_SECONDS)):
             return None
         self._backfill_rested += min(owed, time.monotonic() - rest_began)  # B1: never more than was owed.
+        if reopen and db is not None and not db.in_transaction:
+            db.execute("BEGIN")
+            self._slice_ends, self._slice_read = time.monotonic() + PASS_BUDGET_SECONDS, 0
         self._work_began = time.monotonic()
         return took
 
@@ -1030,7 +1040,11 @@ class LogIndex:
                         behind, unsure = behind + 1, True
                     continue
                 seen.add(identity)
-                behind += self._index_file(db, store, path, identity)
+                file_left = self._index_file(db, store, path, identity)
+                behind += file_left
+                if file_left:
+                    unsure, whole = True, False
+                    break
             except FileNotFoundError:
                 behind, unsure = behind + 1, True  # Renamed or deleted since the listing: the next pass finds it.
             except (OSError, EOFError, sqlite3.Error, zlib.error, ValueError) as error:
@@ -1101,17 +1115,23 @@ class LogIndex:
                         self._pending_busy += skipped
                         self._work_began += skipped
                 position, buffer, skipping, full, began = offset, b"", False, False, False
+                deadline = self._pass_deadline
                 while True:
                     if self._stop.is_set():
                         return 1
                     if throttled:
                         if began:
-                            took = self._breathe()
+                            took = self._breathe(db)
                             if took is None:
                                 return 1
                             size = self._chunk = _next_chunk(size, took)
-                    elif full:
-                        time.sleep(BACKFILL_PAUSE_SECONDS)  # Only between chunks of a long file.
+                            if deadline is not None and self._pass_read and time.monotonic() > deadline:
+                                return 1
+                    else:
+                        if deadline is not None and began and self._pass_read and time.monotonic() > deadline:
+                            return 1
+                        if full:
+                            time.sleep(BACKFILL_PAUSE_SECONDS)  # Only between chunks of a long file.
                     data = stream.read(size)
                     began = True
                     if not data:
@@ -1145,7 +1165,7 @@ class LogIndex:
                 self._parse(buffer + b"\n", cutoff)
             self._commit(db, store, file_id, path, rows, position + len(buffer), True, oldest, aged)
         if throttled:
-            self._breathe()  # Fix Y1: the rest after a file's last reading (a stop is seen by the next file).
+            self._breathe(db)  # Fix Y1: the rest after a file's last reading (a stop is seen by the next file).
         return 0
 
     def _commit(self, db: sqlite3.Connection, store: str, file_id: int, path: Path, rows: list[tuple],

@@ -239,3 +239,67 @@ def test_validate_consensus_override_bounds():
         validate_consensus_override({"mode": "off", "extra": 1})
     with pytest.raises(ValueError, match="width"):
         validate_consensus_override({"width": 9})
+
+
+def test_consensus_route_slots_discovers_configured_model_routes_and_resolves_with_capsule_id():
+    from types import SimpleNamespace
+    from agent_rocko.model_provider import ModelRoute
+    from agent_rocko.orchestrator_fabric import OrchestratorFabric
+
+    resolved_calls = []
+
+    class _FakeExecutor:
+        def __init__(self, provider_id, model):
+            self.route = ModelRoute(provider_id, "https://api.example.test", model, "remote_allowed")
+            self.capacity = 4
+
+        def execute(self, request, *, cancellation=None, on_stream_event=None):
+            return _res(request.request_id, f"Answer from {self.route.provider_id}/{self.route.model}", model=self.route.model)
+
+    executors = {
+        "model-route:cli/codex": _FakeExecutor("openai.codex-cli", "gpt-6.3-astra"),
+        "model-route:cli/claude": _FakeExecutor("anthropic.claude-sdk", "claude-sonnet-5-6"),
+        "model-route:cli/grok": _FakeExecutor("xai.grok-cli", "grok-4.6"),
+    }
+
+    class _RealShapeResolver:
+        def configured_model_routes(self):
+            return [
+                {"route_ref": "model-route:cli/codex", "provider_id": "openai.codex-cli", "model": "gpt-6.3-astra", "privacy": "remote_allowed", "capacity": 4},
+                {"route_ref": "model-route:cli/claude", "provider_id": "anthropic.claude-sdk", "model": "claude-sonnet-5-6", "privacy": "remote_allowed", "capacity": 4},
+                {"route_ref": "model-route:cli/grok", "provider_id": "xai.grok-cli", "model": "grok-4.6", "privacy": "remote_allowed", "capacity": 4},
+            ]
+
+        def route_statuses(self):
+            return [
+                {"route_ref": "model-route:cli/codex", "published": True, "available_capacity": 4, "state": "ready"},
+                {"route_ref": "model-route:cli/claude", "published": True, "available_capacity": 3, "state": "ready"},
+                {"route_ref": "model-route:cli/grok", "published": True, "available_capacity": 2, "state": "ready"},
+            ]
+
+        def resolve(self, model_route_ref: str, *, capsule_id: str, dispatch_id: str):
+            resolved_calls.append((model_route_ref, capsule_id, dispatch_id))
+            return executors[model_route_ref]
+
+    fake_fabric = SimpleNamespace(
+        model_route_execution_resolver=_RealShapeResolver(),
+        _model_dispatch_id=lambda kind, cid, req_id: f"{kind}:{cid}:{req_id}",
+    )
+    fake_fabric._consensus_route_slots = OrchestratorFabric._consensus_route_slots.__get__(fake_fabric, OrchestratorFabric)
+    fake_fabric._build_consensus_chat_execution = OrchestratorFabric._build_consensus_chat_execution.__get__(fake_fabric, OrchestratorFabric)
+
+    capsule = SimpleNamespace(capsule_id="sub-orq-test", model_route_ref="model-route:cli/codex")
+    primary = executors["model-route:cli/codex"]
+    slots, default_ref = fake_fabric._consensus_route_slots(capsule, primary)
+    assert default_ref == "model-route:cli/codex"
+    assert {s.effective_family() for s in slots} == {"openai", "anthropic", "xai"}
+
+    policy = ConsensusPolicy(mode="best_of_n", width=3, pool_scope="diverse_families", tie_breaker="none", parent_request_id="req-div")
+    exec_cb = fake_fabric._build_consensus_chat_execution(capsule, "req-div", primary, policy)
+    winner = exec_cb(_req("req-div"), None)
+    assert winner is not None
+    receipt = exec_cb.consensus_receipt
+    assert receipt is not None
+    assert len(set(receipt["models_used"])) == 3
+    assert any(ref == "model-route:cli/claude" and cid == "sub-orq-test" for ref, cid, _ in resolved_calls)
+    assert any(ref == "model-route:cli/grok" and cid == "sub-orq-test" for ref, cid, _ in resolved_calls)

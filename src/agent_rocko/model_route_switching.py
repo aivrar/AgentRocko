@@ -184,13 +184,13 @@ def _unfinished(fabric, capsule):
 PROMPT_CALIBRATION_FIELDS = ('learned_bytes_per_token', 'prompt_calibration_observations')
 
 
-def _chat_fit(fabric, capsule, row=None, default=None, *, configured=..., isolation=None):
+def _chat_fit(fabric, capsule, row=None, default=None, *, configured=..., isolation=None, system_context=...):
     from .chat_history_budget import catalog_chat_route, chat_window_status
     if capsule.capsule_kind not in {"master_orchestrator", "sub_orchestrator"}:
         return {}
     if row is None:
         return (chat_window_status(default, fabric=fabric, capsule=replace(capsule, model_route_ref=None),
-                                   configured=configured, isolation=isolation)
+                                   configured=configured, isolation=isolation, system_context=system_context)
                 if default is not None else {})
     resolver = fabric.model_route_execution_resolver
     preview = getattr(resolver, "chat_window_executor", None)
@@ -198,7 +198,7 @@ def _chat_fit(fabric, capsule, row=None, default=None, *, configured=..., isolat
     if executor is None:
         executor = catalog_chat_route(row.get("context_tokens"))
     return chat_window_status(executor, fabric=fabric, capsule=replace(capsule, model_route_ref=row["route_ref"]),
-                              configured=configured, isolation=isolation)
+                              configured=configured, isolation=isolation, system_context=system_context)
 
 
 def _selection_routes(resolver, capsule):
@@ -252,8 +252,16 @@ def selection_status(fabric, capsule_id):
     cached_isolation = (isolation_status(fabric, capsule.capsule_id)
                         if capsule.capsule_kind in {'master_orchestrator', 'sub_orchestrator'}
                         and hasattr(fabric, 'state_root') else None)
+    cached_system_context = (
+        (fabric._capsule_system_context(capsule, isolation=cached_isolation)
+         if cached_isolation is not None else fabric._capsule_system_context(capsule))
+        if capsule.capsule_kind in {'master_orchestrator', 'sub_orchestrator'}
+        and hasattr(fabric, '_capsule_system_context')
+        else ...
+    )
     default_fit = _chat_fit(fabric, capsule, default=default,
-                            configured=configured_ceiling, isolation=cached_isolation)
+                            configured=configured_ceiling, isolation=cached_isolation,
+                            system_context=cached_system_context)
     default_ref = 'model-route:' + default_role
     if hasattr(resolver, 'selection_alias'):
         alias = resolver.selection_alias(default_ref)
@@ -275,7 +283,8 @@ def selection_status(fabric, capsule_id):
         'default_reasoning_source':default_identity.get('reasoning_source'),
         'routes':[{**_chat_fit(fabric, capsule,
                                {**r, 'context_tokens':display.get(r['route_ref'], {}).get('context_tokens', r.get('context_tokens'))},
-                               configured=configured_ceiling, isolation=cached_isolation),
+                               configured=configured_ceiling, isolation=cached_isolation,
+                               system_context=cached_system_context),
                    **{k:v for k,v in r.items() if k in fields},
                    **{k:v for k,v in display.get(r['route_ref'], {}).items()
                       if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group',
