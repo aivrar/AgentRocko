@@ -1260,7 +1260,14 @@ class _Connection:
         if self.closed:
             return
         try:
-            ready, _, _ = select.select([self.socket], [], [], timeout)
+            wait = max(0.0, timeout)
+            if hasattr(select, "poll"):
+                poller = select.poll()
+                poller.register(self.socket, select.POLLIN)
+                ready = bool(poller.poll(max(1, int(wait * 1000)) if wait > 0 else 0))
+            else:
+                rlist, _, _ = select.select([self.socket], [], [], wait)
+                ready = bool(rlist)
             if not ready:
                 return
             data = self.socket.recv(65536)

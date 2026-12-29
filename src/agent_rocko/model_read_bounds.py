@@ -301,6 +301,16 @@ def _app_short(row, _answer):
     }
 
 
+def _model_selection_route_short(row, _answer):
+    """orchestrators.read model_selection: compact route choice row for mediated agents."""
+    return _pick(row, (
+        "route_ref", "display_name", "provider_id", "model", "privacy", "supported_roles",
+        "context_tokens", "capacity", "usage_policy", "reasoning_effort", "capacity_state",
+        "available_capacity", "recommended", "account_access", "chat_window_message",
+        "chat_window_caution", "built_in_default",
+    ))
+
+
 _ROUTES = ReadList("routes", ("routes",), "route_ref", _whole_row)  # Already the short list (routes, agent read).
 _STATUS_KEEP = ("schema_version", "view", "configuration_error", "revision", "catalog_fingerprint")
 
@@ -358,6 +368,16 @@ MODEL_READ_BOUNDS: dict[tuple[str, str | None], ReadBound] = {
          ReadList("bundled_apps", ("bundled_apps",), "app_id", _app_short)),
         keep=("apps_root", "next_cursor"),
         words='Read one app with full tool schemas via {"app_id": "<app_id>"} or {"item": "<app_id>"}.',
+    ),
+    # orchestrators.read model_selection grows with every configured CLI/local/endpoint route (>64 KiB at 80+ routes).
+    ("orchestrators.read", "model_selection"): ReadBound(
+        (ReadList("routes", ("routes",), "route_ref", _model_selection_route_short),),
+        keep=(
+            "schema_version", "capsule_id", "graph_revision", "capsule_revision", "observed_at_ns",
+            "selected_route_ref", "default_available", "default_route_ref", "default_model",
+            "default_display_model", "default_provider_id", "switch", "applies_to",
+            "restart_required", "model_load_started",
+        ),
     ),
 }
 

@@ -184,18 +184,21 @@ def _unfinished(fabric, capsule):
 PROMPT_CALIBRATION_FIELDS = ('learned_bytes_per_token', 'prompt_calibration_observations')
 
 
-def _chat_fit(fabric, capsule, row=None, default=None):
+def _chat_fit(fabric, capsule, row=None, default=None, *, configured=..., isolation=None):
     from .chat_history_budget import catalog_chat_route, chat_window_status
     if capsule.capsule_kind not in {"master_orchestrator", "sub_orchestrator"}:
         return {}
     if row is None:
-        return chat_window_status(default, fabric=fabric, capsule=replace(capsule, model_route_ref=None)) if default is not None else {}
+        return (chat_window_status(default, fabric=fabric, capsule=replace(capsule, model_route_ref=None),
+                                   configured=configured, isolation=isolation)
+                if default is not None else {})
     resolver = fabric.model_route_execution_resolver
     preview = getattr(resolver, "chat_window_executor", None)
     executor = preview(row, capsule.capsule_id) if preview is not None else None
     if executor is None:
         executor = catalog_chat_route(row.get("context_tokens"))
-    return chat_window_status(executor, fabric=fabric, capsule=replace(capsule, model_route_ref=row["route_ref"]))
+    return chat_window_status(executor, fabric=fabric, capsule=replace(capsule, model_route_ref=row["route_ref"]),
+                              configured=configured, isolation=isolation)
 
 
 def _selection_routes(resolver, capsule):
@@ -239,18 +242,28 @@ def selection_status(fabric, capsule_id):
     default_role = 'reviewer' if capsule.capsule_kind == 'reviewer' else 'worker'
     default = getattr(runtime, default_role, None)
     default_identity = model_activity_identity(default) if default is not None else {}
+    from .chat_history_budget import saved_chat_ceiling
+    from .session_isolation import isolation_status
     # Only bounded, non-secret metadata from the existing configured owners.
     fields = ('route_ref','provider_id','model','privacy','transport','supported_roles','context_tokens',
               'reasoning_effort', 'context_budget_source', 'capacity', 'usage_policy')
-    default_fit = _chat_fit(fabric, capsule, default=default)
+    configured_ceiling = (runtime._saved_chat_ceiling() if hasattr(runtime, '_saved_chat_ceiling')
+                          else saved_chat_ceiling())
+    cached_isolation = (isolation_status(fabric, capsule.capsule_id)
+                        if capsule.capsule_kind in {'master_orchestrator', 'sub_orchestrator'}
+                        and hasattr(fabric, 'state_root') else None)
+    default_fit = _chat_fit(fabric, capsule, default=default,
+                            configured=configured_ceiling, isolation=cached_isolation)
     default_ref = 'model-route:' + default_role
     if hasattr(resolver, 'selection_alias'):
         alias = resolver.selection_alias(default_ref)
         if alias:
             default_ref = alias
+    graph_revision = fabric.agent_graph.snapshot().revision
+    observed_at_ns = str(max(time.time_ns(), capsule.updated_at_ns))
     return {'schema_version':1,'capsule_id':capsule_id,
-        'graph_revision':fabric.agent_graph.snapshot().revision, 'capsule_revision':capsule.revision,
-        'observed_at_ns':str(max(time.time_ns(),capsule.updated_at_ns)),
+        'graph_revision':graph_revision, 'capsule_revision':capsule.revision,
+        'observed_at_ns':observed_at_ns,
         'selected_route_ref':capsule.model_route_ref,
         'default_available':default is not None and not default_fit.get('chat_window_message'),
         'default_chat_window':default_fit,
@@ -260,7 +273,9 @@ def selection_status(fabric, capsule_id):
         'default_provider_id':default_identity.get('provider_id'),
         'default_reasoning_effort':default_identity.get('reasoning_effort'),
         'default_reasoning_source':default_identity.get('reasoning_source'),
-        'routes':[{**_chat_fit(fabric, capsule, {**r, 'context_tokens':display.get(r['route_ref'], {}).get('context_tokens', r.get('context_tokens'))}),
+        'routes':[{**_chat_fit(fabric, capsule,
+                               {**r, 'context_tokens':display.get(r['route_ref'], {}).get('context_tokens', r.get('context_tokens'))},
+                               configured=configured_ceiling, isolation=cached_isolation),
                    **{k:v for k,v in r.items() if k in fields},
                    **{k:v for k,v in display.get(r['route_ref'], {}).items()
                       if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group',
@@ -281,9 +296,9 @@ def selection_status(fabric, capsule_id):
         'switch':{'tool_id':'application.orchestrators.manage',
                   'payload':{'action':'model_select','capsule_id':capsule_id,
                              'model_route_ref':'<a route_ref from routes, or null for the default>',
-                             'expected_graph_revision':fabric.agent_graph.snapshot().revision,
+                             'expected_graph_revision':graph_revision,
                              'expected_capsule_revision':capsule.revision,
-                             'observed_at_ns':str(max(time.time_ns(),capsule.updated_at_ns)),
+                             'observed_at_ns':observed_at_ns,
                              'command_id':'<a new id>'},
                   'applies_to':'the next request; no restart'}}
 

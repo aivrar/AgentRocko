@@ -1318,7 +1318,9 @@ class OrchestratorFabric:
         stand_in = OrchestrationWorkflowController(self).failure_recovery.changed_route(workflow_id, capsule, role)
         return executor if stand_in is None else stand_in
 
-    def _capsule_system_context(self, capsule: AgentCapsule) -> str:
+    def _capsule_system_context(
+        self, capsule: AgentCapsule, *, isolation: Mapping[str, Any] | None = None
+    ) -> str:
         if not isinstance(capsule, AgentCapsule):
             raise TypeError("capsule must be an AgentCapsule")
         from .session_isolation import isolation_status
@@ -1384,7 +1386,9 @@ class OrchestratorFabric:
                     "project_ids": list(capsule.project_ids),
                     "capability_ids": list(capsule.capability_ids),
                     "model_route_ref": capsule.model_route_ref,
-                    "session_isolation": isolation_status(self, capsule.capsule_id),
+                    "session_isolation": (
+                        isolation if isolation is not None else isolation_status(self, capsule.capsule_id)
+                    ),
                     "capability_scope": (
                         "all_registered_agent_rocko_services"
                         if uses_every_capability(self, capsule)

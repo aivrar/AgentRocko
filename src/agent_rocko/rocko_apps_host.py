@@ -3999,9 +3999,19 @@ def build_resource_broker_gpu_hooks(
                 ) from exc
         if not getattr(outcome, "admitted", False) or getattr(outcome, "receipt", None) is None:
             reason = getattr(outcome, "reason", None) or "broker refused GPU lease"
+            lowered = str(reason).lower()
+            is_non_vram = (
+                "vram" not in lowered
+                and "gpu" not in lowered
+                and any(k in lowered for k in ("cpu_millicores", "ram_bytes", "process_slots", "io_"))
+            )
             raise RockoAppError(
-                "apps.gpu_unavailable",
-                f"GPU reservation refused for app '{app_id}' on {device}: {reason}",
+                "apps.resources_unavailable" if is_non_vram else "apps.gpu_unavailable",
+                (
+                    f"Host resource reservation refused for app '{app_id}' (device {device}): {reason}"
+                    if is_non_vram
+                    else f"GPU reservation refused for app '{app_id}' on {device}: {reason}"
+                ),
                 status=409,
             )
         receipt = outcome.receipt

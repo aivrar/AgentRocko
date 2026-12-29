@@ -689,3 +689,58 @@ def test_apps_read_bounds_large_app_catalog_for_mediated_models_only(tmp_path):
 
     by_id = apps_read.handler(_model(_context("apps:read")), {"app_id": "rocko-app-07"})
     assert by_id["app_id"] == "rocko-app-07" and len(by_id["tools"]) == 4
+
+
+def test_orchestrator_model_selection_is_bounded_for_mediated_models_with_many_routes():
+    routes = [
+        {
+            "route_ref": f"model-route:cli/route-{i:03d}",
+            "display_name": f"Route {i:03d}",
+            "provider_id": "openai.codex-cli",
+            "model": f"gpt-6.3-astra-{i:03d}",
+            "privacy": "remote_allowed",
+            "supported_roles": ["orchestrator", "worker", "reviewer"],
+            "context_tokens": 272000,
+            "capacity": 4,
+            "usage_policy": "included",
+            "reasoning_effort": "medium",
+            "capacity_state": "available",
+            "available_capacity": 4,
+            "recommended": i == 0,
+            "list_note": "extra verbose UI description " * 25,
+            "last_call": {"at_ns": 123456, "detail": "x" * 200},
+        }
+        for i in range(120)
+    ]
+    raw = {
+        "schema_version": 1,
+        "capsule_id": "sub-orq-test",
+        "graph_revision": 42,
+        "capsule_revision": 3,
+        "observed_at_ns": "1798546000000000000",
+        "selected_route_ref": "model-route:cli/route-000",
+        "default_available": True,
+        "default_route_ref": "model-route:cli/route-000",
+        "default_model": "gpt-6.3-astra-000",
+        "default_display_model": "gpt-6.3-astra-000",
+        "default_provider_id": "openai.codex-cli",
+        "routes": routes,
+        "existing_requests": [],
+        "applies_to": "future_requests",
+        "restart_required": False,
+        "model_load_started": False,
+        "switch": {"tool_id": "application.orchestrators.manage", "payload": {"action": "model_select"}},
+    }
+    assert _size(raw) > MAX_MEDIATED_TOOL_RESULT_BYTES
+    bound = MODEL_READ_BOUNDS[("orchestrators.read", "model_selection")]
+    assert bounded_read(bound, raw, {}, model_read=False) is raw
+    bounded = bounded_read(bound, raw, {}, model_read=True)
+    assert _size(bounded) <= READ_ANSWER_BYTES
+    assert _size(_envelope(bounded)) <= MAX_MEDIATED_TOOL_RESULT_BYTES
+    assert bounded["graph_revision"] == 42 and bounded["capsule_revision"] == 3
+    assert bounded["switch"]["tool_id"] == "application.orchestrators.manage"
+    assert bounded["pages"]["routes"]["total"] == 120
+    assert "list_note" not in bounded["pages"]["routes"]["items"][0]
+    one = bounded_read(bound, raw, {"item": "model-route:cli/route-055"}, model_read=True)
+    assert one["items"][0]["route_ref"] == "model-route:cli/route-055"
+    assert "list_note" in one["items"][0]

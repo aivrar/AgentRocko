@@ -828,3 +828,29 @@ def test_discover_shared_site_paths_is_bounded_and_uses_selected_python_env(tmp_
     res_full = resolver.resolve_components(manifest, include_site_paths=True)
     assert str(py_env.resolve()) in res_full.shared_site_paths
 
+
+def test_app_gpu_broker_non_vram_refusal_reports_resources_unavailable():
+    from types import SimpleNamespace
+    from agent_rocko.rocko_apps_host import build_resource_broker_gpu_hooks
+
+    class _FakeBroker:
+        def snapshot(self):
+            return {
+                "gpus": [{"id": "cuda:0", "vram_total_mb": 24576, "vram_free_mb": 24000}],
+                "active_leases": [],
+            }
+
+        def admit(self, req, *, now_ns=None):
+            return SimpleNamespace(
+                admitted=False,
+                receipt=None,
+                reason="insufficient_resources: cpu_millicores requested=250 available=30",
+            )
+
+    acquire, _release = build_resource_broker_gpu_hooks(_FakeBroker())
+    with pytest.raises(RockoAppError) as exc:
+        acquire("rocko-train-studio", "job-1", 1024, None)
+    assert exc.value.code == "apps.resources_unavailable"
+    assert exc.value.status == 409
+    assert "cpu_millicores" in exc.value.message
+

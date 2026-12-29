@@ -16,6 +16,21 @@ import threading
 import time
 
 
+def _wait_socket_io(active, *, reading: bool, timeout: float) -> bool:
+    """Wait for socket readiness without Linux select() FD_SETSIZE (1024) limits."""
+    wait = max(0.0, timeout)
+    if hasattr(select, "poll"):
+        poller = select.poll()
+        mask = select.POLLIN if reading else (select.POLLOUT | select.POLLERR | select.POLLHUP)
+        poller.register(active, mask)
+        return bool(poller.poll(max(1, int(wait * 1000)) if wait > 0 else 0))
+    if reading:
+        ready, _, _ = select.select([active], [], [], wait)
+        return bool(ready)
+    _r, writable, exceptional = select.select([], [active], [active], wait)
+    return bool(writable or exceptional)
+
+
 class HTTPExecutionStopped(Exception):
     def __init__(self, reason):
         self.reason = reason
@@ -71,8 +86,7 @@ class HTTPExecutionControl:
 
     def wait_for_io(self, active, *, reading):
         self.check()
-        select.select([active] if reading else [], [] if reading else [active],
-                      [], min(0.02, self.remaining()))
+        _wait_socket_io(active, reading=reading, timeout=min(0.02, self.remaining()))
         self.check()
 
     def resolve(self, host, port):
@@ -104,10 +118,7 @@ class HTTPExecutionControl:
                 outcome = active.connect_ex(sockaddr)
                 while outcome in pending:
                     self.check()
-                    _read, writable, exceptional = select.select(
-                        [], [active], [active], min(0.02, self.remaining()),
-                    )
-                    if writable or exceptional:
+                    if _wait_socket_io(active, reading=False, timeout=min(0.02, self.remaining())):
                         outcome = active.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
                 self.check()
                 if outcome not in (0, errno.EISCONN):

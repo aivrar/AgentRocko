@@ -1404,11 +1404,22 @@ def build_orchestrator_application_service_bindings(
                     ),
                 )
             if action == "model_selection":
-                _fields(payload, {"action", "capsule_id"})
-                capsule_id = _text(payload.get("capsule_id"), "capsule_id")
+                from .model_read_bounds import MODEL_READ_BOUNDS, bounded_read, take_bound_fields
+                stripped, bound_request = take_bound_fields(payload)
+                _fields(stripped, {"action", "capsule_id"})
+                capsule_id = _text(stripped.get("capsule_id"), "capsule_id")
                 fabric.require_capsule_permission(principal_id=context.principal.principal_id,
                                                   capsule_id=capsule_id, permission="read_content")
-                return fabric.model_selection_status(capsule_id=capsule_id)
+                answer = fabric.model_selection_status(capsule_id=capsule_id)
+                try:
+                    return bounded_read(
+                        MODEL_READ_BOUNDS[("orchestrators.read", "model_selection")],
+                        answer,
+                        bound_request,
+                        model_read=context.mediated_workload_id is not None,
+                    )
+                except LookupError as exc:
+                    raise KeyError(str(exc)) from None
             if action == "routing":
                 _fields(payload, {"action", "capsule_id"})
                 capsule_id = _text(payload.get("capsule_id"), "capsule_id")

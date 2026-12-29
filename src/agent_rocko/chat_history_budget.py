@@ -112,7 +112,7 @@ def saved_chat_ceiling(started=None):
     return value if 1 <= value <= 32768 else started
 
 
-def chat_window_status(executor, *, fabric=None, capsule=None, configured=..., master=False):
+def chat_window_status(executor, *, fabric=None, capsule=None, configured=..., master=False, isolation=None):
     """Price the actual empty chat role without starting a model, acquiring a slot or loading a setup."""
     from .chat_reply import output_limit
     from .harness_routing import compose_routed_model_prompt, default_harness_routing_policy
@@ -124,8 +124,11 @@ def chat_window_status(executor, *, fabric=None, capsule=None, configured=..., m
     from .local_primary import LocalPrimaryExecutor
     if isinstance(executor, LocalPrimaryExecutor) and executor.primary_status().get("published"):
         executor = executor.bind_caller(capsule.capsule_id if capsule is not None else "chat-window-preview")
-    context = (fabric._capsule_system_context(capsule)
-               if capsule is not None and hasattr(fabric, "_capsule_system_context") else None)
+    if capsule is not None and hasattr(fabric, "_capsule_system_context"):
+        context = (fabric._capsule_system_context(capsule, isolation=isolation)
+                   if isolation is not None else fabric._capsule_system_context(capsule))
+    else:
+        context = None
     if hasattr(runtime, "_routed_prompt"):
         prompt = runtime._routed_prompt("chat", executor, (), system_context=context)
     else:
