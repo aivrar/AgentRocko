@@ -41,8 +41,8 @@
       "evidence": [
         {
           "path": "packaging/linux/setup.sh",
-          "bytes": 14739,
-          "sha256": "2d3a5c79d60ab67897006b030e9007bf1c8784879d191e82b699fd0d39455e6c",
+          "bytes": 14756,
+          "sha256": "ec49fe2804a8980236cd4479a0ba909ba138a8699e5f080c38176317a1e2b4df",
           "role": "Linux base-image exact package and executable verification authority"
         },
         {

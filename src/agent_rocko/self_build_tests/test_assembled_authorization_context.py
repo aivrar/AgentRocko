@@ -77,15 +77,15 @@ class AssembledAuthorizationContextTests(unittest.TestCase):
         self.assertTrue(first.messages[0].content.startswith(text + '\n\n'))
 
     def test_individual_role_and_skill_instruction_limits_remain_strict(self):
-        for length in (16 * 1024, 16 * 1024 + 1):
-            for kind in ('role', 'skill'):
+        for kind, limit in (('role', 32 * 1024), ('skill', 32 * 1024)):
+            for length in (limit, limit + 1):
                 with self.subTest(length=length, kind=kind):
                     def construct():
                         if kind == 'role':
                             return HarnessRoleProfile('worker.limit', '1.0.0', 'x' * length, ())
                         return HarnessSkill('limit.skill', '1.0.0', 'Description',
                                             'x' * length, ('worker.limit',))
-                    if length == 16 * 1024:
+                    if length == limit:
                         self.assertEqual(len(construct().instructions), length)
                     else:
                         with self.assertRaises(ValueError):

@@ -180,7 +180,9 @@ def build_rocko_apps_application_service_bindings(
         try:
             if not isinstance(payload, Mapping):
                 raise RockoAppError("apps.invalid_request", "request must be an object")
-            action = str(payload.get("action") or "").strip()
+            action = payload.get("action")
+            if not isinstance(action, str) or action not in APPS_ACTION_NAMES:
+                raise RockoAppError("apps.action_unsupported", f"Unsupported apps action: {action!r}")
             principal_id = str(context.principal.principal_id or "local")
 
             if action in {"preflight", "install_preview"}:

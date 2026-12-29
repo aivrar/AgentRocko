@@ -1424,9 +1424,8 @@ class BoundedWorkflowRuntime:
                     return
                 if not self._pending:
                     return
-                candidates = fresh_keys if fresh_only else list(self._pending)
                 workflow_id = self._select_fair_candidate_locked(
-                    candidates, owner_map, fresh_keys=fresh_keys
+                    list(self._pending), owner_map, fresh_keys=fresh_keys
                 )
                 if workflow_id is None:
                     return

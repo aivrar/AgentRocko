@@ -210,9 +210,11 @@ def test_windows_guardian_is_small_native_and_whole_product_replacement_is_bound
     assert "unregister_wsl" in guardian
     assert "recover_wsl_backup" in guardian
     assert "cmd.exe" not in guardian
-    # One fixed ownership check runs PowerShell before any disk is attached. Nothing else does.
-    assert guardian.lower().count("powershell") == 1
-    assert 'include_str!("wsl_owner.ps1")' in guardian
+    # One fixed ownership check runs absolute System32 PowerShell before any disk is attached. Nothing else does.
+    assert 'command::new("powershell' not in guardian.lower()
+    assert "windows_seam::system_powershell()" in guardian
+    assert guardian.count("powershell_command(") <= 1
+    assert guardian.count('include_str!("wsl_owner.ps1")') == 1
     assert "shell=True" not in replacement
     assert "INSTALLED_PRODUCT_ENVELOPE_PATHS" in replacement
     assert "promotion_performed: bool = False" in replacement

@@ -105,18 +105,19 @@ class ParentOwnedPreparationRunner:
             finally:
                 if installed_sigterm:
                     signal.signal(signal.SIGTERM, previous_sigterm)
+                pid = getattr(process, "pid", None)
                 if process.poll() is None:
-                    if use_new_session:
+                    if use_new_session and pid is not None:
                         try:
-                            os.killpg(process.pid, signal.SIGKILL)
+                            os.killpg(pid, signal.SIGKILL)
                         except OSError:
                             process.kill()
                     else:
                         process.kill()
-                elif use_new_session:
+                elif use_new_session and pid is not None:
                     # Also sweep any surviving grandchildren in the child's process group.
                     try:
-                        os.killpg(process.pid, signal.SIGKILL)
+                        os.killpg(pid, signal.SIGKILL)
                     except OSError:
                         pass
                 process.wait(timeout=2)

@@ -514,12 +514,15 @@ class PinnedHttpsWebTransport:
                         "User-Agent": target.user_agent or DEFAULT_MEDIATED_WEB_USER_AGENT,
                     },
                 )
-                resolved.append(connection.connected_address or addresses[0])
+                resolved.append(
+                    getattr(connection, "connected_address", None) or addresses[0]
+                )
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise MediatedWebRequestError("bounded HTTPS request timed out")
-                if connection.sock is not None:
-                    connection.sock.settimeout(remaining)
+                sock = getattr(connection, "sock", None)
+                if sock is not None:
+                    sock.settimeout(remaining)
                 response = connection.getresponse()
                 if response.status in _REDIRECT_STATUSES:
                     location = response.getheader("Location")

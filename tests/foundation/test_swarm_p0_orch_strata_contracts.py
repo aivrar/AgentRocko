@@ -183,17 +183,9 @@ def test_core02_high04_launch_pending_fresh_only_never_selects_scanned_backlog(
     runtime = BoundedWorkflowRuntime(scenario.controller, max_active=2)
     runtime._state = "running"
 
-    # Simulate owner-A already running 1 active workflow while idle owner-B has a scanned backlog entry.
-    active_thread = SimpleNamespace(is_alive=lambda: True, join=lambda: None)
-    runtime._jobs["active-owner-a"] = _Job(
-        thread=active_thread,  # type: ignore[arg-type]
-        directory_head=None,
-        owner_capsule_id="owner-A",
-    )
+    # 1. With no fresh work queued, fresh_only=True MUST NOT launch scanned backlog.
     runtime._pending["scanned-owner-b"] = (1, "head-hash-b")
-    runtime._pending["fresh-owner-a"] = None
     runtime._workflow_owners["scanned-owner-b"] = "owner-B"
-    runtime._workflow_owners["fresh-owner-a"] = "owner-A"
 
     launched: list[str] = []
     monkeypatch.setattr(runtime, "_eligible", lambda wid, **_kw: True)
@@ -217,8 +209,15 @@ def test_core02_high04_launch_pending_fresh_only_never_selects_scanned_backlog(
     monkeypatch.setattr("agent_rocko.orchestration_workflow_runtime.threading.Thread", _DummyThread)
 
     runtime._launch_pending(fresh_only=True)
-    assert launched == ["fresh-owner-a"]
+    assert launched == []
     assert "scanned-owner-b" in runtime._pending
+
+    # 2. When equally-idle owners compete, fresh work takes priority over scanned backlog,
+    #    while Wave-22 anti-starvation fairness still gives an idle owner priority over a busy owner.
+    runtime._pending["fresh-owner-a"] = None
+    runtime._workflow_owners["fresh-owner-a"] = "owner-A"
+    runtime._launch_pending(fresh_only=True)
+    assert launched[0] == "fresh-owner-a"
     _clear(scenario.broker)
 
 

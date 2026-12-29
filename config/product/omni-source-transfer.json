@@ -29,7 +29,7 @@
     {
       "path": "engines/omni/server/ace_step_loaders.py",
       "donor_sha256": "adc1417e6e77b5c61cfe930714c7d5e1aafacc9490678e48d4f6b30c37ca6cd5",
-      "ar_sha256": "6663ae32856137cd3d098a0552e02e6ec635578e561695cffce4cbd2f8588322",
+      "ar_sha256": "0e1e64e444ea25a81c6805cf635543d954a0c0995cd826a8eb2babf65f20d38b",
       "transfer": "adapted"
     },
     {
@@ -41,13 +41,13 @@
     {
       "path": "engines/omni/server/omni_worker.py",
       "donor_sha256": "52254aef794090ed49d1eda96c99a96726213bb4d868c5012578f5426b9d9fe5",
-      "ar_sha256": "c1c168f7b669f567815a359412da12ce10e8bf64f1b988e3c17c252b43563261",
+      "ar_sha256": "822a10bf78274a83b30b321dea63026d622ab98f4151e1520fb752fe53e8dc2c",
       "transfer": "adapted"
     },
     {
       "path": "engines/omni/server/moss_tts_loaders.py",
       "donor_sha256": "0a6f97107bdf29e9e826b6f09b97c1df9692a4c36f6dae11a98a8007d18977bc",
-      "ar_sha256": "14b51fa58c6c6ce59d1be4eb44bc7327f462ba9c1328989884ee6d21b8d1323d",
+      "ar_sha256": "7ee2c647337ec2b1fb469e1a7554c0770701d5899fa31721fe36b68cd8ca8487",
       "transfer": "adapted"
     },
     {

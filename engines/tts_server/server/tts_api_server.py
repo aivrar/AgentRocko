@@ -3412,7 +3412,8 @@ def _generate_srt_in_pipeline(audio_path: Path, job_dir: Path, stem: str,
     completed = False
     try:
         headers = {}
-        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        _os_mod = globals().get("os")
+        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
         if worker_token:
             headers["X-AR-Worker-Token"] = worker_token
         with httpx.Client(timeout=600.0) as client:
@@ -5332,7 +5333,8 @@ async def transcribe_generic(req: TranscribeRequestBody):
     completed = False
     try:
         headers = {}
-        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        _os_mod = globals().get("os")
+        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
         if worker_token:
             headers["X-AR-Worker-Token"] = worker_token
         async with httpx.AsyncClient(timeout=600.0) as client:
@@ -5351,7 +5353,7 @@ async def transcribe_generic(req: TranscribeRequestBody):
             payload = resp.json()
             completed = True
             return payload
-    except httpx.HTTPError as e:
+    except getattr(httpx, "HTTPError", OSError) as e:
         raise HTTPException(status_code=502, detail=f"Whisper worker call failed: {e}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")
@@ -5577,7 +5579,8 @@ async def transcribe_upload(
         worker_start_token = getattr(worker, "process_start_token", None)
         worker_job = getattr(worker, "current_job", None) or "transcribe"
         headers = {}
-        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        _os_mod = globals().get("os")
+        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
         if worker_token:
             headers["X-AR-Worker-Token"] = worker_token
         async with httpx.AsyncClient(timeout=600.0) as client:
@@ -5598,7 +5601,7 @@ async def transcribe_upload(
             return payload
     except HTTPException:
         raise
-    except httpx.HTTPError as e:
+    except getattr(httpx, "HTTPError", OSError) as e:
         raise HTTPException(status_code=502, detail=f"Whisper worker call failed: {e}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")
@@ -5638,7 +5641,8 @@ async def transcribe_voice(filename: str, size: str = "base",
 
     try:
         headers = {}
-        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        _os_mod = globals().get("os")
+        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
         if worker_token:
             headers["X-AR-Worker-Token"] = worker_token
         async with httpx.AsyncClient(timeout=600.0) as client:
@@ -6779,7 +6783,8 @@ async def generate_job_srt(job_id: str, req: JobSrtRequest = JobSrtRequest()):
     completed = False
     try:
         headers = {}
-        worker_token = os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        _os_mod = globals().get("os")
+        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
         if worker_token:
             headers["X-AR-Worker-Token"] = worker_token
         async with httpx.AsyncClient(timeout=600.0) as client:
@@ -6796,7 +6801,7 @@ async def generate_job_srt(job_id: str, req: JobSrtRequest = JobSrtRequest()):
             resp.raise_for_status()
             result = resp.json()
             completed = True
-    except httpx.HTTPError as e:
+    except getattr(httpx, "HTTPError", OSError) as e:
         raise HTTPException(status_code=502, detail=f"Whisper worker call failed: {e}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")

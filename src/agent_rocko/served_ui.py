@@ -3121,8 +3121,23 @@ def make_server(
                         extra_headers=_UI_RESPONSE_HEADERS,
                     )
                 if path.startswith("/apps/"):
-                    if not self._allow_legacy_request(mutation=False):
-                        return None
+                    try:
+                        peer_is_loopback = ipaddress.ip_address(
+                            str(self.client_address[0]).split("%", 1)[0]
+                        ).is_loopback
+                    except ValueError:
+                        peer_is_loopback = False
+                    if not peer_is_loopback:
+                        return self._json(
+                            HTTPStatus.FORBIDDEN,
+                            {"error": "Rocko Apps are local-only"},
+                        )
+                    req_host = (self.headers.get("Host") or "").strip().casefold()
+                    if ui_adapter is not None and req_host not in ui_adapter.allowed_hosts:
+                        return self._json(
+                            HTTPStatus.FORBIDDEN,
+                            {"error": "Invalid Rocko App request host"},
+                        )
                     if rocko_apps_host is None:
                         return self._json(
                             HTTPStatus.NOT_FOUND,
@@ -3134,6 +3149,23 @@ def make_server(
                         return self._json(
                             HTTPStatus.FORBIDDEN,
                             {"error": "Rocko Apps must be opened inside Agent Rocko Canvas"},
+                        )
+                    req_origin = (self.headers.get("Origin") or "").strip().lower()
+                    allowed_origins_lower = (
+                        {o.lower() for o in ui_adapter.allowed_origins}
+                        if ui_adapter is not None
+                        else set()
+                    )
+                    if req_origin and req_origin != "null" and req_origin not in allowed_origins_lower:
+                        return self._json(
+                            HTTPStatus.FORBIDDEN,
+                            {"error": "Cross-origin Rocko App asset requests are forbidden"},
+                        )
+                    fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+                    if fetch_site == "cross-site" and fetch_dest in {"", "empty", "iframe"}:
+                        return self._json(
+                            HTTPStatus.FORBIDDEN,
+                            {"error": "Cross-site Rocko App requests are forbidden"},
                         )
                     remainder = path[len("/apps/"):]
                     parts = remainder.split("/", 1)
@@ -3160,8 +3192,8 @@ def make_server(
                             {"error": safe_msg},
                         )
                     # SEC-1 & SEC-9: derive loopback origin dynamically from the allowlisted Host
-                    # (already validated by _allow_legacy_request against ui_adapter.allowed_hosts),
-                    # supporting 127.0.0.1, localhost, and [::1] without leaking cross-origin assets.
+                    # (supporting 127.0.0.1, localhost, and [::1]) while allowing sandboxed
+                    # opaque ("null") canvas iframe subresources to load safely.
                     bound_port = getattr(self.server, "server_port", port)
                     bound_host = host if host not in ("0.0.0.0", "::", "") else "127.0.0.1"
                     formatted_bound = (
@@ -3170,13 +3202,12 @@ def make_server(
                         else bound_host
                     )
                     scheme = "https" if tls_context is not None else "http"
-                    req_host = (self.headers.get("Host") or "").strip().casefold()
                     if ui_adapter is not None and req_host in ui_adapter.allowed_hosts:
                         app_origin = f"{scheme}://{req_host}"
                     else:
                         app_origin = f"{scheme}://{formatted_bound}:{bound_port}"
                     app_prefix = f"{app_origin}/apps/{app_id}/"
-                    app_headers = (
+                    app_headers_list = [
                         ("Cache-Control", "no-store"),
                         (
                             "Content-Security-Policy",
@@ -3189,14 +3220,17 @@ def make_server(
                             "connect-src 'none'; object-src 'none'; "
                             "base-uri 'none'; frame-ancestors 'self'; form-action 'none'",
                         ),
-                        ("Cross-Origin-Resource-Policy", "same-origin"),
+                        ("Cross-Origin-Resource-Policy", "cross-origin"),
                         ("Cross-Origin-Opener-Policy", "same-origin"),
                         ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
                         ("Referrer-Policy", "no-referrer"),
                         ("X-Content-Type-Options", "nosniff"),
                         ("X-Frame-Options", "SAMEORIGIN"),
                         ("Vary", "Origin"),
-                    )
+                    ]
+                    if req_origin == "null":
+                        app_headers_list.append(("Access-Control-Allow-Origin", "null"))
+                    app_headers = tuple(app_headers_list)
                     return self._send(
                         HTTPStatus.OK,
                         body,

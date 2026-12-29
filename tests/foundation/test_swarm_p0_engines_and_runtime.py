@@ -748,7 +748,7 @@ def test_core11_h02_python_environment_use_repair_staleness_guard(monkeypatch, t
         lambda root: {"environment": "new-healthy-env", "groups": ["core"]},
     )
 
-    act = peu.Activation(environ={})
+    act = peu.Activation(environ={"AR_STATE_ROOT": str(tmp_path / "state")})
     ran: list[bool] = []
     monkeypatch.setattr(act, "_run_locked", lambda *a, **k: ran.append(True))
 

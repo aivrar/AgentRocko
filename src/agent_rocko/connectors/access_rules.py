@@ -183,7 +183,7 @@ def scoped_arguments(connection: Mapping[str, Any], caller: ConnectorCaller, pro
                 raise ConnectorPolicyError('owner/repo must name the upstream repository targeted')
             owner, repo = target_owner, target_repo
         if operation in GITHUB_ACCOUNT_WRITE_OPERATIONS:
-            if not caller.local_ui and not (rules['allow_all_repositories'] and not allowed):
+            if not caller.local_ui:
                 raise ConnectorPolicyError('This account-wide operation cannot be limited to allowed repositories')
         else:
             if (writing or allowed) and operation not in GITHUB_REPOSITORY_OPERATIONS:

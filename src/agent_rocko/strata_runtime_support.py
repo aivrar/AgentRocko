@@ -329,7 +329,7 @@ def _compiled_cuda_archs(root: Path | None) -> set[int]:
     return archs
 
 
-def hardware(gpu, *, root: Path | None = None):
+def hardware(gpu, root: Path | None = None):
     if not gpu or ',' in gpu:
         raise ValueError("Strata requires one AR-selected physical NVIDIA GPU UUID")
     r=subprocess.run(['nvidia-smi','-i',gpu,'--query-gpu=uuid,compute_cap,memory.total,driver_version',
@@ -388,7 +388,7 @@ def main():
     def interrupted(_signal,_frame):raise InterruptedError('Strata preparation cancelled')
     signal.signal(signal.SIGTERM,interrupted);signal.signal(signal.SIGINT,interrupted)
     root=Path(__file__).resolve().parent;source=root/'source'
-    total=hardware(os.environ.get('CUDA_VISIBLE_DEVICES',''), root=root)
+    total=hardware(os.environ.get('CUDA_VISIBLE_DEVICES',''), root)
     prepared=prepare(Path(args.native),Path(args.companion),Path(args.draft) if args.draft else None,
         args.native_name,Path(args.prepared_cache),args.source_identity,args.draft_identity,source)
     q4_lite=_use_q4_lite(args,prepared,root)

@@ -625,17 +625,25 @@ def test_served_ui_tts_proxy_traversal_headers_and_apps_localhost_csp(tmp_path: 
         assert hdrs["x-frame-options"] == "DENY"
         assert "sandbox" in hdrs["content-security-policy"]
 
-        # 2. /apps/ works on localhost:<port> and derives localhost in CSP script-src
+        # 2. /apps/ works on localhost:<port>, derives localhost in CSP script-src,
+        # and supports opaque null-origin sandboxed canvas subresources safely
         st, hdrs, _ = _raw_get(
             "/apps/rocko-app-manager/",
             {"Host": f"localhost:{port}", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-origin"},
         )
         assert st == 200
         assert f"script-src http://localhost:{port}/apps/rocko-app-manager/;" in hdrs["content-security-policy"]
-        assert hdrs["cross-origin-resource-policy"] == "same-origin"
+        assert hdrs["cross-origin-resource-policy"] == "cross-origin"
         assert "access-control-allow-origin" not in hdrs
 
-        # 3. /apps/ rejects cross-site, Origin: null, and DNS-rebinding Host headers
+        st, hdrs, _ = _raw_get(
+            "/apps/rocko-app-manager/app.js",
+            {"Host": f"localhost:{port}", "Origin": "null", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "script"},
+        )
+        assert st == 200
+        assert hdrs["access-control-allow-origin"] == "null"
+
+        # 3. /apps/ rejects external origins, cross-site fetch/iframe, and DNS-rebinding Host headers
         for bad_headers in (
             {"Host": "evil.example:10190", "Sec-Fetch-Dest": "iframe"},
             {"Host": f"127.0.0.1:{port}", "Origin": "null", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "empty"},
@@ -839,8 +847,9 @@ def test_connector_write_tools_update_id_and_oauth_https_validation(tmp_path: Pa
         }
     }
     for op in ("mark_notification_thread_read", "mark_notification_thread_done"):
-        scoped_arguments(gh_all_conn, ConnectorCaller("capsule/rocko"), "github", op, "write", {"thread_id": 1})
         scoped_arguments(gh_scoped_conn, ConnectorCaller("first-party-ui:1", local_ui=True), "github", op, "write", {"thread_id": 1})
+        with pytest.raises(ConnectorPolicyError):
+            scoped_arguments(gh_all_conn, ConnectorCaller("capsule/rocko"), "github", op, "write", {"thread_id": 1})
         with pytest.raises(ConnectorPolicyError):
             scoped_arguments(gh_scoped_conn, ConnectorCaller("capsule/rocko"), "github", op, "write", {"thread_id": 1})
 

@@ -38,6 +38,7 @@ def test_wheel_record_absence_or_ambiguity_is_still_refused(monkeypatch, files):
 
 
 def test_installed_wheel_still_verifies_its_exact_record(monkeypatch):
+    monkeypatch.delenv('AR_STATE_ROOT', raising=False)
     _metadata(monkeypatch, [Path('agent_rocko-1.dist-info/RECORD')])
     calls = []
     def verify(*args):

@@ -1,4 +1,5 @@
 """Finite local-preview and opt-in unrestricted browser authority, tied to the owning task or wake."""
+from collections.abc import Mapping
 import hashlib
 import json
 import uuid
@@ -41,16 +42,16 @@ def _verify_session_lineage(fabric, context, payload, reserved_hashes, *, requir
         principal=ApplicationPrincipal.internal(context.principal.principal_id, ('browser:control',)),
     )
     result = registry.invoke('browser.control', read_context, {'action': 'session.list'})
-    if not result.ok or not isinstance(result.result, dict):
+    if not result.ok or not isinstance(result.result, Mapping):
         return False
     sessions = result.result.get('sessions')
-    if not isinstance(sessions, list):
+    if not isinstance(sessions, (list, tuple)):
         return False
     session = next(
         (
             s
             for s in sessions
-            if isinstance(s, dict) and s.get('session_id') == payload.get('session_id')
+            if isinstance(s, Mapping) and s.get('session_id') == payload.get('session_id')
         ),
         None,
     )
