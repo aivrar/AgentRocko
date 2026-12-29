@@ -1261,7 +1261,9 @@ class _Connection:
             return
         try:
             wait = max(0.0, timeout)
-            if hasattr(select, "poll"):
+            if hasattr(select, "poll") and (
+                isinstance(self.socket, int) or callable(getattr(self.socket, "fileno", None))
+            ):
                 poller = select.poll()
                 poller.register(self.socket, select.POLLIN)
                 ready = bool(poller.poll(max(1, int(wait * 1000)) if wait > 0 else 0))

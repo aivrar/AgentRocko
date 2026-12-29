@@ -51,6 +51,9 @@ def test_job_tool_server_read_uses_poll_when_available(monkeypatch):
             return [(sock, 1)]
 
     class _FakeSocket:
+        def fileno(self):
+            return 2048
+
         def recv(self, n):
             return b'{"ok":true}\n'
 

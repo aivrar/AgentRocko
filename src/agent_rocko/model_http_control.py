@@ -19,7 +19,7 @@ import time
 def _wait_socket_io(active, *, reading: bool, timeout: float) -> bool:
     """Wait for socket readiness without Linux select() FD_SETSIZE (1024) limits."""
     wait = max(0.0, timeout)
-    if hasattr(select, "poll"):
+    if hasattr(select, "poll") and (isinstance(active, int) or callable(getattr(active, "fileno", None))):
         poller = select.poll()
         mask = select.POLLIN if reading else (select.POLLOUT | select.POLLERR | select.POLLHUP)
         poller.register(active, mask)
