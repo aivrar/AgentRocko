@@ -554,7 +554,7 @@ def test_creative_effect_workflow_fails_closed_after_revocation_or_expiry(
     tmp_path, monkeypatch, failure_kind
 ):
     scenario, runtime, authority, calls = _setup_creative_scenario(tmp_path)
-    granted = authority.grant(
+    authority.grant(
         permissions.USER,
         capsule_id="rocko",
         request_id="requirements-user",
