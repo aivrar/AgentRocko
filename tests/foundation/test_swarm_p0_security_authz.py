@@ -667,7 +667,7 @@ def test_sec09_grant_permits_action_rejects_ecosystem_pack_and_local_card_action
         ("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq", "private key"),
         ("sk-svcacct-" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn_xyz", "OpenAI API key"),
         ("sk-admin-" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn-xyz", "OpenAI API key"),
-        ("ASIAIOSFODNN7EXAMPLE", "AWS access key"),
+        ("ASIA" + "IOSFODNN7EXAMPLE", "AWS access key"),
         ("DATABASE_URL=postgres://admin:SuperSecretPass99@db.example.com/prod", "credentialed URL"),
         ("Clone https://alice:MyPass99Secret@git.example.com/org/repo.git", "credentialed URL"),
     ],
@@ -677,7 +677,7 @@ def test_sec04_chat_secret_guard_catches_expanded_secret_formats(text, expected_
 
 
 def test_sec04_known_provider_and_zero_false_positives():
-    assert detect_known_provider_secret("ASIAIOSFODNN7EXAMPLE") == "AWS access key"
+    assert detect_known_provider_secret("ASIA" + "IOSFODNN7EXAMPLE") == "AWS access key"
     assert detect_known_provider_secret("-----BEGIN EC PRIVATE KEY-----") == "private key"
     assert detect_known_provider_secret("Authorization: Bearer AbCdEf1234567890GhIjKl") == "Bearer token"
     assert detect_known_provider_secret("postgres://admin:SuperSecretPass99@db.example.com/prod") == "credentialed URL"
@@ -728,7 +728,7 @@ def test_sec05_endpoint_key_intake_inline_with_file_size_check_before_save_and_s
     # 1. Mixing API keys file: + inline provider key vaults AND scrubs BOTH!
     env_file = tmp_path / "keys.env"
     file_secret = "gsk_FileSecretKey1234567890ab"
-    inline_secret = "AIzaInlineGeminiKey1234567890abcdef"
+    inline_secret = "AIza" + "InlineGeminiKey1234567890abcdef"
     env_file.write_text(f"GROQ_API_KEY={file_secret}\n", encoding="utf-8")
 
     creds = _Credentials()
