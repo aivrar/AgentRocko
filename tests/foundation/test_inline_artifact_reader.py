@@ -185,3 +185,19 @@ def test_exited_reader_threads_do_not_leak_sqlite_connections(tmp_path):
     assert len(store._inline._reader_dbs) <= 1
     store._inline.close()
     assert len(store._inline._reader_dbs) == 0
+
+
+def test_temporary_inline_tables_close_reader_handles_on_gc_without_cycle(tmp_path):
+    import gc
+    import weakref
+
+    good = _inline(tmp_path, b'{"ephemeral": "ok"}')
+    refs = []
+    for _ in range(25):
+        store = ImmutableHarnessArtifactStore(tmp_path)
+        assert store._inline._verified.wait(2.0)
+        assert store.read(good) == b'{"ephemeral": "ok"}'
+        refs.append(weakref.ref(store._inline))
+        del store
+    gc.collect()
+    assert all(r() is None for r in refs)

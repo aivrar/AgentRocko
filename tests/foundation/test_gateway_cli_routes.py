@@ -297,3 +297,18 @@ def test_more_than_five_clamped_routes_keep_the_notice_within_its_contract_limit
     owner = GatewayCliRoutes(tmp_path, installed=lambda t: True, adapter_factory=lambda *args: None)
     notice = owner.snapshot()["configuration_error"]
     assert "and 1 more" in notice and len(notice) <= 512
+
+
+def test_guided_sign_in_clears_stale_provider_route_cooling_lockout(tmp_path, no_role_roots, monkeypatch):
+    from agent_rocko import model_route_cooling
+
+    monkeypatch.setattr(model_route_cooling, "_path", None)
+    monkeypatch.setattr(model_route_cooling, "_seen", None)
+    monkeypatch.setattr(model_route_cooling, "_rows", {})
+    monkeypatch.setattr(model_route_cooling, "_unsaved", [])
+    model_route_cooling.use_path(tmp_path / "harness" / "route-state.json")
+    model_route_cooling.mark_out("anthropic.claude-sdk", reason="account")
+    assert model_route_cooling.left("anthropic.claude-sdk") > 0
+    owner = GatewayCliRoutes(tmp_path, installed=lambda t: True, adapter_factory=lambda *args: None)
+    owner.signed_in("claude_agent_sdk", "worker")
+    assert model_route_cooling.left("anthropic.claude-sdk") == 0

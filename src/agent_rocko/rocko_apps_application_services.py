@@ -9,6 +9,7 @@ from .application_services import (
     ApplicationServiceContext,
     ApplicationServiceError,
 )
+from .model_read_bounds import MODEL_READ_BOUNDS, bounded_read, take_bound_fields
 from .rocko_apps_contracts import RockoAppError
 from .rocko_apps_host import RockoAppsHost
 
@@ -158,14 +159,27 @@ def build_rocko_apps_application_service_bindings(
                 return {"bundled_apps": host.list_bundled_apps()}
             if action:
                 raise RockoAppError("apps.invalid_request", f"Unsupported apps.read action: {action!r}")
-            _require_fields(payload, required=set(), optional={"action", "app_id", "since_revision"})
             if app_id:
+                _require_fields(payload, required=set(), optional={"action", "app_id", "since_revision"})
                 since_rev = _optional_int(payload.get("since_revision"), "since_revision")
                 return host.get_app(str(app_id), since_revision=since_rev)
+            stripped, bound_request = take_bound_fields(payload)
+            _require_fields(stripped, required=set(), optional={"action", "app_id", "since_revision"})
             listed = host.list_apps()
             if context.principal.remote:
                 listed = {k: v for k, v in listed.items() if k != "apps_root"}
-            return listed
+            model_read = context.mediated_workload_id is not None
+            try:
+                return bounded_read(
+                    MODEL_READ_BOUNDS[("apps.read", None)],
+                    listed,
+                    bound_request,
+                    model_read=model_read,
+                )
+            except LookupError as exc:
+                raise RockoAppError("apps.not_found", str(exc), status=404) from None
+            except ValueError as exc:
+                raise RockoAppError("apps.invalid_request", str(exc), status=400) from None
         except Exception as exc:
             raise _translate(exc) from None
 

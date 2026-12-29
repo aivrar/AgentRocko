@@ -290,6 +290,17 @@ def _capability_short(row, _answer):
             **_pick(row, ("authorized",))}
 
 
+def _app_short(row, _answer):
+    """apps.read: concise app listing without full JSON tool schemas (use app_id or item for full schemas)."""
+    tools = row.get("tools") if isinstance(row, Mapping) else None
+    return {
+        **_pick(row, ("app_id", "name", "title", "version", "description", "tier", "status",
+                      "enabled", "missing_components", "launch_url", "ui_entrypoint", "state_revision")),
+        **({"tool_names": [t["name"] for t in tools if isinstance(t, Mapping) and isinstance(t.get("name"), str)]}
+           if isinstance(tools, list) else {}),
+    }
+
+
 _ROUTES = ReadList("routes", ("routes",), "route_ref", _whole_row)  # Already the short list (routes, agent read).
 _STATUS_KEEP = ("schema_version", "view", "configuration_error", "revision", "catalog_fingerprint")
 
@@ -341,6 +352,13 @@ MODEL_READ_BOUNDS: dict[tuple[str, str | None], ReadBound] = {
     ("capabilities.discover", None): ReadBound(
         (ReadList("capabilities", ("capabilities",), "capability_id", _capability_short),),
         keep=("schema_version", "api_version")),
+    # Installed official Rocko Apps grow with every app + full JSON tool schemas (>64 KiB at 12+ apps).
+    ("apps.read", None): ReadBound(
+        (ReadList("apps", ("apps",), "app_id", _app_short),
+         ReadList("bundled_apps", ("bundled_apps",), "app_id", _app_short)),
+        keep=("apps_root", "next_cursor"),
+        words='Read one app with full tool schemas via {"app_id": "<app_id>"} or {"item": "<app_id>"}.',
+    ),
 }
 
 

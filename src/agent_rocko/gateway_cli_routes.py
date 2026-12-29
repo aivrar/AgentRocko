@@ -836,6 +836,10 @@ class GatewayCliRoutes:
                 prefs = pool.preferences(self._prefs)
                 prefs["automatic"].setdefault(transport + "/reviewer", True)
                 self._save_pool(self._manual, prefs)
+        provider_id = PROVIDERS.get(transport)
+        if provider_id:
+            from .model_route_cooling import clear
+            clear(provider_id)
 
     def _read_capacity(self):
         """cap1: the saved automatic capacities, {group: {"value", "clean", "full"}}. Missing, unreadable or of another

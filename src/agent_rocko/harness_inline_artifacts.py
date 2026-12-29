@@ -18,6 +18,7 @@ import stat
 import tempfile
 import threading
 import time
+import weakref
 
 try:
     import resource
@@ -70,7 +71,7 @@ class _ThreadReaderHandle:
     """Owns one thread-local read-only SQLite connection and closes it on thread exit."""
 
     def __init__(self, table: "InlineArtifactTable", tid: int, db: sqlite3.Connection) -> None:
-        self._table = table
+        self._table_ref = weakref.ref(table)
         self._tid = tid
         self.db: sqlite3.Connection | None = db
 
@@ -79,7 +80,9 @@ class _ThreadReaderHandle:
         if db is None:
             return
         self.db = None
-        self._table._detach_reader(self._tid, db)
+        table = self._table_ref()
+        if table is not None:
+            table._detach_reader(self._tid, db)
         _close_sqlite_quietly(db)
 
     def __del__(self) -> None:
@@ -440,6 +443,12 @@ class InlineArtifactTable:
         del old_readers
         for reader in readers:
             _close_sqlite_quietly(reader)
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def put(self, digest: str, content: bytes, *, ledger) -> bool:
         """Hold content as one row and return True. Equal content already held returns True; different bytes under

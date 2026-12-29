@@ -626,3 +626,66 @@ def test_self_build_manage_read_tool_filters_actions_to_read_only_allowlist(tmp_
         assert "propose" not in res["result"]["actions"]
         assert "qualify" not in res["result"]["actions"]
         assert "review_summary" not in res["result"]["actions"]
+
+
+def test_apps_read_bounds_large_app_catalog_for_mediated_models_only(tmp_path):
+    from agent_rocko.rocko_apps_application_services import build_rocko_apps_application_service_bindings
+
+    big_schema = {
+        "type": "object",
+        "properties": {f"param_{j}": {"type": "string", "description": "d" * 180} for j in range(12)},
+    }
+    apps = [
+        {
+            "app_id": f"rocko-app-{i:02d}",
+            "name": f"Rocko App {i:02d}",
+            "title": f"Rocko App {i:02d}",
+            "version": "0.1.0",
+            "description": f"Official app {i:02d}",
+            "tier": "tier2",
+            "status": "ready",
+            "enabled": True,
+            "missing_components": [],
+            "launch_url": f"/apps/rocko-app-{i:02d}/",
+            "ui_entrypoint": "ui/index.html",
+            "state_revision": 1,
+            "tools": [
+                {"name": f"tool_{t}", "description": "t" * 120, "input_schema": big_schema}
+                for t in range(4)
+            ],
+        }
+        for i in range(16)
+    ]
+
+    class _FakeAppsHost:
+        def list_apps(self):
+            return {"apps_root": str(tmp_path / "apps"), "apps": copy.deepcopy(apps), "bundled_apps": [], "next_cursor": None}
+
+        def get_app(self, app_id, *, since_revision=None):
+            return next(a for a in apps if a["app_id"] == app_id)
+
+    apps_read = {
+        b.capability_id: b for b in build_rocko_apps_application_service_bindings(_FakeAppsHost())
+    }["apps.read"]
+
+    ui_full = apps_read.handler(_context("apps:read"), {})
+    assert _size(ui_full) > MAX_MEDIATED_TOOL_RESULT_BYTES
+    assert "pages" not in ui_full and len(ui_full["apps"]) == 16
+
+    model_bounded = apps_read.handler(_model(_context("apps:read")), {})
+    assert _size(model_bounded) <= READ_ANSWER_BYTES
+    assert _size(_envelope(model_bounded)) <= MAX_MEDIATED_TOOL_RESULT_BYTES
+    assert model_bounded["view"] == "bounded"
+    page = model_bounded["pages"]["apps"]
+    assert page["total"] == 16 and len(page["items"]) == 16 and page["next_offset"] is None
+    assert page["items"][0]["app_id"] == "rocko-app-00"
+    assert page["items"][0]["tool_names"] == ["tool_0", "tool_1", "tool_2", "tool_3"]
+    assert "tools" not in page["items"][0]
+
+    one_item = apps_read.handler(_model(_context("apps:read")), {"item": "rocko-app-07"})
+    assert one_item["view"] == "item"
+    assert one_item["items"][0]["app_id"] == "rocko-app-07"
+    assert len(one_item["items"][0]["tools"]) == 4
+
+    by_id = apps_read.handler(_model(_context("apps:read")), {"app_id": "rocko-app-07"})
+    assert by_id["app_id"] == "rocko-app-07" and len(by_id["tools"]) == 4
