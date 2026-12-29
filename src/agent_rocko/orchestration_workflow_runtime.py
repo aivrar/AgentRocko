@@ -194,6 +194,7 @@ class _Job:
     lease_rejected: bool = False  # Its own thread ended on GlobalResourceLeaseRejected.
     lease_unavailable: bool = False  # Its own thread ended on HarnessExecutionLeaseUnavailable.
     recheck_on_exit: bool = False  # Fresh intent can arrive after the driver's last read.
+    finished: threading.Event = field(default_factory=threading.Event)  # Set at worker exit before waking dispatcher.
 
 
 class BoundedWorkflowRuntime:
@@ -1373,10 +1374,15 @@ class BoundedWorkflowRuntime:
         for _ in range(max(self.max_active, _PENDING_SCAN_LIMIT)):
             with self._lock:
                 dead = [(key, job) for key, job in self._jobs.items()
-                        if not job.thread.is_alive()]
-                for key, job in dead:
-                    job.thread.join()
-                    del self._jobs[key]
+                        if ((flag := getattr(job, "finished", None)) is not None and flag.is_set())
+                        or not job.thread.is_alive()]
+            for _, job in dead:
+                job.thread.join()
+            if dead:
+                with self._lock:
+                    for key, job in dead:
+                        if self._jobs.get(key) is job:
+                            del self._jobs[key]
             # Notify series only after thread exit, when job ownership is gone.
             # An earlier completion-time wake can race that release and force
             # the series to wait for an unrelated directory scan.
@@ -2120,6 +2126,9 @@ class BoundedWorkflowRuntime:
             if not is_cleanup:
                 self._halt()
         finally:
+            finished = getattr(job, "finished", None)
+            if finished is not None:
+                finished.set()
             self._wake.set()
 
 

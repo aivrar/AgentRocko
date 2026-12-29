@@ -132,6 +132,8 @@ class InlineArtifactTable:
                 self._reader_dbs.pop(tid, None)
 
     def _prune_dead_readers(self) -> None:
+        if not self._reader_dbs:
+            return
         live_ids = {t.ident for t in threading.enumerate() if t.ident is not None}
         stale: list[sqlite3.Connection] = []
         with self._reader_lock:

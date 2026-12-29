@@ -701,3 +701,41 @@ def test_discovery_reports_corrupt_artifact_and_advances_without_mutations(
     } == before
     assert runtime.completion(corrupt_id) is None
     assert runtime.completion(valid_id) is None
+
+
+def test_launch_pending_joins_finished_worker_before_next_scan(tmp_path):
+    from agent_rocko.orchestration_workflow_runtime import _Job
+
+    scenario = _Scenario(tmp_path, mode='approved')
+    runtime = BoundedWorkflowRuntime(scenario.controller, max_active=1)
+    exiting = threading.Event()
+    release_teardown = threading.Event()
+
+    def slow_teardown_worker():
+        job.finished.set()
+        exiting.set()
+        release_teardown.wait(2.0)
+
+    job = _Job()
+    job.thread = threading.Thread(target=slow_teardown_worker, daemon=True)
+    with runtime._lock:
+        runtime._state = 'running'
+        runtime._jobs['exiting-workflow'] = job
+    job.thread.start()
+    assert exiting.wait(2.0)
+    assert job.thread.is_alive()
+
+    timer = threading.Timer(0.05, release_teardown.set)
+    timer.start()
+    try:
+        started = time.monotonic()
+        runtime._launch_pending()
+        elapsed = time.monotonic() - started
+    finally:
+        timer.cancel()
+        release_teardown.set()
+        job.thread.join(timeout=2.0)
+
+    assert not job.thread.is_alive()
+    assert 'exiting-workflow' not in runtime._jobs
+    assert elapsed < 1.0
