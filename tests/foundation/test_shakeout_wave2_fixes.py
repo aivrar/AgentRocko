@@ -12,7 +12,6 @@ from unittest import mock
 from agent_rocko import comfy_preview
 from agent_rocko.api_contracts import load_api_examples
 from agent_rocko.comfy_api import ComfyPrivateInstance
-from agent_rocko.rocko_apps_host import RockoAppsHost
 
 
 class RockoAppsListSizeCacheTests(unittest.TestCase):
@@ -65,9 +64,10 @@ class RockoAppsListSizeCacheTests(unittest.TestCase):
             bundled_root.mkdir(parents=True, exist_ok=True)
             app_dir = self._write_app(apps_root, "demo-cache")
 
-            host = RockoAppsHost(apps_root=apps_root, bundled_root=bundled_root)
-            calls: list[Path] = []
             import agent_rocko.rocko_apps_host as rah
+
+            host = rah.RockoAppsHost(apps_root=apps_root, bundled_root=bundled_root)
+            calls: list[Path] = []
 
             real_walk = rah._directory_size_bytes
 

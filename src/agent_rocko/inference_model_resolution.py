@@ -57,7 +57,7 @@ MAX_HUGGINGFACE_FILE_RECEIPT_BYTES = 64 * 1024
 MAX_RUNTIME_EXECUTABLE_BYTES = 512 * 1024 * 1024
 HUGGINGFACE_FILE_PROOF_TTL_SECONDS = 300
 HUGGINGFACE_FILE_METADATA_MARGIN_NS = 2_000_000_000
-_HASH_CHUNK_BYTES = 4 * 1024 * 1024
+_HASH_CHUNK_BYTES = 1024 * 1024
 _IN_PROCESS_RUNTIME_CACHE_LIMIT = 8
 _IN_PROCESS_SNAPSHOT_CACHE_LIMIT = 8
 _VERIFICATION_CONCURRENCY = threading.BoundedSemaphore(2)
@@ -154,6 +154,14 @@ def _acquire_verification_slot(
         yield
     finally:
         _VERIFICATION_CONCURRENCY.release()
+
+
+def _flight_table(owner: Any, attr: str) -> dict[Any, _InFlight]:
+    table = getattr(owner, attr, None)
+    if table is None:
+        table = {}
+        setattr(owner, attr, table)
+    return table
 
 
 def _single_flight_run(
@@ -737,7 +745,7 @@ class InferenceRuntimeResolver:
                         python_pack_manager=self.optional_releases.pack_manager(selected["scope_id"]))
                     resolver._python_runtime_cache = self._python_runtime_cache
                     resolver._python_runtime_lock = self._python_runtime_lock
-                    resolver._python_runtime_in_flight = self._python_runtime_in_flight
+                    resolver._python_runtime_in_flight = _flight_table(self, "_python_runtime_in_flight")
                     if cancel_check is None:
                         return resolver.resolve(configuration)
                     return resolver.resolve(configuration, cancel_check=cancel_check)
@@ -821,7 +829,7 @@ class InferenceRuntimeResolver:
 
             _verified, _identities = _single_flight_run(
                 self._python_runtime_lock,
-                self._python_runtime_in_flight,
+                _flight_table(self, "_python_runtime_in_flight"),
                 key,
                 _verify_pack,
                 cancel_check=cancel_check,
@@ -892,7 +900,7 @@ class InferenceRuntimeResolver:
 
             _verified, identity_cache = _single_flight_run(
                 self._python_runtime_lock,
-                self._python_runtime_in_flight,
+                _flight_table(self, "_python_runtime_in_flight"),
                 cache_key,
                 _verify_isolated,
                 cancel_check=cancel_check,
@@ -1553,7 +1561,7 @@ class InferenceModelResolver:
 
         return _single_flight_run(
             self._file_lock,
-            self._file_in_flight,
+            _flight_table(self, "_file_in_flight"),
             flight_key,
             work,
             cancel_check=cancel_check,
@@ -1645,7 +1653,7 @@ class InferenceModelResolver:
 
         return _single_flight_run(
             self._snapshot_lock,
-            self._snapshot_in_flight,
+            _flight_table(self, "_snapshot_in_flight"),
             flight_key,
             work,
             cancel_check=cancel_check,

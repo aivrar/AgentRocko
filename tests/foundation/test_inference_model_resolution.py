@@ -1188,9 +1188,17 @@ def test_single_flight_dedups_same_file_and_allows_concurrent_unrelated_files(
     with ThreadPoolExecutor(max_workers=2) as pool:
         f1 = pool.submit(resolver.resolve, cfg1)
         assert entered.wait(5.0)
+        waiter_attached = threading.Event()
+        flight = next(iter(resolver._file_in_flight.values()))
+        real_event_wait = flight.event.wait
+
+        def _observed_wait(timeout=None):
+            waiter_attached.set()
+            return real_event_wait(timeout=timeout)
+
+        monkeypatch.setattr(flight.event, "wait", _observed_wait)
         f2 = pool.submit(resolver.resolve, cfg1)
-        # Yield briefly so f2 attaches to the in-flight entry before releasing f1.
-        threading.Event().wait(0.05)
+        assert waiter_attached.wait(5.0)
         release.set()
         r1, r2 = f1.result(), f2.result()
     assert r1 == r2

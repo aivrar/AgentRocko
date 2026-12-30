@@ -1705,14 +1705,20 @@ class HistoricalArchiveIndex:
                 (stream_id,) if stream_id is not None else (),
             ).fetchone()[0]
         )
-        fts_documents = int(
-            connection.execute(
-                "SELECT count(*) FROM historical_fts"
-                + (" WHERE document_key IN (SELECT document_key FROM historical_documents WHERE stream_id=?)"
-                   if stream_id is not None else ""),
-                (stream_id,) if stream_id is not None else (),
-            ).fetchone()[0]
-        )
+        if stream_id is None:
+            fts_documents = int(
+                connection.execute(
+                    "SELECT count(*) FROM historical_fts_content"
+                ).fetchone()[0]
+            )
+        else:
+            fts_documents = int(
+                connection.execute(
+                    "SELECT count(*) FROM historical_fts"
+                    " WHERE document_key IN (SELECT document_key FROM historical_documents WHERE stream_id=?)",
+                    (stream_id,),
+                ).fetchone()[0]
+            )
         return documents, fts_documents
 
 

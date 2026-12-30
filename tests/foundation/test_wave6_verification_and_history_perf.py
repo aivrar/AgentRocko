@@ -524,18 +524,20 @@ def test_isolated_python_runtime_sidecar_st_dev_renumbering_tamper_and_uncached_
     sample = target / "runtime/sample.py"
     original_bytes = sample.read_bytes()
     sample.write_bytes(original_bytes.replace(b"qualified", b"untrusted"))
+    sample_ino = real_lstat(sample).st_ino
     ctime_overrides[str(sample.resolve(strict=False))] = age_ns[0] + 500
-    # Make fake_fstat match the bumped ctime during tamper read so _file_chunks completes and detects hash mismatch.
-    monkeypatch.setattr(
-        os,
-        "fstat",
-        lambda fd: _StatProxy(
-            real_fstat(fd),
+    # Make fake_fstat match the bumped ctime ONLY for sample.py so manifest fstat stays consistent
+    # and _file_chunks completes and detects sample.py's content hash mismatch.
+    def _tamper_fstat(fd: int):
+        st = real_fstat(fd)
+        return _StatProxy(
+            st,
             dev_offset=dev_offset[0],
             mtime_ns_override=age_ns[0],
-            ctime_ns_override=age_ns[0] + 500,
-        ),
-    )
+            ctime_ns_override=(age_ns[0] + 500) if st.st_ino == sample_ino else age_ns[0],
+        )
+
+    monkeypatch.setattr(os, "fstat", _tamper_fstat)
     with pytest.raises(ComponentDriverError, match="integrity"):
         ipr.verify_runtime(target, lock, expected_manifest_sha256=receipt["manifest_sha256"])
     assert not sidecar.exists()
@@ -721,8 +723,14 @@ def test_tts_reconcile_scopes_worker_ids_and_never_kills_unrelated_workers(tmp_p
 
     containment, lifecycle, runtime = _tts_runtime(tmp_path, monkeypatch)
     # Register an UNRESPONSIVE ComfyUI worker and an UNRESPONSIVE inference worker (no HTTP listener!).
-    sleeper_comfy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    sleeper_inf = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    sleeper_comfy = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=(os.name == "posix"),
+    )
+    sleeper_inf = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=(os.name == "posix"),
+    )
     try:
         now = max(time.time_ns(), 1)
         for wid, cap, proc in (
