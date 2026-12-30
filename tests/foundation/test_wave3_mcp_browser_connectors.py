@@ -284,13 +284,15 @@ class BrowserGuardTests(unittest.TestCase):
         control.artifact_store.put_bytes.return_value.as_dict.return_value = {"artifact_id": "a"}
         control._submit = mock.MagicMock(
             return_value={"content": b"data", "filename": "../../etc/passwd"})
-        result = control.download(mock.MagicMock(), session_id="s", reference="r",
+        ctx = mock.MagicMock()
+        ctx.principal.principal_id = "test-principal"
+        result = control.download(ctx, session_id="s", reference="r",
                                   max_bytes=10, timeout_seconds=1)
         self.assertFalse(result["content_exposed_as_path"])
         self.assertNotIn("passwd", repr(control.artifact_store.put_bytes.call_args))
         control._submit.return_value = {"content": b"x" * 11, "filename": "f"}
         with self.assertRaises(browser.BrowserControlDriverFailure):
-            control.download(mock.MagicMock(), session_id="s", reference="r",
+            control.download(ctx, session_id="s", reference="r",
                              max_bytes=10, timeout_seconds=1)
 
     def test_upload_names_cannot_traverse(self):

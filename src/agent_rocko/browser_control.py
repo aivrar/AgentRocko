@@ -1236,7 +1236,7 @@ class _PlaywrightSessionDriver:
         decision = self._policy.validate(url, policy=policy)
         previous_policy = self._active_policy
         if (previous_policy == "public" and policy == "private_exact"
-                and str(self._page.url or "about:blank") != "about:blank"):
+                and str(getattr(self._page, "url", None) or "about:blank") != "about:blank"):
             # Unload the public page first: its scripts must never run while the
             # private endpoint is reachable.
             try:
