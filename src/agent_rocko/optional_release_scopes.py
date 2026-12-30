@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import hashlib
 import json
 import os
@@ -310,7 +310,7 @@ class OptionalReleaseScopes:
         body, directory = self.read(scope_id)
         return OptionalComponentStateAuthority(directory / "state", catalog=body["catalog"])
 
-    def _verify(self, scope_id):
+    def _verify(self, scope_id, *, cancel_check: Callable[[], bool] | None = None):
         body, directory = self.read(scope_id)
         entry = self.authority(scope_id).observe()["components"].get(body["component_id"], {})
         component = body["catalog"]["components"][0]
@@ -320,7 +320,11 @@ class OptionalReleaseScopes:
         runtime = directory / "runtime"
         tree = runtime / "components" / body["component_id"]
         if component["install_method"] == "native_archive":
-            verify_qualified_native_component_tree(validate_qualified_native_component_lock(body["lock"]), tree)
+            verify_qualified_native_component_tree(
+                validate_qualified_native_component_lock(body["lock"]),
+                tree,
+                cancel_check=cancel_check,
+            )
         else:
             if self.pack_manager_factory is None:
                 raise ValueError("Optional pack verification service is unavailable")
@@ -329,7 +333,10 @@ class OptionalReleaseScopes:
             if (not isinstance(manager, QualifiedComponentPackManager) or manager.install_root != runtime or manager.state_authority.path != self.authority(scope_id).path
                     or manager.locks.get(body["component_id"]) != body["lock"]):
                 raise ValueError("Optional pack verifier does not own this exact release")
-            manager.verify(body["component_id"])
+            if cancel_check is None:
+                manager.verify(body["component_id"])
+            else:
+                manager.verify(body["component_id"], cancel_check=cancel_check)
         return body, runtime
 
     def selected(self, component_id):

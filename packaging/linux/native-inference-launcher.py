@@ -210,6 +210,41 @@ def launch_magnitude(args, root, environment):
     else:
         link.parent.mkdir(parents=True, exist_ok=True)
         os.link(source, link)
+    api_version = 1
+    meta_json = root / "runtime/ar-runtime-meta.json"
+    meta_has_api_version = False
+    if meta_json.is_file():
+        try:
+            meta_doc = json.loads(meta_json.read_text(encoding="utf-8"))
+            if isinstance(meta_doc, dict) and type(meta_doc.get("apiVersion")) is int:
+                api_version = meta_doc["apiVersion"]
+                meta_has_api_version = True
+        except Exception:
+            pass
+    install_json = root / "runtime/installation.json"
+    install_arg = install_json
+    if install_json.is_file():
+        try:
+            install_doc = json.loads(install_json.read_text(encoding="utf-8"))
+            if isinstance(install_doc, dict):
+                if (
+                    not meta_has_api_version
+                    and type(install_doc.get("apiVersion")) is int
+                ):
+                    api_version = install_doc["apiVersion"]
+                if set(install_doc) - {"schemaVersion", "nativeBuild"}:
+                    sanitized = {
+                        key: install_doc[key]
+                        for key in ("schemaVersion", "nativeBuild")
+                        if key in install_doc
+                    }
+                    sanitized_path = state / "installation.json"
+                    sanitized_path.write_text(
+                        json.dumps(sanitized), encoding="utf-8"
+                    )
+                    install_arg = sanitized_path
+        except Exception:
+            pass
     instance_name = "ar-" + state.name
     command = [
         str(root / "runtime/bin/magnitude-inference"),
@@ -219,14 +254,14 @@ def launch_magnitude(args, root, environment):
         "--instance-id",
         instance_name,
         "--installation",
-        str(root / "runtime/installation.json"),
+        str(install_arg),
         "--model-store",
-        str(state / "models"),
+        str(model_view if api_version >= 2 else (state / "models")),
         "--cache-root",
         str(state / "cache"),
-        "--hf-cache",
-        str(model_view / "hub"),
     ]
+    if api_version < 2:
+        command.extend(["--hf-cache", str(model_view / "hub")])
     environment.update(
         HOME=str(state),
         XDG_CACHE_HOME=str(state / "cache"),
@@ -274,25 +309,41 @@ def launch_magnitude(args, root, environment):
         print(
             json.dumps({"phase": "model_inventory", "engine": "magnitude"}), flush=True
         )
+        discovery_path = "/api/v1/discovery/models"
         while True:
             try:
-                result = http("/api/v1/discovery/models")
+                try:
+                    result = http(discovery_path)
+                except urllib.error.HTTPError as err:
+                    if err.code == 404 and discovery_path == "/api/v1/discovery/models":
+                        discovery_path = "/api/v1/local-models"
+                        result = http(discovery_path)
+                    else:
+                        raise
+                models = result.get("models") if isinstance(result, dict) else None
                 selected = [
                     row
-                    for row in result.get("models", [])
-                    if row.get("id") == args.model_id
+                    for row in (models if isinstance(models, list) else ())
+                    if isinstance(row, dict) and row.get("id") == args.model_id
                 ]
                 if any(
-                    row.get("state", {}).get("_tag") == "Failed" for row in selected
+                    isinstance(row.get("state"), dict)
+                    and row["state"].get("_tag") == "Failed"
+                    for row in selected
                 ):
                     raise RuntimeError(
                         "Magnitude could not inventory the selected model"
                     )
                 available = [
                     row
-                    for row in result.get("models", [])
-                    if row.get("id") == args.model_id
-                    and row.get("state", {}).get("_tag") == "Ready"
+                    for row in selected
+                    if (
+                        (
+                            isinstance(row.get("state"), dict)
+                            and row["state"].get("_tag") == "Ready"
+                        )
+                        or (discovery_path == "/api/v1/local-models" and "state" not in row)
+                    )
                 ]
                 if len(available) == 1:
                     break
@@ -306,9 +357,11 @@ def launch_magnitude(args, root, environment):
             {},
         )
         expected_device = "cuda:" + args.gpu.removeprefix("GPU-")
-        required = plan.get("requiredMemoryBytes")
+        required = plan.get("requiredMemoryBytes") if isinstance(plan, dict) else None
+        device = plan.get("device") if isinstance(plan, dict) else None
         if (
-            plan.get("device", {}).get("id") != expected_device
+            not isinstance(device, dict)
+            or device.get("id") != expected_device
             or type(required) is not int
             or required > args.vram_budget_mib * 1024**2
         ):
@@ -338,7 +391,13 @@ def launch_magnitude(args, root, environment):
         except (urllib.error.URLError, TimeoutError, OSError):
             pass
         while True:
-            result = http("/api/v1/instances")
+            try:
+                result = http("/api/v1/instances")
+            except OSError as error:
+                if stopping or (isinstance(error, urllib.error.HTTPError) and error.code < 500):
+                    raise
+                pause("model loading")
+                continue
             instances = result.get("instances", [])
             if len(instances) > 1:
                 raise RuntimeError("Magnitude returned unexpected extra instances")

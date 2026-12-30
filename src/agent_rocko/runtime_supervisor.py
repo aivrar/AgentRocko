@@ -417,6 +417,7 @@ class AgentRockoRuntimeSupervisor:
             self.worker_lifecycle.reconcile(
                 self._private_worker_probe,
                 observed_at_ns=max(time.time_ns(), 1),
+                worker_ids=("tts-gateway", "omni-minimax-music3"),
             )
         )
         result["resource_leases_released"] = (
@@ -636,7 +637,9 @@ class AgentRockoRuntimeSupervisor:
                     )
                 self._worker_snapshot = retired
                 self._contained_record = None
+        check_request()
         self.reconcile_private_workers()
+        check_request()
         if self.worker_lifecycle is not None:
             existing = self.worker_lifecycle.get("tts-gateway")
             if existing is not None and existing.state in {"ready", "degraded"}:
@@ -655,6 +658,7 @@ class AgentRockoRuntimeSupervisor:
                 self._stopped = False
                 self._start_tts_heartbeat(existing)
                 return self.status()
+            check_request()
             self._worker_snapshot = self.worker_lifecycle.reserve(
                 tts_gateway_worker_definition(self.tts_port),
                 holder_id="runtime-supervisor",

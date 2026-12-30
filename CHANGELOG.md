@@ -5,6 +5,26 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.68] - 2026-12-30 (Wave 6 Verification Latency, History Cold-Boot/Warm Perf, GGUF Safety Scanner, Skill Eval Headroom & Local Engine Hardening)
+
+### Fixed
+- **ComfyUI Triple-Hash Elimination, Persistent POSIX Runtime Stat-Caches & Cooperative Cancellation (`component_packs.py`, `isolated_python_runtime.py`, `qualified_native_component.py`, `comfy_application_services.py`, `comfy_private_supervisor.py`, `optional_comfy_runtime.py`, `optional_release_scopes.py`, `inference_model_resolution.py`, `inference_model_fleet.py`, `component_application_services.py`, `tests/foundation/test_wave6_verification_and_history_perf.py`):**
+  - Eliminated `QualifiedComponentPackManager.verify()` Pass 3 redundant hashing on POSIX `read_only_blobs=True` packs via `artifact_store.verify_shared_file()`, parallelized Pass 1 artifact verification, propagated `cancel_check` through ComfyUI startup and model `load_plan`, and added fail-closed POSIX same-FS stat-identity sidecars (bound to `lock_sha256`, `manifest_sha256`, `root_ino`, `st_dev` match, 2 s maturity, and `st_ctime_ns` tamper rejection; install/recovery `cached={}` paths remain 100% uncached full-byte) for isolated Python runtimes, qualified native components, and read-only pack blobs.
+  - Parallelized `_verify_huggingface_snapshot()` with single-pass dual SHA-1/SHA-256 hashing, replaced coarse global locks held across disk reads with per-key single-flight dedup + bounded concurrency (`2`), raised in-process cache caps (`2 -> 8`), increased `_hash_file` chunk size (`1 -> 4 MiB` preserving `8 MiB` `posix_fadvise` retirement), and threaded `cancel_check` from HTTP admission into verification loops.
+- **History Cold-Boot Busy Gate & Warm FTS Count Optimization (`historical_archive.py`, `harness_event_store.py`, `orchestrator_application_services.py`):**
+  - Fixed `_load_boundaries()` cold-boot race by setting `_boundaries_loaded = True` only after `SELECT` completes under `_boundary_lock`, released `BEGIN` before touching branch DBs, added non-blocking single-flight cold-scan gating (`HistoricalArchiveBusyError -> HTTP 503 history.read.status_busy`) with incremental boundary flushes and `cancel_check`, eliminated the full-table unindexed `historical_fts WHERE document_key IN (...)` scan on full-scope status reads, and cached/batched legacy branch path resolution.
+- **Scoped TTS Worker Reconciliation (`runtime_supervisor.py`):**
+  - Scoped `reconcile_private_workers()` to `worker_ids=("tts-gateway", "omni-minimax-music3")` and added `check_request()` deadline guards before/after reconcile and before `worker_lifecycle.reserve()`.
+- **GGUF Safety Scanner False-Positive Elimination (`gguf_safety_scanner.py`, `tests/foundation/test_gguf_safety_scanner.py`):**
+  - Skipped text-rule scanning on depth-1 `tokenizer.ggml.tokens` and `tokenizer.ggml.merges` string tables while preserving UTF-8/size/count/depth bounds, nested-array scanning, key/tensor scanning, and all metadata scans.
+  - Distinguished standard HuggingFace Jinja `{%- set ns = namespace(...) %}` and prose from real Jinja2 `namespace` SSTI gadgets (`namespace.*`, `namespace[...]`, `namespace|...`, `namespace(...).*`, `set x = namespace`, `{{ namespace(...) }}`) with linear-time ReDoS-free checks.
+- **Skill Evaluation Thinking-Model Headroom (`skill_suite_runs.py`, `tests/foundation/test_skill_suite_runs.py`):**
+  - Replaced hardcoded `max_output_tokens=512` with context/route-aware `_suite_output_tokens(executor)` (up to `4096` for `>= 8192`-context models) and `internal_effort="low"`, unblocking thinking CLI models during C1b paired skill evaluations.
+- **Local Engine Fixes & Pre-Flight GGUF Guards (`native_pack_release_preparation.py`, `native_inference_launcher.py`, `packaging/linux/native-inference-launcher.py`, `inference_model_contracts.py`, `inference_model_resolution.py`):**
+  - Fixed `local.magnitude` ICN manifest rejection (`unknown field apiVersion`) by moving `apiVersion` to `ar-runtime-meta.json` and sanitizing legacy `installation.json` copies before launch.
+  - Fixed `local.ik-llama` hash-locked tree self-corruption (`./llama.log` written into `bin/`) by passing `--log-disable` and launching with `cwd=engine_cache`.
+  - Added <1 ms seek-based GGUF header pre-flight compatibility guards before multi-GB hashing for `local.tqllm` (`qwen35`/`qwen35moe` only) and `local.llamampere` `sjkvarn4` (`256`-channel K/V heads required).
+
 ## [0.1.67] - 2026-12-30 (Wave 5 Cold-Boot Observability Contention Elimination, Cooling Alias Overlay & Git PushURL Parity Hardening)
 
 ### Fixed
@@ -318,6 +338,26 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 - **Sub-Sub-Orchestrators & Multi-Level Tree UI (Step F):** Full multi-level nesting (`Master → Sub-Orq → Sub-Sub-Orq → Workers`) with per-capsule isolated event + memory DBs at every depth, ancestor `model_route_ref` inheritance (`resolve_inherited_model_route_ref`), optional local-person `private_to_user` sub-orchestrators, and recursive cycle-guarded `ui/capsule-tree.js`.
 
 ## [Unreleased]
+
+## [0.1.68] - 2026-12-30 (Wave 6 Verification Latency, History Cold-Boot/Warm Perf, GGUF Safety Scanner, Skill Eval Headroom & Local Engine Hardening)
+
+### Fixed
+- **ComfyUI Triple-Hash Elimination, Persistent POSIX Runtime Stat-Caches & Cooperative Cancellation (`component_packs.py`, `isolated_python_runtime.py`, `qualified_native_component.py`, `comfy_application_services.py`, `comfy_private_supervisor.py`, `optional_comfy_runtime.py`, `optional_release_scopes.py`, `inference_model_resolution.py`, `inference_model_fleet.py`, `component_application_services.py`, `tests/foundation/test_wave6_verification_and_history_perf.py`):**
+  - Eliminated `QualifiedComponentPackManager.verify()` Pass 3 redundant hashing on POSIX `read_only_blobs=True` packs via `artifact_store.verify_shared_file()`, parallelized Pass 1 artifact verification, propagated `cancel_check` through ComfyUI startup and model `load_plan`, and added fail-closed POSIX same-FS stat-identity sidecars (bound to `lock_sha256`, `manifest_sha256`, `root_ino`, `st_dev` match, 2 s maturity, and `st_ctime_ns` tamper rejection; install/recovery `cached={}` paths remain 100% uncached full-byte) for isolated Python runtimes, qualified native components, and read-only pack blobs.
+  - Parallelized `_verify_huggingface_snapshot()` with single-pass dual SHA-1/SHA-256 hashing, replaced coarse global locks held across disk reads with per-key single-flight dedup + bounded concurrency (`2`), raised in-process cache caps (`2 -> 8`), increased `_hash_file` chunk size (`1 -> 4 MiB` preserving `8 MiB` `posix_fadvise` retirement), and threaded `cancel_check` from HTTP admission into verification loops.
+- **History Cold-Boot Busy Gate & Warm FTS Count Optimization (`historical_archive.py`, `harness_event_store.py`, `orchestrator_application_services.py`):**
+  - Fixed `_load_boundaries()` cold-boot race by setting `_boundaries_loaded = True` only after `SELECT` completes under `_boundary_lock`, released `BEGIN` before touching branch DBs, added non-blocking single-flight cold-scan gating (`HistoricalArchiveBusyError -> HTTP 503 history.read.status_busy`) with incremental boundary flushes and `cancel_check`, eliminated the full-table unindexed `historical_fts WHERE document_key IN (...)` scan on full-scope status reads, and cached/batched legacy branch path resolution.
+- **Scoped TTS Worker Reconciliation (`runtime_supervisor.py`):**
+  - Scoped `reconcile_private_workers()` to `worker_ids=("tts-gateway", "omni-minimax-music3")` and added `check_request()` deadline guards before/after reconcile and before `worker_lifecycle.reserve()`.
+- **GGUF Safety Scanner False-Positive Elimination (`gguf_safety_scanner.py`, `tests/foundation/test_gguf_safety_scanner.py`):**
+  - Skipped text-rule scanning on depth-1 `tokenizer.ggml.tokens` and `tokenizer.ggml.merges` string tables while preserving UTF-8/size/count/depth bounds, nested-array scanning, key/tensor scanning, and all metadata scans.
+  - Distinguished standard HuggingFace Jinja `{%- set ns = namespace(...) %}` and prose from real Jinja2 `namespace` SSTI gadgets (`namespace.*`, `namespace[...]`, `namespace|...`, `namespace(...).*`, `set x = namespace`, `{{ namespace(...) }}`) with linear-time ReDoS-free checks.
+- **Skill Evaluation Thinking-Model Headroom (`skill_suite_runs.py`, `tests/foundation/test_skill_suite_runs.py`):**
+  - Replaced hardcoded `max_output_tokens=512` with context/route-aware `_suite_output_tokens(executor)` (up to `4096` for `>= 8192`-context models) and `internal_effort="low"`, unblocking thinking CLI models during C1b paired skill evaluations.
+- **Local Engine Fixes & Pre-Flight GGUF Guards (`native_pack_release_preparation.py`, `native_inference_launcher.py`, `packaging/linux/native-inference-launcher.py`, `inference_model_contracts.py`, `inference_model_resolution.py`):**
+  - Fixed `local.magnitude` ICN manifest rejection (`unknown field apiVersion`) by moving `apiVersion` to `ar-runtime-meta.json` and sanitizing legacy `installation.json` copies before launch.
+  - Fixed `local.ik-llama` hash-locked tree self-corruption (`./llama.log` written into `bin/`) by passing `--log-disable` and launching with `cwd=engine_cache`.
+  - Added <1 ms seek-based GGUF header pre-flight compatibility guards before multi-GB hashing for `local.tqllm` (`qwen35`/`qwen35moe` only) and `local.llamampere` `sjkvarn4` (`256`-channel K/V heads required).
 
 ## [0.1.67] - 2026-12-30 (Wave 5 Cold-Boot Observability Contention Elimination, Cooling Alias Overlay & Git PushURL Parity Hardening)
 

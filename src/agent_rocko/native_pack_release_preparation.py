@@ -245,10 +245,8 @@ class NativePackReleasePreparer:
             return add(path, relative, 'ar-derived:sha256:' + _digest_file(path), **kwargs)
         add(archive, 'inputs/runtime.tar.gz', asset['url'])
         generated('bin/magnitude', adapter(), executable=True)
-        install_doc = {'schemaVersion': 1, 'nativeBuild': text}
-        if api_version != 1:
-            install_doc['apiVersion'] = api_version
-        generated('inputs/installation.json', json.dumps(install_doc).encode())
+        generated('inputs/installation.json', json.dumps({'schemaVersion': 1, 'nativeBuild': text}).encode())
+        generated('inputs/ar-runtime-meta.json', json.dumps({'apiVersion': api_version}).encode())
         generated('preparation/source-release.json', source_identity(value))
         notice = license_path.read_bytes() + b'\n\nNVIDIA NVRTC:\n' + (tree/'runtime/NVRTC-LICENSE.txt').read_bytes()
         notice_sha = generated('licenses/runtime-notices.txt', notice, role='license')
@@ -264,7 +262,8 @@ class NativePackReleasePreparer:
             'qualification_evidence_sha256':hashlib.sha256(json.dumps({'source':source_identity(value).decode(),
                 'members':members,'probes':[run.as_dict(),help_run.as_dict()]}, sort_keys=True).encode()).hexdigest(),
             'isolated_runtime':{'engine':'magnitude','archives':[{'file':'inputs/runtime.tar.gz','format':'tar.gz','members':members}],
-                'copies':[{'file':'inputs/installation.json','path':'installation.json','mode':0o400}],
+                'copies':[{'file':'inputs/installation.json','path':'installation.json','mode':0o400},
+                    {'file':'inputs/ar-runtime-meta.json','path':'ar-runtime-meta.json','mode':0o400}],
                 'probe':{'path':'bin/magnitude-inference','arguments':['version','--json'],'contains':text,'returncodes':[0]},
                 'max_expanded_files':256,'max_expanded_bytes':sum(r['bytes'] for r in members)+1024**2,
                 'timeout_seconds':min(timeout_seconds,1800)}}

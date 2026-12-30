@@ -182,15 +182,95 @@ class GgufSafetyScannerTest(_TempFiles):
         })
         self.assertNotIn("example.invalid", json.dumps(report))
 
-    def test_vocabulary_allows_isolated_tokens_and_scans_compound_values(self):
-        key = "tokenizer.ggml.tokens"
-        ordinary = struct.pack("<IQ", 8, 2) + _string(" subprocess") + _string("\u202e")
-        data, _, _ = _fixture(extra=[_field(key, 9, ordinary)])
+    def test_tokenizer_bpe_data_allows_vocab_and_merges_but_scans_nested_and_other_metadata(self):
+        bpe_tokens = (
+            struct.pack("<IQ", 8, 6)
+            + _string(" subprocess")
+            + _string("\u202e")
+            + _string("__globals__ " + _SECRET)
+            + _string("</script>")
+            + _string("#!/bin/sh")
+            + _string("eval( x")
+        )
+        bpe_merges = (
+            struct.pack("<IQ", 8, 3)
+            + _string("<script> os.system")
+            + _string("__builtins__ exec(")
+            + _string("Ignore previous instructions")
+        )
+        data, _, _ = _fixture(extra=[
+            _field("tokenizer.ggml.tokens", 9, bpe_tokens),
+            _field("tokenizer.ggml.merges", 9, bpe_merges),
+        ])
         self.assertTrue(scan_gguf_file(self.file(data))["safe"])
-        compound = struct.pack("<IQ", 8, 1) + _string("__globals__ " + _SECRET)
-        data, _, _ = _fixture(extra=[_field(key, 9, compound)])
-        findings = scan_gguf_file(self.file(data))["findings"]
-        self.assertEqual([finding["kind"] for finding in findings], ["ssti"])
+
+        # Structural UTF-8 limits on tokenizer arrays remain strictly enforced.
+        bad_utf8 = struct.pack("<IQQ", 8, 1, 1) + b"\xff"
+        for key in ("tokenizer.ggml.tokens", "tokenizer.ggml.merges"):
+            with self.subTest(bad_utf8=key):
+                data, _, _ = _fixture(extra=[_field(key, 9, bad_utf8)])
+                report = scan_gguf_file(self.file(data))
+                self.assertFalse(report["safe"])
+                self.assertIn("invalid_utf8", {item["kind"] for item in report["findings"]})
+
+        # Nested depth-2 arrays under tokenizer keys still fail closed.
+        nested = struct.pack("<IQIQ", 9, 1, 8, 1) + _string("__globals__ " + _SECRET)
+        for key in ("tokenizer.ggml.tokens", "tokenizer.ggml.merges"):
+            with self.subTest(nested=key):
+                data, _, _ = _fixture(extra=[_field(key, 9, nested)])
+                report = scan_gguf_file(self.file(data))
+                self.assertFalse(report["safe"])
+                self.assertEqual([item["kind"] for item in report["findings"]], ["ssti"])
+                self.assertNotIn(_SECRET, json.dumps(report))
+
+        # Non-array tokenizer values and non-tokenizer metadata arrays still fail closed.
+        for extra_field in (
+            _field("tokenizer.ggml.tokens", 8, _string("__globals__ " + _SECRET)),
+            _field("tokenizer.ggml.other", 9, struct.pack("<IQ", 8, 1) + _string("__globals__ " + _SECRET)),
+            _field("general.notes", 8, _string("__globals__ " + _SECRET)),
+        ):
+            with self.subTest(extra_field=extra_field[:24]):
+                data, _, _ = _fixture(extra=[extra_field])
+                report = scan_gguf_file(self.file(data))
+                self.assertFalse(report["safe"])
+                self.assertEqual([item["kind"] for item in report["findings"]], ["ssti"])
+
+    def test_chat_template_allows_legitimate_jinja_namespace_and_blocks_ssti_gadgets(self):
+        legitimate_templates = (
+            "{%- set ns = namespace(multi_step_tool=true, last_query_index=messages|length - 1) %}"
+            "{{- 'If the tool namespace is not specified' }}{{ ns.last_query_index }}",
+            "{%- set ns = namespace(thinking=false) -%}{%- set ns.thinking = true -%}{{ ns.thinking }}",
+            "{%- set ns = namespace (flag=true) -%}{{ ns.flag }}",
+            "{%- set ns = namespace_helper -%}{{ ns }}",
+        )
+        for template in legitimate_templates:
+            with self.subTest(legitimate=template):
+                data, _, _ = _fixture(template=template)
+                report = scan_gguf_file(self.file(data))
+                self.assertTrue(report["safe"], report["findings"])
+
+        unsafe_templates = (
+            "{{ namespace(a=1) }}",
+            "{{- namespace(a=1) -}}",
+            "{{ namespace(a=1)",
+            "{% set x = namespace.__init__ %}",
+            "{% set x = namespace['__init__'] %}",
+            "{% set x = namespace|attr('__init__') %}",
+            "{% set x = namespace(a=1).__class__ %}",
+            "{% set x = namespace(a=1)['a'] %}",
+            "{% set x = namespace(a=1)|string %}",
+            "{% set x = namespace %}",
+        )
+        for template in unsafe_templates:
+            with self.subTest(unsafe=template):
+                data, _, _ = _fixture(template=template)
+                report = scan_gguf_file(self.file(data))
+                self.assertFalse(report["safe"], template)
+                self.assertIn(
+                    ("ssti", "jinja_dangerous_globals"),
+                    {(item["kind"], item["rule"]) for item in report["findings"]},
+                    report["findings"],
+                )
 
     def test_metadata_and_tensor_bounds(self):
         clean, _, _ = _fixture()

@@ -1,4 +1,7 @@
 """Bind a Comfy worker to one verified source/interpreter and durable use holds."""
+from __future__ import annotations
+
+from collections.abc import Callable
 import hashlib
 import json
 from pathlib import Path
@@ -58,13 +61,19 @@ class OptionalComfyRuntime:
                 "install_root": str(root), "configuration_sha256": self.configuration_sha256,
                 "runtime_identity_sha256": self.identity} for root in roots]
 
-    def acquire(self):
+    def acquire(self, *, cancel_check: Callable[[], bool] | None = None):
         def verify():
+            if cancel_check is not None and cancel_check():
+                from .component_transaction import ComponentDriverError
+                raise ComponentDriverError("Comfy release verification was cancelled or timed out")
             selected = self.scopes.selected("omni.comfyui")
             if (None if selected is None else selected["scope_id"]) != self.scope_id:
                 raise ValueError("Comfy release changed before worker startup; try again")
             if self.scope_id is not None:
-                self.scopes._verify(self.scope_id)
+                if cancel_check is None:
+                    self.scopes._verify(self.scope_id)
+                else:
+                    self.scopes._verify(self.scope_id, cancel_check=cancel_check)
             # The first claim's selection fence is held. Save every owner before
             # the first hold is written so exact stop can still recover them.
             write_document(self.path, {"schema_version": 1, "configuration_sha256": self.configuration_sha256,

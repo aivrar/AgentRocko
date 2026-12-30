@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import hashlib
+import struct
 
 import pytest
 
@@ -43,12 +44,31 @@ def native_config(engine="tqllm", **changes):
     return replace(configuration, **changes)
 
 
-def local_files(tmp_path, config, *, vocab=b"llama-mtp-vocab-v1 100 4\n0\n1\n2\n99\n"):
+def _minimal_gguf(architecture="qwen35moe"):
+    key = b"general.architecture"
+    val = architecture.encode("utf-8")
+    return (
+        b"GGUF"
+        + struct.pack("<IQQ", 3, 0, 1)
+        + struct.pack("<Q", len(key))
+        + key
+        + struct.pack("<IQ", 8, len(val))
+        + val
+    )
+
+
+def local_files(
+    tmp_path,
+    config,
+    *,
+    vocab=b"llama-mtp-vocab-v1 100 4\n0\n1\n2\n99\n",
+    target_bytes=None,
+):
     root = tmp_path / "hub/models--Test--Qwen/snapshots" / ("1" * 40)
     root.mkdir(parents=True)
     bindings = []
     for name, data in (
-        ("model.gguf", b"GGUF-target"),
+        ("model.gguf", _minimal_gguf("qwen35moe") if target_bytes is None else target_bytes),
         ("draft.gguf", b"GGUF-draft"),
         ("vocab.txt", vocab),
     ):
@@ -135,6 +155,24 @@ def test_tq_vocabulary_requires_its_real_header_count_and_range(tmp_path, vocab)
     config, resolver = local_files(tmp_path, native_config(), vocab=vocab)
     with pytest.raises(InferenceModelUnavailable, match="vocabulary"):
         resolver.resolve(config)
+
+
+@pytest.mark.parametrize("arch,allowed", [("qwen35", True), ("qwen35moe", True), ("llama", False)])
+def test_tq_preflight_requires_qwen35_architecture_before_hashing(tmp_path, monkeypatch, arch, allowed):
+    from agent_rocko import inference_model_resolution
+
+    config, resolver = local_files(tmp_path, native_config(), target_bytes=_minimal_gguf(arch))
+    if not allowed:
+        monkeypatch.setattr(
+            inference_model_resolution,
+            "_hash_file",
+            lambda *a, **k: pytest.fail("incompatible GGUF must fail before hashing"),
+        )
+        with pytest.raises(InferenceModelUnavailable, match="qwen35"):
+            resolver.resolve(config)
+    else:
+        resolved = resolver.resolve(config)
+        assert resolved.content_identity_sha256 == config.model_binding.sha256
 
 
 def test_tq_draft_and_vocabulary_are_both_verified_without_changing_target_identity(

@@ -9,6 +9,8 @@ atomic commit/recovery to the existing transaction authority.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import contextvars
 import gzip
 import hashlib
 import json
@@ -17,7 +19,9 @@ import re
 import stat
 import tarfile
 import tempfile
-from collections.abc import Mapping, Sequence
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, files
 from pathlib import Path, PurePosixPath
@@ -25,11 +29,13 @@ from sysconfig import get_path
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
-from .bounded_json import BoundedJsonError, loads_bounded_json, read_bounded_bytes
+from .bounded_json import BoundedJsonError, loads_bounded_json, read_bounded_bytes, read_bounded_json
 from .component_transaction import (
     ComponentDriverError,
+    MAX_MANAGED_TREE_FILES,
     ManagedTreeInstallDriver,
-    _tree_manifest,
+    _fsync_directory,
+    _real_directory,
     remove_managed_directory,
 )
 from .global_resource_contracts import GlobalResourceRequest
@@ -482,37 +488,452 @@ def resolve_qualified_native_component_lock(
     raise QualifiedNativeComponentError("native component lock source is unavailable")
 
 
+_NATIVE_TREE_IDENTITIES_LOCK = threading.Lock()
+_NATIVE_TREE_IDENTITIES_CACHE: dict[
+    tuple[str, str], dict[str, tuple[tuple[int, int, int, int, int, int], str]]
+] = {}
+_MAX_NATIVE_TREE_CACHE_ENTRIES = 32
+_NATIVE_STAT_CACHE_MATURITY_NS = 2_000_000_000
+_MAX_NATIVE_STAT_CACHE_BYTES = 16 * 1024 * 1024
+
+
+def _native_hash_workers() -> int:
+    return min(8, max(2, (os.cpu_count() or 4) // 2))
+
+
+def _use_native_stat_cache() -> bool:
+    # Windows ctime is creation time, not a mutation counter.
+    return os.name == "posix"
+
+
+def _native_stat_identity(metadata: os.stat_result) -> tuple[int, int, int, int, int, int]:
+    return (
+        int(metadata.st_dev),
+        int(metadata.st_ino),
+        int(metadata.st_size),
+        int(metadata.st_mtime_ns),
+        int(metadata.st_ctime_ns) if os.name != "nt" else 0,
+        int(metadata.st_mode),
+    )
+
+
+def _native_stat_cache_path(selected: Path, component_id: str) -> Path | None:
+    if (
+        not isinstance(component_id, str)
+        or not component_id
+        or "/" in component_id
+        or "\\" in component_id
+        or component_id in {".", ".."}
+    ):
+        return None
+    if selected.parent.name == "components" and selected.name == component_id:
+        return (
+            selected.parent.parent
+            / ".qualified-component-sources"
+            / f"{component_id}.stat-cache.json"
+        )
+    sibling = selected.parent / ".qualified-component-sources"
+    if not sibling.is_symlink() and sibling.is_dir():
+        return sibling / f"{component_id}.stat-cache.json"
+    return None
+
+
+def _delete_native_stat_cache(
+    selected: Path, component_id: str, *, lock_sha256: str | None = None
+) -> None:
+    resolved = str(selected.resolve(strict=False))
+    with _NATIVE_TREE_IDENTITIES_LOCK:
+        if lock_sha256 is not None:
+            _NATIVE_TREE_IDENTITIES_CACHE.pop((resolved, lock_sha256), None)
+        else:
+            stale = [key for key in _NATIVE_TREE_IDENTITIES_CACHE if key[0] == resolved]
+            for key in stale:
+                _NATIVE_TREE_IDENTITIES_CACHE.pop(key, None)
+    cache_path = _native_stat_cache_path(selected, component_id)
+    if cache_path is None:
+        return
+    try:
+        cache_dir = cache_path.parent
+        if cache_dir.is_symlink() or not cache_dir.is_dir():
+            return
+        cache_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _load_native_stat_cache(
+    selected: Path,
+    lock: QualifiedNativeComponentLock,
+    *,
+    lock_sha256: str,
+    root_stat: os.stat_result,
+) -> tuple[dict[str, tuple[tuple[int, int, int, int, int, int], str]], dict[str, list[Any]]] | None:
+    if not _use_native_stat_cache():
+        return None
+    cache_path = _native_stat_cache_path(selected, lock.component_id)
+    if cache_path is None:
+        return None
+    cache_dir = cache_path.parent
+    try:
+        if cache_dir.is_symlink() or not cache_dir.is_dir() or cache_path.is_symlink():
+            return None
+        cache_stat = cache_path.lstat()
+        if not stat.S_ISREG(cache_stat.st_mode) or cache_stat.st_dev != root_stat.st_dev:
+            return None
+        data = read_bounded_json(cache_path, max_bytes=_MAX_NATIVE_STAT_CACHE_BYTES)
+    except (BoundedJsonError, OSError, TypeError, ValueError):
+        return None
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"schema_version", "component_id", "lock_sha256", "root_ino", "files"}
+        or type(data["schema_version"]) is not int
+        or data["schema_version"] != 1
+        or data["component_id"] != lock.component_id
+        or data["lock_sha256"] != lock_sha256
+        or type(data["root_ino"]) is not int
+        or data["root_ino"] != root_stat.st_ino
+        or not isinstance(data["files"], dict)
+    ):
+        return None
+    hydrated: dict[str, tuple[tuple[int, int, int, int, int, int], str]] = {}
+    normalized_files: dict[str, list[Any]] = {}
+    current_dev = int(root_stat.st_dev)
+    for rel, row in data["files"].items():
+        if (
+            not isinstance(rel, str)
+            or not rel
+            or not isinstance(row, list)
+            or len(row) != 6
+            or any(type(item) is not int for item in row[:5])
+            or row[1] < 0
+            or not isinstance(row[5], str)
+            or _SHA256.fullmatch(row[5]) is None
+        ):
+            return None
+        key = (current_dev, row[0], row[1], row[2], row[3], row[4])
+        hydrated[rel] = (key, row[5])
+        normalized_files[rel] = list(row)
+    return hydrated, normalized_files
+
+
+def _save_native_stat_cache(
+    selected: Path,
+    lock: QualifiedNativeComponentLock,
+    *,
+    lock_sha256: str,
+    root_stat: os.stat_result,
+    identities: Mapping[str, tuple[tuple[int, int, int, int, int, int], str]],
+    hash_started_ns: int,
+    previous_files: Mapping[str, Any] | None = None,
+) -> None:
+    if not _use_native_stat_cache():
+        return
+    cache_path = _native_stat_cache_path(selected, lock.component_id)
+    if cache_path is None:
+        return
+    cache_dir = cache_path.parent
+    try:
+        if cache_dir.is_symlink():
+            return
+        cache_dir.mkdir(exist_ok=True, mode=0o700)
+        if cache_dir.is_symlink() or not cache_dir.is_dir():
+            return
+        if cache_dir.lstat().st_dev != root_stat.st_dev:
+            return
+        cutoff_ns = hash_started_ns - _NATIVE_STAT_CACHE_MATURITY_NS
+        files_map: dict[str, list[Any]] = {}
+        for rel, (key, digest) in sorted(identities.items()):
+            if key[0] == int(root_stat.st_dev) and max(key[3], key[4]) < cutoff_ns:
+                files_map[rel] = [
+                    int(key[1]),
+                    int(key[2]),
+                    int(key[3]),
+                    int(key[4]),
+                    int(key[5]),
+                    digest,
+                ]
+        if not files_map:
+            cache_path.unlink(missing_ok=True)
+            return
+        if previous_files is not None and previous_files == files_map:
+            return
+        payload = (
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "component_id": lock.component_id,
+                    "lock_sha256": lock_sha256,
+                    "root_ino": int(root_stat.st_ino),
+                    "files": files_map,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+        if len(payload) > _MAX_NATIVE_STAT_CACHE_BYTES:
+            return
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".stat-cache-", suffix=".tmp", dir=cache_dir
+        )
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if os.name != "nt":
+                os.chmod(temporary, 0o600)
+            os.replace(temporary, cache_path)
+            _fsync_directory(cache_dir)
+        finally:
+            temporary.unlink(missing_ok=True)
+    except OSError:
+        return
+
+
+def _hash_native_file(
+    path: Path,
+    *,
+    expected_size: int,
+    cancel_check: Callable[[], bool] | None = None,
+) -> str:
+    from .verification_read_cache import (
+        READ_CACHE_CHUNK_BYTES,
+        expire_retained_file_cache,
+        release_consumed_read_cache,
+        retire_verified_file_cache,
+    )
+
+    if cancel_check is not None and cancel_check():
+        raise QualifiedNativeComponentError("native component verification was cancelled")
+    before = path.lstat()
+    if stat.S_ISLNK(before.st_mode) or not stat.S_ISREG(before.st_mode):
+        raise ComponentDriverError("managed tree can contain only regular files")
+    if before.st_size != expected_size:
+        raise QualifiedNativeComponentError("native component file changed before verification")
+    before_id = _native_stat_identity(before)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    digest = hashlib.sha256()
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        if _native_stat_identity(os.fstat(stream.fileno())) != before_id:
+            raise QualifiedNativeComponentError("native component file changed before verification")
+        allow_retire = before.st_size >= READ_CACHE_CHUNK_BYTES
+        retire_cache = allow_retire and retire_verified_file_cache(before.st_size)
+        remaining = before.st_size
+        retired = 0
+        while True:
+            if cancel_check is not None and cancel_check():
+                raise QualifiedNativeComponentError("native component verification was cancelled")
+            chunk = stream.read(min(1024 * 1024, remaining + 1))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            if remaining < 0:
+                raise QualifiedNativeComponentError("native component file grew during verification")
+            digest.update(chunk)
+            consumed = before.st_size - remaining
+            if allow_retire and not retire_cache:
+                retire_cache = expire_retained_file_cache(before.st_size)
+            if retire_cache and consumed - retired >= READ_CACHE_CHUNK_BYTES:
+                release_consumed_read_cache(stream.fileno(), retired, consumed - retired)
+                retired = consumed
+        consumed = before.st_size - remaining
+        if retire_cache and consumed > retired:
+            release_consumed_read_cache(stream.fileno(), retired, consumed - retired)
+        if (
+            remaining
+            or _native_stat_identity(os.fstat(stream.fileno())) != before_id
+            or _native_stat_identity(path.lstat()) != before_id
+        ):
+            raise QualifiedNativeComponentError("native component file changed during verification")
+    return digest.hexdigest()
+
+
 def verify_qualified_native_component_tree(
     lock: QualifiedNativeComponentLock,
     path: str | Path,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Verify one installed tree exactly matches its qualified native lock."""
 
     if not isinstance(lock, QualifiedNativeComponentLock):
         raise TypeError("lock must be a QualifiedNativeComponentLock")
+    if cancel_check is not None and not callable(cancel_check):
+        raise TypeError("cancel_check must be callable or null")
+    if cancel_check is not None and cancel_check():
+        raise QualifiedNativeComponentError("native component verification was cancelled")
     selected = Path(path).resolve(strict=False)
-    manifest, total = _tree_manifest(selected, maximum_bytes=MAX_NATIVE_COMPONENT_TREE_BYTES)
-    expected = sorted(
-        (
-            {
-                "path": item.install_path,
-                "size": item.bytes,
-                "sha256": item.sha256,
-            }
-            for item in lock.payloads
-        ),
-        key=lambda row: row["path"],
-    )
-    if manifest != expected or total != sum(item.bytes for item in lock.payloads):
-        raise QualifiedNativeComponentError("native component tree differs from lock")
-    if os.name != "nt":
-        for payload in lock.payloads:
-            target = selected.joinpath(*payload.install_path.split("/"))
-            if stat.S_IMODE(target.stat().st_mode) != payload.mode:
-                raise QualifiedNativeComponentError(
-                    "native component mode differs from lock"
+    _real_directory(selected, "managed tree")
+    root_stat = selected.lstat()
+    lock_sha256 = lock.lock_sha256
+    use_cache = _use_native_stat_cache()
+    cache_key = (str(selected), lock_sha256)
+    cached_identities: dict[str, tuple[tuple[int, int, int, int, int, int], str]] | None = None
+    loaded_sidecar_files: dict[str, list[Any]] | None = None
+    hash_started_ns = time.time_ns()
+    if use_cache:
+        with _NATIVE_TREE_IDENTITIES_LOCK:
+            cached_identities = _NATIVE_TREE_IDENTITIES_CACHE.get(cache_key)
+        if cached_identities is None:
+            loaded = _load_native_stat_cache(
+                selected, lock, lock_sha256=lock_sha256, root_stat=root_stat
+            )
+            if loaded is not None:
+                cached_identities, loaded_sidecar_files = loaded
+
+    rows: list[dict[str, Any]] = []
+    identities: dict[str, tuple[tuple[int, int, int, int, int, int], str]] = {}
+    pending: list[tuple[Path, str, tuple[int, int, int, int, int, int], int]] = []
+    total = 0
+    seen_files = 0
+    try:
+        for root_name, directory_names, file_names in os.walk(selected, followlinks=False):
+            root = Path(root_name)
+            for name in directory_names:
+                if cancel_check is not None and cancel_check():
+                    raise QualifiedNativeComponentError(
+                        "native component verification was cancelled"
+                    )
+                candidate = root / name
+                if candidate.is_symlink():
+                    raise ComponentDriverError("managed tree cannot contain symlinks")
+            for name in file_names:
+                if cancel_check is not None and cancel_check():
+                    raise QualifiedNativeComponentError(
+                        "native component verification was cancelled"
+                    )
+                candidate = root / name
+                metadata = candidate.lstat()
+                mode = metadata.st_mode
+                if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+                    raise ComponentDriverError("managed tree can contain only regular files")
+                relative = candidate.relative_to(selected).as_posix()
+                size = int(metadata.st_size)
+                total += size
+                if total > MAX_NATIVE_COMPONENT_TREE_BYTES:
+                    raise ComponentDriverError("managed tree exceeds the byte limit")
+                seen_files += 1
+                if seen_files > MAX_MANAGED_TREE_FILES:
+                    raise ComponentDriverError("managed tree exceeds the file limit")
+                stat_key = (
+                    int(metadata.st_dev),
+                    int(metadata.st_ino),
+                    size,
+                    int(metadata.st_mtime_ns),
+                    int(metadata.st_ctime_ns),
+                    stat.S_IMODE(mode),
                 )
-    return manifest, total
+                previous = (
+                    cached_identities.get(relative)
+                    if (use_cache and cached_identities is not None)
+                    else None
+                )
+                if previous is not None and previous[0] == stat_key:
+                    identities[relative] = (stat_key, previous[1])
+                    rows.append({"path": relative, "size": size, "sha256": previous[1]})
+                else:
+                    pending.append((candidate, relative, stat_key, size))
+
+        abort = threading.Event()
+
+        def _effective_cancel() -> bool:
+            return abort.is_set() or (cancel_check is not None and bool(cancel_check()))
+
+        def _hash_one(
+            item: tuple[Path, str, tuple[int, int, int, int, int, int], int]
+        ) -> tuple[str, tuple[int, int, int, int, int, int], int, str]:
+            file_path, relative, stat_key, size = item
+            try:
+                digest = _hash_native_file(
+                    file_path, expected_size=size, cancel_check=_effective_cancel
+                )
+                after = file_path.lstat()
+                after_key = (
+                    int(after.st_dev),
+                    int(after.st_ino),
+                    int(after.st_size),
+                    int(after.st_mtime_ns),
+                    int(after.st_ctime_ns),
+                    stat.S_IMODE(after.st_mode),
+                )
+                if after_key != stat_key:
+                    raise QualifiedNativeComponentError(
+                        "native component file changed during verification"
+                    )
+                return relative, stat_key, size, digest
+            except BaseException:
+                abort.set()
+                raise
+
+        if len(pending) >= 2:
+            workers = min(_native_hash_workers(), len(pending))
+            with ThreadPoolExecutor(
+                max_workers=workers, thread_name_prefix="ar-native-hash"
+            ) as pool:
+                futures = [
+                    pool.submit(contextvars.copy_context().run, _hash_one, item)
+                    for item in pending
+                ]
+                hashed = [future.result() for future in futures]
+        else:
+            hashed = [_hash_one(item) for item in pending]
+
+        for relative, stat_key, size, digest in hashed:
+            identities[relative] = (stat_key, digest)
+            rows.append({"path": relative, "size": size, "sha256": digest})
+        rows.sort(key=lambda row: row["path"])
+
+        expected = sorted(
+            (
+                {
+                    "path": item.install_path,
+                    "size": item.bytes,
+                    "sha256": item.sha256,
+                }
+                for item in lock.payloads
+            ),
+            key=lambda row: row["path"],
+        )
+        if rows != expected or total != sum(item.bytes for item in lock.payloads):
+            raise QualifiedNativeComponentError("native component tree differs from lock")
+        if os.name != "nt":
+            for payload in lock.payloads:
+                target = selected.joinpath(*payload.install_path.split("/"))
+                if stat.S_IMODE(target.stat().st_mode) != payload.mode:
+                    raise QualifiedNativeComponentError(
+                        "native component mode differs from lock"
+                    )
+    except BaseException:
+        if not (cancel_check is not None and bool(cancel_check())):
+            _delete_native_stat_cache(selected, lock.component_id, lock_sha256=lock_sha256)
+        raise
+
+    if use_cache:
+        with _NATIVE_TREE_IDENTITIES_LOCK:
+            if (
+                len(_NATIVE_TREE_IDENTITIES_CACHE) >= _MAX_NATIVE_TREE_CACHE_ENTRIES
+                and cache_key not in _NATIVE_TREE_IDENTITIES_CACHE
+            ):
+                _NATIVE_TREE_IDENTITIES_CACHE.pop(next(iter(_NATIVE_TREE_IDENTITIES_CACHE)))
+            _NATIVE_TREE_IDENTITIES_CACHE[cache_key] = identities
+        _save_native_stat_cache(
+            selected,
+            lock,
+            lock_sha256=lock_sha256,
+            root_stat=root_stat,
+            identities=identities,
+            hash_started_ns=hash_started_ns,
+            previous_files=loaded_sidecar_files,
+        )
+    return rows, total
 
 
 class ResourceGovernedNativeComponentProbe:
@@ -895,6 +1316,10 @@ class QualifiedNativeArchiveInstallDriver(ManagedTreeInstallDriver):
 
     def rollback(self, receipt: Mapping[str, Any]) -> dict[str, Any]:
         self._verify_receipt_lock(receipt)
+        _delete_native_stat_cache(
+            self.install_root / "components" / self.lock.component_id,
+            self.lock.component_id,
+        )
         return super().rollback(receipt)
 
     def cleanup(self, receipt: Mapping[str, Any]) -> dict[str, Any]:

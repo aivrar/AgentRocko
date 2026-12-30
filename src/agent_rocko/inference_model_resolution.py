@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 import os
 import platform
 import re
 import stat
+import struct
 import sys
 import sysconfig
 import threading
 import time
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import replace
 from importlib import metadata
 from pathlib import Path
@@ -53,6 +57,18 @@ MAX_HUGGINGFACE_FILE_RECEIPT_BYTES = 64 * 1024
 MAX_RUNTIME_EXECUTABLE_BYTES = 512 * 1024 * 1024
 HUGGINGFACE_FILE_PROOF_TTL_SECONDS = 300
 HUGGINGFACE_FILE_METADATA_MARGIN_NS = 2_000_000_000
+_HASH_CHUNK_BYTES = 4 * 1024 * 1024
+_IN_PROCESS_RUNTIME_CACHE_LIMIT = 8
+_IN_PROCESS_SNAPSHOT_CACHE_LIMIT = 8
+_VERIFICATION_CONCURRENCY = threading.BoundedSemaphore(2)
+_GGUF_COMPAT_MAX_HEADER = 128 * 1024 * 1024
+_GGUF_COMPAT_MAX_STRING = 1024 * 1024
+_GGUF_COMPAT_MAX_KV = 8192
+_GGUF_COMPAT_MAX_ARRAY_ITEMS = 2_000_000
+_GGUF_COMPAT_MAX_ARRAY_DEPTH = 8
+_GGUF_SCALAR_BYTES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+_GGUF_INT_FORMATS = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 10: "Q", 11: "q"}
+_TQLLM_ARCHITECTURES = frozenset({"qwen35", "qwen35moe"})
 
 # Full immutable lock, including payloads and build identity. A newer offer or
 # merely matching version does not qualify a retained/older installed runtime.
@@ -102,6 +118,98 @@ class InferenceModelUnavailable(InferenceModelResolutionError):
     """The selected model binding is not present with required integrity."""
 
 
+class _VerificationCancelled(InferenceModelResolutionError):
+    """Cooperative cancellation stopped an in-flight integrity check."""
+
+
+class _InFlight:
+    __slots__ = ("event", "result", "error", "cancelled")
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.result: Any = None
+        self.error: BaseException | None = None
+        self.cancelled: bool = False
+
+
+def _check_cancel(
+    cancel_check: Callable[[], bool] | None,
+    message: str = "model verification was cancelled",
+) -> None:
+    if cancel_check is not None and cancel_check():
+        raise _VerificationCancelled(message)
+
+
+@contextmanager
+def _acquire_verification_slot(
+    cancel_check: Callable[[], bool] | None = None,
+    *,
+    message: str = "model verification was cancelled",
+):
+    while True:
+        _check_cancel(cancel_check, message)
+        if _VERIFICATION_CONCURRENCY.acquire(timeout=0.05):
+            break
+    try:
+        yield
+    finally:
+        _VERIFICATION_CONCURRENCY.release()
+
+
+def _single_flight_run(
+    lock: threading.Lock,
+    in_flight: dict[Any, _InFlight],
+    key: Any,
+    work: Callable[[], Any],
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+    cancel_message: str = "model verification was cancelled",
+    check_cache: Callable[[], tuple[bool, Any]] | None = None,
+) -> Any:
+    while True:
+        _check_cancel(cancel_check, cancel_message)
+        with lock:
+            if check_cache is not None:
+                hit, value = check_cache()
+                if hit:
+                    return value
+            existing = in_flight.get(key)
+            if existing is None:
+                flight = _InFlight()
+                in_flight[key] = flight
+                leader = True
+            else:
+                flight = existing
+                leader = False
+        if not leader:
+            while not flight.event.wait(timeout=0.05):
+                _check_cancel(cancel_check, cancel_message)
+            if flight.cancelled:
+                continue
+            if flight.error is not None:
+                raise flight.error
+            return flight.result
+        try:
+            with _acquire_verification_slot(cancel_check, message=cancel_message):
+                result = work()
+            flight.result = result
+            return result
+        except _VerificationCancelled:
+            flight.cancelled = True
+            raise
+        except BaseException as error:
+            if cancel_check is not None and cancel_check():
+                flight.cancelled = True
+            else:
+                flight.error = error
+            raise
+        finally:
+            with lock:
+                if in_flight.get(key) is flight:
+                    del in_flight[key]
+            flight.event.set()
+
+
 class SharedPythonObserver(Protocol):
     def observe(self, group_ids: tuple[str, ...]) -> Mapping[str, Any]: ...
 
@@ -130,17 +238,34 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(_canonical_bytes(value)).hexdigest()
 
 
-def _hash_file(path: Path, *, maximum: int | None = None) -> tuple[int, str]:
+def _file_identity(info: os.stat_result) -> tuple[int, int, int, int, int, int]:
+    # Windows path stat and fstat disagree on deprecated ctime in Python
+    # 3.13. Use explicit birth time when available, legacy creation ctime
+    # on Python 3.11. Windows always hashes and never caches a proof.
+    stamp = (
+        getattr(info, "st_birthtime_ns", info.st_ctime_ns)
+        if os.name == "nt"
+        else info.st_ctime_ns
+    )
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_mode,
+        info.st_size,
+        info.st_mtime_ns,
+        stamp,
+    )
+
+
+def _hash_file(
+    path: Path,
+    *,
+    maximum: int | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> tuple[int, str]:
     from .verification_read_cache import READ_CACHE_CHUNK_BYTES, release_consumed_read_cache, retire_verified_file_cache, expire_retained_file_cache
 
-    def identity(info):
-        # Windows path stat and fstat disagree on deprecated ctime in Python
-        # 3.13. Use explicit birth time when available, legacy creation ctime
-        # on Python 3.11. Windows always hashes and never caches a proof.
-        stamp = getattr(info, "st_birthtime_ns", info.st_ctime_ns) if os.name == "nt" else info.st_ctime_ns
-        return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
-                info.st_mtime_ns, stamp)
-
+    _check_cancel(cancel_check, "qualified file verification was cancelled")
     before = path.lstat()
     if not stat.S_ISREG(before.st_mode):
         raise InferenceModelResolutionError("qualified file must be regular")
@@ -152,9 +277,13 @@ def _hash_file(path: Path, *, maximum: int | None = None) -> tuple[int, str]:
     read_size = 0
     retired = 0
     with path.open("rb") as stream:
-        if identity(os.fstat(stream.fileno())) != identity(before):
+        if _file_identity(os.fstat(stream.fileno())) != _file_identity(before):
             raise InferenceModelResolutionError("qualified file changed before verification")
-        while chunk := stream.read(1024 * 1024):
+        while True:
+            _check_cancel(cancel_check, "qualified file verification was cancelled")
+            chunk = stream.read(_HASH_CHUNK_BYTES)
+            if not chunk:
+                break
             digest.update(chunk)
             read_size += len(chunk)
             if not retire_cache:
@@ -164,10 +293,290 @@ def _hash_file(path: Path, *, maximum: int | None = None) -> tuple[int, str]:
                 retired = read_size
         if retire_cache and read_size > retired:
             release_consumed_read_cache(stream.fileno(), retired, read_size - retired)
-        if (read_size != size or identity(os.fstat(stream.fileno())) != identity(before)
-                or identity(path.lstat()) != identity(before)):
+        if (read_size != size or _file_identity(os.fstat(stream.fileno())) != _file_identity(before)
+                or _file_identity(path.lstat()) != _file_identity(before)):
             raise InferenceModelResolutionError("qualified file changed during verification")
     return size, digest.hexdigest()
+
+
+def _call_hash_file(
+    path: Path,
+    *,
+    maximum: int | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> tuple[int, str]:
+    kwargs: dict[str, Any] = {}
+    if maximum is not None:
+        kwargs["maximum"] = maximum
+    if cancel_check is not None:
+        kwargs["cancel_check"] = cancel_check
+    return _hash_file(path, **kwargs)
+
+
+def _hash_git_sha1_file(
+    path: Path,
+    *,
+    with_sha256: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
+) -> tuple[int, str, str | None]:
+    from .verification_read_cache import (
+        READ_CACHE_CHUNK_BYTES,
+        expire_retained_file_cache,
+        release_consumed_read_cache,
+        retire_verified_file_cache,
+    )
+
+    _check_cancel(cancel_check, "qualified file verification was cancelled")
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise InferenceModelResolutionError("qualified file must be regular")
+    size = before.st_size
+    if size < 1:
+        raise InferenceModelResolutionError("qualified file size is invalid")
+    retire_cache = retire_verified_file_cache(size)
+    sha1_digest = hashlib.sha1(usedforsecurity=False)
+    sha1_digest.update(f"blob {size}\0".encode("ascii"))
+    sha256_digest = hashlib.sha256() if with_sha256 else None
+    read_size = 0
+    retired = 0
+    with path.open("rb") as stream:
+        if _file_identity(os.fstat(stream.fileno())) != _file_identity(before):
+            raise InferenceModelResolutionError("qualified file changed before verification")
+        while True:
+            _check_cancel(cancel_check, "qualified file verification was cancelled")
+            chunk = stream.read(_HASH_CHUNK_BYTES)
+            if not chunk:
+                break
+            sha1_digest.update(chunk)
+            if sha256_digest is not None:
+                sha256_digest.update(chunk)
+            read_size += len(chunk)
+            if not retire_cache:
+                retire_cache = expire_retained_file_cache(size)
+            if retire_cache and read_size - retired >= READ_CACHE_CHUNK_BYTES:
+                release_consumed_read_cache(stream.fileno(), retired, read_size - retired)
+                retired = read_size
+        if retire_cache and read_size > retired:
+            release_consumed_read_cache(stream.fileno(), retired, read_size - retired)
+        if (
+            read_size != size
+            or _file_identity(os.fstat(stream.fileno())) != _file_identity(before)
+            or _file_identity(path.lstat()) != _file_identity(before)
+        ):
+            raise InferenceModelResolutionError("qualified file changed during verification")
+    return (
+        size,
+        sha1_digest.hexdigest(),
+        sha256_digest.hexdigest() if sha256_digest is not None else None,
+    )
+
+
+def _read_gguf_compatibility_metadata(path: Path) -> dict[str, Any]:
+    """Read bounded GGUF architecture and attention head dimensions via fast seeking."""
+    with path.open("rb") as stream:
+        size = os.fstat(stream.fileno()).st_size
+        header_limit = min(size, _GGUF_COMPAT_MAX_HEADER)
+        offset = 0
+        endian = "<"
+
+        def read_exact(count: int) -> bytes:
+            nonlocal offset
+            end = offset + count
+            if count < 0 or end > header_limit:
+                raise ValueError("GGUF header exceeds its bound or is truncated")
+            data = stream.read(count)
+            if len(data) != count:
+                raise ValueError("GGUF header is truncated")
+            offset = end
+            return data
+
+        def skip_exact(count: int) -> None:
+            nonlocal offset
+            end = offset + count
+            if count < 0 or end > header_limit:
+                raise ValueError("GGUF header exceeds its bound or is truncated")
+            if count <= 4096:
+                data = stream.read(count)
+                if len(data) != count:
+                    raise ValueError("GGUF header is truncated")
+            else:
+                stream.seek(end)
+            offset = end
+
+        def read_number(fmt: str) -> int:
+            return struct.unpack(endian + fmt, read_exact(struct.calcsize(fmt)))[0]
+
+        def read_string(maximum: int = _GGUF_COMPAT_MAX_STRING) -> str:
+            length = read_number("Q")
+            if length > maximum:
+                raise ValueError("GGUF string exceeds its bound")
+            return read_exact(length).decode("utf-8")
+
+        def skip_string(maximum: int = _GGUF_COMPAT_MAX_STRING) -> None:
+            length = read_number("Q")
+            if length > maximum:
+                raise ValueError("GGUF string exceeds its bound")
+            skip_exact(length)
+
+        def skip_value(kind: int, depth: int = 0) -> None:
+            width = _GGUF_SCALAR_BYTES.get(kind)
+            if width is not None:
+                skip_exact(width)
+                return
+            if kind == 8:
+                skip_string()
+                return
+            if kind == 9:
+                if depth + 1 > _GGUF_COMPAT_MAX_ARRAY_DEPTH:
+                    raise ValueError("GGUF array depth exceeds its bound")
+                elem_kind = read_number("I")
+                count = read_number("Q")
+                if count > _GGUF_COMPAT_MAX_ARRAY_ITEMS:
+                    raise ValueError("GGUF array length exceeds its bound")
+                elem_width = _GGUF_SCALAR_BYTES.get(elem_kind)
+                if elem_width is not None:
+                    skip_exact(count * elem_width)
+                    return
+                if elem_kind == 8:
+                    for _ in range(count):
+                        skip_string()
+                    return
+                if elem_kind == 9:
+                    for _ in range(count):
+                        skip_value(9, depth + 1)
+                    return
+                raise ValueError("GGUF array element type is unsupported")
+            raise ValueError("GGUF metadata value type is unsupported")
+
+        if read_exact(4) != b"GGUF":
+            raise ValueError("file does not have GGUF magic")
+        version_raw = read_exact(4)
+        if version_raw == b"\x00\x00\x00\x03":
+            endian, version = ">", 3
+        else:
+            version = int.from_bytes(version_raw, "little")
+        if version not in {2, 3}:
+            raise ValueError("unsupported GGUF version")
+        _tensor_count = read_number("Q")
+        kv_count = read_number("Q")
+        if kv_count > _GGUF_COMPAT_MAX_KV:
+            raise ValueError("GGUF metadata key count exceeds its bound")
+
+        values: dict[str, Any] = {}
+        for _ in range(kv_count):
+            key = read_string(65535)
+            kind = read_number("I")
+            if key == "general.architecture" and kind == 8:
+                values[key] = read_string()
+            elif key.endswith((".attention.key_length", ".attention.value_length")):
+                if kind in _GGUF_INT_FORMATS:
+                    values[key] = read_number(_GGUF_INT_FORMATS[kind])
+                elif kind == 9:
+                    elem_kind = read_number("I")
+                    count = read_number("Q")
+                    if count > _GGUF_COMPAT_MAX_ARRAY_ITEMS:
+                        raise ValueError("GGUF array length exceeds its bound")
+                    if elem_kind in _GGUF_INT_FORMATS and count <= 4096:
+                        fmt = _GGUF_INT_FORMATS[elem_kind]
+                        raw = read_exact(count * _GGUF_SCALAR_BYTES[elem_kind])
+                        values[key] = list(struct.unpack(f"{endian}{count}{fmt}", raw))
+                    else:
+                        elem_width = _GGUF_SCALAR_BYTES.get(elem_kind)
+                        if elem_width is not None:
+                            skip_exact(count * elem_width)
+                        elif elem_kind == 8:
+                            for _ in range(count):
+                                skip_string()
+                        elif elem_kind == 9:
+                            for _ in range(count):
+                                skip_value(9, 1)
+                        else:
+                            raise ValueError("GGUF array element type is unsupported")
+                else:
+                    skip_value(kind)
+            elif key.endswith((".embedding_length", ".attention.head_count")) and kind in _GGUF_INT_FORMATS:
+                values[key] = read_number(_GGUF_INT_FORMATS[kind])
+            else:
+                skip_value(kind)
+            arch_now = values.get("general.architecture")
+            if (
+                isinstance(arch_now, str)
+                and arch_now
+                and f"{arch_now}.attention.key_length" in values
+                and f"{arch_now}.attention.value_length" in values
+            ):
+                break
+
+    arch = values.get("general.architecture")
+    if not isinstance(arch, str) or not arch:
+        return {"architecture": None, "key_length": None, "value_length": None}
+    key_length = values.get(f"{arch}.attention.key_length")
+    value_length = values.get(f"{arch}.attention.value_length")
+    embedding_length = values.get(f"{arch}.embedding_length")
+    head_count = values.get(f"{arch}.attention.head_count")
+    if (
+        (key_length is None or value_length is None)
+        and type(embedding_length) is int
+        and type(head_count) is int
+        and embedding_length > 0
+        and head_count > 0
+    ):
+        fallback = embedding_length // head_count
+        if key_length is None:
+            key_length = fallback
+        if value_length is None:
+            value_length = fallback
+    return {
+        "architecture": arch,
+        "key_length": key_length,
+        "value_length": value_length,
+    }
+
+
+def _is_head_dim_256(value: Any) -> bool:
+    if type(value) is int:
+        return value == 256
+    if isinstance(value, (list, tuple)):
+        if not value or any(type(item) is not int or item < 0 for item in value):
+            return False
+        non_zero = [item for item in value if item != 0]
+        return bool(non_zero) and all(item == 256 for item in non_zero)
+    return False
+
+
+def _validate_gguf_engine_compatibility(
+    configuration: InferenceModelLaunchConfiguration,
+    source: Path,
+) -> None:
+    options = configuration.engine_options
+    check_tqllm = configuration.engine == "tqllm"
+    check_llamampere_sjkvarn4 = (
+        configuration.runtime_build == "llamampere"
+        and isinstance(options, LlamaCppEngineOptions)
+        and "sjkvarn4" in {options.kv_cache_dtype, options.kv_cache_dtype_v}
+    )
+    if not check_tqllm and not check_llamampere_sjkvarn4:
+        return
+    try:
+        meta = _read_gguf_compatibility_metadata(source)
+    except (OSError, ValueError, UnicodeError, struct.error) as error:
+        raise InferenceModelUnavailable(
+            "GGUF metadata could not be verified for engine compatibility"
+        ) from error
+    if check_tqllm:
+        arch = meta.get("architecture")
+        if arch not in _TQLLM_ARCHITECTURES:
+            raise InferenceModelUnavailable(
+                f"tqLLM requires GGUF architecture qwen35 or qwen35moe (observed {arch!r})"
+            )
+    if check_llamampere_sjkvarn4:
+        key_length = meta.get("key_length")
+        value_length = meta.get("value_length")
+        if not (_is_head_dim_256(key_length) and _is_head_dim_256(value_length)):
+            raise InferenceModelUnavailable(
+                "llamampere sjkvarn4 KV quantization requires attention key_length=256 and value_length=256 "
+                f"(observed key_length={key_length!r}, value_length={value_length!r})"
+            )
 
 
 def _default_distribution_provider(
@@ -216,6 +625,7 @@ class InferenceRuntimeResolver:
         self.native_lock_resolver = native_lock_resolver or resolve_qualified_native_component_lock
         self._python_runtime_cache = {}
         self._python_runtime_lock = threading.Lock()
+        self._python_runtime_in_flight: dict[Any, _InFlight] = {}
         source_catalog = (
             catalog
             if catalog is not None
@@ -300,10 +710,19 @@ class InferenceRuntimeResolver:
         return component, state
 
     def resolve(
-        self, configuration: InferenceModelLaunchConfiguration
+        self,
+        configuration: InferenceModelLaunchConfiguration,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedRuntime:
         if not isinstance(configuration, InferenceModelLaunchConfiguration):
             raise TypeError("configuration must be InferenceModelLaunchConfiguration")
+        if cancel_check is not None and not callable(cancel_check):
+            raise TypeError("cancel_check must be callable or null")
+        try:
+            _check_cancel(cancel_check, "runtime verification was cancelled")
+        except _VerificationCancelled as error:
+            raise InferenceRuntimeUnavailable(str(error)) from None
         if self.optional_releases is not None:
             selected = self.optional_releases.selected(configuration.required_component_id)
             if selected is not None:
@@ -318,7 +737,10 @@ class InferenceRuntimeResolver:
                         python_pack_manager=self.optional_releases.pack_manager(selected["scope_id"]))
                     resolver._python_runtime_cache = self._python_runtime_cache
                     resolver._python_runtime_lock = self._python_runtime_lock
-                    return resolver.resolve(configuration)
+                    resolver._python_runtime_in_flight = self._python_runtime_in_flight
+                    if cancel_check is None:
+                        return resolver.resolve(configuration)
+                    return resolver.resolve(configuration, cancel_check=cancel_check)
                 if component["install_method"] != "native_archive":
                     raise InferenceRuntimeUnavailable("Selected optional runtime has no supported resolver")
                 source = component["target"]["source"]
@@ -331,25 +753,42 @@ class InferenceRuntimeResolver:
                     shared_python_graph=self.shared_python_graph, component_root=directory / "runtime",
                     catalog=body["catalog"], distribution_provider=self.distribution_provider,
                     native_lock_resolver=selected_lock)
-                return resolver.resolve(configuration)
+                if cancel_check is None:
+                    return resolver.resolve(configuration)
+                return resolver.resolve(configuration, cancel_check=cancel_check)
         component, state = self._installed_context(configuration.required_component_id)
         if component["install_method"] == "managed_content" and configuration.engine in {"tqllm", "magnitude"}:
-            return self._resolve_native_pack(configuration, component)
+            if cancel_check is None:
+                return self._resolve_native_pack(configuration, component)
+            return self._resolve_native_pack(configuration, component, cancel_check=cancel_check)
         if component["install_method"] == "isolated_python":
-            return self._resolve_isolated_python(configuration, component)
+            if cancel_check is None:
+                return self._resolve_isolated_python(configuration, component)
+            return self._resolve_isolated_python(configuration, component, cancel_check=cancel_check)
         if configuration.engine == "vllm":
-            return self._resolve_vllm(configuration, component, state)
+            if cancel_check is None:
+                return self._resolve_vllm(configuration, component, state)
+            return self._resolve_vllm(configuration, component, state, cancel_check=cancel_check)
         if configuration.engine == "sglang":
             raise InferenceRuntimeUnavailable("SGLang requires its managed isolated runtime installation")
-        return self._resolve_llama(configuration, component, state)
+        if cancel_check is None:
+            return self._resolve_llama(configuration, component, state)
+        return self._resolve_llama(configuration, component, state, cancel_check=cancel_check)
 
-    def _resolve_native_pack(self, configuration, component):
+    def _resolve_native_pack(
+        self,
+        configuration,
+        component,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ):
         from .native_inference_runtime import read_assembly_proof, verify_runtime
         from .native_component_usage import assert_no_pending_native_maintenance
         manager = self.python_pack_manager
         if manager is None:
             raise InferenceRuntimeUnavailable("native inference pack service is unavailable")
         try:
+            _check_cancel(cancel_check, "runtime verification was cancelled")
             lock = manager.locks[component["id"]]
             if (lock["activation"] != "native_inference_runtime"
                     or lock["version"] != component["target"]["version"]
@@ -361,19 +800,44 @@ class InferenceRuntimeResolver:
             target = root / "components" / component["id"]
             proof = read_assembly_proof(root, lock)
             key = (str(target), proof["lock_sha256"], proof["manifest_sha256"])
-            with self._python_runtime_lock:
-                verified, identities = verify_runtime(target, lock, cached=self._python_runtime_cache.get(key),
-                    expected_manifest_sha256=proof["manifest_sha256"])
-                if key not in self._python_runtime_cache and len(self._python_runtime_cache) >= 2:
-                    self._python_runtime_cache.pop(next(iter(self._python_runtime_cache)))
-                self._python_runtime_cache[key] = identities
+
+            def _verify_pack():
+                with self._python_runtime_lock:
+                    cached_identities = self._python_runtime_cache.get(key)
+                    if cached_identities is not None:
+                        cached_identities = dict(cached_identities)
+                verify_kwargs: dict[str, Any] = {
+                    "cached": cached_identities,
+                    "expected_manifest_sha256": proof["manifest_sha256"],
+                }
+                if cancel_check is not None:
+                    verify_kwargs["cancellation_requested"] = cancel_check
+                verified, identities = verify_runtime(target, lock, **verify_kwargs)
+                with self._python_runtime_lock:
+                    if key not in self._python_runtime_cache and len(self._python_runtime_cache) >= _IN_PROCESS_RUNTIME_CACHE_LIMIT:
+                        self._python_runtime_cache.pop(next(iter(self._python_runtime_cache)))
+                    self._python_runtime_cache[key] = identities
+                return verified, identities
+
+            _verified, _identities = _single_flight_run(
+                self._python_runtime_lock,
+                self._python_runtime_in_flight,
+                key,
+                _verify_pack,
+                cancel_check=cancel_check,
+                cancel_message="runtime verification was cancelled",
+            )
             relative = "bin/" + configuration.engine
             entry = next(row for row in lock["files"] if row["relative_path"] == relative and row["executable"])
             executable = target / relative
-            size, digest = _hash_file(executable, maximum=MAX_RUNTIME_EXECUTABLE_BYTES)
+            size, digest = _call_hash_file(executable, maximum=MAX_RUNTIME_EXECUTABLE_BYTES, cancel_check=cancel_check)
             if size != entry["size_bytes"] or digest != entry["sha256"]:
                 raise ValueError("native inference launcher differs from its lock")
+        except _VerificationCancelled as error:
+            raise InferenceRuntimeUnavailable(str(error)) from None
         except Exception as error:
+            if cancel_check is not None and cancel_check():
+                raise InferenceRuntimeUnavailable("runtime verification was cancelled") from error
             raise InferenceRuntimeUnavailable("native inference installation needs verification or recovery") from error
         return InferenceResolvedRuntime(component_id=component["id"], engine=configuration.engine,
             runtime_build=configuration.runtime_build, executable=executable,
@@ -381,13 +845,20 @@ class InferenceRuntimeResolver:
             runtime_identity_sha256=_digest({"assembly": proof, "launcher_sha256": digest}),
             working_directory=target, native_component_root=root)
 
-    def _resolve_isolated_python(self, configuration, component):
+    def _resolve_isolated_python(
+        self,
+        configuration,
+        component,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ):
         from .isolated_python_runtime import read_assembly_proof, verify_runtime
         from .native_component_usage import assert_no_pending_native_maintenance
         manager = self.python_pack_manager
         if manager is None or configuration.engine not in {"vllm", "sglang", "exllamav3", "strata"}:
             raise InferenceRuntimeUnavailable("managed isolated Python runtime service is unavailable")
         try:
+            _check_cancel(cancel_check, "runtime verification was cancelled")
             lock = manager.locks[component["id"]]
             if (lock["activation"] != "isolated_python_runtime"
                     or lock["version"] != component["target"]["version"]
@@ -400,17 +871,37 @@ class InferenceRuntimeResolver:
             target = root / "components" / component["id"]
             proof = read_assembly_proof(root, lock)
             cache_key = (str(target), proof["lock_sha256"], proof["manifest_sha256"])
-            with self._python_runtime_lock:
-                verified, identity_cache = verify_runtime(target, lock,
-                    cached=self._python_runtime_cache.get(cache_key),
-                    expected_manifest_sha256=proof["manifest_sha256"])
-                if cache_key not in self._python_runtime_cache and len(self._python_runtime_cache) >= 2:
-                    self._python_runtime_cache.pop(next(iter(self._python_runtime_cache)))
-                self._python_runtime_cache[cache_key] = identity_cache
+
+            def _verify_isolated():
+                with self._python_runtime_lock:
+                    cached_identities = self._python_runtime_cache.get(cache_key)
+                    if cached_identities is not None:
+                        cached_identities = dict(cached_identities)
+                verify_kwargs: dict[str, Any] = {
+                    "cached": cached_identities,
+                    "expected_manifest_sha256": proof["manifest_sha256"],
+                }
+                if cancel_check is not None:
+                    verify_kwargs["cancellation_requested"] = cancel_check
+                verified, identities = verify_runtime(target, lock, **verify_kwargs)
+                with self._python_runtime_lock:
+                    if cache_key not in self._python_runtime_cache and len(self._python_runtime_cache) >= _IN_PROCESS_RUNTIME_CACHE_LIMIT:
+                        self._python_runtime_cache.pop(next(iter(self._python_runtime_cache)))
+                    self._python_runtime_cache[cache_key] = identities
+                return verified, identities
+
+            _verified, identity_cache = _single_flight_run(
+                self._python_runtime_lock,
+                self._python_runtime_in_flight,
+                cache_key,
+                _verify_isolated,
+                cancel_check=cancel_check,
+                cancel_message="runtime verification was cancelled",
+            )
             relative = "bin/" + configuration.engine
             entry = next(row for row in lock["files"] if row["relative_path"] == relative and row["executable"])
             executable = target / relative
-            size, digest = _hash_file(executable, maximum=MAX_RUNTIME_EXECUTABLE_BYTES)
+            size, digest = _call_hash_file(executable, maximum=MAX_RUNTIME_EXECUTABLE_BYTES, cancel_check=cancel_check)
             if size != entry["size_bytes"] or digest != entry["sha256"]:
                 raise ValueError("isolated runtime launcher differs from qualified inputs")
             qwen36_support = None
@@ -433,7 +924,11 @@ class InferenceRuntimeResolver:
                                     "qwen36_support_sha256": support_sha256,
                                     "interpreter_sha256": identity_cache[required[0]][1],
                                     "engine_sha256": identity_cache[required[1]][1]})
+        except _VerificationCancelled as error:
+            raise InferenceRuntimeUnavailable(str(error)) from None
         except Exception as error:
+            if cancel_check is not None and cancel_check():
+                raise InferenceRuntimeUnavailable("runtime verification was cancelled") from error
             raise InferenceRuntimeUnavailable("isolated runtime installation requires verification or recovery") from error
         return InferenceResolvedRuntime(component_id=component["id"], engine=configuration.engine,
             runtime_build=configuration.runtime_build, executable=executable,
@@ -447,6 +942,8 @@ class InferenceRuntimeResolver:
         configuration: InferenceModelLaunchConfiguration,
         component: Mapping[str, Any],
         state: Mapping[str, Any],
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedRuntime:
         if component["install_method"] != "python_package" or tuple(
             component["shared_dependency_groups"]
@@ -489,10 +986,14 @@ class InferenceRuntimeResolver:
                 "installed vLLM distribution differs from the qualified target"
             )
         executable = Path(executable)
-        executable_bytes, executable_sha256 = _hash_file(
-            executable,
-            maximum=MAX_RUNTIME_EXECUTABLE_BYTES,
-        )
+        try:
+            executable_bytes, executable_sha256 = _call_hash_file(
+                executable,
+                maximum=MAX_RUNTIME_EXECUTABLE_BYTES,
+                cancel_check=cancel_check,
+            )
+        except _VerificationCancelled as error:
+            raise InferenceRuntimeUnavailable(str(error)) from None
         identity = _digest(
             {
                 "component_id": component["id"],
@@ -519,7 +1020,13 @@ class InferenceRuntimeResolver:
         configuration: InferenceModelLaunchConfiguration,
         component: Mapping[str, Any],
         state: Mapping[str, Any],
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedRuntime:
+        try:
+            _check_cancel(cancel_check, "runtime verification was cancelled")
+        except _VerificationCancelled as error:
+            raise InferenceRuntimeUnavailable(str(error)) from None
         if component["install_method"] != "native_archive":
             raise InferenceRuntimeUnavailable(
                 "llama.cpp has no qualified native-archive runtime lock"
@@ -561,7 +1068,11 @@ class InferenceRuntimeResolver:
             )
         root = self.component_root / "components" / component["id"]
         try:
+            _check_cancel(cancel_check, "runtime verification was cancelled")
             manifest, total_bytes = verify_qualified_native_component_tree(lock, root)
+            _check_cancel(cancel_check, "runtime verification was cancelled")
+        except _VerificationCancelled as error:
+            raise InferenceRuntimeUnavailable(str(error)) from None
         except Exception as error:
             raise InferenceRuntimeUnavailable(
                 "installed llama.cpp tree differs from its qualified lock"
@@ -686,48 +1197,86 @@ class InferenceModelResolver:
         self.artifact_store = artifact_store
         self.huggingface_hub_root = Path(huggingface_hub_root).resolve(strict=False)
         self.trust_review_provider = trust_review_provider
-        # At most two snapshots (target + draft), for five minutes. Never persist or trust
+        # At most eight snapshots in process, for five minutes. Never persist or trust
         # a cache across process restarts. Runtime and remote-code reviews stay live.
         self._snapshot_lock = threading.Lock()
+        self._snapshot_in_flight: dict[Any, _InFlight] = {}
         self._verified_snapshots = {}
         # Keep plan/load and projector checks cheap only after this process has
         # proved the bytes. A download receipt alone cannot prove unchanged data.
         self._file_lock = threading.Lock()
+        self._file_in_flight: dict[Any, _InFlight] = {}
         self._verified_hub_files = {}
 
     def resolve(
-        self, configuration: InferenceModelLaunchConfiguration
+        self,
+        configuration: InferenceModelLaunchConfiguration,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedModel:
+        if cancel_check is not None and not callable(cancel_check):
+            raise TypeError("cancel_check must be callable or null")
         started = time.monotonic()
-        resolved = self._resolve_configuration(configuration)
+        try:
+            resolved = self._resolve_configuration(configuration, cancel_check=cancel_check)
+        except _VerificationCancelled as error:
+            raise InferenceModelUnavailable(str(error)) from None
         self._finish_linked_file_verification(resolved, started)
         return resolved
 
     def _resolve_configuration(
-        self, configuration: InferenceModelLaunchConfiguration
+        self,
+        configuration: InferenceModelLaunchConfiguration,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedModel:
         if not isinstance(configuration, InferenceModelLaunchConfiguration):
             raise TypeError("configuration must be InferenceModelLaunchConfiguration")
-        self._preflight_file_bindings(configuration)
+        _check_cancel(cancel_check, "model verification was cancelled")
+        self._preflight_file_bindings(configuration, cancel_check=cancel_check)
         binding = configuration.model_binding
         if isinstance(binding, ProductArtifactBinding):
-            resolved = self._resolve_artifact(binding)
+            resolved = self._resolve_artifact(
+                binding,
+                configuration=configuration,
+                cancel_check=cancel_check,
+            )
         elif isinstance(binding, HuggingFaceFileBinding):
-            resolved = self._resolve_huggingface_file(binding, file_format="ninfer" if configuration.engine == "ninfer" else "gguf")
+            resolved = self._resolve_huggingface_file(
+                binding,
+                file_format="ninfer" if configuration.engine == "ninfer" else "gguf",
+                cancel_check=cancel_check,
+            )
         else:
-            resolved = self._resolve_huggingface(binding)
+            resolved = self._resolve_huggingface(binding, cancel_check=cancel_check)
             self._validate_turboquant_model(configuration, resolved)
             self._validate_trust_review(configuration, resolved)
         if configuration.engine == "tqllm":
             if configuration.draft_model_binding is not None:
-                draft = self._resolve_huggingface_file(configuration.draft_model_binding)
-                vocabulary = self._resolve_huggingface_file(configuration.companion_model_binding, file_format="vocabulary")
+                draft = self._resolve_huggingface_file(
+                    configuration.draft_model_binding,
+                    cancel_check=cancel_check,
+                )
+                vocabulary = self._resolve_huggingface_file(
+                    configuration.companion_model_binding,
+                    file_format="vocabulary",
+                    cancel_check=cancel_check,
+                )
                 resolved = replace(resolved, companion=vocabulary, draft=draft, companion_role="vocabulary")
             return resolved
         if configuration.engine == "strata" and configuration.preset_ref != "local.strata-qwen36":
-            companion = self._resolve_huggingface_file(configuration.companion_model_binding)
-            draft = (self._resolve_huggingface_file(configuration.draft_model_binding)
-                     if configuration.draft_model_binding is not None else None)
+            companion = self._resolve_huggingface_file(
+                configuration.companion_model_binding,
+                cancel_check=cancel_check,
+            )
+            draft = (
+                self._resolve_huggingface_file(
+                    configuration.draft_model_binding,
+                    cancel_check=cancel_check,
+                )
+                if configuration.draft_model_binding is not None
+                else None
+            )
             # The target identity covers both shards; changing a speculative
             # draft does not make the target independent of its own output.
             resolved = replace(resolved, companion=companion, draft=draft,
@@ -758,11 +1307,17 @@ class InferenceModelResolver:
                 raise InferenceModelUnavailable("Selected model format is incompatible with this specialized runtime") from error
         projector = configuration.projector_binding
         if projector is not None:
-            selected = (self._resolve_artifact(projector) if isinstance(projector, ProductArtifactBinding)
-                        else self._resolve_huggingface_file(projector))
+            selected = (
+                self._resolve_artifact(projector, cancel_check=cancel_check)
+                if isinstance(projector, ProductArtifactBinding)
+                else self._resolve_huggingface_file(projector, cancel_check=cancel_check)
+            )
             resolved = replace(resolved, projector=selected)
         if configuration.draft_model_binding is not None:
-            draft = self._resolve_huggingface(configuration.draft_model_binding)
+            draft = self._resolve_huggingface(
+                configuration.draft_model_binding,
+                cancel_check=cancel_check,
+            )
             try:
                 metadata = loads_bounded_json(read_bounded_bytes(
                     draft.private_path / "config.json", max_bytes=1024 * 1024), max_bytes=1024 * 1024)
@@ -779,8 +1334,13 @@ class InferenceModelResolver:
         return resolved
 
     def _resolve_artifact(
-        self, binding: ProductArtifactBinding
+        self,
+        binding: ProductArtifactBinding,
+        *,
+        configuration: InferenceModelLaunchConfiguration | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedModel:
+        _check_cancel(cancel_check, "model verification was cancelled")
         try:
             manifest, path = self.artifact_store.resolve_verified_path(
                 binding.artifact_id
@@ -794,6 +1354,8 @@ class InferenceModelResolver:
                 raise InferenceModelUnavailable(
                     "product artifact does not have GGUF file identity"
                 )
+        if configuration is not None:
+            _validate_gguf_engine_compatibility(configuration, path)
         return InferenceResolvedModel(
             binding=binding,
             private_path=path,
@@ -802,10 +1364,19 @@ class InferenceModelResolver:
         )
 
     def _resolve_huggingface_file(
-        self, binding: HuggingFaceFileBinding, *, file_format: str = "gguf"
+        self,
+        binding: HuggingFaceFileBinding,
+        *,
+        file_format: str = "gguf",
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedModel:
+        _check_cancel(cancel_check, "model verification was cancelled")
         source = self._huggingface_file_source(binding, file_format=file_format)
-        size, observed = self._verify_huggingface_file(source, binding.sha256)
+        size, observed = self._verify_huggingface_file(
+            source,
+            binding.sha256,
+            cancel_check=cancel_check,
+        )
         return InferenceResolvedModel(
             binding=binding,
             private_path=source,
@@ -813,7 +1384,12 @@ class InferenceModelResolver:
             content_identity_sha256=observed,
         )
 
-    def _preflight_file_bindings(self, configuration):
+    def _preflight_file_bindings(
+        self,
+        configuration,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ):
         # Check every explicit file before reading any model in full. A missing
         # small draft must not be discovered after hashing two huge shards.
         for label, binding, file_format in (
@@ -822,9 +1398,12 @@ class InferenceModelResolver:
             ("Draft model", configuration.draft_model_binding, "gguf"),
             ("Vision projector", configuration.projector_binding, "gguf"),
         ):
+            _check_cancel(cancel_check, "model verification was cancelled")
             if isinstance(binding, HuggingFaceFileBinding):
                 try:
-                    self._huggingface_file_source(binding, file_format=file_format)
+                    source = self._huggingface_file_source(binding, file_format=file_format)
+                    if label == "Model":
+                        _validate_gguf_engine_compatibility(configuration, source)
                 except InferenceModelUnavailable as error:
                     raise InferenceModelUnavailable(f"{label} ({binding.filename}): {error}") from error
 
@@ -920,18 +1499,34 @@ class InferenceModelResolver:
             for key, cached in entries:
                 self._verified_hub_files[key] = (cached[0], expires, cached[2])
 
-    def _verify_huggingface_file(self, source: Path, expected_sha256: str) -> tuple[int, str]:
+    def _verify_huggingface_file(
+        self,
+        source: Path,
+        expected_sha256: str,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> tuple[int, str]:
+        _check_cancel(cancel_check, "model verification was cancelled")
+        before = self._hub_file_metadata(source)
+        cache_key = (str(source), expected_sha256)
+        flight_key = (str(source), expected_sha256, before)
 
-        key = (str(source), expected_sha256)
-        with self._file_lock:
-            before = self._hub_file_metadata(source)
-            cached = self._verified_hub_files.get(key)
-            if (os.name == "posix" and cached is not None
-                    and cached[0] == before and time.monotonic() < cached[1]):
-                return cached[2], expected_sha256
-            self._verified_hub_files.pop(key, None)
+        def check_cache() -> tuple[bool, Any]:
+            cached = self._verified_hub_files.get(cache_key)
+            if (
+                os.name == "posix"
+                and cached is not None
+                and cached[0] == before
+                and time.monotonic() < cached[1]
+            ):
+                return True, (cached[2], expected_sha256)
+            if cached is not None and (cached[0] != before or time.monotonic() >= cached[1]):
+                self._verified_hub_files.pop(cache_key, None)
+            return False, None
+
+        def work() -> tuple[int, str]:
             hash_started_ns = time.time_ns()
-            size, observed = _hash_file(source)
+            size, observed = _call_hash_file(source, cancel_check=cancel_check)
             if self._hub_file_metadata(source) != before:
                 raise InferenceModelUnavailable("Hugging Face model file changed during verification")
             if observed != expected_sha256:
@@ -940,18 +1535,39 @@ class InferenceModelResolver:
                 # A same-tick rewrite can preserve both file timestamps. Recheck
                 # this call, and never cache a still-racy metadata signature.
                 hash_started_ns = time.time_ns()
-                repeated = _hash_file(source)
+                repeated = _call_hash_file(source, cancel_check=cancel_check)
                 if self._hub_file_metadata(source) != before or repeated != (size, observed):
                     raise InferenceModelUnavailable("Hugging Face model file changed during verification")
             # Windows ctime is creation time, not change time. As with snapshot
             # verification, hash there on every call. Never persist this cache.
             if os.name == "posix" and max(before[4:]) < hash_started_ns - HUGGINGFACE_FILE_METADATA_MARGIN_NS:
-                if len(self._verified_hub_files) >= 16:
-                    self._verified_hub_files.pop(next(iter(self._verified_hub_files)))
-                self._verified_hub_files[key] = (before, time.monotonic() + HUGGINGFACE_FILE_PROOF_TTL_SECONDS, size)
+                with self._file_lock:
+                    if cache_key not in self._verified_hub_files and len(self._verified_hub_files) >= 16:
+                        self._verified_hub_files.pop(next(iter(self._verified_hub_files)))
+                    self._verified_hub_files[cache_key] = (
+                        before,
+                        time.monotonic() + HUGGINGFACE_FILE_PROOF_TTL_SECONDS,
+                        size,
+                    )
             return size, observed
 
-    def _snapshot_metadata_digest(self, binding: HuggingFaceSnapshotBinding) -> str:
+        return _single_flight_run(
+            self._file_lock,
+            self._file_in_flight,
+            flight_key,
+            work,
+            cancel_check=cancel_check,
+            cancel_message="model verification was cancelled",
+            check_cache=check_cache,
+        )
+
+    def _snapshot_metadata_digest(
+        self,
+        binding: HuggingFaceSnapshotBinding,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> str:
+        _check_cancel(cancel_check, "model verification was cancelled")
         root = self.huggingface_hub_root
         owner, name = binding.repository_id.split("/", 1)
         snapshot = root / f"models--{owner}--{name}" / "snapshots" / binding.revision
@@ -964,6 +1580,7 @@ class InferenceModelResolver:
         digest = hashlib.sha256(_canonical_bytes(binding.as_dict()))
         count = 0
         for directory, dirs, files in os.walk(snapshot, followlinks=False):
+            _check_cancel(cancel_check, "model verification was cancelled")
             dirs.sort()
             files.sort()
             for name in (".", *dirs, *files):
@@ -984,29 +1601,65 @@ class InferenceModelResolver:
         return digest.hexdigest()
 
     def _resolve_huggingface(
-        self, binding: HuggingFaceSnapshotBinding
+        self,
+        binding: HuggingFaceSnapshotBinding,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedModel:
-        with self._snapshot_lock:
-            before = self._snapshot_metadata_digest(binding)
-            key = (binding.repository_id, binding.revision)
-            cached = self._verified_snapshots.get(key)
-            if os.name == "posix" and cached is not None and cached[0] == before and time.monotonic() < cached[1]:
-                return cached[2]
-            self._verified_snapshots.pop(key, None)
-            result = self._verify_huggingface_snapshot(binding)
-            if self._snapshot_metadata_digest(binding) != before:
+        _check_cancel(cancel_check, "model verification was cancelled")
+        before = self._snapshot_metadata_digest(binding, cancel_check=cancel_check)
+        cache_key = (binding.repository_id, binding.revision)
+        flight_key = (binding.repository_id, binding.revision, before)
+
+        def check_cache() -> tuple[bool, Any]:
+            cached = self._verified_snapshots.get(cache_key)
+            if (
+                os.name == "posix"
+                and cached is not None
+                and cached[0] == before
+                and time.monotonic() < cached[1]
+            ):
+                return True, cached[2]
+            if cached is not None and (cached[0] != before or time.monotonic() >= cached[1]):
+                self._verified_snapshots.pop(cache_key, None)
+            return False, None
+
+        def work() -> InferenceResolvedModel:
+            if cancel_check is None:
+                result = self._verify_huggingface_snapshot(binding)
+            else:
+                result = self._verify_huggingface_snapshot(binding, cancel_check=cancel_check)
+            if self._snapshot_metadata_digest(binding, cancel_check=cancel_check) != before:
                 raise InferenceModelUnavailable("Hugging Face snapshot changed during verification")
             # Windows ctime is creation time: a same-size rewrite with restored
             # mtime cannot be proved unchanged. Keep full verification there.
             if os.name == "posix":
-                if len(self._verified_snapshots) >= 2:
-                    self._verified_snapshots.pop(next(iter(self._verified_snapshots)))
-                self._verified_snapshots[key] = (before, time.monotonic() + 300, result)
+                with self._snapshot_lock:
+                    if (
+                        cache_key not in self._verified_snapshots
+                        and len(self._verified_snapshots) >= _IN_PROCESS_SNAPSHOT_CACHE_LIMIT
+                    ):
+                        self._verified_snapshots.pop(next(iter(self._verified_snapshots)))
+                    self._verified_snapshots[cache_key] = (before, time.monotonic() + 300, result)
             return result
 
+        return _single_flight_run(
+            self._snapshot_lock,
+            self._snapshot_in_flight,
+            flight_key,
+            work,
+            cancel_check=cancel_check,
+            cancel_message="model verification was cancelled",
+            check_cache=check_cache,
+        )
+
     def _verify_huggingface_snapshot(
-        self, binding: HuggingFaceSnapshotBinding
+        self,
+        binding: HuggingFaceSnapshotBinding,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> InferenceResolvedModel:
+        _check_cancel(cancel_check, "model verification was cancelled")
         root = self.huggingface_hub_root
         if root.is_symlink() or not root.is_dir():
             raise InferenceModelUnavailable(
@@ -1026,12 +1679,13 @@ class InferenceModelResolver:
                 "Hugging Face snapshot escaped its hub root"
             )
 
-        records: list[dict[str, Any]] = []
+        entries: list[tuple[Path, Path, str, int]] = []
         unique_targets: dict[Path, int] = {}
         saw_config = False
         for directory, directory_names, file_names in os.walk(
             snapshot, followlinks=False
         ):
+            _check_cancel(cancel_check, "model verification was cancelled")
             directory_path = Path(directory)
             for directory_name in directory_names:
                 child = directory_path / directory_name
@@ -1042,7 +1696,7 @@ class InferenceModelResolver:
             for file_name in file_names:
                 if file_name.endswith((".agent-rocko-model.json", ".agent-rocko-model.json.tmp", ".part")):
                     continue  # Transfer receipts and unfinished files are not model payload.
-                if len(records) >= MAX_HUGGINGFACE_SNAPSHOT_FILES:
+                if len(entries) >= MAX_HUGGINGFACE_SNAPSHOT_FILES:
                     raise InferenceModelUnavailable(
                         "Hugging Face snapshot exceeds its file-count bound"
                     )
@@ -1066,54 +1720,113 @@ class InferenceModelResolver:
                         "Hugging Face snapshot contains an empty file"
                     )
                 unique_targets.setdefault(target, size)
-                blob_name = target.name
-                if _SHA256.fullmatch(blob_name):
-                    _size, observed = _hash_file(target)
-                    if observed != blob_name:
-                        raise InferenceModelUnavailable("Hugging Face SHA-256 blob failed integrity verification")
-                    content_token = f"sha256:{observed}"
-                elif _SHA1.fullmatch(blob_name):
-                    digest = hashlib.sha1(usedforsecurity=False)
-                    digest.update(f"blob {size}\0".encode("ascii"))
-                    with target.open("rb") as stream:
-                        while chunk := stream.read(1024 * 1024):
-                            digest.update(chunk)
-                    if digest.hexdigest() != blob_name:
-                        raise InferenceModelUnavailable(
-                            "Hugging Face git blob failed integrity verification"
-                        )
-                    content_token = f"git-sha1:{blob_name}"
-                else:
-                    _size, observed = _hash_file(target)
-                    content_token = f"sha256:{observed}"
-                receipt = source.with_name(source.name + ".agent-rocko-model.json")
-                if receipt.exists() or receipt.is_symlink():
-                    try:
-                        if receipt.is_symlink() or not receipt.is_file():
-                            raise ValueError("receipt must be regular")
-                        body = loads_bounded_json(read_bounded_bytes(receipt,
-                            max_bytes=MAX_HUGGINGFACE_FILE_RECEIPT_BYTES),
-                            max_bytes=MAX_HUGGINGFACE_FILE_RECEIPT_BYTES)
-                        actual_sha = (content_token.removeprefix("sha256:")
-                                      if content_token.startswith("sha256:") else _hash_file(target)[1])
-                        file_binding = HuggingFaceFileBinding(repository_id=binding.repository_id,
-                            revision=binding.revision, filename=relative, sha256=actual_sha)
-                        if (not isinstance(body, dict) or set(body) != _MODEL_HUB_FILE_RECEIPT_FIELDS
-                                or body["schema_version"] != 1 or body["size_bytes"] != size
-                                or body["sha256"] != actual_sha or body["binding"] != file_binding.as_dict()
-                                or body["repository_id"] != binding.repository_id
-                                or body["revision"] != binding.revision or body["filename"] != relative
-                                or body["single_copy_shared_cache"] is not True):
-                            raise ValueError("receipt does not match model payload")
-                    except (OSError, ValueError, TypeError) as error:
-                        raise InferenceModelUnavailable("Hugging Face download receipt failed integrity verification") from error
-                records.append(
-                    {
-                        "path": relative,
-                        "size": size,
-                        "content": content_token,
-                    }
+                entries.append((source, target, relative, size))
+
+        abort = threading.Event()
+        parallel = len(entries) > 1
+
+        def effective_cancel() -> bool:
+            return abort.is_set() or (cancel_check is not None and cancel_check())
+
+        worker_cancel = effective_cancel if (cancel_check is not None or parallel) else None
+
+        def verify_entry(entry: tuple[Path, Path, str, int]) -> dict[str, Any]:
+            source, target, relative, size = entry
+            _check_cancel(worker_cancel, "model verification was cancelled")
+            blob_name = target.name
+            receipt = source.with_name(source.name + ".agent-rocko-model.json")
+            has_receipt = receipt.exists() or receipt.is_symlink()
+            if _SHA256.fullmatch(blob_name):
+                _size, observed = _call_hash_file(target, cancel_check=worker_cancel)
+                if observed != blob_name:
+                    raise InferenceModelUnavailable(
+                        "Hugging Face SHA-256 blob failed integrity verification"
+                    )
+                content_token = f"sha256:{observed}"
+                actual_sha: str | None = observed
+            elif _SHA1.fullmatch(blob_name):
+                _size, observed_sha1, actual_sha = _hash_git_sha1_file(
+                    target,
+                    with_sha256=has_receipt,
+                    cancel_check=worker_cancel,
                 )
+                if observed_sha1 != blob_name:
+                    raise InferenceModelUnavailable(
+                        "Hugging Face git blob failed integrity verification"
+                    )
+                content_token = f"git-sha1:{blob_name}"
+            else:
+                _size, observed = _call_hash_file(target, cancel_check=worker_cancel)
+                content_token = f"sha256:{observed}"
+                actual_sha = observed
+            if has_receipt:
+                try:
+                    if receipt.is_symlink() or not receipt.is_file():
+                        raise ValueError("receipt must be regular")
+                    body = loads_bounded_json(
+                        read_bounded_bytes(
+                            receipt,
+                            max_bytes=MAX_HUGGINGFACE_FILE_RECEIPT_BYTES,
+                        ),
+                        max_bytes=MAX_HUGGINGFACE_FILE_RECEIPT_BYTES,
+                    )
+                    if actual_sha is None:
+                        actual_sha = _call_hash_file(target, cancel_check=worker_cancel)[1]
+                    file_binding = HuggingFaceFileBinding(
+                        repository_id=binding.repository_id,
+                        revision=binding.revision,
+                        filename=relative,
+                        sha256=actual_sha,
+                    )
+                    if (
+                        not isinstance(body, dict)
+                        or set(body) != _MODEL_HUB_FILE_RECEIPT_FIELDS
+                        or body["schema_version"] != 1
+                        or body["size_bytes"] != size
+                        or body["sha256"] != actual_sha
+                        or body["binding"] != file_binding.as_dict()
+                        or body["repository_id"] != binding.repository_id
+                        or body["revision"] != binding.revision
+                        or body["filename"] != relative
+                        or body["single_copy_shared_cache"] is not True
+                    ):
+                        raise ValueError("receipt does not match model payload")
+                except (OSError, ValueError, TypeError) as error:
+                    raise InferenceModelUnavailable(
+                        "Hugging Face download receipt failed integrity verification"
+                    ) from error
+            return {
+                "path": relative,
+                "size": size,
+                "content": content_token,
+            }
+
+        records: list[dict[str, Any]] = []
+        if not parallel:
+            for entry in entries:
+                records.append(verify_entry(entry))
+        else:
+            max_workers = min(8, max(2, (os.cpu_count() or 4) // 2), len(entries))
+            first_error: BaseException | None = None
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futures = [
+                    pool.submit(contextvars.copy_context().run, verify_entry, entry)
+                    for entry in entries
+                ]
+                for future in as_completed(futures):
+                    try:
+                        records.append(future.result())
+                    except BaseException as error:
+                        abort.set()
+                        for pending in futures:
+                            pending.cancel()
+                        if first_error is None or (
+                            isinstance(first_error, _VerificationCancelled)
+                            and not isinstance(error, _VerificationCancelled)
+                        ):
+                            first_error = error
+            if first_error is not None:
+                raise first_error
         if not records or not saw_config:
             raise InferenceModelUnavailable(
                 "Hugging Face snapshot has no usable model config"

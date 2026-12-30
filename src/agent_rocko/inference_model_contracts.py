@@ -2084,6 +2084,8 @@ def compile_inference_engine_launch(
             "0",
             *(("-fit", "off") if configuration.runtime_build != "ik" else ()),
         ]
+        if configuration.runtime_build == "ik":
+            argv.append("--log-disable")
         if configuration.runtime_build == "llamampere":
             argv.extend(("--no-cache-disk", "--spec-type", "none"))
         if options.kv_tail_tokens is not None:
@@ -2173,7 +2175,7 @@ def compile_inference_engine_launch(
         port=configuration.port,
         argv=tuple(argv),
         environment=environment,
-        cwd=runtime.working_directory,
+        cwd=engine_cache if configuration.runtime_build == "ik" else runtime.working_directory,
         support_script=support_script,
     )
 

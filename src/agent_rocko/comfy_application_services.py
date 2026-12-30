@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import hashlib
+import inspect
 import json
 import logging
 import sqlite3
@@ -621,7 +622,16 @@ def build_comfy_application_service_bindings(
                         "Comfy private supervisor is not composed",
                         status=503,
                     )
-                instance = supervisors.start(configuration)
+                _ensure_context_active(_context)
+                cancel_check = lambda: _context.cancelled() or _context.deadline_expired()
+                start_params = inspect.signature(supervisors.start).parameters
+                if "cancel_check" in start_params or any(
+                    param.kind == inspect.Parameter.VAR_KEYWORD
+                    for param in start_params.values()
+                ):
+                    instance = supervisors.start(configuration, cancel_check=cancel_check)
+                else:
+                    instance = supervisors.start(configuration)
                 return {"status": "ready", "instance": instance.as_dict(), **gpu_taken}
             if action == "stop":
                 _fields(payload, {"action", "instance_id"})
@@ -665,6 +675,11 @@ def build_comfy_application_service_bindings(
         except ApplicationServiceError:
             raise
         except Exception as exc:
+            if _context.deadline_expired() or _context.cancelled():
+                from .component_transaction import ComponentDriverError
+                from .product_artifacts import ProductArtifactCancellationError
+                if isinstance(exc, (ProductArtifactCancellationError, ComponentDriverError)):
+                    _ensure_context_active(_context)
             if isinstance(exc, ComfyInstanceUnknownError):
                 raise ApplicationServiceError(
                     "comfy.instance_unknown", str(exc), status=404

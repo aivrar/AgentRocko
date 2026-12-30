@@ -29,7 +29,7 @@ _MAX_ALIGNMENT = 1024 * 1024
 _MAX_FINDINGS = 128
 _CHUNK = 1024 * 1024
 _CHAT_TEMPLATE = "tokenizer.chat_template"
-_VOCABULARY_KEY = "tokenizer.ggml.tokens"
+_TOKENIZER_DATA_KEYS = frozenset({"tokenizer.ggml.tokens", "tokenizer.ggml.merges"})
 _STRING, _ARRAY, _UINT32, _BOOL = 8, 9, 4, 7
 _SCALAR_BYTES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 
@@ -78,12 +78,37 @@ _CHAT_TEMPLATE_RULES = (
         r"\|\s*attr\s*\(|\battr\s*\([^)]*~|['\"][^'\"]*['\"]\s*~\s*['\"][^'\"]*['\"]", re.I,
     )),
     ("ssti", "jinja_dangerous_globals", re.compile(
-        r"\b(?:lipsum|cycler|joiner|namespace)\b", re.I,
+        r"\b(?:lipsum|cycler|joiner)\b", re.I,
     )),
     ("ssti", "python_introspection", re.compile(
         r"__(?:init|base|bases|dict|getattribute|reduce|reduce_ex|code|closure|self|func)__", re.I,
     )),
 )
+_NAMESPACE_DIRECT_ACCESS = re.compile(r"\bnamespace\s*(?:\.|\[|\|)", re.I)
+_NAMESPACE_CHAINED_ACCESS = re.compile(r"\bnamespace\s*\([^()]*\)\s*(?:\.|\[|\|)", re.I)
+_NAMESPACE_BARE_ALIAS = re.compile(r"\bset\s+[A-Za-z_]\w*\s*=\s*namespace\b(?![ \t\r\n]*\()", re.I)
+_NAMESPACE_CALL = re.compile(r"\bnamespace\s*\(", re.I)
+
+
+def _has_unsafe_namespace(value: str) -> bool:
+    if (
+        _NAMESPACE_DIRECT_ACCESS.search(value)
+        or _NAMESPACE_CHAINED_ACCESS.search(value)
+        or _NAMESPACE_BARE_ALIAS.search(value)
+    ):
+        return True
+    pos = 0
+    while True:
+        start = value.find("{{", pos)
+        if start == -1:
+            return False
+        end = value.find("}}", start + 2)
+        block = value[start + 2:] if end == -1 else value[start + 2:end]
+        if _NAMESPACE_CALL.search(block):
+            return True
+        if end == -1:
+            return False
+        pos = end + 2
 
 
 class _FormatError(ValueError):
@@ -130,6 +155,8 @@ def _text_rules(value: str, *, chat_template: bool, vocabulary_token: bool = Fal
         for kind, rule, pattern in _CHAT_TEMPLATE_RULES:
             if pattern.search(value):
                 yield kind, rule
+        if _has_unsafe_namespace(value):
+            yield "ssti", "jinja_dangerous_globals"
         if _TEMPLATE_URL.search(value):
             yield "embedded_payload", "template_url"
 
@@ -193,8 +220,9 @@ class _Reader:
                        depth: int = 0):
         if kind == _STRING:
             value = self.string()
-            location = "chat_template" if chat_template else "metadata_value"
-            self.scan_text(value, location, index, chat_template=chat_template, vocabulary_token=vocabulary_token)
+            if not vocabulary_token:
+                location = "chat_template" if chat_template else "metadata_value"
+                self.scan_text(value, location, index, chat_template=chat_template)
             return value
         if kind == _ARRAY:
             self.metadata_array(index, chat_template=chat_template, vocabulary_token=vocabulary_token, depth=depth + 1)
@@ -281,7 +309,7 @@ class _Reader:
                            chat_template=chat_template)
             kind = self.number("I")
             value = self.metadata_value(kind, index, chat_template=chat_template,
-                                        vocabulary_token=key == _VOCABULARY_KEY and kind == _ARRAY)
+                                        vocabulary_token=key in _TOKENIZER_DATA_KEYS and kind == _ARRAY)
             if key == "general.alignment":
                 if kind != _UINT32 or not 8 <= value <= _MAX_ALIGNMENT or value % 8:
                     raise _FormatError("invalid_alignment")

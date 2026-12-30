@@ -8,8 +8,9 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import time
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -47,6 +48,10 @@ _SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 
 class HistoricalArchiveError(RuntimeError):
     """Base historical archive failure."""
+
+
+class HistoricalArchiveBusyError(HistoricalArchiveError):
+    """Raised when a cold history index status check is warming up or interrupted."""
 
 
 class HistoricalArchiveIntegrityError(HistoricalArchiveError):
@@ -554,6 +559,8 @@ class _Boundary(NamedTuple):
 # A file changed this recently may change again within one tick of its clock, so its state is not relied on yet.
 _SETTLED_FILE_NS = 2_000_000_000
 _MAX_VERIFIED_BOUNDARIES = 10_000
+_BOUNDARY_FLUSH_BATCH = 64
+_COLD_STATUS_WAIT_SECONDS = 0.25
 
 
 class HistoricalArchiveIndex:
@@ -583,6 +590,8 @@ class HistoricalArchiveIndex:
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         self.busy_timeout_ms = busy_timeout_ms
         # stream id -> (branch file state, indexed sequence, head facts) status() already verified; see _boundary.
+        self._boundary_lock = threading.RLock()
+        self._cold_status_lock = threading.Lock()
         self._verified_boundaries: dict[str, tuple[Any, int, _Boundary]] = {}
         self._boundaries_loaded = False
         self._unsaved_boundaries: set[str] = set()
@@ -1362,6 +1371,10 @@ class HistoricalArchiveIndex:
             if removed:
                 connection.execute("UPDATE historical_metadata SET generation=generation+1 WHERE singleton=1")
             connection.commit()
+            with self._boundary_lock:
+                for stream_id in streams:
+                    self._verified_boundaries.pop(stream_id, None)
+                    self._unsaved_boundaries.discard(stream_id)
             return removed
         except BaseException:
             if connection.in_transaction:
@@ -1383,6 +1396,7 @@ class HistoricalArchiveIndex:
     def status(
         self, *, stream_id: str | None = None,
         stream_ids: Collection[str] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         """Verify indexed boundaries and report ordinary indexing lag separately.
 
@@ -1390,18 +1404,27 @@ class HistoricalArchiveIndex:
         """
         if stream_id is not None and stream_ids is not None:
             raise ValueError("Use stream_id or stream_ids, not both")
+        if cancel_check is not None and not callable(cancel_check):
+            raise TypeError("cancel_check must be callable or null")
         if stream_id is not None:
             stream_id = _identifier(stream_id, "stream_id")
         scope = None if stream_ids is None else _stream_scope(stream_ids)
+        if cancel_check is not None and cancel_check():
+            raise HistoricalArchiveBusyError(
+                "History index status check was cancelled or expired"
+            )
         connection = self._connect()
         try:
             connection.execute("BEGIN")
+            generation = self._generation(connection)
             if scope == ():
-                return {"ok": True, "generation": self._generation(connection),
+                return {"ok": True, "generation": generation,
                         "streams": 0, "documents": 0}
             self._load_boundaries(connection)
-            pending_events = 0
-            bindings = (
+            bound_stream_count = int(
+                connection.execute("SELECT count(*) FROM historical_streams").fetchone()[0]
+            )
+            raw_bindings = (
                 _scoped_bindings(connection, scope) if scope is not None
                 else connection.execute(
                     "SELECT * FROM historical_streams"
@@ -1410,97 +1433,212 @@ class HistoricalArchiveIndex:
                     (stream_id,) if stream_id is not None else (),
                 ).fetchall()
             )
-            branches = self.event_store.stream_branches([str(row["stream_id"]) for row in bindings])
-            for stored in bindings:
-                binding = HistoricalStreamBinding.from_dict(
-                    loads_bounded_json(
-                        bytes(stored["binding_json"]), max_bytes=65_536
-                    )
-                )
-                if binding.sha256() != stored["binding_sha256"]:
-                    raise HistoricalArchiveIntegrityError(
-                        "stored binding hash mismatch"
-                    )
-                indexed_sequence = int(stored["indexed_sequence"])
-                page = self._boundary(
-                    binding.stream_id, indexed_sequence, branches.get(binding.stream_id)
-                )
-                indexed_hash = page.indexed_hash
-                if (
-                    page.stream_sequence < indexed_sequence
-                    or indexed_hash != stored["indexed_head_hash"]
-                    or int(stored["stream_sequence"]) < indexed_sequence
-                    or int(stored["stream_sequence"]) > page.stream_sequence
-                    or (
-                        int(stored["stream_sequence"]) == page.stream_sequence
-                        and stored["stream_head_hash"] != page.stream_head_hash
-                    )
-                ):
-                    raise HistoricalArchiveIntegrityError(
-                        "historical stream cursor differs from canonical head"
-                    )
-                pending_events += page.stream_sequence - indexed_sequence
-            if scope is not None:
+            # Full-index scope avoids _scoped_counts()'s unindexed FTS IN(...) scan.
+            if (scope is None and stream_id is None) or len(raw_bindings) == bound_stream_count:
+                documents, fts_documents = self._stream_counts(connection, None)
+            elif scope is not None:
                 documents, fts_documents = _scoped_counts(connection, scope)
             else:
                 documents, fts_documents = self._stream_counts(connection, stream_id)
-            if fts_documents != documents:
-                raise HistoricalArchiveIntegrityError(
-                    "historical full-text index count mismatch"
-                )
-            return {
-                "ok": True,
-                "generation": self._generation(connection),
-                "streams": len(bindings),
-                "documents": documents,
-                **({"stale": True, "pending_events": pending_events} if pending_events else {}),
-            }
+            bindings = [dict(row) for row in raw_bindings]
         finally:
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+        parsed: list[tuple[dict[str, Any], HistoricalStreamBinding, int]] = []
+        for stored in bindings:
+            binding = HistoricalStreamBinding.from_dict(
+                loads_bounded_json(
+                    bytes(stored["binding_json"]), max_bytes=65_536
+                )
+            )
+            if binding.sha256() != stored["binding_sha256"]:
+                raise HistoricalArchiveIntegrityError(
+                    "stored binding hash mismatch"
+                )
+            parsed.append((stored, binding, int(stored["indexed_sequence"])))
+
+        branches = self.event_store.stream_branches(
+            [binding.stream_id for _, binding, _ in parsed]
+        )
+
+        warm_hits: list[tuple[dict[str, Any], HistoricalStreamBinding, int, _Boundary]] = []
+        core_items: list[tuple[dict[str, Any], HistoricalStreamBinding, int]] = []
+        cold_misses: list[tuple[dict[str, Any], HistoricalStreamBinding, int, str]] = []
+        for stored, binding, indexed_sequence in parsed:
+            if cancel_check is not None and cancel_check():
+                raise HistoricalArchiveBusyError(
+                    "History index status check was cancelled or expired"
+                )
+            branch_id = branches.get(binding.stream_id)
+            if branch_id is None:
+                core_items.append((stored, binding, indexed_sequence))
+                continue
+            before = self._branch_state(branch_id)
+            known = None
+            if before is not None:
+                with self._boundary_lock:
+                    known = self._verified_boundaries.get(binding.stream_id)
+            if (
+                before is not None
+                and known is not None
+                and known[:2] == (before, indexed_sequence)
+                and not self.event_store.is_stream_purged(binding.stream_id)
+            ):
+                warm_hits.append((stored, binding, indexed_sequence, known[2]))
+            else:
+                cold_misses.append((stored, binding, indexed_sequence, branch_id))
+
+        def _validate_boundary(
+            stored: Mapping[str, Any],
+            binding: HistoricalStreamBinding,
+            indexed_sequence: int,
+            page: _Boundary,
+        ) -> int:
+            indexed_hash = page.indexed_hash
+            if (
+                page.stream_sequence < indexed_sequence
+                or indexed_hash != stored["indexed_head_hash"]
+                or int(stored["stream_sequence"]) < indexed_sequence
+                or int(stored["stream_sequence"]) > page.stream_sequence
+                or (
+                    int(stored["stream_sequence"]) == page.stream_sequence
+                    and stored["stream_head_hash"] != page.stream_head_hash
+                )
+            ):
+                with self._boundary_lock:
+                    self._verified_boundaries.pop(binding.stream_id, None)
+                    self._unsaved_boundaries.discard(binding.stream_id)
+                raise HistoricalArchiveIntegrityError(
+                    "historical stream cursor differs from canonical head"
+                )
+            return page.stream_sequence - indexed_sequence
+
+        pending_events = 0
+        for stored, binding, indexed_sequence, page in warm_hits:
+            pending_events += _validate_boundary(stored, binding, indexed_sequence, page)
+
+        if core_items:
+            with self.event_store.read_snapshot():
+                for stored, binding, indexed_sequence in core_items:
+                    if cancel_check is not None and cancel_check():
+                        raise HistoricalArchiveBusyError(
+                            "History index status check was cancelled or expired"
+                        )
+                    page = self._boundary(binding.stream_id, indexed_sequence, None)
+                    pending_events += _validate_boundary(
+                        stored, binding, indexed_sequence, page
+                    )
+
+        if cold_misses:
+            acquired = self._cold_status_lock.acquire(blocking=False)
+            if not acquired:
+                deadline = time.monotonic() + _COLD_STATUS_WAIT_SECONDS
+                while not acquired and time.monotonic() < deadline:
+                    if cancel_check is not None and cancel_check():
+                        raise HistoricalArchiveBusyError(
+                            "History index status check was cancelled or expired"
+                        )
+                    acquired = self._cold_status_lock.acquire(timeout=0.025)
+                if not acquired:
+                    raise HistoricalArchiveBusyError(
+                        "History index status check is warming up; retry shortly"
+                    )
             try:
-                self._save_boundaries(connection)
+                processed = 0
+                for stored, binding, indexed_sequence, branch_id in cold_misses:
+                    if cancel_check is not None and cancel_check():
+                        self._save_boundaries()
+                        raise HistoricalArchiveBusyError(
+                            "History index status check was cancelled or expired"
+                        )
+                    page = self._boundary(binding.stream_id, indexed_sequence, branch_id)
+                    pending_events += _validate_boundary(
+                        stored, binding, indexed_sequence, page
+                    )
+                    processed += 1
+                    if processed % _BOUNDARY_FLUSH_BATCH == 0:
+                        self._save_boundaries()
             finally:
-                connection.close()
+                try:
+                    self._save_boundaries()
+                finally:
+                    self._cold_status_lock.release()
+
+        if fts_documents != documents:
+            raise HistoricalArchiveIntegrityError(
+                "historical full-text index count mismatch"
+            )
+        # Flush any previously unsaved boundaries (e.g. deferred by an earlier writer lock).
+        self._save_boundaries()
+        return {
+            "ok": True,
+            "generation": generation,
+            "streams": len(bindings),
+            "documents": documents,
+            **({"stale": True, "pending_events": pending_events} if pending_events else {}),
+        }
 
     def _load_boundaries(self, connection: sqlite3.Connection) -> None:
-        if self._boundaries_loaded:
-            return
-        self._boundaries_loaded = True
-        try:
-            rows = connection.execute(
-                "SELECT stream_id, boundary_json FROM historical_verified_boundaries LIMIT ?",
-                (_MAX_VERIFIED_BOUNDARIES,)).fetchall()
-        except sqlite3.OperationalError:
-            return  # Nothing saved yet.
-        for row in rows:
-            try:
-                state, indexed_sequence, facts = json.loads(row["boundary_json"])
-                state = tuple(None if item is None else tuple(item) for item in state)
-                self._verified_boundaries.setdefault(row["stream_id"], (state, indexed_sequence, _Boundary(*facts)))
-            except (ValueError, TypeError):
-                continue  # An unreadable row only means that file is read again.
-
-    def _save_boundaries(self, connection: sqlite3.Connection) -> None:
-        """Best effort, after status() is done reading; also when it stopped early, so the next call goes on."""
-        unsaved, self._unsaved_boundaries = self._unsaved_boundaries, set()
-        try:
-            if connection.in_transaction:
-                connection.rollback()
-            values = [(json.dumps(known), stream_id) for stream_id in unsaved
-                      if (known := self._verified_boundaries.get(stream_id)) is not None]
-            if not values:
+        with self._boundary_lock:
+            if self._boundaries_loaded:
                 return
-            connection.execute("PRAGMA busy_timeout=250")
-            connection.execute("BEGIN IMMEDIATE")
-            connection.execute(_BOUNDARIES_SCHEMA)
+            try:
+                rows = connection.execute(
+                    "SELECT stream_id, boundary_json FROM historical_verified_boundaries LIMIT ?",
+                    (_MAX_VERIFIED_BOUNDARIES,)).fetchall()
+            except sqlite3.OperationalError as exc:
+                if "no such table" in str(exc).lower():
+                    self._boundaries_loaded = True
+                return  # Nothing saved yet or temporarily unreadable.
+            for row in rows:
+                try:
+                    state, indexed_sequence, facts = json.loads(row["boundary_json"])
+                    state = tuple(None if item is None else tuple(item) for item in state)
+                    self._verified_boundaries.setdefault(row["stream_id"], (state, indexed_sequence, _Boundary(*facts)))
+                except (ValueError, TypeError):
+                    continue  # An unreadable row only means that file is read again.
+            self._boundaries_loaded = True
+
+    def _save_boundaries(self, connection: sqlite3.Connection | None = None) -> None:
+        """Best effort, outside any read transaction; also when stopped early, so the next call goes on."""
+        with self._boundary_lock:
+            if not self._unsaved_boundaries:
+                return
+            unsaved = set(self._unsaved_boundaries)
+            self._unsaved_boundaries.clear()
+            values = [
+                (json.dumps(known), stream_id)
+                for stream_id in unsaved
+                if (known := self._verified_boundaries.get(stream_id)) is not None
+            ]
+        if not values:
+            return
+        owns_connection = connection is None
+        conn = self._connect() if owns_connection else connection
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+            conn.execute("PRAGMA busy_timeout=250")
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_BOUNDARIES_SCHEMA)
             # Only for streams still indexed: one purged meanwhile gets no row.
-            connection.executemany(
+            conn.executemany(
                 "INSERT OR REPLACE INTO historical_verified_boundaries(stream_id, boundary_json) "
                 "SELECT stream_id, ? FROM historical_streams WHERE stream_id=?", values)
-            connection.commit()
+            conn.commit()
         except sqlite3.Error:
-            self._unsaved_boundaries |= unsaved
-            if connection.in_transaction:
-                connection.rollback()
+            with self._boundary_lock:
+                self._unsaved_boundaries |= unsaved
+            if conn.in_transaction:
+                try:
+                    conn.rollback()
+                except sqlite3.Error:
+                    pass
+        finally:
+            if owns_connection:
+                conn.close()
 
     def _boundary(self, stream_id: str, indexed_sequence: int, branch_id: str | None) -> _Boundary:
         """The canonical event hash at `indexed_sequence` and the stream's head, from one verified read.
@@ -1509,10 +1647,12 @@ class HistoricalArchiveIndex:
         hundreds of unchanged branch databases made every status call slow.
         """
         before = None if branch_id is None else self._branch_state(branch_id)
-        known = self._verified_boundaries.get(stream_id)
-        if (before is not None and known is not None and known[:2] == (before, indexed_sequence)
-                and not self.event_store.is_stream_purged(stream_id)):
-            return known[2]
+        if before is not None:
+            with self._boundary_lock:
+                known = self._verified_boundaries.get(stream_id)
+            if (known is not None and known[:2] == (before, indexed_sequence)
+                    and not self.event_store.is_stream_purged(stream_id)):
+                return known[2]
         page = self.event_store.read_stream_page(
             stream_id, after_sequence=max(0, indexed_sequence - 1), limit=1,
         )
@@ -1523,12 +1663,15 @@ class HistoricalArchiveIndex:
         # Unchanged across the read, and old enough that a later write must move its time.
         if (before is not None and before == self._branch_state(branch_id)
                 and time.time_ns() - max(item[2] for item in before if item) > _SETTLED_FILE_NS):
-            if len(self._verified_boundaries) >= _MAX_VERIFIED_BOUNDARIES:
-                self._verified_boundaries.clear()
-            self._verified_boundaries[stream_id] = (before, indexed_sequence, boundary)
-            self._unsaved_boundaries.add(stream_id)
+            with self._boundary_lock:
+                if len(self._verified_boundaries) >= _MAX_VERIFIED_BOUNDARIES:
+                    self._verified_boundaries.clear()
+                self._verified_boundaries[stream_id] = (before, indexed_sequence, boundary)
+                self._unsaved_boundaries.add(stream_id)
         else:
-            self._verified_boundaries.pop(stream_id, None)
+            with self._boundary_lock:
+                self._verified_boundaries.pop(stream_id, None)
+                self._unsaved_boundaries.discard(stream_id)
         return boundary
 
     def _branch_state(self, branch_id: str) -> tuple[tuple[int, ...] | None, ...] | None:
@@ -1583,6 +1726,7 @@ __all__ = [
     "MAX_HISTORICAL_QUERY_BYTES",
     "MAX_HISTORICAL_QUERY_RESULTS",
     "MAX_HISTORICAL_REFRESH_EVENTS",
+    "HistoricalArchiveBusyError",
     "HistoricalArchiveError",
     "HistoricalArchiveIndex",
     "HistoricalArchiveIntegrityError",

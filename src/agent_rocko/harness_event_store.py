@@ -960,6 +960,8 @@ class HarnessEventStore:
                 store._disposed = store._disposed or branch_id in purged
                 evicted.append(store)
                 self._branch_paths.pop(branch_id, None)
+            for branch_id in [key for key in self._branch_paths if key in purged or key not in live]:
+                self._branch_paths.pop(branch_id, None)
         for store in evicted:
             store._invalidate_enum_cache()
             store.close()
@@ -995,9 +997,16 @@ class HarnessEventStore:
         filename = self._mapped_branch_file(branch_id)
         if filename is not None:
             path = self._branch_root() / filename
-            self._branch_paths[branch_id] = path
+            with self._branch_lock:
+                self._branch_paths[branch_id] = path
             return path
-        return self._branch_root() / (self._legacy_branch_file(branch_id) or branch_file_name(branch_id))
+        legacy = self._legacy_branch_file(branch_id)
+        if legacy is not None:
+            path = self._branch_root() / legacy
+            with self._branch_lock:
+                self._branch_paths[branch_id] = path
+            return path
+        return self._branch_root() / branch_file_name(branch_id)
 
     def _branch_path(self, branch_id: str) -> Path:
         return self.branch_database_path(branch_id)
@@ -1478,7 +1487,18 @@ class HarnessEventStore:
             return {}
         self._sync_branch_routes()
         routes = self._branch_routes
-        return {stream_id: routes[stream_id] for stream_id in stream_ids if stream_id in routes}
+        result = {stream_id: routes[stream_id] for stream_id in stream_ids if stream_id in routes}
+        if result:
+            missing = {branch_id for branch_id in result.values() if branch_id not in self._branch_paths}
+            if missing:
+                mapped = self._mapped_branch_files()
+                if mapped:
+                    root = self._branch_root()
+                    with self._branch_lock:
+                        for branch_id, filename in mapped.items():
+                            if branch_id not in self._purged_branches:
+                                self._branch_paths.setdefault(branch_id, root / filename)
+        return result
 
     def _routes_present(self) -> bool:
         """Wave 19: whether any stream is routed (after catching up with other instances); False for a branch."""

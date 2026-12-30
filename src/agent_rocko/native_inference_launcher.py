@@ -211,14 +211,40 @@ def launch_magnitude(args, root, environment):
         link.parent.mkdir(parents=True, exist_ok=True)
         os.link(source, link)
     api_version = 1
+    meta_json = root / "runtime/ar-runtime-meta.json"
+    meta_has_api_version = False
+    if meta_json.is_file():
+        try:
+            meta_doc = json.loads(meta_json.read_text(encoding="utf-8"))
+            if isinstance(meta_doc, dict) and type(meta_doc.get("apiVersion")) is int:
+                api_version = meta_doc["apiVersion"]
+                meta_has_api_version = True
+        except Exception:
+            pass
     install_json = root / "runtime/installation.json"
+    install_arg = install_json
     if install_json.is_file():
         try:
             install_doc = json.loads(install_json.read_text(encoding="utf-8"))
-            if isinstance(install_doc, dict) and isinstance(install_doc.get("apiVersion"), int):
-                api_version = install_doc["apiVersion"]
+            if isinstance(install_doc, dict):
+                if (
+                    not meta_has_api_version
+                    and type(install_doc.get("apiVersion")) is int
+                ):
+                    api_version = install_doc["apiVersion"]
+                if set(install_doc) - {"schemaVersion", "nativeBuild"}:
+                    sanitized = {
+                        key: install_doc[key]
+                        for key in ("schemaVersion", "nativeBuild")
+                        if key in install_doc
+                    }
+                    sanitized_path = state / "installation.json"
+                    sanitized_path.write_text(
+                        json.dumps(sanitized), encoding="utf-8"
+                    )
+                    install_arg = sanitized_path
         except Exception:
-            api_version = 1
+            pass
     instance_name = "ar-" + state.name
     command = [
         str(root / "runtime/bin/magnitude-inference"),
@@ -228,7 +254,7 @@ def launch_magnitude(args, root, environment):
         "--instance-id",
         instance_name,
         "--installation",
-        str(install_json),
+        str(install_arg),
         "--model-store",
         str(model_view if api_version >= 2 else (state / "models")),
         "--cache-root",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -38,6 +39,7 @@ from .inference_model_contracts import (
     compile_inference_engine_launch,
 )
 from .inference_model_resolution import (
+    InferenceModelResolutionError,
     InferenceModelResolver,
     InferenceRuntimeResolver,
     validate_inference_load_memory,
@@ -66,6 +68,16 @@ from .private_worker_lifecycle import PrivateWorkerConflict, PrivateWorkerLifecy
 from .process_identity import observe_process_identity, process_group_execution_absent
 from .product_artifacts import ProductArtifactReference
 from .log_failure_note import note_failure
+
+
+def _accepts_cancel_check(fn: Any) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return "cancel_check" in params or any(
+        param.kind is inspect.Parameter.VAR_KEYWORD for param in params.values()
+    )
 
 
 INFERENCE_MODEL_FLEET_SCHEMA_VERSION = 1
@@ -1184,14 +1196,17 @@ class InferenceModelFleetManager:
         return launch.contract_sha256
 
     def _resolved_plan(
-        self, configuration: InferenceModelLaunchConfiguration
+        self,
+        configuration: InferenceModelLaunchConfiguration,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[dict[str, Any], InferenceResolvedRuntime, InferenceResolvedModel]:
         from .verification_read_cache import verification_cache_scope, verification_cache_observation
         refresher = getattr(self.resource_broker.pressure_guard, "verification_cache_headroom", None)
         with verification_cache_scope(configuration.resource_request.ram_bytes,
                                       refresh_headroom=refresher if callable(refresher) else None):
             try:
-                return self._resolved_plan_in_cache_scope(configuration)
+                return self._resolved_plan_in_cache_scope(configuration, cancel_check=cancel_check)
             finally:
                 observation = verification_cache_observation()
                 if observation.get("retained_bytes") or observation.get("retired_bytes"):
@@ -1200,8 +1215,13 @@ class InferenceModelFleetManager:
                         correlation={"instance_id": configuration.instance_id}, details=observation)
 
     def _resolved_plan_in_cache_scope(
-        self, configuration: InferenceModelLaunchConfiguration
+        self,
+        configuration: InferenceModelLaunchConfiguration,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[dict[str, Any], InferenceResolvedRuntime, InferenceResolvedModel]:
+        if cancel_check is not None and cancel_check():
+            raise InferenceModelResolutionError("model verification was cancelled")
         self._preflight_load_pressure(configuration)
         options = configuration.engine_options
         if isinstance(options, (VllmEngineOptions, SglangEngineOptions)):
@@ -1232,8 +1252,18 @@ class InferenceModelFleetManager:
                     raise InferenceModelContractError(
                         f"{engine_label} utilization requests {claimed} bytes on {device}, exceeding "
                         f"its {reserved}-byte VRAM reservation; lower utilization or increase the reservation")
-        runtime = self.runtime_resolver.resolve(configuration)
-        model = self.model_resolver.resolve(configuration)
+        if cancel_check is not None and cancel_check():
+            raise InferenceModelResolutionError("model verification was cancelled")
+        if cancel_check is not None and _accepts_cancel_check(self.runtime_resolver.resolve):
+            runtime = self.runtime_resolver.resolve(configuration, cancel_check=cancel_check)
+        else:
+            runtime = self.runtime_resolver.resolve(configuration)
+        if cancel_check is not None and cancel_check():
+            raise InferenceModelResolutionError("model verification was cancelled")
+        if cancel_check is not None and _accepts_cancel_check(self.model_resolver.resolve):
+            model = self.model_resolver.resolve(configuration, cancel_check=cancel_check)
+        else:
+            model = self.model_resolver.resolve(configuration)
         validate_inference_load_memory(configuration, model)
         semantic = {
             "launch_contract_sha256": self._launch_contract_sha256(configuration, runtime, model),
@@ -1400,11 +1430,19 @@ class InferenceModelFleetManager:
         return {"schema_version":1, "name":name, "deleted":row is not None, "starts_models":False}
 
     def plan_load(
-        self, configuration: InferenceModelLaunchConfiguration
+        self,
+        configuration: InferenceModelLaunchConfiguration,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> Mapping[str, Any]:
         if not isinstance(configuration, InferenceModelLaunchConfiguration):
             raise TypeError("configuration must be InferenceModelLaunchConfiguration")
-        plan, _runtime, _model = self._resolved_plan(configuration)
+        if cancel_check is not None and not callable(cancel_check):
+            raise TypeError("cancel_check must be callable or null")
+        if cancel_check is None or not _accepts_cancel_check(self._resolved_plan):
+            plan, _runtime, _model = self._resolved_plan(configuration)
+        else:
+            plan, _runtime, _model = self._resolved_plan(configuration, cancel_check=cancel_check)
         return plan
 
     def _supervisor(
@@ -1656,7 +1694,28 @@ class InferenceModelFleetManager:
         replay = self._command_replay(idempotency_key, "load", request_sha256)
         if replay is not None:
             return replay
-        plan, runtime, model = self._resolved_plan(configuration)
+        if cancellation_requested is not None and cancellation_requested():
+            raise InferenceModelFleetError("model startup was cancelled before taking ownership")
+        if request_deadline_expired is not None and request_deadline_expired():
+            raise InferenceModelFleetError("model startup request deadline expired before taking ownership")
+        resolve_cancel = None
+        if cancellation_requested is not None or request_deadline_expired is not None:
+            def resolve_cancel() -> bool:
+                return bool(
+                    (cancellation_requested is not None and cancellation_requested())
+                    or (request_deadline_expired is not None and request_deadline_expired())
+                )
+        try:
+            if resolve_cancel is None or not _accepts_cancel_check(self._resolved_plan):
+                plan, runtime, model = self._resolved_plan(configuration)
+            else:
+                plan, runtime, model = self._resolved_plan(configuration, cancel_check=resolve_cancel)
+        except InferenceModelResolutionError:
+            if cancellation_requested is not None and cancellation_requested():
+                raise InferenceModelFleetError("model startup was cancelled before taking ownership") from None
+            if request_deadline_expired is not None and request_deadline_expired():
+                raise InferenceModelFleetError("model startup request deadline expired before taking ownership") from None
+            raise
         if cancellation_requested is not None and cancellation_requested():
             raise InferenceModelFleetError("model startup was cancelled before taking ownership")
         if request_deadline_expired is not None and request_deadline_expired():

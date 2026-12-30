@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+import contextvars
 import hashlib
 import json
 import os
@@ -24,7 +25,7 @@ from pathlib import Path, PurePosixPath
 from sysconfig import get_path
 from typing import Any, Protocol
 
-from .bounded_json import read_bounded_json
+from .bounded_json import read_bounded_bytes, read_bounded_json
 from .component_pack_acquisition import (
     ComponentPackAcquisitionCancelled,
     ComponentPackAcquisitionError,
@@ -119,10 +120,184 @@ class PythonEnvironmentNotBuilt(ComponentDriverError):
 _VERIFIED_PACK_FILE_LOCK = threading.Lock()
 _VERIFIED_PACK_FILE_CACHE: dict[str, tuple[tuple[int, int, int, int, int, int], str]] = {}
 _MAX_VERIFIED_PACK_FILE_CACHE_ENTRIES = 8192
+_PACK_STAT_CACHE_MATURITY_NS = 2_000_000_000
+_MAX_PACK_STAT_CACHE_BYTES = 16 * 1024 * 1024
 
 
 def _pack_verify_workers() -> int:
     return min(8, max(2, (os.cpu_count() or 4) // 2))
+
+
+def _use_pack_stat_cache() -> bool:
+    # Windows ctime is creation time, not a metadata mutation counter.
+    return os.name == "posix"
+
+
+def _pack_stat_cache_dir(install_root: Path) -> Path:
+    return Path(install_root) / ".component-pack-verify"
+
+
+def _pack_stat_cache_path(install_root: Path, component_id: str) -> Path:
+    return _pack_stat_cache_dir(install_root) / f"{component_id}.stat-cache.json"
+
+
+def _unlink_pack_stat_cache(install_root: Path, component_id: str) -> None:
+    try:
+        cache_dir = _pack_stat_cache_dir(install_root)
+        if cache_dir.is_symlink() or not cache_dir.is_dir():
+            return
+        _pack_stat_cache_path(install_root, component_id).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _clear_pack_stat_cache(install_root: Path, component_id: str) -> None:
+    _unlink_pack_stat_cache(install_root, component_id)
+    try:
+        prefix = str((Path(install_root) / "components" / component_id).resolve(strict=False))
+        prefix_sep = prefix + os.sep
+        with _VERIFIED_PACK_FILE_LOCK:
+            stale = [
+                key
+                for key in _VERIFIED_PACK_FILE_CACHE
+                if key == prefix or key.startswith(prefix_sep)
+            ]
+            for key in stale:
+                _VERIFIED_PACK_FILE_CACHE.pop(key, None)
+    except OSError:
+        pass
+
+
+def _load_pack_stat_cache(
+    install_root: Path,
+    component_id: str,
+    *,
+    lock_sha256: str,
+    manifest_sha256: str,
+) -> tuple[int, dict[str, tuple[int, int, int, int]]] | None:
+    if not _use_pack_stat_cache():
+        return None
+    cache_dir = _pack_stat_cache_dir(install_root)
+    cache_path = _pack_stat_cache_path(install_root, component_id)
+    try:
+        if cache_dir.is_symlink() or not cache_dir.is_dir() or cache_path.is_symlink():
+            return None
+        cache_stat = cache_path.lstat()
+        if not stat.S_ISREG(cache_stat.st_mode):
+            return None
+        data = read_bounded_json(cache_path, max_bytes=_MAX_PACK_STAT_CACHE_BYTES)
+    except (OSError, TypeError, ValueError):
+        return None
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"schema_version", "lock_sha256", "manifest_sha256", "blobs"}
+        or type(data["schema_version"]) is not int
+        or data["schema_version"] != 1
+        or data["lock_sha256"] != lock_sha256
+        or data["manifest_sha256"] != manifest_sha256
+        or not isinstance(data["blobs"], dict)
+    ):
+        return None
+    blobs: dict[str, tuple[int, int, int, int]] = {}
+    for artifact_id, entry in data["blobs"].items():
+        if (
+            not isinstance(artifact_id, str)
+            or not isinstance(entry, list)
+            or len(entry) != 4
+            or any(type(item) is not int for item in entry)
+            or entry[1] < 1
+        ):
+            return None
+        blobs[artifact_id] = (entry[0], entry[1], entry[2], entry[3])
+    return int(cache_stat.st_dev), blobs
+
+
+def _save_pack_stat_cache(
+    install_root: Path,
+    component_id: str,
+    *,
+    lock_sha256: str,
+    manifest_sha256: str,
+    artifact_store: ProductArtifactStore,
+    artifact_ids: Sequence[str],
+    verify_started_ns: int,
+    previous_blobs: Mapping[str, tuple[int, int, int, int]] | None = None,
+) -> None:
+    if not _use_pack_stat_cache() or not artifact_store.read_only_blobs:
+        return
+    cache_dir = _pack_stat_cache_dir(install_root)
+    try:
+        if cache_dir.is_symlink():
+            return
+        cache_dir.mkdir(exist_ok=True, mode=0o700)
+        if cache_dir.is_symlink() or not cache_dir.is_dir():
+            return
+        cache_dir_dev = cache_dir.lstat().st_dev
+        cutoff_ns = verify_started_ns - _PACK_STAT_CACHE_MATURITY_NS
+        blobs: dict[str, tuple[int, int, int, int]] = {}
+        for artifact_id in artifact_ids:
+            if artifact_id in blobs:
+                continue
+            try:
+                manifest = artifact_store.require(artifact_id)
+                blob_stat = (artifact_store.root / manifest.relative_path).lstat()
+            except (KeyError, OSError):
+                continue
+            if (
+                stat.S_ISLNK(blob_stat.st_mode)
+                or not stat.S_ISREG(blob_stat.st_mode)
+                or blob_stat.st_dev != cache_dir_dev
+                or blob_stat.st_size != manifest.size_bytes
+                or max(blob_stat.st_mtime_ns, blob_stat.st_ctime_ns) >= cutoff_ns
+                or not artifact_store._cached_blob_is_verified(
+                    manifest, artifact_store._blob_stat_identity(blob_stat)
+                )
+            ):
+                continue
+            blobs[artifact_id] = (
+                int(blob_stat.st_ino),
+                int(blob_stat.st_size),
+                int(blob_stat.st_mtime_ns),
+                int(blob_stat.st_ctime_ns),
+            )
+        if not blobs:
+            _unlink_pack_stat_cache(install_root, component_id)
+            return
+        if previous_blobs is not None and dict(previous_blobs) == blobs:
+            return
+        payload = (
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "lock_sha256": lock_sha256,
+                    "manifest_sha256": manifest_sha256,
+                    "blobs": {aid: list(values) for aid, values in sorted(blobs.items())},
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+        if len(payload) > _MAX_PACK_STAT_CACHE_BYTES:
+            return
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".stat-cache-", suffix=".tmp", dir=cache_dir
+        )
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if os.name != "nt":
+                os.chmod(temporary, 0o600)
+            os.replace(temporary, _pack_stat_cache_path(install_root, component_id))
+            _fsync_directory(cache_dir)
+        finally:
+            temporary.unlink(missing_ok=True)
+    except OSError:
+        return
 
 
 def _pack_file_stat_key(metadata: os.stat_result) -> tuple[int, int, int, int, int, int]:
@@ -680,6 +855,7 @@ def _validated_installed_pack_manifest(
     expected_lock: Mapping[str, Any] | None = None,
     validate_live_artifacts: bool = True,
     cancel_check: Callable[[], bool] | None = None,
+    preverified_stat_cache: tuple[int, Mapping[str, tuple[int, int, int, int]], int] | None = None,
 ) -> dict[str, Any]:
     """Reconstruct one installed pack identity before destructive cleanup.
 
@@ -753,6 +929,9 @@ def _validated_installed_pack_manifest(
     verified_artifacts: dict[str, Any] = {}
     references_by_artifact: dict[str, tuple[ProductArtifactReference, ...]] = {}
     normalized_files: list[dict[str, Any]] = []
+    live_checks: list[tuple[str, str, int, str]] = []
+    unique_artifact_ids: list[str] = []
+    seen_artifact_ids: set[str] = set()
     for index, raw_file in enumerate(files):
         if (
             not isinstance(raw_file, dict)
@@ -853,18 +1032,101 @@ def _validated_installed_pack_manifest(
             )
 
         if validate_live_artifacts:
-            artifact = verified_artifacts.get(artifact_id)
-            if artifact is None:
+            live_checks.append((artifact_id, sha256, size_bytes, permanent_reference_id))
+            if artifact_id not in seen_artifact_ids:
+                seen_artifact_ids.add(artifact_id)
+                unique_artifact_ids.append(artifact_id)
+
+        normalized_files.append(dict(raw_file))
+
+    if validate_live_artifacts:
+        if (
+            preverified_stat_cache is not None
+            and _use_pack_stat_cache()
+            and artifact_store.read_only_blobs
+        ):
+            cache_dev, sidecar_blobs, verify_started_ns = preverified_stat_cache
+            cutoff_ns = verify_started_ns - _PACK_STAT_CACHE_MATURITY_NS
+            for aid in unique_artifact_ids:
+                cached_tuple = sidecar_blobs.get(aid)
+                if cached_tuple is None:
+                    continue
                 try:
-                    artifact = (artifact_store.verify(artifact_id) if cancel_check is None
-                                else artifact_store.verify(artifact_id, cancel_check=cancel_check))
+                    candidate = artifact_store.require(aid)
+                    blob_stat = (artifact_store.root / candidate.relative_path).lstat()
+                except (KeyError, OSError):
+                    continue
+                if (
+                    not stat.S_ISLNK(blob_stat.st_mode)
+                    and stat.S_ISREG(blob_stat.st_mode)
+                    and blob_stat.st_dev == cache_dev
+                    and blob_stat.st_size == candidate.size_bytes
+                    and (
+                        int(blob_stat.st_ino),
+                        int(blob_stat.st_size),
+                        int(blob_stat.st_mtime_ns),
+                        int(blob_stat.st_ctime_ns),
+                    )
+                    == cached_tuple
+                    and max(blob_stat.st_mtime_ns, blob_stat.st_ctime_ns) < cutoff_ns
+                ):
+                    artifact_store._remember_verified_blob(
+                        candidate, artifact_store._blob_stat_identity(blob_stat)
+                    )
+                    verified_artifacts[aid] = candidate
+
+        to_verify = [aid for aid in unique_artifact_ids if aid not in verified_artifacts]
+        if to_verify:
+            abort = threading.Event()
+
+            def _effective_cancel() -> bool:
+                return abort.is_set() or (cancel_check is not None and bool(cancel_check()))
+
+            def _verify_one_artifact(aid: str) -> tuple[str, Any]:
+                try:
+                    if cancel_check is not None and _effective_cancel():
+                        raise ProductArtifactCancellationError(
+                            "artifact verification was cancelled"
+                        )
+                    art = (
+                        artifact_store.verify(aid)
+                        if cancel_check is None
+                        else artifact_store.verify(aid, cancel_check=_effective_cancel)
+                    )
+                    return aid, art
                 except ProductArtifactCancellationError:
+                    abort.set()
                     raise
                 except (KeyError, RuntimeError, TypeError, ValueError) as exc:
+                    abort.set()
                     raise ComponentPackError(
                         "installed pack CAS artifact identity is invalid"
                     ) from exc
-                verified_artifacts[artifact_id] = artifact
+                except BaseException:
+                    abort.set()
+                    raise
+
+            if len(to_verify) >= 2:
+                workers = min(_pack_verify_workers(), len(to_verify))
+                with ThreadPoolExecutor(
+                    max_workers=workers, thread_name_prefix="ar-pack-cas"
+                ) as pool:
+                    futures = [
+                        pool.submit(
+                            contextvars.copy_context().run, _verify_one_artifact, aid
+                        )
+                        for aid in to_verify
+                    ]
+                    for future in futures:
+                        aid, art = future.result()
+                        verified_artifacts[aid] = art
+            else:
+                for aid in to_verify:
+                    verified_id, art = _verify_one_artifact(aid)
+                    verified_artifacts[verified_id] = art
+
+        for artifact_id, sha256, size_bytes, permanent_reference_id in live_checks:
+            artifact = verified_artifacts[artifact_id]
             if (
                 artifact.artifact_id != artifact_id
                 or artifact.sha256 != sha256
@@ -898,8 +1160,6 @@ def _validated_installed_pack_manifest(
                 or reference.retain_until_ns is not None
             ):
                 raise ComponentPackError("installed pack permanent reference differs")
-
-        normalized_files.append(dict(raw_file))
 
     result = dict(manifest)
     result["files"] = normalized_files
@@ -1822,6 +2082,7 @@ class SharedBlobPackInstallDriver:
 
     def commit(self, receipt: Mapping[str, Any]) -> dict[str, Any]:
         value = dict(receipt)
+        _clear_pack_stat_cache(self.install_root, str(value["id"]))
         _step, stage, target, backup = self._paths(value)
         self.verify_prepared(value)
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1867,6 +2128,7 @@ class SharedBlobPackInstallDriver:
 
     def rollback(self, receipt: Mapping[str, Any]) -> dict[str, Any]:
         value = dict(receipt)
+        _clear_pack_stat_cache(self.install_root, str(value["id"]))
         store = _pack_artifact_store(value, self.artifact_store, self.legacy_artifact_store)
         _step, stage, target, backup = self._paths(value)
         lock = self._lock(str(value["id"]))
@@ -2798,6 +3060,10 @@ class QualifiedComponentPackManager:
             raise ComponentPlanRejectedError(
                 "component pack license acceptance differs"
             )
+        for pack in bundle.get("packs", ()):
+            entry_id = pack.get("entry_id") if isinstance(pack, Mapping) else None
+            if isinstance(entry_id, str) and entry_id:
+                _clear_pack_stat_cache(self.install_root, entry_id)
         executor = ComponentTransactionExecutor(
             state_authority=self.state_authority,
             operation_log=self.operation_log,
@@ -2846,87 +3112,199 @@ class QualifiedComponentPackManager:
             raise KeyError(component_id)
         target = self.install_root / "components" / component_id
         if target.is_symlink() or not target.is_dir():
+            _clear_pack_stat_cache(self.install_root, component_id)
             raise ComponentPackError("installed pack view is unavailable")
-        manifest = _validated_installed_pack_manifest(
-            target,
-            entry_id=component_id,
-            artifact_store=self.artifact_store,
-            legacy_artifact_store=self.legacy_artifact_store,
-            expected_lock=lock,
-            cancel_check=cancel_check,
+        verify_started_ns = time.time_ns()
+        lock_sha256 = component_pack_lock_sha256(lock)
+        use_stat_cache = _use_pack_stat_cache()
+        manifest_sha256: str | None = None
+        loaded_sidecar: tuple[int, dict[str, tuple[int, int, int, int]]] | None = None
+        if use_stat_cache and self.artifact_store.read_only_blobs:
+            manifest_path = target / "pack-manifest.json"
+            if not manifest_path.is_symlink() and manifest_path.is_file():
+                try:
+                    manifest_bytes = read_bounded_bytes(
+                        manifest_path, max_bytes=MAX_INSTALLED_COMPONENT_PACK_MANIFEST_BYTES
+                    )
+                    manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+                    loaded_sidecar = _load_pack_stat_cache(
+                        self.install_root,
+                        component_id,
+                        lock_sha256=lock_sha256,
+                        manifest_sha256=manifest_sha256,
+                    )
+                except (OSError, TypeError, ValueError):
+                    manifest_sha256 = None
+                    loaded_sidecar = None
+        preverified_stat_cache = (
+            (loaded_sidecar[0], loaded_sidecar[1], verify_started_ns)
+            if loaded_sidecar is not None
+            else None
         )
         try:
-            self._driver(component_id)._verify_projection_relationships(
+            manifest = _validated_installed_pack_manifest(
                 target,
-                lock,
-                manifest,
+                entry_id=component_id,
+                artifact_store=self.artifact_store,
+                legacy_artifact_store=self.legacy_artifact_store,
+                expected_lock=lock,
+                cancel_check=cancel_check,
+                preverified_stat_cache=preverified_stat_cache,
             )
-        except ComponentDriverError as exc:
-            raise ComponentPackError("installed pack file is unavailable") from exc
-        runtime_proof = {}
-        if lock["activation"] in {"isolated_python_runtime", "native_inference_runtime"}:
-            from .isolated_python_runtime import read_assembly_proof, verify_runtime
-            if lock["activation"] == "native_inference_runtime":
-                from .native_inference_runtime import verify_runtime
-            assembly = read_assembly_proof(self.install_root, lock)
-            runtime_proof, _ = verify_runtime(target, lock, expected_manifest_sha256=assembly["manifest_sha256"])
-        use_stat_cache = os.name != "nt"
-        pending: list[tuple[Path, str, tuple[int, int, int, int, int, int], str]] = []
-        checked = 0
-        for file_entry in lock["files"]:
-            path = target.joinpath(*PurePosixPath(file_entry["relative_path"]).parts)
-            if path.is_symlink() or not path.is_file():
-                raise ComponentPackError("installed pack file is unavailable")
-            metadata = path.lstat()
-            if metadata.st_size != file_entry["size_bytes"]:
-                raise ComponentPackError(
-                    "installed pack file failed integrity verification"
-                )
-            stat_key = _pack_file_stat_key(metadata)
-            cache_key = str(path.resolve()) if use_stat_cache else ""
-            if use_stat_cache:
-                with _VERIFIED_PACK_FILE_LOCK:
-                    cached_entry = _VERIFIED_PACK_FILE_CACHE.get(cache_key)
-                if cached_entry is not None and cached_entry[0] == stat_key and cached_entry[1] == file_entry["sha256"]:
-                    checked += 1
-                    continue
-            pending.append((path, cache_key, stat_key, file_entry["sha256"]))
-
-        abort = threading.Event()
-
-        def _effective_cancel() -> bool:
-            return abort.is_set() or (cancel_check is not None and bool(cancel_check()))
-
-        def _verify_one(item: tuple[Path, str, tuple[int, int, int, int, int, int], str]) -> tuple[str, tuple[int, int, int, int, int, int], str]:
-            file_path, cache_key, stat_key, expected_sha256 = item
+            pack_store = _pack_artifact_store(
+                manifest, self.artifact_store, self.legacy_artifact_store
+            )
             try:
-                digest = SharedBlobPackInstallDriver._hash_file(file_path, cancel_check=_effective_cancel)
-                after = file_path.lstat()
-                if digest != expected_sha256 or _pack_file_stat_key(after) != stat_key:
+                self._driver(component_id)._verify_projection_relationships(
+                    target,
+                    lock,
+                    manifest,
+                )
+            except ComponentDriverError as exc:
+                raise ComponentPackError("installed pack file is unavailable") from exc
+            runtime_proof = {}
+            if lock["activation"] in {"isolated_python_runtime", "native_inference_runtime"}:
+                from .isolated_python_runtime import read_assembly_proof, verify_runtime
+                if lock["activation"] == "native_inference_runtime":
+                    from .native_inference_runtime import verify_runtime
+                assembly = read_assembly_proof(self.install_root, lock)
+                runtime_proof, _ = verify_runtime(
+                    target,
+                    lock,
+                    expected_manifest_sha256=assembly["manifest_sha256"],
+                    cancellation_requested=cancel_check or (lambda: False),
+                )
+            pending: list[tuple[Path, str, tuple[int, int, int, int, int, int], str]] = []
+            checked = 0
+            for file_entry in lock["files"]:
+                if cancel_check is not None and cancel_check():
+                    raise ComponentDriverError(
+                        "component pack file read was cancelled or timed out"
+                    )
+                path = target.joinpath(*PurePosixPath(file_entry["relative_path"]).parts)
+                if path.is_symlink() or not path.is_file():
+                    raise ComponentPackError("installed pack file is unavailable")
+                metadata = path.lstat()
+                if metadata.st_size != file_entry["size_bytes"]:
                     raise ComponentPackError(
                         "installed pack file failed integrity verification"
                     )
-                return cache_key, stat_key, digest
-            except BaseException:
-                abort.set()
-                raise
+                stat_key = _pack_file_stat_key(metadata)
+                cache_key = str(path.resolve()) if use_stat_cache else ""
+                if use_stat_cache:
+                    with _VERIFIED_PACK_FILE_LOCK:
+                        cached_entry = _VERIFIED_PACK_FILE_CACHE.get(cache_key)
+                    if (
+                        cached_entry is not None
+                        and cached_entry[0] == stat_key
+                        and cached_entry[1] == file_entry["sha256"]
+                    ):
+                        checked += 1
+                        continue
+                    if pack_store.read_only_blobs:
+                        try:
+                            shared = pack_store.verify_shared_file(
+                                f"sha256:{file_entry['sha256']}",
+                                path,
+                                cancel_check=cancel_check,
+                            )
+                        except ProductArtifactCancellationError:
+                            raise
+                        except (ProductArtifactError, OSError, KeyError) as exc:
+                            raise ComponentPackError(
+                                "installed pack file failed integrity verification"
+                            ) from exc
+                        if (
+                            shared is not None
+                            and shared.sha256 == file_entry["sha256"]
+                            and shared.size_bytes == file_entry["size_bytes"]
+                        ):
+                            with _VERIFIED_PACK_FILE_LOCK:
+                                if (
+                                    len(_VERIFIED_PACK_FILE_CACHE)
+                                    >= _MAX_VERIFIED_PACK_FILE_CACHE_ENTRIES
+                                    and cache_key not in _VERIFIED_PACK_FILE_CACHE
+                                ):
+                                    _VERIFIED_PACK_FILE_CACHE.pop(
+                                        next(iter(_VERIFIED_PACK_FILE_CACHE))
+                                    )
+                                _VERIFIED_PACK_FILE_CACHE[cache_key] = (
+                                    stat_key,
+                                    shared.sha256,
+                                )
+                            checked += 1
+                            continue
+                pending.append((path, cache_key, stat_key, file_entry["sha256"]))
 
-        if len(pending) >= 4:
-            # hashlib.sha256 releases the GIL; bounded parallel reads accelerate multi-GB wheel verification.
-            with ThreadPoolExecutor(max_workers=_pack_verify_workers(), thread_name_prefix="ar-pack-hash") as pool:
-                verified = list(pool.map(_verify_one, pending))
-        else:
-            verified = [_verify_one(item) for item in pending]
-        if use_stat_cache and verified:
-            with _VERIFIED_PACK_FILE_LOCK:
-                for cache_key, stat_key, digest in verified:
-                    if len(_VERIFIED_PACK_FILE_CACHE) >= _MAX_VERIFIED_PACK_FILE_CACHE_ENTRIES and cache_key not in _VERIFIED_PACK_FILE_CACHE:
-                        _VERIFIED_PACK_FILE_CACHE.pop(next(iter(_VERIFIED_PACK_FILE_CACHE)))
-                    _VERIFIED_PACK_FILE_CACHE[cache_key] = (stat_key, digest)
-        checked += len(verified)
+            abort = threading.Event()
+
+            def _effective_cancel() -> bool:
+                return abort.is_set() or (cancel_check is not None and bool(cancel_check()))
+
+            def _verify_one(
+                item: tuple[Path, str, tuple[int, int, int, int, int, int], str]
+            ) -> tuple[str, tuple[int, int, int, int, int, int], str]:
+                file_path, cache_key, stat_key, expected_sha256 = item
+                try:
+                    digest = SharedBlobPackInstallDriver._hash_file(
+                        file_path, cancel_check=_effective_cancel
+                    )
+                    after = file_path.lstat()
+                    if digest != expected_sha256 or _pack_file_stat_key(after) != stat_key:
+                        raise ComponentPackError(
+                            "installed pack file failed integrity verification"
+                        )
+                    return cache_key, stat_key, digest
+                except BaseException:
+                    abort.set()
+                    raise
+
+            if len(pending) >= 4:
+                # hashlib.sha256 releases the GIL; bounded parallel reads accelerate multi-GB wheel verification.
+                with ThreadPoolExecutor(
+                    max_workers=_pack_verify_workers(), thread_name_prefix="ar-pack-hash"
+                ) as pool:
+                    futures = [
+                        pool.submit(contextvars.copy_context().run, _verify_one, item)
+                        for item in pending
+                    ]
+                    verified = [future.result() for future in futures]
+            else:
+                verified = [_verify_one(item) for item in pending]
+            if use_stat_cache and verified:
+                with _VERIFIED_PACK_FILE_LOCK:
+                    for cache_key, stat_key, digest in verified:
+                        if (
+                            len(_VERIFIED_PACK_FILE_CACHE)
+                            >= _MAX_VERIFIED_PACK_FILE_CACHE_ENTRIES
+                            and cache_key not in _VERIFIED_PACK_FILE_CACHE
+                        ):
+                            _VERIFIED_PACK_FILE_CACHE.pop(
+                                next(iter(_VERIFIED_PACK_FILE_CACHE))
+                            )
+                        _VERIFIED_PACK_FILE_CACHE[cache_key] = (stat_key, digest)
+            checked += len(verified)
+            if use_stat_cache and pack_store.read_only_blobs and manifest_sha256 is not None:
+                _save_pack_stat_cache(
+                    self.install_root,
+                    component_id,
+                    lock_sha256=lock_sha256,
+                    manifest_sha256=manifest_sha256,
+                    artifact_store=pack_store,
+                    artifact_ids=[item["artifact_id"] for item in manifest["files"]],
+                    verify_started_ns=verify_started_ns,
+                    previous_blobs=None if loaded_sidecar is None else loaded_sidecar[1],
+                )
+        except BaseException as exc:
+            is_cancelled = isinstance(exc, ProductArtifactCancellationError) or (
+                cancel_check is not None and bool(cancel_check())
+            )
+            if not is_cancelled:
+                _clear_pack_stat_cache(self.install_root, component_id)
+            raise
         return {
             "component_id": component_id,
-            "lock_sha256": component_pack_lock_sha256(lock),
+            "lock_sha256": lock_sha256,
             "verified_files": checked,
             **({"isolated_runtime": runtime_proof} if runtime_proof else {}),
             "integrity": "verified",
@@ -3127,6 +3505,9 @@ class QualifiedComponentPackManager:
         retained_projections = driver._cleanup_unused_projections(
             manifest["files"], strict=False
         )
+        _clear_pack_stat_cache(self.install_root, component_id)
+        from .isolated_python_runtime import delete_runtime_stat_cache
+        delete_runtime_stat_cache(self.install_root, component_id)
         journal["phase"] = "completed"
         journal["retained_shared_artifact_ids"] = sorted(set(retained))
         journal["retained_projection_count"] = len(retained_projections)
@@ -3286,6 +3667,9 @@ class QualifiedComponentPackManager:
                     "retained_projection_count": 0,
                 }
                 self._write_release(journal)
+                _clear_pack_stat_cache(self.install_root, component_id)
+                from .isolated_python_runtime import delete_runtime_stat_cache
+                delete_runtime_stat_cache(self.install_root, component_id)
                 os.replace(target, quarantine)
                 _fsync_directory(target.parent)
                 journal["phase"] = "view_removed"

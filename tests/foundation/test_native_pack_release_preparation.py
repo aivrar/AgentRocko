@@ -77,6 +77,9 @@ def test_preparation_produces_native_pack_and_retains_exact_input(tmp_path):
     declaration=next(row for row in lock['files']if row['relative_path']=='inputs/installation.json')
     assert json.loads(Path(prepared['paths_by_sha256'][declaration['sha256']]).read_text())=={
         'schemaVersion':1,'nativeBuild':'0.1.0+src.fake'}
+    meta=next(row for row in lock['files']if row['relative_path']=='inputs/ar-runtime-meta.json')
+    assert json.loads(Path(prepared['paths_by_sha256'][meta['sha256']]).read_text())=={'apiVersion':1}
+    assert {'file':'inputs/ar-runtime-meta.json','path':'ar-runtime-meta.json','mode':0o400} in lock['isolated_runtime']['copies']
     scopes=OptionalReleaseScopes(tmp_path/'state',tmp_path/'base',catalog=load_optional_component_catalog())
     scope=scopes.prepare(source,lock)
     scopes.retain_pack_artifacts(scope,prepared['paths_by_sha256'])
@@ -134,6 +137,48 @@ def test_native_identity_accepts_api_version_2_capabilities_and_rejects_incomple
     missing_cap = dict(v2, capabilities=['hardware', 'chat_streaming'])
     with pytest.raises(ValueError):
         module.binary_identity(json.dumps(missing_cap).encode())
+
+
+def test_preparation_v2_keeps_installation_manifest_clean_and_emits_sidecar(tmp_path):
+    source, _, value, archive = fixture(tmp_path)
+
+    def download(url, dest, **kwargs):
+        if url == value['asset']['url']:
+            shutil.copyfile(archive, dest)
+        else:
+            dest.write_bytes(b'Apache license')
+
+    def run(phase, arguments, **kwargs):
+        log = tmp_path / (phase + '.log')
+        if phase == 'version-probe':
+            log.write_text(json.dumps({
+                'version': '0.1.0',
+                'api_version': 2,
+                'native_build': '0.1.0+src.v2build',
+                'capabilities': ['hardware', 'model_installed', 'model_residency', 'chat_streaming'],
+                'target': 'x86_64-unknown-linux-gnu',
+                'profile': 'release',
+            }))
+        else:
+            log.write_text('--bind --instance-id --installation --model-store --cache-root')
+        return SimpleNamespace(status='completed', returncode=0, log_path=str(log), as_dict=lambda: {'status': 'completed'})
+
+    prepared = module.NativePackReleasePreparer(runner=SimpleNamespace(run=run), downloader=download).prepare(
+        value, tmp_path / 'stage-v2', architecture='x86_64', cancellation=threading.Event()
+    )
+    lock = prepared['lock']
+    declaration = next(row for row in lock['files'] if row['relative_path'] == 'inputs/installation.json')
+    install_doc = json.loads(Path(prepared['paths_by_sha256'][declaration['sha256']]).read_text())
+    assert install_doc == {'schemaVersion': 1, 'nativeBuild': '0.1.0+src.v2build'}
+    assert 'apiVersion' not in install_doc
+
+    meta = next(row for row in lock['files'] if row['relative_path'] == 'inputs/ar-runtime-meta.json')
+    meta_doc = json.loads(Path(prepared['paths_by_sha256'][meta['sha256']]).read_text())
+    assert meta_doc == {'apiVersion': 2}
+    assert lock['isolated_runtime']['copies'] == [
+        {'file': 'inputs/installation.json', 'path': 'installation.json', 'mode': 0o400},
+        {'file': 'inputs/ar-runtime-meta.json', 'path': 'ar-runtime-meta.json', 'mode': 0o400},
+    ]
 
 
 def test_project_maya_release_review_and_support():

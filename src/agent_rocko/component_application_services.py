@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -1707,10 +1708,30 @@ def build_component_application_service_bindings(
                         "Local model-route load authority is unavailable",
                         status=503,
                     )
+                if context.cancelled() or context.deadline_expired():
+                    raise ApplicationServiceError(
+                        "models.fleet.cancelled",
+                        "Model-route load plan was cancelled before resolution",
+                        status=409,
+                    )
                 configuration = InferenceModelLaunchConfiguration.from_dict(
                     _fleet_launch_payload(payload, "load_plan")
                 )
-                return model_fleet_manager.plan_load(configuration)
+                plan_load = model_fleet_manager.plan_load
+                try:
+                    params = inspect.signature(plan_load).parameters
+                    supports_cancel = "cancel_check" in params or any(
+                        param.kind is inspect.Parameter.VAR_KEYWORD
+                        for param in params.values()
+                    )
+                except (TypeError, ValueError):
+                    supports_cancel = False
+                if supports_cancel:
+                    return plan_load(
+                        configuration,
+                        cancel_check=lambda: context.cancelled() or context.deadline_expired(),
+                    )
+                return plan_load(configuration)
             if action == "load":
                 _fleet_fields(
                     payload,

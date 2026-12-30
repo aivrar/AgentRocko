@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1728,7 +1728,12 @@ class ComfySupervisorDirectory:
             self._supervisors[worker_id] = supervisor
         return result
 
-    def start(self, configuration: ComfyLaunchConfiguration) -> ComfyPrivateInstance:
+    def start(
+        self,
+        configuration: ComfyLaunchConfiguration,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> ComfyPrivateInstance:
         with self._lock:
             if self._changing_extensions:
                 raise ComfySupervisorError("Wait for the extension change before starting Comfy")
@@ -1749,9 +1754,16 @@ class ComfySupervisorDirectory:
             self._starting += 1
         acquired_runtime = False
         try:
+            if cancel_check is not None and cancel_check():
+                raise ComfySupervisorError("ComfyUI startup was cancelled")
             if supervisor.optional_runtime is not None:
-                supervisor.optional_runtime.acquire()
+                if cancel_check is None:
+                    supervisor.optional_runtime.acquire()
+                else:
+                    supervisor.optional_runtime.acquire(cancel_check=cancel_check)
                 acquired_runtime = True
+            if cancel_check is not None and cancel_check():
+                raise ComfySupervisorError("ComfyUI startup was cancelled")
             return supervisor.start()
         except BaseException:
             if acquired_runtime and supervisor.optional_runtime is not None:

@@ -23,6 +23,7 @@ from .application_services import (
 from .orchestrator_fabric import (ChatForegroundCleanupPending, MissingWorkloadCapsuleError, OrchestratorFabric,
                                   RoutingStatusUnfinished, capsule_has_capability)
 from .orchestration_workflow import OrchestrationWorkflowController, RepeatedTargetRefused, WorkflowStatusBusyError
+from .historical_archive import HistoricalArchiveBusyError
 from .orchestration_workflow_runtime import BoundedWorkflowRuntime
 from .workflow_delivery_origin import resolve_workflow_continuation
 from .chat_activity import activity_event
@@ -696,7 +697,7 @@ def _translate(error: BaseException, prefix: str, *, action: str | None = None,
         return error
     if isinstance(error, ModelExecutionCancelled):
         return ApplicationServiceError(f"{prefix}.stopped", "The request was stopped", status=409)
-    if isinstance(error, WorkflowStatusBusyError):
+    if isinstance(error, (WorkflowStatusBusyError, HistoricalArchiveBusyError)):
         return ApplicationServiceError(f"{prefix}.status_busy", str(error), status=503)
     if isinstance(error, RoutingStatusUnfinished):  # sw28: plain words, the check goes on at the next ask.
         return ApplicationServiceError(f"{prefix}.routing_check_unfinished", str(error), status=503)
@@ -4083,7 +4084,10 @@ def build_orchestrator_application_service_bindings(
                     raise PermissionError("No conversation history is readable")
                 if action == "status":
                     result = dict(
-                        fabric.historical_archive.status(stream_ids=authority.readable_stream_ids),
+                        fabric.historical_archive.status(
+                            stream_ids=authority.readable_stream_ids,
+                            cancel_check=lambda: context.cancelled() or context.deadline_expired(),
+                        ),
                         installation_birth=fabric.installation_birth(),
                     )
                 else:

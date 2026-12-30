@@ -859,3 +859,439 @@ def test_windows_hash_handles_supported_stat_generations(tmp_path, monkeypatch, 
     with pytest.raises(inference_model_resolution.InferenceModelResolutionError,
                        match="changed before verification"):
         inference_model_resolution._hash_file(path)
+
+
+def _gguf_kv_bytes(fields: list[tuple[str, int, bytes]], *, version: int = 3, endian: str = "<") -> bytes:
+    import struct
+
+    def _s(text: str) -> bytes:
+        raw = text.encode("utf-8")
+        return struct.pack(endian + "Q", len(raw)) + raw
+
+    body = b"".join(_s(k) + struct.pack(endian + "I", kind) + raw for k, kind, raw in fields)
+    return b"GGUF" + struct.pack(endian + "IQQ", version, 0, len(fields)) + body
+
+
+def _gguf_str(value: str, endian: str = "<") -> bytes:
+    import struct
+
+    raw = value.encode("utf-8")
+    return struct.pack(endian + "Q", len(raw)) + raw
+
+
+def _gguf_u32(value: int, endian: str = "<") -> bytes:
+    import struct
+
+    return struct.pack(endian + "I", value)
+
+
+def _gguf_u32_array(values: list[int], endian: str = "<") -> bytes:
+    import struct
+
+    return struct.pack(endian + "IQ", 4, len(values)) + struct.pack(
+        f"{endian}{len(values)}I", *values
+    )
+
+
+@pytest.mark.parametrize("version,endian", [(2, "<"), (3, "<"), (3, ">")])
+def test_read_gguf_compatibility_metadata_handles_versions_arrays_and_fallback(
+    tmp_path: Path, version: int, endian: str
+):
+    direct = tmp_path / f"direct-{version}.gguf"
+    direct.write_bytes(
+        _gguf_kv_bytes(
+            [
+                ("general.architecture", 8, _gguf_str("qwen35moe", endian)),
+                ("qwen35moe.attention.key_length", 4, _gguf_u32(256, endian)),
+                ("qwen35moe.attention.value_length", 4, _gguf_u32(256, endian)),
+            ],
+            version=version,
+            endian=endian,
+        )
+    )
+    assert inference_model_resolution._read_gguf_compatibility_metadata(direct) == {
+        "architecture": "qwen35moe",
+        "key_length": 256,
+        "value_length": 256,
+    }
+
+    hybrid = tmp_path / f"hybrid-{version}.gguf"
+    hybrid.write_bytes(
+        _gguf_kv_bytes(
+            [
+                ("general.architecture", 8, _gguf_str("qwen35", endian)),
+                ("qwen35.attention.key_length", 9, _gguf_u32_array([256, 0, 256, 0], endian)),
+                ("qwen35.attention.value_length", 9, _gguf_u32_array([256, 0, 256, 0], endian)),
+            ],
+            version=version,
+            endian=endian,
+        )
+    )
+    assert inference_model_resolution._read_gguf_compatibility_metadata(hybrid) == {
+        "architecture": "qwen35",
+        "key_length": [256, 0, 256, 0],
+        "value_length": [256, 0, 256, 0],
+    }
+
+    fallback = tmp_path / f"fallback-{version}.gguf"
+    fallback.write_bytes(
+        _gguf_kv_bytes(
+            [
+                ("general.architecture", 8, _gguf_str("llama", endian)),
+                ("llama.embedding_length", 4, _gguf_u32(4096, endian)),
+                ("llama.attention.head_count", 4, _gguf_u32(16, endian)),
+            ],
+            version=version,
+            endian=endian,
+        )
+    )
+    assert inference_model_resolution._read_gguf_compatibility_metadata(fallback) == {
+        "architecture": "llama",
+        "key_length": 256,
+        "value_length": 256,
+    }
+
+
+@pytest.mark.parametrize(
+    "fields,allowed",
+    [
+        (
+            [
+                ("general.architecture", 8, _gguf_str("qwen35")),
+                ("qwen35.attention.key_length", 4, _gguf_u32(256)),
+                ("qwen35.attention.value_length", 4, _gguf_u32(256)),
+            ],
+            True,
+        ),
+        (
+            [
+                ("general.architecture", 8, _gguf_str("qwen35")),
+                ("qwen35.attention.key_length", 9, _gguf_u32_array([256, 0, 256])),
+                ("qwen35.attention.value_length", 9, _gguf_u32_array([0, 256, 256])),
+            ],
+            True,
+        ),
+        (
+            [
+                ("general.architecture", 8, _gguf_str("llama")),
+                ("llama.embedding_length", 4, _gguf_u32(4096)),
+                ("llama.attention.head_count", 4, _gguf_u32(16)),
+            ],
+            True,
+        ),
+        (
+            [
+                ("general.architecture", 8, _gguf_str("llama")),
+                ("llama.attention.key_length", 4, _gguf_u32(128)),
+                ("llama.attention.value_length", 4, _gguf_u32(128)),
+            ],
+            False,
+        ),
+        (
+            [
+                ("general.architecture", 8, _gguf_str("qwen35")),
+                ("qwen35.attention.key_length", 9, _gguf_u32_array([256, 128, 0])),
+                ("qwen35.attention.value_length", 9, _gguf_u32_array([256, 256, 0])),
+            ],
+            False,
+        ),
+        (
+            [
+                ("general.architecture", 8, _gguf_str("llama")),
+                ("llama.embedding_length", 4, _gguf_u32(4096)),
+                ("llama.attention.head_count", 4, _gguf_u32(32)),
+            ],
+            False,
+        ),
+    ],
+)
+@pytest.mark.parametrize("binding_kind", ["hub", "artifact"])
+def test_llamampere_sjkvarn4_preflight_requires_256_head_dim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fields, allowed: bool, binding_kind: str
+):
+    payload = _gguf_kv_bytes(fields)
+    digest = hashlib.sha256(payload).hexdigest()
+    store = ProductArtifactStore(tmp_path / "artifacts")
+    hub = tmp_path / "hub"
+    if binding_kind == "hub":
+        model_path = hub / "models--Test--Amp/snapshots" / HF_REVISION / "amp.gguf"
+        model_path.parent.mkdir(parents=True)
+        model_path.write_bytes(payload)
+        binding = HuggingFaceFileBinding("Test/Amp", HF_REVISION, "amp.gguf", digest)
+    else:
+        manifest = store.put_bytes(payload, media_type="application/octet-stream", producer="test")
+        binding = ProductArtifactBinding(manifest.artifact_id)
+    config = InferenceModelLaunchConfiguration(
+        instance_id="resolved-llamampere",
+        preset_ref="local.llamampere",
+        engine="llama_cpp",
+        runtime_build="llamampere",
+        port=18520,
+        served_model_id="test-amp",
+        model_binding=binding,
+        supported_roles=("worker",),
+        capacity=1,
+        context_tokens=8192,
+        resource_request=_resources(gpu=True),
+        gpu_uuids=(GPU_UUID,),
+        engine_options=LlamaCppEngineOptions(
+            kv_cache_dtype="sjkvarn4",
+            kv_tail_tokens=1024,
+            gpu_layers="all",
+        ),
+    )
+    resolver = InferenceModelResolver(artifact_store=store, huggingface_hub_root=hub)
+    if not allowed and binding_kind == "hub":
+        monkeypatch.setattr(
+            inference_model_resolution,
+            "_hash_file",
+            lambda *a, **k: pytest.fail("incompatible llamampere GGUF must fail before hashing"),
+        )
+    if allowed:
+        assert resolver.resolve(config).content_identity_sha256 == digest
+    else:
+        with pytest.raises(InferenceModelUnavailable, match="sjkvarn4"):
+            resolver.resolve(config)
+
+
+def test_parallel_snapshot_verify_preserves_cache_budget_and_single_pass_git_sha1_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from agent_rocko import verification_read_cache as vcache
+
+    hub = tmp_path / "hub"
+    blobs = hub / "models--Test--Model" / "blobs"
+    snapshot = hub / "models--Test--Model" / "snapshots" / HF_REVISION
+    blobs.mkdir(parents=True)
+    snapshot.mkdir(parents=True)
+
+    config_bytes = b'{"model_type":"test"}'
+    weight_bytes = b"git-sha1-blob-payload-for-single-pass-test" * 64
+    extra_bytes = b"tokenizer-payload" * 32
+
+    git_sha1 = hashlib.sha1(
+        f"blob {len(weight_bytes)}\0".encode("ascii") + weight_bytes,
+        usedforsecurity=False,
+    ).hexdigest()
+    weight_sha256 = hashlib.sha256(weight_bytes).hexdigest()
+
+    (snapshot / "config.json").write_bytes(config_bytes)
+    (snapshot / "tokenizer.json").write_bytes(extra_bytes)
+
+    # Store weights under its git-sha1 blob name and create a matching receipt.
+    git_blob = blobs / git_sha1
+    git_blob.write_bytes(weight_bytes)
+    weight_entry = snapshot / "model.safetensors"
+    try:
+        weight_entry.symlink_to(git_blob)
+    except (NotImplementedError, PermissionError, OSError):
+        # Fallback if symlinks are unavailable: place file directly with sha1 name inside snapshot.
+        weight_entry = snapshot / git_sha1
+        weight_entry.write_bytes(weight_bytes)
+        (snapshot / "model.safetensors").write_bytes(b"weights")
+
+    target_rel = weight_entry.relative_to(snapshot).as_posix()
+    receipt = {
+        "schema_version": 1,
+        "repository_id": "Test/Model",
+        "revision": HF_REVISION,
+        "filename": target_rel,
+        "size_bytes": len(weight_bytes),
+        "sha256": weight_sha256,
+        "binding": HuggingFaceFileBinding(
+            "Test/Model", HF_REVISION, target_rel, weight_sha256
+        ).as_dict(),
+        "completed_at_ns": 1,
+        "single_copy_shared_cache": True,
+    }
+    weight_entry.with_name(weight_entry.name + ".agent-rocko-model.json").write_text(
+        json.dumps(receipt), encoding="utf-8"
+    )
+
+    real_open = Path.open
+    open_counts: dict[Path, int] = {}
+
+    def counting_open(self, *args, **kwargs):
+        resolved_self = self.resolve(strict=False)
+        open_counts[resolved_self] = open_counts.get(resolved_self, 0) + 1
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    resolver = InferenceModelResolver(
+        artifact_store=ProductArtifactStore(tmp_path / "artifacts"),
+        huggingface_hub_root=hub,
+    )
+    with vcache.verification_cache_scope(16 * 1024**2):
+        vcache.record_verification_headroom(64 * 1024**2, 16 * 1024**2)
+        resolved = resolver.resolve(_vllm_configuration())
+        obs = vcache.verification_cache_observation()
+        assert obs["retained_bytes"] > 0
+
+    assert resolved.private_path == snapshot.resolve()
+    git_target = weight_entry.resolve()
+    assert open_counts[git_target] == 1, f"git-sha1 blob with receipt should be read once, saw {open_counts[git_target]}"
+
+    # Corrupting receipt must still fail closed.
+    receipt["sha256"] = "0" * 64
+    weight_entry.with_name(weight_entry.name + ".agent-rocko-model.json").write_text(
+        json.dumps(receipt), encoding="utf-8"
+    )
+    with pytest.raises(InferenceModelUnavailable, match="receipt failed"):
+        InferenceModelResolver(
+            artifact_store=ProductArtifactStore(tmp_path / "artifacts"),
+            huggingface_hub_root=hub,
+        ).resolve(_vllm_configuration())
+
+
+def test_single_flight_dedups_same_file_and_allows_concurrent_unrelated_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    hub = tmp_path / "hub"
+    snap = hub / "models--Test--Model-GGUF/snapshots" / HF_REVISION
+    snap.mkdir(parents=True)
+    p1 = snap / "Model-Q4_K_M.gguf"
+    p2 = snap / "Other-Q4_K_M.gguf"
+    b1 = b"GGUF-first-payload"
+    b2 = b"GGUF-second-payload"
+    p1.write_bytes(b1)
+    p2.write_bytes(b2)
+    d1 = hashlib.sha256(b1).hexdigest()
+    d2 = hashlib.sha256(b2).hexdigest()
+    cfg1 = _llama_hub_configuration(d1)
+    cfg2_dict = cfg1.as_dict()
+    cfg2_dict["model_binding"] = HuggingFaceFileBinding(
+        "Test/Model-GGUF", HF_REVISION, "Other-Q4_K_M.gguf", d2
+    ).as_dict()
+    cfg2 = InferenceModelLaunchConfiguration.from_dict(cfg2_dict)
+
+    resolver = InferenceModelResolver(
+        artifact_store=ProductArtifactStore(tmp_path / "artifacts"),
+        huggingface_hub_root=hub,
+    )
+
+    # Part 1: Two concurrent resolves of the same file coalesce to one hash.
+    entered = threading.Event()
+    release = threading.Event()
+    calls: list[Path] = []
+    real_hash = inference_model_resolution._hash_file
+
+    def slow_same(path, **kwargs):
+        calls.append(path)
+        entered.set()
+        assert release.wait(5.0)
+        return real_hash(path, **kwargs)
+
+    monkeypatch.setattr(inference_model_resolution, "_hash_file", slow_same)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(resolver.resolve, cfg1)
+        assert entered.wait(5.0)
+        f2 = pool.submit(resolver.resolve, cfg1)
+        # Yield briefly so f2 attaches to the in-flight entry before releasing f1.
+        threading.Event().wait(0.05)
+        release.set()
+        r1, r2 = f1.result(), f2.result()
+    assert r1 == r2
+    assert len(calls) == 1
+
+    # Part 2: Two concurrent resolves of unrelated files run concurrently (no global lock).
+    barrier = threading.Barrier(2, timeout=5.0)
+    concurrent_paths: list[Path] = []
+
+    def concurrent_hash(path, **kwargs):
+        concurrent_paths.append(path)
+        barrier.wait()
+        return real_hash(path, **kwargs)
+
+    monkeypatch.setattr(inference_model_resolution, "_hash_file", concurrent_hash)
+    fresh = InferenceModelResolver(
+        artifact_store=ProductArtifactStore(tmp_path / "artifacts"),
+        huggingface_hub_root=hub,
+    )
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fa = pool.submit(fresh.resolve, cfg1)
+        fb = pool.submit(fresh.resolve, cfg2)
+        assert fa.result().content_identity_sha256 == d1
+        assert fb.result().content_identity_sha256 == d2
+    assert len(concurrent_paths) == 2
+
+
+def test_cooperative_cancel_aborts_hash_model_runtime_and_fleet_plan(tmp_path: Path):
+    import threading
+    from agent_rocko.application_services import (
+        ApplicationPrincipal,
+        ApplicationServiceContext,
+        ApplicationServiceError,
+    )
+    from agent_rocko.component_application_services import (
+        build_component_application_service_bindings,
+    )
+    from agent_rocko.optional_components import OptionalComponentStateAuthority
+    from .test_inference_model_fleet import _composition, _configuration, _manager
+
+    # 1. Direct _hash_file cooperative cancel mid-read.
+    big = tmp_path / "big.gguf"
+    big.write_bytes(b"GGUF" + b"0" * (9 * 1024 * 1024))
+    checks = [0]
+
+    def cancel_second() -> bool:
+        checks[0] += 1
+        return checks[0] >= 3
+
+    with pytest.raises(inference_model_resolution.InferenceModelResolutionError, match="cancelled"):
+        inference_model_resolution._hash_file(big, cancel_check=cancel_second)
+
+    # 2. Model resolver cooperative cancel.
+    hub = tmp_path / "hub"
+    hub.mkdir()
+    _snapshot(hub)
+    resolver = InferenceModelResolver(
+        artifact_store=ProductArtifactStore(tmp_path / "artifacts"),
+        huggingface_hub_root=hub,
+    )
+    with pytest.raises(InferenceModelUnavailable, match="cancelled"):
+        resolver.resolve(_vllm_configuration(), cancel_check=lambda: True)
+
+    # 3. Runtime resolver cooperative cancel.
+    catalog = load_optional_component_catalog()
+    runtime_resolver = InferenceRuntimeResolver(
+        _State(catalog, _installed_state(catalog)),
+        shared_python_graph=_Graph(),
+        component_root=tmp_path / "components",
+        catalog=catalog,
+    )
+    with pytest.raises(InferenceRuntimeUnavailable, match="cancelled"):
+        runtime_resolver.resolve(_vllm_configuration(), cancel_check=lambda: True)
+
+    # 4. Fleet plan_load and component_application_services load_plan cancel propagation.
+    comp = _composition(tmp_path / "fleet")
+    manager = _manager(tmp_path / "fleet", comp)
+    cfg = _configuration(18541)
+    try:
+        with pytest.raises(inference_model_resolution.InferenceModelResolutionError, match="cancelled"):
+            manager.plan_load(cfg, cancel_check=lambda: True)
+
+        authority = OptionalComponentStateAuthority(tmp_path / "svc-state", catalog=catalog)
+        fleet_binding = {
+            item.capability_id: item
+            for item in build_component_application_service_bindings(
+                authority, model_fleet_manager=manager
+            )
+        }["models.fleet"]
+        cancelled = threading.Event()
+        cancelled.set()
+        ctx = ApplicationServiceContext(
+            "req-cancel-plan",
+            ApplicationPrincipal.internal("operator", ("models:manage",)),
+            cancel_event=cancelled,
+        )
+        with pytest.raises(ApplicationServiceError) as exc:
+            fleet_binding.handler(
+                ctx, {"action": "load_plan", "configuration": cfg.as_dict()}
+            )
+        assert exc.value.code == "models.fleet.cancelled"
+        assert exc.value.status == 409
+    finally:
+        manager.shutdown()

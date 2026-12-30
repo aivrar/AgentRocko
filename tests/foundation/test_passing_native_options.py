@@ -27,10 +27,14 @@ def test_profile_compiles_measured_flags(tmp_path, preset, build, extra, expecte
     runtime = _runtime(tmp_path, engine='llama_cpp', build=build, component_id=config.required_component_id)
     model = _model(tmp_path, config)
     cache = tmp_path/'cache'; (cache/'inference/llama_cpp').mkdir(parents=True)
-    argv = list(compile_inference_engine_launch(config, runtime, model, cache_root=cache).argv)
+    launch = compile_inference_engine_launch(config, runtime, model, cache_root=cache)
+    argv = list(launch.argv)
     assert argv[argv.index(expected[0]):argv.index(expected[0])+len(expected)] == expected
     if build == 'ik':
         assert '-fit' not in argv and '--no-cache-idle-slots' not in argv
+        assert '--log-disable' in argv
+        assert launch.cwd == (cache / 'inference/llama_cpp').resolve()
+        assert launch.cwd != runtime.working_directory
     if build == 'llamampere':
         assert argv[argv.index('--spec-type')+1] == 'none'
         assert '--no-cache-disk' in argv

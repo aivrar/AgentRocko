@@ -24,6 +24,7 @@ from typing import Any
 from . import learned_artifact_authority as _learned
 from . import skill_review_binding as _binding
 from .bounded_json import loads_bounded_json
+from .chat_reply import output_limit
 from .model_provider import MAX_MODEL_MESSAGE_CHARS, ModelMessage, ModelRequest
 from .policy_evaluation import HeldOutPolicyGate, PolicyCaseResult, held_out_case_manifest_sha256
 from .skill_suite_evaluator import (
@@ -42,6 +43,9 @@ GATE_PREFIX = "skill-suite/"
 ROUTE_PREFIX = "model-route:"
 UNREADABLE = "Skill candidate content is unreadable"
 UNAVAILABLE = "Skill candidate is not available"
+SUITE_ANSWER_MAX_TOKENS = 512
+SUITE_THINKING_MAX_TOKENS = 4096
+SUITE_THINKING_MIN_CONTEXT = 8192
 
 _ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}\Z")
 _RUN_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
@@ -131,18 +135,46 @@ def _measure(value: Any, scale: int = 1) -> int:
     return min(int(value * scale), 2**63 - 1)
 
 
+def _suite_output_tokens(executor: Any) -> int:
+    limit = output_limit(executor)
+    context = getattr(executor, "context_tokens", None)
+    if context is None:
+        context = getattr(executor, "model_context_tokens", None)
+    if type(context) is int and context < SUITE_THINKING_MIN_CONTEXT:
+        return min(limit, SUITE_ANSWER_MAX_TOKENS, max(256, context // 4))
+    return min(limit, SUITE_THINKING_MAX_TOKENS)
+
+
 class ExecutorRunner:
     """Maps one resolved executor onto the suite's runner; a provider error is passed on unchanged."""
 
-    def __init__(self, executor: Any, run_id: str, *, cancellation: Any = None) -> None:
+    def __init__(
+        self,
+        executor: Any,
+        run_id: str,
+        *,
+        cancellation: Any = None,
+        max_output_tokens: int | None = None,
+    ) -> None:
         self.executor, self.run_id, self.cancellation, self.calls = executor, run_id, cancellation, 0
+        self.max_output_tokens = (
+            _suite_output_tokens(executor)
+            if max_output_tokens is None
+            else max_output_tokens
+        )
 
     def __call__(self, prompt: str, skill_text: str | None) -> RunObservation:
         self.calls += 1
         messages = (ModelMessage("user", prompt),)
         if skill_text is not None:
             messages = (ModelMessage("system", skill_text), *messages)
-        request = ModelRequest(f"{self.run_id}.{self.calls:03d}", messages, max_output_tokens=512, temperature=0.0)
+        request = ModelRequest(
+            f"{self.run_id}.{self.calls:03d}",
+            messages,
+            max_output_tokens=self.max_output_tokens,
+            temperature=0.0,
+            internal_effort="low",
+        )
         result = self.executor.execute(request, cancellation=self.cancellation)
         text = getattr(result, "content", None)
         if not isinstance(text, str):

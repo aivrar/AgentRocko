@@ -208,3 +208,134 @@ def test_tqllm_respects_admitted_budget_on_different_gpu_sizes(
     launcher.launch_tqllm(args, tmp_path, {})
     assert commands[0][commands[0].index("-fitt") + 1] == str(expected)
     assert commands[0][commands[0].index("-fitl") + 1] == "off"
+
+
+@pytest.mark.parametrize("mode", ["sidecar", "legacy_polluted"])
+def test_magnitude_v2_uses_sidecar_and_sanitizes_polluted_installation_manifest(
+    tmp_path, monkeypatch, launcher, mode
+):
+    args = configuration(tmp_path)
+    root = tmp_path / "component"
+    runtime_dir = root / "runtime"
+    runtime_dir.mkdir(parents=True)
+    if mode == "sidecar":
+        (runtime_dir / "ar-runtime-meta.json").write_text(
+            json.dumps({"apiVersion": 2}), encoding="utf-8"
+        )
+        (runtime_dir / "installation.json").write_text(
+            json.dumps({"schemaVersion": 1, "nativeBuild": "0.1.0+src.v2"}),
+            encoding="utf-8",
+        )
+    else:
+        (runtime_dir / "installation.json").write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "nativeBuild": "0.1.0+src.v2",
+                    "apiVersion": 2,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    class Child:
+        finished = False
+
+        def poll(self):
+            return 0 if self.finished else None
+
+        def wait(self, timeout=None):
+            self.finished = True
+            return 0
+
+        def terminate(self):
+            self.finished = True
+
+        def kill(self):
+            self.finished = True
+
+    child = Child()
+    seen_argv = []
+
+    def popen(argv, **kwargs):
+        seen_argv.append(list(argv))
+        return child
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def read(self, limit):
+            return json.dumps(self.payload).encode()
+
+    class Opener:
+        def open(self, request, timeout):
+            path = request.full_url.split(str(args.port), 1)[1]
+            if path.endswith("/discovery/models"):
+                raise urllib.error.HTTPError(
+                    request.full_url, 404, "Not Found", {}, None
+                )
+            if path.endswith("/local-models"):
+                return Response({"models": [{"id": args.model_id}]})
+            if path.endswith("/load-plan"):
+                return Response(
+                    {
+                        "device": {"id": "cuda:1234"},
+                        "requiredMemoryBytes": 1024 * 1024,
+                        "contextWindowTokens": 32768,
+                    }
+                )
+            if path.endswith("/instances"):
+                if request.get_method() == "POST":
+                    return Response({})
+                return Response(
+                    {
+                        "instances": [
+                            {
+                                "id": "instance-ar-one-1",
+                                "modelId": args.model_id,
+                                "lifecycle": {
+                                    "_tag": "Ready",
+                                    "allocation": {
+                                        "contextWindowTokens": 32768,
+                                        "memoryDomains": [
+                                            {
+                                                "memoryDomainId": "cuda:1234",
+                                                "modelBytes": 1024,
+                                                "contextBytes": 2048,
+                                                "computeBytes": 512,
+                                                "auxiliaryBytes": 0,
+                                            }
+                                        ],
+                                    },
+                                },
+                            }
+                        ]
+                    }
+                )
+            raise AssertionError(path)
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    monkeypatch.setattr(launcher.urllib.request, "build_opener", lambda *a: Opener())
+    monkeypatch.setattr(launcher.signal, "signal", lambda *a: None)
+
+    assert launcher.launch_magnitude(args, root, {}) == 0
+    argv = seen_argv[0]
+    assert "--hf-cache" not in argv
+    assert argv[argv.index("--model-store") + 1] == args.model_view_root
+    install_flag = Path(argv[argv.index("--installation") + 1])
+    if mode == "sidecar":
+        assert install_flag == runtime_dir / "installation.json"
+        assert not (Path(args.state) / "installation.json").exists()
+    else:
+        assert install_flag == Path(args.state) / "installation.json"
+        assert json.loads(install_flag.read_text(encoding="utf-8")) == {
+            "schemaVersion": 1,
+            "nativeBuild": "0.1.0+src.v2",
+        }
