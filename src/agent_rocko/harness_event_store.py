@@ -822,6 +822,11 @@ class HarnessEventStore:
         self._core_ref: Callable[[], HarnessEventStore | None] | None = None
         self._core_branch_id: str | None = None
         self._schema_guard: tuple[int, int, bool, int | None] | None = None  # (st_ino, schema_version, ok, digest)
+        # Stat-validated per-branch enumeration cache: skips reopening unchanged branch SQLite files on every page scan.
+        self._enum_cache_lock = threading.Lock()
+        self._enum_cache_stamp: tuple[int, int, int, int, int, int, int] | None = None
+        self._enum_cache: dict[Any, Any] = {}
+        self._local_write_seq = 0
         self._prepare_path()
         self._initialize()
         if self._is_branch:
@@ -956,6 +961,7 @@ class HarnessEventStore:
                 evicted.append(store)
                 self._branch_paths.pop(branch_id, None)
         for store in evicted:
+            store._invalidate_enum_cache()
             store.close()
 
     def _bump_route_generation(self, connection) -> None:
@@ -999,12 +1005,20 @@ class HarnessEventStore:
     def _mapped_branch_files(self, branch_id: str | None = None) -> dict[str, str]:
         """Wave 19: branch id to file name as harness_branch_files records them (one branch, or all), read fresh. A
         recorded name outside the names a branch may own is an integrity error."""
+        sql = (
+            "SELECT branch_id, filename FROM harness_branch_files"
+            + ("" if branch_id is None else " WHERE branch_id=?")
+        )
+        params = () if branch_id is None else (branch_id,)
         try:
-            with closing(self._new_connection()) as connection:
-                rows = connection.execute(
-                    "SELECT branch_id, filename FROM harness_branch_files"
-                    + ("" if branch_id is None else " WHERE branch_id=?"),
-                    () if branch_id is None else (branch_id,)).fetchall()
+            rows = None
+            with self._holder_lock:
+                holder = self._wal_holder
+                if holder is not None:
+                    rows = holder.execute(sql, params).fetchall()
+            if rows is None:
+                with closing(self._new_connection()) as connection:
+                    rows = connection.execute(sql, params).fetchall()
         except sqlite3.OperationalError:
             return {}
         mapped = {}
@@ -1091,11 +1105,14 @@ class HarnessEventStore:
     def _purge_recorded(self, branch_id: str) -> bool:
         """Wave 19: whether the core file holds a disposal manifest (tombstone) for this branch, read fresh. An
         authorized intent that has not started is not one."""
+        sql = f"SELECT 1 FROM harness_branch_purges WHERE branch_id=? AND {_PURGE_TOMBSTONE}"
         try:
+            with self._holder_lock:
+                holder = self._wal_holder
+                if holder is not None:
+                    return holder.execute(sql, (branch_id,)).fetchone() is not None
             with closing(self._new_connection()) as connection:
-                return connection.execute(
-                    f"SELECT 1 FROM harness_branch_purges WHERE branch_id=? AND {_PURGE_TOMBSTONE}",
-                    (branch_id,)).fetchone() is not None
+                return connection.execute(sql, (branch_id,)).fetchone() is not None
         except sqlite3.OperationalError:
             return False
 
@@ -1524,7 +1541,9 @@ class HarnessEventStore:
             return self  # The append itself reports the invalid stream id.
         return self._store_for_stream(stream_id)
 
-    def _all_stores(self, *, only_branch: str | None = None) -> tuple["HarnessEventStore", ...]:
+    def _all_stores(
+        self, *, only_branch: str | None = None, exclude_only_prefix: str | None = None
+    ) -> tuple["HarnessEventStore", ...]:
         if self._is_branch:
             return (self,)
         self._sync_branch_routes()
@@ -1535,6 +1554,20 @@ class HarnessEventStore:
                                 - self._purged_branches)
             if only_branch is not None:
                 branch_ids = [only_branch] if only_branch in branch_ids else []
+            elif exclude_only_prefix is not None:
+                routed_by_branch: dict[str, list[str]] = {}
+                for sid, bid in self._branch_routes.items():
+                    routed_by_branch.setdefault(bid, []).append(sid)
+                branch_ids = [
+                    bid for bid in branch_ids
+                    if not (
+                        routed_by_branch.get(bid)
+                        and all(s.startswith(exclude_only_prefix) for s in routed_by_branch[bid])
+                    )
+                ]
+        corrupt = getattr(self, "_corrupt_branches", None)
+        if corrupt:
+            branch_ids = [bid for bid in branch_ids if bid not in corrupt]
         stores: list[HarnessEventStore] = [self]
         unopened = [branch_id for branch_id in branch_ids if branch_id not in self._branch_stores]
         mapped = self._mapped_branch_files() if unopened else {}
@@ -1644,6 +1677,7 @@ class HarnessEventStore:
                     self._branch_paths.pop(branch_id, None)
                 if store is not None:
                     store._disposed = True
+                    store._invalidate_enum_cache()
                     store.close()
                 if not db_removed:
                     self._unlink_branch_files(branch_id, filename, set(purged_streams))
@@ -2779,7 +2813,9 @@ class HarnessEventStore:
             if companion is not None and not replayed:
                 self._append_in_transaction(connection, **companion)
             connection.execute("COMMIT")
-            if replayed:
+            if not replayed:
+                self._invalidate_enum_cache()
+            else:
                 self._count_replay(command_id)
             return result
         except BaseException:
@@ -3191,6 +3227,100 @@ class HarnessEventStore:
                 "stored harness stream descriptor is invalid"
             ) from exc
 
+    def _enum_file_stamp(self) -> tuple[int, int, int, int, int, int, int] | None:
+        """Lightweight stat stamp for branch SQLite + WAL so unchanged branches skip SQLite open/flock/pragma."""
+        if self._disposed or os.fspath(self.database_path) in _DISPOSED_BRANCH_FILES:
+            return None
+        try:
+            st = os.stat(self.database_path)
+        except OSError:
+            return None
+        try:
+            wst = os.stat(f"{self.database_path}-wal")
+            wal_mtime_ns, wal_size = wst.st_mtime_ns, wst.st_size
+        except OSError:
+            wal_mtime_ns, wal_size = 0, 0
+        return (st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size, wal_mtime_ns, wal_size, self._local_write_seq)
+
+    def _invalidate_enum_cache(self) -> None:
+        with self._enum_cache_lock:
+            self._local_write_seq += 1
+            self._enum_cache_stamp = None
+            self._enum_cache.clear()
+
+    def _enumerate_streams_branch_cached(
+        self,
+        *,
+        after_stream_id: str | None = None,
+        at_or_after_stream_id: str | None = None,
+        stream_kind: str | None = None,
+        operation_id: str | None = None,
+        session: SessionIdentity | Mapping[str, Any] | None = None,
+        required_event_type: str | None = None,
+        required_event_types: tuple[str, ...] | None = None,
+        limit: int = MAX_HARNESS_STREAM_DIRECTORY_PAGE,
+    ) -> tuple[HarnessStreamDescriptor, ...]:
+        if operation_id is not None:
+            return self._enumerate_streams_here(
+                after_stream_id=after_stream_id, at_or_after_stream_id=at_or_after_stream_id,
+                stream_kind=stream_kind, operation_id=operation_id, session=session,
+                required_event_type=required_event_type, required_event_types=required_event_types, limit=limit,
+            )
+        # Validate cursors/bounds identically to _enumerate_streams_here before consulting the cache.
+        cursor = None if after_stream_id is None else _opaque_id(after_stream_id, "after_stream_id")
+        if at_or_after_stream_id is not None:
+            if cursor is not None:
+                raise ValueError("stream cursors are mutually exclusive")
+            cursor = _opaque_id(at_or_after_stream_id, "at_or_after_stream_id")
+        if stream_kind is not None and stream_kind not in _STREAM_KINDS:
+            raise ValueError("unsupported stream_kind")
+        session_json = None if session is None else _session(session).to_json()
+        event_type = None if required_event_type is None else _event_type(required_event_type)
+        if required_event_types is not None:
+            if event_type is not None:
+                raise ValueError("event-type filters are mutually exclusive")
+            if not isinstance(required_event_types, tuple) or not 1 <= len(required_event_types) <= 8:
+                raise ValueError("required_event_types must contain between 1 and 8 event types")
+            required_event_types = tuple(_event_type(value) for value in required_event_types)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_HARNESS_STREAM_DIRECTORY_PAGE:
+            raise ValueError("stream enumeration limit is invalid")
+
+        stamp = self._enum_file_stamp()
+        cache_key = ("s", stream_kind, session_json, event_type, required_event_types)
+        if stamp is not None:
+            with self._enum_cache_lock:
+                if self._enum_cache_stamp == stamp and cache_key in self._enum_cache:
+                    cached = self._enum_cache[cache_key]
+                    if cursor is None:
+                        return cached[:limit]
+                    if at_or_after_stream_id is not None:
+                        return tuple(d for d in cached if d.stream_id >= cursor)[:limit]
+                    return tuple(d for d in cached if d.stream_id > cursor)[:limit]
+
+        full_page = self._enumerate_streams_here(
+            after_stream_id=None, at_or_after_stream_id=None, stream_kind=stream_kind,
+            operation_id=None, session=session, required_event_type=required_event_type,
+            required_event_types=required_event_types, limit=MAX_HARNESS_STREAM_DIRECTORY_PAGE,
+        )
+        if len(full_page) < MAX_HARNESS_STREAM_DIRECTORY_PAGE:
+            stamp_after = self._enum_file_stamp()
+            if stamp is not None and stamp_after == stamp:
+                with self._enum_cache_lock:
+                    if self._enum_cache_stamp != stamp:
+                        self._enum_cache.clear()
+                        self._enum_cache_stamp = stamp
+                    self._enum_cache[cache_key] = full_page
+            if cursor is None:
+                return full_page[:limit]
+            if at_or_after_stream_id is not None:
+                return tuple(d for d in full_page if d.stream_id >= cursor)[:limit]
+            return tuple(d for d in full_page if d.stream_id > cursor)[:limit]
+        return self._enumerate_streams_here(
+            after_stream_id=after_stream_id, at_or_after_stream_id=at_or_after_stream_id,
+            stream_kind=stream_kind, operation_id=None, session=session,
+            required_event_type=required_event_type, required_event_types=required_event_types, limit=limit,
+        )
+
     def enumerate_streams(
         self,
         *,
@@ -3214,7 +3344,9 @@ class HarnessEventStore:
                          limit=limit)
         if core_only:
             return self._enumerate_streams_here(**arguments)
-        stores = self._all_stores()
+        stores = self._all_stores(
+            exclude_only_prefix="session/" if stream_kind == "operation" else None
+        )
         if len(stores) == 1:
             return self._enumerate_streams_here(**arguments)
         merged: dict[str, HarnessStreamDescriptor] = {}
@@ -3223,7 +3355,7 @@ class HarnessEventStore:
                 page = self._enumerate_streams_here(**arguments)
             else:
                 try:
-                    page = store.enumerate_streams(**arguments)
+                    page = store._enumerate_streams_branch_cached(**arguments)
                 except HarnessBranchPurgedError:
                     continue
             for descriptor in page:
@@ -3392,6 +3524,48 @@ class HarnessEventStore:
             connection.close()
         return tuple(self._stream_from_row(row) for row in rows)
 
+    def _enumerate_workflow_creations_branch_cached(
+        self, *, session: SessionIdentity, before: tuple[int, str] | None = None,
+        limit: int = 32,
+    ) -> tuple[tuple[HarnessStreamDescriptor, int], ...]:
+        session_json = _session(session).to_json()
+        if type(limit) is not int or not 1 <= limit <= MAX_HARNESS_STREAM_DIRECTORY_PAGE:
+            raise ValueError("workflow creation page limit is invalid")
+        before_key: tuple[int, str] | None = None
+        if before is not None:
+            if not isinstance(before, tuple) or len(before) != 2:
+                raise ValueError("workflow creation cursor is invalid")
+            stamp_ns = _positive_ns(before[0], "creation cursor time")
+            if stamp_ns > 9223372036854775807:
+                raise ValueError("workflow creation cursor time exceeds SQLite bound")
+            before_key = (stamp_ns, _opaque_id(before[1], "creation cursor stream"))
+
+        stamp = self._enum_file_stamp()
+        cache_key = ("wfc", session_json)
+        if stamp is not None:
+            with self._enum_cache_lock:
+                if self._enum_cache_stamp == stamp and cache_key in self._enum_cache:
+                    cached = self._enum_cache[cache_key]
+                    if before_key is None:
+                        return cached[:limit]
+                    return tuple(item for item in cached if (item[1], item[0].stream_id) < before_key)[:limit]
+
+        full_page = self._enumerate_workflow_creations_here(
+            session=session, before=None, limit=MAX_HARNESS_STREAM_DIRECTORY_PAGE,
+        )
+        if len(full_page) < MAX_HARNESS_STREAM_DIRECTORY_PAGE:
+            stamp_after = self._enum_file_stamp()
+            if stamp is not None and stamp_after == stamp:
+                with self._enum_cache_lock:
+                    if self._enum_cache_stamp != stamp:
+                        self._enum_cache.clear()
+                        self._enum_cache_stamp = stamp
+                    self._enum_cache[cache_key] = full_page
+            if before_key is None:
+                return full_page[:limit]
+            return tuple(item for item in full_page if (item[1], item[0].stream_id) < before_key)[:limit]
+        return self._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
+
     def enumerate_workflow_creations(
         self, *, session: SessionIdentity, before: tuple[int, str] | None = None,
         limit: int = 32, only_branch: str | None = None,
@@ -3401,7 +3575,7 @@ class HarnessEventStore:
         These are discovery records. Callers must verify each creation event and
         its artifact before exposing workflow identity or content.
         """
-        stores = self._all_stores(only_branch=only_branch)
+        stores = self._all_stores(only_branch=only_branch, exclude_only_prefix="session/")
         if len(stores) > 1:
             merged: dict[str, tuple[HarnessStreamDescriptor, int]] = {}
             for index, store in enumerate(stores):
@@ -3409,7 +3583,7 @@ class HarnessEventStore:
                     page = self._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
                 else:
                     try:
-                        page = store._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
+                        page = store._enumerate_workflow_creations_branch_cached(session=session, before=before, limit=limit)
                     except HarnessBranchPurgedError:
                         continue
                 for descriptor, created_at_ns in page:
@@ -3746,11 +3920,26 @@ class HarnessEventStore:
             grouped[event.correlation_id].append(event)
         return {value: tuple(found) for value, found in grouped.items()}
 
-    def read_command_range(self, command_id: str) -> tuple[str, int, int] | None:
+    def read_command_range(
+        self, command_id: str, *, stream_id: str | None = None
+    ) -> tuple[str, int, int] | None:
         """Source331a (baby step 5): the stream and the first and last sequence that one recorded command wrote, or
         None when no command has this id. An event does not carry the command that wrote it; this says which events one
         command wrote. Only reads: a deferred read transaction, rolled back. It writes nothing and takes no write lock.
-        Wave 18: the core file is asked first, then each branch file."""
+        Wave 18: the core file is asked first, then each branch file. When ``stream_id`` is known, only the single
+        store owning that stream (plus core fallback) is checked instead of scanning every branch database."""
+        if stream_id is not None:
+            command_id = _opaque_id(command_id, "command_id")
+            stream_id = _opaque_id(stream_id, "stream_id")
+            store = self._store_for_stream(stream_id, create=False)
+            if store is not None and store is not self:
+                try:
+                    found = store._read_command_range_here(command_id)
+                except HarnessBranchPurgedError:
+                    found = None
+                if found is not None:
+                    return found
+            return self._read_command_range_here(command_id)
         stores = self._all_stores()
         if len(stores) > 1:
             for index, store in enumerate(stores):

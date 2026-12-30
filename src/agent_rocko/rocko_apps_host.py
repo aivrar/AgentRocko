@@ -454,21 +454,26 @@ def _read_app_state(db_path: Path) -> dict[str, Any]:
         _init_app_sqlite(db_path)
     con = _connect_app_sqlite(db_path)
     try:
-        row = con.execute(
-            """
-            SELECT state_json, state_revision, updated_at_ns,
-                   last_actor_kind, last_actor_id, last_actor_label, last_tool
-            FROM app_state WHERE id = 1
-            """
-        ).fetchone()
-        recent = con.execute(
-            """
-            SELECT revision, occurred_at_ns, actor_kind, actor_id, actor_label, tool, summary
-            FROM app_activity ORDER BY revision DESC LIMIT 10
-            """
-        ).fetchall()
+        con.execute("BEGIN")
+        return _app_state_snapshot(con)
     finally:
         con.close()
+
+
+def _app_state_snapshot(con: sqlite3.Connection) -> dict[str, Any]:
+    row = con.execute(
+        """
+        SELECT state_json, state_revision, updated_at_ns,
+               last_actor_kind, last_actor_id, last_actor_label, last_tool
+        FROM app_state WHERE id = 1
+        """
+    ).fetchone()
+    recent = con.execute(
+        """
+        SELECT revision, occurred_at_ns, actor_kind, actor_id, actor_label, tool, summary
+        FROM app_activity ORDER BY revision DESC LIMIT 10
+        """
+    ).fetchall()
     if row is None:
         return {
             "state": {},
@@ -518,12 +523,10 @@ def _mutate_app_state(
     tool: str,
     summary: str,
     expected_revision: int | None = None,
+    merge: bool = False,
 ) -> dict[str, Any]:
     if not db_path.is_file():
         _init_app_sqlite(db_path)
-    encoded = json.dumps(_thaw_json_value(new_state), separators=(",", ":"), ensure_ascii=False)
-    if len(encoded.encode("utf-8")) > 256 * 1024:
-        raise RockoAppError("apps.too_large", "App state document exceeds 256 KiB limit", status=413)
     now_ns = time.time_ns()
     con = _connect_app_sqlite(db_path)
     try:
@@ -552,6 +555,16 @@ def _mutate_app_state(
                     },
                 },
             )
+        if merge:
+            try:
+                current_state = json.loads(row[1]) if row else {}
+            except ValueError:
+                current_state = {}
+            if isinstance(current_state, dict):
+                new_state = {**current_state, **new_state}
+        encoded = json.dumps(_thaw_json_value(new_state), separators=(",", ":"), ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > 256 * 1024:
+            raise RockoAppError("apps.too_large", "App state document exceeds 256 KiB limit", status=413)
         next_rev = current_rev + 1
         akind = str(actor.get("kind") or "human")
         aid = str(actor.get("id") or "local")
@@ -565,17 +578,19 @@ def _mutate_app_state(
             """,
             (encoded, next_rev, now_ns, akind, aid, alabel, tool),
         )
+        # Non-state calls also append activity. Allocate its sequence under the writer lock.
         con.execute(
             """
             INSERT INTO app_activity (revision, occurred_at_ns, actor_kind, actor_id, actor_label, tool, summary)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (MAX(?, COALESCE((SELECT MAX(revision) FROM app_activity), 1) + 1), ?, ?, ?, ?, ?, ?)
             """,
             (next_rev, now_ns, akind, aid, alabel, tool, summary[:240]),
         )
+        updated = _app_state_snapshot(con)
         con.commit()
+        return updated
     finally:
         con.close()
-    return _read_app_state(db_path)
 
 
 def _popen_isolated_kwargs() -> dict[str, Any]:
@@ -699,39 +714,41 @@ def _record_app_activity(
 
 
 def _ensure_jobs_table(con: sqlite3.Connection) -> None:
-    con.execute(
-        """
-        CREATE TABLE IF NOT EXISTS app_jobs (
-            job_id TEXT PRIMARY KEY,
-            tool TEXT NOT NULL,
-            status TEXT NOT NULL,
-            actor_json TEXT NOT NULL,
-            progress_pct REAL NOT NULL DEFAULT 0.0,
-            progress_message TEXT NOT NULL DEFAULT '',
-            gpu_device TEXT,
-            gpu_lease_id TEXT,
-            timeout_seconds REAL NOT NULL,
-            started_at_ns INTEGER NOT NULL,
-            updated_at_ns INTEGER NOT NULL,
-            completed_at_ns INTEGER,
-            result_json TEXT,
-            error_json TEXT,
-            pid INTEGER,
-            pid_start_token TEXT,
-            pid_starttime TEXT,
-            pid_boot_id TEXT
+    columns = {"pid": "INTEGER", "pid_start_token": "TEXT", "pid_starttime": "TEXT", "pid_boot_id": "TEXT"}
+    existing = {row[1] for row in con.execute("PRAGMA table_info(app_jobs)")}
+    if columns.keys() <= existing:
+        return
+    con.execute("BEGIN IMMEDIATE")
+    with con:
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_jobs (
+                job_id TEXT PRIMARY KEY,
+                tool TEXT NOT NULL,
+                status TEXT NOT NULL,
+                actor_json TEXT NOT NULL,
+                progress_pct REAL NOT NULL DEFAULT 0.0,
+                progress_message TEXT NOT NULL DEFAULT '',
+                gpu_device TEXT,
+                gpu_lease_id TEXT,
+                timeout_seconds REAL NOT NULL,
+                started_at_ns INTEGER NOT NULL,
+                updated_at_ns INTEGER NOT NULL,
+                completed_at_ns INTEGER,
+                result_json TEXT,
+                error_json TEXT,
+                pid INTEGER,
+                pid_start_token TEXT,
+                pid_starttime TEXT,
+                pid_boot_id TEXT
+            )
+            """
         )
-        """
-    )
-    cols = {r[1] for r in con.execute("PRAGMA table_info(app_jobs)").fetchall()}
-    if "pid" not in cols:
-        con.execute("ALTER TABLE app_jobs ADD COLUMN pid INTEGER")
-    if "pid_start_token" not in cols:
-        con.execute("ALTER TABLE app_jobs ADD COLUMN pid_start_token TEXT")
-    if "pid_starttime" not in cols:
-        con.execute("ALTER TABLE app_jobs ADD COLUMN pid_starttime TEXT")
-    if "pid_boot_id" not in cols:
-        con.execute("ALTER TABLE app_jobs ADD COLUMN pid_boot_id TEXT")
+        # Another host may have upgraded the table while we waited for this lock.
+        existing = {row[1] for row in con.execute("PRAGMA table_info(app_jobs)")}
+        for name, sql_type in columns.items():
+            if name not in existing:
+                con.execute(f"ALTER TABLE app_jobs ADD COLUMN {name} {sql_type}")
 
 
 def _job_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
@@ -2359,20 +2376,18 @@ class RockoAppsHost:
                 }
 
             if tool_spec.handler == "state.put":
-                current = _read_app_state(db_path)
-                if "state" in args and isinstance(args["state"], Mapping):
-                    merged = dict(args["state"])
-                elif "patch" in args and isinstance(args["patch"], Mapping):
-                    merged = {**current["state"], **args["patch"]}
-                else:
-                    merged = {**current["state"], **args}
+                replacement = args.get("state")
+                patch = args.get("patch")
+                replace_state = isinstance(replacement, Mapping)
+                state = replacement if replace_state else patch if isinstance(patch, Mapping) else args
                 updated = _mutate_app_state(
                     db_path,
-                    new_state=merged,
+                    new_state=state,
                     actor=actor_info,
                     tool=tool,
                     summary=f"{actor_info['label']} called {tool}",
                     expected_revision=expected_revision,
+                    merge=not replace_state,
                 )
                 return {
                     "ok": True,

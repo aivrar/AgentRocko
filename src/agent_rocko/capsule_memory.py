@@ -448,7 +448,8 @@ class CapsuleMemoryStore:
 
     def save(self, *, capsule_id, memory_id, expected_revision, kind, title, content,
              tags, source, outcome, archived, command_id, actor, check: Callable[[], None],
-             attributes=None, can_unlock=False, check_source=None, episode=None):
+             attributes=None, can_unlock=False, check_source=None, episode=None,
+             _skip_existing_lesson_session=False):
         capsule_id, memory_id = _id(capsule_id, "capsule_id"), _id(memory_id, "memory_id")
         command_id = _id(command_id, "command_id")
         actor = _text(actor, "actor", 256)
@@ -491,6 +492,12 @@ class CapsuleMemoryStore:
                     return {"record": result, "replayed": True}
                 if command_id.startswith("memory-cleanup/"):
                     raise ValueError("Reserved memory-cleanup/ command_id prefix is only valid for cleanup batches")
+                if _skip_existing_lesson_session and data.get("episode", {}).get("session_id"):
+                    session_id = data["episode"]["session_id"]
+                    if self._session_lesson_ids(connection, capsule_id, session_id) - {memory_id}:
+                        check()
+                        connection.rollback()
+                        return None
                 current = connection.execute("SELECT rowid,revision FROM records WHERE capsule_id=? AND memory_id=?", (capsule_id, memory_id)).fetchone()
                 if (current["revision"] if current else 0) != expected_revision:
                     raise MemoryConflict("This note changed; reload it before saving your edits")
@@ -941,6 +948,17 @@ class CapsuleMemoryStore:
                 connection.rollback()
                 raise
 
+    @staticmethod
+    def _session_lesson_ids(connection, capsule_id, session_id):
+        return {row["memory_id"] for row in connection.execute(
+            "SELECT r.memory_id FROM records r JOIN revisions v ON v.capsule_id=r.capsule_id "
+            "AND v.memory_id=r.memory_id AND v.revision=r.revision "
+            "WHERE r.capsule_id=? AND r.archived=0 AND ("
+            "json_extract(CAST(v.document AS TEXT),'$.episode.session_id')=? "
+            "OR json_extract(CAST(v.document AS TEXT),'$.source')=?)",
+            (capsule_id, session_id, session_id),
+        )}
+
     def get(self, *, capsule_id, memory_id, revision=None, check):
         _id(capsule_id, "capsule_id"), _id(memory_id, "memory_id")
         if revision is not None:
@@ -1147,6 +1165,8 @@ class CapsuleMemoryStore:
                                  "max_records": MAX_RECORDS, "max_revisions": MAX_REVISIONS,
                                  "automatic_deletion": False},
                 }
+            # Keep the FTS hits, immutable revisions and capacity on one snapshot.
+            connection.execute("BEGIN")
             joins = " JOIN memory_search ON memory_search.rowid=r.rowid" if terms else ""
             if order == "recent":
                 joins += " JOIN revisions latest ON latest.capsule_id=r.capsule_id AND latest.memory_id=r.memory_id AND latest.revision=r.revision"

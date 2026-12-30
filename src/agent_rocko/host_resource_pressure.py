@@ -397,13 +397,15 @@ def observe_host_headroom(*, counter_source=None, windows_observer=_windows_host
             is_wsl = "microsoft" in stream.read(512).lower()
     hosts = {"windows" if sys.platform == "win32" else "linux": guest}
     if is_wsl:
-        # Guest MemAvailable alone cannot see a busy or memory-starved desktop.
+        # Guest cache size cannot tell us how many pages Windows can reclaim
+        # in time for admission. Keep each domain's measured availability independent.
         hosts["windows"] = _checked_host(windows_observer())
     domains = []
     for name, item in hosts.items():
         margin = max(512 * _MIB, item["ram_total_bytes"] // 10)
+        headroom = max(0, item["ram_available_bytes"] - margin)
         domains.append({"domain": name, **item, "margin_bytes": margin,
-                        "ram_headroom_bytes": max(0, item["ram_available_bytes"] - margin)})
+                        "ram_headroom_bytes": headroom})
     cpu = max(domains, key=lambda item: item["cpu_busy_fraction"])
     allocation = source.read_allocation_limits() if hasattr(source, "read_allocation_limits") else {"state": "not_observed"}
     if allocation.get("memory_limit_bytes") is not None:

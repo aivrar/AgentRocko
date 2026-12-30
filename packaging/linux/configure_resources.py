@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from agent_rocko.global_resource_configuration import GlobalResourceConfiguration
+from agent_rocko.global_resource_configuration import GlobalResourceConfiguration, phase_slot_requirements
 from agent_rocko.product_resource_policy import (
     build_default_product_resource_configuration,
     follow_host_capacity,
@@ -352,6 +352,17 @@ def _configure_loaded(
 ) -> tuple[str, GlobalResourceConfiguration]:
     previous_host = configuration.host_capacity
     if phase_provider_ids is not None:
+        # Older saves validated the worker count and provider cap separately.
+        # Fit optional workers inside the cap before reconciling the broker.
+        if (isinstance(pool_provider_slots, Mapping) and isinstance(phase_provider_ids, Mapping)
+                and "worker" in phase_provider_ids and all(isinstance(v, str) for v in phase_provider_ids.values())):
+            worker = phase_provider_ids["worker"]
+            cap = pool_provider_slots.get(worker)
+            required = phase_slot_requirements(phase_provider_ids, background_slots)[worker]
+            if type(cap) is int and 1 <= cap < required and background_slots > 1:
+                reduced = max(1, background_slots - (required - cap))
+                _startup_log(f"Reducing background slots from {background_slots} to {reduced} for {worker}")
+                background_slots = reduced
         reconciled = upgraded.with_phase_provider_routes(
             phase_provider_ids, background_slots=background_slots,
             pool_provider_slots=pool_provider_slots,
@@ -447,9 +458,17 @@ def main() -> int:
             parser.error("--pool-provider-slot count must be an integer")
     if pool_slots and not args.phase_provider:
         parser.error("pool provider slots require the three configured phase providers")
+    phases = _phase_providers(args.phase_provider)
+    if phases:
+        # A legacy cap below even one slot per fixed phase cannot be met.
+        # Repair only the launch inputs, leaving the saved document intact.
+        for provider, minimum in phase_slot_requirements(phases, 1).items():
+            if 0 < pool_slots.get(provider, minimum) < minimum:
+                _startup_log(f"Raising {provider} pool slots to the fixed phase minimum of {minimum}")
+                pool_slots[provider] = minimum
     status, configuration = configure(
         args.output,
-        phase_provider_ids=_phase_providers(args.phase_provider),
+        phase_provider_ids=phases,
         background_slots=args.background_slots,
         pool_provider_slots=pool_slots or None,
         database=args.database,

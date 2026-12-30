@@ -72,6 +72,22 @@ def _canonical_json(value: Mapping[str, Any]) -> bytes:
     return encoded
 
 
+def phase_slot_requirements(phase_provider_ids, background_slots):
+    """Count known fixed routes, including the first background worker."""
+    if type(background_slots) is not int or not 1 <= background_slots <= 63:
+        raise ValueError("background_slots must be between 1 and 63")
+    slots = Counter(phase_provider_ids.values())
+    slots[phase_provider_ids["worker"]] += background_slots - 1
+    return dict(slots)
+
+
+def validate_phase_limits(phase_provider_ids, background_slots, pool_provider_slots):
+    required = phase_slot_requirements(phase_provider_ids, background_slots)
+    for provider, count in required.items():
+        if pool_provider_slots.get(provider, count) < count:
+            raise ValueError(f"pool provider slots cannot undercut configured phases for {provider} (need {count})")
+
+
 def _identifier(value: Any, field_name: str) -> str:
     if (
         not isinstance(value, str)
@@ -364,11 +380,8 @@ class GlobalResourceConfiguration:
             phase: _identifier(phase_provider_ids[phase], f"{phase} provider_id")
             for phase in _PHASES
         }
-        if isinstance(background_slots, bool) or not isinstance(background_slots, int) or not 1 <= background_slots <= 63:
-            raise ValueError("background_slots must be between 1 and 63")
-        provider_totals = dict(Counter(normalized.values()))
-        provider_totals[normalized["worker"]] += background_slots - 1
-        phase_slots = dict(provider_totals)
+        phase_slots = phase_slot_requirements(normalized, background_slots)
+        provider_totals = dict(phase_slots)
         for provider in (*phase_slots, *SERVER_MODEL_PROVIDERS):
             # A background worker count above one was chosen, so it stays exact.
             if background_slots == 1 or provider != normalized["worker"]:

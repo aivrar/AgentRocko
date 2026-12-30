@@ -49,8 +49,8 @@ def execution_source(fabric, origin):
     return authority, owner, event, rows
 
 
-def prepare(fabric, *, creation, config, principal_id, request_hash, context):
-    from .workspace_materialization import materialize_checkpoint
+def validate_prepare(fabric, *, creation, config, principal_id, request_hash, context):
+    """Validate new_project authority, task options, and seed checkpoint without disk materialization."""
     from .workflow_delivery_origin import resolve_workflow_continuation
     parent = creation['parent_capsule_id']
     fabric.require_capsule_permission(principal_id=principal_id, capsule_id=parent, permission='read_content')
@@ -74,12 +74,8 @@ def prepare(fabric, *, creation, config, principal_id, request_hash, context):
     experiment_id = 'new-project-' + request_hash[:40]
     options = validate_workspace_task({'experiment_id': experiment_id, **config['project_task']})
     _require(options['experiment_id'] == experiment_id, 'Project identity is host assigned')
-    cancel = None if context is None else context.cancelled
     seed = config.get('seed_checkpoint_id')
-    if seed is None:
-        seed = fabric.workspace_experiments.create_empty_checkpoint(
-            created_by=principal_id, cancel_check=cancel)['snapshot_id']
-    else:
+    if seed is not None:
         # Source178: start from the agent's own capture (secrets and dependency folders already left out, Source177).
         _require(principal_id.startswith('capsule/'), "Only an agent's Full auto project starts from a capture")
         try:
@@ -89,8 +85,26 @@ def prepare(fabric, *, creation, config, principal_id, request_hash, context):
                              'checkpoint_capture') from None
         _require(snapshot['snapshot_kind'] == 'checkpoint' and snapshot['created_by'] == principal_id,
             'seed_checkpoint_id must be a checkpoint this agent captured itself')
+    return experiment_id, options, origin, seed
+
+
+def materialize_prepared(fabric, *, experiment_id, seed, principal_id, context):
+    """Materialize the validated project workspace on disk (safe to run outside agent_graph._mutation_lease)."""
+    from .workspace_materialization import materialize_checkpoint
+    cancel = None if context is None else context.cancelled
+    if seed is None:
+        seed = fabric.workspace_experiments.create_empty_checkpoint(
+            created_by=principal_id, cancel_check=cancel)['snapshot_id']
     materialize_checkpoint(fabric.workspace_experiments, seed,
         experiment_id=experiment_id, created_by=principal_id, cancel_check=cancel)
+
+
+def prepare(fabric, *, creation, config, principal_id, request_hash, context):
+    experiment_id, options, origin, seed = validate_prepare(
+        fabric, creation=creation, config=config, principal_id=principal_id,
+        request_hash=request_hash, context=context)
+    materialize_prepared(fabric, experiment_id=experiment_id, seed=seed,
+        principal_id=principal_id, context=context)
     return experiment_id, options, origin
 
 

@@ -1048,7 +1048,9 @@ export class FirstPartyApplicationClient {
           if (typeof submitted?.workflow_id === "string") {
             for (const listener of [...workflowChangeListeners]) {
               // A view failure must not turn an acknowledged mutation into a retry.
-              try { listener(submitted.workflow_id); } catch { /* view owns reconciliation */ }
+              try {
+                Promise.resolve(listener(submitted.workflow_id)).catch(() => {});
+              } catch { /* view owns reconciliation */ }
             }
           }
         }

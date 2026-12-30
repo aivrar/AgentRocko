@@ -223,6 +223,7 @@ export function mountCanvasAppHost({
   let disposed = false;
   let suspended = false;
   let lastSeenRevision = (typeof app === "object" && Number(app?.state_revision)) || 0;
+  let cachedRevision = 0;
   let lastChangeMs = Date.now();
   let inFlightInvokes = 0;
   let pollTimer = null;
@@ -292,7 +293,7 @@ export function mountCanvasAppHost({
   async function fetchDetail({ poll = false } = {}) {
     if (disposed) return null;
     const qs = new URLSearchParams({ app_id: appId });
-    if (poll && lastSeenRevision > 0) qs.set("since_revision", String(lastSeenRevision));
+    if (poll && cachedRevision > 0) qs.set("since_revision", String(cachedRevision));
     const res = await apiCall(client, `/apps?${qs.toString()}`, {
       method: "GET",
       signal: abortController.signal,
@@ -316,22 +317,28 @@ export function mountCanvasAppHost({
       density: activeDensity,
       dashboard_level: activeDashboardLevel,
       tools: cachedTools,
-      state_revision: lastSeenRevision,
+      state_revision: cachedRevision,
       initial_state: cachedState,
       recent_activity: cachedActivity,
     });
   }
 
+  function cacheDetail(detail) {
+    const revision = Number(detail?.state_revision || 0);
+    if (!Number.isSafeInteger(revision) || revision < 1 || revision < lastSeenRevision) return false;
+    cachedRevision = lastSeenRevision = revision;
+    cachedTools = detail.tools || [];
+    cachedState = detail.state || {};
+    cachedActivity = detail.recent_activity || [];
+    updateActorPill(detail.last_actor, detail.last_tool, revision);
+    return true;
+  }
+
   async function sendHostInit() {
     try {
       const detail = await fetchDetail({ poll: false });
-      if (disposed || !detail) return;
+      if (disposed || !cacheDetail(detail)) return;
       frameReady = true;
-      lastSeenRevision = Number(detail.state_revision || 1);
-      cachedTools = detail.tools || [];
-      cachedState = detail.state || {};
-      cachedActivity = detail.recent_activity || [];
-      updateActorPill(detail.last_actor, detail.last_tool, lastSeenRevision);
       postHostInitPayload();
     } catch (err) {
       if (!disposed) {
@@ -357,10 +364,13 @@ export function mountCanvasAppHost({
       }
       try {
         const detail = await fetchDetail({ poll: true });
-        if (!disposed && detail && Number(detail.state_revision || 0) > lastSeenRevision) {
-          lastSeenRevision = Number(detail.state_revision);
+        if (!disposed && !suspended && Number(detail?.state_revision) > cachedRevision && cacheDetail(detail)) {
           lastChangeMs = Date.now();
-          updateActorPill(detail.last_actor, detail.last_tool, lastSeenRevision);
+          if (!frameReady) {
+            frameReady = true;
+            postHostInitPayload();
+            return;
+          }
           postToFrame({
             protocol: "rocko-app-bridge",
             version: BRIDGE_VERSION,
@@ -455,10 +465,12 @@ export function mountCanvasAppHost({
       if (code === "apps.revision_conflict") {
         noticeEl.textContent = "Updated by another caller just now. Showing latest state.";
         noticeEl.hidden = false;
-        if (typeof notify === "function") notify(noticeEl.textContent);
+        if (typeof notify === "function") {
+          const message = noticeEl.textContent;
+          Promise.resolve().then(() => notify(message)).catch(() => {});
+        }
         fetchDetail({ poll: false }).then((latest) => {
-          if (disposed || !latest) return;
-          lastSeenRevision = Number(latest.state_revision || lastSeenRevision);
+          if (disposed || !cacheDetail(latest)) return;
           const actor = latest.last_actor || { kind: "agent", id: "rocko", label: "Another caller" };
           updateActorPill(actor, latest.last_tool, lastSeenRevision);
           noticeEl.textContent = `Updated by ${actor.label || "another caller"} just now. Showing latest state.`;
@@ -525,7 +537,10 @@ export function mountCanvasAppHost({
       }
       if (nextDensity !== null) activeDensity = resolveBridgeDensity(nextDensity);
       if (nextLevel !== null) activeDashboardLevel = String(nextLevel);
-      if (frameReady) postHostInitPayload();
+      if (frameReady) {
+        if (cachedRevision === lastSeenRevision) postHostInitPayload();
+        else sendHostInit();
+      }
     },
     suspend() {
       suspended = true;

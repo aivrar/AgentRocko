@@ -440,3 +440,24 @@ def test_startup_progress_survives_failure_without_polluting_result_json(
         assert 'stage=configuration_ready' in captured.err
         assert json.loads(captured.out)['status'] == 'reused'
     assert output.read_bytes() == original
+
+
+@pytest.mark.parametrize("cap,expected", [(12, 12), (1, 3), (16, 16)])
+def test_main_reconciles_legacy_shared_provider(tmp_path, monkeypatch, capsys, cap, expected):
+    module = _module()
+    provider = "google.antigravity-cli"
+    output = tmp_path / "resources/config.json"
+    monkeypatch.setattr(module, "observe_product_host_capacity",
+                        lambda: ProductHostCapacity(8000, 16 * 1024**3, 128))
+    args = [str(SCRIPT), "--output", str(output), "--background-slots", "12",
+            "--pool-provider-slot", f"{provider}={cap}", "--pool-provider-slot", "other=2"]
+    for phase in ("worker", "chat", "reviewer"):
+        args.extend(["--phase-provider", f"{phase}={provider}"])
+    monkeypatch.setattr("sys.argv", args)
+    for _ in range(2):
+        assert module.main() == 0
+        result = json.loads(capsys.readouterr().out)
+        slots = result["budget"]["total"]["provider_slots_by_provider"]
+        assert slots[provider] == expected
+        assert slots["other"] == 2
+        assert module.GlobalResourceConfiguration.from_file(output).budget.as_dict() == result["budget"]

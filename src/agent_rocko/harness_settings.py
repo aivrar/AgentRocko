@@ -354,6 +354,11 @@ def normalize_settings(value, *, reading_saved=False):
     background = value["background_slots"]
     if background is not None:
         _integer(background, "Background slots", 1, 63)
+    if not reading_saved and "worker" in normalized:
+        from .global_resource_configuration import validate_phase_limits
+        phases = {role: CLI_PROVIDER_IDS[row["transport"]] for role, row in normalized.items()}
+        phases["chat"] = phases["worker"]
+        validate_phase_limits(phases, background or 1, limits)
     result = {"schema_version": 1, "provider_limits": dict(sorted(limits.items())),
               "cli": normalized, "background_slots": background}
     if "primary_route_ref" in value:
@@ -881,6 +886,12 @@ def startup_environment(snapshot, environment, *, endpoint_routes=()):
     return changes
 
 
+CLI_PROVIDER_IDS = {
+    "codex_cli": "openai.codex-cli", "grok_cli": "xai.grok-cli",
+    "claude_agent_sdk": "anthropic.claude-sdk", "antigravity_cli": "google.antigravity-cli",
+}
+
+
 def resource_inputs(environment):
     phases = {}
     for role in ("worker", "reviewer"):
@@ -888,10 +899,8 @@ def resource_inputs(environment):
         transport = environment.get(prefix + "TRANSPORT", "openai_compatible").lower()
         if transport == "openai_compatible":
             provider = environment.get(prefix + "PROVIDER_ID", role)
-        elif transport in {"codex_cli", "grok_cli", "claude_agent_sdk", "antigravity_cli"}:
-            provider = {"codex_cli": "openai.codex-cli", "grok_cli": "xai.grok-cli",
-                        "claude_agent_sdk": "anthropic.claude-sdk",
-                        "antigravity_cli": "google.antigravity-cli"}[transport]
+        elif transport in CLI_PROVIDER_IDS:
+            provider = CLI_PROVIDER_IDS[transport]
         else:
             raise ValueError("Unsupported harness transport")
         phases[role] = provider

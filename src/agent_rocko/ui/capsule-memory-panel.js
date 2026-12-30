@@ -127,31 +127,32 @@ export function createCapsuleMemoryPanel({ applicationClient, capsuleId = null }
     }
   };
   const browse = (afterId = "") => {
+    let requestedFilters = filters;
     if (!afterId) {
-      filters = { query: query.trim(), kind, status, category, order };
+      requestedFilters = { query: query.trim(), kind, status, category, order };
       if (attention) {
-        filters.attention = attention;
-        if (attention === "expired") filters.attention_at_ms = String(Date.now());
+        requestedFilters.attention = attention;
+        if (attention === "expired") requestedFilters.attention_at_ms = String(Date.now());
         if (attention === "low_confidence") {
           const value = Number(reviewConfidence);
           if (!reviewConfidence.trim() || !Number.isFinite(value) || value < 0 || value > 1) {
             error = "Enter a review confidence ceiling from 0 to 1."; draw(); return;
           }
-          filters.max_confidence = String(value);
+          requestedFilters.max_confidence = String(value);
         }
       }
       if (minimumConfidence !== "") {
         const value = Number(minimumConfidence);
         if (!Number.isFinite(value) || value < 0 || value > 1) { error = "Minimum confidence must be0 to1."; draw(); return; }
-        filters.min_confidence = String(value);
+        requestedFilters.min_confidence = String(value);
       }
       if (validAt && !attention) {
         const value = dateValue(validAt);
         if (!validTime(value)) { error = "Choose a valid date and time."; draw(); return; }
-        filters.valid_at_ms = String(value);
+        requestedFilters.valid_at_ms = String(value);
       }
     }
-    const params = new URLSearchParams({ action: "memory_search", capsule_id: scope, ...filters, after_id: afterId, limit: "12" });
+    const params = new URLSearchParams({ action: "memory_search", capsule_id: scope, ...requestedFilters, after_id: afterId, limit: "12" });
     return run("Searching saved memory…", (signal) => applicationClient.invoke(`/history?${params}`, { signal }), (value) => {
       if (value?.schema_version !== 1 || value.capsule_id !== scope || value.instruction_authority !== false ||
           !Array.isArray(value.hits) || value.hits.length > 12 ||
@@ -159,6 +160,7 @@ export function createCapsuleMemoryPanel({ applicationClient, capsuleId = null }
           value.hits.some((hit) => hit.capsule_id !== scope || !ID.test(hit.memory_id) || typeof hit.title !== "string" || typeof hit.excerpt !== "string")) {
         throw new Error("Saved memory results were invalid. Search again.");
       }
+      filters = requestedFilters;
       page = value; message = `${value.hits.length} ${value.hits.length === 1 ? "note" : "notes"} shown${value.next_after_id ? " · More available" : value.truncated ? filters.order === "recent" ? " · Latest saves only" : " · Top matches only" : ""}.`;
       archiveCommands.clear();
     });

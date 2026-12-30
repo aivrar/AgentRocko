@@ -31,7 +31,7 @@ from .workspace_experiments import (
     MAX_WORKSPACE_SCAN_ENTRIES,
 )
 
-MAX_EXPERIMENTS = 64
+MAX_EXPERIMENTS = 256
 
 
 def _directory(path):

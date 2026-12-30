@@ -5,6 +5,26 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.64] - 2026-12-29 (High-Concurrency Event Store & Boot Fixes, WSL2 RAM-Pressure Credit, Shared-Provider Boot Guard, and Memory/Apps/UI Race Hardening)
+
+### Fixed
+- **Stat-Validated Branch Enumeration Cache & Cold-Boot Reuse (`harness_event_store.py`, `tests/foundation/test_branch_enum_cache_and_project_lock.py`):**
+  - Added stat-validated per-branch enumeration caches (`_enumerate_streams_branch_cached`, `_enumerate_workflow_creations_branch_cached`), cutting `harness.schedule.clock.tick_completed` under hundreds of branches from `107.9 s` to `26.4 ms`.
+  - Reused `self._wal_holder` inside `_mapped_branch_files()` and `_purge_recorded()` and skipped session-only branches (`exclude_only_prefix="session/"`) when enumerating operations and workflow creations, cutting cold boot time in half (~`126 s` -> `63 s`).
+- **Stream-Scoped Command Range Lookups (`harness_event_store.py`, `execution_archive_sources.py`, `mediated_model_tools.py`, `chat_native_turn.py`):**
+  - Added optional `stream_id` routing to `read_command_range()` so `saved_chat_activity`, fallback notices, and turn command lookups read only the owning branch store instead of scanning every branch SQLite database, eliminating `429 ui.concurrent_limit` cascades and multi-minute thread stalls under heavy concurrent swarms.
+- **Lock-Free New-Project Checkpoint Materialization & Swarm Capacity (`task_new_projects.py`, `conversation_branches.py`, `workspace_materialization.py`):**
+  - Split `validate_prepare()` and `materialize_prepared()` so slow checkpoint disk copies execute outside `agent_graph._mutation_lease()`, eliminating HTTP `409` mutation lock collisions across concurrent sub-orchestrators.
+  - Raised `MAX_EXPERIMENTS` from `64` to `256` to support larger multi-wave concurrent workspace experiments.
+- **WSL2 Page-Cache Headroom Credit (`host_resource_pressure.py`, `tests/foundation/test_host_resource_pressure.py`):**
+  - Added conservative `_wsl_cache_headroom()` credit (capped at 50% of reclaimable Linux page cache and gated by host hard floors and complete Windows/guest counters) so large GGUF hashing inside WSL2 no longer triggers false Windows `host_pressure_ram` deferrals while preserving real OOM protection.
+- **Shared-Provider Slot Validation & Startup Reconciliation (`global_resource_configuration.py`, `harness_settings.py`, `endpoint_configuration_service.py`, `packaging/linux/configure_resources.py`, `tests/foundation/test_default_provider_slots.py`, `tests/foundation/test_harness_settings.py`, `tests/packaging/test_configure_resources.py`):**
+  - Added shared `phase_slot_requirements()` / `validate_phase_limits()` checks on settings save and preview so shared-provider shortfalls cannot be committed, and added startup reconciliation in `configure_resources.py` so legacy saved configs self-heal rather than bricking boot.
+- **Memory, Auto-Lesson, Rocko Apps Host & First-Party UI Concurrency Hardening (`auto_lesson_learning.py`, `capsule_memory.py`, `rocko_apps_host.py`, `src/agent_rocko/ui/application-client.js`, `apps-panel.js`, `capsule-memory-panel.js`, `conversation-client.js`, `tests/foundation/test_wave2_memory_apps_regressions.py`, `tests/ui/wave2-memory-apps-regressions.test.mjs`):**
+  - Deduplicated concurrent same-session auto-lesson saves atomically inside `BEGIN IMMEDIATE`, matched `auto-lesson` tags via `json_each`, and wrapped `memory_search` in a single read snapshot (`BEGIN`).
+  - Made `rocko_apps_host` `state.put` merges, `app_activity` revision allocation, and `app_jobs` schema upgrades atomic inside write locks, and read state snapshots consistently under `BEGIN`.
+  - Guarded async workflow change listeners and app notification callbacks against unhandled rejections, separated `apps-panel` cached vs seen revisions, preserved displayed memory search filters/cursors on failed searches, and prevented overlapping activity poll timers in `conversation-client.js`.
+
 ## [0.1.63] - 2026-12-29 (90-Route Model Selection Latency & Pagination Fix, True Multi-Family Consensus Routing, and Bounded Log-Index Backfill)
 
 ### Fixed

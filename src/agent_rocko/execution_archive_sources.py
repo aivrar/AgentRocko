@@ -422,7 +422,9 @@ class ExecutionSourceReader:
                 artifact = _artifact(p.get("artifact"), "application/json" if role == "reviewer"
                                      else "text/plain; charset=utf-8")
         if event.event_type in _TERMINALS and overflow is None:
-            delivery = self.events.read_command_range("tool-delivery:" + event.event_hash)
+            delivery = self.events.read_command_range(
+                "tool-delivery:" + event.event_hash, stream_id=event.stream_id
+            )
             if delivery is not None:
                 stream, first, last = delivery
                 _require(stream == event.stream_id and first == last and first > event.sequence)

@@ -314,14 +314,23 @@ def create_conversation(fabric, *, creation: Mapping, conversation: Mapping, pri
             validate_session_binding(fabric.workspace_experiments, capsule_id=creation['capsule_id'],
                 experiment_id=config['experiment_id'], request_sha256=request_hash, created_by=actor)
 
+        prepared_project = None
+        if mode == 'new_project':
+            from .task_new_projects import materialize_prepared, validate_prepare
+            experiment_id, project_options, project_origin, seed = validate_prepare(
+                fabric, creation=creation, config=config, principal_id=principal_id,
+                request_hash=request_hash, context=_task_context)
+            materialize_prepared(fabric, experiment_id=experiment_id, seed=seed,
+                principal_id=principal_id, context=_task_context)
+            prepared_project = (experiment_id, project_options, project_origin)
+
         def initialize(capsule):
             fabric.harness.runtime._ensure_session(capsule.session, policy_only=True)
             workspace = None
             project_options = project_origin = None
             if mode == 'new_project':
-                from .task_new_projects import prepare
-                experiment_id, project_options, project_origin = prepare(fabric, creation=creation,
-                    config=config, principal_id=principal_id, request_hash=request_hash, context=_task_context)
+                assert prepared_project is not None
+                experiment_id, project_options, project_origin = prepared_project
                 config['experiment_id'] = experiment_id
             if mode in {'fork_experiment', 'new_project'}:
                 from .workspace_session_bindings import bind_session

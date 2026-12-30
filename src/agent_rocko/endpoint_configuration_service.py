@@ -18,7 +18,7 @@ from .endpoint_model_discovery import discover_endpoint_models, EndpointModelDis
 from .hugging_face_access import require_local_ui
 from . import guardian_options
 from .provider_credentials import ProviderCredentialConflict, ProviderCredentialError, normalize_base_url
-from .global_resource_configuration import GlobalResourceConfiguration
+from .global_resource_configuration import GlobalResourceConfiguration, validate_phase_limits
 from .harness_settings import HarnessSettingsStore, STATUS_ENV, startup_environment, resource_inputs, primary_endpoint, normalize_settings
 from .harness_settings import PERSON_ONLY_SETTINGS, person_only_changes
 from .harness_settings import allowed_fields  # sw22b
@@ -212,7 +212,9 @@ class EndpointConfigurationManager:
                 raise ValueError("Keep providers with saved quota accounting; quota policy changes need a separate migration")
             limits = dict(proposed.budget.total.provider_slots_by_provider)
         else:
-            limits.update(resource_inputs(environment)["pool_provider_slots"])
+            inputs = resource_inputs(environment)
+            validate_phase_limits(**inputs)
+            limits.update(inputs["pool_provider_slots"])
         primary = primary_endpoint(snapshot["settings"], routes)
         if primary is not None:
             if credential_metadata is None:

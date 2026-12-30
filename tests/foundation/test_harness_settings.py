@@ -534,3 +534,34 @@ def test_background_routing_window_is_a_saved_number_of_days():
     for bad in (-1, 366, "7", True, 1.5):
         with pytest.raises(ValueError):
             normalize_settings({**defaults(), "routing_update_recent_days": bad})
+
+
+def test_store_rejects_shared_provider_shortfall_before_commit(tmp_path):
+    provider = "google.antigravity-cli"
+    role = {**settings()["cli"]["worker"], "transport": "antigravity_cli"}
+    value = {**settings(), "cli": {"worker": role, "reviewer": role},
+             "background_slots": 12, "provider_limits": {provider: 12, "other": 1}}
+    store = HarnessSettingsStore(tmp_path)
+    with pytest.raises(ValueError, match="need 14"):
+        store.save(value, expected_revision=0, command_id="shared", actor_id="operator")
+    assert store.snapshot()["revision"] == 0
+    from agent_rocko.harness_settings import DOCUMENT_ID, DOCUMENT_SCHEMA
+    legacy = HarnessSettingsStore(tmp_path / "legacy")
+    legacy.store.create(DOCUMENT_ID, value, document_schema=DOCUMENT_SCHEMA,
+                        document_schema_version=1, command_id="legacy")
+    inputs = resource_inputs(startup_environment(legacy.snapshot(), {}))
+    assert inputs["phase_provider_ids"] == dict.fromkeys(("worker", "reviewer", "chat"), provider)
+    assert legacy.snapshot()["settings"] == value
+    value["provider_limits"][provider] = 14
+    saved = store.save(value, expected_revision=0, command_id="shared", actor_id="operator")
+    assert HarnessSettingsStore(tmp_path).snapshot() == saved
+    assert saved["settings"] == value
+
+
+def test_preview_checks_inherited_routes_without_resource_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("AR_GLOBAL_RESOURCE_CONFIG", raising=False)
+    for role in ("WORKER", "REVIEWER"):
+        monkeypatch.setenv(f"AR_HARNESS_{role}_TRANSPORT", "antigravity_cli")
+    value = {**defaults(), "background_slots": 12, "provider_limits": {"google.antigravity-cli": 12}}
+    with pytest.raises(ValueError, match="need 14"):
+        manager(tmp_path).settings_preview({"revision": 1, "sha256": "", "settings": value})

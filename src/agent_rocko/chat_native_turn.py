@@ -49,7 +49,17 @@ def _fallback_id(capsule_id, request_id):
 
 def _saved_fallback(fabric, capsule_id, request_id):
     store = getattr(fabric, "event_store", None)
-    saved = store.read_command_range(_fallback_id(capsule_id, request_id)) if store else None
+    if store is None:
+        return None
+    stream_id = None
+    retained = getattr(fabric, "_retained_capsule", None)
+    if callable(retained):
+        try:
+            from .harness_event_store import session_stream_id
+            stream_id = session_stream_id(retained(capsule_id).session)
+        except Exception:
+            stream_id = None
+    saved = store.read_command_range(_fallback_id(capsule_id, request_id), stream_id=stream_id)
     if not saved:
         return None
     stream, first, last = saved
@@ -252,10 +262,11 @@ def save_fallback_notice(fabric, capsule_id, request_id, notice, *, mode="none")
     from .harness_event_store import HarnessEventSpec, session_stream_id
     try:
         session = fabric._retained_capsule(capsule_id).session
+        stream_id = session_stream_id(session)
         command_id = _fallback_id(capsule_id, request_id)
-        if not fabric.event_store.read_command_range(command_id):
+        if not fabric.event_store.read_command_range(command_id, stream_id=stream_id):
             fabric.event_store.append_command(command_id=command_id, command={"request_id": request_id},
-                stream_id=session_stream_id(session), stream_kind="session", session=session, operation_id=None,
+                stream_id=stream_id, stream_kind="session", session=session, operation_id=None,
                 correlation_id=request_id, events=(HarnessEventSpec(FALLBACK_EVENT, {"content": notice, "mode": mode}),))
     except Exception as error:
         _notice_failure(fabric, capsule_id, request_id, error, "notice_write_failed")

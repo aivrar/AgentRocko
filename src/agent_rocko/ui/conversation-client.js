@@ -1671,6 +1671,8 @@ export class ConversationClient {
   _watchOpenStream(selected, requestId, controller) {
     let timer = null;
     let stopped = false;
+    let polling = false;
+    let wakeRequested = false;
     const answeredPause = selected.turns.find((turn) => turn.requestId === requestId)?.pause?.pauseId ?? null;
     const live = () => !stopped && !controller.signal.aborted && !selected.disposed &&
       this._handles.get(selected.key) === selected && selected.controller === controller &&
@@ -1678,6 +1680,7 @@ export class ConversationClient {
     const tick = async () => {
       timer = null;
       if (!live()) return;
+      polling = true;
       try {
         const activity = validateChatActivity(await this._applicationClient.invoke(
           `${ORCHESTRATOR_PATH}?action=chat_work_activity&capsule_id=${encodeURIComponent(selected.capsule.capsuleId)}`,
@@ -1704,31 +1707,35 @@ export class ConversationClient {
         }
       } catch (_error) {
         // A failed read proves nothing: the stream and its own error paths stay in charge.
-      }
+      } finally {
+        polling = false;
         if (live()) {
-          const delayMs = selected.recentlyAnsweredHeld.size > 0 ? ANSWERED_HELD_POLL_MS : STREAM_WATCH_MS;
-          timer = this._setTimeout(tick, delayMs);
+          const quick = wakeRequested || selected.recentlyAnsweredHeld.size > 0;
+          wakeRequested = false;
+          timer = this._setTimeout(tick, quick ? ANSWERED_HELD_POLL_MS : STREAM_WATCH_MS);
         }
-      };
-      const watcher = {
-        wake: () => {
-          if (!live()) return;
-          if (timer !== null) {
-            this._clearTimeout(timer);
-            timer = null;
-          }
-          timer = this._setTimeout(tick, ANSWERED_HELD_POLL_MS);
-        },
-        stop: () => {
-          stopped = true;
-          if (timer !== null) this._clearTimeout(timer);
-          timer = null;
-          if (selected._streamWatcher === watcher) selected._streamWatcher = null;
+      }
+    };
+    const watcher = {
+      wake: () => {
+        if (!live()) return;
+        if (polling) {
+          wakeRequested = true;
+          return;
         }
-      };
-      selected._streamWatcher = watcher;
-      timer = this._setTimeout(tick, STREAM_WATCH_MS);
-      return watcher;
+        if (timer !== null) this._clearTimeout(timer);
+        timer = this._setTimeout(tick, ANSWERED_HELD_POLL_MS);
+      },
+      stop: () => {
+        stopped = true;
+        if (timer !== null) this._clearTimeout(timer);
+        timer = null;
+        if (selected._streamWatcher === watcher) selected._streamWatcher = null;
+      }
+    };
+    selected._streamWatcher = watcher;
+    timer = this._setTimeout(tick, STREAM_WATCH_MS);
+    return watcher;
   }
 
   _releaseOpenStream(selected, requestId, controller) {

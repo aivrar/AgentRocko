@@ -2447,7 +2447,10 @@ class MediatedModelToolTurnRunner:
         """ctxfit2 (Codex 4): the one event this run's command `suffix` wrote, by its command id (one indexed read and
         one bounded page), or None when it wrote none. Never the run's whole event list."""
         store = self.tool_executor.operation_graph.event_store
-        found = store.read_command_range(f"model-tools:{run_id}:{suffix}")
+        found = store.read_command_range(
+            f"model-tools:{run_id}:{suffix}",
+            stream_id=self.tool_executor.operation_graph.stream_id,
+        )
         if found is None:
             return None
         stream_id, first, last = found

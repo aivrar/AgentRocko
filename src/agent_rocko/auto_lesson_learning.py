@@ -17,7 +17,7 @@ import re
 import time
 
 from .capsule_memory import (
-    _ID, CATEGORIES, MAX_CONTENT_BYTES, MAX_REVISIONS, MemoryCapacityError, MemoryConflict, _encoded, _id, _text,
+    _ID, CATEGORIES, MAX_CONTENT_BYTES, MAX_REVISIONS, CapsuleMemoryStore, MemoryCapacityError, MemoryConflict, _encoded, _id, _text,
     episode_metadata, memory_attributes,
 )
 
@@ -70,13 +70,16 @@ def _rows(memory_store, sql, parameters, check, *, capsule_id=None):
 
 def _active_auto_lessons(memory_store, capsule_id, check, *, include_pinned=False):
     """Unarchived, writable auto-lessons. Pinned lessons are included only for roll-up."""
-    rows = _rows(memory_store, "SELECT memory_id,revision,tags,attributes FROM records "
-                 "WHERE capsule_id=? AND archived=0 AND instr(' '||tags||' ',?)>0",
-                 (capsule_id, f" {AUTO_LESSON_TAG} "), check)
+    rows = _rows(
+        memory_store,
+        "SELECT r.memory_id,r.revision,r.attributes FROM records r JOIN revisions v "
+        "ON v.capsule_id=r.capsule_id AND v.memory_id=r.memory_id AND v.revision=r.revision "
+        "WHERE r.capsule_id=? AND r.archived=0 AND instr(' '||r.tags||' ',?)>0 "
+        "AND EXISTS (SELECT 1 FROM json_each(CAST(v.document AS TEXT),'$.tags') WHERE value=?)",
+        (capsule_id, f" {AUTO_LESSON_TAG} ", AUTO_LESSON_TAG), check,
+    )
     lessons = []
     for row in rows:
-        if AUTO_LESSON_TAG not in str(row["tags"]).split(" "):
-            continue
         try:
             attributes = json.loads(row["attributes"] or "{}")
         except (TypeError, ValueError):
@@ -185,14 +188,11 @@ def _largest_lesson_bytes(memory_store, capsule_id, lessons, check) -> int:
 
 
 def _session_lesson_ids(memory_store, capsule_id, session_id, check):
-    rows = _rows(memory_store,
-                 "SELECT r.memory_id FROM records r JOIN revisions v ON v.capsule_id=r.capsule_id "
-                 "AND v.memory_id=r.memory_id AND v.revision=r.revision "
-                 "WHERE r.capsule_id=? AND r.archived=0 AND ("
-                 "json_extract(CAST(v.document AS TEXT),'$.episode.session_id')=? "
-                 "OR json_extract(CAST(v.document AS TEXT),'$.source')=?)",
-                 (capsule_id, session_id, session_id), check)
-    return {row["memory_id"] for row in rows}
+    check()
+    with memory_store._connect(capsule_id=capsule_id, create=False) as connection:
+        if connection is None:
+            return set()
+        return CapsuleMemoryStore._session_lesson_ids(connection, capsule_id, session_id)
 
 
 def has_session_lesson(memory_store, *, capsule_id, session_id, check) -> bool:
@@ -270,7 +270,9 @@ def save_bounded_auto_lesson(memory_store, *, capsule_id, memory_id, title, cont
     result = memory_store.save(capsule_id=capsule_id, memory_id=memory_id, expected_revision=expected_revision,
                                kind="episode", title=title, content=content, tags=tags, source=source,
                                outcome="succeeded", archived=False, command_id=command_id, actor=actor,
-                               check=check, attributes=attributes, episode=episode)
+                               check=check, attributes=attributes, episode=episode, _skip_existing_lesson_session=True)
+    if result is None:
+        return None
     # Then the cap: the saved record is neither counted nor archived, the rest keep it within the limit.
     enforce_auto_lesson_cap(memory_store, capsule_id=capsule_id, now_ms=now_ms, actor=actor, check=check,
                             exclude_memory_id=memory_id)
