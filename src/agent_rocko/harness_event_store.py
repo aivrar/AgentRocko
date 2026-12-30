@@ -3355,7 +3355,10 @@ class HarnessEventStore:
                 page = self._enumerate_streams_here(**arguments)
             else:
                 try:
-                    page = store._enumerate_streams_branch_cached(**arguments)
+                    if isinstance(store, HarnessEventStore):
+                        page = store._enumerate_streams_branch_cached(**arguments)
+                    else:
+                        page = store._enumerate_streams_here(**arguments)
                 except HarnessBranchPurgedError:
                     continue
             for descriptor in page:
@@ -3583,7 +3586,10 @@ class HarnessEventStore:
                     page = self._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
                 else:
                     try:
-                        page = store._enumerate_workflow_creations_branch_cached(session=session, before=before, limit=limit)
+                        if isinstance(store, HarnessEventStore):
+                            page = store._enumerate_workflow_creations_branch_cached(session=session, before=before, limit=limit)
+                        else:
+                            page = store._enumerate_workflow_creations_here(session=session, before=before, limit=limit)
                     except HarnessBranchPurgedError:
                         continue
                 for descriptor, created_at_ns in page:
