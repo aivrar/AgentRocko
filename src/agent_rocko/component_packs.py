@@ -122,6 +122,7 @@ _VERIFIED_PACK_FILE_CACHE: dict[str, tuple[tuple[int, int, int, int, int, int], 
 _MAX_VERIFIED_PACK_FILE_CACHE_ENTRIES = 8192
 _PACK_STAT_CACHE_MATURITY_NS = 2_000_000_000
 _MAX_PACK_STAT_CACHE_BYTES = 16 * 1024 * 1024
+_PACK_PARALLEL_VERIFY_MIN_BYTES = 4 * 1024 * 1024
 
 
 def _pack_verify_workers() -> int:
@@ -1106,7 +1107,9 @@ def _validated_installed_pack_manifest(
                     abort.set()
                     raise
 
-            if len(to_verify) >= 2:
+            size_by_artifact = {aid: sz for aid, _sha, sz, _ref in live_checks}
+            total_verify_bytes = sum(size_by_artifact.get(aid, 0) for aid in to_verify)
+            if len(to_verify) >= 2 and total_verify_bytes >= _PACK_PARALLEL_VERIFY_MIN_BYTES:
                 workers = min(_pack_verify_workers(), len(to_verify))
                 with ThreadPoolExecutor(
                     max_workers=workers, thread_name_prefix="ar-pack-cas"

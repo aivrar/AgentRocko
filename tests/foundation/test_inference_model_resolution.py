@@ -1171,6 +1171,13 @@ def test_single_flight_dedups_same_file_and_allows_concurrent_unrelated_files(
         artifact_store=ProductArtifactStore(tmp_path / "artifacts"),
         huggingface_hub_root=hub,
     )
+    # Disable the POSIX same-tick double-hash check for freshly created temp fixtures
+    # so the single coalesced leader hashes each file exactly once on Linux CI.
+    monkeypatch.setattr(
+        inference_model_resolution,
+        "HUGGINGFACE_FILE_METADATA_MARGIN_NS",
+        -10_000_000_000,
+    )
 
     # Part 1: Two concurrent resolves of the same file coalesce to one hash.
     entered = threading.Event()

@@ -588,6 +588,10 @@ def test_isolated_python_runtime_sidecar_st_dev_renumbering_tamper_and_uncached_
     assert seeded["manifest_sha256"] == receipt["manifest_sha256"]
     assert "sample.py" in seeded["files"]
 
+    # Restore real stat calls before manager.release() (Python 3.14 shutil.rmtree checks os.path.samestat(lstat, fstat)).
+    monkeypatch.setattr(Path, "lstat", real_lstat)
+    monkeypatch.setattr(os, "fstat", real_fstat)
+
     # manager.release() must delete the runtime sidecar.
     manager.release(
         "inference.vllm",
