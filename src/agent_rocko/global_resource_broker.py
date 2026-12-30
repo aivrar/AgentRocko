@@ -100,6 +100,8 @@ _SQLITE_BUSY_LOCKED_PHRASES = (
     "sqlite_busy",
     "sqlite_locked",
 )
+_DEFAULT_MONOTONIC = time.monotonic
+_DEFAULT_SLEEP = time.sleep
 _T = TypeVar("_T")
 # Per-connection read speed-ups. A negative cache_size is KiB (16 MiB of page
 # cache). Memory-mapped reads are enabled on POSIX only; Windows keeps
@@ -294,9 +296,9 @@ class GlobalResourceBroker:
         if pressure_guard is not None and not callable(pressure_guard):
             raise TypeError("pressure_guard must be callable or null")
         self.pressure_guard = pressure_guard
-        self._retention_clock = time.monotonic
-        self._retry_clock = time.monotonic
-        self._retry_sleep = time.sleep
+        self._retention_clock = getattr(time, "monotonic", _DEFAULT_MONOTONIC)
+        self._retry_clock = _DEFAULT_MONOTONIC
+        self._retry_sleep = _DEFAULT_SLEEP
         self._busy_jitter = random.random
         self._connect_busy_timeout_local = threading.local()
         self._released = threading.Condition()
@@ -455,10 +457,10 @@ class GlobalResourceBroker:
             if max_wall_seconds is None
             else max_wall_seconds
         )
-        started = self._retry_clock()
+        started: float | None = None
         attempt = 0
         while True:
-            if attempt:
+            if attempt and started is not None:
                 # Do not start another full SQLite busy wait near the deadline.
                 remaining_ms = int((wall_limit - (self._retry_clock() - started)) * 1000)
             else:
@@ -476,7 +478,10 @@ class GlobalResourceBroker:
                     raise
                 if stop is not None and stop.is_set():
                     raise
-                elapsed = self._retry_clock() - started
+                now_retry = self._retry_clock()
+                if started is None:
+                    started = now_retry
+                elapsed = now_retry - started
                 if elapsed >= wall_limit:
                     raise
                 delay = self._busy_retry_delay(
@@ -500,7 +505,7 @@ class GlobalResourceBroker:
         if sqlite3.sqlite_version_info < MINIMUM_SQLITE_VERSION:
             raise GlobalResourceBrokerError("SQLite 3.37 or newer is required")
         effective_busy_timeout_ms = getattr(
-            self._connect_busy_timeout_local, "value", None
+            getattr(self, "_connect_busy_timeout_local", None), "value", None
         )
         if effective_busy_timeout_ms is None:
             effective_busy_timeout_ms = self.busy_timeout_ms
