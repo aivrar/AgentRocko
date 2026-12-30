@@ -44,6 +44,15 @@ from agent_rocko.tts_precision import normalize_precision
 logger = logging.getLogger(__name__)
 
 
+def _worker_auth_headers() -> dict[str, str]:
+    """Return loopback worker authentication headers when configured."""
+    token = (
+        os.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        or os.environ.get("AR_WORKER_TOKEN", "").strip()
+    )
+    return {"X-AR-Worker-Token": token} if token else {}
+
+
 def model_load_timeout_seconds(model: str) -> float:
     """Load deadline from weight size and a conservative cold-read speed.
 
@@ -361,7 +370,8 @@ class WorkerManager:
                     )
 
                 try:
-                    resp = await client.get(url)
+                    headers = _worker_auth_headers()
+                    resp = await client.get(url, **({"headers": headers} if headers else {}))
                     if resp.status_code == 200:
                         try:
                             data = resp.json()
@@ -405,8 +415,9 @@ class WorkerManager:
         # disks dominate large loads, so the timeout scales with weight size.
         load_timeout = model_load_timeout_seconds(worker.model)
         async with httpx.AsyncClient(timeout=load_timeout) as client:
+            headers = _worker_auth_headers()
             try:
-                resp = await client.post(load_url)
+                resp = await client.post(load_url, **({"headers": headers} if headers else {}))
                 if resp.status_code != 200:
                     detail = resp.text[:500]
                     logger.error("Worker %s /load failed (%d): %s",
@@ -422,7 +433,7 @@ class WorkerManager:
 
             # Confirm health reports ready
             try:
-                resp = await client.get(health_url)
+                resp = await client.get(health_url, **({"headers": headers} if headers else {}))
                 if resp.status_code == 200:
                     data = resp.json()
                     worker.vram_used_mb = data.get("vram_used_mb", 0)
@@ -449,8 +460,12 @@ class WorkerManager:
 
         # Try graceful unload first
         try:
+            headers = _worker_auth_headers()
             async with httpx.AsyncClient(timeout=5.0) as client:
-                await client.post(f"http://127.0.0.1:{worker.port}/unload")
+                await client.post(
+                    f"http://127.0.0.1:{worker.port}/unload",
+                    **({"headers": headers} if headers else {}),
+                )
         except Exception:
             pass
 
@@ -907,8 +922,10 @@ class WorkerManager:
                             continue
 
                         try:
+                            headers = _worker_auth_headers()
                             resp = await client.get(
-                                f"http://127.0.0.1:{w.port}/health"
+                                f"http://127.0.0.1:{w.port}/health",
+                                **({"headers": headers} if headers else {}),
                             )
                             if resp.status_code == 200:
                                 data = resp.json()

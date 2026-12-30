@@ -48,17 +48,46 @@ fn linux(config: &WslDistroConfig, volume: &Volume, action: &str) -> Result<Comm
     Ok(command)
 }
 
-/// A missing attachment asks Windows through the guardian's own prompt (P3).
-pub fn attach(root: &Path, config: &WslDistroConfig, feedback: Option<&super::startup_status::Status>) -> Result<()> {
-    let Some(volume) = checked_volume(root)? else { return Ok(()); };
-    if !bounded(linux(config, &volume, "inspect")?)? {
-        super::elevation::attach(root, true, feedback)?;
-        if !bounded(linux(config, &volume, "inspect")?)? {
+fn attach_with(
+    attached: &mut bool,
+    mut inspect: impl FnMut() -> Result<bool>,
+    mut elevate: impl FnMut() -> Result<()>,
+    mut bind: impl FnMut() -> Result<bool>,
+) -> Result<()> {
+    if !inspect()? {
+        elevate()?;
+        if !inspect()? {
             return Err(fail("Cannot attach the configured runtime disk. Existing software was preserved; startup was refused"));
         }
     }
-    if !bounded(linux(config, &volume, "bind")?)? { return Err(fail("Runtime directory binding refused; startup was not attempted")); }
+    *attached = true;
+    if !bind()? {
+        return Err(fail("Runtime directory binding refused; startup was not attempted"));
+    }
     Ok(())
+}
+
+/// A missing attachment asks Windows through the guardian's own prompt (P3).
+/// Sets `*attached = true` only after a configured runtime disk is confirmed mounted in WSL.
+pub fn attach_tracked(
+    root: &Path,
+    config: &WslDistroConfig,
+    feedback: Option<&super::startup_status::Status>,
+    attached: &mut bool,
+) -> Result<()> {
+    let Some(volume) = checked_volume(root)? else { return Ok(()); };
+    attach_with(
+        attached,
+        || bounded(linux(config, &volume, "inspect")?),
+        || super::elevation::attach(root, true, feedback),
+        || bounded(linux(config, &volume, "bind")?),
+    )
+}
+
+/// A missing attachment asks Windows through the guardian's own prompt (P3).
+pub fn attach(root: &Path, config: &WslDistroConfig, feedback: Option<&super::startup_status::Status>) -> Result<()> {
+    let mut attached = false;
+    attach_tracked(root, config, feedback, &mut attached)
 }
 
 pub fn detach(root: &Path, config: &WslDistroConfig) -> Result<()> {
@@ -96,5 +125,46 @@ mod tests {
         assert!(capabilities.contains(&super::super::hex_sha256(super::super::persistent_archive_code().as_bytes())?));
         assert!(capabilities.starts_with("{\"schema\":1,"));
         Ok(())
+    }
+
+    #[test]
+    fn attach_with_tracks_attachment_only_after_confirmed_mount() {
+        let mut attached = false;
+        let cancelled = attach_with(
+            &mut attached,
+            || Ok(false),
+            || Err(super::super::cancelled("Windows permission declined")),
+            || Ok(true),
+        );
+        assert!(cancelled.is_err() && !attached);
+
+        let mut attached = false;
+        let mut inspects = 0_u32;
+        let unmounted = attach_with(
+            &mut attached,
+            || { inspects += 1; Ok(false) },
+            || Ok(()),
+            || Ok(true),
+        );
+        assert!(unmounted.is_err() && !attached && inspects == 2);
+
+        let mut attached = false;
+        let bind_failed = attach_with(
+            &mut attached,
+            || Ok(true),
+            || Err(super::super::fail("should not elevate when already mounted")),
+            || Ok(false),
+        );
+        assert!(bind_failed.is_err() && attached);
+
+        let mut attached = false;
+        let mut inspects = 0_u32;
+        let ok = attach_with(
+            &mut attached,
+            || { inspects += 1; Ok(inspects > 1) },
+            || Ok(()),
+            || Ok(true),
+        );
+        assert!(ok.is_ok() && attached && inspects == 2);
     }
 }

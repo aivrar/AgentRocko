@@ -81,7 +81,13 @@ try {
         . $guardianGate
         Assert-RuntimeStorageGuardian $root
     }
-    $native = Invoke-NativeCapture { & wsl.exe -d $app.distro -u root --exec wslpath -a $root }
+    $savedOutputEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $native = Invoke-NativeCapture { & wsl.exe -d $app.distro -u root --exec wslpath -a $root }
+    } finally {
+        [Console]::OutputEncoding = $savedOutputEncoding
+    }
     $linuxRoot = ($native.Out -join '').Trim()
     if ($native.Code -ne 0) { throw (Get-NativeRefusal 'Cannot resolve portable source path.' $native) }
     $volumeScript = if ($VolumeKind -eq 'models') { 'model_volume.py' } else { 'runtime_volume.py' }
@@ -171,8 +177,7 @@ try {
     if (Test-Path -LiteralPath $pending) { [IO.File]::Replace($pendingTemporary, $pending, $null) }
     else { [IO.File]::Move($pendingTemporary, $pending) }
     $script = Join-Path $storage "create-$id.diskpart"
-    $utf8 = New-Object Text.UTF8Encoding($false)
-    [IO.File]::WriteAllText($script, "create vdisk file=`"$image`" maximum=$($MaximumGiB * 1024) type=expandable`r`nexit`r`n", $utf8)
+    [IO.File]::WriteAllText($script, "create vdisk file=`"$image`" maximum=$($MaximumGiB * 1024) type=expandable`r`nexit`r`n", [Text.Encoding]::Unicode)
     & diskpart.exe /s $script
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $image -PathType Leaf)) { throw 'Could not create the empty model VHD.' }
     & wsl.exe --mount --vhd $image --bare

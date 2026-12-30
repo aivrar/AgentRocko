@@ -165,20 +165,31 @@ class CanvasPreviewRuntime:
         self._stop = threading.Event()
         self._reaper = None
 
-    def _authorize(self, context, canvas_id, artifact_id, *, write=False, active=True):
+    def _authorize(
+        self,
+        context,
+        canvas_id,
+        artifact_id,
+        *,
+        write=False,
+        active=True,
+        require_attached=True,
+    ):
         selected = self.canvas.read(canvas_id, principal_id=context.principal.principal_id)
         if write:
             self.canvas._authorize(context.principal.principal_id, 'publish_content',
                 selected.owner_capsule_id, selected.session_id, selected.operation_id, selected.project_id)
             if active and selected.lifecycle != 'active':
                 raise CanvasConflict('Preview controls require an active Canvas')
-        if not any(n['node_kind'] == 'artifact' and n['reference_id'] == artifact_id
-                   for n in selected.as_dict()['nodes']):
-            raise PermissionError('Preview is not attached to this authorized Canvas')
-        manifest = self.canvas.artifact_store.verify(artifact_id)
-        if manifest.media_type != PREVIEW_MEDIA_TYPE or manifest.size_bytes > 16 * 1024:
-            raise ValueError('Choose an exact managed web-preview artifact')
-        return manifest
+        if require_attached:
+            if not any(n['node_kind'] == 'artifact' and n['reference_id'] == artifact_id
+                       for n in selected.as_dict()['nodes']):
+                raise PermissionError('Preview is not attached to this authorized Canvas')
+            manifest = self.canvas.artifact_store.verify(artifact_id)
+            if manifest.media_type != PREVIEW_MEDIA_TYPE or manifest.size_bytes > 16 * 1024:
+                raise ValueError('Choose an exact managed web-preview artifact')
+            return manifest
+        return selected
 
     @staticmethod
     def _browser_context(context, preview):
@@ -345,8 +356,25 @@ class CanvasPreviewRuntime:
             'expires_in_seconds': max(0, int(preview.expires - time.monotonic())),
             'isolated': True, 'content_exposed_as_path': False}
 
-    def _selected(self, context, canvas_id, artifact_id, preview_id, *, write=False, active=True):
-        self._authorize(context, canvas_id, artifact_id, write=write, active=active)
+    def _selected(
+        self,
+        context,
+        canvas_id,
+        artifact_id,
+        preview_id,
+        *,
+        write=False,
+        active=True,
+        require_attached=True,
+    ):
+        self._authorize(
+            context,
+            canvas_id,
+            artifact_id,
+            write=write,
+            active=active,
+            require_attached=require_attached,
+        )
         with self._lock:
             selected = self._sessions.get(preview_id)
         if selected is None or (selected.canvas_id, selected.artifact_id) != (canvas_id, artifact_id):
@@ -407,8 +435,74 @@ class CanvasPreviewRuntime:
             selected.snapshot = dict(result['observation']) if 'observation' in result else None
             return {**self._summary(selected), 'interaction': dict(result)}
 
+    def has_sessions_for_canvas(self, canvas_id: str) -> bool:
+        with self._lock:
+            return any(item.canvas_id == canvas_id for item in self._sessions.values())
+
+    def close_for_canvas(self, canvas_id: str) -> int:
+        """Close every active managed preview session bound to a deleted Canvas."""
+        with self._lock:
+            targets = tuple(
+                item for item in self._sessions.values() if item.canvas_id == canvas_id
+            )
+        closed = 0
+        for item in targets:
+            try:
+                self._close(item)
+                closed += 1
+            except Exception:
+                # Retain uncleaned sessions for shutdown/reaper retry; never claim clean.
+                pass
+        return closed
+
+    def close_unattached_for_canvas(self, canvas_id: str, attached_artifact_ids) -> int:
+        """Close managed preview sessions on a Canvas whose artifact node was removed."""
+        retained = frozenset(attached_artifact_ids)
+        with self._lock:
+            targets = tuple(
+                item
+                for item in self._sessions.values()
+                if item.canvas_id == canvas_id and item.artifact_id not in retained
+            )
+        closed = 0
+        for item in targets:
+            try:
+                self._close(item)
+                closed += 1
+            except Exception:
+                pass
+        return closed
+
     def close(self, context, canvas_id, artifact_id, preview_id):
-        selected = self._selected(context, canvas_id, artifact_id, preview_id, write=True, active=False)
+        canvas_deleted = False
+        try:
+            canvas_snapshot = self._authorize(
+                context,
+                canvas_id,
+                artifact_id,
+                write=True,
+                active=False,
+                require_attached=False,
+            )
+            canvas_deleted = getattr(canvas_snapshot, 'lifecycle', None) == 'deleted'
+        except KeyError:
+            with self._lock:
+                candidate = self._sessions.get(preview_id)
+            if (
+                candidate is None
+                or (candidate.canvas_id, candidate.artifact_id) != (canvas_id, artifact_id)
+            ):
+                raise
+            if candidate.context.principal.principal_id != context.principal.principal_id:
+                raise PermissionError('Preview is not attached to this authorized Canvas')
+            self._close(candidate)
+            return {'preview_id': preview_id, 'closed': True, 'clean': True}
+        with self._lock:
+            selected = self._sessions.get(preview_id)
+        if selected is None or (selected.canvas_id, selected.artifact_id) != (canvas_id, artifact_id):
+            if canvas_deleted:
+                return {'preview_id': preview_id, 'closed': True, 'clean': True}
+            raise CanvasConflict('Preview is unavailable; reopen the saved bundle')
         self._close(selected)
         return {'preview_id': preview_id, 'closed': True, 'clean': True}
 

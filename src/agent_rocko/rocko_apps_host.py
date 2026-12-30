@@ -864,6 +864,7 @@ def _update_job_row(
     pid_start_token: str | None = None,
     pid_starttime: str | None = None,
     pid_boot_id: str | None = None,
+    only_active: bool = False,
 ) -> dict[str, Any] | None:
     if not db_path.is_file():
         return None
@@ -912,7 +913,13 @@ def _update_job_row(
         try:
             _ensure_jobs_table(con)
             con.execute("BEGIN IMMEDIATE")
-            con.execute(f"UPDATE app_jobs SET {', '.join(sets)} WHERE job_id = ?", vals)
+            if only_active:
+                con.execute(
+                    f"UPDATE app_jobs SET {', '.join(sets)} WHERE job_id = ? AND status IN ('queued', 'running')",
+                    vals,
+                )
+            else:
+                con.execute(f"UPDATE app_jobs SET {', '.join(sets)} WHERE job_id = ?", vals)
             con.commit()
             row = con.execute(
                 """
@@ -1555,14 +1562,117 @@ class RockoAppsHost:
     def _tx_root(self) -> Path:
         return self.apps_root / ".transactions"
 
+    def _write_tx_journal(self, tx_file: Path, payload: Mapping[str, Any]) -> None:
+        """Write and fsync a durable transaction journal atomically."""
+        self._tx_root.mkdir(parents=True, exist_ok=True)
+        tmp_path = self._tx_root / f".{tx_file.name}.{uuid.uuid4().hex[:8]}.tmp"
+        encoded = (json.dumps(dict(payload), indent=2, sort_keys=True) + "\n").encode("utf-8")
+        try:
+            with tmp_path.open("wb") as fh:
+                fh.write(encoded)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, tx_file)
+            if os.name != "nt":
+                dir_fd: int | None = None
+                try:
+                    dir_fd = os.open(str(self._tx_root), os.O_RDONLY)
+                    os.fsync(dir_fd)
+                except OSError:
+                    pass
+                finally:
+                    if dir_fd is not None:
+                        os.close(dir_fd)
+        except BaseException:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+    def _recover_update_journal(self, tx_file: Path) -> set[Path]:
+        """Replay/roll back an incomplete update journal before sweeping .staging/.trash."""
+        protected: set[Path] = set()
+        try:
+            if tx_file.is_symlink() or not tx_file.is_file() or tx_file.suffix != ".json":
+                return protected
+            raw = tx_file.read_bytes()
+            if len(raw) > 64 * 1024:
+                return protected
+            tx = json.loads(raw.decode("utf-8"))
+        except Exception as exc:
+            logger.warning("Skipping unreadable transaction journal %s: %s", tx_file, exc)
+            return protected
+        if not isinstance(tx, dict) or tx.get("operation") != "update":
+            return protected
+
+        app_id = tx.get("app_id")
+        raw_target = tx.get("target")
+        raw_staging = tx.get("staging_dir")
+        raw_backup = tx.get("backup_dir")
+        if not all(isinstance(v, str) and v for v in (app_id, raw_target, raw_staging, raw_backup)):
+            return protected
+        try:
+            expected_target = self._app_dir(app_id)
+        except RockoAppError:
+            return protected
+
+        target = Path(raw_target).resolve()
+        staging_dir = Path(raw_staging).resolve()
+        backup_dir = Path(raw_backup).resolve()
+        staging_root = self._staging_root.resolve()
+        trash_root = self._trash_root.resolve()
+        if target != expected_target or staging_dir.parent != staging_root or backup_dir.parent != trash_root:
+            logger.warning("Refusing out-of-bounds update journal %s", tx_file)
+            return protected
+        if any(p.is_symlink() for p in (target, staging_dir, backup_dir)):
+            logger.warning("Refusing symlink path in update journal %s", tx_file)
+            return protected
+
+        # Step 1: If target was moved to backup_dir and staging was not installed yet, restore target.
+        if backup_dir.is_dir() and not target.exists():
+            try:
+                os.replace(backup_dir, target)
+            except OSError as exc:
+                logger.warning("Failed to restore %s -> %s from update journal %s: %s", backup_dir, target, tx_file, exc)
+                protected.update({backup_dir, staging_dir, tx_file.resolve()})
+                return protected
+
+        # Step 2: If user data/ was moved into staging_dir/data and target/data is absent, restore it.
+        staged_data = staging_dir / "data"
+        target_data = target / "data"
+        if target.is_dir() and not target_data.exists() and staged_data.is_dir() and not staged_data.is_symlink():
+            try:
+                os.replace(staged_data, target_data)
+            except OSError as exc:
+                logger.warning(
+                    "Failed to restore %s -> %s from update journal %s: %s",
+                    staged_data,
+                    target_data,
+                    tx_file,
+                    exc,
+                )
+                protected.update({staging_dir, tx_file.resolve()})
+                return protected
+        return protected
+
     def _recover_interrupted_transactions(self) -> None:
-        """Clean up abandoned staging/trash/tx files and reconcile orphaned running app jobs."""
+        """Roll back incomplete update journals, sweep abandoned staging/trash/tx files, and reconcile orphaned jobs."""
+        protected_paths: set[Path] = set()
+        if self._tx_root.is_dir():
+            for tx_file in sorted(self._tx_root.iterdir(), key=lambda p: p.name):
+                protected_paths.update(self._recover_update_journal(tx_file))
         for folder in (self._trash_root, self._staging_root, self._tx_root):
             if folder.is_dir():
                 for child in list(folder.iterdir()):
                     # Preserve user-requested data backups in .trash/preserved-*
                     if folder == self._trash_root and child.name.startswith("preserved-"):
                         continue
+                    try:
+                        if child.resolve() in protected_paths:
+                            continue
+                    except OSError:
+                        pass
                     try:
                         if child.is_symlink() or child.is_file():
                             child.unlink(missing_ok=True)
@@ -1646,6 +1756,10 @@ class RockoAppsHost:
             if thread is not None and thread.is_alive():
                 remaining = max(0.0, deadline - time.monotonic())
                 thread.join(timeout=remaining)
+            with handle.state_lock:
+                if handle.finalized:
+                    continue
+                handle.finalized = True
             try:
                 _update_job_row(
                     handle.db_path,
@@ -1654,6 +1768,7 @@ class RockoAppsHost:
                     progress_message="Stopped during shutdown",
                     completed=True,
                     error={"code": "apps.interrupted", "message": "App job stopped during Agent Rocko shutdown"},
+                    only_active=True,
                 )
             except sqlite3.Error as exc:
                 logger.warning("Failed to persist shutdown status for job %s: %s", handle.job_id, exc)
@@ -2265,20 +2380,37 @@ class RockoAppsHost:
                     status=409,
                 )
             old_receipt = self._read_install_receipt(target)
+            old_revision = int(old_receipt.get("revision", 1))
             self._plans.pop(plan_id, None)
 
-        # Provision runtime outside self._lock
-        runtime_lock = self.resolver.provision_runtime(
-            plan.staging_dir, plan.manifest, install_packages=install_packages
-        )
         backup_dir = self._trash_root / f"upd-backup-{plan.app_id}-{uuid.uuid4().hex[:10]}"
-        self._trash_root.mkdir(parents=True, exist_ok=True)
+        tx_file = self._tx_root / f"{plan.plan_id}.json"
         swapped = False
         data_moved = False
+        journal_written = False
         old_data = target / "data"
         staged_data = plan.staging_dir / "data"
 
+        def _write_update_journal(phase: str) -> None:
+            nonlocal journal_written
+            self._write_tx_journal(
+                tx_file,
+                {
+                    "schema_version": 1,
+                    "operation": "update",
+                    "plan_id": plan.plan_id,
+                    "app_id": plan.app_id,
+                    "staging_dir": str(plan.staging_dir),
+                    "backup_dir": str(backup_dir),
+                    "target": str(target),
+                    "phase": phase,
+                    "updated_at_ns": time.time_ns(),
+                },
+            )
+            journal_written = True
+
         def _rollback_update() -> None:
+            nonlocal journal_written
             if swapped and backup_dir.is_dir() and not target.exists():
                 try:
                     os.replace(backup_dir, target)
@@ -2292,8 +2424,20 @@ class RockoAppsHost:
                         os.replace(staged_data, old_data)
                 except OSError:
                     pass
+            rollback_incomplete = (
+                (swapped and backup_dir.is_dir() and not target.exists())
+                or (data_moved and staged_data.is_dir() and not (target / "data").exists())
+            )
+            if journal_written and not rollback_incomplete:
+                tx_file.unlink(missing_ok=True)
+                journal_written = False
 
         try:
+            # Provision runtime outside self._lock
+            runtime_lock = self.resolver.provision_runtime(
+                plan.staging_dir, plan.manifest, install_packages=install_packages
+            )
+            self._trash_root.mkdir(parents=True, exist_ok=True)
             # Drop packaged data/ (if any) and normalize staged code/venv BEFORE the lock.
             # User data/ is not present yet, so this walk cannot freeze other apps.
             if staged_data.exists():
@@ -2306,18 +2450,41 @@ class RockoAppsHost:
             )
             with self._lock:
                 try:
+                    if not (target.exists() and (target / "rocko-app.json").is_file()):
+                        raise RockoAppError(
+                            "apps.not_found",
+                            f"App '{plan.app_id}' was removed during update preparation; run preflight again",
+                            status=404,
+                        )
+                    current_receipt = self._read_install_receipt(target)
+                    current_revision = int(current_receipt.get("revision", 1))
+                    if current_revision != old_revision:
+                        raise RockoAppError(
+                            "apps.conflict",
+                            f"App '{plan.app_id}' changed concurrently during update "
+                            f"(revision {current_revision} != {old_revision}); run preflight again",
+                            status=409,
+                        )
+                    with self._jobs_lock:
+                        running_now = [j.job_id for j in self._active_jobs.values() if j.app_id == plan.app_id]
+                    if running_now:
+                        raise RockoAppError(
+                            "apps.conflict",
+                            f"Cannot update '{plan.app_id}' while background job(s) are active: {', '.join(running_now)}",
+                            status=409,
+                        )
                     receipt = {
                         "schema_version": 1,
                         "app_id": plan.app_id,
                         "version": plan.manifest.version,
-                        "revision": int(old_receipt.get("revision", 1)) + 1,
-                        "enabled": bool(old_receipt.get("enabled", True)),
+                        "revision": old_revision + 1,
+                        "enabled": bool(current_receipt.get("enabled", True)),
                         "content_sha256": plan.content_sha256,
                         "source_kind": plan.source_kind,
                         "source_label": plan.source_label,
                         "source_commit": plan.source_commit,
                         "installed_by": principal_id,
-                        "installed_at_ns": int(old_receipt.get("installed_at_ns") or time.time_ns()),
+                        "installed_at_ns": int(current_receipt.get("installed_at_ns") or time.time_ns()),
                         "updated_at_ns": time.time_ns(),
                         "runtime_tier": plan.manifest.tier,
                         "venv_created": bool(runtime_lock.get("venv_created")),
@@ -2327,6 +2494,7 @@ class RockoAppsHost:
                     _normalize_tree_permissions(plan.staging_dir / ".rocko")
                     if staged_data.exists():
                         shutil.rmtree(staged_data)
+                    _write_update_journal("moving_data")
                     if old_data.is_dir():
                         try:
                             os.replace(old_data, staged_data)
@@ -2337,9 +2505,13 @@ class RockoAppsHost:
                             shutil.copytree(old_data, staged_data)
                     else:
                         _init_app_sqlite(staged_data / "app.sqlite3")
+                    _write_update_journal("swapping_target")
                     os.replace(target, backup_dir)
                     swapped = True
+                    _write_update_journal("installing_staged")
                     os.replace(plan.staging_dir, target)
+                    tx_file.unlink(missing_ok=True)
+                    journal_written = False
                     self._invalidate_size_cache(plan.app_id)
                 except Exception:
                     # Restore data/ before this `with` releases the lock. Otherwise
@@ -5062,20 +5234,35 @@ def build_resource_broker_gpu_hooks(
     ) -> dict[str, Any]:
         with lock:
             gpus = _discover_gpus()
+            if resource_broker is not None and not gpus:
+                raise RockoAppError(
+                    "apps.gpu_unavailable",
+                    f"No GPU is available in the host resource budget for app '{app_id}'",
+                    status=409,
+                )
             reserved_by_dev: dict[str, int] = {}
             for lease in active.values():
                 if lease.get("broker_lease_id"):
                     continue  # Already accounted for in GlobalResourceBroker.snapshot()
                 dev = str(lease.get("device") or "")
                 reserved_by_dev[dev] = reserved_by_dev.get(dev, 0) + int(lease.get("min_vram_mb") or 0)
-            chosen: str | None = preferred_device
+            resolved_preferred = preferred_device
+            if gpus and preferred_device:
+                exact_ids = {str(g.get("id") or f"cuda:{idx}") for idx, g in enumerate(gpus)}
+                if preferred_device not in exact_ids:
+                    alias_match = re.fullmatch(r"cuda:(\d+)", preferred_device.strip())
+                    if alias_match:
+                        alias_idx = int(alias_match.group(1))
+                        if 0 <= alias_idx < len(gpus):
+                            resolved_preferred = str(gpus[alias_idx].get("id") or f"cuda:{alias_idx}")
+            chosen: str | None = resolved_preferred
             if gpus:
                 candidates: list[tuple[int, str]] = []
                 for idx, g in enumerate(gpus):
                     dev_id = str(g.get("id") or f"cuda:{idx}")
                     free_mb = int(g.get("vram_free_mb") or g.get("memory_free_mb") or 0)
                     effective_free = max(0, free_mb - reserved_by_dev.get(dev_id, 0))
-                    if preferred_device and dev_id != preferred_device:
+                    if resolved_preferred and dev_id != resolved_preferred:
                         continue
                     if min_vram_mb > 0 and effective_free < min_vram_mb:
                         continue

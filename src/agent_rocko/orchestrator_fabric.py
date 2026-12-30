@@ -917,6 +917,8 @@ class OrchestratorFabric:
         self._active_wake_hops: dict[str, int] = {}
         self._schedule_dispatch_lock = threading.RLock()
         self._schedule_dispatcher: DurableScheduleDispatcher | None = None
+        self._current_schedule_dispatch_now_ns: int | None = None
+        self._current_schedule_auto_disabled: list[str] | None = None
         self._history_refresh_lock = threading.Lock()
         if self.operation_directory is not None:
             self._registered_operation_sources.update(
@@ -3868,8 +3870,8 @@ class OrchestratorFabric:
         deadline_at_ns: int | None,
         command_id: str,
     ) -> dict[str, Any]:
-        snapshot = self.agent_graph.snapshot()
         now_ns = max(time.time_ns(), 1)
+        validated_command_id = _identifier(command_id, "command_id", maximum=128)
         goal = AgentGoal(
             AGENT_GRAPH_SCHEMA_VERSION,
             AGENT_ROCKO_GRAPH_ID,
@@ -3887,11 +3889,20 @@ class OrchestratorFabric:
             deadline_at_ns,
             0,
         )
-        result = self.agent_graph.create_goal(
-            goal,
-            expected_graph_revision=snapshot.revision,
-            command_id=_identifier(command_id, "command_id", maximum=128),
-        )
+        result = None
+        for attempt in range(3):
+            snapshot = self.agent_graph.snapshot()
+            try:
+                result = self.agent_graph.create_goal(
+                    goal,
+                    expected_graph_revision=snapshot.revision,
+                    command_id=validated_command_id,
+                )
+                break
+            except DurableAgentGraphConflict as exc:
+                if str(exc) != GRAPH_REVISION_MISMATCH or attempt == 2:
+                    raise
+        assert result is not None
         created = next(
             item for item in result.snapshot.goals if item.goal_id == goal.goal_id
         )
@@ -3912,19 +3923,36 @@ class OrchestratorFabric:
     def transition_goal(
         self, *, goal_id: str, state: str, command_id: str
     ) -> dict[str, Any]:
-        snapshot = self.agent_graph.snapshot()
-        current = next(
-            (item for item in snapshot.goals if item.goal_id == goal_id), None
-        )
-        if current is None:
-            raise KeyError(goal_id)
-        result = self.agent_graph.transition_goal(
-            current.goal_id,
-            state,
-            expected_graph_revision=snapshot.revision,
-            expected_goal_revision=current.revision,
-            command_id=_identifier(command_id, "command_id", maximum=128),
-        )
+        validated_command_id = _identifier(command_id, "command_id", maximum=128)
+        result = None
+        for attempt in range(3):
+            snapshot = self.agent_graph.snapshot()
+            current = next(
+                (item for item in snapshot.goals if item.goal_id == goal_id), None
+            )
+            if current is None:
+                raise KeyError(goal_id)
+            try:
+                result = self.agent_graph.transition_goal(
+                    current.goal_id,
+                    state,
+                    expected_graph_revision=snapshot.revision,
+                    expected_goal_revision=current.revision,
+                    command_id=validated_command_id,
+                )
+                break
+            except DurableAgentGraphConflict as exc:
+                if str(exc) != GRAPH_REVISION_MISMATCH or attempt == 2:
+                    raise
+        assert result is not None
+        if state in {"completed", "cancelled"}:
+            for sched in result.snapshot.schedules:
+                if sched.goal_id == goal_id and sched.enabled:
+                    self._auto_disable_schedule(
+                        sched,
+                        reason=f"goal_{state}",
+                        seed=f"goal-terminal:{goal_id}:{state}:{sched.schedule_id}:{sched.revision}",
+                    )
         return next(
             item.as_dict() for item in result.snapshot.goals if item.goal_id == goal_id
         )
@@ -3938,31 +3966,46 @@ class OrchestratorFabric:
         deadline_at_ns: int | None,
         command_id: str,
     ) -> dict[str, Any]:
-        snapshot = self.agent_graph.snapshot()
-        current = next(
-            (item for item in snapshot.goals if item.goal_id == goal_id), None
-        )
-        if current is None:
-            raise KeyError(goal_id)
-        updated = AgentGoal(
-            current.schema_version,
-            current.graph_id,
-            current.goal_id,
-            current.owner_capsule_id,
-            current.parent_goal_id,
-            _text(objective, "objective", maximum=16 * 1024),
-            current.state,
-            _ids(acceptance_check_ids, "acceptance_check_id"),
-            current.created_at_ns,
-            deadline_at_ns,
-            current.revision + 1,
-        )
-        result = self.agent_graph.update_goal(
-            updated,
-            expected_graph_revision=snapshot.revision,
-            expected_goal_revision=current.revision,
-            command_id=_identifier(command_id, "command_id", maximum=128),
-        )
+        validated_command_id = _identifier(command_id, "command_id", maximum=128)
+        validated_objective = _text(objective, "objective", maximum=16 * 1024)
+        validated_checks = _ids(acceptance_check_ids, "acceptance_check_id")
+        result = None
+        for attempt in range(3):
+            snapshot = self.agent_graph.snapshot()
+            current = next(
+                (item for item in snapshot.goals if item.goal_id == goal_id), None
+            )
+            if current is None:
+                raise KeyError(goal_id)
+            if current.state in {"completed", "cancelled"}:
+                raise DurableAgentGraphConflict(
+                    "completed or cancelled goals cannot be updated"
+                )
+            updated = AgentGoal(
+                current.schema_version,
+                current.graph_id,
+                current.goal_id,
+                current.owner_capsule_id,
+                current.parent_goal_id,
+                validated_objective,
+                current.state,
+                validated_checks,
+                current.created_at_ns,
+                deadline_at_ns,
+                current.revision + 1,
+            )
+            try:
+                result = self.agent_graph.update_goal(
+                    updated,
+                    expected_graph_revision=snapshot.revision,
+                    expected_goal_revision=current.revision,
+                    command_id=validated_command_id,
+                )
+                break
+            except DurableAgentGraphConflict as exc:
+                if str(exc) != GRAPH_REVISION_MISMATCH or attempt == 2:
+                    raise
+        assert result is not None
         return next(
             item.as_dict() for item in result.snapshot.goals if item.goal_id == goal_id
         )
@@ -3979,7 +4022,7 @@ class OrchestratorFabric:
         enabled: bool,
         command_id: str,
     ) -> dict[str, Any]:
-        snapshot = self.agent_graph.snapshot()
+        validated_command_id = _identifier(command_id, "command_id", maximum=128)
         schedule = AgentSchedule(
             AGENT_GRAPH_SCHEMA_VERSION,
             AGENT_ROCKO_GRAPH_ID,
@@ -3992,11 +4035,20 @@ class OrchestratorFabric:
             enabled,
             0,
         )
-        result = self.agent_graph.create_schedule(
-            schedule,
-            expected_graph_revision=snapshot.revision,
-            command_id=_identifier(command_id, "command_id", maximum=128),
-        )
+        result = None
+        for attempt in range(3):
+            snapshot = self.agent_graph.snapshot()
+            try:
+                result = self.agent_graph.create_schedule(
+                    schedule,
+                    expected_graph_revision=snapshot.revision,
+                    command_id=validated_command_id,
+                )
+                break
+            except DurableAgentGraphConflict as exc:
+                if str(exc) != GRAPH_REVISION_MISMATCH or attempt == 2:
+                    raise
+        assert result is not None
         return next(
             item.as_dict()
             for item in result.snapshot.schedules
@@ -4012,31 +4064,40 @@ class OrchestratorFabric:
         enabled: bool,
         command_id: str,
     ) -> dict[str, Any]:
-        snapshot = self.agent_graph.snapshot()
-        current = next(
-            (item for item in snapshot.schedules if item.schedule_id == schedule_id),
-            None,
-        )
-        if current is None:
-            raise KeyError(schedule_id)
-        updated = AgentSchedule(
-            current.schema_version,
-            current.graph_id,
-            current.schedule_id,
-            current.owner_capsule_id,
-            current.goal_id,
-            current.schedule_kind,
-            interval_ns,
-            next_due_at_ns,
-            enabled,
-            current.revision + 1,
-        )
-        result = self.agent_graph.update_schedule(
-            updated,
-            expected_graph_revision=snapshot.revision,
-            expected_schedule_revision=current.revision,
-            command_id=_identifier(command_id, "command_id", maximum=128),
-        )
+        validated_command_id = _identifier(command_id, "command_id", maximum=128)
+        result = None
+        for attempt in range(3):
+            snapshot = self.agent_graph.snapshot()
+            current = next(
+                (item for item in snapshot.schedules if item.schedule_id == schedule_id),
+                None,
+            )
+            if current is None:
+                raise KeyError(schedule_id)
+            updated = AgentSchedule(
+                current.schema_version,
+                current.graph_id,
+                current.schedule_id,
+                current.owner_capsule_id,
+                current.goal_id,
+                current.schedule_kind,
+                interval_ns,
+                next_due_at_ns,
+                enabled,
+                current.revision + 1,
+            )
+            try:
+                result = self.agent_graph.update_schedule(
+                    updated,
+                    expected_graph_revision=snapshot.revision,
+                    expected_schedule_revision=current.revision,
+                    command_id=validated_command_id,
+                )
+                break
+            except DurableAgentGraphConflict as exc:
+                if str(exc) != GRAPH_REVISION_MISMATCH or attempt == 2:
+                    raise
+        assert result is not None
         return next(
             item.as_dict()
             for item in result.snapshot.schedules
@@ -4389,6 +4450,44 @@ class OrchestratorFabric:
                         if saved
                         else context.claimed_at_ns
                     )
+                    effective_deadline_ns = (
+                        saved[0].payload.get("deadline_at_ns")
+                        if saved
+                        else goal.deadline_at_ns
+                    )
+                    if not saved and (
+                        goal.state in {"completed", "cancelled"}
+                        or (
+                            effective_deadline_ns is not None
+                            and (
+                                effective_deadline_ns <= created_at_ns
+                                or effective_deadline_ns // 1_000_000
+                                <= created_at_ns // 1_000_000
+                            )
+                        )
+                    ):
+                        reason = (
+                            f"goal_{goal.state}"
+                            if goal.state in {"completed", "cancelled"}
+                            else "goal_deadline_expired"
+                        )
+                        latest_sched = next(
+                            (
+                                item
+                                for item in current.schedules
+                                if item.schedule_id == schedule.schedule_id
+                            ),
+                            schedule,
+                        )
+                        if latest_sched.enabled:
+                            self._auto_disable_schedule(
+                                latest_sched,
+                                reason=reason,
+                                seed=f"dispatch-guard:{latest_sched.schedule_id}:{latest_sched.revision}:{reason}",
+                            )
+                        raise DurableAgentGraphConflict(
+                            f"schedule dispatch skipped: {reason}"
+                        )
                     # Preserve verified legacy "user" sender when replaying a pre-Wave-20 occurrence.
                     sender_id = (
                         saved[0].payload["sender_agent_id"]
@@ -4408,7 +4507,7 @@ class OrchestratorFabric:
                             message_type="assignment",
                             visibility="private",
                             created_at_ns=created_at_ns,
-                            deadline_at_ns=goal.deadline_at_ns,
+                            deadline_at_ns=effective_deadline_ns,
                             payload=msg_payload,
                             command_id=command_id,
                             _reserve_transition_headroom=not saved,
@@ -4449,6 +4548,7 @@ class OrchestratorFabric:
             return dispatch
 
         handlers = {item.schedule_id: handler(item) for item in snapshot.schedules}
+        auto_disabled: list[str] = []
         with self._schedule_dispatch_lock:
             if self._schedule_dispatcher is None:
                 self._schedule_dispatcher = DurableScheduleDispatcher(
@@ -4461,8 +4561,14 @@ class OrchestratorFabric:
                 # while reflecting newly created/updated schedules on every tick.
                 self._schedule_dispatcher.handlers = handlers
                 self._schedule_dispatcher._reconcile_prepared = self._reconcile_prepared_schedule_dispatch
-            result = self._schedule_dispatcher.dispatch_due(
-                now_ns=observed_at_ns, max_dispatches=max_dispatches)
+            self._current_schedule_dispatch_now_ns = observed_at_ns
+            self._current_schedule_auto_disabled = auto_disabled
+            try:
+                result = self._schedule_dispatcher.dispatch_due(
+                    now_ns=observed_at_ns, max_dispatches=max_dispatches)
+            finally:
+                self._current_schedule_dispatch_now_ns = None
+                self._current_schedule_auto_disabled = None
         wake_delivery = getattr(self, "mailbox_wake_delivery", None)
         if wake_delivery is not None:
             for item in result.receipts:
@@ -4499,7 +4605,54 @@ class OrchestratorFabric:
             "missing_handler_schedule_ids": list(result.missing_handler_schedule_ids),
             "remaining_due_schedule_ids": list(result.remaining_due_schedule_ids),
             "recovered_indeterminate_count": result.recovered_indeterminate_count,
+            "auto_disabled_schedule_ids": list(dict.fromkeys(auto_disabled)),
         }
+
+    def _auto_disable_schedule(
+        self,
+        schedule: AgentSchedule,
+        *,
+        reason: str,
+        seed: str,
+    ) -> bool:
+        """Disable a schedule whose owner or goal can no longer accept dispatches."""
+        try:
+            self.update_schedule(
+                schedule_id=schedule.schedule_id,
+                interval_ns=schedule.interval_ns,
+                next_due_at_ns=schedule.next_due_at_ns,
+                enabled=False,
+                command_id="schedule-auto-disable-"
+                + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:40],
+            )
+        except Exception as error:
+            self._emit(
+                level="WARNING",
+                event_type="orchestrator.schedule.disable_failed",
+                message="A schedule could not be switched off automatically; it is skipped.",
+                details={
+                    "schedule_id": schedule.schedule_id,
+                    "reason": reason,
+                    "error": type(error).__name__,
+                },
+                outcome="degraded",
+            )
+            return False
+        if self._current_schedule_auto_disabled is not None:
+            self._current_schedule_auto_disabled.append(schedule.schedule_id)
+        self._emit(
+            level="INFO",
+            event_type="orchestrator.schedule.auto_disabled",
+            message="Automatically disabled a schedule that can no longer dispatch.",
+            details={
+                "schedule_id": schedule.schedule_id,
+                "goal_id": schedule.goal_id,
+                "owner_capsule_id": schedule.owner_capsule_id,
+                "reason": reason,
+            },
+            outcome="disabled",
+        )
+        return True
 
     def _schedule_owner_retiring(self, schedule: AgentSchedule) -> bool:
         """Wave 19: a lock-free hint that a due schedule's owner is fenced by a retirement right now, so the
@@ -4507,9 +4660,10 @@ class OrchestratorFabric:
         return schedule.owner_capsule_id in self._retiring_capsules
 
     def _schedule_owner_admission(self, schedule: AgentSchedule):
-        """Wave 19: reserve a due schedule's owner before its occurrence is claimed, held until the occurrence ends.
-        While the owner is being retired the occurrence stays due (None: skipped this pass, nothing consumed); once
-        the owner is archived the schedule is disabled."""
+        """Wave 19/Wave 7: reserve a due schedule's owner before its occurrence is claimed, held until the occurrence
+        ends. Non-active owner capsules (paused, passivated, completed, failed, cancelled, archived) are fenced so
+        dead/paused capsules are never woken or mailbox-flooded; terminal owners, terminal goals, and expired goal
+        deadlines auto-disable the schedule cleanly without claiming or crashing."""
         from .application_services import ApplicationServiceError
 
         reservation = ExitStack()
@@ -4520,17 +4674,60 @@ class OrchestratorFabric:
             owner = next((item for item in self.agent_graph.snapshot().capsules
                           if item.capsule_id == schedule.owner_capsule_id), None)
             if owner is not None and owner.status == "archived":
-                try:
-                    self.update_schedule(
-                        schedule_id=schedule.schedule_id, interval_ns=schedule.interval_ns,
-                        next_due_at_ns=schedule.next_due_at_ns, enabled=False,
-                        command_id="schedule-retired-" + hashlib.sha256(
-                            f"{schedule.schedule_id}\0{schedule.revision}".encode("utf-8")).hexdigest()[:40])
-                except Exception as error:
-                    self._emit(level="WARNING", event_type="orchestrator.schedule.disable_failed",
-                               message="A retired agent's schedule could not be switched off; it is skipped.",
-                               details={"schedule_id": schedule.schedule_id, "error": type(error).__name__},
-                               outcome="degraded")
+                self._auto_disable_schedule(
+                    schedule,
+                    reason="owner_archived",
+                    seed=f"{schedule.schedule_id}\0{schedule.revision}\0owner_archived",
+                )
+            return None
+        snapshot = self.agent_graph.snapshot()
+        owner = next(
+            (
+                item
+                for item in snapshot.capsules
+                if item.capsule_id == schedule.owner_capsule_id
+            ),
+            None,
+        )
+        if owner is None or owner.status in {"completed", "failed", "cancelled", "archived"}:
+            reservation.close()
+            self._auto_disable_schedule(
+                schedule,
+                reason="owner_missing" if owner is None else f"owner_{owner.status}",
+                seed=f"{schedule.schedule_id}\0{schedule.revision}\0owner_terminal",
+            )
+            return None
+        if owner.status not in {"active", "waiting"}:
+            # Paused or passivated owner: fence without disabling so resume remains possible.
+            reservation.close()
+            return None
+        goal = next(
+            (item for item in snapshot.goals if item.goal_id == schedule.goal_id),
+            None,
+        )
+        if goal is None or goal.state in {"completed", "cancelled"}:
+            reservation.close()
+            self._auto_disable_schedule(
+                schedule,
+                reason="goal_missing" if goal is None else f"goal_{goal.state}",
+                seed=f"{schedule.schedule_id}\0{schedule.revision}\0goal_terminal",
+            )
+            return None
+        now_ns = (
+            self._current_schedule_dispatch_now_ns
+            if self._current_schedule_dispatch_now_ns is not None
+            else max(time.time_ns(), 1)
+        )
+        if goal.deadline_at_ns is not None and (
+            goal.deadline_at_ns <= now_ns
+            or goal.deadline_at_ns // 1_000_000 <= now_ns // 1_000_000
+        ):
+            reservation.close()
+            self._auto_disable_schedule(
+                schedule,
+                reason="goal_deadline_expired",
+                seed=f"{schedule.schedule_id}\0{schedule.revision}\0goal_deadline_expired",
+            )
             return None
         return reservation
 

@@ -891,7 +891,13 @@ class InferenceRuntimeResolver:
                 }
                 if cancel_check is not None:
                     verify_kwargs["cancellation_requested"] = cancel_check
-                verified, identities = verify_runtime(target, lock, **verify_kwargs)
+                try:
+                    verified, identities = verify_runtime(target, lock, **verify_kwargs)
+                except BaseException:
+                    if cancel_check is None or not cancel_check():
+                        with self._python_runtime_lock:
+                            self._python_runtime_cache.pop(cache_key, None)
+                    raise
                 with self._python_runtime_lock:
                     if cache_key not in self._python_runtime_cache and len(self._python_runtime_cache) >= _IN_PROCESS_RUNTIME_CACHE_LIMIT:
                         self._python_runtime_cache.pop(next(iter(self._python_runtime_cache)))

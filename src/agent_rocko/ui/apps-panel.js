@@ -767,9 +767,14 @@ export function createAppsPanel({
 
   function showPreflightModal(preview) {
     preflightData = preview;
+    const isUpdate = Boolean(preview.already_installed);
     preflightDialog.replaceChildren();
     const box = el("div", "apps-dialog-card");
-    const heading = el("h3", "apps-dialog-title", `Install ${preview.name || preview.app_id}?`);
+    const heading = el(
+      "h3",
+      "apps-dialog-title",
+      isUpdate ? `Update ${preview.name || preview.app_id}?` : `Install ${preview.name || preview.app_id}?`
+    );
     const titleId = `preflight-app-title-${preview.app_id || "preview"}`;
     heading.id = titleId;
     preflightDialog.setAttribute("aria-labelledby", titleId);
@@ -840,11 +845,16 @@ export function createAppsPanel({
     const footer = el("div", "apps-dialog-actions");
     const cancelBtn = el("button", "button secondary", "Cancel");
     cancelBtn.type = "button";
-    const confirmBtn = el("button", "button primary", "Confirm & install");
+    const confirmBtn = el(
+      "button",
+      "button primary",
+      isUpdate ? "Update app (keep data)" : "Confirm & install"
+    );
     confirmBtn.type = "button";
-    confirmBtn.disabled = Boolean(preview.already_installed);
-    if (preview.already_installed) {
-      statusLine.textContent = "This app is already installed. Remove it first to reinstall.";
+    confirmBtn.disabled = false;
+    if (isUpdate) {
+      statusLine.textContent =
+        "This app is already installed. Updating replaces app code in place and keeps your saved app data.";
     }
 
     cancelBtn.addEventListener("click", () => {
@@ -855,15 +865,19 @@ export function createAppsPanel({
       busy = true;
       cancelBtn.disabled = true;
       confirmBtn.disabled = true;
-      statusLine.textContent = `Installing ${preview.name || preview.app_id}…`;
+      const appLabel = preview.name || preview.app_id;
+      statusLine.textContent = isUpdate
+        ? `Updating ${appLabel} (keeping saved data)…`
+        : `Installing ${appLabel}…`;
       try {
         await apiCall(client, "/apps/actions", {
           method: "POST",
-          body: { action: "install", plan_id: preview.plan_id },
+          body: { action: isUpdate ? "update" : "install", plan_id: preview.plan_id },
+          timeoutMs: 600_000,
           signal: abortController.signal,
         });
         preflightDialog.close();
-        reportNotice(`Installed ${preview.name || preview.app_id}.`);
+        reportNotice(isUpdate ? `Updated ${appLabel}.` : `Installed ${appLabel}.`);
         currentTab = "installed";
         pendingPublishAppId = null;
         syncFocusTabs();
@@ -872,7 +886,9 @@ export function createAppsPanel({
       } catch (err) {
         statusLine.replaceChildren(
           errorState(err, {
-            fallback: "Could not install this app. Nothing was added to Core Rocko.",
+            fallback: isUpdate
+              ? "Could not update this app. Your existing app and saved data were kept."
+              : "Could not install this app. Nothing was added to Core Rocko.",
             readOnly: false,
           })
         );
@@ -963,20 +979,35 @@ export function createAppsPanel({
     }
   }
 
-  async function runPreflight(payload) {
+  async function runPreflight(payload, triggerBtn = null) {
     if (busy) return;
     busy = true;
+    const prevDisabled = triggerBtn ? triggerBtn.disabled : false;
+    const prevLabel = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "Checking…";
+    }
+    statusBanner.textContent = "Running app pre-flight check…";
+    statusBanner.hidden = false;
     try {
       const res = await apiCall(client, "/apps/actions", {
         method: "POST",
         body: { action: "preflight", ...payload },
+        timeoutMs: 120_000,
         signal: abortController.signal,
       });
       const preview = unwrapResult(res);
+      statusBanner.hidden = true;
+      statusBanner.textContent = "";
       if (!disposed && preview) showPreflightModal(preview);
     } catch (err) {
       reportNotice(err?.message || "Pre-flight check failed.", { isError: true });
     } finally {
+      if (triggerBtn) {
+        triggerBtn.textContent = prevLabel;
+        triggerBtn.disabled = triggerBtn.dataset?.onlineOnly === "true" ? isOffline() : prevDisabled;
+      }
       busy = false;
     }
   }
@@ -1085,7 +1116,7 @@ export function createAppsPanel({
         const installBtn = el("button", "button primary compact", "Preview & install");
         installBtn.type = "button";
         installBtn.addEventListener("click", () =>
-          runPreflight({ source_kind: "bundled", bundled_app_id: b.app_id })
+          runPreflight({ source_kind: "bundled", bundled_app_id: b.app_id }, installBtn)
         );
         row.append(installBtn);
         bWrap.append(row);
@@ -1176,11 +1207,14 @@ export function createAppsPanel({
         return;
       }
       uErr.textContent = "";
-      await runPreflight({
-        source_kind: "github",
-        repo_url: check.url,
-        ref: refInput.value.trim() || undefined,
-      });
+      await runPreflight(
+        {
+          source_kind: "github",
+          repo_url: check.url,
+          ref: refInput.value.trim() || undefined,
+        },
+        uBtn
+      );
     });
     urlCard.append(uForm, uErr);
 
@@ -1293,7 +1327,7 @@ export function createAppsPanel({
       const btn = el("button", "button primary compact", "Preview & install");
       btn.type = "button";
       btn.addEventListener("click", () =>
-        runPreflight({ source_kind: "github", repo_url: item.html_url })
+        runPreflight({ source_kind: "github", repo_url: item.html_url }, btn)
       );
       row.append(info, btn);
       container.append(row);

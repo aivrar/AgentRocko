@@ -4395,3 +4395,56 @@ for (const host of ["windows", "linux", null]) {
     mount.dispose();
   });
 }
+
+
+test("CPU-only host explains CPU fallback for optional GPU presets and names the selected engine for required GPU presets", async () => {
+  const cudaOptionalPreset = preset({
+    preset_id: "local.llama-cpp-stock-cuda",
+    preset_ref: "local.llama-cpp-stock-cuda@1.0.0",
+    display_name: "Local llama.cpp stock CUDA",
+    component_ids: ["inference.llama-cpp.stock-cuda"],
+    selection_capabilities: ["inference.llama-cpp"],
+    model_binding: "caller_supplied"
+  });
+  const sglangRequiredPreset = preset({
+    preset_id: "local.sglang-throughput",
+    preset_ref: "local.sglang-throughput@1.0.0",
+    display_name: "Local SGLang throughput",
+    component_ids: ["inference.sglang"],
+    selection_capabilities: ["inference.sglang"],
+    model_binding: "caller_supplied"
+  });
+  const cpuOnlyFleet = fleetStatus();
+  cpuOnlyFleet.resources.total_resources.vram_bytes_by_device = {};
+  cpuOnlyFleet.resources.reserved_resources.vram_bytes_by_device = {};
+  const h = harness(async (path, { body }) => {
+    if (path !== "/models/fleet") throw new Error(`unexpected ${path}`);
+    if (body.action === "presets") return presets([cudaOptionalPreset, sglangRequiredPreset]);
+    if (body.action === "status") return cpuOnlyFleet;
+    throw new Error(`unexpected action ${body.action}`);
+  });
+  const mount = h.renderers.load();
+  await settle();
+
+  // Optional GPU preset on CPU-only host: explains CPU fallback, does not claim vLLM, manual GPU stays collapsed
+  const manualOptional = descendants(h.workspace).find(
+    (n) => n.tagName === "DETAILS" && n.textContent.startsWith("Manual GPU reservations (advanced)")
+  );
+  assert.ok(manualOptional);
+  assert.equal(manualOptional.open, false);
+  assert.match(h.workspace.textContent, /CPU fallback is available|run on CPU/i);
+  assert.doesNotMatch(h.workspace.textContent, /vLLM requires an explicit stable GPU reservation/);
+
+  // Switch to SGLang (gpuPolicy === "required"): names SGLang (not vLLM) and opens manual GPU reservations
+  const engine = fieldControl(h.workspace, "Engine preset");
+  engine.value = "local.sglang-throughput";
+  engine.dispatch("change");
+  const manualRequired = descendants(h.workspace).find(
+    (n) => n.tagName === "DETAILS" && n.textContent.startsWith("Manual GPU reservations (advanced)")
+  );
+  assert.ok(manualRequired);
+  assert.equal(manualRequired.open, true);
+  assert.match(manualRequired.textContent, /SGLang requires an explicit stable GPU reservation/);
+  assert.doesNotMatch(manualRequired.textContent, /vLLM requires an explicit stable GPU reservation/);
+  mount.dispose();
+});

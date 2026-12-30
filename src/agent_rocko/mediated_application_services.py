@@ -171,8 +171,11 @@ MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES = {
                 "candidate_file",
                 "candidate_search",
                 "candidate_diff",
+                "candidate_provenance",
                 "qualification_log",
                 "promotion_readiness",
+                "review_summary",
+                "baseline",
             }
         ),
         "external_effect": frozenset(

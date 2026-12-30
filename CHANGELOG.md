@@ -5,6 +5,29 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.69] - 2026-12-30 (Wave 7 First-Time User Crash/Install Hardening, Native Guardian & Bootstrapper, Schedules/Goals/Canvas, vLLM/SGLang Stat-Cache, Self-Build & TTS Auth)
+
+### Fixed
+- **Crash-Safe Rocko Apps Updates, GPU Leases, Proxy/CA Forwarding & UI In-Place Updates (`rocko_apps_host.py`, `rocko_apps_venv.py`, `ui/apps-panel.js`, `ui/model-workspaces.js`, `tests/foundation/test_wave7_first_time_user_hardening.py`, `tests/ui/rocko-apps-panel.test.mjs`, `tests/ui/model-workspaces.test.mjs`):**
+  - Added atomic `fsync`'d update transaction journals (`.transactions/<plan_id>.json`) replayed/rolled back before `.staging/` and `.trash/` cleanup on startup, eliminating `data/app.sqlite3` loss on power loss during app updates.
+  - Re-verified target existence, revision, and active jobs under lock after `provision_runtime()` in `update()`, and prevented `shutdown()` from overwriting already-finalized job rows.
+  - Hardened GPU hooks to fail cleanly (`409 apps.gpu_unavailable`) on CPU-only hosts instead of minting fake `cuda:0` leases, resolve `cuda:N` aliases to GPU UUIDs, isolate via `CUDA_VISIBLE_DEVICES=<uuid>`, and expose logical `ROCKO_APP_GPU_DEVICE=cuda:0` + `ROCKO_APP_GPU_UUID`.
+  - Forwarded allowlisted HTTP(S) proxy and corporate CA env vars into `uv`/`pip` Tier-2 provisioning.
+  - Updated `apps-panel.js` to pass `timeoutMs: 600_000` (`120_000` preflight) and expose non-destructive `"Update app (keep data)"` (`action: "update"`) when already installed; tailored CPU-only model guidance in `model-workspaces.js` to `gpuPolicy` and selected engine.
+- **Role Packs `C:` ZIP Import, Ecosystem Packs Recovery/Cancel & Model Hub Durability (`role_packs.py`, `optional_ecosystem_packs.py`, `model_hub.py`):**
+  - Allowed read-only `.rocko-role.zip` imports from `C:` (unblocking single-drive Windows laptops) while keeping all writable state/exports strictly off `C:`.
+  - Added crash recovery from orphaned `.backup-<pack_id>-*` directories, stale staging cleanup, and cooperative `cancel_check` through 2 GiB download/gzip/tar loops in `optional_ecosystem_packs.py`.
+  - Cleaned up orphaned direct-URL transfers/refs on cancel race, added `fsync` before receipt `os.replace`, and waited cleanly after `process.kill()` in `model_hub.py`.
+- **Windows Guardian, Setup Bootstrapper & Unicode Storage Scripts (`native/windows_guardian/src/`, `native/bootstrap/`, `packaging/windows/*.ps1`):**
+  - Enabled primary-install `port`-only `instance.ini` overrides while keeping secondary-copy distro isolation strict, tracked confirmed runtime/model disk attachment to eliminate false `"do not move the portable folder"` warnings on UAC cancel, and validated `attach_core::plain_root` inside `approve_once::register`.
+  - Replaced append-only `installed.tsv` in `AgentRockoSetup.exe` with atomic layer-ID keyed updates + resume layer skip, ancestor free-space probing, recursive directory creation, and `--source` trailing-slash normalization (`setup_bootstrap_test.c`).
+  - Set UTF-8 `[Console]::OutputEncoding` around `wslpath`, switched `diskpart` scripts to UTF-16 LE BOM, and matched all three `WSL_E_*_ALREADY_*` codes in Windows storage PowerShell helpers.
+- **Schedules/Goals, Canvas Preview Lifecycle, vLLM/SGLang Stat-Cache, Self-Build & TTS Worker Auth (`durable_agent_graph.py`, `orchestrator_fabric.py`, `orchestrator_application_services.py`, `canvas_*.py`, `isolated_python_runtime.py`, `inference_model_resolution.py`, `component_application_services.py`, `inference_model_fleet.py`, `application_source_update.py`, `mediated_self_build.py`, `mediated_application_services.py`, `self_build_*.py`, `engines/tts_server/server/`, `tests/foundation/test_wave7_control_plane_and_engines.py`):**
+  - Auto-disabled expired-deadline and terminal-goal/terminal-capsule schedules cleanly, fenced paused/passivated capsules, added bounded `GRAPH_REVISION_MISMATCH` retries, forbade mutating terminal goals, and aligned HTTP `acceptance_check_ids` cap (`256`).
+  - Closed active `CanvasPreviewRuntime` sessions eagerly on canvas deletion or preview-node removal, allowed authorized `preview.close` on detached canvases, and deleted orphaned `canvas_groups` rows on tombstone deletion.
+  - Fixed `.stat-cache.json` persistence when isolated Python runtimes mature after install/in-process cache hits, threaded `cancel_check` through `pack_verify`, and moved slow `runtime_resolver.resolve()` out from under global `InferenceModelFleetManager` locks.
+  - Guarded `None` `end_application_maintenance()` calls, replaced hardcoded `capsule/rocko` actor check, fixed dead `base_root -> repository_root` check in `mediated_self_build.py`, exposed missing read actions on mediated `self_build.manage`, raised the `self_build_tests` file cap (`256 -> 1024`), and propagated `X-AR-Worker-Token` across all TTS/Whisper worker HTTP paths.
+
 ## [0.1.68] - 2026-12-30 (Wave 6 Verification Latency, History Cold-Boot/Warm Perf, GGUF Safety Scanner, Skill Eval Headroom & Local Engine Hardening)
 
 ### Fixed
@@ -338,6 +361,29 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 - **Sub-Sub-Orchestrators & Multi-Level Tree UI (Step F):** Full multi-level nesting (`Master → Sub-Orq → Sub-Sub-Orq → Workers`) with per-capsule isolated event + memory DBs at every depth, ancestor `model_route_ref` inheritance (`resolve_inherited_model_route_ref`), optional local-person `private_to_user` sub-orchestrators, and recursive cycle-guarded `ui/capsule-tree.js`.
 
 ## [Unreleased]
+
+## [0.1.69] - 2026-12-30 (Wave 7 First-Time User Crash/Install Hardening, Native Guardian & Bootstrapper, Schedules/Goals/Canvas, vLLM/SGLang Stat-Cache, Self-Build & TTS Auth)
+
+### Fixed
+- **Crash-Safe Rocko Apps Updates, GPU Leases, Proxy/CA Forwarding & UI In-Place Updates (`rocko_apps_host.py`, `rocko_apps_venv.py`, `ui/apps-panel.js`, `ui/model-workspaces.js`, `tests/foundation/test_wave7_first_time_user_hardening.py`, `tests/ui/rocko-apps-panel.test.mjs`, `tests/ui/model-workspaces.test.mjs`):**
+  - Added atomic `fsync`'d update transaction journals (`.transactions/<plan_id>.json`) replayed/rolled back before `.staging/` and `.trash/` cleanup on startup, eliminating `data/app.sqlite3` loss on power loss during app updates.
+  - Re-verified target existence, revision, and active jobs under lock after `provision_runtime()` in `update()`, and prevented `shutdown()` from overwriting already-finalized job rows.
+  - Hardened GPU hooks to fail cleanly (`409 apps.gpu_unavailable`) on CPU-only hosts instead of minting fake `cuda:0` leases, resolve `cuda:N` aliases to GPU UUIDs, isolate via `CUDA_VISIBLE_DEVICES=<uuid>`, and expose logical `ROCKO_APP_GPU_DEVICE=cuda:0` + `ROCKO_APP_GPU_UUID`.
+  - Forwarded allowlisted HTTP(S) proxy and corporate CA env vars into `uv`/`pip` Tier-2 provisioning.
+  - Updated `apps-panel.js` to pass `timeoutMs: 600_000` (`120_000` preflight) and expose non-destructive `"Update app (keep data)"` (`action: "update"`) when already installed; tailored CPU-only model guidance in `model-workspaces.js` to `gpuPolicy` and selected engine.
+- **Role Packs `C:` ZIP Import, Ecosystem Packs Recovery/Cancel & Model Hub Durability (`role_packs.py`, `optional_ecosystem_packs.py`, `model_hub.py`):**
+  - Allowed read-only `.rocko-role.zip` imports from `C:` (unblocking single-drive Windows laptops) while keeping all writable state/exports strictly off `C:`.
+  - Added crash recovery from orphaned `.backup-<pack_id>-*` directories, stale staging cleanup, and cooperative `cancel_check` through 2 GiB download/gzip/tar loops in `optional_ecosystem_packs.py`.
+  - Cleaned up orphaned direct-URL transfers/refs on cancel race, added `fsync` before receipt `os.replace`, and waited cleanly after `process.kill()` in `model_hub.py`.
+- **Windows Guardian, Setup Bootstrapper & Unicode Storage Scripts (`native/windows_guardian/src/`, `native/bootstrap/`, `packaging/windows/*.ps1`):**
+  - Enabled primary-install `port`-only `instance.ini` overrides while keeping secondary-copy distro isolation strict, tracked confirmed runtime/model disk attachment to eliminate false `"do not move the portable folder"` warnings on UAC cancel, and validated `attach_core::plain_root` inside `approve_once::register`.
+  - Replaced append-only `installed.tsv` in `AgentRockoSetup.exe` with atomic layer-ID keyed updates + resume layer skip, ancestor free-space probing, recursive directory creation, and `--source` trailing-slash normalization (`setup_bootstrap_test.c`).
+  - Set UTF-8 `[Console]::OutputEncoding` around `wslpath`, switched `diskpart` scripts to UTF-16 LE BOM, and matched all three `WSL_E_*_ALREADY_*` codes in Windows storage PowerShell helpers.
+- **Schedules/Goals, Canvas Preview Lifecycle, vLLM/SGLang Stat-Cache, Self-Build & TTS Worker Auth (`durable_agent_graph.py`, `orchestrator_fabric.py`, `orchestrator_application_services.py`, `canvas_*.py`, `isolated_python_runtime.py`, `inference_model_resolution.py`, `component_application_services.py`, `inference_model_fleet.py`, `application_source_update.py`, `mediated_self_build.py`, `mediated_application_services.py`, `self_build_*.py`, `engines/tts_server/server/`, `tests/foundation/test_wave7_control_plane_and_engines.py`):**
+  - Auto-disabled expired-deadline and terminal-goal/terminal-capsule schedules cleanly, fenced paused/passivated capsules, added bounded `GRAPH_REVISION_MISMATCH` retries, forbade mutating terminal goals, and aligned HTTP `acceptance_check_ids` cap (`256`).
+  - Closed active `CanvasPreviewRuntime` sessions eagerly on canvas deletion or preview-node removal, allowed authorized `preview.close` on detached canvases, and deleted orphaned `canvas_groups` rows on tombstone deletion.
+  - Fixed `.stat-cache.json` persistence when isolated Python runtimes mature after install/in-process cache hits, threaded `cancel_check` through `pack_verify`, and moved slow `runtime_resolver.resolve()` out from under global `InferenceModelFleetManager` locks.
+  - Guarded `None` `end_application_maintenance()` calls, replaced hardcoded `capsule/rocko` actor check, fixed dead `base_root -> repository_root` check in `mediated_self_build.py`, exposed missing read actions on mediated `self_build.manage`, raised the `self_build_tests` file cap (`256 -> 1024`), and propagated `X-AR-Worker-Token` across all TTS/Whisper worker HTTP paths.
 
 ## [0.1.68] - 2026-12-30 (Wave 6 Verification Latency, History Cold-Boot/Warm Perf, GGUF Safety Scanner, Skill Eval Headroom & Local Engine Hardening)
 

@@ -342,13 +342,43 @@ fn utf16_with_bom(text: &str) -> Vec<u8> {
     [0xff_u8, 0xfe].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect()
 }
 
+fn validate_install_root(install_root: &Path) -> Result<()> {
+    let Some(text) = install_root.to_str() else {
+        return Err(fail(
+            "Approve once requires a valid UTF-8 local folder path (for example, E:\\AgentRocko)",
+        ));
+    };
+    if super::attach_core::plain_root(text).is_some() {
+        return Ok(());
+    }
+    if text.len() > 240 {
+        return Err(fail(format!(
+            "Approve once requires the installation folder path to be at most 240 UTF-8 bytes (currently {} bytes); move Agent Rocko to a shorter local folder path",
+            text.len()
+        )));
+    }
+    if install_root.parent().is_none() || text.ends_with('\\') {
+        return Err(fail(
+            "Approve once cannot be used from a drive root or a path ending with '\\'; place Agent Rocko in a subfolder (for example, E:\\AgentRocko)",
+        ));
+    }
+    Err(fail(
+        "Approve once requires a plain local folder path (drive letter and ordinary subfolder names; no network share, '\\\\?\\' prefix, '/' or '..')",
+    ))
+}
+
 /// `--guardian-register-attach <sid>`, run elevated behind the one Windows prompt the person answered.
 pub fn register(install_root: &Path, expected_sid: &str, seam: &mut dyn Seam) -> Result<()> {
     let (sid, _) = seam.user().ok_or_else(|| fail("Cannot read this Windows user's identity"))?;
     if sid != expected_sid {
         return Err(fail("Approve once must be set up by the same Windows user who runs Agent Rocko"));
     }
+    validate_install_root(install_root)?;
     let disks = disks(install_root)?;
+    let settings = settings_text(&sid, install_root, &disks);
+    if super::attach_core::parse(settings.as_bytes()).is_none() {
+        return Err(fail("Approve once settings failed validation; nothing was set up"));
+    }
     let base = seam.program_files().ok_or_else(|| fail("Cannot find Program Files"))?.join("Agent Rocko");
     fs::create_dir_all(&base)?;
     if is_link(&base) {
@@ -367,7 +397,7 @@ pub fn register(install_root: &Path, expected_sid: &str, seam: &mut dyn Seam) ->
         let _ = remove_home(&home);
         return Err(fail("The written attach program differs from the one in the guardian; nothing was set up"));
     }
-    fs::write(home.join(SETTINGS_NAME), settings_text(&sid, install_root, &disks))?;
+    fs::write(home.join(SETTINGS_NAME), settings)?;
     let definition = home.join("task.xml");
     let system = windows_seam::system_folder().ok_or_else(|| fail("Cannot find System32"))?;
     fs::write(&definition, utf16_with_bom(&task_xml(&sid, &program, &system)?))?;

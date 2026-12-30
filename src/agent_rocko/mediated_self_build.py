@@ -766,7 +766,7 @@ class MediatedSelfBuildCandidatePreparer:
             while "/" in prefix:
                 prefix = prefix.rsplit("/", 1)[0]
                 base_dirs.add(prefix)
-        base_root = getattr(self.assembler, "base_root", None)
+        base_root = getattr(self.assembler, "repository_root", None)
         for change in changes:
             if change.action == "add" and (
                 change.path in base_hashes

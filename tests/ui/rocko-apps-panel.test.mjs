@@ -367,3 +367,115 @@ test("createAppsPanel isolates Discover/Publish from sticky initialAppId, routes
     globalThis.window = prevWin;
   }
 });
+
+test("apps-panel passes explicit preflight/install/update timeoutMs, shows busy preflight state, and supports non-destructive in-place update", async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  globalThis.document = {
+    documentElement: { dataset: { theme: "midnight" } },
+    createElement: (tag) => new FakeNode(tag),
+  };
+  globalThis.window = {
+    location: { origin: "http://127.0.0.1:10190" },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  try {
+    const calls = [];
+    let releasePreflight = null;
+    let preflightPreview = {
+      app_id: "rocko-daw",
+      name: "Rocko DAW",
+      version: "0.5.0",
+      tier: 2,
+      plan_id: "plan-upd-1",
+      already_installed: true,
+      missing_components: [],
+    };
+    const panel = createAppsPanel({
+      client: {
+        invoke: async (path, opts) => {
+          calls.push({ path, opts });
+          if (path === "/apps") {
+            return {
+              apps: [{ app_id: "rocko-daw", name: "Rocko DAW", version: "0.4.1", tier: 2, enabled: true, status: "ready" }],
+              bundled_apps: [],
+            };
+          }
+          if (path === "/apps/actions" && opts?.body?.action === "preflight") {
+            return await new Promise((resolve) => {
+              releasePreflight = () => resolve(preflightPreview);
+            });
+          }
+          return { ok: true };
+        },
+      },
+      initialTab: "discover",
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const inputs = panel.element.querySelectorAll("input");
+    const urlInput = inputs.find((i) => i.getAttribute("aria-label") === "GitHub repository URL");
+    urlInput.value = "https://github.com/aivrar/rocko-daw";
+    const forms = panel.element.querySelectorAll("form");
+    const checkBtn = findNode(forms[1], (n) => n.tagName === "BUTTON" && n.textContent === "Check app");
+    assert.ok(checkBtn);
+
+    const submitPromise = forms[1].listeners.submit[0]({ preventDefault() {} });
+    // Busy state during preflight
+    assert.equal(checkBtn.disabled, true);
+    assert.equal(checkBtn.textContent, "Checking…");
+    const preflightCall = calls.find((c) => c.opts?.body?.action === "preflight");
+    assert.equal(preflightCall.opts.timeoutMs, 120_000);
+
+    releasePreflight();
+    await submitPromise;
+    assert.equal(checkBtn.disabled, false);
+    assert.equal(checkBtn.textContent, "Check app");
+
+    // When preview.already_installed is true, confirmBtn is enabled as "Update app (keep data)" calling action: "update"
+    const preflightDialog = panel.element.querySelectorAll("dialog")[0];
+    assert.equal(preflightDialog.open, true);
+    const updateBtn = findNode(preflightDialog, (n) => n.tagName === "BUTTON" && n.textContent === "Update app (keep data)");
+    assert.ok(updateBtn);
+    assert.equal(updateBtn.disabled, false);
+
+    await updateBtn.listeners.click[0]();
+    const updateCall = calls.find((c) => c.opts?.body?.action === "update");
+    assert.ok(updateCall);
+    assert.equal(updateCall.opts.body.plan_id, "plan-upd-1");
+    assert.equal(updateCall.opts.timeoutMs, 600_000);
+
+    // Fresh install also uses timeoutMs: 600_000
+    preflightPreview = {
+      app_id: "new-app",
+      name: "New App",
+      version: "1.0.0",
+      tier: 1,
+      plan_id: "plan-inst-2",
+      already_installed: false,
+      missing_components: [],
+    };
+    const discoverTabBtn = findNode(panel.element, (n) => n.tagName === "BUTTON" && n.textContent === "Discover & Wrap");
+    discoverTabBtn.listeners.click[0]();
+    const forms2 = panel.element.querySelectorAll("form");
+    const urlInput2 = panel.element.querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "GitHub repository URL");
+    urlInput2.value = "https://github.com/aivrar/new-app";
+    const sub2 = forms2[1].listeners.submit[0]({ preventDefault() {} });
+    releasePreflight();
+    await sub2;
+    const installBtn = findNode(preflightDialog, (n) => n.tagName === "BUTTON" && n.textContent === "Confirm & install");
+    assert.ok(installBtn);
+    assert.equal(installBtn.disabled, false);
+    await installBtn.listeners.click[0]();
+    const installCall = calls.find((c) => c.opts?.body?.action === "install");
+    assert.ok(installCall);
+    assert.equal(installCall.opts.body.plan_id, "plan-inst-2");
+    assert.equal(installCall.opts.timeoutMs, 600_000);
+
+    panel.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});

@@ -172,6 +172,18 @@ _model_load_tasks: dict[str, asyncio.Task] = {}
 _model_load_states: dict[str, dict] = {}
 
 
+def _worker_auth_headers() -> dict[str, str]:
+    """Return loopback worker authentication headers when configured."""
+    _os_mod = globals().get("os")
+    if _os_mod is None:
+        return {}
+    token = (
+        _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip()
+        or _os_mod.environ.get("AR_WORKER_TOKEN", "").strip()
+    )
+    return {"X-AR-Worker-Token": token} if token else {}
+
+
 def _require_runtime_content_http(model: str) -> dict:
     """Map the shared fail-closed runtime policy to the private HTTP seam."""
 
@@ -213,7 +225,13 @@ def _kill_workers_sync(graceful_timeout: float = 3.0, term_timeout: float = 2.0)
     workers = list(registry.all_workers())
     def request_unload(worker):
         try:
-            request = urllib.request.Request(f"http://127.0.0.1:{worker.port}/unload", method="POST")
+            _auth = globals().get("_worker_auth_headers")
+            headers = _auth() if callable(_auth) else {}
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{worker.port}/unload",
+                method="POST",
+                **({"headers": headers} if headers else {}),
+            )
             urllib.request.urlopen(request, timeout=graceful_timeout).close()
         except (urllib.error.URLError, OSError, ValueError):
             pass
@@ -1061,8 +1079,13 @@ async def unload_worker(worker_id: str):
     if previous_status is None:
         raise HTTPException(status_code=409, detail="Worker is busy or changing state")
     try:
+        _auth = globals().get("_worker_auth_headers")
+        headers = _auth() if callable(_auth) else {}
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(f"http://127.0.0.1:{worker.port}/unload")
+            resp = await client.post(
+                f"http://127.0.0.1:{worker.port}/unload",
+                **({"headers": headers} if headers else {}),
+            )
             resp.raise_for_status()
             result = resp.json() if resp.content else {}
     except (httpx.HTTPError, ValueError) as e:
@@ -1398,7 +1421,12 @@ async def whisper_info():
                 return row
             async with semaphore:
                 try:
-                    response = await client.get(f"http://127.0.0.1:{worker.port}/health")
+                    _auth = globals().get("_worker_auth_headers")
+                    headers = _auth() if callable(_auth) else {}
+                    response = await client.get(
+                        f"http://127.0.0.1:{worker.port}/health",
+                        **({"headers": headers} if headers else {}),
+                    )
                     response.raise_for_status()
                     sizes = response.json().get("loaded_sizes")
                     if not isinstance(sizes, list) or any(s not in WHISPER_AVAILABLE_MODELS for s in sizes):
@@ -1432,8 +1460,13 @@ async def _whisper_size_action(size: str, action: str, worker_id: str):
     if worker is None:
         raise HTTPException(status_code=409, detail="The selected Whisper worker is busy or unavailable; refresh workers")
     try:
+        _auth = globals().get("_worker_auth_headers")
+        headers = _auth() if callable(_auth) else {}
         async with httpx.AsyncClient(timeout=600 if action == "load" else 60) as client:
-            response = await client.post(f"http://127.0.0.1:{worker.port}/whisper/{size}/{action}")
+            response = await client.post(
+                f"http://127.0.0.1:{worker.port}/whisper/{size}/{action}",
+                **({"headers": headers} if headers else {}),
+            )
             response.raise_for_status()
             result = response.json()
             if result.get("size") != size or result.get("status") != action + "ed":
@@ -3411,11 +3444,8 @@ def _generate_srt_in_pipeline(audio_path: Path, job_dir: Path, stem: str,
     worker_job = getattr(worker, "current_job", None) or "srt"
     completed = False
     try:
-        headers = {}
-        _os_mod = globals().get("os")
-        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
-        if worker_token:
-            headers["X-AR-Worker-Token"] = worker_token
+        _auth = globals().get("_worker_auth_headers")
+        headers = _auth() if callable(_auth) else {}
         with httpx.Client(timeout=600.0) as client:
             resp = client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -4064,7 +4094,14 @@ def _infer_via_worker(model: str, text: str, params: dict,
                 def dispatch():
                     nonlocal request_in_flight
                     request_in_flight = True
-                    response = client.post(url, json={"text": text, "params": send_params}, timeout=infer_timeout)
+                    _auth = globals().get("_worker_auth_headers")
+                    headers = _auth() if callable(_auth) else {}
+                    response = client.post(
+                        url,
+                        json={"text": text, "params": send_params},
+                        timeout=infer_timeout,
+                        **({"headers": headers} if headers else {}),
+                    )
                     request_in_flight = False
                     return response
                 return post_with_resource_wait(
@@ -4204,9 +4241,14 @@ def _verify_whisper_via_worker(audio_path: str, expected_text: str,
                 def dispatch():
                     nonlocal request_in_flight
                     request_in_flight = True
-                    response = client.post(f"http://127.0.0.1:{worker.port}/transcribe",
+                    _auth = globals().get("_worker_auth_headers")
+                    headers = _auth() if callable(_auth) else {}
+                    response = client.post(
+                        f"http://127.0.0.1:{worker.port}/transcribe",
                         json={"audio_path": audio_path, "size": whisper_size,
-                              "language": None if not language or language.lower() == "auto" else language})
+                              "language": None if not language or language.lower() == "auto" else language},
+                        **({"headers": headers} if headers else {}),
+                    )
                     request_in_flight = False
                     return response
                 resp = post_with_resource_wait(
@@ -5332,11 +5374,8 @@ async def transcribe_generic(req: TranscribeRequestBody):
     worker_job = getattr(worker, "current_job", None) or "transcribe"
     completed = False
     try:
-        headers = {}
-        _os_mod = globals().get("os")
-        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
-        if worker_token:
-            headers["X-AR-Worker-Token"] = worker_token
+        _auth = globals().get("_worker_auth_headers")
+        headers = _auth() if callable(_auth) else {}
         async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -5408,8 +5447,14 @@ async def _asr_infer(worker, path, settings):
 
     async with asyncio.timeout(600.0), httpx.AsyncClient(timeout=600.0) as client:
         async def post():
-            async with client.stream("POST", f"http://127.0.0.1:{worker.port}/transcribe",
-                    json={"audio_path": str(path), **settings}) as response:
+            _auth = globals().get("_worker_auth_headers")
+            headers = _auth() if callable(_auth) else {}
+            async with client.stream(
+                "POST",
+                f"http://127.0.0.1:{worker.port}/transcribe",
+                json={"audio_path": str(path), **settings},
+                **({"headers": headers} if headers else {}),
+            ) as response:
                 raw = bytearray()
                 maximum = MAX_ASR_RESULT_BYTES if response.status_code == 200 else 4096
                 async for page in response.aiter_bytes(chunk_size=65536):
@@ -5578,11 +5623,8 @@ async def transcribe_upload(
         worker_pid = getattr(getattr(worker, "process", None), "pid", None)
         worker_start_token = getattr(worker, "process_start_token", None)
         worker_job = getattr(worker, "current_job", None) or "transcribe"
-        headers = {}
-        _os_mod = globals().get("os")
-        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
-        if worker_token:
-            headers["X-AR-Worker-Token"] = worker_token
+        _auth = globals().get("_worker_auth_headers")
+        headers = _auth() if callable(_auth) else {}
         async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -5640,11 +5682,8 @@ async def transcribe_voice(filename: str, size: str = "base",
     completed = False
 
     try:
-        headers = {}
-        _os_mod = globals().get("os")
-        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
-        if worker_token:
-            headers["X-AR-Worker-Token"] = worker_token
+        _auth = globals().get("_worker_auth_headers")
+        headers = _auth() if callable(_auth) else {}
         async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",
@@ -6782,11 +6821,8 @@ async def generate_job_srt(job_id: str, req: JobSrtRequest = JobSrtRequest()):
     worker_job = getattr(worker, "current_job", None) or "transcribe"
     completed = False
     try:
-        headers = {}
-        _os_mod = globals().get("os")
-        worker_token = _os_mod.environ.get("AR_TTS_WORKER_TOKEN", "").strip() if _os_mod is not None else ""
-        if worker_token:
-            headers["X-AR-Worker-Token"] = worker_token
+        _auth = globals().get("_worker_auth_headers")
+        headers = _auth() if callable(_auth) else {}
         async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"http://127.0.0.1:{worker.port}/transcribe",

@@ -243,9 +243,9 @@ def _verify_regular_file_in_dir(base_dir, parts: tuple[str, ...]) -> None:
             raise ValueError("Expected nonempty regular payload file")
 
 
-def _inspect_installation(pack_id: str, pack: _Pack, state_root: Path) -> tuple[str, dict | None]:
+def _inspect_pack_directory(directory_path: Path, pack_id: str, pack: _Pack) -> tuple[str, dict | None]:
     try:
-        with open_directory(state_root / _STATE_DIRECTORY / pack_id) as directory:
+        with open_directory(directory_path) as directory:
             with directory.regular_file("install.json") as receipt_file:
                 raw = receipt_file.read(_MAX_RECEIPT_BYTES + 1)
             if len(raw) > _MAX_RECEIPT_BYTES:
@@ -263,6 +263,10 @@ def _inspect_installation(pack_id: str, pack: _Pack, state_root: Path) -> tuple[
     if receipt.get("license_accepted") is True:
         return "ready", receipt
     return "unverified_license", receipt
+
+
+def _inspect_installation(pack_id: str, pack: _Pack, state_root: Path) -> tuple[str, dict | None]:
+    return _inspect_pack_directory(state_root / _STATE_DIRECTORY / pack_id, pack_id, pack)
 
 
 def _probe(pack_id: str, pack: _Pack, state_root: Path) -> dict:
@@ -399,7 +403,16 @@ def _read_bounded_bytes(response, *, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def _download_to_file(url: str, destination: Path, *, timeout_seconds: float, max_bytes: int = _MAX_DOWNLOAD_BYTES) -> tuple[str, int]:
+def _download_to_file(
+    url: str,
+    destination: Path,
+    *,
+    timeout_seconds: float,
+    max_bytes: int = _MAX_DOWNLOAD_BYTES,
+    cancel_check: Callable[[], bool] | None = None,
+) -> tuple[str, int]:
+    if cancel_check is not None and cancel_check():
+        raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
     digest = sha256()
     total = 0
     with _http_open(url, timeout_seconds=timeout_seconds) as response:
@@ -413,6 +426,8 @@ def _download_to_file(url: str, destination: Path, *, timeout_seconds: float, ma
                     raise
         with destination.open("wb") as handle:
             while True:
+                if cancel_check is not None and cancel_check():
+                    raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
                 chunk = response.read(_CHUNK_BYTES)
                 if not chunk:
                     break
@@ -573,13 +588,20 @@ def _atomic_write_receipt(pack_dir: Path, receipt: dict) -> None:
         raise
 
 
-def _safe_extract_tar(archive_path: Path, destination: Path) -> list[Path]:
+def _safe_extract_tar(
+    archive_path: Path,
+    destination: Path,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+) -> list[Path]:
     extracted_files: list[Path] = []
     total_bytes = 0
     member_count = 0
     dest_resolved = destination.resolve()
     with tarfile.open(archive_path, mode="r:*") as archive:
         for member in archive.getmembers():
+            if cancel_check is not None and cancel_check():
+                raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
             member_count += 1
             if member_count > _MAX_ARCHIVE_MEMBERS:
                 raise ValueError("Archive exceeds maximum member count")
@@ -614,6 +636,8 @@ def _safe_extract_tar(archive_path: Path, destination: Path) -> list[Path]:
                 raise ValueError(f"Could not extract archive member: {raw_name}")
             with source, target.open("wb") as out:
                 while True:
+                    if cancel_check is not None and cancel_check():
+                        raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
                     chunk = source.read(_CHUNK_BYTES)
                     if not chunk:
                         break
@@ -833,6 +857,7 @@ def _install_release_pack(
         archive_path,
         timeout_seconds=timeout_seconds,
         max_bytes=_MAX_DOWNLOAD_BYTES,
+        cancel_check=cancel_check,
     )
     _verify_release_sha256(
         release,
@@ -856,6 +881,8 @@ def _install_release_pack(
             extracted_bytes = 0
             with gzip.GzipFile(filename=archive_path, mode="rb") as gz_in, entrypoint_path.open("wb") as out:
                 while True:
+                    if cancel_check is not None and cancel_check():
+                        raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
                     chunk = gz_in.read(_CHUNK_BYTES)
                     if not chunk:
                         break
@@ -870,7 +897,7 @@ def _install_release_pack(
         elif pack.install_method == "github_release_tar":
             unpacked = staging / "dist"
             unpacked.mkdir(parents=True, exist_ok=True)
-            files = _safe_extract_tar(archive_path, unpacked)
+            files = _safe_extract_tar(archive_path, unpacked, cancel_check=cancel_check)
             located = _locate_extracted_binary(files, entrypoint_parts[-1])
             shutil.copy2(located, entrypoint_path)
             shutil.rmtree(unpacked, ignore_errors=True)
@@ -892,6 +919,9 @@ def _install_release_pack(
             "sha256": actual_sha256,
         }
         _atomic_write_receipt(staging, receipt)
+
+        if cancel_check is not None and cancel_check():
+            raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
 
         backup = None
         if pack_dir.exists():
@@ -1114,22 +1144,129 @@ def _install_git_venv_pack(
         raise
 
 
+def _has_pending_pack_artifacts(pack_id: str, root: Path) -> bool:
+    packs_root = root / _STATE_DIRECTORY
+    if packs_root.is_dir() and not packs_root.is_symlink():
+        prefixes = (f".backup-{pack_id}-", f".staging-{pack_id}-")
+        try:
+            for child in packs_root.iterdir():
+                if child.name.startswith(prefixes):
+                    return True
+        except OSError:
+            pass
+    tmp_parent = root / "tmp" / _STATE_DIRECTORY
+    if tmp_parent.is_dir() and not tmp_parent.is_symlink():
+        prefix = f"install-{pack_id}-"
+        try:
+            for child in tmp_parent.iterdir():
+                if child.name.startswith(prefix):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def _recover_pack_artifacts(pack_id: str, pack: _Pack, root: Path) -> None:
+    """Recover newest valid .backup-<pack_id>-* if pack_dir is absent and prune stale staging/backup/tmp dirs.
+
+    Caller MUST hold ``_pack_operation_lock(packs_root, pack_id)``.
+    """
+    packs_root = root / _STATE_DIRECTORY
+    pack_dir = packs_root / pack_id
+    if packs_root.is_dir() and not packs_root.is_symlink():
+        backup_prefix = f".backup-{pack_id}-"
+        staging_prefix = f".staging-{pack_id}-"
+        backups: list[Path] = []
+        stagings: list[Path] = []
+        try:
+            for child in packs_root.iterdir():
+                if child.is_symlink():
+                    continue
+                if child.name.startswith(backup_prefix) and child.is_dir():
+                    backups.append(child)
+                elif child.name.startswith(staging_prefix) and child.is_dir():
+                    stagings.append(child)
+        except OSError:
+            backups = []
+            stagings = []
+
+        def _mtime_key(p: Path) -> tuple[int, str]:
+            try:
+                return (p.lstat().st_mtime_ns, p.name)
+            except OSError:
+                return (0, p.name)
+
+        backups.sort(key=_mtime_key, reverse=True)
+        protected_backups: set[Path] = set()
+        if not pack_dir.exists() and not pack_dir.is_symlink():
+            for candidate in backups:
+                status, _ = _inspect_pack_directory(candidate, pack_id, pack)
+                if status in {"ready", "unverified_license"}:
+                    try:
+                        os.replace(candidate, pack_dir)
+                    except OSError:
+                        protected_backups.add(candidate)
+                        continue
+                    break
+
+        for staged in stagings:
+            shutil.rmtree(staged, ignore_errors=True)
+        for leftover in backups:
+            if not leftover.exists() or leftover in protected_backups:
+                continue
+            if pack_dir.exists():
+                shutil.rmtree(leftover, ignore_errors=True)
+            else:
+                status, _ = _inspect_pack_directory(leftover, pack_id, pack)
+                if status not in {"ready", "unverified_license"}:
+                    shutil.rmtree(leftover, ignore_errors=True)
+
+    tmp_parent = root / "tmp" / _STATE_DIRECTORY
+    if tmp_parent.is_dir() and not tmp_parent.is_symlink():
+        tmp_prefix = f"install-{pack_id}-"
+        try:
+            for child in list(tmp_parent.iterdir()):
+                if not child.is_symlink() and child.is_dir() and child.name.startswith(tmp_prefix):
+                    shutil.rmtree(child, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def _maybe_recover_pack(pack_id: str, pack: _Pack, root: Path) -> None:
+    if not _has_pending_pack_artifacts(pack_id, root):
+        return
+    packs_root = root / _STATE_DIRECTORY
+    try:
+        _assert_no_symlinks_under(root, packs_root / pack_id)
+        with _pack_operation_lock(packs_root, pack_id):
+            _recover_pack_artifacts(pack_id, pack, root)
+    except (RuntimeError, OSError, ValueError):
+        return
+
+
 def list_optional_ecosystem_packs(state_root: Path) -> list[dict]:
     """List the 5 native Core opt-in packs and inspect their local presence off C:."""
     root = local_path(state_root, off_c_drive=True)
-    return [_probe(pack_id, pack, root) for pack_id, pack in _PACKS.items()]
+    results: list[dict] = []
+    for pack_id, pack in _PACKS.items():
+        _maybe_recover_pack(pack_id, pack, root)
+        results.append(_probe(pack_id, pack, root))
+    return results
 
 
 def probe_optional_ecosystem_pack(pack_id: str, state_root: Path) -> dict:
     """Inspect one known pack. An unknown pack ID raises KeyError."""
     pack = _PACKS[pack_id]
-    return _probe(pack_id, pack, local_path(state_root, off_c_drive=True))
+    root = local_path(state_root, off_c_drive=True)
+    _maybe_recover_pack(pack_id, pack, root)
+    return _probe(pack_id, pack, root)
 
 
 def resolve_optional_ecosystem_pack_bin(pack_id: str, state_root: Path) -> Path | None:
     """Return the verified entrypoint path for a ready pack, or None if not ready."""
     pack = _PACKS[pack_id]
     root = local_path(state_root, off_c_drive=True)
+    _maybe_recover_pack(pack_id, pack, root)
     status, receipt = _inspect_installation(pack_id, pack, root)
     if status != "ready" or receipt is None:
         return None
@@ -1165,6 +1302,7 @@ def install_optional_ecosystem_pack(
     _assert_no_symlinks_under(root, pack_dir)
     _assert_no_symlinks_under(root, tmp_parent)
     with _pack_operation_lock(packs_root, pack_id):
+        _recover_pack_artifacts(pack_id, pack, root)
         if cancel_check is not None and cancel_check():
             raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
         work_tmp = tmp_parent / f"install-{pack_id}-{uuid.uuid4().hex}"
@@ -1211,6 +1349,7 @@ def remove_optional_ecosystem_pack(
     pack_dir = packs_root / pack_id
     _assert_no_symlinks_under(root, pack_dir)
     with _pack_operation_lock(packs_root, pack_id):
+        _recover_pack_artifacts(pack_id, pack, root)
         if cancel_check is not None and cancel_check():
             raise EcosystemPackCancelledError("Ecosystem pack operation cancelled")
         if not pack_dir.exists():

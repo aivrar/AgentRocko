@@ -842,7 +842,16 @@ class ModelHubDownloadManager:
         return_code = process.wait()
         process.stdout.close()
         binding = None
+        imported_ref_id: str | None = None
         if direct and return_code == 0 and complete is not None:
+            sha = complete.get("sha256")
+            candidate_ref_id = f"model-hub/{sha}" if isinstance(sha, str) and _SHA256.fullmatch(sha) else None
+            get_ref = getattr(self.artifact_store, "get_reference", None) if self.artifact_store is not None else None
+            had_ref_before = (
+                candidate_ref_id is not None
+                and callable(get_ref)
+                and get_ref(candidate_ref_id) is not None
+            )
             try:
                 binding = self._import_direct(entry, complete)
             except BaseException:
@@ -852,13 +861,21 @@ class ModelHubDownloadManager:
                 except OSError:
                     pass
                 raise
+            if candidate_ref_id is not None and not had_ref_before:
+                imported_ref_id = candidate_ref_id
+        cleanup_cancelled_direct = False
+        public = None
         with self._lock:
             self._processes.pop(download_id, None)
             current = self._downloads.get(download_id)
             if current is None:
-                return
-            if current["status"] == "cancelled" or self._shutdown:
+                cleanup_cancelled_direct = direct
+            elif current["status"] == "cancelled" or self._shutdown:
                 current["status"] = "cancelled"
+                if direct:
+                    cleanup_cancelled_direct = True
+                current["finished_at"] = time.time()
+                public = self._public_entry(current)
             elif return_code == 0 and complete is not None:
                 current["bytes_downloaded"] = complete["bytes_downloaded"]
                 current["sha256"] = complete["sha256"]
@@ -876,14 +893,34 @@ class ModelHubDownloadManager:
                         destination.unlink(missing_ok=True)
                     except OSError:
                         current["last_log"] = {"event": "cleanup_pending", "message": "Verified artifact retained; staging file cleanup could not finish."}
+                current["finished_at"] = time.time()
+                public = self._public_entry(current)
             else:
                 current["status"] = "error"
                 current["error"] = "Download failed; inspect the bounded log tail."
                 last = current.get("last_log") or {}
                 if last.get("event") == "error" and last.get("error_type") == "NotEnoughDiskSpace":
                     current["error"] = str(last.get("message") or "")[:1000]  # storage1: say what is needed
-            current["finished_at"] = time.time()
-            public = self._public_entry(current)
+                current["finished_at"] = time.time()
+                public = self._public_entry(current)
+        if cleanup_cancelled_direct:
+            try:
+                destination.unlink(missing_ok=True)
+            except OSError:
+                pass
+            remove_ref = (
+                getattr(self.artifact_store, "remove_reference", None)
+                if self.artifact_store is not None
+                else None
+            )
+            artifact_id = binding.get("artifact_id") if isinstance(binding, Mapping) else None
+            if imported_ref_id is not None and isinstance(artifact_id, str) and callable(remove_ref):
+                try:
+                    remove_ref(imported_ref_id, expected_artifact_id=artifact_id)
+                except Exception:
+                    pass
+        if public is None:
+            return
         self._emit(
             "INFO" if public["status"] == "complete" else "ERROR",
             "model.hub.download.finished",
@@ -935,8 +972,18 @@ class ModelHubDownloadManager:
         if entry.get("source_kind") == "direct_url":
             body.update(source_kind="direct_url", source_origin=entry["source_origin"], kind=entry["kind"])
         temporary = receipt.with_name(receipt.name + ".tmp")
-        temporary.write_bytes(_canonical(body) + b"\n")
-        os.replace(temporary, receipt)
+        try:
+            with temporary.open("wb") as handle:
+                handle.write(_canonical(body) + b"\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, receipt)
+        except BaseException:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
     def _public_entry(self, entry: Mapping[str, Any]) -> dict[str, Any]:
         log_tail = list(entry.get("log", ()))
@@ -1331,6 +1378,10 @@ class ModelHubDownloadManager:
                 process.wait(timeout=max(0.1, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
                 process.kill()
+                try:
+                    process.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    pass
         drained = 0
         while True:
             try:
@@ -1343,8 +1394,9 @@ class ModelHubDownloadManager:
                     drained += 1
         for _worker in workers:
             self._queue.put_nowait(self._sentinel)
+        join_deadline = time.monotonic() + 5.0
         for worker in workers:
-            worker.join(timeout=max(0.1, deadline - time.monotonic()))
+            worker.join(timeout=max(0.1, join_deadline - time.monotonic()))
         survivors = sum(worker.is_alive() for worker in workers)
         with self._lock:
             self._processes.clear()

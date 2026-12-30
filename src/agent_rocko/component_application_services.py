@@ -175,7 +175,12 @@ class GeneralComponentPackManager(Protocol):
 
     def recover(self) -> Sequence[Mapping[str, Any]]: ...
 
-    def verify(self, component_id: str) -> Mapping[str, Any]: ...
+    def verify(
+        self,
+        component_id: str,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> Mapping[str, Any]: ...
 
     def set_enabled(
         self,
@@ -2464,6 +2469,39 @@ def build_component_application_service_bindings(
                     if action == "pack_install"
                     else _text(payload.get("component_id"), "component_id")
                 )
+                def _verify_pack(target_manager: Any, target_id: str) -> dict[str, Any]:
+                    def _cancel_check() -> bool:
+                        return bool(context.cancelled() or context.deadline_expired())
+
+                    if _cancel_check():
+                        raise ApplicationServiceError(
+                            "components.cancelled",
+                            "Component-pack verification was cancelled",
+                            status=409,
+                        )
+                    verify_fn = target_manager.verify
+                    accepts_cancel = False
+                    try:
+                        params = inspect.signature(verify_fn).parameters
+                        accepts_cancel = "cancel_check" in params or any(
+                            param.kind == inspect.Parameter.VAR_KEYWORD
+                            for param in params.values()
+                        )
+                    except (TypeError, ValueError):
+                        accepts_cancel = False
+                    try:
+                        if accepts_cancel:
+                            return dict(verify_fn(target_id, cancel_check=_cancel_check))
+                        return dict(verify_fn(target_id))
+                    except Exception:
+                        if _cancel_check():
+                            raise ApplicationServiceError(
+                                "components.cancelled",
+                                "Component-pack verification was cancelled",
+                                status=409,
+                            ) from None
+                        raise
+
                 current_releases = getattr(runtime_updates, "latest_releases", None)
                 if component_id is not None and current_releases is not None and current_releases.scopes.selected(component_id) is not None:
                     scopes = current_releases.scopes
@@ -2475,14 +2513,14 @@ def build_component_application_service_bindings(
                     with scopes.selected_pack_manager(component_id, base_manager=pack_manager) as selected_pack:
                         if action == "pack_verify":
                             _fields(payload, {"action", "component_id"})
-                            return dict(selected_pack.verify(component_id))
+                            return _verify_pack(selected_pack, component_id)
                         if action in {"pack_disable", "pack_enable"}:
                             _fields(payload, {"action", "component_id", "operation_id"})
                             return dict(selected_pack.set_enabled(component_id, enabled=action == "pack_enable",
                                 operation_id=_text(payload.get("operation_id"), "operation_id", maximum=128)))
                 if action == "pack_verify":
                     _fields(payload, {"action", "component_id"})
-                    return dict(pack_manager.verify(component_id))
+                    return _verify_pack(pack_manager, component_id)
                 if action in {"pack_disable", "pack_enable"}:
                     _fields(payload, {"action", "component_id", "operation_id"})
                     operation_id = _text(payload.get("operation_id"), "operation_id", maximum=128)

@@ -614,7 +614,10 @@ def test_self_build_manage_read_tool_filters_actions_to_read_only_allowlist(tmp_
         "candidate_file",
         "candidate_search",
         "candidate_diff",
+        "candidate_provenance",
         "qualification_log",
+        "baseline",
+        "review_summary",
         "capabilities",
         "promotion_readiness",
         "status",
@@ -625,7 +628,10 @@ def test_self_build_manage_read_tool_filters_actions_to_read_only_allowlist(tmp_
         assert res["result"]["actions"] == expected
         assert "propose" not in res["result"]["actions"]
         assert "qualify" not in res["result"]["actions"]
-        assert "review_summary" not in res["result"]["actions"]
+        assert "prepare" not in res["result"]["actions"]
+        assert "review_summary" in res["result"]["actions"]
+        assert "candidate_provenance" in res["result"]["actions"]
+        assert "baseline" in res["result"]["actions"]
 
 
 def test_apps_read_bounds_large_app_catalog_for_mediated_models_only(tmp_path):

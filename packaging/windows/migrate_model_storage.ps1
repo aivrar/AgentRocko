@@ -89,8 +89,15 @@ if ($Action -eq 'Preflight') {
     $base = [IO.Path]::GetFullPath($registered[0].BasePath.Replace('\\?\', '')).TrimEnd('\')
     if ($base -ine $root -and -not ([IO.Path]::GetDirectoryName($base) -ieq (Join-Path $root 'guardian-state\wsl-generations') -and
         [IO.Path]::GetFileName($base) -cmatch '^(generation|recovery)-[0-9]+$')) { throw 'AR distro belongs to another installation.' }
-    $linuxRoot = ((& wsl.exe -d $distro -u root --exec wslpath -a $root) -join '').Trim()
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve portable source path.' }
+    $savedOutputEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $linuxRoot = ((& wsl.exe -d $distro -u root --exec wslpath -a $root) -join '').Trim()
+        $wslPathCode = $LASTEXITCODE
+    } finally {
+        [Console]::OutputEncoding = $savedOutputEncoding
+    }
+    if ($wslPathCode -ne 0) { throw 'Cannot resolve portable source path.' }
     $drive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot($storage))
     $budget = $drive.AvailableFreeSpace - [Math]::Max(4GB, [Math]::Min(32GB, $drive.TotalSize * 0.02))
     if ($budget -le 0) { throw 'Backing drive needs more free space for runtime migration.' }
@@ -137,8 +144,15 @@ try {
         . $guardianGate
         Assert-RuntimeStorageGuardian $root
     }
-    $linuxRoot = ((& wsl.exe -d $app.distro -u root --exec wslpath -a $root) -join '').Trim()
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve portable source path.' }
+    $savedOutputEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $linuxRoot = ((& wsl.exe -d $app.distro -u root --exec wslpath -a $root) -join '').Trim()
+        $wslPathCode = $LASTEXITCODE
+    } finally {
+        [Console]::OutputEncoding = $savedOutputEncoding
+    }
+    if ($wslPathCode -ne 0) { throw 'Cannot resolve portable source path.' }
     $volumeScript = if ($VolumeKind -eq 'models') { 'model_volume.py' } else { 'runtime_volume.py' }
     $volumeHelper = "$linuxRoot/packaging/linux/$volumeScript"
     if (-not $previewOnly) {

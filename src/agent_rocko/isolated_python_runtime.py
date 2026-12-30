@@ -44,6 +44,7 @@ _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 _VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,95}\Z")
 _RUNTIME_IDENTITIES_LOCK = threading.Lock()
 _RUNTIME_IDENTITIES_CACHE: dict[tuple[str, str], dict[str, tuple[tuple, str]]] = {}
+_RUNTIME_STAT_CACHE_PERSISTED: dict[tuple[str, str], tuple[str, int]] = {}
 _MAX_RUNTIME_CACHE_ENTRIES = 16
 _STAT_CACHE_MATURITY_NS = 2_000_000_000
 _MAX_RUNTIME_STAT_CACHE_BYTES = 64 * 1024 * 1024
@@ -77,6 +78,10 @@ def _runtime_stat_cache_path(target: Path, entry_id: Any) -> Path | None:
 def delete_runtime_stat_cache(install_root: Path, entry_id: str) -> None:
     """Remove any persisted POSIX stat-identity proof sidecar for an isolated runtime."""
     try:
+        target_runtime = str((Path(install_root) / "components" / entry_id / "runtime").resolve(strict=False))
+        with _RUNTIME_IDENTITIES_LOCK:
+            for key in [k for k in _RUNTIME_STAT_CACHE_PERSISTED if k[0] == target_runtime]:
+                _RUNTIME_STAT_CACHE_PERSISTED.pop(key, None)
         directory = Path(install_root) / ".isolated-runtime-receipts"
         if directory.is_symlink() or not directory.is_dir():
             return
@@ -86,6 +91,13 @@ def delete_runtime_stat_cache(install_root: Path, entry_id: str) -> None:
 
 
 def _delete_runtime_stat_cache_for_target(target: Path, lock: Mapping) -> None:
+    try:
+        target_runtime = str((target / "runtime").resolve(strict=False))
+        with _RUNTIME_IDENTITIES_LOCK:
+            for key in [k for k in _RUNTIME_STAT_CACHE_PERSISTED if k[0] == target_runtime]:
+                _RUNTIME_STAT_CACHE_PERSISTED.pop(key, None)
+    except OSError:
+        pass
     cache_path = _runtime_stat_cache_path(target, lock.get("entry_id"))
     if cache_path is None:
         return
@@ -178,24 +190,24 @@ def _save_runtime_stat_cache(
     identities: Mapping[str, tuple[tuple, str]],
     hash_started_ns: int,
     previous_files: Mapping[str, Any] | None = None,
-) -> None:
+) -> tuple[bool, int]:
     if not _use_stat_identity_cache():
-        return
+        return False, 0
     cache_path = _runtime_stat_cache_path(target, lock.get("entry_id"))
     if cache_path is None:
-        return
+        return False, 0
     root = target / "runtime"
     receipts_dir = cache_path.parent
     try:
         if root.is_symlink() or not root.is_dir() or receipts_dir.is_symlink():
-            return
+            return False, 0
         receipts_dir.mkdir(exist_ok=True, mode=0o700)
         if receipts_dir.is_symlink() or not receipts_dir.is_dir():
-            return
+            return False, 0
         root_stat = root.lstat()
         receipts_stat = receipts_dir.lstat()
         if receipts_stat.st_dev != root_stat.st_dev:
-            return
+            return False, 0
         cutoff_ns = hash_started_ns - _STAT_CACHE_MATURITY_NS
         files_map: dict[str, list[Any]] = {}
         for rel, (key, digest) in sorted(identities.items()):
@@ -213,9 +225,9 @@ def _save_runtime_stat_cache(
                 ]
         if not files_map:
             cache_path.unlink(missing_ok=True)
-            return
-        if previous_files is not None and previous_files == files_map:
-            return
+            return False, 0
+        if previous_files is not None and previous_files == files_map and cache_path.is_file():
+            return True, len(files_map)
         payload = (
             json.dumps(
                 {
@@ -232,7 +244,7 @@ def _save_runtime_stat_cache(
             + "\n"
         ).encode("utf-8")
         if len(payload) > _MAX_RUNTIME_STAT_CACHE_BYTES:
-            return
+            return False, 0
         from .component_transaction import _fsync_directory
         descriptor, name = tempfile.mkstemp(prefix=".stat-cache-", dir=receipts_dir)
         temporary = Path(name)
@@ -245,10 +257,11 @@ def _save_runtime_stat_cache(
                 os.chmod(temporary, 0o600)
             os.replace(temporary, cache_path)
             _fsync_directory(receipts_dir)
+            return True, len(files_map)
         finally:
             temporary.unlink(missing_ok=True)
     except OSError:
-        return
+        return False, 0
 
 
 def _relative(value: Any) -> str:
@@ -481,8 +494,17 @@ def verify_runtime(target: Path, lock: Mapping, *, cached: Mapping | None = None
             or manifest["packages"] != lock["isolated_runtime"]["packages"]):
         _delete_runtime_stat_cache_for_target(target, lock)
         raise ComponentDriverError("isolated runtime manifest differs from its qualified inputs")
-    use_process_cache = cached is None and _use_stat_identity_cache()
-    cache_key = (str(root.resolve()), lock_sha256) if use_process_cache else None
+    stat_cache_enabled = _use_stat_identity_cache()
+    use_process_cache = cached is None and stat_cache_enabled
+    # Explicit cached={} (install/recovery) forces full-byte hashing and skips sidecar
+    # reads/writes inside verify_runtime. Non-empty caller caches (e.g. resolver in-process
+    # cache) still seed .stat-cache.json once files mature (>= 2s old) if missing on disk.
+    persist_stat_cache = stat_cache_enabled and (cached is None or bool(cached))
+    cache_key = (
+        (str(root.resolve()), lock_sha256)
+        if (use_process_cache or persist_stat_cache)
+        else None
+    )
     effective_cached = cached
     loaded_sidecar_files: dict[str, list[Any]] | None = None
     hash_started_ns = time.time_ns()
@@ -505,38 +527,62 @@ def verify_runtime(target: Path, lock: Mapping, *, cached: Mapping | None = None
             cancellation_requested=cancellation_requested, deadline=deadline)
     except BaseException:
         if not (cancellation_requested() or time.monotonic() >= deadline):
-            if use_process_cache and cache_key is not None:
+            if cache_key is not None:
                 with _RUNTIME_IDENTITIES_LOCK:
                     _RUNTIME_IDENTITIES_CACHE.pop(cache_key, None)
+                    _RUNTIME_STAT_CACHE_PERSISTED.pop(cache_key, None)
             _delete_runtime_stat_cache_for_target(target, lock)
         raise
     if observed != manifest["tree"]:
-        if use_process_cache and cache_key is not None:
+        if cache_key is not None:
             with _RUNTIME_IDENTITIES_LOCK:
                 _RUNTIME_IDENTITIES_CACHE.pop(cache_key, None)
+                _RUNTIME_STAT_CACHE_PERSISTED.pop(cache_key, None)
         _delete_runtime_stat_cache_for_target(target, lock)
         raise ComponentDriverError("isolated runtime installed files failed integrity verification")
     if _digest_file(manifest_path, max_bytes=MAX_MANIFEST_BYTES,
             cancellation_requested=cancellation_requested, deadline=deadline) != manifest_sha256:
-        if use_process_cache and cache_key is not None:
+        if cache_key is not None:
             with _RUNTIME_IDENTITIES_LOCK:
                 _RUNTIME_IDENTITIES_CACHE.pop(cache_key, None)
+                _RUNTIME_STAT_CACHE_PERSISTED.pop(cache_key, None)
         _delete_runtime_stat_cache_for_target(target, lock)
         raise ComponentDriverError("isolated runtime manifest changed during verification")
-    if use_process_cache and cache_key is not None:
+    if persist_stat_cache and cache_key is not None:
+        cache_path = _runtime_stat_cache_path(target, lock.get("entry_id"))
         with _RUNTIME_IDENTITIES_LOCK:
             if len(_RUNTIME_IDENTITIES_CACHE) >= _MAX_RUNTIME_CACHE_ENTRIES and cache_key not in _RUNTIME_IDENTITIES_CACHE:
                 _RUNTIME_IDENTITIES_CACHE.pop(next(iter(_RUNTIME_IDENTITIES_CACHE)))
             _RUNTIME_IDENTITIES_CACHE[cache_key] = identities
-        _save_runtime_stat_cache(
-            target,
-            lock,
-            lock_sha256=lock_sha256,
-            manifest_sha256=manifest_sha256,
-            identities=identities,
-            hash_started_ns=hash_started_ns,
-            previous_files=loaded_sidecar_files,
-        )
+            already_persisted = (
+                _RUNTIME_STAT_CACHE_PERSISTED.get(cache_key)
+                == (manifest_sha256, len(identities))
+            )
+        if not (already_persisted and cache_path is not None and cache_path.is_file()):
+            saved, saved_count = _save_runtime_stat_cache(
+                target,
+                lock,
+                lock_sha256=lock_sha256,
+                manifest_sha256=manifest_sha256,
+                identities=identities,
+                hash_started_ns=hash_started_ns,
+                previous_files=loaded_sidecar_files,
+            )
+            with _RUNTIME_IDENTITIES_LOCK:
+                if saved and saved_count == len(identities):
+                    if (
+                        len(_RUNTIME_STAT_CACHE_PERSISTED) >= _MAX_RUNTIME_CACHE_ENTRIES
+                        and cache_key not in _RUNTIME_STAT_CACHE_PERSISTED
+                    ):
+                        _RUNTIME_STAT_CACHE_PERSISTED.pop(
+                            next(iter(_RUNTIME_STAT_CACHE_PERSISTED))
+                        )
+                    _RUNTIME_STAT_CACHE_PERSISTED[cache_key] = (
+                        manifest_sha256,
+                        saved_count,
+                    )
+                else:
+                    _RUNTIME_STAT_CACHE_PERSISTED.pop(cache_key, None)
     return {"manifest_sha256": manifest_sha256,
             "file_count": len(observed["files"]), "total_bytes": observed["total_bytes"]}, identities
 

@@ -2683,7 +2683,7 @@ def build_orchestrator_application_service_bindings(
                     acceptance_check_ids=_array(
                         payload.get("acceptance_check_ids"),
                         "acceptance_check_ids",
-                        maximum=512,
+                        maximum=256,
                     ),
                     deadline_at_ns=(
                         None
@@ -2725,7 +2725,7 @@ def build_orchestrator_application_service_bindings(
                     acceptance_check_ids=_array(
                         payload.get("acceptance_check_ids"),
                         "acceptance_check_ids",
-                        maximum=512,
+                        maximum=256,
                     ),
                     deadline_at_ns=(
                         None

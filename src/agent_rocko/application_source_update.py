@@ -467,7 +467,8 @@ class ApplicationSourceUpdates:
     def request(self, context, candidate_id, checkpoint_id):
         candidate_id, checkpoint_id = identifier(candidate_id), identifier(checkpoint_id)
         actor = context.principal.principal_id
-        if not context.principal.authenticated or not (actor in {'user', 'capsule/rocko'}
+        master_actor = f"capsule/{getattr(self.fabric, 'master_capsule_id', 'rocko')}"
+        if not context.principal.authenticated or not (actor in {'user', master_actor}
                 or actor.startswith('first-party-ui:')):
             raise PermissionError('Only the user or main Rocko can request an application restart')
         if actor.startswith('first-party-ui:'):
@@ -564,7 +565,8 @@ class ApplicationSourceUpdates:
             if any(e.event_type in {'model.execution.cancelled', 'chat.turn.cancelled'} for e in events):
                 row.update(state='cancelled', notice_settled=True)
                 self._save(row)
-                registry.end_application_maintenance()
+                if registry is not None:
+                    registry.end_application_maintenance()
                 self._holder = None
                 return False
             if not any(e.event_type in {'model.execution.completed', 'model.execution.failed'} for e in events):
@@ -758,7 +760,9 @@ class ApplicationSourceUpdates:
                         row['cancel_notice'] = True
                     row['state'] = 'cancelled'
                     self._save(row)
-                    self.fabric._application_services.end_application_maintenance()
+                    registry = self.fabric._application_services
+                    if registry is not None:
+                        registry.end_application_maintenance()
                     delivery = getattr(self.workflow, 'delivery', None)
                     wake = getattr(delivery, 'wake', None)
                     if callable(wake):
@@ -798,7 +802,9 @@ class ApplicationSourceUpdates:
             return True
         finally:
             if not ok:
-                self.fabric._application_services.end_application_maintenance()
+                registry = self.fabric._application_services
+                if registry is not None:
+                    registry.end_application_maintenance()
                 delivery = getattr(self.workflow, 'delivery', None)
                 if delivery is not None:
                     delivery.wake()

@@ -80,8 +80,15 @@ try {
     if ($LASTEXITCODE -ne 0 -or $installedBuild -cne $guardianStatus.active_build_id) {
         throw 'Guardian and Linux runtime differ; complete runtime replacement before updating source.'
     }
-    $linuxSource = (& wsl.exe -d $app.distro -u root --exec wslpath -a $source)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve source inside AR Linux.' }
+    $savedOutputEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $linuxSource = (& wsl.exe -d $app.distro -u root --exec wslpath -a $source)
+        $wslPathCode = $LASTEXITCODE
+    } finally {
+        [Console]::OutputEncoding = $savedOutputEncoding
+    }
+    if ($wslPathCode -ne 0) { throw 'Could not resolve source inside AR Linux.' }
     $linuxSource = ($linuxSource -join '').Trim()
     $arguments = @('-d', $app.distro, '-u', 'root', '--exec', '/usr/local/bin/python3.14', '-I', '-B',
         "$linuxSource/packaging/linux/update_application_source.py", $Action.ToLowerInvariant())

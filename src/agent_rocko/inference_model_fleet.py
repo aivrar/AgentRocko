@@ -1634,13 +1634,13 @@ class InferenceModelFleetManager:
             self._record_command(idempotency_key, "load", request_sha256, response)
         return response
 
-    def _claim_native_runtime_use(self, record, configuration, runtime):
-        # Caller holds both fleet locks. Save the exact cleanup identity before
+    def _prepare_native_runtime_use(self, record, configuration, runtime):
+        # Caller holds both fleet locks. Persist the exact cleanup identity before
         # claiming files and before any child can start.
         if runtime.native_component_root is None:
             if record.get("native_runtime_use") is not None:
                 raise InferenceModelFleetConflict("native runtime use lost its installed root")
-            return
+            return None
         use = record.get("native_runtime_use")
         if use is None:
             use = new_native_runtime_use(runtime, configuration)
@@ -1649,7 +1649,32 @@ class InferenceModelFleetManager:
         if (use["install_root"] != str(runtime.native_component_root)
                 or use["component_id"] != runtime.component_id):
             raise InferenceModelFleetConflict("native runtime use location differs")
-        claim_native_runtime_use(use, lambda: self.runtime_resolver.resolve(configuration).runtime_identity_sha256)
+        return use
+
+    def _commit_native_runtime_use_claim(self, use, configuration, *, cancel_check=None):
+        # Runs under the per-component native use lock without requiring global fleet locks.
+        def _verify_identity() -> str:
+            if cancel_check is not None and cancel_check():
+                raise InferenceModelFleetError("model startup was cancelled during native runtime claim")
+            try:
+                if cancel_check is not None and _accepts_cancel_check(self.runtime_resolver.resolve):
+                    resolved = self.runtime_resolver.resolve(configuration, cancel_check=cancel_check)
+                else:
+                    resolved = self.runtime_resolver.resolve(configuration)
+            except InferenceModelResolutionError:
+                if cancel_check is not None and cancel_check():
+                    raise InferenceModelFleetError("model startup was cancelled during native runtime claim") from None
+                raise
+            return resolved.runtime_identity_sha256
+
+        claim_native_runtime_use(use, _verify_identity)
+
+    def _claim_native_runtime_use(self, record, configuration, runtime, *, cancel_check=None):
+        # Preserves direct call compatibility while threading optional cancellation.
+        use = self._prepare_native_runtime_use(record, configuration, runtime)
+        if use is None:
+            return
+        self._commit_native_runtime_use_claim(use, configuration, cancel_check=cancel_check)
 
     @_track_loading
     def load(
@@ -1757,7 +1782,12 @@ class InferenceModelFleetManager:
                             "resolved runtime, model or draft proof differs from the loaded instance; "
                             "release that instance before loading the reviewed model"
                         )
-                    self._claim_native_runtime_use(existing, configuration, runtime)
+                    if resolve_cancel is not None and _accepts_cancel_check(self._claim_native_runtime_use):
+                        self._claim_native_runtime_use(
+                            existing, configuration, runtime, cancel_check=resolve_cancel
+                        )
+                    else:
+                        self._claim_native_runtime_use(existing, configuration, runtime)
                     start_supervisor = configuration.instance_id not in self._supervisors
                     if start_supervisor and configuration.instance_id in self._ready_starts:
                         raise InferenceModelFleetConflict("model instance is currently starting")
@@ -1819,7 +1849,20 @@ class InferenceModelFleetManager:
             with self._lock, self._process_lock():
                 if self._get_record(configuration.instance_id) != record:
                     raise InferenceModelFleetConflict("model route changed before native runtime claim")
-                self._claim_native_runtime_use(record, configuration, runtime)
+                use = self._prepare_native_runtime_use(record, configuration, runtime)
+            if use is not None:
+                if resolve_cancel is not None and resolve_cancel():
+                    raise InferenceModelFleetError(
+                        "model startup was cancelled before native runtime claim"
+                    )
+                self._commit_native_runtime_use_claim(
+                    use, configuration, cancel_check=resolve_cancel
+                )
+                with self._lock, self._process_lock():
+                    if self._get_record(configuration.instance_id) != record:
+                        raise InferenceModelFleetConflict(
+                            "model route changed during native runtime claim"
+                        )
             self._add_artifact_reference(
                 configuration, created_at_ns=record["created_at_ns"]
             )

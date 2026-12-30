@@ -495,7 +495,7 @@ def build_canvas_application_service_bindings(
                         "viewport",
                     },
                 )
-                return authority.apply(
+                receipt = authority.apply(
                     payload["canvas_id"],
                     expected_revision=_integer(
                         payload["expected_revision"], "expected_revision", minimum=1
@@ -511,7 +511,26 @@ def build_canvas_application_service_bindings(
                     remove_group_ids=payload.get("remove_group_ids", ()),
                     name=_optional_text(payload.get("name"), "name"),
                     viewport=payload.get("viewport"),
-                ).as_dict()
+                )
+                if (
+                    previews is not None
+                    and (payload.get("remove_node_ids") or payload.get("upsert_nodes"))
+                    and previews.has_sessions_for_canvas(receipt.canvas_id)
+                ):
+                    try:
+                        updated_canvas = authority.read(
+                            receipt.canvas_id,
+                            principal_id=context.principal.principal_id,
+                        )
+                        attached = {
+                            node.reference_id
+                            for node in updated_canvas.nodes
+                            if node.node_kind == "artifact" and node.reference_id is not None
+                        }
+                        previews.close_unattached_for_canvas(receipt.canvas_id, attached)
+                    except Exception:
+                        pass
+                return receipt.as_dict()
             if action == "transition":
                 _require_fields(
                     payload,
@@ -525,7 +544,7 @@ def build_canvas_application_service_bindings(
                     },
                     optional={"confirmation"},
                 )
-                return authority.transition_lifecycle(
+                receipt = authority.transition_lifecycle(
                     payload["canvas_id"],
                     lifecycle=payload["lifecycle"],
                     expected_revision=_integer(
@@ -537,7 +556,10 @@ def build_canvas_application_service_bindings(
                     confirmation=_optional_text(
                         payload.get("confirmation"), "confirmation"
                     ),
-                ).as_dict()
+                )
+                if previews is not None and receipt.lifecycle == "deleted":
+                    previews.close_for_canvas(receipt.canvas_id)
+                return receipt.as_dict()
             raise ValueError("Canvas manage action is unsupported")
         except ApplicationServiceError:
             raise

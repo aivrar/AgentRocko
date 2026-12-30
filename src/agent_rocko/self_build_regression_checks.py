@@ -462,7 +462,7 @@ def _candidate_test_files(root=Path("/candidate/src/agent_rocko/self_build_tests
     total = 0
     with os.scandir(root) as entries:
         for index, entry in enumerate(entries, 1):
-            if index > 512:
+            if index > 2048:
                 raise ValueError("candidate regression directory exceeds entry bound")
             path = root / entry.name
             status = entry.stat(follow_symlinks=False)
@@ -479,8 +479,8 @@ def _candidate_test_files(root=Path("/candidate/src/agent_rocko/self_build_tests
                     raise ValueError("candidate regression file exceeds its bound")
                 files.append(path)
                 total += status.st_size
-                # Source164 / Burst3: grew past 70 modules; 256 files / 4 MiB keeps generous headroom while the 90 s run bounds execution.
-                if len(files) > 256 or total > 4 * 1024 * 1024:
+                # Wave 7: raised from 256 files / 4 MiB to 1024 files / 16 MiB to keep ample headroom.
+                if len(files) > 1024 or total > 16 * 1024 * 1024:
                     raise ValueError("candidate regressions exceed aggregate bounds")
     if not files:
         raise ValueError("candidate requires a direct src/agent_rocko/self_build_tests/test_*.py regression file")

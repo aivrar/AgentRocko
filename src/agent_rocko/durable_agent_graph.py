@@ -1635,6 +1635,17 @@ class DurableAgentGraphAuthority:
     ) -> DurableAgentGraphResult:
         if not isinstance(goal, AgentGoal):
             raise TypeError("goal must be an AgentGoal")
+
+        def _check_goal_mutable(state: AgentGraphSnapshot) -> None:
+            existing = next(
+                (item for item in state.goals if item.goal_id == goal.goal_id),
+                None,
+            )
+            if existing is not None and existing.state in {"completed", "cancelled"}:
+                raise DurableAgentGraphConflict(
+                    "completed or cancelled goals cannot be updated"
+                )
+
         return self._commit(
             command_id=command_id,
             event_type="agent_graph.goal_updated",
@@ -1643,6 +1654,7 @@ class DurableAgentGraphAuthority:
                 "expected_goal_revision": expected_goal_revision,
                 "goal": goal.as_dict(),
             },
+            _check_state=_check_goal_mutable,
         )
 
     def create_schedule(
@@ -1652,6 +1664,18 @@ class DurableAgentGraphAuthority:
         expected_graph_revision: int,
         command_id: str,
     ) -> DurableAgentGraphResult:
+        def _check_goal_accepts_schedule(state: AgentGraphSnapshot) -> None:
+            if not schedule.enabled:
+                return
+            goal = next(
+                (item for item in state.goals if item.goal_id == schedule.goal_id),
+                None,
+            )
+            if goal is not None and goal.state in {"completed", "cancelled"}:
+                raise DurableAgentGraphConflict(
+                    "cannot create an enabled schedule for a completed or cancelled goal"
+                )
+
         return self._commit(
             command_id=command_id,
             event_type="agent_graph.schedule_created",
@@ -1659,6 +1683,7 @@ class DurableAgentGraphAuthority:
                 "expected_graph_revision": expected_graph_revision,
                 "schedule": schedule.as_dict(),
             },
+            _check_state=_check_goal_accepts_schedule,
         )
 
     def advance_schedule(
@@ -1809,6 +1834,19 @@ class DurableAgentGraphAuthority:
     ) -> DurableAgentGraphResult:
         if not isinstance(schedule, AgentSchedule):
             raise TypeError("schedule must be an AgentSchedule")
+
+        def _check_goal_accepts_schedule(state: AgentGraphSnapshot) -> None:
+            if not schedule.enabled:
+                return
+            goal = next(
+                (item for item in state.goals if item.goal_id == schedule.goal_id),
+                None,
+            )
+            if goal is not None and goal.state in {"completed", "cancelled"}:
+                raise DurableAgentGraphConflict(
+                    "cannot enable a schedule for a completed or cancelled goal"
+                )
+
         return self._commit(
             command_id=command_id,
             event_type="agent_graph.schedule_updated",
@@ -1817,6 +1855,7 @@ class DurableAgentGraphAuthority:
                 "expected_schedule_revision": expected_schedule_revision,
                 "schedule": schedule.as_dict(),
             },
+            _check_state=_check_goal_accepts_schedule,
         )
 
     def enqueue_message(
@@ -1864,6 +1903,14 @@ class DurableAgentGraphAuthority:
                     None,
                 )
                 if target_box is not None:
+                    created_at_ms = created_at_ns // 1_000_000
+                    deadline_at_ms = (
+                        None if deadline_at_ns is None else deadline_at_ns // 1_000_000
+                    )
+                    if deadline_at_ms is not None and deadline_at_ms <= created_at_ms:
+                        raise DurableAgentGraphConflict(
+                            "mailbox enqueue rejected: deadline_expired"
+                        )
                     candidate_msg = AgentMailboxMessage(
                         schema_version=RETAINED_AGENT_SCHEMA_VERSION,
                         message_id=message_id,
@@ -1873,10 +1920,8 @@ class DurableAgentGraphAuthority:
                         visibility=visibility,
                         state="queued",
                         sequence=target_box.next_sequence,
-                        created_at_ms=created_at_ns // 1_000_000,
-                        deadline_at_ms=(
-                            None if deadline_at_ns is None else deadline_at_ns // 1_000_000
-                        ),
+                        created_at_ms=created_at_ms,
+                        deadline_at_ms=deadline_at_ms,
                         payload=payload,
                         artifact_refs=tuple(artifact_refs),
                     )

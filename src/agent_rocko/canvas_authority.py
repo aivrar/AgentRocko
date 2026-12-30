@@ -2086,6 +2086,9 @@ class CanvasAuthority:
                                 ),
                             )
                         connection.execute(
+                            "DELETE FROM canvas_groups WHERE canvas_id=?", (canvas_id,)
+                        )
+                        connection.execute(
                             "DELETE FROM canvas_nodes WHERE canvas_id=?", (canvas_id,)
                         )
                     connection.execute(

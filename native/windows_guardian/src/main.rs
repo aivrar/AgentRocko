@@ -451,12 +451,22 @@ fn load_wsl_config(state_root: &Path) -> Result<Option<WslDistroConfig>> {
     let settings = instance::load(state_root)?;
     recover_atomic_file(&path)?;
     if !path.exists() {
-        if settings.is_some() { return Err(fail("Per-copy Linux identity is missing; use Create another copy")); }
+        if settings.as_ref().is_some_and(|value| value.distro.is_some()) {
+            return Err(fail("Per-copy Linux identity is missing; use Create another copy"));
+        }
         return Ok(None);
     }
     let config = parse_wsl_config(&read_bounded(&path, 1024)?)?;
-    if settings.is_some_and(|value| value.distro != config.distro_name) {
-        return Err(fail("Instance settings differ from this copy's Linux identity; create a separate copy instead"));
+    if let Some(value) = settings {
+        match value.distro.as_deref() {
+            Some(distro) if distro != config.distro_name => {
+                return Err(fail("Instance settings differ from this copy's Linux identity; create a separate copy instead"));
+            }
+            None if config.distro_name != AGENT_ROCKO_WSL_DISTRO => {
+                return Err(fail("Port-only instance.ini is only supported on the primary installation; secondary copies require name, distro and port"));
+            }
+            _ => {}
+        }
     }
     Ok(Some(config))
 }
@@ -1974,9 +1984,11 @@ fn launch_runtime(
     let output = File::create(log)?;
     command.stdout(Stdio::from(output.try_clone()?)).stderr(Stdio::from(output));
     command.env_remove("AGENT_ROCKO_INSTANCE_NAME").env_remove("AGENT_ROCKO_INSTANCE_DISTRO");
-    if let Some(settings) = instance::load(state_root)? {
-        command.env("AGENT_ROCKO_INSTANCE_NAME", settings.name)
-            .env("AGENT_ROCKO_INSTANCE_DISTRO", settings.distro);
+    if let Some(settings) = instance::load(state_root)?
+        && let (Some(name), Some(distro)) = (settings.name, settings.distro)
+    {
+        command.env("AGENT_ROCKO_INSTANCE_NAME", name)
+            .env("AGENT_ROCKO_INSTANCE_DISTRO", distro);
     }
     command.env_remove("AGENT_ROCKO_COPY_DISTRO");
     if let Some(config) = load_wsl_config(state_root)? {
@@ -3007,6 +3019,46 @@ fn run_and_shrink(install_root: &Path, state_root: &Path, arguments: &[String], 
     Ok(code)
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct AttachedStorage {
+    model: bool,
+    runtime: bool,
+}
+
+impl AttachedStorage {
+    const fn any(self) -> bool {
+        self.model || self.runtime
+    }
+}
+
+fn attach_storage_with(
+    attached: &mut AttachedStorage,
+    mut prepare_model: impl FnMut() -> Result<()>,
+    mut attach_runtime: impl FnMut(&mut bool) -> Result<()>,
+    mut bind_model: impl FnMut() -> Result<()>,
+) -> Result<()> {
+    prepare_model()?;
+    attached.model = true;
+    attach_runtime(&mut attached.runtime)?;
+    bind_model()?;
+    Ok(())
+}
+
+fn cleanup_attached_storage_with(
+    attached: AttachedStorage,
+    mut detach_model: impl FnMut() -> Result<()>,
+    mut detach_runtime: impl FnMut() -> Result<()>,
+    mut terminate: impl FnMut() -> Result<()>,
+) -> Result<()> {
+    if !attached.any() {
+        return Ok(());
+    }
+    let detached = if attached.model { detach_model() } else { Ok(()) };
+    let runtime_detached = if attached.runtime { detach_runtime() } else { Ok(()) };
+    let terminated = terminate();
+    detached.and(runtime_detached).and(terminated)
+}
+
 fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String], shrink_plan: &mut Option<shrink::Plan>)
     -> Result<u8> {
     let config = load_wsl_config(state_root)?;
@@ -3018,15 +3070,15 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String], sh
     }
     // GC: with an option on, a look at what Windows holds, for AR's Settings. Both off: nothing.
     options::confirm_at_start(install_root, state_root, &mut windows_seam::Real);
-    let mut model_attached = false;
+    let mut attached = AttachedStorage::default();
     let windowed = config.is_some();
     let mut fresh_try = None;
-    let result = run_guardian_inner(install_root, state_root, arguments, &mut model_attached, &mut feedback,
+    let result = run_guardian_inner(install_root, state_root, arguments, &mut attached, &mut feedback,
         &mut fresh_try);
     feedback.take();
     let clean_close = matches!(result, Ok(0));
     if matches!(&result, Err(error) if error.1 == ErrorKind::Unconfirmed) { return result; }
-    let cleanup = if model_attached {
+    let cleanup = if attached.any() {
         config.map_or(Ok(()), |config| {
             let _feedback = startup_status::Status::show("Closing Agent Rocko", "Releasing model storage and Linux");
             // Automatic shrink: each disk is trimmed and measured while Linux still runs; the shrink waits for the end.
@@ -3037,16 +3089,22 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String], sh
             }
             let measure_ms = measure_started.elapsed().as_millis();
             let cleanup_started = Instant::now();
-            let detached = model_volume::detach(install_root, &config);
-            let runtime_detached = runtime_volume::detach(install_root, &config);
-            let detached_ms = cleanup_started.elapsed().as_millis();
-            let terminated = terminate_wsl(&config, state_root);
+            let mut detached_ms = 0_u128;
+            let cleaned = cleanup_attached_storage_with(
+                attached,
+                || model_volume::detach(install_root, &config),
+                || runtime_volume::detach(install_root, &config),
+                || {
+                    detached_ms = cleanup_started.elapsed().as_millis();
+                    terminate_wsl(&config, state_root)
+                },
+            );
             let _ = append_event(state_root, "guardian.shutdown.timing", "measured", &[
                 ("model_detach_ms", detached_ms.to_string()),
                 ("total_cleanup_ms", cleanup_started.elapsed().as_millis().to_string()),
                 ("shrink_measure_ms", measure_ms.to_string()),
             ]);
-            detached.and(runtime_detached).and(terminated)
+            cleaned
         })
     } else { Ok(()) };
     if matches!(result, Ok(0)) && cleanup.is_ok() {
@@ -3104,11 +3162,17 @@ fn prepare_instance_port(state: &Path, active: &ActiveState, config: &WslDistroC
             }
         }
     }
+    if config.distro_name == AGENT_ROCKO_WSL_DISTRO {
+        return Err(fail(format!(
+            "Port {} is in use. This copy may already be open; close it or set another port (for example: port=10191) in instance.ini. No other copy was stopped.",
+            active.health_port
+        )));
+    }
     Err(fail(format!("Port {} is in use. This copy may already be open; close it or choose another port in instance.ini. No other copy was stopped.", active.health_port)))
 }
 
 #[allow(clippy::too_many_lines)]
-fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[String], model_attached: &mut bool,
+fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[String], attached: &mut AttachedStorage,
     feedback: &mut Option<startup_status::Status>, fresh_try: &mut Option<SafeModeState>) -> Result<u8> {
     let initial_setup_started = Instant::now();
     let clean_start = application_source::take_clean_exit(state_root)?;
@@ -3248,10 +3312,12 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         let model_started = Instant::now();
         if let Some(status) = feedback.as_ref() { status.update("Connecting model storage; Windows may ask permission"); }
         if let Some(config) = wsl_config.as_ref() {
-            *model_attached = true;
-            model_volume::prepare(install_root, config, feedback.as_ref())?;
-            runtime_volume::attach(install_root, config, feedback.as_ref())?;
-            model_volume::attach(install_root, config)?;
+            attach_storage_with(
+                attached,
+                || model_volume::prepare(install_root, config, feedback.as_ref()),
+                |runtime_attached| runtime_volume::attach_tracked(install_root, config, feedback.as_ref(), runtime_attached),
+                || model_volume::attach(install_root, config),
+            )?;
         }
         let model_storage_ms = model_started.elapsed().as_millis();
         let source_started = Instant::now();
@@ -4280,5 +4346,131 @@ mod tests {
         assert_eq!(super::exit_rollback_reason(Some(0)), RollbackReason::SourceUpdateStartFailed);
         assert_eq!(super::exit_rollback_reason(Some(1)), RollbackReason::SourceUpdateStartFailed);
         assert_eq!(super::exit_rollback_reason(None), RollbackReason::SourceUpdateStartFailed);
+    }
+
+    #[test]
+    fn primary_install_port_only_instance_ini_overrides_port_and_isolates_secondary_copies() -> super::Result<()> {
+        let root = super::test_dir::TempDir::new("primary-port-override")?;
+        let state = root.join("guardian-state");
+        std::fs::create_dir_all(&state)?;
+        let active = super::ActiveState {
+            build_id: "build-primary".to_owned(),
+            activated_at_ns: 1,
+            health_host: "127.0.0.1".to_owned(),
+            health_port: 10_190,
+            health_timeout_ms: 30_000,
+            max_restart_attempts: 3,
+            files: super::ENVELOPE_PATHS
+                .into_iter()
+                .map(|path| super::FileIdentity {
+                    relative_path: path.to_owned(),
+                    bytes: 1,
+                    sha256: "a".repeat(64),
+                })
+                .collect(),
+        };
+        std::fs::write(state.join("active.guard"), super::active_content(&active))?;
+        let primary = super::WslDistroConfig {
+            distro_name: AGENT_ROCKO_WSL_DISTRO.to_owned(),
+        };
+        std::fs::write(state.join("wsl-distro.guard"), super::wsl_config_content(&primary))?;
+        std::fs::write(root.join("instance.ini"), b"# Primary port override\nport=10195\n")?;
+
+        assert_eq!(super::load_wsl_config(&state)?, Some(primary.clone()));
+        assert_eq!(super::read_active(&state)?.health_port, 10_195);
+        assert_eq!(super::read_active_readonly(&state)?.health_port, 10_195);
+
+        // When the primary install's port is occupied, prepare_instance_port gives actionable port-only advice.
+        let occupied = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let mut occupied_active = active;
+        occupied_active.health_port = occupied.local_addr()?.port();
+        let port_err = super::prepare_instance_port(&state, &occupied_active, &primary)
+            .err()
+            .map(|err| err.to_string())
+            .unwrap_or_default();
+        assert!(port_err.contains("port=10191") && port_err.contains("instance.ini"), "{port_err}");
+        drop(occupied);
+
+        // A secondary copy must refuse a port-only instance.ini so it never falls back to the primary distro.
+        let secondary = super::WslDistroConfig {
+            distro_name: "linbox-Agent_Rocko_Tester".to_owned(),
+        };
+        std::fs::write(state.join("wsl-distro.guard"), super::wsl_config_content(&secondary))?;
+        assert!(super::load_wsl_config(&state).is_err());
+
+        // Matching full per-copy identity succeeds and overrides the port.
+        std::fs::write(
+            root.join("instance.ini"),
+            b"name=Agent Rocko - Tester\nport=10196\ndistro=linbox-Agent_Rocko_Tester\n",
+        )?;
+        assert_eq!(super::load_wsl_config(&state)?, Some(secondary));
+        assert_eq!(super::read_active(&state)?.health_port, 10_196);
+
+        // Full per-copy identity refuses missing wsl-distro.guard.
+        std::fs::remove_file(state.join("wsl-distro.guard"))?;
+        assert!(super::load_wsl_config(&state).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn declined_uac_or_failed_storage_attach_only_detaches_confirmed_attached_disks() {
+        use std::cell::RefCell;
+
+        // 1. UAC declined in model_volume::prepare -> nothing attached, cleanup skips all detach/terminate calls.
+        let mut attached = super::AttachedStorage::default();
+        let err = super::attach_storage_with(
+            &mut attached,
+            || Err(super::cancelled("Windows permission declined")),
+            |_| Ok(()),
+            || Ok(()),
+        );
+        assert!(err.is_err());
+        assert_eq!(attached, super::AttachedStorage { model: false, runtime: false });
+        let calls = RefCell::new(Vec::new());
+        let cleaned = super::cleanup_attached_storage_with(
+            attached,
+            || { calls.borrow_mut().push("detach-model"); Err(super::fail("Do not move the portable folder yet")) },
+            || { calls.borrow_mut().push("detach-runtime"); Err(super::fail("Do not move the portable folder")) },
+            || { calls.borrow_mut().push("terminate"); Ok(()) },
+        );
+        assert!(cleaned.is_ok() && calls.borrow().is_empty(), "{:?}", calls.borrow());
+
+        // 2. Model prepared, runtime UAC declined before mount -> only model disk detached + WSL terminated.
+        let mut attached = super::AttachedStorage::default();
+        let err = super::attach_storage_with(
+            &mut attached,
+            || Ok(()),
+            |_| Err(super::cancelled("Runtime UAC declined")),
+            || Ok(()),
+        );
+        assert!(err.is_err());
+        assert_eq!(attached, super::AttachedStorage { model: true, runtime: false });
+        let calls = RefCell::new(Vec::new());
+        let cleaned = super::cleanup_attached_storage_with(
+            attached,
+            || { calls.borrow_mut().push("detach-model"); Ok(()) },
+            || { calls.borrow_mut().push("detach-runtime"); Err(super::fail("must not detach unattached runtime")) },
+            || { calls.borrow_mut().push("terminate"); Ok(()) },
+        );
+        assert!(cleaned.is_ok() && *calls.borrow() == ["detach-model", "terminate"], "{:?}", calls.borrow());
+
+        // 3. Model prepared + runtime mounted, then bind fails -> both detached + WSL terminated (even if model detach errors).
+        let mut attached = super::AttachedStorage::default();
+        let err = super::attach_storage_with(
+            &mut attached,
+            || Ok(()),
+            |runtime| { *runtime = true; Err(super::fail("Runtime directory binding refused")) },
+            || Ok(()),
+        );
+        assert!(err.is_err());
+        assert_eq!(attached, super::AttachedStorage { model: true, runtime: true });
+        let calls = RefCell::new(Vec::new());
+        let cleaned = super::cleanup_attached_storage_with(
+            attached,
+            || { calls.borrow_mut().push("detach-model"); Err(super::fail("model detach failed")) },
+            || { calls.borrow_mut().push("detach-runtime"); Ok(()) },
+            || { calls.borrow_mut().push("terminate"); Ok(()) },
+        );
+        assert!(cleaned.is_err() && *calls.borrow() == ["detach-model", "detach-runtime", "terminate"], "{:?}", calls.borrow());
     }
 }

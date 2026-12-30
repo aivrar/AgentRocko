@@ -38,7 +38,7 @@ def changed_candidate_tests(candidate):
     if root.is_symlink() or not root.is_dir():
         return []  # The sandboxed loader refuses this itself.
     names = []
-    for path in sorted(root.glob("test_*.py"))[:256]:
+    for path in sorted(root.glob("test_*.py"))[:1024]:
         if path.is_symlink() or not path.is_file() or not path.stem.isidentifier():
             continue  # The sandboxed loader refuses these itself.
         mine = installed / path.name

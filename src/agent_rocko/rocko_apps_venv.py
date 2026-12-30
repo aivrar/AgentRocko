@@ -22,6 +22,53 @@ from .rocko_apps_contracts import (
 
 DEFAULT_ROCKO_PYTHON_VERSION = "3.14.7"
 
+_FORWARDED_NETWORK_ENV_KEYS: tuple[str, ...] = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "SSL_CERT_FILE",
+    "REQUESTS_CA_BUNDLE",
+    "PIP_CERT",
+)
+_FORWARDED_WINDOWS_ENV_KEYS: tuple[str, ...] = (
+    "SYSTEMROOT",
+    "COMSPEC",
+)
+
+
+def _forward_tool_env(
+    base_env: dict[str, str],
+    source_env: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Forward allowlisted proxy, corporate CA, and required Windows env vars into tool subprocesses."""
+    src = os.environ if source_env is None else source_env
+    out = dict(base_env)
+    seen_nt_upper: set[str] = set()
+    for key in _FORWARDED_NETWORK_ENV_KEYS:
+        if os.name == "nt" and source_env is None:
+            upper = key.upper()
+            if upper in seen_nt_upper:
+                continue
+            val = src.get(upper)
+            if val is not None and val.strip():
+                out[upper] = val
+                seen_nt_upper.add(upper)
+        else:
+            val = src.get(key)
+            if val is not None and val.strip():
+                out[key] = val
+    if os.name == "nt":
+        for key in _FORWARDED_WINDOWS_ENV_KEYS:
+            val = src.get(key)
+            if val is not None and val.strip():
+                out[key] = val
+    return out
+
 # Inline bootstrap executed under `python -I -B` for Tier 1/2 invocations.
 # Parses host-owned `.rocko/shared.pth` strictly as directory paths (never
 # executing arbitrary `.pth` import statements), loads app entrypoint `invoke`,
@@ -99,6 +146,7 @@ def main() -> int:
         "read_only": os.environ.get("ROCKO_APP_READ_ONLY", "0") == "1",
         "job_id": job_id,
         "gpu_device": os.environ.get("ROCKO_APP_GPU_DEVICE", "") or None,
+        "gpu_uuid": os.environ.get("ROCKO_APP_GPU_UUID", "") or None,
         "gpu_lease_id": os.environ.get("ROCKO_APP_GPU_LEASE_ID", "") or None,
         "report_progress": _report_progress,
     }
@@ -253,14 +301,16 @@ class RockoAppsRuntimeResolver:
         if allow_install and uv_bin:
             runtimes_root.mkdir(parents=True, exist_ok=True)
             cache_dir.mkdir(parents=True, exist_ok=True)
-            uv_env = {
-                "PATH": os.environ.get("PATH", ""),
-                "UV_PYTHON_INSTALL_DIR": str(runtimes_root.resolve()),
-                "UV_CACHE_DIR": str(cache_dir.resolve()),
-                "TEMP": str(cache_dir.resolve()),
-                "TMP": str(cache_dir.resolve()),
-                "TMPDIR": str(cache_dir.resolve()),
-            }
+            uv_env = _forward_tool_env(
+                {
+                    "PATH": os.environ.get("PATH", ""),
+                    "UV_PYTHON_INSTALL_DIR": str(runtimes_root.resolve()),
+                    "UV_CACHE_DIR": str(cache_dir.resolve()),
+                    "TEMP": str(cache_dir.resolve()),
+                    "TMP": str(cache_dir.resolve()),
+                    "TMPDIR": str(cache_dir.resolve()),
+                }
+            )
             inst = subprocess.run(
                 [uv_bin, "python", "install", requested_version],
                 env=uv_env,
@@ -572,15 +622,18 @@ class RockoAppsRuntimeResolver:
                     if not (install_packages and bool(to_install)):
                         venv_cmd.append("--without-pip")
                     venv_cmd.append(str(venv_dir))
-                    vproc = subprocess.run(
-                        venv_cmd,
-                        env={
+                    venv_env = _forward_tool_env(
+                        {
                             "PATH": os.environ.get("PATH", ""),
                             "TEMP": str(cache_dir),
                             "TMP": str(cache_dir),
                             "TMPDIR": str(cache_dir),
                             "PYTHONDONTWRITEBYTECODE": "1",
-                        },
+                        }
+                    )
+                    vproc = subprocess.run(
+                        venv_cmd,
+                        env=venv_env,
                         capture_output=True,
                         text=True,
                         timeout=120,
@@ -606,14 +659,16 @@ class RockoAppsRuntimeResolver:
                 if not manifest.python.allow_source_builds:
                     pip_cmd.append("--only-binary=:all:")
                 pip_cmd.extend(["--cache-dir", str(cache_dir), *to_install])
-                pip_env = {
-                    "PATH": os.environ.get("PATH", ""),
-                    "TEMP": str(cache_dir),
-                    "TMP": str(cache_dir),
-                    "TMPDIR": str(cache_dir),
-                    "PIP_CACHE_DIR": str(cache_dir),
-                    "PYTHONDONTWRITEBYTECODE": "1",
-                }
+                pip_env = _forward_tool_env(
+                    {
+                        "PATH": os.environ.get("PATH", ""),
+                        "TEMP": str(cache_dir),
+                        "TMP": str(cache_dir),
+                        "TMPDIR": str(cache_dir),
+                        "PIP_CACHE_DIR": str(cache_dir),
+                        "PYTHONDONTWRITEBYTECODE": "1",
+                    }
+                )
                 if self._pip_runner is not None:
                     self._pip_runner(pip_cmd, pip_env)
                 else:
@@ -756,11 +811,19 @@ class RockoAppsRuntimeResolver:
             if py_entries:
                 env["PYTHONPATH"] = os.pathsep.join(py_entries)
         if gpu_device:
-            env["ROCKO_APP_GPU_DEVICE"] = str(gpu_device)
-            # Strip optional "cuda:" prefix when setting CUDA_VISIBLE_DEVICES
-            cuda_idx = str(gpu_device).removeprefix("cuda:").strip()
-            if cuda_idx:
-                env["CUDA_VISIBLE_DEVICES"] = cuda_idx
+            raw_gpu = str(gpu_device).strip()
+            if raw_gpu.lower() == "cpu":
+                env["ROCKO_APP_GPU_DEVICE"] = "cpu"
+            else:
+                # Isolate the leased GPU via CUDA_VISIBLE_DEVICES and expose logical cuda:0
+                # so PyTorch torch.device(os.environ["ROCKO_APP_GPU_DEVICE"]) works cleanly.
+                cuda_vis = raw_gpu.removeprefix("cuda:").strip()
+                if cuda_vis:
+                    env["CUDA_VISIBLE_DEVICES"] = cuda_vis
+                    env["ROCKO_APP_GPU_DEVICE"] = "cuda:0"
+                    env["ROCKO_APP_GPU_UUID"] = cuda_vis
+                else:
+                    env["ROCKO_APP_GPU_DEVICE"] = raw_gpu
         if gpu_lease_id:
             env["ROCKO_APP_GPU_LEASE_ID"] = str(gpu_lease_id)
         cmd = [str(py_exec), "-I", "-B", "-c", _APP_BOOTSTRAP_CODE]

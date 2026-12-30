@@ -730,7 +730,12 @@ def _bounded_file(path, maximum):
     mode = path.lstat()
     if not stat.S_ISREG(mode.st_mode) or mode.st_size > maximum:
         raise ValueError("Role pack input must be an ordinary file within the size limit")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     with os.fdopen(os.open(path, flags), "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ValueError("Role pack input must be an ordinary file")
@@ -1096,8 +1101,6 @@ class RolePacksHost:
                 raise ValueError("Choose a .rocko-role.zip file")
             if not path.is_absolute():
                 path = self.root / "exports" / path
-            if _on_c_drive(path):
-                raise ValueError("Choose a ZIP outside C:")
             saved_export = None
             if not local_file:
                 with self._lock:
@@ -1319,7 +1322,9 @@ def _seasoning_ids(lessons, candidates):
 
 
 def _on_c_drive(path):
-    return path.drive.upper() == "C:" or tuple(part.lower() for part in path.parts[:3]) == ("/", "mnt", "c")
+    drive = path.drive.upper().removeprefix("\\\\?\\")
+    head = tuple(part.lower() for part in path.parts[:3])
+    return drive == "C:" or head in {("/", "mnt", "c"), ("\\", "mnt", "c")}
 
 
 def _pack_digest(files):

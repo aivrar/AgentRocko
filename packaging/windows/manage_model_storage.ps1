@@ -240,11 +240,16 @@ if ($Action -eq 'Attach') {
     . $instanceHelper
     $distro = Get-ModelStorageDistro $root
     $savedPreference = $ErrorActionPreference
+    $savedOutputEncoding = [Console]::OutputEncoding
     try {
         $ErrorActionPreference = 'Continue'
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         $pathOutput = @(& wsl.exe -d $distro -u root --exec wslpath -a $root 2>&1)
         $pathCode = $LASTEXITCODE
-    } finally { $ErrorActionPreference = $savedPreference }
+    } finally {
+        [Console]::OutputEncoding = $savedOutputEncoding
+        $ErrorActionPreference = $savedPreference
+    }
     $linuxRoot = ((@($pathOutput) | ForEach-Object { [string]$_ }) -join '').Trim()
     if ($pathCode -ne 0 -or $linuxRoot -cnotmatch '^/') {
         # Unlike migrate_model_storage.ps1 (its line 140), the refusal keeps wsl's own words.
@@ -284,11 +289,11 @@ if ($Action -eq 'Attach') {
         if ($mountCode -ne 0) {
             $sentence = "Could not attach the $($volume.kind) disk (wsl --mount exit $mountCode)"
             $words = Get-NativeWords $mountOutput (296 - $sentence.Length)
-            if ($words -match 'WSL_E_DISK_ALREADY_MOUNTED') {
+            if ($words -match 'WSL_E_DISK_ALREADY_MOUNTED|WSL_E_USER_VHD_ALREADY_ATTACHED|WSL_E_DISK_ALREADY_ATTACHED') {
                 # Attached between the check and the mount, or under this name already: it counts only if it verifies.
                 $again = Test-VolumeAttached $volume
                 if ($again.verified) {
-                    Write-ModelStorageEvent 'already_attached' 0 'wsl said WSL_E_DISK_ALREADY_MOUNTED; the disk verified as this installation''s' $null '' $volume.kind
+                    Write-ModelStorageEvent 'already_attached' 0 "wsl said $($Matches[0]); the disk verified as this installation's" $null '' $volume.kind
                     continue
                 }
                 $probeWords = $again.words

@@ -404,6 +404,34 @@ fn register_writes_the_program_its_settings_and_the_exact_task_in_an_admin_only_
 }
 
 #[test]
+fn register_rejects_invalid_install_root_paths_before_creating_task_or_settings() -> super::Result<()> {
+    let long_ascii = format!("E:\\{}", "a".repeat(240));
+    let long_utf8 = format!("E:\\{}", "é".repeat(120)); // 123 chars, 243 UTF-8 bytes
+    let cases = [
+        (r"E:\", "drive root"),
+        (r"E:\AgentRocko\", "drive root"),
+        (long_ascii.as_str(), "240 UTF-8 bytes"),
+        (long_utf8.as_str(), "240 UTF-8 bytes"),
+        (r"\\server\share\AgentRocko", "plain local folder path"),
+        (r"\\?\E:\AgentRocko", "plain local folder path"),
+        ("E:/AgentRocko", "plain local folder path"),
+        (r"E:\A\..\AgentRocko", "plain local folder path"),
+    ];
+    for (bad_path, expected_phrase) in cases {
+        let (_root, mut fake) = install("register-bad-path")?;
+        let error = approve_once::register(Path::new(bad_path), SID, &mut fake)
+            .err()
+            .map(|err| err.to_string())
+            .unwrap_or_default();
+        assert!(error.contains(expected_phrase), "{bad_path}: {error}");
+        assert!(fake.task.is_none(), "{bad_path} must not register a task");
+        assert!(!fake.program_files.join("Agent Rocko").exists(), "{bad_path} must not touch Program Files");
+        assert_eq!(fake.calls, ["user"], "{bad_path}: {:?}", fake.calls);
+    }
+    Ok(())
+}
+
+#[test]
 fn an_update_uses_the_exact_helper_approved_for_this_protocol() -> super::Result<()> {
     let (root, mut fake) = install("update")?;
     approve_once::register(&root, SID, &mut fake)?;

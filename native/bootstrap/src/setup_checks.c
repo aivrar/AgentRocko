@@ -37,6 +37,29 @@ static int webview2_version(HKEY root, const wchar_t *path, char *out, size_t ca
     return 1;
 }
 
+int ar_free_space_bytes(const wchar_t *target_dir, ULONGLONG *free_bytes) {
+    if (!target_dir || !*target_dir || !free_bytes) return 0;
+    *free_bytes = 0;
+    wchar_t probe[MAX_PATH * 4];
+    DWORD full_len = GetFullPathNameW(target_dir, ARRAYSIZE(probe), probe, NULL);
+    if (full_len == 0 || full_len >= ARRAYSIZE(probe)) {
+        if (wcslen(target_dir) >= ARRAYSIZE(probe)) return 0;
+        wcscpy_s(probe, ARRAYSIZE(probe), target_dir);
+    }
+    for (;;) {
+        DWORD attributes = GetFileAttributesW(probe);
+        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            ULARGE_INTEGER available;
+            if (GetDiskFreeSpaceExW(probe, &available, NULL, NULL)) {
+                *free_bytes = available.QuadPart;
+                return 1;
+            }
+            return 0;
+        }
+        if (!ar_parent_directory(probe, probe, ARRAYSIZE(probe))) return 0;
+    }
+}
+
 void ar_run_checks(const wchar_t *target_dir, ar_checks *checks) {
     memset(checks, 0, sizeof(*checks));
     windows_version(checks);
@@ -67,8 +90,7 @@ void ar_run_checks(const wchar_t *target_dir, ar_checks *checks) {
         _snwprintf_s(path, ARRAYSIZE(path), _TRUNCATE, L"Software\\Microsoft\\EdgeUpdate\\Clients\\%ls", client);
         checks->webview2_runtime = webview2_version(HKEY_CURRENT_USER, path, checks->webview2_version, sizeof(checks->webview2_version));
     }
-    ULARGE_INTEGER available;
-    if (GetDiskFreeSpaceExW(target_dir, &available, NULL, NULL)) checks->free_bytes = available.QuadPart;
+    ar_free_space_bytes(target_dir, &checks->free_bytes);
 }
 
 int ar_print_checks(const ar_checks *c) {

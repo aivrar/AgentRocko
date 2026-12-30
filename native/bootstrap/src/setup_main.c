@@ -29,7 +29,8 @@
 
 typedef struct {
     wchar_t dir[MAX_PATH * 2];
-    const wchar_t *source;
+    wchar_t source[4096];
+    int has_source;
     const char *index_sha256;
     const char *layers;
     int all;
@@ -172,21 +173,36 @@ static int join_layer(const ar_index *index, const ar_layer *layer, const wchar_
     return 0;
 }
 
+static int record_installed_layer(const ar_layer *layer, const wchar_t *installed_path, ar_installed_table *installed) {
+    char place[256];
+    if (strcmp(layer->kind, "app") == 0) {
+        strcpy_s(place, sizeof(place), "extracted");
+    } else {
+        int written = snprintf(place, sizeof(place), "linux\\%s", layer->file_name);
+        if (written <= 0 || (size_t)written >= sizeof(place)) return ar_fail("cannot record layer %s", layer->id);
+    }
+    if (ar_installed_upsert(installed, layer->id, layer->sha256, place) != 0) {
+        return ar_fail("cannot record installed layers");
+    }
+    return ar_installed_save_atomic(installed_path, installed);
+}
+
 static int place_layer(const ar_layer *layer, const wchar_t *joined, const wchar_t *dir, const wchar_t *linux_dir,
-                       FILE *installed) {
+                       const wchar_t *installed_path, ar_installed_table *installed) {
     if (strcmp(layer->kind, "app") == 0) {
         if (extract_tar(layer->file_name, dir)) return 1;
         DeleteFileW(joined);
-        fprintf(installed, "%s\t%s\textracted\n", layer->id, layer->sha256);
-        return 0;
+        return record_installed_layer(layer, installed_path, installed);
     }
     wchar_t *name = ar_widen(layer->file_name), target[MAX_PATH * 2];
-    ar_path_join(target, ARRAYSIZE(target), linux_dir, name);
+    if (!name || !ar_path_join(target, ARRAYSIZE(target), linux_dir, name)) {
+        free(name);
+        return ar_fail("cannot place layer %s", layer->id);
+    }
     free(name);
     if (!MoveFileExW(joined, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
         return ar_fail("cannot place layer %s", layer->id);
-    fprintf(installed, "%s\t%s\tlinux\\%s\n", layer->id, layer->sha256, layer->file_name);
-    return 0;
+    return record_installed_layer(layer, installed_path, installed);
 }
 
 static int install_wsl(void) {
@@ -236,7 +252,8 @@ static int command_install(const options *opt) {
     char *text = NULL;
     size_t size = 0;
     wchar_t index_url[4096];
-    _snwprintf_s(index_url, ARRAYSIZE(index_url), _TRUNCATE, L"%ls/release.index", opt->source);
+    if (!ar_url_join(index_url, ARRAYSIZE(index_url), opt->source, L"release.index"))
+        return ar_fail("invalid --source URL");
     ar_http_options http = {opt->allow_http_localhost, 5};
     if (ar_http_get_small(index_url, &http, &text, &size, INDEX_LIMIT)) return 1;
     char digest[AR_SHA256_HEX];
@@ -260,9 +277,14 @@ static int command_install(const options *opt) {
     free(text);
     if (ar_index_select(&index, opt->layers, 1, opt->all)) return 1;
 
+    int already_placed[AR_MAX_LAYERS] = {0};
     uint64_t needed = 0;
     for (int i = 0; i < index.layer_count; i++) {
         if (!index.layers[i].selected) continue;
+        if (ar_layer_already_placed(&index.layers[i], linux_dir)) {
+            already_placed[i] = 1;
+            continue;
+        }
         if (index.layers[i].bytes > UINT64_MAX / 2)
             return ar_fail("layer %s size exceeds supported bounds", index.layers[i].id);
         uint64_t layer_need = index.layers[i].bytes * 2;  /* archive + extracted/joined */
@@ -279,13 +301,18 @@ static int command_install(const options *opt) {
 
     wchar_t installed_path[MAX_PATH * 2];
     ar_path_join(installed_path, ARRAYSIZE(installed_path), state, L"installed.tsv");
-    FILE *installed = _wfopen(installed_path, L"ab");
-    if (!installed) return ar_fail("cannot record installed layers");
+    ar_installed_table installed = {0};
+    if (ar_installed_load(installed_path, &installed)) return 1;
     int result = 0;
     ar_log("Release %s", index.release_id);
     for (int i = 0; i < index.layer_count && !result; i++) {
         ar_layer *layer = &index.layers[i];
         if (!layer->selected) continue;
+        if (already_placed[i]) {
+            ar_log("Layer %s (%s, %.1f MiB) - already installed", layer->id, layer->kind, layer->bytes / 1048576.0);
+            result = record_installed_layer(layer, installed_path, &installed);
+            continue;
+        }
         int from_exe = embedded == 1 && strcmp(embedded_name, layer->file_name) == 0
             && strcmp(embedded_sha, layer->sha256) == 0;
         ar_log("Layer %s (%s, %.1f MiB)%s", layer->id, layer->kind, layer->bytes / 1048576.0,
@@ -295,8 +322,12 @@ static int command_install(const options *opt) {
                 ar_part *part = &index.parts[p];
                 if (strcmp(part->layer, layer->id) != 0) continue;
                 wchar_t *name = ar_widen(part->file), url[4096], destination[MAX_PATH * 2];
-                _snwprintf_s(url, ARRAYSIZE(url), _TRUNCATE, L"%ls/%ls", opt->source, name);
-                ar_path_join(destination, ARRAYSIZE(destination), downloads, name);
+                if (!name || !ar_url_join(url, ARRAYSIZE(url), opt->source, name)
+                    || !ar_path_join(destination, ARRAYSIZE(destination), downloads, name)) {
+                    free(name);
+                    result = ar_fail("invalid part path or URL for layer %s", layer->id);
+                    break;
+                }
                 free(name);
                 result = ar_http_download(url, destination, part->bytes, part->sha256, &http);
             }
@@ -305,12 +336,16 @@ static int command_install(const options *opt) {
         if (!result) result = from_exe ? 0 : join_layer(&index, layer, downloads, joined);
         if (!result && from_exe) {
             wchar_t *name = ar_widen(layer->file_name);
-            ar_path_join(joined, ARRAYSIZE(joined), downloads, name);
-            free(name);
+            if (!name || !ar_path_join(joined, ARRAYSIZE(joined), downloads, name)) {
+                free(name);
+                result = ar_fail("invalid embedded layer path for %s", layer->id);
+            } else {
+                free(name);
+            }
         }
-        if (!result) result = place_layer(layer, joined, opt->dir, linux_dir, installed);
+        if (!result) result = place_layer(layer, joined, opt->dir, linux_dir, installed_path, &installed);
     }
-    fclose(installed);
+    ar_installed_free(&installed);
     if (result) return result;
     ar_log("Setup complete. Start AgentRocko.exe in %s", "the Agent Rocko folder");
     return 0;
@@ -321,34 +356,7 @@ static int command_verify(const options *opt) {
     if (!make_layout(opt->dir, state, downloads, linux_dir)) return ar_fail("Agent Rocko folder layout is missing");
     wchar_t installed_path[MAX_PATH * 2];
     ar_path_join(installed_path, ARRAYSIZE(installed_path), state, L"installed.tsv");
-    FILE *installed = _wfopen(installed_path, L"rb");
-    if (!installed) return ar_fail("nothing has been installed in this folder yet");
-    char line[512];
-    int problems = 0, checked = 0;
-    while (fgets(line, sizeof(line), installed)) {
-        char id[AR_NAME_MAX], sha[AR_SHA256_HEX], place[256];
-        if (sscanf_s(line, "%95[^\t]\t%64[^\t]\t%255[^\r\n]", id, (unsigned)sizeof(id), sha, (unsigned)sizeof(sha),
-                     place, (unsigned)sizeof(place)) != 3) continue;
-        if (strcmp(place, "extracted") == 0) continue;   /* app files are checked by the app itself */
-        if (strncmp(place, "linux\\", 6) != 0 || !ar_is_safe_name(place + 6)) {
-            ar_log("invalid placement in installed.tsv: %s (%s)", id, place);
-            problems++;
-            checked++;
-            continue;
-        }
-        wchar_t *wide = ar_widen(place), path[MAX_PATH * 2];
-        ar_path_join(path, ARRAYSIZE(path), opt->dir, wide);
-        free(wide);
-        char actual[AR_SHA256_HEX];
-        checked++;
-        if (!ar_sha256_file(path, actual, NULL) || strcmp(actual, sha) != 0) {
-            ar_log("changed or missing: %s (%s)", id, place);
-            problems++;
-        }
-    }
-    fclose(installed);
-    ar_log(problems ? "%d of %d layer files need repair" : "%d layer files verified", problems ? problems : checked, checked);
-    return problems ? 1 : 0;
+    return ar_verify_installed(opt->dir, installed_path, NULL, NULL);
 }
 
 static int parse(int argc, wchar_t **argv, options *opt, const wchar_t **command) {
@@ -363,7 +371,11 @@ static int parse(int argc, wchar_t **argv, options *opt, const wchar_t **command
             if (!GetFullPathNameW(value, ARRAYSIZE(opt->dir), opt->dir, NULL)) return ar_fail("invalid --dir");
             i++;
         } else if (wcscmp(arg, L"--source") == 0 && value) {
-            opt->source = value;
+            if (wcslen(value) >= ARRAYSIZE(opt->source)) return ar_fail("invalid --source URL");
+            wcscpy_s(opt->source, ARRAYSIZE(opt->source), value);
+            ar_trim_trailing_slashes(opt->source);
+            if (!opt->source[0]) return ar_fail("invalid --source URL");
+            opt->has_source = 1;
             i++;
         } else if (wcscmp(arg, L"--index-sha256") == 0 && value) {
             WideCharToMultiByte(CP_UTF8, 0, value, -1, sha, sizeof(sha), NULL, NULL);
@@ -398,7 +410,7 @@ int wmain(int argc, wchar_t **argv) {
         return ar_print_checks(&checks) ? 2 : 0;
     }
     if (wcscmp(command, L"install") == 0) {
-        if (!opt.source) return ar_fail("install needs --source URL (the release folder)");
+        if (!opt.has_source) return ar_fail("install needs --source URL (the release folder)");
         return command_install(&opt);
     }
     if (wcscmp(command, L"verify") == 0) return command_verify(&opt);

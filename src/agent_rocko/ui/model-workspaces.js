@@ -4642,6 +4642,15 @@ function createLoadRenderer(context, shared) {
         // A manual-field blur must not replace the Review button before click.
       });
       gpu.disabled = runtime.gpuPolicy === "forbidden";
+      const engineName = runtime.runtimeBuild === "hyperqwen" ? "HyperQwen"
+        : runtime.engine === "tqllm" ? "tqLLM"
+        : runtime.engine === "magnitude" ? "Magnitude"
+        : runtime.engine === "strata" ? "Strata"
+        : runtime.engine === "exllamav3" ? "ExLlamaV3"
+        : runtime.engine === "ninfer" ? "NInfer"
+        : runtime.engine === "sglang" ? "SGLang"
+        : runtime.engine === "vllm" ? "vLLM"
+        : "llama.cpp";
       const devices = Object.entries(state.fleet?.resources?.total_resources?.vram_bytes_by_device || {});
       const knownDevices = devices
         .map(([device, bytes]) => `${device} (${formatBytes(bytes)} total)`).join("; ");
@@ -4649,7 +4658,9 @@ function createLoadRenderer(context, shared) {
         ? "Unavailable for this qualified CPU-only runtime. A separately qualified GPU build will appear as its own engine preset."
         : knownDevices
           ? `Observed budget devices: ${knownDevices}`
-          : "No GPU identities were present in the current resource budget. vLLM requires an explicit stable GPU reservation.";
+          : runtime.gpuPolicy === "optional"
+            ? "No GPU identities were present in the current resource budget. Leave this blank to run on CPU, or enter a stable GPU reservation if a GPU becomes available."
+            : `No GPU identities were present in the current resource budget. ${engineName} requires an explicit stable GPU reservation.`;
       let selected;
       try { selected = parseGpuReservations(state.form.gpuReservations); }
       catch { selected = null; }
@@ -4695,8 +4706,13 @@ function createLoadRenderer(context, shared) {
         details.append(el("h3", "", "GPU placement"),
           el("p", "creator-field-help", "Choose one GPU per model, or select several to split a model. Reservations share Agent Rocko's budget; they do not measure live free VRAM or impose a runtime memory cap."), placement);
       }
+      if (!devices.length && runtime.gpuPolicy === "optional") {
+        details.append(
+          el("p", "creator-field-help", "No GPU detected in the current resource budget. CPU fallback is available automatically—leave manual GPU reservations blank to run on CPU.")
+        );
+      }
       const advanced = el("details", "creator-advanced");
-      advanced.open = selected === null || !devices.length || runtime.gpuPolicy === "forbidden";
+      advanced.open = selected === null || (!devices.length && runtime.gpuPolicy === "required") || runtime.gpuPolicy === "forbidden";
       advanced.append(el("summary", "", "Manual GPU reservations (advanced)"));
       const error = el("p", "creator-field-help", "Correct the GPU reservations below. Each line needs a GPU ID and a positive whole number of MiB, for example GPU-ID=4096.");
       error.setAttribute("role", "alert");
