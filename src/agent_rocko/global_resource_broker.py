@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import sqlite3
 import stat
 import threading
@@ -15,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from .bounded_json import loads_bounded_json
 from .global_resource_contracts import (
@@ -76,12 +77,61 @@ DEFAULT_RETENTION_PAUSE_SECONDS = 0.25
 _RETENTION_CHUNK_ROWS = 25
 _RETENTION_WORKLOAD_SCAN = 500
 _RETENTION_LOCK_BUDGET_SECONDS = 0.25
+DEFAULT_RETENTION_VACUUM_PAGES = 256
+MAX_RETENTION_VACUUM_PAGES = 4_096
+_RETENTION_VACUUM_CHUNK_PAGES = 64
+# Bounded jittered retry policy for transient SQLITE_BUSY / SQLITE_LOCKED
+# burst contention. Critical release/heartbeat/recovery paths retry more times
+# than background maintenance so transient lock spikes do not strand leases.
+_SQLITE_BUSY_RETRY_BASE_SECONDS = 0.01
+_SQLITE_BUSY_RETRY_MAX_BACKOFF_SECONDS = 0.25
+_SQLITE_BUSY_RETRY_MIN_WALL_SECONDS = 5.0
+_SQLITE_BUSY_RETRY_MAX_WALL_SECONDS = 60.0
+_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_CRITICAL = 8
+_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE = 6
+_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ = 5
+_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_RETENTION = 3
+_SQLITE_BUSY_LOCKED_PHRASES = (
+    "database is locked",
+    "database table is locked",
+    "database schema is locked",
+    "database is busy",
+    "table is locked",
+    "sqlite_busy",
+    "sqlite_locked",
+)
+_T = TypeVar("_T")
 # Per-connection read speed-ups. A negative cache_size is KiB (16 MiB of page
 # cache). Memory-mapped reads are enabled on POSIX only; Windows keeps
 # ordinary reads.
 _BROKER_SQLITE_CACHE_SIZE_KIB = -16_384
 _BROKER_SQLITE_MMAP_BYTES = 134_217_728
 _TERMINAL_WORKLOAD_STATUSES = ("released", "expired", "revoked")
+
+
+def _is_sqlite_busy_or_locked(error: BaseException) -> bool:
+    """Return True only for transient SQLITE_BUSY or SQLITE_LOCKED errors."""
+    if not isinstance(error, sqlite3.OperationalError):
+        return False
+    code = getattr(error, "sqlite_errorcode", None)
+    if isinstance(code, int) and code != 0:
+        return (code & 0xFF) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+    name = getattr(error, "sqlite_errorname", None)
+    if isinstance(name, str) and name:
+        upper = name.upper()
+        if upper.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")):
+            return True
+    message = str(error).lower()
+    return any(phrase in message for phrase in _SQLITE_BUSY_LOCKED_PHRASES)
+
+
+def _rollback_quietly(connection: sqlite3.Connection) -> None:
+    """Roll back an open transaction without masking the triggering error."""
+    try:
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")
+    except sqlite3.Error:
+        pass
 
 
 def _process_group_absent(group_id: int) -> bool:
@@ -245,6 +295,10 @@ class GlobalResourceBroker:
             raise TypeError("pressure_guard must be callable or null")
         self.pressure_guard = pressure_guard
         self._retention_clock = time.monotonic
+        self._retry_clock = time.monotonic
+        self._retry_sleep = time.sleep
+        self._busy_jitter = random.random
+        self._connect_busy_timeout_local = threading.local()
         self._released = threading.Condition()
         self._release_count = 0
         self._interactive_waiting = Counter()
@@ -264,15 +318,31 @@ class GlobalResourceBroker:
             raise GlobalResourceBrokerConflict("Changing the primary would discard provider quota history")
         if desired == configuration and self.budget == desired.budget:
             return
-        with closing(self._connect()) as db:
-            db.execute("BEGIN IMMEDIATE")
-            meta = self._meta(db)
-            if configuration.budget != self.budget or bytes(meta["budget_json"]) != _canonical_json(self.budget.as_dict()):
-                raise GlobalResourceBrokerConflict("The running provider budget changed")
-            # Lease receipts remain valid. A newly reserved chat slot takes effect as existing work releases it.
-            prepare(path, self.database_path, configuration, desired)
-            finish(path, db, configuration, desired)
-            self.budget = desired.budget
+        expected_budget_json = _canonical_json(self.budget.as_dict())
+        prepared = False
+
+        def _attempt() -> None:
+            nonlocal prepared
+            with closing(self._connect()) as db:
+                try:
+                    db.execute("BEGIN IMMEDIATE")
+                    meta = self._meta(db)
+                    if configuration.budget != self.budget or bytes(meta["budget_json"]) != expected_budget_json:
+                        raise GlobalResourceBrokerConflict("The running provider budget changed")
+                    # Lease receipts remain valid. A newly reserved chat slot takes effect as existing work releases it.
+                    prepared = True
+                    prepare(path, self.database_path, configuration, desired)
+                    finish(path, db, configuration, desired)
+                    self.budget = desired.budget
+                except BaseException:
+                    _rollback_quietly(db)
+                    raise
+
+        self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE,
+            should_retry=lambda: not prepared,
+        )
 
     def add_provider_slots(self, configuration_path, additions: Mapping[str, int]) -> dict[str, int]:
         """Atomically add brand-new provider slot limits to the live broker without touching existing budgets."""
@@ -299,14 +369,30 @@ class GlobalResourceBroker:
                 total=_replace(configuration.budget.total, provider_slots_by_provider=merged),
             ),
         )
-        with closing(self._connect()) as db:
-            db.execute("BEGIN IMMEDIATE")
-            meta = self._meta(db)
-            if configuration.budget != self.budget or bytes(meta["budget_json"]) != _canonical_json(self.budget.as_dict()):
-                raise GlobalResourceBrokerConflict("The running provider budget changed")
-            prepare(path, self.database_path, configuration, desired)
-            finish(path, db, configuration, desired)
-            self.budget = desired.budget
+        expected_budget_json = _canonical_json(self.budget.as_dict())
+        prepared = False
+
+        def _attempt() -> None:
+            nonlocal prepared
+            with closing(self._connect()) as db:
+                try:
+                    db.execute("BEGIN IMMEDIATE")
+                    meta = self._meta(db)
+                    if configuration.budget != self.budget or bytes(meta["budget_json"]) != expected_budget_json:
+                        raise GlobalResourceBrokerConflict("The running provider budget changed")
+                    prepared = True
+                    prepare(path, self.database_path, configuration, desired)
+                    finish(path, db, configuration, desired)
+                    self.budget = desired.budget
+                except BaseException:
+                    _rollback_quietly(db)
+                    raise
+
+        self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE,
+            should_retry=lambda: not prepared,
+        )
         return added
 
     def _prepare_path(self) -> None:
@@ -323,17 +409,109 @@ class GlobalResourceBroker:
                     "broker database must be a regular file"
                 )
 
+    @contextmanager
+    def _with_connect_busy_timeout(self, busy_timeout_ms: int):
+        previous = getattr(self._connect_busy_timeout_local, "value", None)
+        self._connect_busy_timeout_local.value = busy_timeout_ms
+        try:
+            yield
+        finally:
+            self._connect_busy_timeout_local.value = previous
+
+    def _busy_retry_delay(
+        self,
+        attempt: int,
+        *,
+        base_seconds: float = _SQLITE_BUSY_RETRY_BASE_SECONDS,
+        max_backoff_seconds: float = _SQLITE_BUSY_RETRY_MAX_BACKOFF_SECONDS,
+    ) -> float:
+        raw = min(max_backoff_seconds, base_seconds * (2 ** attempt))
+        jitter_factor = 0.5 + float(self._busy_jitter())
+        return raw * jitter_factor
+
+    def _run_sqlite_with_retry(
+        self,
+        operation: Callable[[], _T],
+        *,
+        max_attempts: int,
+        busy_timeout_ms: int | None = None,
+        base_backoff_seconds: float = _SQLITE_BUSY_RETRY_BASE_SECONDS,
+        max_backoff_seconds: float = _SQLITE_BUSY_RETRY_MAX_BACKOFF_SECONDS,
+        max_wall_seconds: float | None = None,
+        stop: threading.Event | None = None,
+        should_retry: Callable[[], bool] | None = None,
+    ) -> _T:
+        effective_timeout_ms = (
+            self.busy_timeout_ms if busy_timeout_ms is None else busy_timeout_ms
+        )
+        wall_limit = (
+            min(
+                _SQLITE_BUSY_RETRY_MAX_WALL_SECONDS,
+                max(
+                    _SQLITE_BUSY_RETRY_MIN_WALL_SECONDS,
+                    (effective_timeout_ms / 1_000.0) * 3.0,
+                ),
+            )
+            if max_wall_seconds is None
+            else max_wall_seconds
+        )
+        started = self._retry_clock()
+        attempt = 0
+        while True:
+            if attempt:
+                # Do not start another full SQLite busy wait near the deadline.
+                remaining_ms = int((wall_limit - (self._retry_clock() - started)) * 1000)
+            else:
+                remaining_ms = effective_timeout_ms
+            try:
+                with self._with_connect_busy_timeout(min(effective_timeout_ms, max(0, remaining_ms))):
+                    return operation()
+            except sqlite3.OperationalError as error:
+                if not _is_sqlite_busy_or_locked(error):
+                    raise
+                if should_retry is not None and not should_retry():
+                    raise
+                attempt += 1
+                if attempt >= max_attempts:
+                    raise
+                if stop is not None and stop.is_set():
+                    raise
+                elapsed = self._retry_clock() - started
+                if elapsed >= wall_limit:
+                    raise
+                delay = self._busy_retry_delay(
+                    attempt - 1,
+                    base_seconds=base_backoff_seconds,
+                    max_backoff_seconds=max_backoff_seconds,
+                )
+                remaining = wall_limit - elapsed
+                if delay > remaining:
+                    delay = remaining
+                if delay > 0:
+                    if stop is not None:
+                        if stop.wait(delay):
+                            raise
+                    else:
+                        self._retry_sleep(delay)
+                if self._retry_clock() - started >= wall_limit:
+                    raise
+
     def _connect(self) -> sqlite3.Connection:
         if sqlite3.sqlite_version_info < MINIMUM_SQLITE_VERSION:
             raise GlobalResourceBrokerError("SQLite 3.37 or newer is required")
+        effective_busy_timeout_ms = getattr(
+            self._connect_busy_timeout_local, "value", None
+        )
+        if effective_busy_timeout_ms is None:
+            effective_busy_timeout_ms = self.busy_timeout_ms
         connection = sqlite3.connect(
             self.database_path,
-            timeout=self.busy_timeout_ms / 1_000,
+            timeout=effective_busy_timeout_ms / 1_000,
             isolation_level=None,
         )
         try:
             connection.row_factory = sqlite3.Row
-            connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
+            connection.execute(f"PRAGMA busy_timeout={effective_busy_timeout_ms}")
             mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
             if str(mode).lower() != "delete":
                 mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
@@ -344,6 +522,7 @@ class GlobalResourceBroker:
             connection.execute("PRAGMA synchronous=FULL")
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA trusted_schema=OFF")
+            connection.execute("PRAGMA temp_store=MEMORY")
             connection.execute(f"PRAGMA cache_size={_BROKER_SQLITE_CACHE_SIZE_KIB}")
             if os.name != "nt":
                 connection.execute(f"PRAGMA mmap_size={_BROKER_SQLITE_MMAP_BYTES}")
@@ -363,20 +542,83 @@ class GlobalResourceBroker:
             }
         )
         quota_configuration_sha256 = _sha256(quota_configuration_json)
-        connection = self._connect()
-        try:
-            user_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if user_version not in {
-                0,
-                1,
-                2,
-                3,
-                4,
-                GLOBAL_RESOURCE_BROKER_SCHEMA_VERSION,
-            }:
-                raise GlobalResourceBrokerError("unsupported broker database schema")
-            connection.executescript(
-                """
+
+        def _attempt() -> None:
+            connection = self._connect()
+            try:
+                user_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+                if user_version not in {
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    GLOBAL_RESOURCE_BROKER_SCHEMA_VERSION,
+                }:
+                    raise GlobalResourceBrokerError("unsupported broker database schema")
+                # Fast read-only verification for an already-initialized schema v5
+                # database so reopening a broker never acquires write locks for
+                # redundant CREATE TABLE IF NOT EXISTS DDL.
+                if user_version == GLOBAL_RESOURCE_BROKER_SCHEMA_VERSION:
+                    connection.execute("BEGIN")
+                    try:
+                        schema_ready = (
+                            connection.execute(
+                                "SELECT COUNT(*) FROM sqlite_master "
+                                "WHERE (type='table' AND name='global_resource_retention') "
+                                "   OR (type='index' AND name='global_resource_terminal_retention')"
+                            ).fetchone()[0]
+                            == 2
+                        )
+                        if schema_ready:
+                            row = connection.execute(
+                                "SELECT * FROM global_resource_meta WHERE singleton=1"
+                            ).fetchone()
+                            quota_row = connection.execute(
+                                "SELECT * FROM global_provider_quota_configuration WHERE singleton=1"
+                            ).fetchone()
+                            quota_meta_row = connection.execute(
+                                "SELECT reservation_count FROM global_provider_quota_meta "
+                                "WHERE singleton=1"
+                            ).fetchone()
+                            connection.execute("COMMIT")
+                            if row is not None and quota_row is not None:
+                                if (
+                                    row["broker_id"] != self.broker_id
+                                    or row["schema_version"] != GLOBAL_RESOURCE_SCHEMA_VERSION
+                                    or row["budget_sha256"] != budget_sha256
+                                    or bytes(row["budget_json"]) != budget_json
+                                ):
+                                    raise GlobalResourceBrokerConflict(
+                                        "existing broker identity or budget differs from configuration"
+                                    )
+                                if (
+                                    quota_row["configuration_sha256"] != quota_configuration_sha256
+                                    or bytes(quota_row["configuration_json"]) != quota_configuration_json
+                                ):
+                                    raise GlobalResourceBrokerConflict(
+                                        "existing provider quota configuration differs"
+                                    )
+                                if quota_meta_row is None:
+                                    raise GlobalResourceBrokerError(
+                                        "provider quota reservation metadata is missing"
+                                    )
+                                return
+                        else:
+                            connection.execute("COMMIT")
+                    except BaseException:
+                        _rollback_quietly(connection)
+                        raise
+                if (
+                    user_version == 0
+                    and int(connection.execute("PRAGMA page_count").fetchone()[0]) == 0
+                ):
+                    # Enable incremental auto-vacuum on brand-new databases so
+                    # retention pruning can reclaim freelist pages in bounded
+                    # chunks while keeping PRAGMA journal_mode=DELETE.
+                    connection.execute("PRAGMA auto_vacuum=INCREMENTAL")
+                connection.executescript(
+                    """
                 BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS global_resource_meta (
                     singleton INTEGER PRIMARY KEY CHECK (singleton=1),
@@ -509,92 +751,96 @@ class GlobalResourceBroker:
                 );
                 COMMIT;
                 """
-            )
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT * FROM global_resource_meta WHERE singleton=1"
-            ).fetchone()
-            if row is None:
-                connection.execute(
-                    """
-                    INSERT INTO global_resource_meta(
-                        singleton,broker_id,schema_version,budget_json,budget_sha256,
-                        revision,next_fencing_token
-                    ) VALUES(1,?,?,?,?,0,1)
-                    """,
-                    (
-                        self.broker_id,
-                        GLOBAL_RESOURCE_SCHEMA_VERSION,
-                        budget_json,
-                        budget_sha256,
-                    ),
                 )
-            elif (
-                row["broker_id"] != self.broker_id
-                or row["schema_version"] != GLOBAL_RESOURCE_SCHEMA_VERSION
-                or row["budget_sha256"] != budget_sha256
-                or bytes(row["budget_json"]) != budget_json
-            ):
-                raise GlobalResourceBrokerConflict(
-                    "existing broker identity or budget differs from configuration"
-                )
-            quota_row = connection.execute(
-                "SELECT * FROM global_provider_quota_configuration WHERE singleton=1"
-            ).fetchone()
-            if quota_row is None:
-                connection.execute(
-                    """
-                    INSERT INTO global_provider_quota_configuration(
-                        singleton,configuration_json,configuration_sha256
-                    ) VALUES(1,?,?)
-                    """,
-                    (quota_configuration_json, quota_configuration_sha256),
-                )
-            elif (
-                quota_row["configuration_sha256"] != quota_configuration_sha256
-                or bytes(quota_row["configuration_json"]) != quota_configuration_json
-            ):
-                raise GlobalResourceBrokerConflict(
-                    "existing provider quota configuration differs"
-                )
-            quota_meta_row = connection.execute(
-                "SELECT reservation_count FROM global_provider_quota_meta "
-                "WHERE singleton=1"
-            ).fetchone()
-            if user_version < GLOBAL_RESOURCE_BROKER_SCHEMA_VERSION:
-                reservation_count = int(
+                connection.execute("BEGIN IMMEDIATE")
+                row = connection.execute(
+                    "SELECT * FROM global_resource_meta WHERE singleton=1"
+                ).fetchone()
+                if row is None:
                     connection.execute(
-                        "SELECT COUNT(*) FROM global_provider_quota_reservations"
-                    ).fetchone()[0]
-                )
-                if reservation_count > MAX_PROVIDER_QUOTA_RESERVATIONS:
-                    raise GlobalResourceBrokerError(
-                        "provider quota reservation audit limit exceeded"
+                        """
+                        INSERT INTO global_resource_meta(
+                            singleton,broker_id,schema_version,budget_json,budget_sha256,
+                            revision,next_fencing_token
+                        ) VALUES(1,?,?,?,?,0,1)
+                        """,
+                        (
+                            self.broker_id,
+                            GLOBAL_RESOURCE_SCHEMA_VERSION,
+                            budget_json,
+                            budget_sha256,
+                        ),
                     )
-                connection.execute(
-                    """
-                    INSERT INTO global_provider_quota_meta(
-                        singleton,reservation_count
-                    ) VALUES(1,?)
-                    ON CONFLICT(singleton) DO UPDATE
-                        SET reservation_count=excluded.reservation_count
-                    """,
-                    (reservation_count,),
-                )
-                connection.execute(
-                    f"PRAGMA user_version={GLOBAL_RESOURCE_BROKER_SCHEMA_VERSION}"
-                )
-            elif quota_meta_row is None:
-                raise GlobalResourceBrokerError(
-                    "provider quota reservation metadata is missing"
-                )
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+                elif (
+                    row["broker_id"] != self.broker_id
+                    or row["schema_version"] != GLOBAL_RESOURCE_SCHEMA_VERSION
+                    or row["budget_sha256"] != budget_sha256
+                    or bytes(row["budget_json"]) != budget_json
+                ):
+                    raise GlobalResourceBrokerConflict(
+                        "existing broker identity or budget differs from configuration"
+                    )
+                quota_row = connection.execute(
+                    "SELECT * FROM global_provider_quota_configuration WHERE singleton=1"
+                ).fetchone()
+                if quota_row is None:
+                    connection.execute(
+                        """
+                        INSERT INTO global_provider_quota_configuration(
+                            singleton,configuration_json,configuration_sha256
+                        ) VALUES(1,?,?)
+                        """,
+                        (quota_configuration_json, quota_configuration_sha256),
+                    )
+                elif (
+                    quota_row["configuration_sha256"] != quota_configuration_sha256
+                    or bytes(quota_row["configuration_json"]) != quota_configuration_json
+                ):
+                    raise GlobalResourceBrokerConflict(
+                        "existing provider quota configuration differs"
+                    )
+                quota_meta_row = connection.execute(
+                    "SELECT reservation_count FROM global_provider_quota_meta "
+                    "WHERE singleton=1"
+                ).fetchone()
+                if user_version < GLOBAL_RESOURCE_BROKER_SCHEMA_VERSION:
+                    reservation_count = int(
+                        connection.execute(
+                            "SELECT COUNT(*) FROM global_provider_quota_reservations"
+                        ).fetchone()[0]
+                    )
+                    if reservation_count > MAX_PROVIDER_QUOTA_RESERVATIONS:
+                        raise GlobalResourceBrokerError(
+                            "provider quota reservation audit limit exceeded"
+                        )
+                    connection.execute(
+                        """
+                        INSERT INTO global_provider_quota_meta(
+                            singleton,reservation_count
+                        ) VALUES(1,?)
+                        ON CONFLICT(singleton) DO UPDATE
+                            SET reservation_count=excluded.reservation_count
+                        """,
+                        (reservation_count,),
+                    )
+                    connection.execute(
+                        f"PRAGMA user_version={GLOBAL_RESOURCE_BROKER_SCHEMA_VERSION}"
+                    )
+                elif quota_meta_row is None:
+                    raise GlobalResourceBrokerError(
+                        "provider quota reservation metadata is missing"
+                    )
+                connection.execute("COMMIT")
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE,
+        )
 
     def admit(
         self,
@@ -614,26 +860,56 @@ class GlobalResourceBroker:
         request_sha256 = _sha256(request_json)
         if now_ns < normalized.submitted_at_ns:
             raise ValueError("now_ns cannot precede submitted_at_ns")
-        debug_events: list[tuple[str, dict[str, Any]]] = []
-        connection = self._connect()
-        try:
-            # Probe before taking SQLite's write lock. Existing request replay
-            # never probes, renews capacity, or depends on current host pressure.
-            pressure_reason = None
-            pressure_checked_at = None
-            if (self.pressure_guard is not None and self._takes_pressure_check(connection, normalized)
-                    and connection.execute(
-                "SELECT 1 FROM global_resource_workloads WHERE request_id=?",
-                (normalized.request_id,),
-            ).fetchone() is None):
-                heavy = self._competes_with_model_load(normalized)
-                if heavy and self._model_load_pending(connection):
+        expected_budget_json = _canonical_json(self.budget.as_dict())
+
+        # Probe before taking SQLite's write lock and without keeping a SQLite
+        # connection open across host pressure sampling. Existing request replay
+        # never probes, renews capacity, or depends on current host pressure.
+        pressure_reason: str | None = None
+        pressure_checked_at: float | None = None
+        if self.pressure_guard is not None and normalized.admission_class.name in {
+            "batch",
+            "interactive",
+        }:
+            def _probe_precheck() -> tuple[bool, bool]:
+                connection = self._connect()
+                try:
+                    if (
+                        connection.execute(
+                            "SELECT 1 FROM global_resource_workloads WHERE request_id=?",
+                            (normalized.request_id,),
+                        ).fetchone()
+                        is not None
+                    ):
+                        return False, False
+                    if not self._takes_pressure_check(connection, normalized):
+                        return False, False
+                    load_pending = (
+                        self._competes_with_model_load(normalized)
+                        and self._model_load_pending(connection)
+                    )
+                    return True, load_pending
+                finally:
+                    connection.close()
+
+            needs_probe, load_pending = self._run_sqlite_with_retry(
+                _probe_precheck,
+                max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+            )
+            if needs_probe:
+                if load_pending:
                     pressure_reason = "host_pressure_loading: waiting for the pending model load or owned cleanup"
                 else:
                     pressure_checked_at = time.monotonic()
                     # The guard judges batch work. A chat past its floor is judged the same way, and keeps its class.
-                    pressure_reason = self.pressure_guard(normalized if normalized.admission_class.name == "batch"
-                        else replace(normalized, admission_class=type(normalized.admission_class)("batch")))
+                    pressure_reason = self.pressure_guard(
+                        normalized
+                        if normalized.admission_class.name == "batch"
+                        else replace(
+                            normalized,
+                            admission_class=type(normalized.admission_class)("batch"),
+                        )
+                    )
                     if pressure_reason is None:
                         # Native guards know when data collection actually began;
                         # cold counter preparation is not data age. Custom guards
@@ -647,232 +923,310 @@ class GlobalResourceBroker:
             if normalized.admission_class.name != "batch" and _host_unread(pressure_reason):
                 # A chat waits on real pressure, not on a read that failed or was already running.
                 pressure_reason = pressure_checked_at = None
-            connection.execute("BEGIN IMMEDIATE")
-            # Startup may change an idle provider budget in place. Preserve history
-            # while fencing any still-live broker object carrying the old budget.
-            meta = self._meta(connection)
-            if (meta["broker_id"] != self.broker_id
-                    or bytes(meta["budget_json"]) != _canonical_json(self.budget.as_dict())):
-                raise GlobalResourceBrokerConflict("broker configuration changed; reopen before admission")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            existing = connection.execute(
-                "SELECT * FROM global_resource_workloads WHERE request_id=?",
-                (normalized.request_id,),
-            ).fetchone()
-            if existing is not None:
+
+        def _admit_attempt() -> tuple[
+            GlobalResourceAdmissionOutcome,
+            list[tuple[str, dict[str, Any]]],
+            str | None,
+        ]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                # Startup may change an idle provider budget in place. Preserve history
+                # while fencing any still-live broker object carrying the old budget.
+                meta = self._meta(connection)
                 if (
-                    existing["request_sha256"] != request_sha256
-                    or bytes(existing["request_json"]) != request_json
+                    meta["broker_id"] != self.broker_id
+                    or bytes(meta["budget_json"]) != expected_budget_json
                 ):
                     raise GlobalResourceBrokerConflict(
-                        "request_id was already used with different immutable input"
+                        "broker configuration changed; reopen before admission"
                     )
-                if existing["status"] != "active":
-                    outcome = GlobalResourceAdmissionOutcome(
-                        GLOBAL_RESOURCE_SCHEMA_VERSION,
-                        False,
-                        "request_id_is_terminal",
-                        None,
-                        False,
-                    )
-                else:
-                    outcome = GlobalResourceAdmissionOutcome(
-                        GLOBAL_RESOURCE_SCHEMA_VERSION,
-                        True,
-                        None,
-                        self._receipt_from_row(existing),
-                        True,
-                    )
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                return outcome
+                debug_events.extend(self._expire_locked(connection, now_ns))
+                existing = connection.execute(
+                    "SELECT * FROM global_resource_workloads WHERE request_id=?",
+                    (normalized.request_id,),
+                ).fetchone()
+                if existing is not None:
+                    if (
+                        existing["request_sha256"] != request_sha256
+                        or bytes(existing["request_json"]) != request_json
+                    ):
+                        raise GlobalResourceBrokerConflict(
+                            "request_id was already used with different immutable input"
+                        )
+                    if existing["status"] != "active":
+                        outcome = GlobalResourceAdmissionOutcome(
+                            GLOBAL_RESOURCE_SCHEMA_VERSION,
+                            False,
+                            "request_id_is_terminal",
+                            None,
+                            False,
+                        )
+                    else:
+                        outcome = GlobalResourceAdmissionOutcome(
+                            GLOBAL_RESOURCE_SCHEMA_VERSION,
+                            True,
+                            None,
+                            self._receipt_from_row(existing, request=normalized),
+                            True,
+                        )
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return outcome, debug_events, None
 
-            if (pressure_reason is None and pressure_checked_at is not None
-                    and time.monotonic() - pressure_checked_at >= 3.0):
-                pressure_reason = "host_pressure_stale: resource check expired while waiting for admission; retry"
-            if (normalized.admission_class.name == "batch"
+                attempt_pressure_reason = pressure_reason
+                if (
+                    attempt_pressure_reason is None
+                    and pressure_checked_at is not None
+                    and time.monotonic() - pressure_checked_at >= 3.0
+                ):
+                    attempt_pressure_reason = (
+                        "host_pressure_stale: resource check expired while waiting for admission; retry"
+                    )
+                if (
+                    normalized.admission_class.name == "batch"
                     and self._competes_with_model_load(normalized)
-                    and self._model_load_pending(connection)):
-                pressure_reason = "host_pressure_loading: waiting for the pending model load or owned cleanup"
-            if pressure_reason is None and self._yields_to_interactive(normalized):
-                pressure_reason = "interactive_first: a waiting chat takes this provider's next slot"
-            if pressure_reason is not None:
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                self._emit_rejection(normalized, pressure_reason)
-                return GlobalResourceAdmissionOutcome(
-                    GLOBAL_RESOURCE_SCHEMA_VERSION, False, pressure_reason, None, False,
-                )
-
-            workspace_rejection = self._exclusive_workspace_rejection_locked(
-                connection,
-                normalized,
-            )
-            if workspace_rejection is not None:
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                self._emit_rejection(normalized, workspace_rejection)
-                return GlobalResourceAdmissionOutcome(
-                    GLOBAL_RESOURCE_SCHEMA_VERSION,
-                    False,
-                    workspace_rejection,
-                    None,
-                    False,
-                )
-
-            quota_rejection = self._provider_quota_rejection_locked(
-                connection,
-                normalized,
-                now_ns=now_ns,
-            )
-            if quota_rejection is not None:
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                self._emit_rejection(normalized, quota_rejection)
-                return GlobalResourceAdmissionOutcome(
-                    GLOBAL_RESOURCE_SCHEMA_VERSION,
-                    False,
-                    quota_rejection,
-                    None,
-                    False,
-                )
-
-            active_rows = self._active_rows(connection)
-            if len(active_rows) >= MAX_ACTIVE_RESOURCE_LEASES:
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                reason = "active_resource_lease_limit_exceeded"
-                self._emit_rejection(normalized, reason)
-                return GlobalResourceAdmissionOutcome(
-                    GLOBAL_RESOURCE_SCHEMA_VERSION,
-                    False,
-                    reason,
-                    None,
-                    False,
-                )
-            authority_state = ResourceAuthorityState(
-                budget=self.budget,
-                reservations={
-                    row["request_id"]: ReservationRecord.from_json(
-                        bytes(row["reservation_json"])
+                    and self._model_load_pending(connection)
+                ):
+                    attempt_pressure_reason = (
+                        "host_pressure_loading: waiting for the pending model load or owned cleanup"
                     )
-                    for row in active_rows
-                },
-            )
-            decision, next_authority_state = reserve(
-                authority_state,
-                {
-                    "request_id": normalized.request_id,
-                    "admission_class": normalized.admission_class.as_dict(),
-                    "requested": normalized.requested.as_dict(),
-                },
-            )
-            if not decision.admitted or decision.record is None:
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                reason = self._admission_reason(decision.reason)
-                self._emit_rejection(normalized, reason)
-                return GlobalResourceAdmissionOutcome(
-                    GLOBAL_RESOURCE_SCHEMA_VERSION,
-                    False,
-                    reason,
-                    None,
-                    False,
-                )
-            if normalized.request_id not in next_authority_state.reservations:
-                raise GlobalResourceBrokerError("resource authority omitted admission")
+                if attempt_pressure_reason is None and self._yields_to_interactive(normalized):
+                    attempt_pressure_reason = (
+                        "interactive_first: a waiting chat takes this provider's next slot"
+                    )
+                if attempt_pressure_reason is not None:
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return (
+                        GlobalResourceAdmissionOutcome(
+                            GLOBAL_RESOURCE_SCHEMA_VERSION,
+                            False,
+                            attempt_pressure_reason,
+                            None,
+                            False,
+                        ),
+                        debug_events,
+                        attempt_pressure_reason,
+                    )
 
-            meta = self._meta(connection)
-            fencing_token = int(meta["next_fencing_token"])
-            revision = int(meta["revision"]) + 1
-            lease_id = f"resource-lease-{fencing_token:016x}-{request_sha256[:16]}"
-            expires_at_ns = now_ns + normalized.lease_duration_ns
-            lease_outcome, lease_state = issue_lease(
-                self._lease_state(active_rows),
-                decision.record,
-                lease_id,
-                LeaseTransitionInput(
-                    observation="dependency_ready",
-                    input={
-                        "reservation_record_id": decision.record.record_id,
-                        "reservation_request_id": decision.record.request_id,
-                        "lease_id": lease_id,
-                    },
-                    expiry=expires_at_ns,
-                ),
-            )
-            if lease_outcome.outcome != "completed":
-                raise GlobalResourceBrokerError(
-                    f"lease issue failed: {lease_outcome.reason or lease_outcome.outcome}"
+                active_rows: Sequence[sqlite3.Row] | None = None
+                if normalized.exclusive_workspace_ids:
+                    active_rows = self._active_rows(connection)
+                    workspace_rejection = self._exclusive_workspace_rejection_locked(
+                        connection,
+                        normalized,
+                        active_rows=active_rows,
+                    )
+                    if workspace_rejection is not None:
+                        if debug_events:
+                            connection.execute("COMMIT")
+                        else:
+                            connection.execute("ROLLBACK")
+                        return (
+                            GlobalResourceAdmissionOutcome(
+                                GLOBAL_RESOURCE_SCHEMA_VERSION,
+                                False,
+                                workspace_rejection,
+                                None,
+                                False,
+                            ),
+                            debug_events,
+                            workspace_rejection,
+                        )
+
+                quota_rejection = self._provider_quota_rejection_locked(
+                    connection,
+                    normalized,
+                    now_ns=now_ns,
                 )
-            issued = lease_state.leases[lease_id]
-            connection.execute(
-                """
-                INSERT INTO global_resource_workloads(
-                    request_id,request_sha256,request_json,reservation_json,
-                    lease_id,lease_json,fencing_token,admitted_at_ns,expires_at_ns,
-                    current_revision,status,terminal_at_ns,terminal_reason
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,'active',NULL,NULL)
-                """,
-                (
-                    normalized.request_id,
-                    request_sha256,
-                    request_json,
-                    decision.record.to_json(),
+                if quota_rejection is not None:
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return (
+                        GlobalResourceAdmissionOutcome(
+                            GLOBAL_RESOURCE_SCHEMA_VERSION,
+                            False,
+                            quota_rejection,
+                            None,
+                            False,
+                        ),
+                        debug_events,
+                        quota_rejection,
+                    )
+
+                if active_rows is None:
+                    active_rows = self._active_rows(connection)
+                if len(active_rows) >= MAX_ACTIVE_RESOURCE_LEASES:
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    reason = "active_resource_lease_limit_exceeded"
+                    return (
+                        GlobalResourceAdmissionOutcome(
+                            GLOBAL_RESOURCE_SCHEMA_VERSION,
+                            False,
+                            reason,
+                            None,
+                            False,
+                        ),
+                        debug_events,
+                        reason,
+                    )
+                authority_state = ResourceAuthorityState(
+                    budget=self.budget,
+                    reservations={
+                        row["request_id"]: ReservationRecord.from_json(
+                            bytes(row["reservation_json"])
+                        )
+                        for row in active_rows
+                    },
+                )
+                decision, next_authority_state = reserve(
+                    authority_state,
+                    {
+                        "request_id": normalized.request_id,
+                        "admission_class": normalized.admission_class.as_dict(),
+                        "requested": normalized.requested.as_dict(),
+                    },
+                )
+                if not decision.admitted or decision.record is None:
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    reason = self._admission_reason(decision.reason)
+                    return (
+                        GlobalResourceAdmissionOutcome(
+                            GLOBAL_RESOURCE_SCHEMA_VERSION,
+                            False,
+                            reason,
+                            None,
+                            False,
+                        ),
+                        debug_events,
+                        reason,
+                    )
+                if normalized.request_id not in next_authority_state.reservations:
+                    raise GlobalResourceBrokerError("resource authority omitted admission")
+
+                if debug_events:
+                    meta = self._meta(connection)
+                fencing_token = int(meta["next_fencing_token"])
+                revision = int(meta["revision"]) + 1
+                lease_id = f"resource-lease-{fencing_token:016x}-{request_sha256[:16]}"
+                expires_at_ns = now_ns + normalized.lease_duration_ns
+                lease_outcome, lease_state = issue_lease(
+                    self._lease_state(active_rows),
+                    decision.record,
                     lease_id,
-                    issued.to_json(),
-                    fencing_token,
-                    now_ns,
-                    expires_at_ns,
-                    revision,
+                    LeaseTransitionInput(
+                        observation="dependency_ready",
+                        input={
+                            "reservation_record_id": decision.record.record_id,
+                            "reservation_request_id": decision.record.request_id,
+                            "lease_id": lease_id,
+                        },
+                        expiry=expires_at_ns,
+                    ),
+                )
+                if lease_outcome.outcome != "completed":
+                    raise GlobalResourceBrokerError(
+                        f"lease issue failed: {lease_outcome.reason or lease_outcome.outcome}"
+                    )
+                issued = lease_state.leases[lease_id]
+                connection.execute(
+                    """
+                    INSERT INTO global_resource_workloads(
+                        request_id,request_sha256,request_json,reservation_json,
+                        lease_id,lease_json,fencing_token,admitted_at_ns,expires_at_ns,
+                        current_revision,status,terminal_at_ns,terminal_reason
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,'active',NULL,NULL)
+                    """,
+                    (
+                        normalized.request_id,
+                        request_sha256,
+                        request_json,
+                        decision.record.to_json(),
+                        lease_id,
+                        issued.to_json(),
+                        fencing_token,
+                        now_ns,
+                        expires_at_ns,
+                        revision,
+                    ),
+                )
+                connection.execute(
+                    """
+                    UPDATE global_resource_meta
+                       SET revision=?, next_fencing_token=?
+                     WHERE singleton=1
+                    """,
+                    (revision, fencing_token + 1),
+                )
+                self._insert_provider_quota_reservations_locked(
+                    connection,
+                    normalized,
+                    lease_id=lease_id,
+                    now_ns=now_ns,
+                )
+                receipt = GlobalResourceLeaseReceipt(
+                    schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+                    broker_id=self.broker_id,
+                    request_sha256=request_sha256,
+                    request=normalized,
+                    reservation_record=decision.record,
+                    lease_id=lease_id,
+                    fencing_token=fencing_token,
+                    admitted_at_ns=now_ns,
+                    expires_at_ns=expires_at_ns,
+                    broker_revision=revision,
+                )
+                event = self._insert_event(
+                    connection,
+                    revision=revision,
+                    now_ns=now_ns,
+                    event_type="admitted",
+                    request_id=normalized.request_id,
+                    lease_id=lease_id,
+                    payload={"receipt": receipt.as_dict()},
+                )
+                debug_events.append(("admitted", event))
+                connection.execute("COMMIT")
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+            return (
+                GlobalResourceAdmissionOutcome(
+                    GLOBAL_RESOURCE_SCHEMA_VERSION,
+                    True,
+                    None,
+                    receipt,
+                    False,
                 ),
+                debug_events,
+                None,
             )
-            connection.execute(
-                """
-                UPDATE global_resource_meta
-                   SET revision=?, next_fencing_token=?
-                 WHERE singleton=1
-                """,
-                (revision, fencing_token + 1),
-            )
-            row = connection.execute(
-                "SELECT * FROM global_resource_workloads WHERE request_id=?",
-                (normalized.request_id,),
-            ).fetchone()
-            if row is None:
-                raise GlobalResourceBrokerError("admitted workload was not persisted")
-            self._insert_provider_quota_reservations_locked(
-                connection,
-                normalized,
-                lease_id=lease_id,
-                now_ns=now_ns,
-            )
-            receipt = self._receipt_from_row(row)
-            event = self._insert_event(
-                connection,
-                revision=revision,
-                now_ns=now_ns,
-                event_type="admitted",
-                request_id=normalized.request_id,
-                lease_id=lease_id,
-                payload={"receipt": receipt.as_dict()},
-            )
-            debug_events.append(("admitted", event))
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
-        self._emit_debug_events(debug_events)
-        return GlobalResourceAdmissionOutcome(
-            GLOBAL_RESOURCE_SCHEMA_VERSION,
-            True,
-            None,
-            receipt,
-            False,
+
+        outcome, debug_events, rejected_reason = self._run_sqlite_with_retry(
+            _admit_attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE,
         )
+        self._emit_debug_events(debug_events)
+        if rejected_reason is not None:
+            self._emit_rejection(normalized, rejected_reason)
+        return outcome
 
     def can_ever_admit(self, request: GlobalResourceRequest) -> bool:
         """Whether this request fits its class once every lease is released."""
@@ -950,99 +1304,113 @@ class GlobalResourceBroker:
             maximum=MAX_PROVIDER_QUOTA_VALUE,
         )
         now_ns = _positive_int(now_ns, "now_ns")
-        debug_events: list[tuple[str, dict[str, Any]]] = []
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            workload = self._lease_row(connection, receipt.lease_id)
-            self._assert_lease_owner(
-                workload,
-                receipt.fencing_token,
-                receipt.request.owner_instance_id,
-            )
-            stored = self._receipt_from_row(workload)
-            if (
-                stored.request_sha256 != receipt.request_sha256
-                or stored.request.operation_id != receipt.request.operation_id
-            ):
-                raise GlobalResourceLeaseRejected(
-                    "resource receipt does not match quota reservation owner"
+        def _attempt() -> tuple[
+            GlobalProviderQuotaUsage, list[tuple[str, dict[str, Any]]]
+        ]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                debug_events.extend(
+                    self._expire_locked(connection, now_ns, lease_id=receipt.lease_id)
                 )
-            quota_row = connection.execute(
-                """
-                SELECT * FROM global_provider_quota_reservations
-                 WHERE lease_id=? AND provider_id=?
-                """,
-                (receipt.lease_id, provider_id),
-            ).fetchone()
-            if quota_row is None:
-                raise GlobalResourceLeaseRejected(
-                    "lease has no provider quota reservation"
+                workload = self._lease_row(connection, receipt.lease_id)
+                stored_request = self._assert_lease_owner(
+                    workload,
+                    receipt.fencing_token,
+                    receipt.request.owner_instance_id,
                 )
-            if quota_row["status"] == "settled":
                 if (
-                    int(quota_row["actual_tokens"]) != actual_tokens
-                    or int(quota_row["actual_cost_microunits"])
-                    != actual_cost_microunits
+                    workload["request_sha256"] != receipt.request_sha256
+                    or stored_request.operation_id != receipt.request.operation_id
                 ):
-                    raise GlobalResourceBrokerConflict(
-                        "provider quota was already settled with different usage"
+                    raise GlobalResourceLeaseRejected(
+                        "resource receipt does not match quota reservation owner"
                     )
-            else:
-                connection.execute(
+                quota_row = connection.execute(
                     """
-                    UPDATE global_provider_quota_reservations
-                       SET actual_tokens=?,actual_cost_microunits=?,
-                           status='settled',settled_at_ns=?
+                    SELECT * FROM global_provider_quota_reservations
                      WHERE lease_id=? AND provider_id=?
                     """,
-                    (
-                        actual_tokens,
-                        actual_cost_microunits,
-                        now_ns,
-                        receipt.lease_id,
-                        provider_id,
-                    ),
+                    (receipt.lease_id, provider_id),
+                ).fetchone()
+                if quota_row is None:
+                    raise GlobalResourceLeaseRejected(
+                        "lease has no provider quota reservation"
+                    )
+                wrote = False
+                if quota_row["status"] == "settled":
+                    if (
+                        int(quota_row["actual_tokens"]) != actual_tokens
+                        or int(quota_row["actual_cost_microunits"])
+                        != actual_cost_microunits
+                    ):
+                        raise GlobalResourceBrokerConflict(
+                            "provider quota was already settled with different usage"
+                        )
+                else:
+                    connection.execute(
+                        """
+                        UPDATE global_provider_quota_reservations
+                           SET actual_tokens=?,actual_cost_microunits=?,
+                               status='settled',settled_at_ns=?
+                         WHERE lease_id=? AND provider_id=?
+                        """,
+                        (
+                            actual_tokens,
+                            actual_cost_microunits,
+                            now_ns,
+                            receipt.lease_id,
+                            provider_id,
+                        ),
+                    )
+                    payload = {
+                        "lease_id": receipt.lease_id,
+                        "provider_id": provider_id,
+                        "actual_tokens": actual_tokens,
+                        "actual_cost_microunits": actual_cost_microunits,
+                        "reserved_tokens": int(quota_row["reserved_tokens"]),
+                        "reserved_cost_microunits": int(
+                            quota_row["reserved_cost_microunits"]
+                        ),
+                    }
+                    payload_json = _canonical_json(payload)
+                    connection.execute(
+                        """
+                        INSERT INTO global_provider_quota_events(
+                            occurred_at_ns,event_type,lease_id,provider_id,
+                            payload_json,payload_sha256
+                        ) VALUES(?,'settled',?,?,?,?)
+                        """,
+                        (
+                            now_ns,
+                            receipt.lease_id,
+                            provider_id,
+                            payload_json,
+                            _sha256(payload_json),
+                        ),
+                    )
+                    wrote = True
+                usage = self._provider_quota_usage_locked(
+                    connection,
+                    provider_id,
+                    now_ns=now_ns,
                 )
-                payload = {
-                    "lease_id": receipt.lease_id,
-                    "provider_id": provider_id,
-                    "actual_tokens": actual_tokens,
-                    "actual_cost_microunits": actual_cost_microunits,
-                    "reserved_tokens": int(quota_row["reserved_tokens"]),
-                    "reserved_cost_microunits": int(
-                        quota_row["reserved_cost_microunits"]
-                    ),
-                }
-                payload_json = _canonical_json(payload)
-                connection.execute(
-                    """
-                    INSERT INTO global_provider_quota_events(
-                        occurred_at_ns,event_type,lease_id,provider_id,
-                        payload_json,payload_sha256
-                    ) VALUES(?,'settled',?,?,?,?)
-                    """,
-                    (
-                        now_ns,
-                        receipt.lease_id,
-                        provider_id,
-                        payload_json,
-                        _sha256(payload_json),
-                    ),
-                )
-            usage = self._provider_quota_usage_locked(
-                connection,
-                provider_id,
-                now_ns=now_ns,
-            )
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+                if wrote or debug_events:
+                    connection.execute("COMMIT")
+                else:
+                    connection.execute("ROLLBACK")
+                return usage, debug_events
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        usage, debug_events = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE,
+        )
         self._emit_debug_events(debug_events)
         return usage
 
@@ -1054,18 +1422,34 @@ class GlobalResourceBroker:
         """Return bounded current-window usage for every configured provider."""
 
         now_ns = _positive_int(now_ns, "now_ns")
-        connection = self._connect()
-        try:
-            return tuple(
-                self._provider_quota_usage_locked(
-                    connection,
-                    provider_id,
-                    now_ns=now_ns,
-                )
-                for provider_id in self.provider_quota_limits
-            )
-        finally:
-            connection.close()
+        if not self.provider_quota_limits:
+            return ()
+
+        def _attempt() -> tuple[GlobalProviderQuotaUsage, ...]:
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN")
+                try:
+                    usage = tuple(
+                        self._provider_quota_usage_locked(
+                            connection,
+                            provider_id,
+                            now_ns=now_ns,
+                        )
+                        for provider_id in self.provider_quota_limits
+                    )
+                    connection.execute("COMMIT")
+                    return usage
+                except BaseException:
+                    _rollback_quietly(connection)
+                    raise
+            finally:
+                connection.close()
+
+        return self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
 
     def renew(
         self,
@@ -1087,67 +1471,95 @@ class GlobalResourceBroker:
             "lease_duration_ns",
             maximum=MAX_RESOURCE_LEASE_DURATION_NS,
         )
-        debug_events: list[tuple[str, dict[str, Any]]] = []
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            row = self._lease_row(connection, lease_id)
-            self._assert_lease_owner(row, fencing_token, owner_instance_id)
-            if row["status"] != "active":
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                raise GlobalResourceLeaseRejected("lease is not active")
-            current = IssuedResourceLease.from_json(bytes(row["lease_json"]))
-            new_expiry = now_ns + lease_duration_ns
-            if new_expiry <= int(row["expires_at_ns"]):
-                raise GlobalResourceLeaseRejected(
-                    "renewal must strictly extend the current expiry"
+
+        def _attempt() -> tuple[
+            GlobalResourceLeaseReceipt | None,
+            list[tuple[str, dict[str, Any]]],
+            str | None,
+        ]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                debug_events.extend(
+                    self._expire_locked(connection, now_ns, lease_id=lease_id)
                 )
-            outcome, state = renew_lease(
-                ResourceLeaseAuthorityState({lease_id: current}),
-                lease_id,
-                LeaseTransitionInput(
-                    observation="dependency_ready",
-                    input={
-                        "reservation_record_id": current.reservation_record.record_id,
-                        "reservation_request_id": current.reservation_record.request_id,
-                        "lease_id": lease_id,
-                    },
-                    expiry=new_expiry,
-                ),
-            )
-            if outcome.outcome != "completed":
-                raise GlobalResourceLeaseRejected(outcome.reason or outcome.outcome)
-            revision = self._next_revision(connection)
-            connection.execute(
-                """
-                UPDATE global_resource_workloads
-                   SET lease_json=?, expires_at_ns=?, current_revision=?
-                 WHERE lease_id=?
-                """,
-                (state.leases[lease_id].to_json(), new_expiry, revision, lease_id),
-            )
-            updated = self._lease_row(connection, lease_id)
-            receipt = self._receipt_from_row(updated)
-            event = self._insert_event(
-                connection,
-                revision=revision,
-                now_ns=now_ns,
-                event_type="renewed",
-                request_id=updated["request_id"],
-                lease_id=lease_id,
-                payload={"receipt": receipt.as_dict()},
-            )
-            debug_events.append(("renewed", event))
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+                row = self._lease_row(connection, lease_id)
+                request = self._assert_lease_owner(row, fencing_token, owner_instance_id)
+                if row["status"] != "active":
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return None, debug_events, "lease is not active"
+                current = IssuedResourceLease.from_json(bytes(row["lease_json"]))
+                new_expiry = now_ns + lease_duration_ns
+                if new_expiry <= int(row["expires_at_ns"]):
+                    raise GlobalResourceLeaseRejected(
+                        "renewal must strictly extend the current expiry"
+                    )
+                outcome, state = renew_lease(
+                    ResourceLeaseAuthorityState({lease_id: current}),
+                    lease_id,
+                    LeaseTransitionInput(
+                        observation="dependency_ready",
+                        input={
+                            "reservation_record_id": current.reservation_record.record_id,
+                            "reservation_request_id": current.reservation_record.request_id,
+                            "lease_id": lease_id,
+                        },
+                        expiry=new_expiry,
+                    ),
+                )
+                if outcome.outcome != "completed":
+                    raise GlobalResourceLeaseRejected(outcome.reason or outcome.outcome)
+                revision = self._next_revision(connection)
+                connection.execute(
+                    """
+                    UPDATE global_resource_workloads
+                       SET lease_json=?, expires_at_ns=?, current_revision=?
+                     WHERE lease_id=?
+                    """,
+                    (state.leases[lease_id].to_json(), new_expiry, revision, lease_id),
+                )
+                receipt = GlobalResourceLeaseReceipt(
+                    schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+                    broker_id=self.broker_id,
+                    request_sha256=row["request_sha256"],
+                    request=request,
+                    reservation_record=current.reservation_record,
+                    lease_id=lease_id,
+                    fencing_token=int(row["fencing_token"]),
+                    admitted_at_ns=int(row["admitted_at_ns"]),
+                    expires_at_ns=new_expiry,
+                    broker_revision=revision,
+                )
+                event = self._insert_event(
+                    connection,
+                    revision=revision,
+                    now_ns=now_ns,
+                    event_type="renewed",
+                    request_id=row["request_id"],
+                    lease_id=lease_id,
+                    payload={"receipt": receipt.as_dict()},
+                )
+                debug_events.append(("renewed", event))
+                connection.execute("COMMIT")
+                return receipt, debug_events, None
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        receipt, debug_events, rejected = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_CRITICAL,
+        )
         self._emit_debug_events(debug_events)
+        if rejected is not None:
+            raise GlobalResourceLeaseRejected(rejected)
+        assert receipt is not None
         return receipt
 
     def release(
@@ -1172,103 +1584,135 @@ class GlobalResourceBroker:
             raise ValueError("reason must be 1..512 characters")
         if not isinstance(forced, bool):
             raise TypeError("forced must be a boolean")
-        debug_events: list[tuple[str, dict[str, Any]]] = []
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            row = self._lease_row(connection, lease_id)
-            self._assert_lease_owner(row, fencing_token, owner_instance_id)
-            request = GlobalResourceRequest.from_json(bytes(row["request_json"]))
-            if request.operation_id != operation_id:
-                raise GlobalResourceLeaseRejected("operation_id does not own lease")
-            if row["status"] != "active":
-                view = self._view_from_row(row)
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                return view
 
-            if self._model_load_row(connection, lease_id) is not None:
-                raise GlobalResourceLeaseRejected("lease owns an unresolved model load; confirm its outcome before release")
-            active_processes = self._active_process_rows(connection, lease_id)
-            if active_processes:
-                raise GlobalResourceLeaseRejected(
-                    "lease owns active processes; confirm process cleanup before release"
+        def _attempt() -> tuple[
+            GlobalResourceLeaseView,
+            list[tuple[str, dict[str, Any]]],
+            bool,
+        ]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                debug_events.extend(
+                    self._expire_locked(connection, now_ns, lease_id=lease_id)
                 )
-            active_activities = self._active_activity_rows(connection, lease_id)
-            if active_activities:
-                raise GlobalResourceLeaseRejected(
-                    "lease owns active activities; confirm activity cleanup before release"
-                )
+                row = self._lease_row(connection, lease_id)
+                request = self._assert_lease_owner(row, fencing_token, owner_instance_id)
+                if request.operation_id != operation_id:
+                    raise GlobalResourceLeaseRejected("operation_id does not own lease")
+                if row["status"] != "active":
+                    view = self._view_from_row(row, request=request)
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return view, debug_events, False
 
-            current = IssuedResourceLease.from_json(bytes(row["lease_json"]))
-            observation = "forced_revoke" if forced else "release_confirmed"
-            outcome, state = revoke_lease(
-                ResourceLeaseAuthorityState({lease_id: current}),
-                lease_id,
-                LeaseCleanupAttribution(
-                    attributed_to=owner_instance_id,
-                    attribution_id=operation_id,
-                    reason=LeaseCleanupReason(reason),
-                    method="policy_reclaim" if forced else "manual",
-                    details={
-                        "fencing_token": str(fencing_token),
-                        "workload_id": request.workload_id,
-                        "workload_kind": request.workload_kind,
-                    },
-                ),
-                LeaseTransitionInput(
-                    observation=observation,
-                    input={
-                        "reservation_record_id": current.reservation_record.record_id,
-                        "reservation_request_id": current.reservation_record.request_id,
-                        "lease_id": lease_id,
-                    },
-                    expiry=int(row["expires_at_ns"]),
-                ),
-            )
-            if outcome.outcome != "completed":
-                raise GlobalResourceLeaseRejected(outcome.reason or outcome.outcome)
-            status = "revoked" if forced else "released"
-            revision = self._next_revision(connection)
-            connection.execute(
-                """
-                UPDATE global_resource_workloads
-                   SET lease_json=?, status=?, terminal_at_ns=?, terminal_reason=?,
-                       current_revision=?
-                 WHERE lease_id=?
-                """,
-                (
-                    state.leases[lease_id].to_json(),
-                    status,
-                    now_ns,
-                    reason,
-                    revision,
+                if self._model_load_row(connection, lease_id) is not None:
+                    raise GlobalResourceLeaseRejected(
+                        "lease owns an unresolved model load; confirm its outcome before release"
+                    )
+                if self._has_active_process(connection, lease_id):
+                    raise GlobalResourceLeaseRejected(
+                        "lease owns active processes; confirm process cleanup before release"
+                    )
+                if self._has_active_activity(connection, lease_id):
+                    raise GlobalResourceLeaseRejected(
+                        "lease owns active activities; confirm activity cleanup before release"
+                    )
+
+                current = IssuedResourceLease.from_json(bytes(row["lease_json"]))
+                observation = "forced_revoke" if forced else "release_confirmed"
+                outcome, state = revoke_lease(
+                    ResourceLeaseAuthorityState({lease_id: current}),
                     lease_id,
-                ),
-            )
-            updated = self._lease_row(connection, lease_id)
-            view = self._view_from_row(updated)
-            event = self._insert_event(
-                connection,
-                revision=revision,
-                now_ns=now_ns,
-                event_type=status,
-                request_id=updated["request_id"],
-                lease_id=lease_id,
-                payload={"lease": view.as_dict()},
-            )
-            debug_events.append((status, event))
-            connection.execute("COMMIT")
+                    LeaseCleanupAttribution(
+                        attributed_to=owner_instance_id,
+                        attribution_id=operation_id,
+                        reason=LeaseCleanupReason(reason),
+                        method="policy_reclaim" if forced else "manual",
+                        details={
+                            "fencing_token": str(fencing_token),
+                            "workload_id": request.workload_id,
+                            "workload_kind": request.workload_kind,
+                        },
+                    ),
+                    LeaseTransitionInput(
+                        observation=observation,
+                        input={
+                            "reservation_record_id": current.reservation_record.record_id,
+                            "reservation_request_id": current.reservation_record.request_id,
+                            "lease_id": lease_id,
+                        },
+                        expiry=int(row["expires_at_ns"]),
+                    ),
+                )
+                if outcome.outcome != "completed":
+                    raise GlobalResourceLeaseRejected(outcome.reason or outcome.outcome)
+                status = "revoked" if forced else "released"
+                revision = self._next_revision(connection)
+                connection.execute(
+                    """
+                    UPDATE global_resource_workloads
+                       SET lease_json=?, status=?, terminal_at_ns=?, terminal_reason=?,
+                           current_revision=?
+                     WHERE lease_id=?
+                    """,
+                    (
+                        state.leases[lease_id].to_json(),
+                        status,
+                        now_ns,
+                        reason,
+                        revision,
+                        lease_id,
+                    ),
+                )
+                receipt = GlobalResourceLeaseReceipt(
+                    schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+                    broker_id=self.broker_id,
+                    request_sha256=row["request_sha256"],
+                    request=request,
+                    reservation_record=current.reservation_record,
+                    lease_id=lease_id,
+                    fencing_token=int(row["fencing_token"]),
+                    admitted_at_ns=int(row["admitted_at_ns"]),
+                    expires_at_ns=int(row["expires_at_ns"]),
+                    broker_revision=revision,
+                )
+                view = GlobalResourceLeaseView(
+                    schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+                    status=status,
+                    receipt=receipt,
+                    terminal_at_ns=now_ns,
+                    terminal_reason=reason,
+                )
+                event = self._insert_event(
+                    connection,
+                    revision=revision,
+                    now_ns=now_ns,
+                    event_type=status,
+                    request_id=row["request_id"],
+                    lease_id=lease_id,
+                    payload={"lease": view.as_dict()},
+                )
+                debug_events.append((status, event))
+                connection.execute("COMMIT")
+                return view, debug_events, True
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        view, debug_events, actually_released = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_CRITICAL,
+        )
+        if actually_released:
             with self._released:
                 self._release_count += 1
                 self._released.notify_all()
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
         self._emit_debug_events(debug_events)
         return view
 
@@ -1280,16 +1724,32 @@ class GlobalResourceBroker:
 
     def model_load_phase(self, receipt: GlobalResourceLeaseReceipt) -> str | None:
         """Recover the exact owned phase token for confirmed worker cleanup."""
-        connection = self._connect()
-        try:
-            row = self._lease_row(connection, receipt.lease_id)
-            self._assert_lease_owner(row, receipt.fencing_token, receipt.request.owner_instance_id)
-            if receipt.broker_id != self.broker_id or self._receipt_from_row(row).request != receipt.request:
-                raise GlobalResourceLeaseRejected("model load receipt differs from its owner")
-            phase = self._model_load_row(connection, receipt.lease_id)
-            return phase["phase_token"] if phase is not None else None
-        finally:
-            connection.close()
+
+        def _attempt() -> tuple[sqlite3.Row, sqlite3.Row | None]:
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN")
+                try:
+                    row = self._lease_row(connection, receipt.lease_id)
+                    phase = self._model_load_row(connection, receipt.lease_id)
+                    connection.execute("COMMIT")
+                    return row, phase
+                except BaseException:
+                    _rollback_quietly(connection)
+                    raise
+            finally:
+                connection.close()
+
+        row, phase = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+        stored_request = self._assert_lease_owner(
+            row, receipt.fencing_token, receipt.request.owner_instance_id
+        )
+        if receipt.broker_id != self.broker_id or stored_request != receipt.request:
+            raise GlobalResourceLeaseRejected("model load receipt differs from its owner")
+        return phase["phase_token"] if phase is not None else None
 
     def _competes_with_model_load(self, request, *, required_ram_bytes=None):
         # Small remote control and procedural jobs still receive a fresh physical
@@ -1324,33 +1784,49 @@ class GlobalResourceBroker:
         if required_ram_bytes is not None:
             _positive_int(required_ram_bytes, "required_ram_bytes", maximum=1024**4)
         token = uuid.uuid4().hex
-        connection = self._connect()
-        debug_events = []
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            row = self._lease_row(connection, receipt.lease_id)
-            self._assert_lease_owner(row, receipt.fencing_token, receipt.request.owner_instance_id)
-            if (row["status"] != "active" or self._receipt_from_row(row).request != receipt.request
-                    or receipt.broker_id != self.broker_id):
-                raise GlobalResourceLeaseRejected("model load requires an active exact resource lease")
-            if self._model_load_pending(connection):
-                raise GlobalResourceLeaseRejected(
-                    "host_pressure_loading: another model load is pending; wait for readiness or owned cleanup"
+
+        def _attempt() -> list[tuple[str, dict[str, Any]]]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                debug_events.extend(
+                    self._expire_locked(connection, now_ns, lease_id=receipt.lease_id)
                 )
-            connection.execute(
-                "INSERT INTO global_resource_model_load VALUES(1,?,?,?) "
-                "ON CONFLICT(singleton) DO UPDATE SET lease_id=excluded.lease_id, "
-                "phase_token=excluded.phase_token, started_at_ns=excluded.started_at_ns",
-                (receipt.lease_id, token, now_ns),
-            )
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+                row = self._lease_row(connection, receipt.lease_id)
+                stored_request = self._assert_lease_owner(
+                    row, receipt.fencing_token, receipt.request.owner_instance_id
+                )
+                if (
+                    row["status"] != "active"
+                    or stored_request != receipt.request
+                    or receipt.broker_id != self.broker_id
+                ):
+                    raise GlobalResourceLeaseRejected(
+                        "model load requires an active exact resource lease"
+                    )
+                if self._model_load_pending(connection):
+                    raise GlobalResourceLeaseRejected(
+                        "host_pressure_loading: another model load is pending; wait for readiness or owned cleanup"
+                    )
+                connection.execute(
+                    "INSERT INTO global_resource_model_load VALUES(1,?,?,?) "
+                    "ON CONFLICT(singleton) DO UPDATE SET lease_id=excluded.lease_id, "
+                    "phase_token=excluded.phase_token, started_at_ns=excluded.started_at_ns",
+                    (receipt.lease_id, token, now_ns),
+                )
+                connection.execute("COMMIT")
+                return debug_events
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        debug_events = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE,
+        )
         self._emit_debug_events(debug_events)
         try:
             # Outside the SQLite lock; the durable phase prevents parallel cold
@@ -1378,39 +1854,57 @@ class GlobalResourceBroker:
         observed_now_ns = (
             max(time.time_ns(), 1) if now_ns is None else _positive_int(now_ns, "now_ns")
         )
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            row = self._lease_row(connection, receipt.lease_id)
-            self._assert_lease_owner(row, receipt.fencing_token, receipt.request.owner_instance_id)
-            if self._receipt_from_row(row).request != receipt.request or receipt.broker_id != self.broker_id:
-                raise GlobalResourceLeaseRejected("model load receipt differs from its owner")
-            # An unbound child may still be allocating. A caller cannot use an
-            # empty process list to retire this phase before exact cleanup.
-            if connection.execute(
-                "SELECT 1 FROM global_resource_activities WHERE lease_id=? "
-                "AND activity_kind='native_process_launch' AND status='active' LIMIT 1",
-                (receipt.lease_id,),
-            ).fetchone() is not None:
-                raise GlobalResourceLeaseRejected("native launch cleanup is unconfirmed")
-            removed = connection.execute(
-                "DELETE FROM global_resource_model_load WHERE singleton=1 AND lease_id=? AND phase_token=?",
-                (receipt.lease_id, phase_token),
-            )
-            if removed.rowcount != 1:
-                raise GlobalResourceLeaseRejected("model load phase is no longer exact")
-            events = []
-            self._finalize_expired_after_cleanup_locked(
-                connection, row, now_ns=observed_now_ns, debug_events=events,
-            )
-            connection.execute("COMMIT")
-            self._emit_debug_events(events)
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+
+        def _attempt() -> list[tuple[str, dict[str, Any]]]:
+            events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                row = self._lease_row(connection, receipt.lease_id)
+                stored_request = self._assert_lease_owner(
+                    row, receipt.fencing_token, receipt.request.owner_instance_id
+                )
+                if stored_request != receipt.request or receipt.broker_id != self.broker_id:
+                    raise GlobalResourceLeaseRejected(
+                        "model load receipt differs from its owner"
+                    )
+                # An unbound child may still be allocating. A caller cannot use an
+                # empty process list to retire this phase before exact cleanup.
+                if (
+                    connection.execute(
+                        "SELECT 1 FROM global_resource_activities WHERE lease_id=? "
+                        "AND activity_kind='native_process_launch' AND status='active' LIMIT 1",
+                        (receipt.lease_id,),
+                    ).fetchone()
+                    is not None
+                ):
+                    raise GlobalResourceLeaseRejected("native launch cleanup is unconfirmed")
+                removed = connection.execute(
+                    "DELETE FROM global_resource_model_load WHERE singleton=1 AND lease_id=? AND phase_token=?",
+                    (receipt.lease_id, phase_token),
+                )
+                if removed.rowcount != 1:
+                    raise GlobalResourceLeaseRejected("model load phase is no longer exact")
+                self._finalize_expired_after_cleanup_locked(
+                    connection,
+                    row,
+                    now_ns=observed_now_ns,
+                    debug_events=events,
+                    request=stored_request,
+                )
+                connection.execute("COMMIT")
+                return events
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        events = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_CRITICAL,
+        )
+        self._emit_debug_events(events)
 
     def effect_headroom(self, receipt: GlobalResourceLeaseReceipt, *, additional_allocation: bool = False,
                         now_ns: int | None = None, required_ram_bytes: int | None = None,
@@ -1436,11 +1930,20 @@ class GlobalResourceBroker:
                     or not self._competes_with_model_load(
                         receipt.request, required_ram_bytes=required_ram_bytes)):
                 return False
-            connection = self._connect()
-            try:
-                return self._model_load_pending(connection, except_lease_id=receipt.lease_id)
-            finally:
-                connection.close()
+
+            def _check_pending() -> bool:
+                connection = self._connect()
+                try:
+                    return self._model_load_pending(
+                        connection, except_lease_id=receipt.lease_id
+                    )
+                finally:
+                    connection.close()
+
+            return self._run_sqlite_with_retry(
+                _check_pending,
+                max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+            )
 
         loading_reason = "host_pressure_loading: waiting for the pending model load or owned cleanup"
         if load_pending():
@@ -1496,95 +1999,118 @@ class GlobalResourceBroker:
             raise GlobalResourceLeaseRejected(
                 "process start token does not match the running PID incarnation"
             )
-        debug_events: list[tuple[str, dict[str, Any]]] = []
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            row = self._lease_row(connection, receipt.lease_id)
-            self._assert_lease_owner(
-                row,
-                receipt.fencing_token,
-                receipt.request.owner_instance_id,
-            )
-            stored_receipt = self._receipt_from_row(row)
-            if (
-                stored_receipt.request_sha256 != receipt.request_sha256
-                or stored_receipt.request.operation_id != receipt.request.operation_id
-                or stored_receipt.request.workload_id != receipt.request.workload_id
-            ):
-                raise GlobalResourceLeaseRejected(
-                    "resource receipt does not match the stored workload"
+        candidate = GlobalResourceProcessBinding(
+            schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+            lease_id=receipt.lease_id,
+            fencing_token=receipt.fencing_token,
+            owner_instance_id=receipt.request.owner_instance_id,
+            operation_id=receipt.request.operation_id,
+            workload_id=receipt.request.workload_id,
+            pid=pid,
+            process_start_token=process_start_token,
+            process_group_id=process_group_id,
+            bound_at_ns=now_ns,
+            status="active",
+            stopped_at_ns=None,
+            stop_reason=None,
+        )
+        candidate_json = candidate.to_json()
+        candidate_dict = candidate.as_dict()
+
+        def _attempt() -> tuple[
+            GlobalResourceProcessBinding | None,
+            list[tuple[str, dict[str, Any]]],
+            str | None,
+        ]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                debug_events.extend(
+                    self._expire_locked(connection, now_ns, lease_id=receipt.lease_id)
                 )
-            if row["status"] != "active":
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                raise GlobalResourceLeaseRejected("lease is not active")
-            existing = connection.execute(
-                """
-                SELECT * FROM global_resource_processes
-                 WHERE pid=? AND process_start_token=?
-                """,
-                (pid, process_start_token),
-            ).fetchone()
-            if existing is not None:
-                binding = self._process_binding_from_row(existing)
-                if binding.lease_id != receipt.lease_id:
-                    raise GlobalResourceBrokerConflict(
-                        "process identity is already bound to another lease"
+                row = self._lease_row(connection, receipt.lease_id)
+                stored_request = self._assert_lease_owner(
+                    row,
+                    receipt.fencing_token,
+                    receipt.request.owner_instance_id,
+                )
+                if (
+                    row["request_sha256"] != receipt.request_sha256
+                    or stored_request.operation_id != receipt.request.operation_id
+                    or stored_request.workload_id != receipt.request.workload_id
+                ):
+                    raise GlobalResourceLeaseRejected(
+                        "resource receipt does not match the stored workload"
                     )
-                if binding.process_group_id != process_group_id:
-                    raise GlobalResourceBrokerConflict("process group evidence differs from original binding")
+                if row["status"] != "active":
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return None, debug_events, "lease is not active"
+                existing = connection.execute(
+                    """
+                    SELECT * FROM global_resource_processes
+                     WHERE pid=? AND process_start_token=?
+                    """,
+                    (pid, process_start_token),
+                ).fetchone()
+                if existing is not None:
+                    binding = self._process_binding_from_row(existing)
+                    if binding.lease_id != receipt.lease_id:
+                        raise GlobalResourceBrokerConflict(
+                            "process identity is already bound to another lease"
+                        )
+                    if binding.process_group_id != process_group_id:
+                        raise GlobalResourceBrokerConflict(
+                            "process group evidence differs from original binding"
+                        )
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return binding, debug_events, None
+                connection.execute(
+                    """
+                    INSERT INTO global_resource_processes(
+                        lease_id,pid,process_start_token,binding_json,status
+                    ) VALUES(?,?,?,?,'active')
+                    """,
+                    (
+                        candidate.lease_id,
+                        candidate.pid,
+                        candidate.process_start_token,
+                        candidate_json,
+                    ),
+                )
+                revision = self._next_revision(connection)
+                event = self._insert_event(
+                    connection,
+                    revision=revision,
+                    now_ns=now_ns,
+                    event_type="process_bound",
+                    request_id=row["request_id"],
+                    lease_id=receipt.lease_id,
+                    payload={"process_binding": candidate_dict},
+                )
+                debug_events.append(("process_bound", event))
                 connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                return binding
-            binding = GlobalResourceProcessBinding(
-                schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
-                lease_id=receipt.lease_id,
-                fencing_token=receipt.fencing_token,
-                owner_instance_id=receipt.request.owner_instance_id,
-                operation_id=receipt.request.operation_id,
-                workload_id=receipt.request.workload_id,
-                pid=pid,
-                process_start_token=process_start_token,
-                process_group_id=process_group_id,
-                bound_at_ns=now_ns,
-                status="active",
-                stopped_at_ns=None,
-                stop_reason=None,
-            )
-            connection.execute(
-                """
-                INSERT INTO global_resource_processes(
-                    lease_id,pid,process_start_token,binding_json,status
-                ) VALUES(?,?,?,?,'active')
-                """,
-                (
-                    binding.lease_id,
-                    binding.pid,
-                    binding.process_start_token,
-                    binding.to_json(),
-                ),
-            )
-            revision = self._next_revision(connection)
-            event = self._insert_event(
-                connection,
-                revision=revision,
-                now_ns=now_ns,
-                event_type="process_bound",
-                request_id=row["request_id"],
-                lease_id=receipt.lease_id,
-                payload={"process_binding": binding.as_dict()},
-            )
-            debug_events.append(("process_bound", event))
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+                return candidate, debug_events, None
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        binding, debug_events, rejected = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE,
+        )
         self._emit_debug_events(debug_events)
+        if rejected is not None:
+            raise GlobalResourceLeaseRejected(rejected)
+        assert binding is not None
         return binding
 
     def confirm_process_stopped(
@@ -1613,84 +2139,101 @@ class GlobalResourceBroker:
         now_ns = _positive_int(now_ns, "now_ns")
         if not isinstance(reason, str) or not reason or len(reason) > 512:
             raise ValueError("reason must be 1..512 characters")
-        debug_events: list[tuple[str, dict[str, Any]]] = []
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            workload = self._lease_row(connection, lease_id)
-            self._assert_lease_owner(workload, fencing_token, owner_instance_id)
-            request = GlobalResourceRequest.from_json(bytes(workload["request_json"]))
-            if request.operation_id != operation_id:
-                raise GlobalResourceLeaseRejected("operation_id does not own lease")
-            process_row = connection.execute(
-                """
-                SELECT * FROM global_resource_processes
-                 WHERE lease_id=? AND pid=? AND process_start_token=?
-                """,
-                (lease_id, pid, process_start_token),
-            ).fetchone()
-            if process_row is None:
-                raise GlobalResourceLeaseRejected("unknown process binding")
-            binding = self._process_binding_from_row(process_row)
-            if binding.status == "stopped":
-                view = self._view_from_row(workload)
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                return binding, view
-            binding = GlobalResourceProcessBinding(
-                schema_version=binding.schema_version,
-                lease_id=binding.lease_id,
-                fencing_token=binding.fencing_token,
-                owner_instance_id=binding.owner_instance_id,
-                operation_id=binding.operation_id,
-                workload_id=binding.workload_id,
-                pid=binding.pid,
-                process_start_token=binding.process_start_token,
-                process_group_id=binding.process_group_id,
-                bound_at_ns=binding.bound_at_ns,
-                status="stopped",
-                stopped_at_ns=now_ns,
-                stop_reason=reason,
-            )
-            connection.execute(
-                """
-                UPDATE global_resource_processes
-                   SET binding_json=?, status='stopped'
-                 WHERE lease_id=? AND pid=? AND process_start_token=?
-                """,
-                (
-                    binding.to_json(),
-                    lease_id,
-                    pid,
-                    process_start_token,
-                ),
-            )
-            revision = self._next_revision(connection)
-            event = self._insert_event(
-                connection,
-                revision=revision,
-                now_ns=now_ns,
-                event_type="process_stopped",
-                request_id=workload["request_id"],
-                lease_id=lease_id,
-                payload={"process_binding": binding.as_dict()},
-            )
-            debug_events.append(("process_stopped", event))
 
-            view = self._finalize_expired_after_cleanup_locked(
-                connection,
-                workload,
-                now_ns=now_ns,
-                debug_events=debug_events,
-            )
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+        def _attempt() -> tuple[
+            GlobalResourceProcessBinding,
+            GlobalResourceLeaseView,
+            list[tuple[str, dict[str, Any]]],
+        ]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                debug_events.extend(
+                    self._expire_locked(connection, now_ns, lease_id=lease_id)
+                )
+                workload = self._lease_row(connection, lease_id)
+                request = self._assert_lease_owner(
+                    workload, fencing_token, owner_instance_id
+                )
+                if request.operation_id != operation_id:
+                    raise GlobalResourceLeaseRejected("operation_id does not own lease")
+                process_row = connection.execute(
+                    """
+                    SELECT * FROM global_resource_processes
+                     WHERE lease_id=? AND pid=? AND process_start_token=?
+                    """,
+                    (lease_id, pid, process_start_token),
+                ).fetchone()
+                if process_row is None:
+                    raise GlobalResourceLeaseRejected("unknown process binding")
+                binding = self._process_binding_from_row(process_row)
+                if binding.status == "stopped":
+                    view = self._view_from_row(workload, request=request)
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return binding, view, debug_events
+                binding = GlobalResourceProcessBinding(
+                    schema_version=binding.schema_version,
+                    lease_id=binding.lease_id,
+                    fencing_token=binding.fencing_token,
+                    owner_instance_id=binding.owner_instance_id,
+                    operation_id=binding.operation_id,
+                    workload_id=binding.workload_id,
+                    pid=binding.pid,
+                    process_start_token=binding.process_start_token,
+                    process_group_id=binding.process_group_id,
+                    bound_at_ns=binding.bound_at_ns,
+                    status="stopped",
+                    stopped_at_ns=now_ns,
+                    stop_reason=reason,
+                )
+                connection.execute(
+                    """
+                    UPDATE global_resource_processes
+                       SET binding_json=?, status='stopped'
+                     WHERE lease_id=? AND pid=? AND process_start_token=?
+                    """,
+                    (
+                        binding.to_json(),
+                        lease_id,
+                        pid,
+                        process_start_token,
+                    ),
+                )
+                revision = self._next_revision(connection)
+                event = self._insert_event(
+                    connection,
+                    revision=revision,
+                    now_ns=now_ns,
+                    event_type="process_stopped",
+                    request_id=workload["request_id"],
+                    lease_id=lease_id,
+                    payload={"process_binding": binding.as_dict()},
+                )
+                debug_events.append(("process_stopped", event))
+
+                view = self._finalize_expired_after_cleanup_locked(
+                    connection,
+                    workload,
+                    now_ns=now_ns,
+                    debug_events=debug_events,
+                    request=request,
+                )
+                connection.execute("COMMIT")
+                return binding, view, debug_events
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        binding, view, debug_events = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_CRITICAL,
+        )
         self._emit_debug_events(debug_events)
         return binding, view
 
@@ -1706,39 +2249,45 @@ class GlobalResourceBroker:
         limit = _positive_int(limit, "limit", maximum=MAX_ACTIVE_RESOURCE_LEASES)
         if lease_id is not None:
             lease_id = _identifier(lease_id, "lease_id")
-        connection = self._connect()
-        try:
-            if lease_id is not None:
-                rows = connection.execute(
-                    "SELECT * FROM global_resource_processes WHERE lease_id=? "
-                    + ("AND status='active' " if active_only else "")
-                    + "ORDER BY pid,process_start_token LIMIT ?",
-                    (lease_id, limit + 1),
-                ).fetchall()
-            elif active_only:
-                rows = connection.execute(
+
+        def _fetch() -> list[sqlite3.Row]:
+            connection = self._connect()
+            try:
+                if lease_id is not None:
+                    return connection.execute(
+                        "SELECT * FROM global_resource_processes WHERE lease_id=? "
+                        + ("AND status='active' " if active_only else "")
+                        + "ORDER BY pid,process_start_token LIMIT ?",
+                        (lease_id, limit + 1),
+                    ).fetchall()
+                if active_only:
+                    return connection.execute(
+                        """
+                        SELECT * FROM global_resource_processes
+                         WHERE status='active'
+                         ORDER BY lease_id,pid,process_start_token
+                         LIMIT ?
+                        """,
+                        (limit + 1,),
+                    ).fetchall()
+                return connection.execute(
                     """
                     SELECT * FROM global_resource_processes
-                     WHERE status='active'
                      ORDER BY lease_id,pid,process_start_token
                      LIMIT ?
                     """,
                     (limit + 1,),
                 ).fetchall()
-            else:
-                rows = connection.execute(
-                    """
-                    SELECT * FROM global_resource_processes
-                     ORDER BY lease_id,pid,process_start_token
-                     LIMIT ?
-                    """,
-                    (limit + 1,),
-                ).fetchall()
-            if len(rows) > limit:
-                raise GlobalResourceBrokerError("process binding query exceeds limit")
-            return tuple(self._process_binding_from_row(row) for row in rows)
-        finally:
-            connection.close()
+            finally:
+                connection.close()
+
+        rows = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+        if len(rows) > limit:
+            raise GlobalResourceBrokerError("process binding query exceeds limit")
+        return tuple(self._process_binding_from_row(row) for row in rows)
 
     def bind_activity(
         self,
@@ -1784,83 +2333,107 @@ class GlobalResourceBroker:
             local_owner_pid=owner.pid if owner is not None else None,
             local_owner_start_token=owner.process_start_token if owner is not None else None,
         )
-        debug_events: list[tuple[str, dict[str, Any]]] = []
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            row = self._lease_row(connection, receipt.lease_id)
-            self._assert_lease_owner(
-                row,
-                receipt.fencing_token,
-                receipt.request.owner_instance_id,
-            )
-            stored_receipt = self._receipt_from_row(row)
-            if (
-                stored_receipt.request_sha256 != receipt.request_sha256
-                or stored_receipt.request.operation_id != receipt.request.operation_id
-                or stored_receipt.request.workload_id != receipt.request.workload_id
-            ):
-                raise GlobalResourceLeaseRejected(
-                    "resource receipt does not match the stored workload"
+        candidate_json = candidate.to_json()
+        candidate_dict = candidate.as_dict()
+
+        def _attempt() -> tuple[
+            GlobalResourceActivityBinding | None,
+            list[tuple[str, dict[str, Any]]],
+            str | None,
+        ]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                debug_events.extend(
+                    self._expire_locked(connection, now_ns, lease_id=receipt.lease_id)
                 )
-            if row["status"] != "active":
-                connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                raise GlobalResourceLeaseRejected("lease is not active")
-            existing = connection.execute(
-                """
-                SELECT * FROM global_resource_activities
-                 WHERE activity_kind=? AND activity_id=?
-                """,
-                (activity_kind, activity_id),
-            ).fetchone()
-            if existing is not None:
-                binding = self._activity_binding_from_row(existing)
-                if binding.lease_id != receipt.lease_id:
-                    raise GlobalResourceBrokerConflict(
-                        "activity identity is already bound to another lease"
-                    )
-                if (binding.local_owner_pid, binding.local_owner_start_token) != (
-                    candidate.local_owner_pid, candidate.local_owner_start_token,
+                row = self._lease_row(connection, receipt.lease_id)
+                stored_request = self._assert_lease_owner(
+                    row,
+                    receipt.fencing_token,
+                    receipt.request.owner_instance_id,
+                )
+                if (
+                    row["request_sha256"] != receipt.request_sha256
+                    or stored_request.operation_id != receipt.request.operation_id
+                    or stored_request.workload_id != receipt.request.workload_id
                 ):
-                    raise GlobalResourceBrokerConflict("activity belongs to a different local owner")
+                    raise GlobalResourceLeaseRejected(
+                        "resource receipt does not match the stored workload"
+                    )
+                if row["status"] != "active":
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return None, debug_events, "lease is not active"
+                existing = connection.execute(
+                    """
+                    SELECT * FROM global_resource_activities
+                     WHERE activity_kind=? AND activity_id=?
+                    """,
+                    (activity_kind, activity_id),
+                ).fetchone()
+                if existing is not None:
+                    binding = self._activity_binding_from_row(existing)
+                    if binding.lease_id != receipt.lease_id:
+                        raise GlobalResourceBrokerConflict(
+                            "activity identity is already bound to another lease"
+                        )
+                    if (binding.local_owner_pid, binding.local_owner_start_token) != (
+                        candidate.local_owner_pid,
+                        candidate.local_owner_start_token,
+                    ):
+                        raise GlobalResourceBrokerConflict(
+                            "activity belongs to a different local owner"
+                        )
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return binding, debug_events, None
+                connection.execute(
+                    """
+                    INSERT INTO global_resource_activities(
+                        lease_id,activity_kind,activity_id,binding_json,status
+                    ) VALUES(?,?,?,?,'active')
+                    """,
+                    (
+                        candidate.lease_id,
+                        candidate.activity_kind,
+                        candidate.activity_id,
+                        candidate_json,
+                    ),
+                )
+                revision = self._next_revision(connection)
+                event = self._insert_event(
+                    connection,
+                    revision=revision,
+                    now_ns=now_ns,
+                    event_type="activity_bound",
+                    request_id=row["request_id"],
+                    lease_id=receipt.lease_id,
+                    payload={"activity_binding": candidate_dict},
+                )
+                debug_events.append(("activity_bound", event))
                 connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                return binding
-            connection.execute(
-                """
-                INSERT INTO global_resource_activities(
-                    lease_id,activity_kind,activity_id,binding_json,status
-                ) VALUES(?,?,?,?,'active')
-                """,
-                (
-                    candidate.lease_id,
-                    candidate.activity_kind,
-                    candidate.activity_id,
-                    candidate.to_json(),
-                ),
-            )
-            revision = self._next_revision(connection)
-            event = self._insert_event(
-                connection,
-                revision=revision,
-                now_ns=now_ns,
-                event_type="activity_bound",
-                request_id=row["request_id"],
-                lease_id=receipt.lease_id,
-                payload={"activity_binding": candidate.as_dict()},
-            )
-            debug_events.append(("activity_bound", event))
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+                return candidate, debug_events, None
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        binding, debug_events, rejected = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_WRITE,
+        )
         self._emit_debug_events(debug_events)
-        return candidate
+        if rejected is not None:
+            raise GlobalResourceLeaseRejected(rejected)
+        assert binding is not None
+        return binding
 
     def confirm_activity_stopped(
         self,
@@ -1884,84 +2457,101 @@ class GlobalResourceBroker:
         now_ns = _positive_int(now_ns, "now_ns")
         if not isinstance(reason, str) or not reason or len(reason) > 512:
             raise ValueError("reason must be 1..512 characters")
-        debug_events: list[tuple[str, dict[str, Any]]] = []
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events.extend(self._expire_locked(connection, now_ns))
-            workload = self._lease_row(connection, lease_id)
-            self._assert_lease_owner(workload, fencing_token, owner_instance_id)
-            request = GlobalResourceRequest.from_json(bytes(workload["request_json"]))
-            if request.operation_id != operation_id:
-                raise GlobalResourceLeaseRejected("operation_id does not own lease")
-            activity_row = connection.execute(
-                """
-                SELECT * FROM global_resource_activities
-                 WHERE lease_id=? AND activity_kind=? AND activity_id=?
-                """,
-                (lease_id, activity_kind, activity_id),
-            ).fetchone()
-            if activity_row is None:
-                raise GlobalResourceLeaseRejected("unknown activity binding")
-            binding = self._activity_binding_from_row(activity_row)
-            if binding.status == "stopped":
-                view = self._view_from_row(workload)
+
+        def _attempt() -> tuple[
+            GlobalResourceActivityBinding,
+            GlobalResourceLeaseView,
+            list[tuple[str, dict[str, Any]]],
+        ]:
+            debug_events: list[tuple[str, dict[str, Any]]] = []
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                debug_events.extend(
+                    self._expire_locked(connection, now_ns, lease_id=lease_id)
+                )
+                workload = self._lease_row(connection, lease_id)
+                request = self._assert_lease_owner(
+                    workload, fencing_token, owner_instance_id
+                )
+                if request.operation_id != operation_id:
+                    raise GlobalResourceLeaseRejected("operation_id does not own lease")
+                activity_row = connection.execute(
+                    """
+                    SELECT * FROM global_resource_activities
+                     WHERE lease_id=? AND activity_kind=? AND activity_id=?
+                    """,
+                    (lease_id, activity_kind, activity_id),
+                ).fetchone()
+                if activity_row is None:
+                    raise GlobalResourceLeaseRejected("unknown activity binding")
+                binding = self._activity_binding_from_row(activity_row)
+                if binding.status == "stopped":
+                    view = self._view_from_row(workload, request=request)
+                    if debug_events:
+                        connection.execute("COMMIT")
+                    else:
+                        connection.execute("ROLLBACK")
+                    return binding, view, debug_events
+                binding = GlobalResourceActivityBinding(
+                    schema_version=binding.schema_version,
+                    lease_id=binding.lease_id,
+                    fencing_token=binding.fencing_token,
+                    owner_instance_id=binding.owner_instance_id,
+                    operation_id=binding.operation_id,
+                    workload_id=binding.workload_id,
+                    activity_kind=binding.activity_kind,
+                    activity_id=binding.activity_id,
+                    bound_at_ns=binding.bound_at_ns,
+                    status="stopped",
+                    stopped_at_ns=now_ns,
+                    stop_reason=reason,
+                    local_owner_pid=binding.local_owner_pid,
+                    local_owner_start_token=binding.local_owner_start_token,
+                )
+                connection.execute(
+                    """
+                    UPDATE global_resource_activities
+                       SET binding_json=?, status='stopped'
+                     WHERE lease_id=? AND activity_kind=? AND activity_id=?
+                    """,
+                    (
+                        binding.to_json(),
+                        lease_id,
+                        activity_kind,
+                        activity_id,
+                    ),
+                )
+                revision = self._next_revision(connection)
+                event = self._insert_event(
+                    connection,
+                    revision=revision,
+                    now_ns=now_ns,
+                    event_type="activity_stopped",
+                    request_id=workload["request_id"],
+                    lease_id=lease_id,
+                    payload={"activity_binding": binding.as_dict()},
+                )
+                debug_events.append(("activity_stopped", event))
+                view = self._finalize_expired_after_cleanup_locked(
+                    connection,
+                    workload,
+                    now_ns=now_ns,
+                    debug_events=debug_events,
+                    request=request,
+                )
                 connection.execute("COMMIT")
-                self._emit_debug_events(debug_events)
-                return binding, view
-            binding = GlobalResourceActivityBinding(
-                schema_version=binding.schema_version,
-                lease_id=binding.lease_id,
-                fencing_token=binding.fencing_token,
-                owner_instance_id=binding.owner_instance_id,
-                operation_id=binding.operation_id,
-                workload_id=binding.workload_id,
-                activity_kind=binding.activity_kind,
-                activity_id=binding.activity_id,
-                bound_at_ns=binding.bound_at_ns,
-                status="stopped",
-                stopped_at_ns=now_ns,
-                stop_reason=reason,
-                local_owner_pid=binding.local_owner_pid,
-                local_owner_start_token=binding.local_owner_start_token,
-            )
-            connection.execute(
-                """
-                UPDATE global_resource_activities
-                   SET binding_json=?, status='stopped'
-                 WHERE lease_id=? AND activity_kind=? AND activity_id=?
-                """,
-                (
-                    binding.to_json(),
-                    lease_id,
-                    activity_kind,
-                    activity_id,
-                ),
-            )
-            revision = self._next_revision(connection)
-            event = self._insert_event(
-                connection,
-                revision=revision,
-                now_ns=now_ns,
-                event_type="activity_stopped",
-                request_id=workload["request_id"],
-                lease_id=lease_id,
-                payload={"activity_binding": binding.as_dict()},
-            )
-            debug_events.append(("activity_stopped", event))
-            view = self._finalize_expired_after_cleanup_locked(
-                connection,
-                workload,
-                now_ns=now_ns,
-                debug_events=debug_events,
-            )
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+                return binding, view, debug_events
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        binding, view, debug_events = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_CRITICAL,
+        )
         self._emit_debug_events(debug_events)
         return binding, view
 
@@ -1974,32 +2564,38 @@ class GlobalResourceBroker:
         if not isinstance(active_only, bool):
             raise TypeError("active_only must be a boolean")
         limit = _positive_int(limit, "limit", maximum=MAX_ACTIVE_RESOURCE_LEASES)
-        connection = self._connect()
-        try:
-            if active_only:
-                rows = connection.execute(
+
+        def _fetch() -> list[sqlite3.Row]:
+            connection = self._connect()
+            try:
+                if active_only:
+                    return connection.execute(
+                        """
+                        SELECT * FROM global_resource_activities
+                         WHERE status='active'
+                         ORDER BY lease_id,activity_kind,activity_id
+                         LIMIT ?
+                        """,
+                        (limit + 1,),
+                    ).fetchall()
+                return connection.execute(
                     """
                     SELECT * FROM global_resource_activities
-                     WHERE status='active'
                      ORDER BY lease_id,activity_kind,activity_id
                      LIMIT ?
                     """,
                     (limit + 1,),
                 ).fetchall()
-            else:
-                rows = connection.execute(
-                    """
-                    SELECT * FROM global_resource_activities
-                     ORDER BY lease_id,activity_kind,activity_id
-                     LIMIT ?
-                    """,
-                    (limit + 1,),
-                ).fetchall()
-            if len(rows) > limit:
-                raise GlobalResourceBrokerError("activity binding query exceeds limit")
-            return tuple(self._activity_binding_from_row(row) for row in rows)
-        finally:
-            connection.close()
+            finally:
+                connection.close()
+
+        rows = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+        if len(rows) > limit:
+            raise GlobalResourceBrokerError("activity binding query exceeds limit")
+        return tuple(self._activity_binding_from_row(row) for row in rows)
 
     def reconcile_process_observation(
         self,
@@ -2025,36 +2621,43 @@ class GlobalResourceBroker:
                     _identifier(item[1], "process_start_token"),
                 )
             )
-        connection = self._connect()
-        try:
-            rows = connection.execute(
-                """
-                SELECT p.*,w.status AS workload_status
-                  FROM global_resource_processes AS p
-                  JOIN global_resource_workloads AS w ON w.lease_id=p.lease_id
-                 WHERE p.status='active'
-                 ORDER BY p.lease_id,p.pid,p.process_start_token
-                 LIMIT ?
-                """,
-                (MAX_ACTIVE_RESOURCE_LEASES + 1,),
-            ).fetchall()
-            if len(rows) > MAX_ACTIVE_RESOURCE_LEASES:
-                raise GlobalResourceBrokerError("process reconciliation exceeds limit")
-            cleanup_required: list[GlobalResourceProcessBinding] = []
-            missing_process: list[GlobalResourceProcessBinding] = []
-            for row in rows:
-                binding = self._process_binding_from_row(row)
-                identity = (binding.pid, binding.process_start_token)
-                if identity not in observed:
-                    missing_process.append(binding)
-                elif row["workload_status"] == "cleanup_required":
-                    cleanup_required.append(binding)
-            return {
-                "cleanup_required": tuple(cleanup_required),
-                "missing_process": tuple(missing_process),
-            }
-        finally:
-            connection.close()
+
+        def _fetch() -> list[sqlite3.Row]:
+            connection = self._connect()
+            try:
+                return connection.execute(
+                    """
+                    SELECT p.*,w.status AS workload_status
+                      FROM global_resource_processes AS p
+                      JOIN global_resource_workloads AS w ON w.lease_id=p.lease_id
+                     WHERE p.status='active'
+                     ORDER BY p.lease_id,p.pid,p.process_start_token
+                     LIMIT ?
+                    """,
+                    (MAX_ACTIVE_RESOURCE_LEASES + 1,),
+                ).fetchall()
+            finally:
+                connection.close()
+
+        rows = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+        if len(rows) > MAX_ACTIVE_RESOURCE_LEASES:
+            raise GlobalResourceBrokerError("process reconciliation exceeds limit")
+        cleanup_required: list[GlobalResourceProcessBinding] = []
+        missing_process: list[GlobalResourceProcessBinding] = []
+        for row in rows:
+            binding = self._process_binding_from_row(row)
+            identity = (binding.pid, binding.process_start_token)
+            if identity not in observed:
+                missing_process.append(binding)
+            elif row["workload_status"] == "cleanup_required":
+                cleanup_required.append(binding)
+        return {
+            "cleanup_required": tuple(cleanup_required),
+            "missing_process": tuple(missing_process),
+        }
 
     def reconcile_local_processes(
         self,
@@ -2163,26 +2766,39 @@ class GlobalResourceBroker:
             raise GlobalResourceLeaseRejected("local request recovery requires the exact receipt")
         if view.status not in {"active", "cleanup_required"}:
             return False
-        connection = self._connect()
-        try:
-            rows = connection.execute(
-                "SELECT * FROM global_resource_activities WHERE lease_id=? "
-                "ORDER BY activity_kind,activity_id LIMIT ?",
-                (receipt.lease_id, MAX_ACTIVE_RESOURCE_LEASES + 1),
-            ).fetchall()
-            if len(rows) > MAX_ACTIVE_RESOURCE_LEASES:
-                raise GlobalResourceBrokerError("local request recovery exceeds activity bound")
-            bindings = tuple(self._activity_binding_from_row(row) for row in rows)
-            process_rows = connection.execute(
-                "SELECT * FROM global_resource_processes WHERE lease_id=? "
-                "ORDER BY pid,process_start_token LIMIT ?",
-                (receipt.lease_id, MAX_ACTIVE_RESOURCE_LEASES + 1),
-            ).fetchall()
-            if len(process_rows) > MAX_ACTIVE_RESOURCE_LEASES:
-                raise GlobalResourceBrokerError("local request recovery exceeds process bound")
-            processes = tuple(self._process_binding_from_row(row) for row in process_rows)
-        finally:
-            connection.close()
+        def _fetch_bindings() -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN")
+                try:
+                    rows = connection.execute(
+                        "SELECT * FROM global_resource_activities WHERE lease_id=? "
+                        "ORDER BY activity_kind,activity_id LIMIT ?",
+                        (receipt.lease_id, MAX_ACTIVE_RESOURCE_LEASES + 1),
+                    ).fetchall()
+                    process_rows = connection.execute(
+                        "SELECT * FROM global_resource_processes WHERE lease_id=? "
+                        "ORDER BY pid,process_start_token LIMIT ?",
+                        (receipt.lease_id, MAX_ACTIVE_RESOURCE_LEASES + 1),
+                    ).fetchall()
+                    connection.execute("COMMIT")
+                    return rows, process_rows
+                except BaseException:
+                    _rollback_quietly(connection)
+                    raise
+            finally:
+                connection.close()
+
+        rows, process_rows = self._run_sqlite_with_retry(
+            _fetch_bindings,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_CRITICAL,
+        )
+        if len(rows) > MAX_ACTIVE_RESOURCE_LEASES:
+            raise GlobalResourceBrokerError("local request recovery exceeds activity bound")
+        if len(process_rows) > MAX_ACTIVE_RESOURCE_LEASES:
+            raise GlobalResourceBrokerError("local request recovery exceeds process bound")
+        bindings = tuple(self._activity_binding_from_row(row) for row in rows)
+        processes = tuple(self._process_binding_from_row(row) for row in process_rows)
         if (not bindings and not processes) or any(p.process_group_id is None for p in processes):
             return False
         for binding in bindings:
@@ -2265,77 +2881,114 @@ class GlobalResourceBroker:
         """Terminalize every expired active lease in one bounded transaction."""
 
         now_ns = _positive_int(now_ns, "now_ns")
-        connection = self._connect()
-        try:
-            # An indexed read first: nothing expired means no write lock.
-            if not connection.execute(
-                "SELECT 1 FROM global_resource_workloads "
-                "WHERE status='active' AND expires_at_ns<=? LIMIT 1",
-                (now_ns,),
-            ).fetchall():
-                return ()
-            connection.execute("BEGIN IMMEDIATE")
-            debug_events = self._expire_locked(connection, now_ns)
-            views = tuple(
-                self._view_from_row(self._lease_row(connection, event[1]["lease_id"]))
-                for event in debug_events
-            )
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+
+        def _attempt() -> tuple[
+            tuple[GlobalResourceLeaseView, ...],
+            list[tuple[str, dict[str, Any]]],
+        ]:
+            connection = self._connect()
+            try:
+                # An indexed read first: nothing expired means no write lock.
+                if not connection.execute(
+                    "SELECT 1 FROM global_resource_workloads "
+                    "WHERE status='active' AND expires_at_ns<=? LIMIT 1",
+                    (now_ns,),
+                ).fetchall():
+                    return (), []
+                connection.execute("BEGIN IMMEDIATE")
+                expired_views: list[GlobalResourceLeaseView] = []
+                debug_events = self._expire_locked(
+                    connection,
+                    now_ns,
+                    expired_views=expired_views,
+                )
+                if debug_events:
+                    connection.execute("COMMIT")
+                else:
+                    connection.execute("ROLLBACK")
+                return tuple(expired_views), debug_events
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        views, debug_events = self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_CRITICAL,
+        )
         self._emit_debug_events(debug_events)
         return views
 
     def lease_view(self, lease_id: str) -> GlobalResourceLeaseView:
         lease_id = _identifier(lease_id, "lease_id")
-        connection = self._connect()
-        try:
-            return self._view_from_row(self._lease_row(connection, lease_id))
-        finally:
-            connection.close()
+
+        def _fetch() -> sqlite3.Row:
+            connection = self._connect()
+            try:
+                return self._lease_row(connection, lease_id)
+            finally:
+                connection.close()
+
+        row = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+        return self._view_from_row(row)
 
     def request_lease_view(self, request: GlobalResourceRequest) -> GlobalResourceLeaseView | None:
         """Read an exact saved admission without reserving or renewing capacity."""
         if not isinstance(request, GlobalResourceRequest):
             raise TypeError("request must be a GlobalResourceRequest")
-        connection = self._connect()
-        try:
-            row = connection.execute(
-                "SELECT * FROM global_resource_workloads WHERE request_id=?",
-                (request.request_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            if bytes(row["request_json"]) != request.to_json():
-                raise GlobalResourceBrokerConflict("saved request has different immutable input")
-            return self._view_from_row(row)
-        finally:
-            connection.close()
+        request_json = request.to_json()
+
+        def _fetch() -> sqlite3.Row | None:
+            connection = self._connect()
+            try:
+                return connection.execute(
+                    "SELECT * FROM global_resource_workloads WHERE request_id=?",
+                    (request.request_id,),
+                ).fetchone()
+            finally:
+                connection.close()
+
+        row = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+        if row is None:
+            return None
+        if bytes(row["request_json"]) != request_json:
+            raise GlobalResourceBrokerConflict("saved request has different immutable input")
+        return self._view_from_row(row, request=request)
 
     def active_leases(
         self, *, limit: int = MAX_ACTIVE_RESOURCE_LEASES
     ) -> tuple[GlobalResourceLeaseView, ...]:
         limit = _positive_int(limit, "limit", maximum=MAX_ACTIVE_RESOURCE_LEASES)
-        connection = self._connect()
-        try:
-            rows = connection.execute(
-                """
-                SELECT * FROM global_resource_workloads
-                WHERE status IN ('active','cleanup_required')
-                 ORDER BY fencing_token
-                 LIMIT ?
-                """,
-                (limit + 1,),
-            ).fetchall()
-            if len(rows) > limit:
-                raise GlobalResourceBrokerError("active lease query exceeds limit")
-            return tuple(self._view_from_row(row) for row in rows)
-        finally:
-            connection.close()
+
+        def _fetch() -> list[sqlite3.Row]:
+            connection = self._connect()
+            try:
+                return connection.execute(
+                    """
+                    SELECT * FROM global_resource_workloads
+                    WHERE status IN ('active','cleanup_required')
+                     ORDER BY fencing_token
+                     LIMIT ?
+                    """,
+                    (limit + 1,),
+                ).fetchall()
+            finally:
+                connection.close()
+
+        rows = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+        if len(rows) > limit:
+            raise GlobalResourceBrokerError("active lease query exceeds limit")
+        return tuple(self._view_from_row(row) for row in rows)
 
     def active_lease_page(
         self,
@@ -2358,64 +3011,92 @@ class GlobalResourceBroker:
             "limit",
             maximum=MAX_ACTIVE_RESOURCE_LEASE_PAGE,
         )
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN")
+
+        def _fetch() -> tuple[
+            sqlite3.Row,
+            sqlite3.Row,
+            int,
+            int,
+            int,
+            list[sqlite3.Row],
+        ]:
+            connection = self._connect()
             try:
-                meta = self._meta(connection)
-                counts = connection.execute(
-                    """
-                    SELECT
-                        COUNT(*) AS active_count,
-                        COALESCE(SUM(status='cleanup_required'),0)
-                            AS cleanup_required_count
-                    FROM global_resource_workloads
-                    WHERE status IN ('active','cleanup_required')
-                    """
-                ).fetchone()
-                active_process_count = int(
-                    connection.execute(
-                        "SELECT COUNT(*) FROM global_resource_processes "
-                        "WHERE status='active'"
-                    ).fetchone()[0]
-                )
-                active_activity_count = int(
-                    connection.execute(
-                        "SELECT COUNT(*) FROM global_resource_activities "
-                        "WHERE status='active'"
-                    ).fetchone()[0]
-                )
-                provider_quota_reservation_count = (
-                    self._provider_quota_reservation_count_locked(connection)
-                )
-                if after_lease_id is None:
-                    rows = connection.execute(
+                connection.execute("BEGIN")
+                try:
+                    meta = self._meta(connection)
+                    counts = connection.execute(
                         """
-                        SELECT * FROM global_resource_workloads
+                        SELECT
+                            COUNT(*) AS active_count,
+                            COALESCE(SUM(status='cleanup_required'),0)
+                                AS cleanup_required_count
+                        FROM global_resource_workloads
                         WHERE status IN ('active','cleanup_required')
-                        ORDER BY lease_id COLLATE BINARY
-                        LIMIT ?
-                        """,
-                        (limit + 1,),
-                    ).fetchall()
-                else:
-                    rows = connection.execute(
                         """
-                        SELECT * FROM global_resource_workloads
-                        WHERE status IN ('active','cleanup_required')
-                          AND lease_id COLLATE BINARY > ?
-                        ORDER BY lease_id COLLATE BINARY
-                        LIMIT ?
-                        """,
-                        (after_lease_id, limit + 1),
-                    ).fetchall()
-                connection.execute("COMMIT")
-            except BaseException:
-                if connection.in_transaction:
-                    connection.execute("ROLLBACK")
-                raise
-        finally:
-            connection.close()
+                    ).fetchone()
+                    active_process_count = int(
+                        connection.execute(
+                            "SELECT COUNT(*) FROM global_resource_processes "
+                            "WHERE status='active'"
+                        ).fetchone()[0]
+                    )
+                    active_activity_count = int(
+                        connection.execute(
+                            "SELECT COUNT(*) FROM global_resource_activities "
+                            "WHERE status='active'"
+                        ).fetchone()[0]
+                    )
+                    provider_quota_reservation_count = (
+                        self._provider_quota_reservation_count_locked(connection)
+                    )
+                    if after_lease_id is None:
+                        rows = connection.execute(
+                            """
+                            SELECT * FROM global_resource_workloads
+                            WHERE status IN ('active','cleanup_required')
+                            ORDER BY lease_id COLLATE BINARY
+                            LIMIT ?
+                            """,
+                            (limit + 1,),
+                        ).fetchall()
+                    else:
+                        rows = connection.execute(
+                            """
+                            SELECT * FROM global_resource_workloads
+                            WHERE status IN ('active','cleanup_required')
+                              AND lease_id COLLATE BINARY > ?
+                            ORDER BY lease_id COLLATE BINARY
+                            LIMIT ?
+                            """,
+                            (after_lease_id, limit + 1),
+                        ).fetchall()
+                    connection.execute("COMMIT")
+                    return (
+                        meta,
+                        counts,
+                        active_process_count,
+                        active_activity_count,
+                        provider_quota_reservation_count,
+                        rows,
+                    )
+                except BaseException:
+                    _rollback_quietly(connection)
+                    raise
+            finally:
+                connection.close()
+
+        (
+            meta,
+            counts,
+            active_process_count,
+            active_activity_count,
+            provider_quota_reservation_count,
+            rows,
+        ) = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
 
         selected = rows[:limit]
         leases = tuple(self._view_from_row(row).as_dict() for row in selected)
@@ -2437,6 +3118,22 @@ class GlobalResourceBroker:
             "active_leases": list(leases),
         }
 
+    def _active_reservation_rows(
+        self, connection: sqlite3.Connection
+    ) -> Sequence[sqlite3.Row]:
+        rows = connection.execute(
+            """
+            SELECT reservation_json FROM global_resource_workloads
+             WHERE status IN ('active','cleanup_required')
+             ORDER BY fencing_token
+             LIMIT ?
+            """,
+            (MAX_ACTIVE_RESOURCE_LEASES + 1,),
+        ).fetchall()
+        if len(rows) > MAX_ACTIVE_RESOURCE_LEASES:
+            raise GlobalResourceBrokerError("active resource lease limit exceeded")
+        return rows
+
     def _takes_pressure_check(self, connection, request) -> bool:
         """Batch always does. A chat does once it would pass its guaranteed room; inside the floor it never waits on this."""
         if request.admission_class.name == "batch":
@@ -2445,7 +3142,7 @@ class GlobalResourceBroker:
             return False
         floor = self.budget.interactive_reserve
         cpu, ram = request.requested.cpu_millicores, request.requested.ram_bytes
-        for row in self._active_rows(connection):
+        for row in self._active_reservation_rows(connection):
             record = ReservationRecord.from_json(bytes(row["reservation_json"]))
             if record.admission_class.name == "interactive":
                 cpu += record.reserved.cpu_millicores
@@ -2454,11 +3151,18 @@ class GlobalResourceBroker:
 
     def batch_room(self) -> tuple[int, int]:
         """CPU millicores and RAM bytes still free in the batch partition, read without reserving."""
-        connection = self._connect()
-        try:
-            rows = self._active_rows(connection)
-        finally:
-            connection.close()
+
+        def _fetch() -> Sequence[sqlite3.Row]:
+            connection = self._connect()
+            try:
+                return self._active_reservation_rows(connection)
+            finally:
+                connection.close()
+
+        rows = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
         total, interactive, recovery = (
             self.budget.total, self.budget.interactive_reserve, self.budget.recovery_reserve)
         cpu = total.cpu_millicores - interactive.cpu_millicores - recovery.cpu_millicores
@@ -2479,24 +3183,66 @@ class GlobalResourceBroker:
     def snapshot(self) -> dict[str, Any]:
         """Return bounded current budget, revision, and active attribution."""
 
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN")
+        def _fetch() -> tuple[
+            sqlite3.Row,
+            Sequence[sqlite3.Row],
+            int,
+            int,
+            int,
+        ]:
+            connection = self._connect()
             try:
-                meta = self._meta(connection)
-                rows = self._active_rows(connection)
-                active_process_count = len(self._all_active_process_rows(connection))
-                active_activity_count = len(self._all_active_activity_rows(connection))
-                provider_quota_reservation_count = (
-                    self._provider_quota_reservation_count_locked(connection)
-                )
-                connection.execute("COMMIT")
-            except BaseException:
-                if connection.in_transaction:
-                    connection.execute("ROLLBACK")
-                raise
-        finally:
-            connection.close()
+                connection.execute("BEGIN")
+                try:
+                    meta = self._meta(connection)
+                    rows = self._active_rows(connection)
+                    active_process_count = int(
+                        connection.execute(
+                            "SELECT COUNT(*) FROM global_resource_processes "
+                            "WHERE status='active'"
+                        ).fetchone()[0]
+                    )
+                    if active_process_count > MAX_ACTIVE_RESOURCE_LEASES:
+                        raise GlobalResourceBrokerError(
+                            "active process binding limit exceeded"
+                        )
+                    active_activity_count = int(
+                        connection.execute(
+                            "SELECT COUNT(*) FROM global_resource_activities "
+                            "WHERE status='active'"
+                        ).fetchone()[0]
+                    )
+                    if active_activity_count > MAX_ACTIVE_RESOURCE_LEASES:
+                        raise GlobalResourceBrokerError(
+                            "active activity binding limit exceeded"
+                        )
+                    provider_quota_reservation_count = (
+                        self._provider_quota_reservation_count_locked(connection)
+                    )
+                    connection.execute("COMMIT")
+                    return (
+                        meta,
+                        rows,
+                        active_process_count,
+                        active_activity_count,
+                        provider_quota_reservation_count,
+                    )
+                except BaseException:
+                    _rollback_quietly(connection)
+                    raise
+            finally:
+                connection.close()
+
+        (
+            meta,
+            rows,
+            active_process_count,
+            active_activity_count,
+            provider_quota_reservation_count,
+        ) = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
 
         by_class: dict[str, int] = {}
         by_kind: dict[str, int] = {}
@@ -2541,246 +3287,315 @@ class GlobalResourceBroker:
         if after_sequence < 0:
             raise ValueError("after_sequence must be non-negative")
         limit = _positive_int(limit, "limit", maximum=MAX_RESOURCE_EVENT_PAGE)
-        connection = self._connect()
-        try:
-            rows = connection.execute(
-                """
-                SELECT * FROM global_resource_events
-                 WHERE sequence>?
-                 ORDER BY sequence
-                 LIMIT ?
-                """,
-                (after_sequence, limit),
-            ).fetchall()
-            result: list[dict[str, Any]] = []
-            for row in rows:
-                payload_bytes = bytes(row["payload_json"])
-                if _sha256(payload_bytes) != row["payload_sha256"]:
-                    raise GlobalResourceBrokerError(
-                        "resource event payload hash mismatch"
-                    )
-                payload = loads_bounded_json(
-                    payload_bytes,
-                    max_bytes=MAX_GLOBAL_RESOURCE_JSON_BYTES,
+
+        def _fetch() -> list[sqlite3.Row]:
+            connection = self._connect()
+            try:
+                return connection.execute(
+                    """
+                    SELECT * FROM global_resource_events
+                     WHERE sequence>?
+                     ORDER BY sequence
+                     LIMIT ?
+                    """,
+                    (after_sequence, limit),
+                ).fetchall()
+            finally:
+                connection.close()
+
+        rows = self._run_sqlite_with_retry(
+            _fetch,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            payload_bytes = bytes(row["payload_json"])
+            if _sha256(payload_bytes) != row["payload_sha256"]:
+                raise GlobalResourceBrokerError(
+                    "resource event payload hash mismatch"
                 )
-                if not isinstance(payload, dict):
-                    raise GlobalResourceBrokerError(
-                        "resource event payload is not an object"
-                    )
-                result.append(
-                    {
-                        "sequence": int(row["sequence"]),
-                        "revision": int(row["revision"]),
-                        "occurred_at_ns": int(row["occurred_at_ns"]),
-                        "event_type": row["event_type"],
-                        "request_id": row["request_id"],
-                        "lease_id": row["lease_id"],
-                        "payload": payload,
-                        "payload_sha256": row["payload_sha256"],
-                    }
+            payload = loads_bounded_json(
+                payload_bytes,
+                max_bytes=MAX_GLOBAL_RESOURCE_JSON_BYTES,
+            )
+            if not isinstance(payload, dict):
+                raise GlobalResourceBrokerError(
+                    "resource event payload is not an object"
                 )
-            return tuple(result)
-        finally:
-            connection.close()
+            result.append(
+                {
+                    "sequence": int(row["sequence"]),
+                    "revision": int(row["revision"]),
+                    "occurred_at_ns": int(row["occurred_at_ns"]),
+                    "event_type": row["event_type"],
+                    "request_id": row["request_id"],
+                    "lease_id": row["lease_id"],
+                    "payload": payload,
+                    "payload_sha256": row["payload_sha256"],
+                }
+            )
+        return tuple(result)
 
     def integrity_check(self) -> dict[str, Any]:
         """Verify SQLite, budget binding, rows, hashes, and revision ordering."""
 
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN")
-            sqlite_result = connection.execute("PRAGMA integrity_check").fetchone()[0]
-            if sqlite_result != "ok":
-                raise GlobalResourceBrokerError("SQLite integrity check failed")
-            meta = self._meta(connection)
-            budget_json = _canonical_json(self.budget.as_dict())
-            if bytes(meta["budget_json"]) != budget_json or meta[
-                "budget_sha256"
-            ] != _sha256(budget_json):
-                raise GlobalResourceBrokerError("broker budget binding failed")
-            rows = connection.execute(
-                "SELECT * FROM global_resource_workloads ORDER BY fencing_token"
-            ).fetchall()
-            if len(rows) > MAX_ACTIVE_RESOURCE_LEASES * 32:
-                raise GlobalResourceBrokerError("broker row audit exceeds safety limit")
-            active_count = 0
-            cleanup_required_count = 0
-            for row in rows:
-                view = self._view_from_row(row)
-                if view.status in {"active", "cleanup_required"}:
-                    active_count += 1
-                if view.status == "cleanup_required":
-                    cleanup_required_count += 1
-                    if not (
-                        self._active_process_rows(connection, view.receipt.lease_id)
-                        or self._active_activity_rows(connection, view.receipt.lease_id)
-                        or self._model_load_row(connection, view.receipt.lease_id) is not None
-                    ):
-                        raise GlobalResourceBrokerError(
-                            "cleanup-required lease has no active ownership binding"
-                        )
-            process_rows = connection.execute(
-                """
-                SELECT p.*,w.status AS workload_status
-                  FROM global_resource_processes AS p
-                  JOIN global_resource_workloads AS w ON w.lease_id=p.lease_id
-                 ORDER BY p.lease_id,p.pid,p.process_start_token
-                """
-            ).fetchall()
-            if len(process_rows) > MAX_ACTIVE_RESOURCE_LEASES * 32:
-                raise GlobalResourceBrokerError(
-                    "process binding audit exceeds safety limit"
-                )
-            active_process_count = 0
-            for row in process_rows:
-                binding = self._process_binding_from_row(row)
-                if binding.status == "active":
-                    active_process_count += 1
-                    if row["workload_status"] not in {"active", "cleanup_required"}:
-                        raise GlobalResourceBrokerError(
-                            "terminal workload retains an active process binding"
-                        )
-            activity_rows = connection.execute(
-                """
-                SELECT a.*,w.status AS workload_status
-                  FROM global_resource_activities AS a
-                  JOIN global_resource_workloads AS w ON w.lease_id=a.lease_id
-                 ORDER BY a.lease_id,a.activity_kind,a.activity_id
-                """
-            ).fetchall()
-            if len(activity_rows) > MAX_ACTIVE_RESOURCE_LEASES * 32:
-                raise GlobalResourceBrokerError(
-                    "activity binding audit exceeds safety limit"
-                )
-            active_activity_count = 0
-            for row in activity_rows:
-                binding = self._activity_binding_from_row(row)
-                if binding.status == "active":
-                    active_activity_count += 1
-                    if row["workload_status"] not in {"active", "cleanup_required"}:
-                        raise GlobalResourceBrokerError(
-                            "terminal workload retains an active activity binding"
-                        )
-            quota_configuration = connection.execute(
-                "SELECT * FROM global_provider_quota_configuration WHERE singleton=1"
-            ).fetchone()
-            if quota_configuration is None:
-                raise GlobalResourceBrokerError(
-                    "provider quota configuration is missing"
-                )
-            configured_json = _canonical_json(
-                {
-                    "limits": [
-                        limit.as_dict() for limit in self.provider_quota_limits.values()
-                    ]
-                }
-            )
-            if bytes(
-                quota_configuration["configuration_json"]
-            ) != configured_json or quota_configuration[
-                "configuration_sha256"
-            ] != _sha256(configured_json):
-                raise GlobalResourceBrokerError(
-                    "provider quota configuration binding failed"
-                )
-            quota_rows = connection.execute(
-                """
-                SELECT q.*,w.request_json,w.admitted_at_ns
-                  FROM global_provider_quota_reservations AS q
-                  JOIN global_resource_workloads AS w ON w.lease_id=q.lease_id
-                 ORDER BY q.lease_id,q.provider_id
-                """
-            ).fetchall()
-            if len(quota_rows) > MAX_PROVIDER_QUOTA_RESERVATIONS:
-                raise GlobalResourceBrokerError(
-                    "provider quota reservation audit exceeds safety limit"
-                )
-            tracked_quota_reservation_count = (
-                self._provider_quota_reservation_count_locked(connection)
-            )
-            if tracked_quota_reservation_count != len(quota_rows):
-                raise GlobalResourceBrokerError(
-                    "provider quota reservation count does not match audit rows"
-                )
-            for row in quota_rows:
-                request = GlobalResourceRequest.from_json(bytes(row["request_json"]))
-                provider_id = row["provider_id"]
-                limit = self.provider_quota_limits.get(provider_id)
-                if limit is None:
+        budget_json = _canonical_json(self.budget.as_dict())
+        budget_sha256 = _sha256(budget_json)
+        configured_json = _canonical_json(
+            {
+                "limits": [
+                    limit.as_dict() for limit in self.provider_quota_limits.values()
+                ]
+            }
+        )
+        configured_sha256 = _sha256(configured_json)
+
+        def _fetch_snapshot() -> tuple[
+            sqlite3.Row,
+            list[sqlite3.Row],
+            list[sqlite3.Row],
+            list[sqlite3.Row],
+            frozenset[str],
+            sqlite3.Row | None,
+            list[sqlite3.Row],
+            int,
+            list[sqlite3.Row],
+            list[sqlite3.Row],
+            int,
+        ]:
+            connection = self._connect()
+            try:
+                connection.execute("BEGIN")
+                sqlite_result = connection.execute(
+                    "PRAGMA integrity_check"
+                ).fetchone()[0]
+                if sqlite_result != "ok":
+                    raise GlobalResourceBrokerError("SQLite integrity check failed")
+                meta = self._meta(connection)
+                rows = connection.execute(
+                    "SELECT * FROM global_resource_workloads ORDER BY fencing_token"
+                ).fetchall()
+                if len(rows) > MAX_ACTIVE_RESOURCE_LEASES * 32:
                     raise GlobalResourceBrokerError(
-                        "quota reservation refers to an unconfigured provider"
+                        "broker row audit exceeds safety limit"
                     )
-                expected_start = (
-                    int(row["admitted_at_ns"]) // limit.window_duration_ns
-                ) * limit.window_duration_ns
-                if (
-                    int(row["reserved_tokens"])
-                    != request.provider_token_budget_by_provider.get(provider_id, 0)
-                    or int(row["reserved_cost_microunits"])
-                    != request.provider_cost_microunits_budget_by_provider.get(
-                        provider_id, 0
+                process_rows = connection.execute(
+                    """
+                    SELECT p.*,w.status AS workload_status
+                      FROM global_resource_processes AS p
+                      JOIN global_resource_workloads AS w ON w.lease_id=p.lease_id
+                     ORDER BY p.lease_id,p.pid,p.process_start_token
+                    """
+                ).fetchall()
+                if len(process_rows) > MAX_ACTIVE_RESOURCE_LEASES * 32:
+                    raise GlobalResourceBrokerError(
+                        "process binding audit exceeds safety limit"
                     )
-                    or int(row["window_start_ns"]) != expected_start
-                    or int(row["window_end_ns"])
-                    != expected_start + limit.window_duration_ns
+                activity_rows = connection.execute(
+                    """
+                    SELECT a.*,w.status AS workload_status
+                      FROM global_resource_activities AS a
+                      JOIN global_resource_workloads AS w ON w.lease_id=a.lease_id
+                     ORDER BY a.lease_id,a.activity_kind,a.activity_id
+                    """
+                ).fetchall()
+                if len(activity_rows) > MAX_ACTIVE_RESOURCE_LEASES * 32:
+                    raise GlobalResourceBrokerError(
+                        "activity binding audit exceeds safety limit"
+                    )
+                model_load_lease_ids = frozenset(
+                    row["lease_id"]
+                    for row in connection.execute(
+                        "SELECT lease_id FROM global_resource_model_load"
+                    ).fetchall()
+                )
+                quota_configuration = connection.execute(
+                    "SELECT * FROM global_provider_quota_configuration WHERE singleton=1"
+                ).fetchone()
+                quota_rows = connection.execute(
+                    """
+                    SELECT q.*,w.request_json,w.admitted_at_ns
+                      FROM global_provider_quota_reservations AS q
+                      JOIN global_resource_workloads AS w ON w.lease_id=q.lease_id
+                     ORDER BY q.lease_id,q.provider_id
+                    """
+                ).fetchall()
+                if len(quota_rows) > MAX_PROVIDER_QUOTA_RESERVATIONS:
+                    raise GlobalResourceBrokerError(
+                        "provider quota reservation audit exceeds safety limit"
+                    )
+                tracked_quota_reservation_count = (
+                    self._provider_quota_reservation_count_locked(connection)
+                )
+                quota_event_rows = connection.execute(
+                    """
+                    SELECT payload_json,payload_sha256
+                      FROM global_provider_quota_events ORDER BY sequence
+                    """
+                ).fetchall()
+                event_rows = connection.execute(
+                    "SELECT revision,payload_json,payload_sha256 FROM global_resource_events ORDER BY sequence"
+                ).fetchall()
+                pruned_through = self._pruned_through_revision(connection)
+                connection.execute("COMMIT")
+                return (
+                    meta,
+                    rows,
+                    process_rows,
+                    activity_rows,
+                    model_load_lease_ids,
+                    quota_configuration,
+                    quota_rows,
+                    tracked_quota_reservation_count,
+                    quota_event_rows,
+                    event_rows,
+                    pruned_through,
+                )
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        # Release SQLite's SHARED read lock immediately after taking one
+        # consistent snapshot so CPU-bound JSON parsing and SHA-256 audits do
+        # not block concurrent writers from committing in DELETE journal mode.
+        (
+            meta,
+            rows,
+            process_rows,
+            activity_rows,
+            model_load_lease_ids,
+            quota_configuration,
+            quota_rows,
+            tracked_quota_reservation_count,
+            quota_event_rows,
+            event_rows,
+            pruned_through,
+        ) = self._run_sqlite_with_retry(
+            _fetch_snapshot,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_READ,
+        )
+
+        if bytes(meta["budget_json"]) != budget_json or meta["budget_sha256"] != budget_sha256:
+            raise GlobalResourceBrokerError("broker budget binding failed")
+        active_process_leases = frozenset(
+            row["lease_id"] for row in process_rows if row["status"] == "active"
+        )
+        active_activity_leases = frozenset(
+            row["lease_id"] for row in activity_rows if row["status"] == "active"
+        )
+        active_count = 0
+        cleanup_required_count = 0
+        for row in rows:
+            view = self._view_from_row(row)
+            if view.status in {"active", "cleanup_required"}:
+                active_count += 1
+            if view.status == "cleanup_required":
+                cleanup_required_count += 1
+                lease_id = view.receipt.lease_id
+                if not (
+                    lease_id in active_process_leases
+                    or lease_id in active_activity_leases
+                    or lease_id in model_load_lease_ids
                 ):
                     raise GlobalResourceBrokerError(
-                        "provider quota reservation binding failed"
+                        "cleanup-required lease has no active ownership binding"
                     )
-            quota_event_rows = connection.execute(
-                """
-                SELECT payload_json,payload_sha256
-                  FROM global_provider_quota_events ORDER BY sequence
-                """
-            ).fetchall()
-            for row in quota_event_rows:
-                payload = bytes(row["payload_json"])
-                if _sha256(payload) != row["payload_sha256"]:
+        active_process_count = 0
+        for row in process_rows:
+            binding = self._process_binding_from_row(row)
+            if binding.status == "active":
+                active_process_count += 1
+                if row["workload_status"] not in {"active", "cleanup_required"}:
                     raise GlobalResourceBrokerError(
-                        "provider quota event payload hash mismatch"
+                        "terminal workload retains an active process binding"
                     )
-            event_rows = connection.execute(
-                "SELECT revision,payload_json,payload_sha256 FROM global_resource_events ORDER BY sequence"
-            ).fetchall()
-            revisions: list[int] = []
-            for row in event_rows:
-                payload = bytes(row["payload_json"])
-                if _sha256(payload) != row["payload_sha256"]:
+        active_activity_count = 0
+        for row in activity_rows:
+            binding = self._activity_binding_from_row(row)
+            if binding.status == "active":
+                active_activity_count += 1
+                if row["workload_status"] not in {"active", "cleanup_required"}:
                     raise GlobalResourceBrokerError(
-                        "resource event payload hash mismatch"
+                        "terminal workload retains an active activity binding"
                     )
-                revisions.append(int(row["revision"]))
-            # Retention pruning removes only a contiguous oldest prefix and
-            # records its boundary, so the retained history stays gap-free.
-            pruned_through = self._pruned_through_revision(connection)
-            if revisions != list(range(pruned_through + 1, int(meta["revision"]) + 1)):
+        if quota_configuration is None:
+            raise GlobalResourceBrokerError(
+                "provider quota configuration is missing"
+            )
+        if (
+            bytes(quota_configuration["configuration_json"]) != configured_json
+            or quota_configuration["configuration_sha256"] != configured_sha256
+        ):
+            raise GlobalResourceBrokerError(
+                "provider quota configuration binding failed"
+            )
+        if tracked_quota_reservation_count != len(quota_rows):
+            raise GlobalResourceBrokerError(
+                "provider quota reservation count does not match audit rows"
+            )
+        for row in quota_rows:
+            request = GlobalResourceRequest.from_json(bytes(row["request_json"]))
+            provider_id = row["provider_id"]
+            limit = self.provider_quota_limits.get(provider_id)
+            if limit is None:
                 raise GlobalResourceBrokerError(
-                    "broker revision history is not contiguous"
+                    "quota reservation refers to an unconfigured provider"
                 )
-            result = {
-                "sqlite": "ok",
-                "broker_id": self.broker_id,
-                "revision": int(meta["revision"]),
-                "workload_count": len(rows),
-                "active_count": active_count,
-                "cleanup_required_count": cleanup_required_count,
-                "process_binding_count": len(process_rows),
-                "active_process_count": active_process_count,
-                "activity_binding_count": len(activity_rows),
-                "active_activity_count": active_activity_count,
-                "provider_quota_reservation_count": len(quota_rows),
-                "provider_quota_event_count": len(quota_event_rows),
-                "event_count": len(event_rows),
-                "budget_sha256": meta["budget_sha256"],
-            }
-            connection.execute("COMMIT")
-            return result
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+            expected_start = (
+                int(row["admitted_at_ns"]) // limit.window_duration_ns
+            ) * limit.window_duration_ns
+            if (
+                int(row["reserved_tokens"])
+                != request.provider_token_budget_by_provider.get(provider_id, 0)
+                or int(row["reserved_cost_microunits"])
+                != request.provider_cost_microunits_budget_by_provider.get(
+                    provider_id, 0
+                )
+                or int(row["window_start_ns"]) != expected_start
+                or int(row["window_end_ns"])
+                != expected_start + limit.window_duration_ns
+            ):
+                raise GlobalResourceBrokerError(
+                    "provider quota reservation binding failed"
+                )
+        for row in quota_event_rows:
+            payload = bytes(row["payload_json"])
+            if _sha256(payload) != row["payload_sha256"]:
+                raise GlobalResourceBrokerError(
+                    "provider quota event payload hash mismatch"
+                )
+        revisions: list[int] = []
+        for row in event_rows:
+            payload = bytes(row["payload_json"])
+            if _sha256(payload) != row["payload_sha256"]:
+                raise GlobalResourceBrokerError(
+                    "resource event payload hash mismatch"
+                )
+            revisions.append(int(row["revision"]))
+        # Retention pruning removes only a contiguous oldest prefix and
+        # records its boundary, so the retained history stays gap-free.
+        if revisions != list(range(pruned_through + 1, int(meta["revision"]) + 1)):
+            raise GlobalResourceBrokerError(
+                "broker revision history is not contiguous"
+            )
+        return {
+            "sqlite": "ok",
+            "broker_id": self.broker_id,
+            "revision": int(meta["revision"]),
+            "workload_count": len(rows),
+            "active_count": active_count,
+            "cleanup_required_count": cleanup_required_count,
+            "process_binding_count": len(process_rows),
+            "active_process_count": active_process_count,
+            "activity_binding_count": len(activity_rows),
+            "active_activity_count": active_activity_count,
+            "provider_quota_reservation_count": len(quota_rows),
+            "provider_quota_event_count": len(quota_event_rows),
+            "event_count": len(event_rows),
+            "budget_sha256": meta["budget_sha256"],
+        }
 
     @staticmethod
     def _pruned_through_revision(connection: sqlite3.Connection) -> int:
@@ -2803,6 +3618,7 @@ class GlobalResourceBroker:
         busy_timeout_ms: int = DEFAULT_RETENTION_BUSY_TIMEOUT_MS,
         stop: threading.Event | None = None,
         pass_pause_seconds: float = DEFAULT_RETENTION_PAUSE_SECONDS,
+        reclaim_freelist_pages: int = DEFAULT_RETENTION_VACUUM_PAGES,
     ) -> dict[str, Any]:
         """Delete bounded batches of old terminal history; never live ownership.
 
@@ -2814,7 +3630,9 @@ class GlobalResourceBroker:
         so ``integrity_check`` still proves the retained history is gap-free.
         Each pass plans without the write lock, then re-checks and deletes at
         most ``batch_limit`` rows per table in one time-bounded write
-        transaction; a busy database returns ``status='busy'``.
+        transaction, followed by bounded incremental freelist reclamation when
+        ``auto_vacuum=INCREMENTAL`` is active; a busy database yields
+        ``status='busy'``.
         """
 
         now_ns = time.time_ns() if now_ns is None else _positive_int(now_ns, "now_ns")
@@ -2829,6 +3647,11 @@ class GlobalResourceBroker:
         )
         max_passes = _positive_int(max_passes, "max_passes", maximum=10_000)
         busy_timeout_ms = _positive_int(busy_timeout_ms, "busy_timeout_ms", maximum=60_000)
+        reclaim_freelist_pages = _non_negative_int(
+            reclaim_freelist_pages,
+            "reclaim_freelist_pages",
+            maximum=MAX_RETENTION_VACUUM_PAGES,
+        )
         cutoff_ns = max(0, now_ns - retention_days * 86_400 * 1_000_000_000)
         totals = {
             "events": 0,
@@ -2840,6 +3663,7 @@ class GlobalResourceBroker:
         }
         status = "idle"
         passes = 0
+        reclaimed_total = 0
         for index in range(max_passes):
             if stop is not None and stop.is_set():
                 break
@@ -2862,23 +3686,111 @@ class GlobalResourceBroker:
                     stop=stop,
                 )
             except sqlite3.OperationalError as error:
-                text = str(error).lower()
-                if "locked" in text or "busy" in text:
+                if _is_sqlite_busy_or_locked(error):
                     status = "busy"
                     break
                 raise
             passes += 1
             for key, value in deleted.items():
                 totals[key] += value
-            if not any(deleted.values()):
+            reclaimed_in_pass = 0
+            vacuum_busy = False
+            if reclaim_freelist_pages > 0 and (stop is None or not stop.is_set()):
+                try:
+                    reclaimed_in_pass, vacuum_busy = self._reclaim_freelist_pass(
+                        max_pages=reclaim_freelist_pages,
+                        busy_timeout_ms=busy_timeout_ms,
+                        stop=stop,
+                    )
+                except sqlite3.OperationalError as error:
+                    if _is_sqlite_busy_or_locked(error):
+                        vacuum_busy = True
+                    else:
+                        raise
+            reclaimed_total += reclaimed_in_pass
+            if any(deleted.values()) or reclaimed_in_pass > 0:
+                status = "pruned"
+            if vacuum_busy:
+                if not any(totals.values()) and reclaimed_total == 0:
+                    status = "busy"
                 break
-            status = "pruned"
+            if not any(deleted.values()) and reclaimed_in_pass == 0:
+                break
         return {
             "status": status,
             "passes": passes,
             "cutoff_ns": cutoff_ns,
             "deleted": totals,
         }
+
+    def _reclaim_freelist_pass(
+        self,
+        *,
+        max_pages: int,
+        busy_timeout_ms: int,
+        stop: threading.Event | None = None,
+    ) -> tuple[int, bool]:
+        with self._with_connect_busy_timeout(busy_timeout_ms):
+            connection = self._connect()
+            try:
+                connection.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+                return self._reclaim_freelist_chunks(
+                    connection,
+                    max_pages=max_pages,
+                    stop=stop,
+                )
+            finally:
+                connection.close()
+
+    def _reclaim_freelist_chunks(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        max_pages: int,
+        stop: threading.Event | None = None,
+    ) -> tuple[int, bool]:
+        auto_vacuum = int(connection.execute("PRAGMA auto_vacuum").fetchone()[0])
+        if auto_vacuum != 2:
+            return 0, False
+        freelist_before = int(connection.execute("PRAGMA freelist_count").fetchone()[0])
+        if freelist_before <= 0:
+            return 0, False
+        started = self._retention_clock()
+        chunks = 0
+        reclaimed = 0
+        hit_busy = False
+        remaining = min(max_pages, freelist_before)
+        while remaining > 0:
+            if chunks > 0:
+                if stop is not None and stop.is_set():
+                    break
+                if self._retention_clock() - started >= _RETENTION_LOCK_BUDGET_SECONDS:
+                    break
+            chunk = min(_RETENTION_VACUUM_CHUNK_PAGES, remaining)
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                # PRAGMA incremental_vacuum(N) advances one page per step; drain
+                # the cursor so all requested pages are reclaimed before COMMIT.
+                connection.execute(f"PRAGMA incremental_vacuum({chunk})").fetchall()
+                connection.execute("COMMIT")
+            except sqlite3.OperationalError as error:
+                _rollback_quietly(connection)
+                if _is_sqlite_busy_or_locked(error):
+                    hit_busy = True
+                    break
+                raise
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            chunks += 1
+            freelist_now = int(connection.execute("PRAGMA freelist_count").fetchone()[0])
+            new_reclaimed = max(0, freelist_before - freelist_now)
+            if freelist_now <= 0 or new_reclaimed <= reclaimed:
+                reclaimed = max(reclaimed, new_reclaimed)
+                break
+            reclaimed = new_reclaimed
+            remaining = min(remaining - chunk, freelist_now)
+        return reclaimed, hit_busy
 
     def _prune_retention_pass(
         self,
@@ -2892,47 +3804,56 @@ class GlobalResourceBroker:
         busy_timeout_ms: int,
         stop: threading.Event | None = None,
     ) -> dict[str, int]:
-        deleted = {
-            "events": 0,
-            "workloads": 0,
-            "processes": 0,
-            "activities": 0,
-            "provider_quota_reservations": 0,
-            "provider_quota_events": 0,
-        }
-        connection = self._connect()
-        try:
-            connection.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
-            plan = self._plan_retention(
-                connection,
-                now_ns=now_ns,
-                cutoff_ns=cutoff_ns,
-                max_terminal_workloads=max_terminal_workloads,
-                max_events=max_events,
-                max_quota_events=max_quota_events,
-                batch_limit=batch_limit,
-                stop=stop,
-            )
-            if plan is None:
+        def _attempt() -> dict[str, int]:
+            deleted = {
+                "events": 0,
+                "workloads": 0,
+                "processes": 0,
+                "activities": 0,
+                "provider_quota_reservations": 0,
+                "provider_quota_events": 0,
+            }
+            connection = self._connect()
+            try:
+                plan = self._plan_retention(
+                    connection,
+                    now_ns=now_ns,
+                    cutoff_ns=cutoff_ns,
+                    max_terminal_workloads=max_terminal_workloads,
+                    max_events=max_events,
+                    max_quota_events=max_quota_events,
+                    batch_limit=batch_limit,
+                    stop=stop,
+                )
+                if plan is None:
+                    return deleted
+                connection.execute("BEGIN IMMEDIATE")
+                self._apply_retention_locked(
+                    connection,
+                    plan,
+                    deleted,
+                    now_ns=now_ns,
+                    cutoff_ns=cutoff_ns,
+                    max_events=max_events,
+                    stop=stop,
+                )
+                connection.execute("COMMIT")
                 return deleted
-            connection.execute("BEGIN IMMEDIATE")
-            self._apply_retention_locked(
-                connection,
-                plan,
-                deleted,
-                now_ns=now_ns,
-                cutoff_ns=cutoff_ns,
-                max_events=max_events,
-                stop=stop,
-            )
-            connection.execute("COMMIT")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
-        return deleted
+            except BaseException:
+                _rollback_quietly(connection)
+                raise
+            finally:
+                connection.close()
+
+        return self._run_sqlite_with_retry(
+            _attempt,
+            max_attempts=_SQLITE_BUSY_RETRY_MAX_ATTEMPTS_RETENTION,
+            busy_timeout_ms=busy_timeout_ms,
+            base_backoff_seconds=min(0.01, max(0.001, busy_timeout_ms / 10_000.0)),
+            max_backoff_seconds=min(0.05, max(0.005, busy_timeout_ms / 2_000.0)),
+            max_wall_seconds=max(0.25, (busy_timeout_ms / 1_000.0) * 3.0),
+            stop=stop,
+        )
 
     def _plan_retention(
         self,
@@ -3282,11 +4203,13 @@ class GlobalResourceBroker:
         self,
         connection: sqlite3.Connection,
         request: GlobalResourceRequest,
+        *,
+        active_rows: Sequence[sqlite3.Row] | None = None,
     ) -> str | None:
         if not request.exclusive_workspace_ids:
             return None
         requested = set(request.exclusive_workspace_ids)
-        rows = self._active_rows(connection)
+        rows = self._active_rows(connection) if active_rows is None else active_rows
         for row in rows:
             active_request = GlobalResourceRequest.from_json(bytes(row["request_json"]))
             conflict = sorted(requested & set(active_request.exclusive_workspace_ids))
@@ -3500,6 +4423,23 @@ class GlobalResourceBroker:
         return rows
 
     @staticmethod
+    def _has_active_process(
+        connection: sqlite3.Connection,
+        lease_id: str,
+    ) -> bool:
+        return (
+            connection.execute(
+                """
+                SELECT 1 FROM global_resource_processes
+                 WHERE status='active' AND lease_id=?
+                 LIMIT 1
+                """,
+                (lease_id,),
+            ).fetchone()
+            is not None
+        )
+
+    @staticmethod
     def _active_process_rows(
         connection: sqlite3.Connection,
         lease_id: str,
@@ -3529,6 +4469,23 @@ class GlobalResourceBroker:
         if len(rows) > MAX_ACTIVE_RESOURCE_LEASES:
             raise GlobalResourceBrokerError("active process binding limit exceeded")
         return rows
+
+    @staticmethod
+    def _has_active_activity(
+        connection: sqlite3.Connection,
+        lease_id: str,
+    ) -> bool:
+        return (
+            connection.execute(
+                """
+                SELECT 1 FROM global_resource_activities
+                 WHERE status='active' AND lease_id=?
+                 LIMIT 1
+                """,
+                (lease_id,),
+            ).fetchone()
+            is not None
+        )
 
     @staticmethod
     def _active_activity_rows(
@@ -3574,28 +4531,43 @@ class GlobalResourceBroker:
         self,
         connection: sqlite3.Connection,
         now_ns: int,
+        *,
+        lease_id: str | None = None,
+        expired_views: list[GlobalResourceLeaseView] | None = None,
     ) -> list[tuple[str, dict[str, Any]]]:
-        rows = connection.execute(
-            """
-            SELECT * FROM global_resource_workloads
-             WHERE status='active' AND expires_at_ns<=?
-             ORDER BY fencing_token
-             LIMIT ?
-            """,
-            (now_ns, MAX_ACTIVE_RESOURCE_LEASES + 1),
-        ).fetchall()
-        if len(rows) > MAX_ACTIVE_RESOURCE_LEASES:
-            raise GlobalResourceBrokerError(
-                "expiry recovery exceeds active lease limit"
-            )
+        if lease_id is not None:
+            rows = connection.execute(
+                """
+                SELECT * FROM global_resource_workloads
+                 WHERE lease_id=? AND status='active' AND expires_at_ns<=?
+                """,
+                (lease_id, now_ns),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                """
+                SELECT * FROM global_resource_workloads
+                 WHERE status='active' AND expires_at_ns<=?
+                 ORDER BY fencing_token
+                 LIMIT ?
+                """,
+                (now_ns, MAX_ACTIVE_RESOURCE_LEASES + 1),
+            ).fetchall()
+            if len(rows) > MAX_ACTIVE_RESOURCE_LEASES:
+                raise GlobalResourceBrokerError(
+                    "expiry recovery exceeds active lease limit"
+                )
+        if not rows:
+            return []
+        revision = int(self._meta(connection)["revision"])
         debug_events: list[tuple[str, dict[str, Any]]] = []
         for row in rows:
-            lease_id = row["lease_id"]
+            row_lease_id = row["lease_id"]
             current = IssuedResourceLease.from_json(bytes(row["lease_json"]))
             request = GlobalResourceRequest.from_json(bytes(row["request_json"]))
             outcome, state = expire_lease(
-                ResourceLeaseAuthorityState({lease_id: current}),
-                lease_id,
+                ResourceLeaseAuthorityState({row_lease_id: current}),
+                row_lease_id,
                 LeaseCleanupAttribution(
                     attributed_to=self.broker_id,
                     attribution_id=request.operation_id,
@@ -3612,17 +4584,17 @@ class GlobalResourceBroker:
                     input={
                         "reservation_record_id": current.reservation_record.record_id,
                         "reservation_request_id": current.reservation_record.request_id,
-                        "lease_id": lease_id,
+                        "lease_id": row_lease_id,
                     },
                     expiry=now_ns,
                 ),
             )
             if outcome.outcome != "expired":
                 raise GlobalResourceBrokerError(outcome.reason or outcome.outcome)
-            cleanup_required = bool(
-                self._active_process_rows(connection, lease_id)
-                or self._active_activity_rows(connection, lease_id)
-                or self._model_load_row(connection, lease_id) is not None
+            cleanup_required = (
+                self._has_active_process(connection, row_lease_id)
+                or self._has_active_activity(connection, row_lease_id)
+                or self._model_load_row(connection, row_lease_id) is not None
             )
             status = "cleanup_required" if cleanup_required else "expired"
             terminal_reason = (
@@ -3630,7 +4602,7 @@ class GlobalResourceBroker:
                 if cleanup_required
                 else "lease_expired"
             )
-            revision = self._next_revision(connection)
+            revision += 1
             connection.execute(
                 """
                 UPDATE global_resource_workloads
@@ -3639,26 +4611,49 @@ class GlobalResourceBroker:
                  WHERE lease_id=? AND status='active'
                 """,
                 (
-                    state.leases[lease_id].to_json(),
+                    state.leases[row_lease_id].to_json(),
                     status,
                     now_ns,
                     terminal_reason,
                     revision,
-                    lease_id,
+                    row_lease_id,
                 ),
             )
-            updated = self._lease_row(connection, lease_id)
-            view = self._view_from_row(updated)
+            receipt = GlobalResourceLeaseReceipt(
+                schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+                broker_id=self.broker_id,
+                request_sha256=row["request_sha256"],
+                request=request,
+                reservation_record=current.reservation_record,
+                lease_id=row_lease_id,
+                fencing_token=int(row["fencing_token"]),
+                admitted_at_ns=int(row["admitted_at_ns"]),
+                expires_at_ns=int(row["expires_at_ns"]),
+                broker_revision=revision,
+            )
+            view = GlobalResourceLeaseView(
+                schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+                status=status,
+                receipt=receipt,
+                terminal_at_ns=now_ns,
+                terminal_reason=terminal_reason,
+            )
+            if expired_views is not None:
+                expired_views.append(view)
             event = self._insert_event(
                 connection,
                 revision=revision,
                 now_ns=now_ns,
                 event_type=status,
                 request_id=row["request_id"],
-                lease_id=lease_id,
+                lease_id=row_lease_id,
                 payload={"lease": view.as_dict()},
             )
             debug_events.append((status, event))
+        connection.execute(
+            "UPDATE global_resource_meta SET revision=? WHERE singleton=1",
+            (revision,),
+        )
         return debug_events
 
     def _finalize_expired_after_cleanup_locked(
@@ -3668,15 +4663,16 @@ class GlobalResourceBroker:
         *,
         now_ns: int,
         debug_events: list[tuple[str, dict[str, Any]]],
+        request: GlobalResourceRequest | None = None,
     ) -> GlobalResourceLeaseView:
         lease_id = workload["lease_id"]
         if (
             workload["status"] != "cleanup_required"
-            or self._active_process_rows(connection, lease_id)
-            or self._active_activity_rows(connection, lease_id)
+            or self._has_active_process(connection, lease_id)
+            or self._has_active_activity(connection, lease_id)
             or self._model_load_row(connection, lease_id) is not None
         ):
-            return self._view_from_row(workload)
+            return self._view_from_row(workload, request=request)
         revision = self._next_revision(connection)
         connection.execute(
             """
@@ -3686,8 +4682,32 @@ class GlobalResourceBroker:
             """,
             ("lease_expired_after_ownership_cleanup", revision, lease_id),
         )
-        workload = self._lease_row(connection, lease_id)
-        view = self._view_from_row(workload)
+        resolved_request = (
+            request
+            if request is not None
+            else GlobalResourceRequest.from_json(bytes(workload["request_json"]))
+        )
+        receipt = GlobalResourceLeaseReceipt(
+            schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+            broker_id=self.broker_id,
+            request_sha256=workload["request_sha256"],
+            request=resolved_request,
+            reservation_record=ReservationRecord.from_json(
+                bytes(workload["reservation_json"])
+            ),
+            lease_id=lease_id,
+            fencing_token=int(workload["fencing_token"]),
+            admitted_at_ns=int(workload["admitted_at_ns"]),
+            expires_at_ns=int(workload["expires_at_ns"]),
+            broker_revision=revision,
+        )
+        view = GlobalResourceLeaseView(
+            schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
+            status="expired",
+            receipt=receipt,
+            terminal_at_ns=int(workload["terminal_at_ns"]),
+            terminal_reason="lease_expired_after_ownership_cleanup",
+        )
         event = self._insert_event(
             connection,
             revision=revision,
@@ -3750,19 +4770,29 @@ class GlobalResourceBroker:
         row: sqlite3.Row,
         fencing_token: int,
         owner_instance_id: str,
-    ) -> None:
+    ) -> GlobalResourceRequest:
         if int(row["fencing_token"]) != fencing_token:
             raise GlobalResourceLeaseRejected("stale fencing token")
         request = GlobalResourceRequest.from_json(bytes(row["request_json"]))
         if request.owner_instance_id != owner_instance_id:
             raise GlobalResourceLeaseRejected("owner_instance_id does not own lease")
+        return request
 
-    def _receipt_from_row(self, row: sqlite3.Row) -> GlobalResourceLeaseReceipt:
+    def _receipt_from_row(
+        self,
+        row: sqlite3.Row,
+        *,
+        request: GlobalResourceRequest | None = None,
+    ) -> GlobalResourceLeaseReceipt:
         return GlobalResourceLeaseReceipt(
             schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
             broker_id=self.broker_id,
             request_sha256=row["request_sha256"],
-            request=GlobalResourceRequest.from_json(bytes(row["request_json"])),
+            request=(
+                request
+                if request is not None
+                else GlobalResourceRequest.from_json(bytes(row["request_json"]))
+            ),
             reservation_record=ReservationRecord.from_json(
                 bytes(row["reservation_json"])
             ),
@@ -3801,14 +4831,19 @@ class GlobalResourceBroker:
             raise GlobalResourceBrokerError("stored activity binding columns disagree")
         return binding
 
-    def _view_from_row(self, row: sqlite3.Row) -> GlobalResourceLeaseView:
+    def _view_from_row(
+        self,
+        row: sqlite3.Row,
+        *,
+        request: GlobalResourceRequest | None = None,
+    ) -> GlobalResourceLeaseView:
         status = row["status"]
         if status not in _LEASE_STATUSES:
             raise GlobalResourceBrokerError("stored lease status is unsupported")
         return GlobalResourceLeaseView(
             schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
             status=status,
-            receipt=self._receipt_from_row(row),
+            receipt=self._receipt_from_row(row, request=request),
             terminal_at_ns=(
                 None if row["terminal_at_ns"] is None else int(row["terminal_at_ns"])
             ),

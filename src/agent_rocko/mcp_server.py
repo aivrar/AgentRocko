@@ -385,6 +385,9 @@ class AgentRockoMcpServer:
                 and (not candidate_id or len(candidate_id) > 256)
             ):
                 raise ValueError("id is invalid")
+            if isinstance(candidate_id, str):
+                # A lone surrogate cannot be echoed back as UTF-8.
+                candidate_id.encode("utf-8")
             request_id = candidate_id
             method = envelope["method"]
             if not isinstance(method, str) or not 1 <= len(method) <= 256:

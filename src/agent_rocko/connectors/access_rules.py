@@ -57,6 +57,15 @@ def _values(value: Any, name: str) -> list[str]:
     return sorted(set(value))
 
 
+def _fold_address(value: str) -> str:
+    """Ignore letter case without merging distinct mailboxes.
+
+    casefold() turns e.g. sharp s into "ss" and long s into "s"; a non-ASCII
+    character must also never become ASCII (Kelvin sign into "k").
+    """
+    return ''.join(c if not c.isascii() and c.lower().isascii() else c.lower() for c in value)
+
+
 def addresses(value: Any) -> list[str]:
     """Parse all mailboxes and return the exact canonical addresses sent onward."""
     if value is None or value == '' or value == [] or value == ():
@@ -67,7 +76,7 @@ def addresses(value: Any) -> list[str]:
     parsed = email.utils.getaddresses(parts)
     if not parsed or len(parsed) > 100 or any(not _MAIL.fullmatch(address) for _, address in parsed):
         raise ConnectorPolicyError('Invalid email recipients')
-    return sorted(set(address.casefold() for _, address in parsed))
+    return sorted(set(_fold_address(address) for _, address in parsed))
 
 
 def valid_github_repository(owner: Any, repo: Any) -> bool:
@@ -84,7 +93,7 @@ def normalize_access_rules(value: Mapping[str, Any]) -> dict[str, Any]:
     recipients = result['email_recipients']
     if any(not _MAIL.fullmatch(item) or len(item) > 320 or '*' in item for item in recipients):
         raise ConnectorPolicyError('Allowed recipients must be exact email addresses, without wildcards')
-    result['email_recipients'] = sorted(set(x.casefold() for x in recipients))
+    result['email_recipients'] = sorted(set(_fold_address(x) for x in recipients))
     repositories = result['github_repositories']
     if any(not valid_github_repository(owner, repo)
            for owner, _, repo in (item.partition('/') for item in repositories)):

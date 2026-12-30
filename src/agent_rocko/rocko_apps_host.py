@@ -1977,54 +1977,87 @@ class RockoAppsHost:
         backup_dir = self._trash_root / f"upd-backup-{plan.app_id}-{uuid.uuid4().hex[:10]}"
         self._trash_root.mkdir(parents=True, exist_ok=True)
         swapped = False
-        try:
-            with self._lock:
-                # Preserve existing data/ cleanly into the staged app before atomic swap
-                old_data = target / "data"
-                staged_data = plan.staging_dir / "data"
-                if staged_data.exists():
-                    shutil.rmtree(staged_data)
-                if old_data.is_dir():
-                    shutil.copytree(old_data, staged_data)
-                else:
-                    _init_app_sqlite(staged_data / "app.sqlite3")
-                receipt = {
-                    "schema_version": 1,
-                    "app_id": plan.app_id,
-                    "version": plan.manifest.version,
-                    "revision": int(old_receipt.get("revision", 1)) + 1,
-                    "enabled": bool(old_receipt.get("enabled", True)),
-                    "content_sha256": plan.content_sha256,
-                    "source_kind": plan.source_kind,
-                    "source_label": plan.source_label,
-                    "source_commit": plan.source_commit,
-                    "installed_by": principal_id,
-                    "installed_at_ns": int(old_receipt.get("installed_at_ns") or time.time_ns()),
-                    "updated_at_ns": time.time_ns(),
-                    "runtime_tier": plan.manifest.tier,
-                    "venv_created": bool(runtime_lock.get("venv_created")),
-                    "installed_size_bytes": _directory_size_bytes(
-                        plan.staging_dir,
-                        exclude_dirs=_HEAVY_RUNTIME_DIRS,
-                        max_entries=2000,
-                    ),
-                }
-                self._write_install_receipt(plan.staging_dir, receipt)
-                _normalize_tree_permissions(plan.staging_dir)
-                os.replace(target, backup_dir)
-                swapped = True
-                os.replace(plan.staging_dir, target)
-                self._invalidate_size_cache(plan.app_id)
-            shutil.rmtree(backup_dir, ignore_errors=True)
-            with self._lock:
-                return self._summarize_installed_app(target, include_state=False)
-        except Exception:
+        data_moved = False
+        old_data = target / "data"
+        staged_data = plan.staging_dir / "data"
+
+        def _rollback_update() -> None:
             if swapped and backup_dir.is_dir() and not target.exists():
                 try:
                     os.replace(backup_dir, target)
                 except OSError:
                     pass
-            shutil.rmtree(plan.staging_dir, ignore_errors=True)
+            if data_moved and staged_data.is_dir():
+                try:
+                    if target.is_dir() and not (target / "data").exists():
+                        os.replace(staged_data, target / "data")
+                    elif not swapped:
+                        os.replace(staged_data, old_data)
+                except OSError:
+                    pass
+
+        try:
+            # Drop packaged data/ (if any) and normalize staged code/venv BEFORE the lock.
+            # User data/ is not present yet, so this walk cannot freeze other apps.
+            if staged_data.exists():
+                shutil.rmtree(staged_data)
+            _normalize_tree_permissions(plan.staging_dir)
+            installed_size_bytes = _directory_size_bytes(
+                plan.staging_dir,
+                exclude_dirs=_HEAVY_RUNTIME_DIRS,
+                max_entries=2000,
+            )
+            with self._lock:
+                try:
+                    receipt = {
+                        "schema_version": 1,
+                        "app_id": plan.app_id,
+                        "version": plan.manifest.version,
+                        "revision": int(old_receipt.get("revision", 1)) + 1,
+                        "enabled": bool(old_receipt.get("enabled", True)),
+                        "content_sha256": plan.content_sha256,
+                        "source_kind": plan.source_kind,
+                        "source_label": plan.source_label,
+                        "source_commit": plan.source_commit,
+                        "installed_by": principal_id,
+                        "installed_at_ns": int(old_receipt.get("installed_at_ns") or time.time_ns()),
+                        "updated_at_ns": time.time_ns(),
+                        "runtime_tier": plan.manifest.tier,
+                        "venv_created": bool(runtime_lock.get("venv_created")),
+                        "installed_size_bytes": installed_size_bytes,
+                    }
+                    self._write_install_receipt(plan.staging_dir, receipt)
+                    _normalize_tree_permissions(plan.staging_dir / ".rocko")
+                    if staged_data.exists():
+                        shutil.rmtree(staged_data)
+                    if old_data.is_dir():
+                        try:
+                            os.replace(old_data, staged_data)
+                            data_moved = True
+                        except OSError as exc:
+                            if getattr(exc, "errno", None) != errno.EXDEV:
+                                raise
+                            shutil.copytree(old_data, staged_data)
+                    else:
+                        _init_app_sqlite(staged_data / "app.sqlite3")
+                    os.replace(target, backup_dir)
+                    swapped = True
+                    os.replace(plan.staging_dir, target)
+                    self._invalidate_size_cache(plan.app_id)
+                except Exception:
+                    # Restore data/ before this `with` releases the lock. Otherwise
+                    # get_app/invoke/_init_app_sqlite can mkdir an empty target/data
+                    # and rollback will refuse to replace the real tree onto it.
+                    _rollback_update()
+                    raise
+            shutil.rmtree(backup_dir, ignore_errors=True)
+            with self._lock:
+                return self._summarize_installed_app(target, include_state=False)
+        except Exception:
+            _rollback_update()
+            # Never rmtree staging while it still holds the only copy of user data/.
+            if not (data_moved and staged_data.is_dir()):
+                shutil.rmtree(plan.staging_dir, ignore_errors=True)
             raise
 
     def enable(

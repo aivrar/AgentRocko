@@ -91,6 +91,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import stat
 import threading
 import time
@@ -184,6 +185,130 @@ _RENDER_NAME = re.compile(r"vme-render-([0-9a-f]{64})\.(mp4|work)")  # vme_rende
 _RENDER_REFUSED = "vme.render.output_not_recoverable"
 _RENDER_BUSY_PHASES = frozenset({"admitting", "queued", "running", "recovery_queued", "recovering"})
 _counter_lock = threading.Lock()
+_SQLITE_BUSY_CODES = frozenset({sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED})
+_SQLITE_BUSY_WORDS = (
+    "database is locked",
+    "database table is locked",
+    "database schema is locked",
+    "sqlite_busy",
+    "sqlite_locked",
+)
+_SQLITE_NON_BUSY_WORDS = (
+    "no such table",
+    "no such column",
+    "syntax error",
+    "malformed",
+    "not a database",
+    "unable to open",
+    "readonly database",
+    "disk i/o error",
+)
+_busy_lock = threading.Lock()
+_busy_by_root: dict[str, int] = {}
+_owner_probe_tls = threading.local()
+
+
+def _sqlite_operational_busy(error: BaseException) -> bool:
+    code = getattr(error, "sqlite_errorcode", None)
+    if type(code) is int:
+        return (code & 0xFF) in _SQLITE_BUSY_CODES
+    name = getattr(error, "sqlite_errorname", None)
+    if isinstance(name, str) and name:
+        if name in ("SQLITE_BUSY", "SQLITE_LOCKED") or name.startswith(("SQLITE_BUSY_", "SQLITE_LOCKED_")):
+            return True
+        if name.startswith("SQLITE_"):
+            return False
+    text = str(error).lower()
+    return not any(bad in text for bad in _SQLITE_NON_BUSY_WORDS) and any(
+        word in text for word in _SQLITE_BUSY_WORDS)
+
+
+def is_sqlite_busy(error: BaseException | None) -> bool:
+    """True when ``error`` (or its cause/context chain) is a transient SQLite lock/busy error
+    (SQLITE_BUSY / SQLITE_LOCKED), never a schema, corruption or I/O OperationalError."""
+    if error is None or not isinstance(error, BaseException):
+        return False
+    seen: set[int] = set()
+    chain: list[BaseException] = []
+    pending: list[BaseException] = [error]
+    while pending and len(chain) < 32:
+        current = pending.pop(0)
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        chain.append(current)
+        for linked in (getattr(current, "__cause__", None), getattr(current, "__context__", None)):
+            if isinstance(linked, BaseException):
+                pending.append(linked)
+        for nested in getattr(current, "exceptions", ()):
+            if isinstance(nested, BaseException):
+                pending.append(nested)
+    sqlite_errors = [node for node in chain if isinstance(node, sqlite3.Error)
+                     or type(getattr(node, "sqlite_errorcode", None)) is int
+                     or isinstance(getattr(node, "sqlite_errorname", None), str)]
+    if sqlite_errors:
+        return any(
+            (isinstance(node, sqlite3.OperationalError) or not isinstance(node, sqlite3.Error))
+            and _sqlite_operational_busy(node)
+            for node in sqlite_errors
+        )
+    for node in chain:
+        if isinstance(node, (ValueError, TypeError, LookupError, AttributeError)):
+            continue
+        service_code = getattr(node, "code", None)
+        if isinstance(service_code, str) and service_code.endswith(
+                (".status_busy", ".database_busy", ".sqlite_busy")):
+            return True
+        if type(node).__name__.endswith(("StatusBusyError", "DatabaseBusyError", "SqliteBusyError",
+                                         "LockBusyError")):
+            return True
+        text = str(node).lower()
+        if not any(bad in text for bad in _SQLITE_NON_BUSY_WORDS) and any(
+                word in text for word in _SQLITE_BUSY_WORDS):
+            return True
+    return False
+
+
+def _root_key(state_root) -> str:
+    return os.path.abspath(os.fspath(state_root))
+
+
+def _note_busy(state_root) -> None:
+    key = _root_key(state_root)
+    with _busy_lock:
+        if len(_busy_by_root) >= 1024 and key not in _busy_by_root:
+            _busy_by_root.clear()
+        _busy_by_root[key] = _busy_by_root.get(key, 0) + 1
+
+
+def _busy_count(state_root) -> int:
+    key = _root_key(state_root)
+    with _busy_lock:
+        return _busy_by_root.get(key, 0)
+
+
+def _has_sqlite_error(error: BaseException) -> bool:
+    seen: set[int] = set()
+    pending: list[BaseException] = [error]
+    while pending and len(seen) < 32:
+        current = pending.pop(0)
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, sqlite3.Error) or type(getattr(current, "sqlite_errorcode", None)) is int:
+            return True
+        for linked in (getattr(current, "__cause__", None), getattr(current, "__context__", None)):
+            if isinstance(linked, BaseException):
+                pending.append(linked)
+    return False
+
+
+def _note_owner_error(error: BaseException) -> None:
+    if is_sqlite_busy(error):
+        _owner_probe_tls.busy = True
+        _owner_probe_tls.unreadable = True
+    elif _has_sqlite_error(error):
+        _owner_probe_tls.unreadable = True
 
 
 class StorageCleanupConflict(RuntimeError):
@@ -218,8 +343,11 @@ def read_keep_settings(state_root) -> dict:
         from .workspace_copy_retirement import copy_days_at
         values["project_copy_days"] = copy_days_at(state_root)
     except Exception as error:  # noqa: BLE001 - any failure means "delete nothing"
+        busy = is_sqlite_busy(error)
+        if busy:
+            _note_busy(state_root)
         return {"readable": False, "error": type(error).__name__ if not isinstance(error, ValueError)
-                else f"invalid:{error}"[:80]}
+                else f"invalid:{error}"[:80], **({"busy": True} if busy else {})}
     return {"readable": True, **values}
 
 
@@ -279,7 +407,8 @@ def operation_directory_owner_state(directory):
     def resolve(kind, owner_id):
         try:
             snapshot = directory.snapshot(owner_id)
-        except Exception:  # noqa: BLE001 - unreadable means unknown, which keeps the item
+        except Exception as error:  # noqa: BLE001 - unreadable means unknown, which keeps the item
+            _note_owner_error(error)
             return "unknown"
         if snapshot is None or snapshot.state == "indeterminate":
             return "unknown"
@@ -299,7 +428,8 @@ def hosted_media_owner_state(runtime):
             return "unknown"
         try:
             answer = reader(owner_id)
-        except Exception:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001
+            _note_owner_error(error)
             return "unknown"
         return answer if answer in ("ended", "active") else "unknown"
     return resolve
@@ -312,7 +442,8 @@ def _saved_job_owner_state(runtime, prefix, schema):
             return "unknown"
         try:
             snapshot = store.load(prefix + owner_id, include_deleted=True)
-        except Exception:  # noqa: BLE001 - no record, or unreadable: unknown, which keeps the item
+        except Exception as error:  # noqa: BLE001 - no record, or unreadable: unknown, which keeps the item
+            _note_owner_error(error)
             return "unknown"
         if snapshot.document_schema != schema:
             return "unknown"
@@ -346,34 +477,60 @@ def speech_batch_owner_state(runtime):
 
 
 def combine_owner_states(*readers):
-    """One reader over several: active wins, then ended, else unknown (an operation ID has one owner)."""
+    """One reader over several: active wins, then unreadable DB (fail closed: unknown), then ended, else unknown."""
     def resolve(kind, owner_id):
         answers = set()
+        busy = False
+        unreadable = False
         for reader in readers:
+            prev_busy = getattr(_owner_probe_tls, "busy", False)
+            prev_unreadable = getattr(_owner_probe_tls, "unreadable", False)
+            _owner_probe_tls.busy = False
+            _owner_probe_tls.unreadable = False
             try:
                 answers.add(reader(kind, owner_id))
-            except Exception:  # noqa: BLE001
+            except Exception as error:  # noqa: BLE001
+                _note_owner_error(error)
+                unreadable = True
                 answers.add("unknown")
-        return "active" if "active" in answers else "ended" if "ended" in answers else "unknown"
+            busy |= getattr(_owner_probe_tls, "busy", False)
+            unreadable |= getattr(_owner_probe_tls, "unreadable", False)
+            _owner_probe_tls.busy = prev_busy or busy
+            _owner_probe_tls.unreadable = prev_unreadable or unreadable
+        if "active" in answers:
+            return "active"
+        if unreadable:
+            return "unknown"
+        return "ended" if "ended" in answers else "unknown"
     return resolve
 
 
-def _fresh(owner_state):
+def _fresh(owner_state, *, on_busy=None):
     """The reader as given, its answers checked; asked again on every call (apply reads each owner just before the
     store step)."""
     def resolve(kind, owner_id):
+        prev_busy = getattr(_owner_probe_tls, "busy", False)
+        prev_unreadable = getattr(_owner_probe_tls, "unreadable", False)
+        _owner_probe_tls.busy = False
+        _owner_probe_tls.unreadable = False
         try:
             answer = "unknown" if owner_state is None else owner_state(kind, owner_id)
-        except Exception:  # noqa: BLE001
-            return "unknown"
+        except Exception as error:  # noqa: BLE001
+            _note_owner_error(error)
+            answer = "unknown"
+        saw_busy = getattr(_owner_probe_tls, "busy", False)
+        _owner_probe_tls.busy = prev_busy
+        _owner_probe_tls.unreadable = prev_unreadable
+        if saw_busy and on_busy is not None:
+            on_busy()
         return answer if answer in ("ended", "active", "unknown") else "unknown"
     return resolve
 
 
-def _cached(owner_state):
+def _cached(owner_state, *, on_busy=None):
     """For one inventory or plan pass only (apply never caches: _fresh)."""
     seen: dict = {}
-    read = _fresh(owner_state)
+    read = _fresh(owner_state, on_busy=on_busy)
 
     def resolve(kind, owner_id):
         key = (kind, owner_id)
@@ -955,7 +1112,8 @@ def _imported_reasons(entry):
     return reasons
 
 
-def _media(store, categories, limits, settings, resolve, now_ns, deadline, rows, items, max_items, unowned):
+def _media(store, categories, limits, settings, resolve, now_ns, deadline, rows, items, max_items, unowned, *,
+           on_busy=None):
     """One generation_scan pass: stats into rows; with items a list, the planned media oldest first. Generated media
     goes to its family's row; a person's uploads and imports to media.imported; anything else (no generation record)
     only into ``unowned``."""
@@ -968,63 +1126,80 @@ def _media(store, categories, limits, settings, resolve, now_ns, deadline, rows,
     families = {family: category for category, family in MEDIA.items()}
     truncated = complete = False
     capped = any(_rules(category, limits, settings)[1] is not None for category in wanted.values())
-    # Keeper fix 1: a size cap covers the whole generated library, oldest first, whatever the category. An item of a
-    # category not asked for here that the cap (or the age) would take first still counts as gone, so the categories
-    # asked for lose only what the one library-wide selection would take from them; the split is for reporting.
-    running = _generated_bytes(store, deadline) if capped else 0
-    if running is None:
+    before_items = 0 if items is None else len(items)
+    before_unowned = None if unowned is None else dict(unowned)
+    try:
+        # Keeper fix 1: a size cap covers the whole generated library, oldest first, whatever the category. An item of a
+        # category not asked for here that the cap (or the age) would take first still counts as gone, so the categories
+        # asked for lose only what the one library-wide selection would take from them; the split is for reporting.
+        running = _generated_bytes(store, deadline) if capped else 0
+        if running is None:
+            for category in categories:
+                rows[category]["size_complete"] = False
+            return False, True
+        with store.generation_scan() as (_revision, _count, _library_bytes, scanned):
+            complete = True
+            for index, entry in enumerate(scanned):
+                if index % 64 == 0 and deadline():
+                    complete = False
+                    break
+                size = entry["size_bytes"]
+                if entry["imported"]:
+                    category = IMPORTED if IMPORTED in rows else None
+                elif not _generation(entry):
+                    if unowned is not None:
+                        unowned["count"] += 1
+                        unowned["bytes"] += size
+                    continue
+                else:
+                    category = wanted.get(entry["category"])
+                    if category is None and capped and entry["category"] in families:
+                        other = families[entry["category"]]
+                        if not _media_reasons(entry, resolve, now_ns):
+                            age, cap = _rules(other, limits, settings)
+                            if (age is not None and entry["created_at_ns"] < now_ns - age) or (
+                                    cap is not None and running > cap):
+                                running -= size
+                        continue
+                if category is None:
+                    continue
+                row = rows[category]
+                row["count"] += 1
+                row["bytes"] += size
+                reasons = _imported_reasons(entry) if category == IMPORTED else _media_reasons(entry, resolve, now_ns)
+                age, cap = _rules(category, limits, settings)  # No cap for media.imported: only older_than_days.
+                if reasons:
+                    _protect(row, reasons[0], size)
+                    continue
+                old = age is not None and entry["created_at_ns"] < now_ns - age
+                over = cap is not None and running > cap
+                if not (old or over):
+                    _protect(row, "kept_by_settings" if limits is None else "not_selected_by_limits", size)
+                    continue
+                row["would_free_count"] += 1
+                row["would_free_bytes"] += size
+                if category != IMPORTED:
+                    running -= size
+                if items is not None:
+                    if len(items) >= max_items:
+                        truncated = True
+                        continue
+                    items.append({"category": category, "id": entry["artifact_id"], "bytes": size,
+                                  "created_at_ns": entry["created_at_ns"], "why": "older_than" if old else "over_size"})
+    except Exception as error:
+        if not is_sqlite_busy(error):
+            raise
+        if on_busy is not None:
+            on_busy()
+        if items is not None:
+            del items[before_items:]
+        if unowned is not None and before_unowned is not None:
+            unowned.clear()
+            unowned.update(before_unowned)
         for category in categories:
-            rows[category]["size_complete"] = False
+            rows[category] = {**_empty_row(category), "size_complete": False,
+                              "note": "artifact store busy; deferred"}
         return False, True
-    with store.generation_scan() as (_revision, _count, _library_bytes, scanned):
-        complete = True
-        for index, entry in enumerate(scanned):
-            if index % 64 == 0 and deadline():
-                complete = False
-                break
-            size = entry["size_bytes"]
-            if entry["imported"]:
-                category = IMPORTED if IMPORTED in rows else None
-            elif not _generation(entry):
-                if unowned is not None:
-                    unowned["count"] += 1
-                    unowned["bytes"] += size
-                continue
-            else:
-                category = wanted.get(entry["category"])
-                if category is None and capped and entry["category"] in families:
-                    other = families[entry["category"]]
-                    if not _media_reasons(entry, resolve, now_ns):
-                        age, cap = _rules(other, limits, settings)
-                        if (age is not None and entry["created_at_ns"] < now_ns - age) or (
-                                cap is not None and running > cap):
-                            running -= size
-                    continue
-            if category is None:
-                continue
-            row = rows[category]
-            row["count"] += 1
-            row["bytes"] += size
-            reasons = _imported_reasons(entry) if category == IMPORTED else _media_reasons(entry, resolve, now_ns)
-            age, cap = _rules(category, limits, settings)  # No cap for media.imported: only older_than_days.
-            if reasons:
-                _protect(row, reasons[0], size)
-                continue
-            old = age is not None and entry["created_at_ns"] < now_ns - age
-            over = cap is not None and running > cap
-            if not (old or over):
-                _protect(row, "kept_by_settings" if limits is None else "not_selected_by_limits", size)
-                continue
-            row["would_free_count"] += 1
-            row["would_free_bytes"] += size
-            if category != IMPORTED:
-                running -= size
-            if items is not None:
-                if len(items) >= max_items:
-                    truncated = True
-                    continue
-                items.append({"category": category, "id": entry["artifact_id"], "bytes": size,
-                              "created_at_ns": entry["created_at_ns"], "why": "older_than" if old else "over_size"})
     if not complete:
         for category in categories:
             rows[category]["size_complete"] = False
@@ -1371,7 +1546,9 @@ def _render_temporaries(state_root, volume, limits, settings, now_ns, deadline, 
         return False
     try:
         (records, unmatched), unread = _render_records(state_root, deadline), None
-    except Exception:  # noqa: BLE001 - records not read whole: every item stays
+    except Exception as error:  # noqa: BLE001 - records not read whole: every item stays
+        if is_sqlite_busy(error):
+            _note_busy(state_root)
         records, unmatched, unread = {}, False, "owner_unreadable"
     age, _cap = _rules(RENDER_TEMPORARIES, limits, settings)
     prefix = "/".join(RENDER_FOLDER) + "/"
@@ -1547,14 +1724,17 @@ def _survey(state_root, categories, limits, *, artifact_store, owner_state, sett
 
     def deadline():
         return clock() - started > deadline_seconds
+
+    def on_busy():
+        _note_busy(state_root)
     rows = {category: _empty_row(category) for category in categories}
-    resolve = _cached(owner_state)
+    resolve = _cached(owner_state, on_busy=on_busy)
     truncated = False
     unowned = {"count": 0, "bytes": 0}
     media = [category for category in categories if category in MEDIA or category == IMPORTED]
     if media:
         complete, cut = _media(artifact_store, media, limits, settings, resolve, now_ns, deadline, rows, items,
-                               max_items, unowned)
+                               max_items, unowned, on_busy=on_busy)
         truncated |= cut or not complete
     if "cli-job-cache" in rows:
         truncated |= _cache(state_root, volume, limits, settings, now_ns, deadline, rows["cli-job-cache"], items,
@@ -1725,7 +1905,7 @@ def _store_outcome(result):
     return outcome
 
 
-def _apply_media(store, item, resolve):
+def _apply_media(store, item, resolve, *, on_busy=None):
     """One generated item. Its references are listed, then each owner is read now (no answer kept from an earlier
     item), then the store step reads every reference again in its own transaction. Owner state and the artifact store
     are separate stores, so an owner could change between its reading here and that transaction. That window is
@@ -1736,18 +1916,34 @@ def _apply_media(store, item, resolve):
         return {"deleted": False, "reason": "no_artifact_store"}
     from .product_artifacts import MAX_RELEASE_REFERENCES
     identity = item.get("id")
-    references = store.references(identity, limit=MAX_RELEASE_REFERENCES)
-    states = {(ref.owner_kind, ref.owner_id): resolve(ref.owner_kind, ref.owner_id)
-              for ref in references if ref.owner_kind in ("operation", "job")}
-    return _store_outcome(store.release_finished_generation(identity, owner_states=states,
-                                                            confirmation=f"release-finished:{identity}"))
+    try:
+        references = store.references(identity, limit=MAX_RELEASE_REFERENCES)
+        states = {(ref.owner_kind, ref.owner_id): resolve(ref.owner_kind, ref.owner_id)
+                  for ref in references if ref.owner_kind in ("operation", "job")}
+        result = store.release_finished_generation(identity, owner_states=states,
+                                                   confirmation=f"release-finished:{identity}")
+    except Exception as error:
+        if is_sqlite_busy(error):
+            if on_busy is not None:
+                on_busy()
+            return {"deleted": False, "reason": "database_busy"}
+        raise
+    return _store_outcome(result)
 
 
-def _apply_imported(store, item):
+def _apply_imported(store, item, *, on_busy=None):
     if store is None:
         return {"deleted": False, "reason": "no_artifact_store"}
     identity = item.get("id")
-    return _store_outcome(store.release_imported(identity, confirmation=f"release-imported:{identity}"))
+    try:
+        result = store.release_imported(identity, confirmation=f"release-imported:{identity}")
+    except Exception as error:
+        if is_sqlite_busy(error):
+            if on_busy is not None:
+                on_busy()
+            return {"deleted": False, "reason": "database_busy"}
+        raise
+    return _store_outcome(result)
 
 
 class _HandleLock:
@@ -1938,7 +2134,9 @@ def _render_owner_now(state_root, sha, item, deadline):
     """Why the item must stay now, by the render records read again whole, or None."""
     try:
         records, unmatched = _render_records(state_root, deadline)
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
+        if is_sqlite_busy(error):
+            _note_busy(state_root)
         return "owner_unreadable"
     facts, reason = _render_owner(records, unmatched, sha)
     if facts is None:
@@ -2055,7 +2253,10 @@ def apply(state_root, plan_value, review_sha256, *, artifact_store=None, owner_s
 
     def deadline():
         return deadline_seconds is not None and clock() - started > deadline_seconds
-    resolve = _fresh(owner_state)  # Read again for every item (finding 3): nothing is cached across items.
+
+    def on_busy():
+        _note_busy(state_root)
+    resolve = _fresh(owner_state, on_busy=on_busy)  # Read again for every item (finding 3): nothing is cached across items.
     totals = {} if totals is None else totals
     totals.update({category: {"deleted": 0, "freed_bytes": 0, "kept": {}, "failed": {}, "not_done": 0}
                    for category in basis["categories"]})
@@ -2074,9 +2275,9 @@ def apply(state_root, plan_value, review_sha256, *, artifact_store=None, owner_s
             continue
         try:
             if category in MEDIA:
-                outcome = _apply_media(artifact_store, item, resolve)
+                outcome = _apply_media(artifact_store, item, resolve, on_busy=on_busy)
             elif category == IMPORTED:
-                outcome = _apply_imported(artifact_store, item)
+                outcome = _apply_imported(artifact_store, item, on_busy=on_busy)
             elif category == "cli-job-cache":
                 outcome = _apply_cache(state_root, volume, item, deadline)
             elif category == JOB_COPIES:

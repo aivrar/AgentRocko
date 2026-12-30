@@ -57,14 +57,22 @@ STEPS = (tuple(category for category in CATEGORIES if category in storage_cleanu
 STOP_JOIN_SECONDS = 6.0  # Keeper fix 4: stop() waits at most this (a step gives up waiting 5 s after a stop).
 
 
-def read_switch(state_root):
-    """True (on), False (off) or None (the settings cannot be read: the keeper does nothing)."""
+def _read_switch_state(state_root):
+    """(True | False | None, sqlite_busy): None when the settings cannot be read."""
     try:
         from .harness_settings import HarnessSettingsStore
         value = HarnessSettingsStore(state_root).snapshot()["settings"].get(SWITCH, True)
-    except Exception:  # noqa: BLE001 - unreadable settings mean "do nothing"
-        return None
-    return value if type(value) is bool else None
+    except Exception as error:  # noqa: BLE001 - unreadable settings mean "do nothing"
+        busy = storage_cleanup.is_sqlite_busy(error)
+        if busy:
+            storage_cleanup._note_busy(state_root)
+        return None, busy
+    return (value if type(value) is bool else None), False
+
+
+def read_switch(state_root):
+    """True (on), False (off) or None (the settings cannot be read: the keeper does nothing)."""
+    return _read_switch_state(state_root)[0]
 
 
 def _log(log, level, event, message, details):
@@ -102,9 +110,10 @@ class StorageKeeper:
         started = clock()
         self.next_due = started + first_delay
         self.low_disk_after = started + first_delay
-        self.last_look = None  # What the last look did: off, not_due, unreadable, stopped, ran.
+        self.last_look = None  # What the last look did: off, not_due, unreadable, stopped, yielded, ran.
         self.running = False
         self._work_started = False
+        self._db_busy = False
         self._thread = None
         service.keeper = self
 
@@ -135,6 +144,9 @@ class StorageKeeper:
             try:
                 self.tick()
             except Exception as error:  # noqa: BLE001 - the next look tries again
+                if storage_cleanup.is_sqlite_busy(error):
+                    self.last_look = "yielded"
+                    continue
                 _log(self.log, "WARNING", "storage.keeper.failed", "The automatic storage keeper stopped a pass with "
                      "an error; the next look tries again.", {"error": type(error).__name__})
 
@@ -146,9 +158,52 @@ class StorageKeeper:
         except OSError:
             return None
 
+    def _check_switch(self):
+        busy_before = storage_cleanup._busy_count(self.service.state_root)
+        try:
+            value = self._switch()
+        except Exception as error:
+            if storage_cleanup.is_sqlite_busy(error):
+                return None, True
+            raise
+        busy = value is None and storage_cleanup._busy_count(self.service.state_root) != busy_before
+        return value, busy
+
+    def _check_keep_settings(self):
+        busy_before = storage_cleanup._busy_count(self.service.state_root)
+        try:
+            settings = self._keep_settings()
+        except Exception as error:
+            if storage_cleanup.is_sqlite_busy(error):
+                return {"readable": False, "busy": True}
+            raise
+        if not isinstance(settings, dict):
+            return {"readable": False}
+        if not settings.get("readable") and (
+                settings.get("busy") or storage_cleanup._busy_count(self.service.state_root) != busy_before):
+            return {**settings, "busy": True}
+        return settings
+
+    def _check_working(self):
+        """(is_working, sqlite_busy). Non-busy errors propagate untouched."""
+        if not callable(self.working):
+            return False, False
+        try:
+            return bool(self.working()), False
+        except Exception as error:
+            if storage_cleanup.is_sqlite_busy(error):
+                self._db_busy = True
+                return True, True
+            raise
+
     def _idle(self):
-        """Wait while AR works (a chat, workflow, build or media job). False when a stop came first."""
-        while not self._stopping.is_set() and callable(self.working) and self.working():
+        """Wait while AR works (a chat, workflow, build or media job). False when a stop or DB lock came first."""
+        while not self._stopping.is_set():
+            active, busy = self._check_working()
+            if busy:
+                return False
+            if not active:
+                break
             self._sleep(IDLE_LOOK_SECONDS)
         return not self._stopping.is_set()
 
@@ -159,17 +214,22 @@ class StorageKeeper:
         return free < settings["min_free_gb"] * storage_cleanup.GIB, free
 
     def tick(self):
-        """One look: off, unreadable, not_due, stopped or ran."""
+        """One look: off, unreadable, not_due, stopped, yielded or ran."""
         self.last_look = self._tick()
         return self.last_look
 
     def _tick(self):
+        self._db_busy = False
         if self._stopping.is_set():
             return "stopped"
-        switch = self._switch()
+        switch, switch_busy = self._check_switch()
         if switch is False:
             return "off"
-        settings = self._keep_settings()
+        if switch_busy:
+            return "stopped" if self._stopping.is_set() else "yielded"
+        settings = self._check_keep_settings()
+        if settings.get("busy"):
+            return "stopped" if self._stopping.is_set() else "yielded"
         if switch is None or not settings.get("readable"):
             now = self.clock()
             if now >= self.next_due:
@@ -183,26 +243,33 @@ class StorageKeeper:
         if now < self.next_due and not low:
             return "not_due"
         if not self._idle():
-            return "stopped"
+            return "stopped" if self._stopping.is_set() else "yielded"
         if not self._pass("disk_low" if low and now < self.next_due else "schedule"):
+            if self._stopping.is_set():
+                return "stopped"
+            if self._db_busy:
+                return "yielded"
             now = self.clock()
             if now >= self.next_due:
                 self.next_due = now + self.interval
             return "unreadable"
         if self._stopping.is_set():
             return "stopped"
-        if self._work_started:
-            return "yielded"  # Work started during the pass: it ended there; the next idle look runs it again.
+        if self._work_started or self._db_busy:
+            return "yielded"  # Work started or a database was locked: the next idle look runs it again.
         now = self.clock()
         self.next_due = now + self.interval
         self.low_disk_after = now + self.low_disk_gap
         return "ran"
 
     def _should_stop(self):
-        """Asked before each item (keeper fix 3): AR stopping, or work that started since the pass began."""
+        """Asked before each item (keeper fix 3): AR stopping, work that started, or a locked status DB."""
         if self._stopping.is_set():
             return True
-        if callable(self.working) and self.working():
+        active, busy = self._check_working()
+        if busy:
+            return True
+        if active:
             self._work_started = True
             return True
         return False
@@ -210,18 +277,28 @@ class StorageKeeper:
     def _why_not_go_on(self):
         """Before each step (keeper fix 2): wait for idle, then read the switch and the keep settings again."""
         if not self._idle():
-            return "ar_stopping"
-        switch = self._switch()
+            return "ar_stopping" if self._stopping.is_set() else "database_busy"
+        switch, switch_busy = self._check_switch()
+        if switch_busy:
+            self._db_busy = True
+            return "ar_stopping" if self._stopping.is_set() else "database_busy"
         if switch is not True:
             return "turned_off" if switch is False else "settings_unreadable"
-        if not self._keep_settings().get("readable"):
+        settings = self._check_keep_settings()
+        if settings.get("busy"):
+            self._db_busy = True
+            return "ar_stopping" if self._stopping.is_set() else "database_busy"
+        if not settings.get("readable"):
             return "settings_unreadable"
         return None
 
     # --- one pass -----------------------------------------------------------------------------------------------------
 
     def _pass(self, trigger):
-        settings = self._keep_settings()
+        settings = self._check_keep_settings()
+        if settings.get("busy"):
+            self._db_busy = True
+            return False
         if not settings.get("readable"):
             return False  # Changed since the look: nothing is done, and nothing is recorded as done.
         low, free_before = self._low(settings)
@@ -231,6 +308,7 @@ class StorageKeeper:
                   "min_free_bytes": settings["min_free_gb"] * storage_cleanup.GIB}
         totals, failure, stopped, unreadable, done, cut = {}, None, False, False, [], None
         self._work_started = False
+        self._db_busy = False
         self.running = True
         self.service.keeper_pass_running = True
         try:
@@ -249,13 +327,23 @@ class StorageKeeper:
                     break
                 done.extend(step)
                 if view["settings_unreadable"]:
-                    unreadable, cut = True, "settings_unreadable"
+                    if self._db_busy and not self._stopping.is_set():
+                        cut = "database_busy"
+                    else:
+                        unreadable, cut = True, "settings_unreadable"
                     break
                 if view["stopped"]:
-                    if self._work_started and not self._stopping.is_set():
+                    if self._stopping.is_set():
+                        stopped = True
+                    elif self._work_started:
                         cut = "work_started"
+                    elif self._db_busy:
+                        cut = "database_busy"
                     else:
                         stopped = True
+                    break
+                if self._db_busy:
+                    cut = "database_busy"
                     break
         except BaseException as error:
             failure = error
@@ -291,20 +379,36 @@ class StorageKeeper:
             cut = self._why_not_go_on()
             if cut is not None:
                 return None, cut
+            busy_before = storage_cleanup._busy_count(self.service.state_root)
             try:
                 view = self.service.keeper_category(step, totals, self.category_seconds, self._should_stop)
+                if storage_cleanup._busy_count(self.service.state_root) != busy_before or any(
+                        "database_busy" in row.get("kept", {}) for row in totals.values()):
+                    self._db_busy = True
                 return view, None
             except StorageBusy:
                 self._sleep(BUSY_LOOK_SECONDS)
             except ApplicationServiceError as error:
                 if error.code == "storage.stopping":
                     return None, None  # AR is stopping: the service takes no new run.
+                if storage_cleanup.is_sqlite_busy(error):
+                    if self._stopping.is_set():
+                        return None, "ar_stopping"
+                    self._db_busy = True
+                    return None, "database_busy"
+                raise
+            except Exception as error:
+                if storage_cleanup.is_sqlite_busy(error):
+                    if self._stopping.is_set():
+                        return None, "ar_stopping"
+                    self._db_busy = True
+                    return None, "database_busy"
                 raise
 
     # --- what the page shows ------------------------------------------------------------------------------------------
 
     def view(self):
-        switch = self._switch()
+        switch, _busy = self._check_switch()
         due_in = max(self.next_due - self.clock(), 0.0)
         return {"enabled": switch, "running": self.running, "last_look": self.last_look,
                 "next_pass_at_ms": _now_ms() + int(due_in * 1000), "last_pass": self.service.keeper_last_run(),

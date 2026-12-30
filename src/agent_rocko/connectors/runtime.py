@@ -668,7 +668,8 @@ class ConnectorManager:
     def oauth_callback(self, state: str, code: str, error: str) -> bool:
         """Accept one provider redirect on AR's ingress; True when it was claimed."""
         state = str(state or "")
-        if not state or len(state) > 256:
+        # compare_digest raises on non-ASCII text; issued states are ASCII.
+        if not state or len(state) > 256 or not state.isascii():
             return False
         with self._flow_lock:
             self._expire_flows_locked()

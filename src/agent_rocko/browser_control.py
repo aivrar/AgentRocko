@@ -678,7 +678,8 @@ class BrowserNavigationPolicy:
             mapped = getattr(address, "ipv4_mapped", None)
             if mapped is not None:
                 address = mapped
-            if address.is_loopback and port in self.control_plane_ports:
+            # Connecting to 0.0.0.0 or :: reaches this host, like loopback.
+            if (address.is_loopback or address.is_unspecified) and port in self.control_plane_ports:
                 raise BrowserNavigationRejected(
                     "browser navigation cannot target Agent Rocko's local control plane"
                 )
@@ -730,7 +731,7 @@ class BrowserNavigationPolicy:
                     raise BrowserNavigationRejected("browser connection address is invalid") from exc
                 mapped = getattr(address, "ipv4_mapped", None)
                 effective = mapped if mapped is not None else address
-                if effective.is_loopback and port in self.control_plane_ports:
+                if (effective.is_loopback or effective.is_unspecified) and port in self.control_plane_ports:
                     raise BrowserNavigationRejected(
                         "browser connection cannot target Agent Rocko's local control plane"
                     )
@@ -739,7 +740,8 @@ class BrowserNavigationPolicy:
         if policy != "private_exact":
             raise BrowserNavigationRejected("browser connection policy is unsupported")
         allowed = False
-        for origin in self.private_origins:
+        # Redirects bypass request interception, so a preview is confined here too.
+        for origin in self.preview_origins or self.private_origins:
             parsed, configured_port = self._parts(origin, schemes=_PUBLIC_SCHEMES)
             configured_host = parsed.hostname.lower()
             try:

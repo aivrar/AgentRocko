@@ -5,6 +5,21 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.65] - 2026-12-29 (Atomic Lock-Free Rocko App Updates, Global Broker & Storage Keeper SQLITE_BUSY Hardening, and MCP/Browser/Connectors Security Fixes)
+
+### Fixed
+- **Atomic Same-FS `RockoAppsHost.update()` & Lock-Contention Elimination (`rocko_apps_host.py`, `tests/foundation/test_wave3_apps_atomic_update.py`):**
+  - Moved `_normalize_tree_permissions(plan.staging_dir)` and `_directory_size_bytes()` outside global `self._lock` before user `data/` is attached, eliminating multi-minute stalls across all installed Rocko Apps when updating apps with large `data/` runtimes (such as `rocko-cad-studio` 1.8 GB or `rocko-motion-studio`).
+  - Replaced synchronous `shutil.copytree(old_data, staged_data)` under `self._lock` with instant same-filesystem `os.replace(old_data, staged_data)` (`errno.EXDEV` fallback to `shutil.copytree`), with locked `_rollback_update()` restoring `target/data` intact and refusing `shutil.rmtree(plan.staging_dir)` while staging holds the only copy of user `data/`.
+- **Global Resource Broker `SQLITE_BUSY` / `SQLITE_LOCKED` Contention Hardening (`global_resource_broker.py`, `tests/foundation/test_wave3_broker_contention.py`):**
+  - Preserved `PRAGMA journal_mode=DELETE` while adding bounded jittered retries (`_run_sqlite_with_retry`) differentiated by operation criticality (8 attempts on critical `release`/`heartbeat`/`recover_stale` paths, 6 on writes, 5 on reads, 3 on background retention), guaranteeing `_rollback_quietly()` on exception and adding chunked incremental freelist vacuum (`DEFAULT_RETENTION_VACUUM_PAGES = 256`).
+- **Storage Keeper & Cleanup Graceful SQLite-Lock Deferral (`storage_keeper.py`, `storage_cleanup.py`, `tests/foundation/test_wave3_storage_keeper_busy.py`):**
+  - Added `is_sqlite_busy()` cause/context chain classification (distinguishing transient `SQLITE_BUSY`/`SQLITE_LOCKED`/`StatusBusyError` from schema, corruption, or I/O errors) so `StorageKeeper` yields cleanly (`last_look = "yielded"`, preserving `next_due`) instead of emitting spurious `storage.keeper.failed` errors when live multi-agent swarms contend on SQLite databases.
+- **MCP Server, Browser Control & Connectors Security Hardening (`mcp_server.py`, `browser_control.py`, `connectors/access_rules.py`, `connectors/runtime.py`, `tests/foundation/test_wave3_mcp_browser_connectors.py`):**
+  - Validated string JSON-RPC `id` values for UTF-8 encodability in `mcp_server.py` so lone Unicode surrogates return a clean `-32600` error instead of crashing `_canonical_json`.
+  - Blocked unspecified addresses (`0.0.0.0` / `::`) alongside loopback on `control_plane_ports` and enforced `preview_origins or private_origins` on redirect connections in `browser_control.py`.
+  - Replaced `str.casefold()` with ASCII-safe `_fold_address()` in `connectors/access_rules.py` (preventing Unicode lookalike collisions such as `ß`/`ss` or Kelvin `K`/`k` in exact email allowlists) and rejected non-ASCII OAuth `state` values before `hmac.compare_digest` in `connectors/runtime.py`.
+
 ## [0.1.64] - 2026-12-29 (High-Concurrency Event Store & Boot Fixes, WSL2 RAM-Pressure Credit, Shared-Provider Boot Guard, and Memory/Apps/UI Race Hardening)
 
 ### Fixed
