@@ -89,7 +89,7 @@ def test_idle_catalog_planning_invalid_denied_and_read_paths_do_not_start(tmp_pa
     observed = {item.capability_id: item.status_provider().as_dict() for item in bindings}
     assert observed["tts.manage"]["lifecycle_state"] == "stopped"
     assert observed["tts.synthesize"]["partial"]
-    assert not observed["tts.transcribe"]["accepts_requests"]
+    assert observed["tts.transcribe"]["accepts_requests"] and observed["tts.transcribe"]["partial"]
     catalog = registry.invoke("tts.manage", _context(), {"action": "catalog"})
     assert catalog.ok
     assert dict(catalog.result["runtime_control"]) == {"managed_start_on_load": True, "state": "stopped"}

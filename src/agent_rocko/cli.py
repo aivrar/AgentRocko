@@ -3569,12 +3569,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         *build_workspace_experiment_application_service_bindings(
                             workspace_experiments, fabric=orchestrator_fabric, native_runner=workspace_native_runner
                         ),
-                        *(
-                            ()
-                            if git_publications is None
-                            else build_git_publication_application_service_bindings(
-                                git_publications
-                            )
+                        *build_git_publication_application_service_bindings(
+                            git_publications,
+                            unavailable_reason=(
+                                None if git_publications is not None
+                                else "Reviewed Git publication needs the workspace experiment store, which could "
+                                     "not be opened at start"
+                                if workspace_experiments is None
+                                else "The saved Git publication store could not be opened at start; reviewed Git "
+                                     "publication is unavailable until the store is repaired or removed"
+                                if source_git_root.is_dir() and not source_git_root.is_symlink()
+                                else "This installation's source is not a Git repository, so there is nothing to "
+                                     "publish from"
+                            ),
                         ),
                     ),
                     audit_sink=_combined_application_service_audit_sink(

@@ -1309,6 +1309,30 @@ def build_tts_application_service_bindings(
         resource_admitted = False
         newly_admitted_command_lease = False
         pre_dispatch_client = action in {"job_recover", "rerun_chunk"}
+        # A submit's ApplicationServiceError 408/503 comes from client(), before transmission.
+        pre_dispatch_effect = pre_dispatch_client or (
+            capability_id == "tts.synthesize" and action == "submit"
+        )
+
+        def release_new_command_lease() -> None:
+            if not newly_admitted_command_lease:
+                return
+            try:
+                resource_authority.release(
+                    operation_id,
+                    now_ns=max(time.time_ns(), 1),
+                    reason="tts_predispatch_rejected",
+                )
+            except Exception as cleanup_error:
+                note_failure(
+                    "tts.predispatch_lease_unreleased",
+                    "TTS pre-dispatch command lease could not be released; "
+                    "the original client error is preserved.",
+                    component="tts_application_services",
+                    code="tts.predispatch_lease_unreleased",
+                    error=cleanup_error,
+                    correlation={"operation_id": operation_id},
+                )
 
         def settle_predispatch_failure(exc: ApplicationServiceError) -> None:
             if exc.status not in {408, 503}:
@@ -1327,23 +1351,7 @@ def build_tts_application_service_bindings(
                     error=settle_error,
                     correlation={"operation_id": operation_id},
                 )
-            if newly_admitted_command_lease:
-                try:
-                    resource_authority.release(
-                        operation_id,
-                        now_ns=max(time.time_ns(), 1),
-                        reason="tts_predispatch_rejected",
-                    )
-                except Exception as cleanup_error:
-                    note_failure(
-                        "tts.predispatch_lease_unreleased",
-                        "TTS pre-dispatch command lease could not be released; "
-                        "the original client error is preserved.",
-                        component="tts_application_services",
-                        code="tts.predispatch_lease_unreleased",
-                        error=cleanup_error,
-                        correlation={"operation_id": operation_id},
-                    )
+            release_new_command_lease()
 
         if pre_dispatch_client:
             # Replay already returned. 503/408 from client() is pre-dispatch.
@@ -1421,11 +1429,12 @@ def build_tts_application_service_bindings(
                 # Preparation has not submitted any model request. Preserve a
                 # definite rejection rather than an ambiguous prior attempt.
                 authority.transition(reservation, "rejected", failure_code=exc.code)
+                release_new_command_lease()
                 raise
         try:
             result = dict(effect())
         except ApplicationServiceError as exc:
-            if pre_dispatch_client:
+            if pre_dispatch_effect:
                 settle_predispatch_failure(exc)
             raise
         except TtsPrivateApiError as exc:
@@ -1678,6 +1687,56 @@ def build_tts_application_service_bindings(
                     {"reason": reason, **details})
         raise ApplicationServiceError(code, message, status=503 if reason == "not_answering" else 409)
 
+    def live_synthesis_leases() -> tuple[Any, ...]:
+        if resource_authority is None:
+            return ()
+        records: list[Any] = []
+        after = None
+        while True:
+            page = resource_authority.active_record_page(
+                capability_id="tts.synthesize", after_operation_id=after, limit=128
+            )
+            records.extend(page)
+            if len(page) < 128:
+                return tuple(records)
+            after = page[-1].operation_id
+
+    def reconcile_live_leases(context: ApplicationServiceContext) -> tuple[Any, ...]:
+        """Release leases whose jobs the gateway reports finished; return the rest."""
+        deadline = time.monotonic() + STOP_WORKERS_READ_SECONDS
+        for record in live_synthesis_leases():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if not record.external_job_id:
+                continue
+            try:
+                status = client(context, timeout_seconds=max(0.05, remaining)).request_json(
+                    "GET", f"/api/jobs/{_job_id(record.external_job_id)}"
+                )
+                reconcile_tts_resources(record.operation_id, record.external_job_id, status)
+            except (ApplicationServiceError, TtsPrivateApiError, CreativeResourceLeaseError,
+                    OSError, ValueError) as error:
+                note_failure("tts.stop_lease_unreconciled",
+                             "A speech job could not be checked before the gateway stop; its lease is kept.",
+                             component="tts_application_services", error=error,
+                             code="tts.stop_lease_unreconciled", log=operation_log,
+                             correlation={"operation_id": record.operation_id})
+        return live_synthesis_leases()
+
+    def release_stopped_leases() -> None:
+        for record in live_synthesis_leases():
+            try:
+                resource_authority.release(
+                    record.operation_id, now_ns=max(time.time_ns(), 1), reason="tts_gateway_stopped"
+                )
+            except Exception as error:
+                note_failure("tts.stop_lease_unreleased",
+                             "The speech gateway stopped but one job's lease could not be released.",
+                             component="tts_application_services", error=error,
+                             code="tts.stop_lease_unreleased", log=operation_log,
+                             correlation={"operation_id": record.operation_id})
+
     def check_stop(context: ApplicationServiceContext, payload: Mapping[str, Any], seen: dict[str, Any], *,
                    force: bool, under_lock: bool) -> None:
         """One check before the stop. Without force a reason not to stop refuses; with force it is noted in seen."""
@@ -1701,6 +1760,15 @@ def build_tts_application_service_bindings(
             refuse_stop(context, payload, "tts.workers_loaded", workers_loaded_message(workers), "workers_loaded",
                         {"workers": [{key: worker_word(w, key) for key in ("worker_id", "model", "status")}
                                      for w in workers[:8]], "worker_count": len(workers)})
+        if not force and not under_lock and managed_runtime_state() != "stopped":
+            live = reconcile_live_leases(context)
+            if live:
+                named = ", ".join(record.operation_id[:64] for record in live[:3])
+                refuse_stop(context, payload, "tts.jobs_active",
+                            f"{len(live)} speech job(s) still hold resource reservations ({named}); nothing was "
+                            "stopped. Check each with tts.synthesize action status." + STOP_FORCE_WORDS
+                            + "the gateway and those jobs.",
+                            "jobs_active", {"job_count": len(live)})
 
     def stop_or_refuse(context: ApplicationServiceContext, payload: Mapping[str, Any], force: bool) -> dict[str, Any]:
         seen: dict[str, Any] = {}
@@ -1720,6 +1788,10 @@ def build_tts_application_service_bindings(
                 f"The speech gateway stop did not finish: {survivors} of its processes are still running. "
                 "Restarting Agent Rocko ends them; gateway_logs shows what the gateway said.", status=500) from None
         result: dict[str, Any] = {"status": "stopped", "was_running": stopped.get("was_running") is True}
+        # Jobs are certainly over unless a forced stop left workers it could not read or sweep.
+        if (stopped.get("was_running") is not True or seen.get("workers") is not None
+                or stopped.get("workers_swept") is True):
+            release_stopped_leases()
         row = {**result, "forced": force}
         if force:
             workers = seen.get("workers")
@@ -2761,10 +2833,10 @@ def build_tts_application_service_bindings(
                 donor_job_id = snapshot.document.get("donor_job_id")
                 model = snapshot.document.get("model")
                 if action == "reference_cleanup":
-                    if model != "vibevoice":
+                    if model not in {"vibevoice", "chatterbox"}:
                         raise ApplicationServiceError(
                             "tts.action_unsupported",
-                            "Reference cleanup belongs to VibeVoice operations only",
+                            "Reference cleanup belongs to VibeVoice or Chatterbox operations only",
                         )
                     if payload.get("confirmation") != (
                         f"release-vibevoice-references:{operation_id}"
@@ -2788,7 +2860,7 @@ def build_tts_application_service_bindings(
                             command_payload,
                             capability_id="tts.synthesize",
                             action=action,
-                            model="vibevoice",
+                            model=model,
                             effect=lambda: {
                                 "source_operation_id": operation_id,
                                 "reference_pins_released": 0,
@@ -2868,7 +2940,7 @@ def build_tts_application_service_bindings(
                         command_payload,
                         capability_id="tts.synthesize",
                         action=action,
-                        model="vibevoice",
+                        model=model,
                         effect=release_references,
                     )
                 if not isinstance(donor_job_id, str) or not donor_job_id:
@@ -3017,7 +3089,7 @@ def build_tts_application_service_bindings(
                 }
                 route_suffix, artifact_kind = import_routes[action]
                 reference_artifact_ids: tuple[str, ...] = ()
-                if artifact_kind == "audio" and model == "vibevoice":
+                if artifact_kind == "audio" and model in {"vibevoice", "chatterbox"}:
                     stored_result = snapshot.document.get("result")
                     if isinstance(stored_result, Mapping):
                         stored_references = stored_result.get(
@@ -3027,9 +3099,10 @@ def build_tts_application_service_bindings(
                             try:
                                 reference_artifact_ids = (
                                     validate_vibevoice_reference_artifact_ids(
-                                        "vibevoice",
+                                        model,
                                         stored_references,
                                         voice=None,
+                                        mode="voice_conversion" if model == "chatterbox" else None,
                                     )
                                 )
                             except TtsStaticPlanningError as exc:
@@ -3362,6 +3435,19 @@ def build_tts_application_service_bindings(
                 reason=(
                     "Static synthesis planning is ready; the private TTS gateway "
                     "required for execution is not ready"
+                ),
+                partial=True,
+            )
+        if runtime_starter is not None:
+            return ApplicationCapabilityStatus(
+                capability_id,
+                "degraded",
+                "process_live" if running else "stopped",
+                "qualified_with_limits",
+                True,
+                reason=(
+                    "The speech gateway is not ready; a call answers with the tts.manage "
+                    "connect step that starts it"
                 ),
                 partial=True,
             )

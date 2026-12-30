@@ -22,6 +22,7 @@ from .acp_server import (
     MAX_ACP_RESPONSE_BYTES,
     AcpSessionRegistry,
     AgentRockoAcpServer,
+    _rpc_id,
 )
 from .bounded_json import loads_bounded_json
 from .distro_containment import DistroProcessContainment
@@ -226,12 +227,13 @@ def serve_acp_json_lines(
             if worker.is_alive():
                 raise ProtocolStdioError("ACP prompt response did not finish writing")
         if worker is not None and worker.is_alive():
-            rpc_id = request.get("id")
-            if (type(rpc_id) is int or isinstance(rpc_id, str) and 0 < len(rpc_id) <= 256):
-                return server._error(rpc_id, "internal_error", "ACP connection has an active prompt; cancel it or wait for completion")
-            # Invalid envelopes and notifications still use the normal
-            # protocol validator and cannot invoke an additional prompt/load.
-            return server.handle_json(payload)
+            try:
+                rpc_id = _rpc_id(request.get("id"))
+            except ValueError:
+                # Invalid envelopes and notifications still use the normal
+                # protocol validator and cannot invoke an additional prompt/load.
+                return server.handle_json(payload)
+            return server._error(rpc_id, "internal_error", "ACP connection has an active prompt; cancel it or wait for completion")
         if request.get("method") == "session/load":
             return server.handle_json(payload)
         ready = threading.Event()
@@ -385,6 +387,18 @@ class AcpStdioComposition:
         )
         if survivors or backend_survivors:
             raise ProtocolStdioError("ACP stdio shutdown left an owned process")
+        self._remove_lifecycle_store()
+
+    def _remove_lifecycle_store(self) -> None:
+        """This connection's own process registry has no reader once nothing it registered is left running."""
+        database = Path(self.containment.database_path)
+        if not database.name.startswith("acp-stdio-") or database.suffix != ".sqlite3":
+            return
+        for path in (database, database.with_name(database.name + "-journal")):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass  # A leftover file is harmless; every process is already stopped.
 
 
 def _acp_workspace_roots(repository_root: Path) -> tuple[Path, ...]:

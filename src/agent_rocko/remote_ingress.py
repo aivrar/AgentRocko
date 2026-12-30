@@ -618,13 +618,14 @@ class RemoteIngressAuthority:
         observed_ns = _now(now_ns)
         credential_id, token_sha256 = self._parse_authorization(authorization)
         with self._lock, self._connection() as connection:
+            # An unknown or wrong token is refused from a plain read, so it never takes the store's write lock.
+            row, digest_ok = self._credential_lookup(connection, credential_id, token_sha256)
+            if row is None or not digest_ok:
+                self._reject_authentication(credential_id, request_id, "invalid")
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT * FROM credential WHERE credential_id = ?",
-                (credential_id,),
-            ).fetchone()
-            stored_hash = "0" * 64 if row is None else str(row["token_sha256"])
-            if row is None or not hmac.compare_digest(stored_hash, token_sha256):
+            # Read again under the write lock: the credential may have been revoked or replaced since.
+            row, digest_ok = self._credential_lookup(connection, credential_id, token_sha256)
+            if row is None or not digest_ok:
                 connection.rollback()
                 self._reject_authentication(credential_id, request_id, "invalid")
             try:
@@ -889,6 +890,19 @@ class RemoteIngressAuthority:
                 status=status,
                 duration_ms=(time.monotonic_ns() - started) / 1_000_000,
             )
+
+    @staticmethod
+    def _credential_lookup(
+        connection: sqlite3.Connection, credential_id: str, token_sha256: str
+    ) -> tuple[sqlite3.Row | None, bool]:
+        """The stored credential and whether its token matches; the comparison runs for an unknown ID as well."""
+        row = connection.execute(
+            "SELECT * FROM credential WHERE credential_id = ?",
+            (credential_id,),
+        ).fetchone()
+        stored_hash = "0" * 64 if row is None else str(row["token_sha256"])
+        digest_ok = hmac.compare_digest(stored_hash, token_sha256)
+        return row, digest_ok
 
     def _parse_authorization(self, authorization: str) -> tuple[str, str]:
         if (

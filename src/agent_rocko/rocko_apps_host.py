@@ -111,6 +111,8 @@ PROMOTABLE_ARTIFACT_MEDIA_TYPES: dict[str, str] = {
     ".flac": "audio/flac",
     ".ogg": "audio/ogg",
     ".m4a": "audio/mp4",
+    ".mid": "audio/midi",
+    ".midi": "audio/midi",
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -121,6 +123,7 @@ PROMOTABLE_ARTIFACT_MEDIA_TYPES: dict[str, str] = {
     ".gltf": "model/gltf+json",
     ".obj": "model/obj",
     ".stl": "model/stl",
+    ".zip": "application/zip",
     ".json": "application/json",
     ".txt": "text/plain",
     ".pdf": "application/pdf",
@@ -259,7 +262,11 @@ def _is_sqlite_busy_error(exc: BaseException) -> bool:
 
 
 def _normalize_tree_permissions(root: Path, *, _force_posix: bool = False) -> None:
-    """Normalize app directory/file permissions (0o755 dirs, 0o644 non-exec files, never 0o777)."""
+    """Normalize app directory/file permissions (0o755 dirs, 0o755 programs, 0o644 other files, never 0o777).
+
+    A file is a program when it lies under any ``bin`` directory or its owner could already run it. The app's
+    top-level ``data`` directory holds user and runtime data (installed environments included) and is left alone.
+    """
     if (os.name == "nt" and not _force_posix) or not root.exists():
         return
     try:
@@ -270,11 +277,9 @@ def _normalize_tree_permissions(root: Path, *, _force_posix: bool = False) -> No
         pass
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         cur_dir = Path(dirpath)
-        rel_parts = cur_dir.relative_to(root).parts
-        in_bin = bool(rel_parts) and (
-            rel_parts[0] == "bin"
-            or (len(rel_parts) >= 2 and rel_parts[0] == ".venv" and rel_parts[1] == "bin")
-        )
+        if cur_dir == root and "data" in dirnames:
+            dirnames.remove("data")
+        in_bin = "bin" in cur_dir.relative_to(root).parts
         for dname in dirnames:
             dpath = cur_dir / dname
             try:
@@ -289,7 +294,7 @@ def _normalize_tree_permissions(root: Path, *, _force_posix: bool = False) -> No
                 st = os.lstat(fpath)
                 if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                     continue
-                target_mode = 0o755 if in_bin else 0o644
+                target_mode = 0o755 if in_bin or st.st_mode & stat.S_IXUSR else 0o644
                 os.chmod(fpath, target_mode)
             except OSError:
                 pass
@@ -984,6 +989,8 @@ class _RunningJobHandle:
     gpu_lease_id: str | None = None
     thread: threading.Thread | None = None
     proc_lock: threading.Lock = field(default_factory=threading.Lock)
+    state_lock: threading.Lock = field(default_factory=threading.Lock)
+    finalized: bool = False
 
 
 @dataclass
@@ -1068,6 +1075,296 @@ def _validate_promote_relative_path(raw_path: Any) -> tuple[str, tuple[str, ...]
             status=403,
         )
     return "/".join(parts), tuple(parts)
+
+
+MAX_AUTO_PROMOTE_ARTIFACTS_PER_CALL = 32
+MAX_AUTO_PROMOTE_SCAN_DEPTH = 8
+MAX_AUTO_PROMOTE_SCAN_NODES = 512
+MAX_AUTO_PROMOTE_FALLBACK_ENTRIES = 512
+MAX_AUTO_PROMOTE_FALLBACK_HASH_BYTES = 64 * 1024 * 1024
+
+_HEX_SHA256_RE = re.compile(r"\A(?:sha256:)?([0-9a-fA-F]{64})\Z")
+_WINDOWS_DRIVE_PATH_RE = re.compile(r"\A[A-Za-z]:(?:/|\Z)")
+
+_AUTO_PROMOTE_PRIMARY_PATH_KEYS = (
+    "output_path",
+    "export_path",
+    "exported_path",
+    "path",
+    "file_path",
+    "filepath",
+    "relative_path",
+    "rel_path",
+    "artifact_path",
+)
+_AUTO_PROMOTE_PATH_KEYS = frozenset(
+    {
+        *_AUTO_PROMOTE_PRIMARY_PATH_KEYS,
+        "render_path",
+        "rendered_path",
+        "bundle_path",
+        "preview_path",
+        "thumbnail_path",
+        "audio_path",
+        "video_path",
+        "image_path",
+        "model_path",
+        "mesh_path",
+        "archive_path",
+        "data_path",
+        "saved_path",
+        "target_path",
+        "dest_path",
+        "destination_path",
+        "local_path",
+        "file",
+        "filename",
+        "output_file",
+        "export_file",
+    }
+)
+_AUTO_PROMOTE_STRING_LIST_KEYS = frozenset(
+    {
+        "paths",
+        "output_paths",
+        "file_paths",
+        "export_paths",
+        "relative_paths",
+        "files",
+        "exported_files",
+        "output_files",
+        "exports",
+        "artifacts",
+        "outputs",
+        "renders",
+        "assets",
+        "stems",
+        "frames",
+        "bundles",
+        "attachments",
+    }
+)
+_AUTO_PROMOTE_SHA256_KEYS = (
+    "sha256",
+    "file_sha256",
+    "content_sha256",
+    "export_sha256",
+    "output_sha256",
+    "digest",
+)
+_AUTO_PROMOTE_SIZE_KEYS = (
+    "size_bytes",
+    "bytes",
+    "file_size",
+    "byte_length",
+)
+_AUTO_PROMOTE_NON_PATH_KEYS = frozenset(
+    {
+        *_AUTO_PROMOTE_SHA256_KEYS,
+        "artifact_id",
+        "media_type",
+        "mime_type",
+        "content_type",
+        "title",
+        "name",
+        "label",
+        "description",
+        "format",
+        "status",
+        "message",
+        "reason",
+        "id",
+        "job_id",
+        "app_id",
+        "tool",
+        "producer",
+    }
+)
+
+
+def _extract_hex_sha256(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    match = _HEX_SHA256_RE.fullmatch(value.strip())
+    return match.group(1).lower() if match is not None else None
+
+
+def _extract_node_sha256(node: Mapping[str, Any]) -> str | None:
+    for key in _AUTO_PROMOTE_SHA256_KEYS:
+        digest = _extract_hex_sha256(node.get(key))
+        if digest is not None:
+            return digest
+    raw_aid = node.get("artifact_id")
+    if isinstance(raw_aid, str) and raw_aid.strip().lower().startswith("sha256:"):
+        return _extract_hex_sha256(raw_aid)
+    return None
+
+
+def _extract_node_size_bytes(node: Mapping[str, Any]) -> int | None:
+    for key in _AUTO_PROMOTE_SIZE_KEYS:
+        val = node.get(key)
+        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+            return val
+    return None
+
+
+def _sanitize_auto_promote_media_type(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    base = value.split(";", 1)[0].strip()
+    if not base or not _SAFE_MIME_TYPE_RE.fullmatch(base):
+        return None
+    lowered = base.lower()
+    if lowered in _FORBIDDEN_PROMOTE_MIME_TYPES or lowered == "application/octet-stream":
+        return None
+    return base
+
+
+def _sanitize_auto_promote_text(value: Any, *, max_len: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned or PRINTABLE_CONTROL_PATTERN.search(cleaned):
+        return None
+    return cleaned[:max_len]
+
+
+_AUTO_PROMOTE_ANCILLARY_PREFIXES = (
+    "thumbnail",
+    "thumb",
+    "preview",
+    "poster",
+    "cover",
+    "icon",
+    "sidecar",
+    "aux",
+    "auxiliary",
+    "waveform",
+    "proxy",
+    "log",
+)
+
+
+def _is_auto_promote_path_key(key_lower: str) -> bool:
+    return key_lower in _AUTO_PROMOTE_PATH_KEYS or key_lower.endswith(("_path", "_file"))
+
+
+def _is_auto_promote_ancillary_key(key_lower: str) -> bool:
+    return key_lower in _AUTO_PROMOTE_ANCILLARY_PREFIXES or any(
+        key_lower.startswith(f"{prefix}_") for prefix in _AUTO_PROMOTE_ANCILLARY_PREFIXES
+    )
+
+
+def _is_auto_promote_string_list_key(key_lower: str) -> bool:
+    return key_lower in _AUTO_PROMOTE_STRING_LIST_KEYS or key_lower.endswith(
+        ("_paths", "_files", "_artifacts", "_exports", "_outputs", "_renders")
+    )
+
+
+def _is_explicit_app_data_path(app_dir: Path, raw_app_dir: Path, raw_path: str) -> bool:
+    """Return True when raw_path explicitly names a location beneath <app_dir>/data/."""
+    if not raw_path or len(raw_path) > 1024:
+        return False
+    if raw_path.lower().startswith("file://"):
+        return True
+    norm = raw_path.replace("\\", "/")
+    if norm.startswith("//?/"):
+        norm = norm[4:]
+    if norm.startswith(("data/", "./data/", f"/apps/{raw_app_dir.name}/data/")):
+        return True
+    for base_dir in (app_dir, raw_app_dir):
+        base_posix = str(base_dir).replace("\\", "/")
+        if base_posix.startswith("//?/"):
+            base_posix = base_posix[4:]
+        prefix = f"{base_posix.rstrip('/')}/data/"
+        if norm.startswith(prefix):
+            return True
+        if (
+            os.name == "nt" or _WINDOWS_DRIVE_PATH_RE.match(prefix)
+        ) and norm[: len(prefix)].casefold() == prefix.casefold():
+            return True
+    return False
+
+
+def _normalize_auto_promote_relative_path(
+    app_dir: Path,
+    raw_app_dir: Path,
+    raw_path: Any,
+) -> str | None:
+    """Normalize an app-returned path inside <app_dir>/data/ to a clean 'data/<subpath>' POSIX path."""
+    if not isinstance(raw_path, str) or not raw_path or len(raw_path) > 1024:
+        return None
+    if "\x00" in raw_path or PRINTABLE_CONTROL_PATTERN.search(raw_path):
+        return None
+
+    candidate = raw_path
+    if "://" in candidate:
+        if not candidate.lower().startswith("file://"):
+            return None
+        parsed = urllib.parse.urlsplit(candidate)
+        if parsed.netloc not in ("", "localhost"):
+            return None
+        candidate = urllib.parse.unquote(parsed.path or "")
+        if re.match(r"\A/[A-Za-z]:/", candidate):
+            candidate = candidate[1:]
+        if not candidate or "\x00" in candidate or PRINTABLE_CONTROL_PATTERN.search(candidate):
+            return None
+
+    norm = candidate.replace("\\", "/")
+    if norm.startswith("//?/"):
+        norm = norm[4:]
+
+    is_drive_or_colon_head = ":" in norm.split("/", 1)[0]
+    if norm.startswith("/") or is_drive_or_colon_head:
+        if not (norm.startswith("/") or _WINDOWS_DRIVE_PATH_RE.match(norm)):
+            return None
+        sub_after_data: str | None = None
+        app_route_prefix = f"/apps/{raw_app_dir.name}/data/"
+        if norm.startswith(app_route_prefix):
+            sub_after_data = norm[len(app_route_prefix) :]
+        else:
+            data_prefixes: list[str] = []
+            for base_dir in (app_dir, raw_app_dir):
+                base_posix = str(base_dir).replace("\\", "/")
+                if base_posix.startswith("//?/"):
+                    base_posix = base_posix[4:]
+                base_posix = base_posix.rstrip("/")
+                prefix = f"{base_posix}/data/"
+                if prefix not in data_prefixes:
+                    data_prefixes.append(prefix)
+            for prefix in data_prefixes:
+                if norm.startswith(prefix):
+                    sub_after_data = norm[len(prefix) :]
+                    break
+                if (
+                    os.name == "nt" or _WINDOWS_DRIVE_PATH_RE.match(prefix)
+                ) and norm[: len(prefix)].casefold() == prefix.casefold():
+                    sub_after_data = norm[len(prefix) :]
+                    break
+        if not sub_after_data:
+            return None
+        parts = sub_after_data.split("/")
+        if any(not p or p in {".", ".."} for p in parts):
+            return None
+        rel_candidate = "data/" + "/".join(parts)
+    else:
+        parts = norm.split("/")
+        while parts and parts[0] == ".":
+            parts.pop(0)
+        if not parts or any(not p or p in {".", ".."} for p in parts):
+            return None
+        if parts[0] == "data":
+            if len(parts) < 2:
+                return None
+            rel_candidate = "/".join(parts)
+        else:
+            rel_candidate = "data/" + "/".join(parts)
+
+    try:
+        rel_posix, _ = _validate_promote_relative_path(rel_candidate)
+        return rel_posix
+    except RockoAppError:
+        return None
 
 
 def _open_data_file_nofollow(
@@ -2512,6 +2809,12 @@ class RockoAppsHost:
                 )
             except subprocess.TimeoutExpired as exc:
                 _terminate_pid_group(proc_p.pid, wait_proc=proc_p, grace_s=2.0)
+                for pipe in (proc_p.stdin, proc_p.stdout, proc_p.stderr):
+                    if pipe is not None:
+                        try:
+                            pipe.close()
+                        except Exception:
+                            pass
                 raise RockoAppError(
                     "apps.timeout", f"App tool '{tool}' exceeded timeout", status=504
                 ) from exc
@@ -2552,6 +2855,12 @@ class RockoAppsHost:
             inner_fail = _extract_inner_tool_failure(inner_result)
             if inner_fail is not None:
                 raise RockoAppError(inner_fail[0], inner_fail[1], status=400)
+            promoted_artifacts = self._auto_promote_tool_artifacts(
+                app_id=app_id,
+                app_dir=app_dir,
+                result=inner_result,
+                operation_id=job_id,
+            )
             _record_app_activity(
                 db_path,
                 actor=actor_info,
@@ -2559,7 +2868,7 @@ class RockoAppsHost:
                 summary=f"Invoked Python tool '{tool}'",
             )
             state_info = _read_app_state(db_path)
-            return {
+            response: dict[str, Any] = {
                 "ok": True,
                 "app_id": app_id,
                 "tool": tool,
@@ -2570,6 +2879,9 @@ class RockoAppsHost:
                 "result": inner_result,
                 "recent_activity": state_info["recent_activity"],
             }
+            if promoted_artifacts:
+                response["promoted_artifacts"] = promoted_artifacts
+            return response
         finally:
             if gpu_lease_id:
                 self._release_gpu_lease(gpu_lease_id)
@@ -2792,15 +3104,52 @@ class RockoAppsHost:
             timer: threading.Timer | None = None
             stderr_buf = bytearray()
             stderr_thread: threading.Thread | None = None
-            try:
-                if handle.cancel_event.is_set():
+
+            def _finalize_job(
+                *,
+                status: str,
+                progress_message: str,
+                progress_pct: float | None = None,
+                result: Any = None,
+                set_result: bool = False,
+                error: Mapping[str, Any] | None = None,
+                cancelled_message: str = "Job cancelled",
+            ) -> None:
+                with handle.state_lock:
+                    if handle.cancel_event.is_set():
+                        if not handle.finalized:
+                            handle.finalized = True
+                            _update_job_row(
+                                db_path,
+                                job_id,
+                                status="cancelled",
+                                progress_message="Cancelled",
+                                completed=True,
+                                error={"code": "apps.cancelled", "message": cancelled_message},
+                            )
+                        return
+                    if handle.finalized:
+                        return
+                    handle.finalized = True
                     _update_job_row(
                         db_path,
                         job_id,
+                        status=status,
+                        progress_pct=progress_pct,
+                        progress_message=progress_message,
+                        completed=True,
+                        result=result,
+                        set_result=set_result,
+                        error=error,
+                    )
+
+            try:
+                if handle.cancel_event.is_set():
+                    _finalize_job(
                         status="cancelled",
                         progress_message="Cancelled",
-                        completed=True,
                         error={"code": "apps.cancelled", "message": "Job cancelled before start"},
+                        cancelled_message="Job cancelled before start",
                     )
                     return
 
@@ -2828,12 +3177,9 @@ class RockoAppsHost:
                 # Early cancel check right after spawn (APP-14)
                 if handle.cancel_event.is_set():
                     _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=2.0)
-                    _update_job_row(
-                        db_path,
-                        job_id,
+                    _finalize_job(
                         status="cancelled",
                         progress_message="Cancelled",
-                        completed=True,
                         error={"code": "apps.cancelled", "message": "Job cancelled"},
                     )
                     return
@@ -2870,9 +3216,13 @@ class RockoAppsHost:
 
                 try:
                     proc.stdin.write(stdin_payload)
-                    proc.stdin.close()
                 except BrokenPipeError:
                     pass
+                finally:
+                    try:
+                        proc.stdin.close()
+                    except Exception:
+                        pass
 
                 final_resp: dict[str, Any] | None = None
                 log_bytes = 0
@@ -2902,19 +3252,20 @@ class RockoAppsHost:
                         if not isinstance(parsed, dict) or parsed.get("protocol") != 1 or parsed.get("job_id") != job_id:
                             continue
                         if parsed.get("type") == "progress":
-                            try:
-                                _update_job_row(
-                                    db_path,
-                                    job_id,
-                                    progress_pct=parsed.get("percent", 0.0),
-                                    progress_message=str(parsed.get("message") or ""),
-                                )
-                            except sqlite3.OperationalError as prog_exc:
-                                logger.warning(
-                                    "Transient SQLite lock updating progress for job %s: %s",
-                                    job_id,
-                                    prog_exc,
-                                )
+                            if not handle.cancel_event.is_set() and not handle.finalized:
+                                try:
+                                    _update_job_row(
+                                        db_path,
+                                        job_id,
+                                        progress_pct=parsed.get("percent", 0.0),
+                                        progress_message=str(parsed.get("message") or ""),
+                                    )
+                                except sqlite3.OperationalError as prog_exc:
+                                    logger.warning(
+                                        "Transient SQLite lock updating progress for job %s: %s",
+                                        job_id,
+                                        prog_exc,
+                                    )
                         else:
                             final_resp = parsed
                     if stderr_thread is not None:
@@ -2931,30 +3282,21 @@ class RockoAppsHost:
                 inner_fail = _extract_inner_tool_failure(inner_result) if final_resp and final_resp.get("ok") else None
 
                 if handle.cancel_event.is_set():
-                    _update_job_row(
-                        db_path,
-                        job_id,
+                    _finalize_job(
                         status="cancelled",
                         progress_message="Cancelled",
-                        completed=True,
                         error={"code": "apps.cancelled", "message": "Job cancelled"},
                     )
                 elif timed_out:
-                    _update_job_row(
-                        db_path,
-                        job_id,
+                    _finalize_job(
                         status="failed",
                         progress_message="Timed out",
-                        completed=True,
                         error={"code": "apps.timeout", "message": f"Job exceeded {effective_timeout:.0f}s timeout"},
                     )
                 elif final_resp is None:
-                    _update_job_row(
-                        db_path,
-                        job_id,
+                    _finalize_job(
                         status="failed",
                         progress_message="No final response",
-                        completed=True,
                         error={
                             "code": "apps.protocol_error",
                             "message": f"App job exited ({proc.returncode}) without final response",
@@ -2962,46 +3304,48 @@ class RockoAppsHost:
                     )
                 elif not final_resp.get("ok"):
                     err = final_resp.get("error") or {}
-                    _update_job_row(
-                        db_path,
-                        job_id,
+                    _finalize_job(
                         status="failed",
                         progress_message=str(err.get("message") or "Job failed")[:240],
-                        completed=True,
                         error={
                             "code": str(err.get("code") or "apps.tool_error"),
                             "message": str(err.get("message") or "Job failed"),
                         },
                     )
                 elif inner_fail is not None:
-                    _update_job_row(
-                        db_path,
-                        job_id,
+                    _finalize_job(
                         status="failed",
                         progress_message=inner_fail[1][:240],
-                        completed=True,
                         result=inner_result,
                         set_result=True,
                         error={"code": inner_fail[0], "message": inner_fail[1]},
                     )
                 else:
-                    _update_job_row(
-                        db_path,
-                        job_id,
-                        status="succeeded",
-                        progress_pct=100.0,
-                        progress_message="Completed",
-                        completed=True,
+                    self._auto_promote_tool_artifacts(
+                        app_id=app_id,
+                        app_dir=app_dir,
                         result=inner_result,
-                        set_result=True,
+                        operation_id=job_id,
+                        cancel_check=handle.cancel_event.is_set,
                     )
+                    if handle.cancel_event.is_set():
+                        _finalize_job(
+                            status="cancelled",
+                            progress_message="Cancelled",
+                            error={"code": "apps.cancelled", "message": "Job cancelled"},
+                        )
+                    else:
+                        _finalize_job(
+                            status="succeeded",
+                            progress_pct=100.0,
+                            progress_message="Completed",
+                            result=inner_result,
+                            set_result=True,
+                        )
             except Exception as exc:
-                _update_job_row(
-                    db_path,
-                    job_id,
+                _finalize_job(
                     status="failed",
                     progress_message=str(exc)[:240],
-                    completed=True,
                     error={"code": "apps.job_error", "message": str(exc)[:400]},
                 )
             finally:
@@ -3009,6 +3353,15 @@ class RockoAppsHost:
                     timer.cancel()
                 if proc is not None and proc.poll() is None:
                     _terminate_pid_group(proc.pid, wait_proc=proc, grace_s=2.0)
+                if stderr_thread is not None:
+                    stderr_thread.join(timeout=2.0)
+                if proc is not None:
+                    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                        if pipe is not None:
+                            try:
+                                pipe.close()
+                            except Exception:
+                                pass
                 with self._jobs_lock:
                     self._active_jobs.pop(job_id, None)
                 if lease_id:
@@ -3043,24 +3396,34 @@ class RockoAppsHost:
         app_dir = self._app_dir(app_id)
         if not (app_dir / "rocko-app.json").is_file():
             raise RockoAppError("apps.not_found", f"App '{app_id}' is not installed", status=404)
+        db_path = app_dir / "data" / "app.sqlite3"
         with self._jobs_lock:
             handle = self._active_jobs.get(job_id)
         if handle is not None and handle.app_id == app_id:
-            handle.cancel_event.set()
-            with handle.proc_lock:
-                proc = handle.proc
-                if proc is not None and proc.poll() is None:
-                    _terminate_pid_group(proc.pid, wait_proc=None, grace_s=3.0)
-            updated = _update_job_row(
-                app_dir / "data" / "app.sqlite3",
-                job_id,
-                status="cancelled",
-                progress_message="Cancelled",
-                completed=True,
-                error={"code": "apps.cancelled", "message": "Job cancelled"},
-            )
-            return {"ok": True, "app_id": app_id, "cancelled": True, "job": updated}
-        existing = _read_job_row(app_dir / "data" / "app.sqlite3", job_id)
+            with handle.state_lock:
+                already_finalized = handle.finalized
+                if not already_finalized:
+                    handle.cancel_event.set()
+            if not already_finalized:
+                with handle.proc_lock:
+                    proc = handle.proc
+                    if proc is not None and proc.poll() is None:
+                        _terminate_pid_group(proc.pid, wait_proc=None, grace_s=3.0)
+                with handle.state_lock:
+                    if not handle.finalized:
+                        handle.finalized = True
+                        updated = _update_job_row(
+                            db_path,
+                            job_id,
+                            status="cancelled",
+                            progress_message="Cancelled",
+                            completed=True,
+                            error={"code": "apps.cancelled", "message": "Job cancelled"},
+                        )
+                    else:
+                        updated = _read_job_row(db_path, job_id)
+                return {"ok": True, "app_id": app_id, "cancelled": True, "job": updated}
+        existing = _read_job_row(db_path, job_id)
         if existing is None:
             raise RockoAppError("apps.not_found", f"Job '{job_id}' not found for '{app_id}'", status=404)
         return {"ok": True, "app_id": app_id, "cancelled": False, "job": existing}
@@ -3104,6 +3467,7 @@ class RockoAppsHost:
         description: str | None = None,
         operation_id: str | None = None,
         actor: Mapping[str, str] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         """Promote a verified file from <app_dir>/data/ into Agent Rocko's ProductArtifactStore CAS."""
         if self.artifact_store is None:
@@ -3260,6 +3624,11 @@ class RockoAppsHost:
                 os.lseek(dup_fd, 0, os.SEEK_SET)
                 return os.fdopen(dup_fd, "rb")
 
+            if cancel_check is not None and cancel_check():
+                raise RockoAppError(
+                    "apps.cancelled", "Artifact promotion cancelled", status=499
+                )
+
             producer = f"rocko-app:{app_id}"
             try:
                 put_stream = getattr(self.artifact_store, "_put_stream", None)
@@ -3275,7 +3644,7 @@ class RockoAppsHost:
                         provenance=None,
                         metadata=metadata,
                         created_at_ns=None,
-                        cancel_check=None,
+                        cancel_check=cancel_check,
                         expected_sha256=None,
                         expected_size_bytes=None,
                     )
@@ -3287,8 +3656,18 @@ class RockoAppsHost:
                         operation_id=clean_operation_id,
                         metadata=metadata,
                     )
+                if cancel_check is not None and cancel_check():
+                    raise RockoAppError(
+                        "apps.cancelled", "Artifact promotion cancelled", status=499
+                    )
                 verified = self.artifact_store.verify(manifest.artifact_id)
+            except RockoAppError:
+                raise
             except ProductArtifactConflict as exc:
+                if cancel_check is not None and cancel_check():
+                    raise RockoAppError(
+                        "apps.cancelled", "Artifact promotion cancelled", status=499
+                    ) from exc
                 if "already exists" not in str(exc):
                     raise RockoAppError("apps.conflict", str(exc), status=409) from exc
                 hasher = hashlib.sha256()
@@ -3302,13 +3681,27 @@ class RockoAppsHost:
                     raise RockoAppError("apps.conflict", str(exc), status=409) from verify_exc
                 created = False
             except ProductArtifactIntegrityError as exc:
+                if cancel_check is not None and cancel_check():
+                    raise RockoAppError(
+                        "apps.cancelled", "Artifact promotion cancelled", status=499
+                    ) from exc
                 raise RockoAppError(
                     "apps.artifact_integrity_error", str(exc), status=500
                 ) from exc
             except ProductArtifactError as exc:
+                if cancel_check is not None and cancel_check():
+                    raise RockoAppError(
+                        "apps.cancelled", "Artifact promotion cancelled", status=499
+                    ) from exc
                 raise RockoAppError("apps.artifact_error", str(exc), status=500) from exc
             except (ValueError, TypeError) as exc:
                 raise RockoAppError("apps.invalid_request", str(exc), status=400) from exc
+            except Exception as exc:
+                if cancel_check is not None and cancel_check():
+                    raise RockoAppError(
+                        "apps.cancelled", "Artifact promotion cancelled", status=499
+                    ) from exc
+                raise
         finally:
             os.close(file_fd)
 
@@ -3335,6 +3728,595 @@ class RockoAppsHost:
             "size_bytes": verified.size_bytes,
             "producer": verified.producer,
         }
+
+    def _sha256_promotable_data_file(
+        self,
+        *,
+        app_dir: Path,
+        raw_app_dir: Path,
+        rel_posix: str,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> str | None:
+        """Safely compute SHA-256 of a candidate data/ file using O_NOFOLLOW without modifying CAS."""
+        try:
+            app_st = os.lstat(raw_app_dir)
+            if _is_symlink_or_junction(raw_app_dir, app_st) or not stat.S_ISDIR(app_st.st_mode):
+                return None
+            data_root = app_dir / "data"
+            data_st = os.lstat(data_root)
+            if _is_symlink_or_junction(data_root, data_st) or not stat.S_ISDIR(data_st.st_mode):
+                return None
+            _, parts = _validate_promote_relative_path(rel_posix)
+            sub_parts = parts[1:]
+            fd, leaf_st = _open_data_file_nofollow(data_root, sub_parts, rel_posix)
+        except (RockoAppError, OSError):
+            return None
+
+        fh = None
+        try:
+            if leaf_st.st_size <= 0 or leaf_st.st_size > MAX_PROMOTE_ARTIFACT_BYTES:
+                return None
+            hasher = hashlib.sha256()
+            fh = os.fdopen(fd, "rb")
+            with fh:
+                while chunk := fh.read(256 * 1024):
+                    if cancel_check is not None and cancel_check():
+                        return None
+                    hasher.update(chunk)
+            return hasher.hexdigest()
+        except OSError:
+            return None
+        finally:
+            if fh is None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    def _auto_promote_tool_artifacts(
+        self,
+        *,
+        app_id: str,
+        app_dir: Path,
+        result: Any,
+        operation_id: str | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Automatically promote exported files under <app_dir>/data/ referenced by a tool result into CAS."""
+        if self.artifact_store is None or result is None:
+            return []
+        if cancel_check is not None and cancel_check():
+            return []
+
+        raw_app_dir = self.apps_root / app_id
+        promoted_list: list[dict[str, Any]] = []
+        promoted_by_rel_path: dict[str, dict[str, Any]] = {}
+        promoted_by_artifact_id: dict[str, dict[str, Any]] = {}
+        failed_rel_paths: set[str] = set()
+        unresolved_digests: list[
+            tuple[str, int | None, str | None, Mapping[str, Any], str | None, str | None, str | None]
+        ] = []
+        nodes_visited = 0
+
+        def _try_promote(
+            rel_posix: str,
+            *,
+            media_type: str | None = None,
+            title: str | None = None,
+            description: str | None = None,
+        ) -> dict[str, Any] | None:
+            if cancel_check is not None and cancel_check():
+                return None
+            existing = promoted_by_rel_path.get(rel_posix)
+            if existing is not None:
+                return existing
+            if rel_posix in failed_rel_paths:
+                return None
+            if len(promoted_list) >= MAX_AUTO_PROMOTE_ARTIFACTS_PER_CALL:
+                return None
+            promote_kwargs: dict[str, Any] = {
+                "media_type": media_type,
+                "title": title,
+                "description": description,
+                "operation_id": operation_id,
+                "actor": None,
+            }
+            if cancel_check is not None:
+                promote_kwargs["cancel_check"] = cancel_check
+            try:
+                receipt = self.promote_artifact(
+                    app_id,
+                    rel_posix,
+                    **promote_kwargs,
+                )
+            except (RockoAppError, OSError) as exc:
+                if cancel_check is not None and cancel_check():
+                    return None
+                failed_rel_paths.add(rel_posix)
+                if isinstance(exc, RockoAppError) and exc.code in ("apps.forbidden", "apps.too_large"):
+                    logger.warning(
+                        "Skipped auto-promoting %s for app %s (%s): %s",
+                        rel_posix,
+                        app_id,
+                        exc.code,
+                        exc.message,
+                    )
+                return None
+            promoted_by_rel_path[rel_posix] = receipt
+            promoted_by_artifact_id[str(receipt["artifact_id"])] = receipt
+            promoted_list.append(receipt)
+            return receipt
+
+        def _normalize_candidate_pairs(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+            normalized: list[tuple[str, str]] = []
+            for k_low, raw_val in pairs:
+                rel_p = _normalize_auto_promote_relative_path(app_dir, raw_app_dir, raw_val)
+                if rel_p is not None:
+                    normalized.append((k_low, rel_p))
+            return normalized
+
+        def _disambiguate_by_media_type(rels: list[str], mt_hint: str | None) -> str | None:
+            if len(rels) == 1:
+                return rels[0]
+            if len(rels) > 1 and mt_hint is not None:
+                mt_lower = mt_hint.lower()
+                exact = [
+                    r
+                    for r in rels
+                    if PROMOTABLE_ARTIFACT_MEDIA_TYPES.get(Path(r).suffix.lower()) == mt_lower
+                ]
+                if len(exact) == 1:
+                    return exact[0]
+                compatible = [
+                    r
+                    for r in rels
+                    if PROMOTABLE_ARTIFACT_MEDIA_TYPES.get(Path(r).suffix.lower())
+                    in (None, mt_lower)
+                ]
+                if len(compatible) == 1:
+                    return compatible[0]
+            return None
+
+        def _walk(node: Any, depth: int, *, in_collection: bool = False) -> None:
+            nonlocal nodes_visited
+            if (
+                (cancel_check is not None and cancel_check())
+                or depth > MAX_AUTO_PROMOTE_SCAN_DEPTH
+                or nodes_visited >= MAX_AUTO_PROMOTE_SCAN_NODES
+            ):
+                return
+            nodes_visited += 1
+
+            if isinstance(node, str):
+                if depth == 0 or in_collection or _is_explicit_app_data_path(app_dir, raw_app_dir, node):
+                    rel_posix = _normalize_auto_promote_relative_path(app_dir, raw_app_dir, node)
+                    if rel_posix is not None:
+                        _try_promote(rel_posix)
+                return
+
+            if isinstance(node, (list, tuple)):
+                for item in node:
+                    if (cancel_check is not None and cancel_check()) or nodes_visited >= MAX_AUTO_PROMOTE_SCAN_NODES:
+                        break
+                    if isinstance(item, str):
+                        if depth == 0 or in_collection or _is_explicit_app_data_path(app_dir, raw_app_dir, item):
+                            rel_posix = _normalize_auto_promote_relative_path(app_dir, raw_app_dir, item)
+                            if rel_posix is not None:
+                                _try_promote(rel_posix)
+                    elif isinstance(item, (Mapping, list, tuple)):
+                        _walk(item, depth + 1, in_collection=in_collection)
+                return
+
+            if not isinstance(node, Mapping):
+                return
+
+            reported_sha = _extract_node_sha256(node)
+            reported_size = _extract_node_size_bytes(node)
+            node_media_type = _sanitize_auto_promote_media_type(
+                node.get("media_type") or node.get("mime_type") or node.get("content_type")
+            )
+            node_title = _sanitize_auto_promote_text(
+                node.get("title") or node.get("label"),
+                max_len=240,
+            )
+            node_desc = _sanitize_auto_promote_text(node.get("description"), max_len=1000)
+            has_node_meta = (
+                node_media_type is not None or node_title is not None or node_desc is not None
+            )
+
+            has_primary_field = False
+            primary_candidates: list[tuple[str, str]] = []
+            secondary_path_candidates: list[tuple[str, str]] = []
+            ancillary_candidates: list[tuple[str, str]] = []
+            collection_candidates: list[tuple[str, str]] = []
+            bare_filename_candidates: list[tuple[str, str]] = []
+            digest_sibling_candidates: list[tuple[str, str]] = []
+            filename_hint: str | None = None
+
+            for raw_key, val in node.items():
+                key = str(raw_key)
+                kl = key.lower()
+                if kl in _AUTO_PROMOTE_PRIMARY_PATH_KEYS:
+                    has_primary_field = True
+                if isinstance(val, str):
+                    if kl in ("filename", "file", "name") and val and len(val) <= 255:
+                        base_name = val.replace("\\", "/").rsplit("/", 1)[-1]
+                        if base_name and filename_hint is None:
+                            filename_hint = base_name
+                    if kl in _AUTO_PROMOTE_PRIMARY_PATH_KEYS:
+                        primary_candidates.append((kl, val))
+                    elif kl in ("filename", "file"):
+                        if "/" in val or "\\" in val:
+                            secondary_path_candidates.append((kl, val))
+                        else:
+                            bare_filename_candidates.append((kl, val))
+                    elif _is_auto_promote_ancillary_key(kl):
+                        ancillary_candidates.append((kl, val))
+                    elif _is_auto_promote_path_key(kl):
+                        secondary_path_candidates.append((kl, val))
+                    elif not in_collection and _is_explicit_app_data_path(app_dir, raw_app_dir, val):
+                        ancillary_candidates.append((kl, val))
+                    elif in_collection and kl not in _AUTO_PROMOTE_NON_PATH_KEYS:
+                        collection_candidates.append((kl, val))
+                    elif reported_sha is not None and kl not in _AUTO_PROMOTE_NON_PATH_KEYS:
+                        digest_sibling_candidates.append((kl, val))
+                elif isinstance(val, (list, tuple)) and _is_auto_promote_string_list_key(kl):
+                    for elem in val:
+                        if isinstance(elem, str):
+                            collection_candidates.append((kl, elem))
+
+            norm_primary = _normalize_candidate_pairs(primary_candidates)
+            norm_secondary_path = _normalize_candidate_pairs(secondary_path_candidates)
+            norm_ancillary = _normalize_candidate_pairs(ancillary_candidates)
+            norm_collection = _normalize_candidate_pairs(collection_candidates)
+            norm_digest_sibling = _normalize_candidate_pairs(digest_sibling_candidates)
+            all_norm = [
+                *norm_primary,
+                *norm_secondary_path,
+                *norm_ancillary,
+                *norm_collection,
+                *norm_digest_sibling,
+            ]
+
+            described_rel_posix: str | None = None
+            if has_node_meta and all_norm:
+                if reported_sha is not None:
+                    expected_aid = f"sha256:{reported_sha}"
+                    seen_checked: set[str] = set()
+                    for _kl, rel_p in all_norm:
+                        if rel_p in seen_checked:
+                            continue
+                        seen_checked.add(rel_p)
+                        existing_rec = promoted_by_rel_path.get(rel_p)
+                        if existing_rec is not None:
+                            if existing_rec.get("artifact_id") == expected_aid:
+                                described_rel_posix = rel_p
+                                break
+                            continue
+                        cand_sha = self._sha256_promotable_data_file(
+                            app_dir=app_dir,
+                            raw_app_dir=raw_app_dir,
+                            rel_posix=rel_p,
+                            cancel_check=cancel_check,
+                        )
+                        if cand_sha == reported_sha:
+                            described_rel_posix = rel_p
+                            break
+                else:
+                    distinct_primary = list(dict.fromkeys(r for _k, r in norm_primary))
+                    if distinct_primary:
+                        described_rel_posix = _disambiguate_by_media_type(
+                            distinct_primary, node_media_type
+                        )
+                    elif not has_primary_field:
+                        distinct_secondary = list(
+                            dict.fromkeys(r for _k, r in norm_secondary_path)
+                        )
+                        if distinct_secondary:
+                            described_rel_posix = _disambiguate_by_media_type(
+                                distinct_secondary, node_media_type
+                            )
+                        elif not norm_collection:
+                            distinct_ancillary = list(
+                                dict.fromkeys(r for _k, r in norm_ancillary)
+                            )
+                            if len(distinct_ancillary) == 1:
+                                r_anc = distinct_ancillary[0]
+                                known_mt = PROMOTABLE_ARTIFACT_MEDIA_TYPES.get(
+                                    Path(r_anc).suffix.lower()
+                                )
+                                if (
+                                    node_media_type is None
+                                    or known_mt is None
+                                    or known_mt == node_media_type.lower()
+                                ):
+                                    described_rel_posix = r_anc
+
+            node_receipts: list[tuple[str, dict[str, Any]]] = []
+            for kl, rel_posix in all_norm:
+                if cancel_check is not None and cancel_check():
+                    return
+                if filename_hint is None:
+                    filename_hint = rel_posix.rsplit("/", 1)[-1]
+                is_described = described_rel_posix is not None and rel_posix == described_rel_posix
+                receipt = _try_promote(
+                    rel_posix,
+                    media_type=node_media_type if is_described else None,
+                    title=node_title if is_described else None,
+                    description=node_desc if is_described else None,
+                )
+                if receipt is not None:
+                    node_receipts.append((kl, receipt))
+
+            if not node_receipts and reported_sha is None and bare_filename_candidates:
+                norm_bare = _normalize_candidate_pairs(bare_filename_candidates)
+                distinct_bare = list(dict.fromkeys(r for _k, r in norm_bare))
+                bare_described = (
+                    _disambiguate_by_media_type(distinct_bare, node_media_type)
+                    if (has_node_meta and not has_primary_field)
+                    else None
+                )
+                for kl, rel_posix in norm_bare:
+                    if cancel_check is not None and cancel_check():
+                        return
+                    is_described = bare_described is not None and rel_posix == bare_described
+                    receipt = _try_promote(
+                        rel_posix,
+                        media_type=node_media_type if is_described else None,
+                        title=node_title if is_described else None,
+                        description=node_desc if is_described else None,
+                    )
+                    if receipt is not None:
+                        node_receipts.append((kl, receipt))
+
+            if reported_sha is not None:
+                expected_aid = f"sha256:{reported_sha}"
+                matched_receipt = next(
+                    (rec for _k, rec in node_receipts if rec.get("artifact_id") == expected_aid),
+                    None,
+                )
+                if matched_receipt is None:
+                    matched_receipt = promoted_by_artifact_id.get(expected_aid)
+                if matched_receipt is not None:
+                    if isinstance(node, dict) and not node.get("artifact_id"):
+                        node["artifact_id"] = expected_aid
+                else:
+                    unresolved_digests.append(
+                        (
+                            reported_sha,
+                            reported_size,
+                            filename_hint,
+                            node,
+                            node_media_type,
+                            node_title,
+                            node_desc,
+                        )
+                    )
+            elif node_receipts and isinstance(node, dict):
+                distinct_receipts: list[dict[str, Any]] = []
+                seen_aids: set[str] = set()
+                for _kl, rec in node_receipts:
+                    aid = str(rec["artifact_id"])
+                    if aid not in seen_aids:
+                        seen_aids.add(aid)
+                        distinct_receipts.append(rec)
+                if len(distinct_receipts) == 1:
+                    if not node.get("artifact_id"):
+                        node["artifact_id"] = distinct_receipts[0]["artifact_id"]
+                else:
+                    primary_distinct: list[dict[str, Any]] = []
+                    seen_primary: set[str] = set()
+                    for kl, rec in node_receipts:
+                        if kl in _AUTO_PROMOTE_PRIMARY_PATH_KEYS:
+                            aid = str(rec["artifact_id"])
+                            if aid not in seen_primary:
+                                seen_primary.add(aid)
+                                primary_distinct.append(rec)
+                    if len(primary_distinct) == 1:
+                        if not node.get("artifact_id"):
+                            node["artifact_id"] = primary_distinct[0]["artifact_id"]
+                    elif "artifact_ids" not in node:
+                        node["artifact_ids"] = [rec["artifact_id"] for rec in distinct_receipts]
+
+            for raw_key, val in node.items():
+                if (cancel_check is not None and cancel_check()) or nodes_visited >= MAX_AUTO_PROMOTE_SCAN_NODES:
+                    break
+                if isinstance(val, (Mapping, list, tuple)):
+                    child_in_collection = _is_auto_promote_string_list_key(str(raw_key).lower())
+                    _walk(val, depth + 1, in_collection=child_in_collection)
+
+        _walk(result, 0)
+
+        if (
+            (cancel_check is None or not cancel_check())
+            and unresolved_digests
+            and len(promoted_list) < MAX_AUTO_PROMOTE_ARTIFACTS_PER_CALL
+        ):
+            pending_by_sha: dict[
+                str,
+                list[tuple[int | None, str | None, Mapping[str, Any], str | None, str | None, str | None]],
+            ] = {}
+            for sha, sz, fn_hint, node, mt, ttl, dsc in unresolved_digests:
+                aid = f"sha256:{sha}"
+                if aid in promoted_by_artifact_id:
+                    if isinstance(node, dict) and not node.get("artifact_id"):
+                        node["artifact_id"] = aid
+                    continue
+                if self._artifact_exists_in_store(aid):
+                    if isinstance(node, dict) and not node.get("artifact_id"):
+                        node["artifact_id"] = aid
+                    continue
+                pending_by_sha.setdefault(sha, []).append((sz, fn_hint, node, mt, ttl, dsc))
+
+            if pending_by_sha:
+                self._fallback_promote_by_digests(
+                    app_id=app_id,
+                    app_dir=app_dir,
+                    raw_app_dir=raw_app_dir,
+                    pending_by_sha=pending_by_sha,
+                    try_promote=_try_promote,
+                    skip_rel_paths=set(promoted_by_rel_path) | failed_rel_paths,
+                    cancel_check=cancel_check,
+                )
+
+        return promoted_list
+
+    def _artifact_exists_in_store(self, artifact_id: str) -> bool:
+        if self.artifact_store is None:
+            return False
+        try:
+            get_fn = getattr(self.artifact_store, "get", None)
+            if callable(get_fn) and get_fn(artifact_id) is None:
+                return False
+            self.artifact_store.verify(artifact_id)
+            return True
+        except Exception:
+            return False
+
+    def _fallback_promote_by_digests(
+        self,
+        *,
+        app_id: str,
+        app_dir: Path,
+        raw_app_dir: Path,
+        pending_by_sha: dict[
+            str,
+            list[tuple[int | None, str | None, Mapping[str, Any], str | None, str | None, str | None]],
+        ],
+        try_promote: Callable[..., dict[str, Any] | None],
+        skip_rel_paths: set[str],
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> None:
+        """Bounded O_NOFOLLOW scan of <app_dir>/data/ for reported SHA-256 digests without explicit paths."""
+        if cancel_check is not None and cancel_check():
+            return
+        try:
+            app_st = os.lstat(raw_app_dir)
+            if _is_symlink_or_junction(raw_app_dir, app_st) or not stat.S_ISDIR(app_st.st_mode):
+                return
+            data_root = app_dir / "data"
+            data_st = os.lstat(data_root)
+            if _is_symlink_or_junction(data_root, data_st) or not stat.S_ISDIR(data_st.st_mode):
+                return
+        except OSError:
+            return
+
+        wanted_sizes = {
+            sz
+            for items in pending_by_sha.values()
+            for sz, _fn, _n, _mt, _t, _d in items
+            if sz is not None
+        }
+        wanted_names = {
+            fn
+            for items in pending_by_sha.values()
+            for _sz, fn, _n, _mt, _t, _d in items
+            if fn
+        }
+
+        candidates: list[tuple[tuple[int, int, int], str, tuple[str, ...], int]] = []
+        stack: list[tuple[Path, tuple[str, ...]]] = [(data_root, ())]
+        seen_entries = 0
+
+        while stack and seen_entries < MAX_AUTO_PROMOTE_FALLBACK_ENTRIES:
+            if cancel_check is not None and cancel_check():
+                return
+            cur_dir, rel_parts = stack.pop()
+            try:
+                with os.scandir(cur_dir) as it:
+                    for entry in it:
+                        if seen_entries >= MAX_AUTO_PROMOTE_FALLBACK_ENTRIES:
+                            break
+                        seen_entries += 1
+                        name = entry.name
+                        if not name or name in {".", ".."}:
+                            continue
+                        try:
+                            est = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        entry_path = cur_dir / name
+                        if _is_symlink_or_junction(entry_path, est):
+                            continue
+                        next_parts = (*rel_parts, name)
+                        if stat.S_ISDIR(est.st_mode):
+                            if len(next_parts) == 1 and name.lower() == "cache":
+                                continue
+                            if name in _HEAVY_RUNTIME_DIRS:
+                                continue
+                            stack.append((entry_path, next_parts))
+                        elif stat.S_ISREG(est.st_mode):
+                            if est.st_size <= 0 or est.st_size > MAX_PROMOTE_ARTIFACT_BYTES:
+                                continue
+                            rel_posix = "data/" + "/".join(next_parts)
+                            if rel_posix in skip_rel_paths:
+                                continue
+                            try:
+                                _validate_promote_relative_path(rel_posix)
+                            except RockoAppError:
+                                continue
+                            size_rank = 1 if est.st_size in wanted_sizes else 0
+                            name_rank = 1 if name in wanted_names else 0
+                            priority = (size_rank, name_rank, int(est.st_mtime_ns))
+                            candidates.append((priority, rel_posix, next_parts, int(est.st_size)))
+            except OSError:
+                continue
+
+        if not candidates:
+            return
+
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        remaining_shas = set(pending_by_sha)
+        hashed_bytes = 0
+
+        for _prio, rel_posix, sub_parts, file_size in candidates:
+            if not remaining_shas or (cancel_check is not None and cancel_check()):
+                break
+            if hashed_bytes + file_size > MAX_AUTO_PROMOTE_FALLBACK_HASH_BYTES:
+                continue
+            try:
+                fd, _fst = _open_data_file_nofollow(data_root, sub_parts, rel_posix)
+            except RockoAppError:
+                continue
+            hasher = hashlib.sha256()
+            read_ok = False
+            fh = None
+            try:
+                fh = os.fdopen(fd, "rb")
+                with fh:
+                    while chunk := fh.read(256 * 1024):
+                        if cancel_check is not None and cancel_check():
+                            return
+                        hasher.update(chunk)
+                        hashed_bytes += len(chunk)
+                read_ok = True
+            except OSError:
+                if fh is None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+                read_ok = False
+            if not read_ok:
+                continue
+            digest = hasher.hexdigest()
+            if digest not in remaining_shas:
+                continue
+            waiters = pending_by_sha[digest]
+            mt0 = next((mt for _s, _f, _n, mt, _t, _d in waiters if mt is not None), None)
+            ttl0 = next((ttl for _s, _f, _n, _m, ttl, _d in waiters if ttl is not None), None)
+            dsc0 = next((dsc for _s, _f, _n, _m, _t, dsc in waiters if dsc is not None), None)
+            receipt = try_promote(
+                rel_posix,
+                media_type=mt0,
+                title=ttl0,
+                description=dsc0,
+            )
+            if receipt is not None:
+                for _sz, _fn, waiter_node, _mt, _ttl, _dsc in waiters:
+                    if isinstance(waiter_node, dict) and not waiter_node.get("artifact_id"):
+                        waiter_node["artifact_id"] = receipt["artifact_id"]
+                remaining_shas.discard(digest)
 
     def search_github_apps(
         self,

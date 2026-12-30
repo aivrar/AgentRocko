@@ -1737,8 +1737,11 @@ class FinishedMediaRuntime:
     def _normalization_remaining(plan, cancellation):
         if cancellation.is_set():
             raise FinishedMediaRuntimeError('Native loudness execution cancelled or deadline expired')
-        return min(float(plan.execution['timeout_seconds']),
-                   max(0.001, (cancellation.deadline_monotonic_ns - time.monotonic_ns()) / 10**9))
+        remaining = min(float(plan.execution['timeout_seconds']),
+                        (cancellation.deadline_monotonic_ns - time.monotonic_ns()) / 10**9)
+        if remaining < 0.1:  # The native process runner refuses shorter limits.
+            raise FinishedMediaRuntimeError('Native loudness execution cancelled or deadline expired')
+        return remaining
 
     def _persist_output(self, output_path, *, cancellation, **metadata):
         # Equal bytes can come from different inputs/operations. Keep the first

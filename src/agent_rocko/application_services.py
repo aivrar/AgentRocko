@@ -826,7 +826,8 @@ class ApplicationServiceError(RuntimeError):
             raise TypeError('diagnostic_cause must be an exception or None')
         super().__init__(message)
         self.code = code
-        self.message = message[:1024]
+        # Bounded in bytes, as ApplicationServiceResult checks it; a cut multi-byte character is dropped.
+        self.message = message.encode("utf-8", "replace")[:1024].decode("utf-8", "ignore")
         self.status = status
         # Internal only: transports retain the safe code/message. The audit
         # formatter records bounded frame metadata and omits exception text.

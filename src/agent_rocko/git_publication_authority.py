@@ -443,12 +443,17 @@ class ReviewedGitPublicationAuthority:
         config_path = self.git_root / "config"
         if config_path.is_symlink() or not config_path.is_file() or config_path.stat().st_size > 1024 * 1024:
             raise GitPublicationAuthorityIntegrityError("Git config is unavailable")
-        parser = configparser.RawConfigParser(interpolation=None, strict=True)
+        # git repeats keys (fetch, pushurl) and allows a key without "=".
+        parser = configparser.RawConfigParser(
+            interpolation=None, strict=False, allow_no_value=True
+        )
         try:
             parser.read_string(config_path.read_text(encoding="utf-8"))
             value = parser.get(f'remote "{remote}"', "url")
         except (configparser.Error, KeyError, UnicodeError) as exc:
             raise GitPublicationAuthorityError("reviewed Git remote is not configured") from exc
+        if value is None:
+            raise GitPublicationAuthorityError("reviewed Git remote is not configured")
         # ReviewedGitPublication performs the canonical URL and credential checks.
         return _bounded_text(value, "remote_url", maximum=4096)
 

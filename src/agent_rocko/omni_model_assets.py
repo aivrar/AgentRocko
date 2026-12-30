@@ -12,6 +12,7 @@ import os
 import re
 import stat
 import threading
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
@@ -135,6 +136,8 @@ class OmniModelAssets:
             raise ValueError("VRAM estimate applies only to a base model")
         rows, paths, repository = [], {}, None
         for source in sources:
+            if not isinstance(source, Mapping) or source.get("kind") != "huggingface_file":
+                raise ValueError("Assets are registered from downloaded Hugging Face files only")
             local = self.hub.resolve_downloaded_file(source, verify=not dry_run, check_active=check_active)
             snapshot = (source["repository_id"], source["revision"])
             if repository is not None and snapshot != repository:

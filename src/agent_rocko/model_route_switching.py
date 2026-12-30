@@ -287,7 +287,7 @@ def selection_status(fabric, capsule_id):
                                system_context=cached_system_context),
                    **{k:v for k,v in r.items() if k in fields},
                    **{k:v for k,v in display.get(r['route_ref'], {}).items()
-                      if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group',
+                      if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'resolved_model', 'capacity_group',
                                'shared_sign_in', 'recommended', 'account_access', 'list_note', 'last_call', 'built_in_default'}
                       and (k != 'capacity_group' or (isinstance(v, str) and re.fullmatch(r'cli-[0-9a-f]{24}', v)))} ,
                    **{k:v for k,v in statuses.get(r['route_ref'], {}).items() if k in PROMPT_CALIBRATION_FIELDS

@@ -795,6 +795,8 @@ _OBSERVABILITY_CACHE_SIZE_KIB = 65536
 _OBSERVABILITY_MMAP_BYTES = 268435456
 # W11: the same POSIX-only rule for attached segments and the frozen-filter scan.
 _OBSERVABILITY_MMAP_ENABLED = os.name != "nt"
+# The active segment gains the summary index only up to this size (see _ensure_summary_index).
+_SUMMARY_INDEX_MAX_SEGMENT_BYTES = 16 * 1024**2
 # W7: a COMMIT refused with SQLITE_BUSY keeps its transaction; it is retried for this long.
 _COMMIT_BUSY_RETRY_SECONDS = 30.0
 _COMMIT_BUSY_MAX_DELAY_SECONDS = 1.0
@@ -1547,6 +1549,7 @@ class ObservabilityAuthority:
             key = self._segment_key(connection)
         tables = self._segments.attach_existing(connection)
         self._size_segment_caches(connection, tables)
+        self._ensure_summary_index(connection, tables[-1])
         self._writer_tables = list(tables)
         self._writer_segment_key = key
         self._begin_collectors_write()
@@ -1567,6 +1570,28 @@ class ObservabilityAuthority:
                         connection.execute(f"PRAGMA {schema}.mmap_size={_OBSERVABILITY_MMAP_BYTES}")
                     except sqlite3.OperationalError:
                         pass
+
+    def _ensure_summary_index(self, connection: sqlite3.Connection, schema: str) -> None:
+        """Let snapshot() count a segment's recent rows from an index alone; the caller holds the write lock.
+
+        Only for a segment still small enough to index at once: a large one keeps
+        using its time index, so no append waits for a whole-file scan.  Never on
+        main: earlier builds refuse to open a coordinator file whose event table
+        has an index they do not know, which would break a code rollback.
+        An unwritable segment simply goes without.
+        """
+        if schema == "main" or self._read_only:
+            return
+        try:
+            if self._segments.bytes_used(connection, schema) > _SUMMARY_INDEX_MAX_SEGMENT_BYTES:
+                return
+            connection.execute(
+                f"CREATE INDEX IF NOT EXISTS {schema}.observability_events_time_domain_outcome "
+                "ON observability_events(occurred_at_ns,domain,outcome)"
+            )
+        except sqlite3.OperationalError:
+            if not connection.in_transaction:  # SQLite ended the caller's transaction (disk full, I/O error).
+                raise
 
     def _remember_segments(self, connection: sqlite3.Connection, tables: list[str]) -> None:
         """Before COMMIT: record the segment state this transaction leaves behind."""
@@ -2865,6 +2890,7 @@ class ObservabilityAuthority:
                 return replay(existing)
             table = self._segments.create_next(connection, tables, next_sequence)
             self._size_segment_caches(connection, [table])
+            self._ensure_summary_index(connection, table)
             rolled_over = True
         try:
             self._segments.enforce_total_budget(connection, tables)
@@ -3185,15 +3211,26 @@ class ObservabilityAuthority:
                 total += int(connection.execute(
                     f"SELECT COUNT(*) FROM {table}.observability_events"
                 ).fetchone()[0])
+                # One time-index lookup: a segment with nothing recent is not read further.
+                newest = connection.execute(
+                    f"SELECT MAX(occurred_at_ns) FROM {table}.observability_events"
+                ).fetchone()[0]
+                if newest is None or newest < since:
+                    continue
+                # Unary + keeps SQLite on the time range instead of walking the whole
+                # table in domain or sequence order.
                 domain_rows.extend(connection.execute(
                     f"SELECT domain,outcome,COUNT(*) AS amount FROM {table}.observability_events "
-                    "WHERE occurred_at_ns>=? GROUP BY domain,outcome ORDER BY domain,outcome",
+                    "WHERE occurred_at_ns>=? GROUP BY +domain,+outcome ORDER BY +domain,+outcome",
                     (since,),
                 ).fetchall())
                 if len(rows) <= MAX_OBSERVABILITY_SUMMARY_SCAN:
+                    # The newest matching sequences come from the time index alone; only
+                    # those rows are then read.
                     rows.extend(connection.execute(
-                        f"SELECT * FROM {table}.observability_events WHERE occurred_at_ns>=? "
-                        "ORDER BY sequence DESC LIMIT ?",
+                        f"SELECT * FROM {table}.observability_events WHERE sequence IN ("
+                        f"SELECT sequence FROM {table}.observability_events WHERE occurred_at_ns>=? "
+                        "ORDER BY +sequence DESC LIMIT ?) ORDER BY sequence DESC",
                         (since, MAX_OBSERVABILITY_SUMMARY_SCAN + 1 - len(rows)),
                     ).fetchall())
             storage = self._segments.storage(connection, tables, self.max_events)

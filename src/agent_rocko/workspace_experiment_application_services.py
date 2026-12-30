@@ -6,6 +6,7 @@ import os
 import sqlite3
 import time
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -180,11 +181,21 @@ def image_generate_for(authority, fabric, context, payload):
             'message': f'Saved a {jobs.IMAGE_TYPES[kind]} image ({max(1, len(data) // 1024)} KB) at {path}.'}
 
 
+def _copy_lease(fabric, experiment_id, cancel_check=None):
+    """The copy's one execution lease, waited for briefly, so no run or edit changes the files meanwhile. Without an
+    event store there are no agents, so no run or edit to exclude."""
+    if getattr(fabric, 'event_store', None) is None:
+        return nullcontext()
+    from .workspace_commands import _read_execution
+    return _read_execution(fabric, experiment_id, cancel_check=cancel_check)
+
+
 def project_patch_for(authority, fabric, capsule_id, *, actor_id, cancel_check=None):
     """The patch of the project that capsule belongs to; the caller must be allowed to read that capsule."""
     from .workspace_materialization import project_patch
-    return project_patch(authority, _project_experiment(fabric, capsule_id, actor_id=actor_id),
-                         cancel_check=cancel_check)
+    experiment_id = _project_experiment(fabric, capsule_id, actor_id=actor_id)
+    with _copy_lease(fabric, experiment_id, cancel_check):
+        return project_patch(authority, experiment_id, cancel_check=cancel_check)
 
 
 def _project_experiment(fabric, capsule_id, *, actor_id):
@@ -207,19 +218,20 @@ def write_back_for(authority, fabric, action, payload, *, actor_id, cancel_check
                       'write_back': {'action', 'capsule_id', 'plan_sha256', 'branch', 'files', 'summary'},
                       'write_back_undo': {'action', 'capsule_id', 'branch', 'commit'}}[action])
     experiment_id = _project_experiment(fabric, payload['capsule_id'], actor_id=actor_id)
-    if action == 'write_back_prepare':
-        return write_back_prepare(authority, experiment_id, capsule_id=payload['capsule_id'],
-                                  cancel_check=cancel_check)
-    if action == 'write_back':
-        files = _paths(payload['files'])
-        if not all(isinstance(path, str) for path in files):
-            raise TypeError('files must be the paths write_back_prepare returned')
-        return write_back(authority, experiment_id, capsule_id=payload['capsule_id'],
-                          plan_sha256=_text(payload['plan_sha256'], 'plan_sha256'),
-                          branch=_text(payload['branch'], 'branch'), files=files,
-                          summary=_text(payload['summary'], 'summary'), cancel_check=cancel_check)
-    return write_back_undo(authority, experiment_id, branch=_text(payload['branch'], 'branch'),
-                           commit=_text(payload['commit'], 'commit'), cancel_check=cancel_check)
+    with _copy_lease(fabric, experiment_id, cancel_check):
+        if action == 'write_back_prepare':
+            return write_back_prepare(authority, experiment_id, capsule_id=payload['capsule_id'],
+                                      cancel_check=cancel_check)
+        if action == 'write_back':
+            files = _paths(payload['files'])
+            if not all(isinstance(path, str) for path in files):
+                raise TypeError('files must be the paths write_back_prepare returned')
+            return write_back(authority, experiment_id, capsule_id=payload['capsule_id'],
+                              plan_sha256=_text(payload['plan_sha256'], 'plan_sha256'),
+                              branch=_text(payload['branch'], 'branch'), files=files,
+                              summary=_text(payload['summary'], 'summary'), cancel_check=cancel_check)
+        return write_back_undo(authority, experiment_id, branch=_text(payload['branch'], 'branch'),
+                               commit=_text(payload['commit'], 'commit'), cancel_check=cancel_check)
 
 
 _WINDOWS_MOUNT = Path("/mnt")  # Where the distro mounts Windows drives (drive letter folders beneath).
@@ -572,29 +584,31 @@ def build_workspace_experiment_application_service_bindings(
                 receipt = read_experiment(authority, ident)
                 if action == 'experiment':
                     return receipt
-                branch = WorkspaceExperimentAuthority(authority.database_path,
-                    workspace_root=experiment_root(authority, ident), artifact_store=authority.artifact_store)
-                checkpoint_id = receipt['checkpoint_id']
-                if receipt.get('file_modes') != 'owner_read_write_preserve_execute':
-                    comparison = branch.compare_checkpoint(checkpoint_id, cancel_check=context.cancelled)
-                else:
-                    from .workspace_experiments import _agent_capture
+                with _copy_lease(fabric, ident, context.cancelled):
+                    branch = WorkspaceExperimentAuthority(authority.database_path,
+                        workspace_root=experiment_root(authority, ident), artifact_store=authority.artifact_store)
+                    checkpoint_id = receipt['checkpoint_id']
+                    if receipt.get('file_modes') != 'owner_read_write_preserve_execute':
+                        comparison = branch.compare_checkpoint(checkpoint_id, cancel_check=context.cancelled)
+                    else:
+                        from .workspace_experiments import _agent_capture
 
-                    checkpoint = branch.get_snapshot(checkpoint_id)
-                    if checkpoint['snapshot_kind'] != 'checkpoint':
-                        raise ValueError('comparison source must be a checkpoint')
-                    # Compare permissions against the mode used to restore the copy.
-                    baseline = [
-                        {**row, 'mode': 0o666 if os.name == 'nt' else 0o600 | (row['mode'] & 0o111)}
-                        for row in checkpoint['files']
-                    ]
-                    files, _ = branch._scan(
-                        tuple(checkpoint['selected_paths']), store_artifacts=False, owner_id=None,
-                        cancel_check=context.cancelled, agent=_agent_capture(checkpoint['created_by']),
-                        compare=bool(baseline),
-                    )
-                    branch.require_deleted_means_gone(baseline, files)
-                    comparison = branch._comparison({**checkpoint, 'files': baseline}, files, observed_snapshot_id=None)
+                        checkpoint = branch.get_snapshot(checkpoint_id)
+                        if checkpoint['snapshot_kind'] != 'checkpoint':
+                            raise ValueError('comparison source must be a checkpoint')
+                        # Compare permissions against the mode used to restore the copy.
+                        baseline = [
+                            {**row, 'mode': 0o666 if os.name == 'nt' else 0o600 | (row['mode'] & 0o111)}
+                            for row in checkpoint['files']
+                        ]
+                        files, _ = branch._scan(
+                            tuple(checkpoint['selected_paths']), store_artifacts=False, owner_id=None,
+                            cancel_check=context.cancelled, agent=_agent_capture(checkpoint['created_by']),
+                            compare=bool(baseline),
+                        )
+                        branch.require_deleted_means_gone(baseline, files)
+                        comparison = branch._comparison({**checkpoint, 'files': baseline}, files,
+                                                        observed_snapshot_id=None)
                 return {'experiment_id': ident, 'comparison': comparison}
             if action == "list":
                 if not set(payload) <= {"action", "after_snapshot_id", "limit"}:

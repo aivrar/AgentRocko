@@ -104,13 +104,33 @@ def _optional_nonnegative_integer(
     return value
 
 
+def _app_scope_allowed(
+    context: ApplicationServiceContext, scope: SettingScope, write: bool
+) -> bool:
+    """The app's settings hold for everyone here, so a remote client may read but never change them."""
+    return scope.scope_id == "agent-rocko" and not (write and context.principal.remote)
+
+
+def _capsule_scope_allowed(
+    context: ApplicationServiceContext, scope: SettingScope
+) -> bool:
+    """A capsule's settings (consensus.*) belong to the local page and that capsule itself; never a remote client."""
+    principal = context.principal
+    return not principal.remote and (
+        principal.principal_id.startswith("first-party-ui:")
+        or principal.principal_id == f"capsule/{scope.scope_id}"
+    )
+
+
 def _default_scope_authorizer(
     context: ApplicationServiceContext,
     scope: SettingScope,
-    _write: bool,
+    write: bool,
 ) -> bool:
     if scope.kind == "app":
-        return scope.scope_id == "agent-rocko"
+        return _app_scope_allowed(context, scope, write)
+    if scope.kind == "capsule":
+        return _capsule_scope_allowed(context, scope)
     if scope.kind == "user":
         return scope.scope_id == context.principal.principal_id
     return False
@@ -119,13 +139,15 @@ def _default_scope_authorizer(
 def first_party_scope_authorizer(
     context: ApplicationServiceContext,
     scope: SettingScope,
-    _write: bool,
+    write: bool,
 ) -> bool:
     """The installed app's rule: the local page is the person (scope user:user). parity-1: a model's own approved
     tool call may also read and write the person's own preferences (theme, density, motion, show welcome) there;
     writing goes through the settings.manage effect tool, so the permission level decides whether a card shows."""
     if scope.kind == "app":
-        return scope.scope_id == "agent-rocko"
+        return _app_scope_allowed(context, scope, write)
+    if scope.kind == "capsule":
+        return _capsule_scope_allowed(context, scope)
     if scope.kind != "user":
         return False
     principal_id = context.principal.principal_id

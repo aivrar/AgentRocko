@@ -112,6 +112,12 @@ def _bounded_text(value: Any, field: str, maximum: int = 256) -> str:
     return value
 
 
+def _scoped_command_key(actor_id: str, scope: SettingScope, idempotency_key: str) -> str:
+    """The stored receipt key: one caller's key in one scope never meets another caller's or scope's."""
+    material = canonical_json([actor_id, scope.kind, scope.scope_id, idempotency_key])
+    return "scoped:" + hashlib.sha256(material).hexdigest()
+
+
 class SettingsAuthority:
     """Owns code-defined settings and one durable document per explicit scope."""
 
@@ -798,12 +804,15 @@ class SettingsAuthority:
         command_hash = hashlib.sha256(
             canonical_json(command, maximum=MAX_SETTINGS_RESPONSE_BYTES)
         ).hexdigest()
+        command_key = _scoped_command_key(actor_id, scope, idempotency_key)
 
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 if not dry_run:
                     replay = self._existing_response(
+                        connection, command_key, command_hash
+                    ) or self._unscoped_response(
                         connection, idempotency_key, command_hash
                     )
                     if replay is not None:
@@ -833,6 +842,13 @@ class SettingsAuthority:
 
                 current_revision = self._scope_revision(connection, scope)
                 if current_revision != expected_revision:
+                    if self._key_used_in_scope(connection, scope, idempotency_key):
+                        # Another caller's key never refuses a valid change; it only names why this stale one is.
+                        raise SettingsConflict(
+                            "idempotency_key was reused with different input",
+                            current_revision=current_revision,
+                            conflict_kind="idempotency",
+                        )
                     raise SettingsConflict(
                         "scope revision does not match expected_revision",
                         current_revision=current_revision,
@@ -1048,7 +1064,7 @@ class SettingsAuthority:
                     "(idempotency_key,command_sha256,response_json,response_sha256,committed_at_ns) "
                     "VALUES (?,?,?,?,?)",
                     (
-                        idempotency_key,
+                        command_key,
                         command_hash,
                         response_raw,
                         hashlib.sha256(response_raw).hexdigest(),
@@ -1071,11 +1087,35 @@ class SettingsAuthority:
                     # became durable.  A fresh connection reconciles that outcome.
                     with self._connection() as verification:
                         replay = self._existing_response(
-                            verification, idempotency_key, command_hash
+                            verification, command_key, command_hash
                         )
                     if replay is not None:
                         return replay
                 raise
+
+    @staticmethod
+    def _key_used_in_scope(
+        connection: sqlite3.Connection, scope: SettingScope, idempotency_key: str
+    ) -> bool:
+        return connection.execute(
+            "SELECT 1 FROM settings_events WHERE scope_kind=? AND scope_id=? AND idempotency_key=? LIMIT 1",
+            (scope.kind, scope.scope_id, idempotency_key),
+        ).fetchone() is not None
+
+    @classmethod
+    def _unscoped_response(
+        cls,
+        connection: sqlite3.Connection,
+        idempotency_key: str,
+        command_hash: str,
+    ) -> dict[str, Any] | None:
+        """A receipt saved before keys were scoped, for the same command only (its hash holds the actor and scope);
+        any other command under that key is someone else's and never conflicts with this one."""
+        row = connection.execute(
+            "SELECT 1 FROM settings_commands WHERE idempotency_key=? AND command_sha256=?",
+            (idempotency_key, command_hash),
+        ).fetchone()
+        return None if row is None else cls._existing_response(connection, idempotency_key, command_hash)
 
     @staticmethod
     def _existing_response(

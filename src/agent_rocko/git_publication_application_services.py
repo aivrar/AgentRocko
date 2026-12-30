@@ -51,11 +51,43 @@ def _translate(error: BaseException) -> ApplicationServiceError:
     )
 
 
+def _unavailable_bindings(reason: str) -> tuple[ApplicationServiceBinding, ...]:
+    def refuse(
+        _context: ApplicationServiceContext, _payload: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        raise ApplicationServiceError("publications.unavailable", reason, status=503)
+
+    def bind(capability_id: str) -> ApplicationServiceBinding:
+        return ApplicationServiceBinding(
+            capability_id,
+            refuse,
+            lambda: ApplicationCapabilityStatus(
+                capability_id, "unavailable", "not_installed", "deferred", False, reason=reason
+            ),
+        )
+
+    return bind("publications.read"), bind("publications.manage")
+
+
 def build_git_publication_application_service_bindings(
-    authority: ReviewedGitPublicationAuthority,
+    authority: ReviewedGitPublicationAuthority | None,
+    *,
+    unavailable_reason: str | None = None,
 ) -> tuple[ApplicationServiceBinding, ...]:
+    """Bind reviewed Git publication.
+
+    authority is None when this runtime has no publication store; then
+    unavailable_reason says why, both capabilities report it, and their
+    handlers fail closed with publications.unavailable (HTTP 503).
+    """
+    if authority is None:
+        if not isinstance(unavailable_reason, str) or not unavailable_reason.strip():
+            raise ValueError("unavailable_reason is required without an authority")
+        return _unavailable_bindings(unavailable_reason)
     if not isinstance(authority, ReviewedGitPublicationAuthority):
-        raise TypeError("authority must be ReviewedGitPublicationAuthority")
+        raise TypeError("authority must be ReviewedGitPublicationAuthority or null")
+    if unavailable_reason is not None:
+        raise ValueError("unavailable_reason applies only without an authority")
 
     def read(
         _context: ApplicationServiceContext, payload: Mapping[str, Any]

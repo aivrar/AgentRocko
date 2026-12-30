@@ -115,6 +115,8 @@ def _identifier(value: Any, field: str, *, maximum: int = 256) -> str:
 def _relative_path(value: Any) -> str:
     if not isinstance(value, str) or not value or "\x00" in value:
         raise ValueError("selected paths must be nonempty text")
+    if ":" in value or value.startswith(("/", "\\")):
+        raise ValueError("selected paths must be relative to the workspace, without a drive or stream name")
     normalized = value.replace("\\", "/").strip("/")
     parts = tuple(part for part in normalized.split("/") if part and part != ".")
     if not parts and normalized == ".":

@@ -5,6 +5,27 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.66] - 2026-12-30 (Wave 4 Control-Plane, Protocol, Browser/TTS/Media/Hub, Route/Observability/Archive Performance, and App-Artifact CAS Bridge Hardening)
+
+### Fixed
+- **Control-Plane Security, ACP Protocol, Settings, Workspaces & Publications (`server_access.py`, `acp_server.py`, `protocol_stdio.py`, `settings_application_services.py`, `settings_authority.py`, `application_services.py`, `workspace_experiments.py`, `workspace_materialization.py`, `workspace_experiment_application_services.py`, `remote_ingress.py`, `git_publication_authority.py`, `git_publication_application_services.py`, `cli.py`, `tests/foundation/test_wave4_core_security_protocol.py`):**
+  - Strictly validated `listen_address` as an IPv4 address in both `_normalize` and `windows_command()` and eliminated a `configure()`/`apply_windows_forwarding()` TOCTOU lock window in `server_access.py`.
+  - Rejected lone UTF-16 surrogates in ACP JSON-RPC `id` fields (including busy-rejection responses), rejected relative `cwd` paths prior to `abspath`, and removed temporary `acp-stdio-<hash>.sqlite3` databases on clean stdio exit.
+  - Blocked remote writes to `app:agent-rocko`, enabled per-capsule `consensus.*` settings scope, scoped `settings_commands` idempotency keys by `(actor_id, scope, key)` with legacy replay compatibility, and truncated `ApplicationServiceError.message` by UTF-8 byte length (`<= 1024`) instead of characters.
+  - Hardened `_relative_path()` against drive/leading-slash prefixes, bounded `_cleanup_review()` for `changes.patch` and `.workspace-edit.pending`, added execution leases, unique temp filenames, and scan bounds on `project_patch`/`write_back`/`experiment_compare`.
+  - Used unconditional constant-time `hmac.compare_digest` with pre-lock read lookup before `BEGIN IMMEDIATE` in `remote_ingress.py`.
+  - Parsed `.git/config` with `strict=False, allow_no_value=True` and always bound `publications.*` so non-git installations report an explicit unavailable reason instead of `"no runtime binding"`.
+- **Browser Isolation, TTS Lease Lifecycle, Media Loudness, Omni Workers & Model Hub (`browser_control.py`, `browser_recipes.py`, `browser_download.py`, `tts_private_api.py`, `tts_application_services.py`, `media_inspection.py`, `finished_media_loudness.py`, `finished_media_runtime.py`, `omni_private_worker.py`, `omni_runtime_supervisor.py`, `comfy_api.py`, `omni_model_assets.py`, `model_hub.py`, `model_hub_xet.py`, `model_hub_download_worker.py`, `tests/foundation/test_tts_lazy_gateway.py`, `tests/foundation/test_wave4_media_tts_browser_hub.py`):**
+  - Added principal ownership provenance to browser HAR recordings, downloads, and codegen artifacts, blocked cross-principal HAR derivation, navigated to `about:blank` before `public -> private_exact` policy upgrades, blocked IPv6 NAT64/SIIT/v4-compat ranges (`64:ff9b::/96`, `64:ff9b:1::/48`, `::ffff:0:0/96`, `::/96`), and separately guarded CDP `target.detach()`/`control.detach()` and extra download `guid` cleanup.
+  - Fixed Chatterbox reference-audio model check (`!= model`), reconciled/released active `tts.synthesize` creative resource leases on `tts.manage action=stop` and pre-dispatch submit errors, and advertised `tts.transcribe` `accepts_requests=True` while the speech runtime is configured/startable so `application.tts.transcribe` and `vme.transcription` remain discoverable in the MCP catalog.
+  - Switched FFmpeg `ebur128` loudness analysis to `framelog=quiet` (fixing >12 minute media crashes), supported scientific-notation `TP=` peaks, and guarded `< 0.1s` remaining deadlines.
+  - Stripped proxies and redirects on loopback private worker requests (`omni_private_worker.py`, `omni_runtime_supervisor.py`, `comfy_api.py`), raised a clean `ValueError` on non-HF `omni_model_assets.py` bindings, allowed `?download=true` on Xet URLs with deadline/proxy hardening, and permitted legitimate 0-byte Model Hub repository files.
+- **Apps Host Permission Preservation, Route Picker Accuracy, Observability & History Performance, and App-Artifact CAS Bridge (`rocko_apps_host.py`, `gateway_cli_routes.py`, `model_route_switching.py`, `observability.py`, `historical_archive.py`, `tests/foundation/test_wave3_app_artifact_bridge.py`, `tests/foundation/test_wave4_perf_routes_appshost.py`):**
+  - Updated `_normalize_tree_permissions()` to skip top-level `data/` and preserve executable bits under nested `bin/` directories and pre-existing owner `+x` binaries (`0o755`).
+  - Integrated automatic CAS promotion & verification for Rocko App artifact outputs (`test_wave3_app_artifact_bridge.py`).
+  - Guarded `KeyError` on `antigravity_cli/reviewer` route lookups, checked per-model cooling by `wire_model` then short model name, excluded terminal/archived capsules from keeping retired model strings globally listed, and exposed `resolved_model` in route picker display data.
+  - Optimized `ObservabilityStore.snapshot()` to skip out-of-window segments with rollback-safe time-index queries (`<= 16 MB` segments) and added persistent branch-stat caching to `HistoricalArchive.status()`, eliminating >35 s UI timeouts on large production histories.
+
 ## [0.1.65] - 2026-12-29 (Atomic Lock-Free Rocko App Updates, Global Broker & Storage Keeper SQLITE_BUSY Hardening, and MCP/Browser/Connectors Security Fixes)
 
 ### Fixed
@@ -280,6 +301,27 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 - **Sub-Sub-Orchestrators & Multi-Level Tree UI (Step F):** Full multi-level nesting (`Master → Sub-Orq → Sub-Sub-Orq → Workers`) with per-capsule isolated event + memory DBs at every depth, ancestor `model_route_ref` inheritance (`resolve_inherited_model_route_ref`), optional local-person `private_to_user` sub-orchestrators, and recursive cycle-guarded `ui/capsule-tree.js`.
 
 ## [Unreleased]
+
+## [0.1.66] - 2026-12-30 (Wave 4 Control-Plane, Protocol, Browser/TTS/Media/Hub, Route/Observability/Archive Performance, and App-Artifact CAS Bridge Hardening)
+
+### Fixed
+- **Control-Plane Security, ACP Protocol, Settings, Workspaces & Publications (`server_access.py`, `acp_server.py`, `protocol_stdio.py`, `settings_application_services.py`, `settings_authority.py`, `application_services.py`, `workspace_experiments.py`, `workspace_materialization.py`, `workspace_experiment_application_services.py`, `remote_ingress.py`, `git_publication_authority.py`, `git_publication_application_services.py`, `cli.py`, `tests/foundation/test_wave4_core_security_protocol.py`):**
+  - Strictly validated `listen_address` as an IPv4 address in both `_normalize` and `windows_command()` and eliminated a `configure()`/`apply_windows_forwarding()` TOCTOU lock window in `server_access.py`.
+  - Rejected lone UTF-16 surrogates in ACP JSON-RPC `id` fields (including busy-rejection responses), rejected relative `cwd` paths prior to `abspath`, and removed temporary `acp-stdio-<hash>.sqlite3` databases on clean stdio exit.
+  - Blocked remote writes to `app:agent-rocko`, enabled per-capsule `consensus.*` settings scope, scoped `settings_commands` idempotency keys by `(actor_id, scope, key)` with legacy replay compatibility, and truncated `ApplicationServiceError.message` by UTF-8 byte length (`<= 1024`) instead of characters.
+  - Hardened `_relative_path()` against drive/leading-slash prefixes, bounded `_cleanup_review()` for `changes.patch` and `.workspace-edit.pending`, added execution leases, unique temp filenames, and scan bounds on `project_patch`/`write_back`/`experiment_compare`.
+  - Used unconditional constant-time `hmac.compare_digest` with pre-lock read lookup before `BEGIN IMMEDIATE` in `remote_ingress.py`.
+  - Parsed `.git/config` with `strict=False, allow_no_value=True` and always bound `publications.*` so non-git installations report an explicit unavailable reason instead of `"no runtime binding"`.
+- **Browser Isolation, TTS Lease Lifecycle, Media Loudness, Omni Workers & Model Hub (`browser_control.py`, `browser_recipes.py`, `browser_download.py`, `tts_private_api.py`, `tts_application_services.py`, `media_inspection.py`, `finished_media_loudness.py`, `finished_media_runtime.py`, `omni_private_worker.py`, `omni_runtime_supervisor.py`, `comfy_api.py`, `omni_model_assets.py`, `model_hub.py`, `model_hub_xet.py`, `model_hub_download_worker.py`, `tests/foundation/test_tts_lazy_gateway.py`, `tests/foundation/test_wave4_media_tts_browser_hub.py`):**
+  - Added principal ownership provenance to browser HAR recordings, downloads, and codegen artifacts, blocked cross-principal HAR derivation, navigated to `about:blank` before `public -> private_exact` policy upgrades, blocked IPv6 NAT64/SIIT/v4-compat ranges (`64:ff9b::/96`, `64:ff9b:1::/48`, `::ffff:0:0/96`, `::/96`), and separately guarded CDP `target.detach()`/`control.detach()` and extra download `guid` cleanup.
+  - Fixed Chatterbox reference-audio model check (`!= model`), reconciled/released active `tts.synthesize` creative resource leases on `tts.manage action=stop` and pre-dispatch submit errors, and advertised `tts.transcribe` `accepts_requests=True` while the speech runtime is configured/startable so `application.tts.transcribe` and `vme.transcription` remain discoverable in the MCP catalog.
+  - Switched FFmpeg `ebur128` loudness analysis to `framelog=quiet` (fixing >12 minute media crashes), supported scientific-notation `TP=` peaks, and guarded `< 0.1s` remaining deadlines.
+  - Stripped proxies and redirects on loopback private worker requests (`omni_private_worker.py`, `omni_runtime_supervisor.py`, `comfy_api.py`), raised a clean `ValueError` on non-HF `omni_model_assets.py` bindings, allowed `?download=true` on Xet URLs with deadline/proxy hardening, and permitted legitimate 0-byte Model Hub repository files.
+- **Apps Host Permission Preservation, Route Picker Accuracy, Observability & History Performance, and App-Artifact CAS Bridge (`rocko_apps_host.py`, `gateway_cli_routes.py`, `model_route_switching.py`, `observability.py`, `historical_archive.py`, `tests/foundation/test_wave3_app_artifact_bridge.py`, `tests/foundation/test_wave4_perf_routes_appshost.py`):**
+  - Updated `_normalize_tree_permissions()` to skip top-level `data/` and preserve executable bits under nested `bin/` directories and pre-existing owner `+x` binaries (`0o755`).
+  - Integrated automatic CAS promotion & verification for Rocko App artifact outputs (`test_wave3_app_artifact_bridge.py`).
+  - Guarded `KeyError` on `antigravity_cli/reviewer` route lookups, checked per-model cooling by `wire_model` then short model name, excluded terminal/archived capsules from keeping retired model strings globally listed, and exposed `resolved_model` in route picker display data.
+  - Optimized `ObservabilityStore.snapshot()` to skip out-of-window segments with rollback-safe time-index queries (`<= 16 MB` segments) and added persistent branch-stat caching to `HistoricalArchive.status()`, eliminating >35 s UI timeouts on large production histories.
 
 Changes on `main` since `v0.2.0` (`baca987`), up to `5d68ed4`.
 

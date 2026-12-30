@@ -1160,7 +1160,7 @@ class ModelHubDownloadManager:
             if path.resolve(strict=True) != path or not stat.S_ISREG(path.lstat().st_mode):
                 raise ModelHubConflict("Downloaded model must be a regular file in the shared cache")
             before = path.stat()
-            if not 0 < before.st_size <= MAX_FILE_BYTES:
+            if not 0 <= before.st_size <= MAX_FILE_BYTES:
                 raise ModelHubConflict("Downloaded model size is invalid")
             receipt = read_bounded_json(path.with_name(path.name + ".agent-rocko-model.json"), max_bytes=16_384)
             if (not isinstance(receipt, Mapping) or receipt.get("binding") != dict(binding)

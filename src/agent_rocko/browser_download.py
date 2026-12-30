@@ -60,14 +60,14 @@ def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: 
     def progress(event):
         nonlocal complete, failure
         guid = event.get("guid")
+        if event.get("state") in {"completed", "canceled"}:
+            active.discard(guid)  # Also for the extra downloads this operation cancels.
         if guid != selected:
             return
         if failure is None and event.get("state") == "inProgress" and max(float(event.get("receivedBytes") or 0), float(event.get("totalBytes") or 0)) > max_bytes:
             failure = "Download exceeds the selected size limit"
             cancel(guid)
         state = event.get("state")
-        if state in {"completed", "canceled"}:
-            active.discard(guid)
         if state == "completed":
             complete = True
         elif state == "canceled" and failure is None:
@@ -124,5 +124,13 @@ def download_once(browser, context, page, click, *, max_bytes: int, timeout_ms: 
                 control.remove_listener("Browser.downloadWillBegin", began)
                 control.remove_listener("Browser.downloadProgress", progress)
     finally:
-        target.detach()
-        control.detach()
+        # A closed context makes detach raise; the browser-level session must
+        # still be detached and the original error kept.
+        try:
+            target.detach()
+        except Exception:
+            pass
+        try:
+            control.detach()
+        except Exception:
+            pass

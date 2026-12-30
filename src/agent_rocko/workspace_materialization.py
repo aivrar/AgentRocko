@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 import shutil
 import stat
 import subprocess
+import tempfile
 
 from .bounded_json import BoundedJsonError, read_bounded_json
 from .harness_artifacts import _fsync_directory
@@ -501,7 +502,11 @@ def _cleanup_review(authority, connection, experiment_id, pending, cancel_check,
                 elif stat.S_ISREG(metadata.st_mode):
                     file_count += 1
                     total += metadata.st_size
-                    if file_count > MAX_WORKSPACE_SNAPSHOT_FILES + 2 or total > MAX_WORKSPACE_SNAPSHOT_BYTES + MAX_WORKSPACE_MANIFEST_BYTES + MAX_EDIT_STAGING_BYTES:
+                    # Beside the project's own files: receipt.json, changes.patch, .workspace-edit.pending and one
+                    # temporary file an interrupted patch or write-back left.
+                    if (file_count > MAX_WORKSPACE_SNAPSHOT_FILES + 4
+                            or total > MAX_WORKSPACE_SNAPSHOT_BYTES + MAX_WORKSPACE_MANIFEST_BYTES + MAX_PATCH_BYTES
+                            + max(MAX_EDIT_STAGING_BYTES, MAX_IMAGE_BYTES)):
                         raise ValueError("Experiment cleanup exceeds its file or byte bound")
                 else:
                     raise WorkspaceExperimentIntegrityError("Experiment cleanup contains a special entry")
@@ -596,11 +601,18 @@ def _project_changes(authority, experiment_id, cancel_check, images=False):
     current, left_out = {}, []
     skipped = set()  # Line 4 (fix 7): a path the scan left out (a link, a secret) is never a change, nor a deletion.
     pending = [files_root]
+    directory_count = entry_count = 0
     while pending:
+        directory_count += 1
+        if directory_count > MAX_WORKSPACE_SCAN_DIRECTORIES:
+            raise ValueError("The project has too many folders for one patch")
         with os.scandir(pending.pop()) as entries:
             for entry in entries:
                 if cancel_check is not None and cancel_check():
                     raise WorkspaceExperimentCancellationError("Patch cancelled")
+                entry_count += 1
+                if entry_count > MAX_WORKSPACE_SCAN_ENTRIES:
+                    raise ValueError("The project has too many files and folders for one patch")
                 path = Path(entry.path)
                 relative = path.relative_to(files_root).as_posix()
                 metadata = path.lstat()
@@ -719,9 +731,18 @@ def project_patch(authority, experiment_id, *, cancel_check=None, snapshots=MAX_
     target = _root(authority) / _token(experiment_id) / PATCH_FILE
     data = "".join(pieces).encode("utf-8")
     if pieces:
-        temporary = target.with_name(PATCH_FILE + ".tmp")
-        temporary.write_bytes(data)
-        os.replace(temporary, target)
+        # Up to v0.1.65 a patch cut short left this one fixed name; anything there that can't be removed is a failure.
+        target.with_name(PATCH_FILE + ".tmp").unlink(missing_ok=True)
+        # A name of its own: two patches of one project made at once never write the same temporary file.
+        descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix="." + PATCH_FILE + "-", suffix=".tmp")
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(data)
+            os.chmod(temporary, 0o644)  # mkstemp's 0600 would keep the person from opening the patch.
+            os.replace(temporary, target)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
     else:
         target.unlink(missing_ok=True)  # No changes: an older patch must not be mistaken for this one.
     saved, failed = _snapshot_files(authority, experiment_id, changes, snapshots, cancel_check) if pieces else ([], [])
@@ -1128,10 +1149,13 @@ def write_back(authority, experiment_id, *, capsule_id, plan_sha256, branch, fil
         if written != row["blob"]:
             raise WorkspaceExperimentConflict(f"{row['path']} changed while it was written; nothing was branched")
         entries.append(f"{row['mode']} {written}\t{path}\0")
-    index = _root(authority) / _token(experiment_id) / "write-back.index"
+    descriptor, name = tempfile.mkstemp(dir=_root(authority) / _token(experiment_id), prefix=".write-back-",
+                                        suffix=".index")
+    os.close(descriptor)
+    index = Path(name)
     private = {"GIT_INDEX_FILE": str(index)}
     try:
-        index.unlink(missing_ok=True)
+        index.unlink(missing_ok=True)  # git refuses an empty index file; only its unique name is kept.
         git.run("read-tree", plan["head"], env=private)
         git.run("update-index", "-z", "--index-info", data="".join(entries).encode("utf-8"), env=private)
         tree = git.text("write-tree", env=private)

@@ -105,6 +105,15 @@ _MEDIA_TYPES = {
 }
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# Private worker calls carry a token: never through a proxy, never redirected.
+_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 class ComfyApiError(RuntimeError):
     """Base error for private ComfyUI transport and contract failures."""
 
@@ -1209,7 +1218,7 @@ class ComfyPrivateApiClient:
     @contextmanager
     def _open_request(self, request):
         if self.execution_control is None:
-            with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
+            with _LOOPBACK_OPENER.open(request, timeout=self.timeout_seconds) as response:
                 yield response
             return
         control = self.execution_control

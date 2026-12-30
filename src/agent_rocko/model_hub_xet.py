@@ -37,6 +37,7 @@ def try_xet_download(
     hash_prefix,
     emit,
     rejected,
+    deadline: float | None = None,
 ) -> bool:
     def fallback(reason: str) -> bool:
         emit("transport", transport="https", reason=reason)
@@ -44,8 +45,10 @@ def try_xet_download(
 
     if expected_size is None or expected_sha256 is None:
         return fallback("reviewed_size_or_sha256_unavailable")
-    if not 1 <= expected_size <= maximum_bytes:
+    if not 0 <= expected_size <= maximum_bytes:
         raise rejected("Xet size exceeds the reviewed boundary")
+    if expected_size == 0:
+        return fallback("empty_file")
     if re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is None:
         raise rejected("Invalid reviewed SHA-256")
     if not _hf_origin(url):
@@ -55,8 +58,22 @@ def try_xet_download(
         r"/[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*/resolve/([0-9a-fA-F]{40})/(.+)",
         parsed.path,
     )
-    if match is None or parsed.query:
+    if match is None or parsed.query not in {"", "download=true"}:
         return fallback("reviewed_url_not_exact_commit_resolve")
+
+    def remaining() -> float:
+        if deadline is None:
+            return float("inf")
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise rejected("download exceeded its time limit")
+        return left
+
+    # As on the HTTPS path: no ambient proxy and no endpoint override. This is
+    # the isolated download process, so its environment is its own.
+    for name in ("HF_ENDPOINT", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                 "http_proxy", "https_proxy", "all_proxy"):
+        os.environ.pop(name, None)
 
     # Set these before either optional SDK imports its environment settings.
     os.environ.update({
@@ -81,7 +98,7 @@ def try_xet_download(
         return fallback("optional_xet_packages_absent")
 
     metadata = get_hf_file_metadata(
-        url, token=token if token is not None else False, timeout=20
+        url, token=token if token is not None else False, timeout=min(20, remaining())
     )
     if metadata.commit_hash != match.group(1):
         raise rejected("Hub metadata commit differs from the review")
@@ -113,6 +130,7 @@ def try_xet_download(
         def update(self, n=1):
             nonlocal last_progress
             result = super().update(n)
+            remaining()  # Raises once the download's time limit has passed.
             now = time.monotonic()
             if (
                 str(self.desc).endswith(": reconstructing file")
@@ -127,6 +145,7 @@ def try_xet_download(
                 last_progress = now
             return result
 
+    remaining()
     emit("transport", transport="xet", reason="reviewed_xet_metadata_validated")
     xet_get(
         incomplete_path=part,

@@ -128,6 +128,11 @@ def _rpc_id(value: Any) -> str | int:
         raise ValueError("JSON-RPC id must be a string or integer")
     if isinstance(value, str) and (not value or len(value) > 256):
         raise ValueError("JSON-RPC string id is outside its bound")
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:  # A lone surrogate could never be written back in a reply.
+            raise ValueError("JSON-RPC string id is not valid Unicode text") from exc
     return value
 
 
@@ -433,8 +438,10 @@ class AgentRockoAcpServer:
     def _normalize_cwd(self, value: Any) -> Path:
         if not isinstance(value, str) or not value or len(value) > 4096:
             raise ValueError("cwd must be bounded nonempty text")
+        if not Path(value).is_absolute():  # Before abspath, which would resolve it against AR's own folder.
+            raise ValueError("cwd must be an existing absolute directory")
         lexical = Path(os.path.abspath(value))
-        if not lexical.is_absolute() or not lexical.is_dir():
+        if not lexical.is_dir():
             raise ValueError("cwd must be an existing absolute directory")
         resolved = lexical.resolve(strict=True)
         if lexical != resolved:

@@ -66,6 +66,7 @@ POOL_REFRESH_SECONDS = 1.0
 ACCESS_TIME_SAVE_NS = 600 * 10**9
 # cap1: the reason tokens of the automatic capacity's log row.
 RATE_REFUSED, DEMAND_CLEAN_ROUND = "rate_refused", "demand_clean_round"
+_ENDED_CAPSULES = frozenset({"completed", "failed", "cancelled", "archived"})  # agent_graph_contracts' ended states.
 
 
 def effective_model(row):
@@ -120,13 +121,17 @@ def login_home(state_root, row):
     return cli_root(state_root, row)
 
 
-def _login_notes(provider_id, model=None):
+def _login_notes(provider_id, model=None, alias=None):
     """Source332a: why a CLI login (or its route's model, review F2) is held and until when, and its limit facts
-    (Claude's), in plain words."""
+    (Claude's), in plain words. `model` is the name calls are sent with, which a mark is kept under; `alias` is the
+    short name a harness adapter may send instead."""
     try:
         from .account_facts import note
         from .model_route_cooling import held_note
-        found = {"held_note": held_note(provider_id, model), "account_note": note(provider_id)}
+        held = held_note(provider_id, model)
+        if held is None and alias not in (None, model):
+            held = held_note(provider_id, alias)
+        found = {"held_note": held, "account_note": note(provider_id)}
         return {key: value for key, value in found.items() if value}
     except Exception:
         return {}
@@ -603,8 +608,10 @@ class GatewayCliRoutes:
 
     def bind_conversations(self, fabric):
         from .model_route_switching import request_finished
+        # An ended capsule sends no new requests (a paused one is kept by _paused), so its saved choice must not keep
+        # a model the account no longer lists in everyone's pool.
         self.selection_refs = lambda: {c.capsule_id: c.model_route_ref for c in fabric.agent_graph.snapshot().capsules
-                                       if c.model_route_ref}
+                                       if c.model_route_ref and getattr(c, "status", None) not in _ENDED_CAPSULES}
         self.pause_finished = lambda capsule, request: request_finished(fabric, capsule, request)
 
     def remember_pause(self, capsule, request, executor):
@@ -738,7 +745,10 @@ class GatewayCliRoutes:
                           self._login_key(dict(row, profile="worker")) else "")
                 setting = pool.generated_id(row["transport"], model.casefold()) + ("-reviewer" if "/" in account else "")
                 meta = {"route_id": identity, "account": account, "setting_id": setting, "model_key": model.casefold(), "wire_model": model,
-                        "shared_sign_in": accounts[account]["shared_sign_in"], "recommended": False, "listed": False,
+                        # The reviewer sign-in's account is absent once no saved row or preference uses it.
+                        "shared_sign_in": accounts.get(account, {}).get("shared_sign_in") or
+                        f"These models share one {pool.NAMES.get(row['transport'], row['transport'])} sign-in.",
+                        "recommended": False, "listed": False,
                         "primary": primary, "model_slots": self._prefs["slots"].get(setting),
                         "enabled": setting not in self._prefs["disabled"], "aliases": [],
                         "list_note": f"no longer listed by {pool.NAMES[row['transport']]}"}
@@ -1236,8 +1246,10 @@ class GatewayCliRoutes:
                     "context_tokens": row["context_tokens"], "account_access": access,
                     "global_resource_limit": resource_limit,
                     "capacity_state": "not_accepting" if not published else "saturated" if available == 0 else "available",
-                    # Second review S6: by the model the mark is kept under (a default route's adapter model).
-                    **_login_notes(PROVIDERS[row["transport"]], effective_model(row))})
+                    # Second review S6: by the model the mark is kept under (the wire model; a default route's
+                    # adapter model).
+                    **_login_notes(PROVIDERS[row["transport"]], meta.get("wire_model", effective_model(row)),
+                                   effective_model(row))})
             return rows
 
     def configured_model_routes(self, *, include_refused=False):
@@ -1262,6 +1274,9 @@ class GatewayCliRoutes:
         with self._lock:
             self._refresh_pool()
             return {PREFIX + row["id"]: {**{k: self._metadata[row["id"]][k] for k in ("recommended", "shared_sign_in", "list_note")},
+                    # The exact model behind a short name such as "opus". Here, not on the configured rows: those
+                    # follow a strict contract (inference_team_specs) that refuses a field it does not know.
+                    "resolved_model": self._metadata[row["id"]]["model_key"],
                     "last_call": self._last_call.get(self._access_key(row, self._metadata[row["id"]]["model_key"])),
                     "account_access": self._access.get(self._access_key(row, self._metadata[row["id"]]["model_key"]), "not checked yet"),
                     "reasoning_effort": sent_reasoning(row["reasoning_effort"] or None),

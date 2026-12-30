@@ -63,6 +63,12 @@ class BrowserRecipeStore:
         source, har = self._read(har_artifact_id, MAX_CAPTURE_BYTES)
         if source.producer != "browser.control" or source.metadata.get("format") != "har":
             raise ValueError("Choose a HAR artifact exported by Browser tools")
+        exporter = source.metadata.get("owner")
+        # Every Browser export records provenance, so one without an owner (saved
+        # by an older version) is refused. Only a manifest with no provenance at
+        # all, which Browser tools never write, carries no ownership to check.
+        if exporter != _owner(principal) and not (exporter is None and not source.provenance):
+            raise ValueError("Choose a HAR artifact you exported with Browser tools; export it again if it is old")
         log = har.get("log") if isinstance(har, dict) else None
         entries = log.get("entries") if isinstance(log, dict) else None
         if not isinstance(entries, list) or len(entries) > 200:

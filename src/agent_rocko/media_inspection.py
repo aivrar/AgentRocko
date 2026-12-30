@@ -28,7 +28,7 @@ def compile_inspection(plan, executable, source, output, duration, has_audio, ha
         # Input seek/duration bound decoding before measurement. Output -ss/-t
         # alone would discard samples only after the measurement filter.
         args += ["-i", source, "-map", "0:a:0", "-vn", "-sn", "-dn", "-af",
-                 "asetpts=PTS-STARTPTS,ebur128=peak=true:framelog=verbose",
+                 "asetpts=PTS-STARTPTS,ebur128=peak=true:framelog=quiet",
                  "-filter_threads", str(plan.execution["threads"]), "-threads", str(plan.execution["threads"]),
                  "-f", "null", "-"]
     return tuple(args)

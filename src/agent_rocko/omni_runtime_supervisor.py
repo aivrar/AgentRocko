@@ -53,6 +53,22 @@ MINIMAX_MUSIC3_DEFAULT_PORT = 18291
 MAX_MINIMAX_WORKER_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# Private worker calls carry a token: never through a proxy, never redirected.
+_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+_STDLIB_URLOPEN = urllib.request.urlopen
+
+
+def _open_loopback(request, *, timeout: float):
+    if urllib.request.urlopen is not _STDLIB_URLOPEN:  # Replaced transport (tests).
+        return urllib.request.urlopen(request, timeout=timeout)
+    return _LOOPBACK_OPENER.open(request, timeout=timeout)
+
+
 class MiniMaxMusic3Supervisor:
     """Own one single-device MiniMax worker and all of its private state."""
 
@@ -272,7 +288,7 @@ class MiniMaxMusic3Supervisor:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with _open_loopback(request, timeout=timeout) as response:
                 declared = response.headers.get("Content-Length")
                 if declared is not None:
                     try:

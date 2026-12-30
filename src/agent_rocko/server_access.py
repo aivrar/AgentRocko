@@ -68,6 +68,16 @@ def _host(value):
     return value
 
 
+def _interface(value):
+    """One concrete IPv4 network interface; nothing else may reach the listener or the Windows helper."""
+    if not isinstance(value, str):
+        raise ValueError("Choose an IPv4 network interface")
+    address = ipaddress.IPv4Address(value)
+    if address.is_loopback or address.is_unspecified or address.is_multicast:
+        raise ValueError("Select one concrete network interface; the local UI remains on loopback")
+    return str(address)
+
+
 class ServerAccessManager:
     participant_id = "server-network-access"
 
@@ -98,14 +108,16 @@ class ServerAccessManager:
             raise ValueError("Network settings require enabled, listen_address and public_host")
         value = dict(value)
         if value["enabled"]:
-            if not isinstance(value["listen_address"], str):
-                raise ValueError("Choose an IPv4 network interface")
-            address = ipaddress.IPv4Address(value["listen_address"])
-            if address.is_loopback or address.is_unspecified or address.is_multicast:
-                raise ValueError("Select one concrete network interface; the local UI remains on loopback")
+            value["listen_address"] = _interface(value["listen_address"])
             value["public_host"] = _host(value["public_host"])
         elif any(not isinstance(value[k], str) or len(value[k]) > 253 for k in ("listen_address", "public_host")):
             raise ValueError("Network settings contain invalid addresses")
+        else:
+            # Disabled settings are saved and later reach the Windows helper: only an empty field skips its check.
+            if value["listen_address"]:
+                value["listen_address"] = _interface(value["listen_address"])
+            if value["public_host"]:
+                value["public_host"] = _host(value["public_host"])
         return value
 
     def snapshot(self):
@@ -229,22 +241,30 @@ class ServerAccessManager:
         value = self._normalize(value)
         with self._lock:
             if self._closing: raise RuntimeError("The gateway is stopping")
-            if self._windows_lock.locked(): raise RuntimeError("Windows network setup is still in progress")
-            if value == self.config and self.last_error is None and (not value["enabled"] or self._server is not None):
-                return self.snapshot()
-            previous = dict(self.config)
-            self._stop_server()
+            # Held for the whole change, so Windows setup can't start between this check and the new settings.
+            if not self._windows_lock.acquire(blocking=False):
+                raise RuntimeError("Windows network setup is still in progress")
             try:
-                if value["enabled"]: self._start(value)
-                write_document(self.path, value)
-            except Exception:
-                self._stop_server()
-                if previous["enabled"]:
-                    try: self._start(previous)
-                    except Exception as rollback: self.last_error = f"Previous network listener could not resume ({type(rollback).__name__})."
-                raise
-            self.config, self.last_error = value, None
+                return self._configure_locked(value)
+            finally:
+                self._windows_lock.release()
+
+    def _configure_locked(self, value):
+        if value == self.config and self.last_error is None and (not value["enabled"] or self._server is not None):
             return self.snapshot()
+        previous = dict(self.config)
+        self._stop_server()
+        try:
+            if value["enabled"]: self._start(value)
+            write_document(self.path, value)
+        except Exception:
+            self._stop_server()
+            if previous["enabled"]:
+                try: self._start(previous)
+                except Exception as rollback: self.last_error = f"Previous network listener could not resume ({type(rollback).__name__})."
+            raise
+        self.config, self.last_error = value, None
+        return self.snapshot()
 
     def stop(self):
         with self._lock:
@@ -257,10 +277,12 @@ class ServerAccessManager:
         distro = os.environ.get("WSL_DISTRO_NAME")
         if not distro or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", distro):
             raise ValueError("Windows forwarding applies only to this portable WSL distro")
-        config = self.config
+        with self._lock:
+            config, port = dict(self.config), self.port
         if not config["listen_address"] or not config["public_host"]:
             raise ValueError("Configure the network addresses first")
-        listen = str(ipaddress.IPv4Address(config["public_host"]))
+        # These two become arguments of an elevated command, so they are checked again here.
+        listen, connect = _interface(config["public_host"]), _interface(config["listen_address"])
         from .product_source import resolve_product_source_root
         script = resolve_product_source_root() / "packaging/windows/configure_network_access.ps1"
         converted = subprocess.run(["wslpath", "-w", str(script)], capture_output=True, text=True, timeout=3, check=True).stdout.strip()
@@ -270,7 +292,7 @@ class ServerAccessManager:
         state_windows = subprocess.run(["wslpath", "-w", str(state_path)], capture_output=True, text=True, timeout=3, check=True).stdout.strip()
         if not state_windows or '"' in state_windows: raise ValueError("The Windows state path is invalid")
         return {"script": converted, "distro": distro, "listen_address": listen,
-            "connect_address": config["listen_address"], "port": self.port, "owner_id": identity,
+            "connect_address": connect, "port": port, "owner_id": identity,
             "state_path": state_windows, "remove": remove, "requires_windows_admin": True}
 
     def windows_addresses(self):

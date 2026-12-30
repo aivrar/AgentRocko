@@ -76,6 +76,22 @@ from .omni_cold_memory import standalone_cold_memory_estimate, qwen_gptq_publica
 from .log_failure_note import note_failure
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# Private worker calls carry a token: never through a proxy, never redirected.
+_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+_STDLIB_URLOPEN = urllib.request.urlopen
+
+
+def _open_loopback(request, *, timeout: float):
+    if urllib.request.urlopen is not _STDLIB_URLOPEN:  # Replaced transport (tests).
+        return urllib.request.urlopen(request, timeout=timeout)
+    return _LOOPBACK_OPENER.open(request, timeout=timeout)
+
+
 def _variant_identifier(value):
     if isinstance(value, str) and value.startswith("custom:"):
         custom_asset_name(value)
@@ -1086,7 +1102,7 @@ class OmniPrivateWorkerClient:
             },
         )
         try:
-            with urllib.request.urlopen(
+            with _open_loopback(
                 request, timeout=float(timeout_seconds)
             ) as response:
                 declared = response.headers.get("Content-Length")

@@ -253,7 +253,7 @@ def _download_once(
     # authenticated against the current response. Restart these small Hub files.
     if expected_sha256 is None:
         offset = 0
-    if expected_size is not None and offset == expected_size and expected_sha256 is not None:
+    if expected_size is not None and part.exists() and offset == expected_size and expected_sha256 is not None:
         _emit(
             "progress",
             bytes_downloaded=offset,
@@ -414,7 +414,7 @@ def download(
         url, destination, maximum_bytes=maximum_bytes,
         expected_size=expected_size, expected_sha256=expected_sha256,
         token=token, hash_prefix=hash_xet_part, emit=_emit,
-        rejected=DownloadRejected,
+        rejected=DownloadRejected, deadline=deadline,
     ):
         size = destination.stat().st_size
         if verified_digest is None:
@@ -494,7 +494,7 @@ def main(argv: list[str]) -> int:
         maximum = int(argv[4])
         expected_size = None if argv[5] == "-" else int(argv[5])
         expected_sha256 = None if argv[6] == "-" else argv[6]
-        if maximum < 1 or expected_size is not None and not 1 <= expected_size <= maximum:
+        if maximum < 1 or expected_size is not None and not 0 <= expected_size <= maximum:
             raise ValueError("size boundary is invalid")
         if expected_sha256 is not None and (
             len(expected_sha256) != 64

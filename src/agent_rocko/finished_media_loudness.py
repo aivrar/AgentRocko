@@ -82,7 +82,7 @@ def normalization_arguments(arguments, statistics=None, *, offset=0.0, null_outp
     if encoder_headroom_db:
         # Lossy encoding can increase the decoded true peak. This finite guard
         # only lowers the filter ceiling; final decoded measurement still rules.
-        args[index] = re.sub(r'TP=(-?\d+(?:\.\d+)?)',
+        args[index] = re.sub(r'TP=(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)',
             lambda match: f'TP={max(-9, float(match[1]) - encoder_headroom_db):.6f}', args[index], count=1)
     args[index] = _FILTER.sub(lambda match: match.group() + suffix, args[index])
     args[args.index('-loglevel') + 1] = 'info'

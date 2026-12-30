@@ -63,7 +63,7 @@ from .operation_debug_log import OperationDebugLog
 from . import browser_isolated_runtime
 from .browser_download import MAX_DOWNLOAD_BYTES, _download_parent, download_once
 from .browser_capture import MAX_CAPTURE_BYTES, export_har, har_entry, redact_trace
-from .browser_recipes import BrowserRecipeStore
+from .browser_recipes import BrowserRecipeStore, _owner
 from .browser_connection_proxy import BrowserAddressAdmissionError, BrowserConnectionProxy
 from .browser_snapshots import BrowserSnapshotStore
 from .browser_startup import BrowserStartupTrace
@@ -77,7 +77,11 @@ from .browser_codegen import (
     build_script,
     looks_secret_field,
 )
-from .product_artifacts import ProductArtifactError, ProductArtifactStore
+from .product_artifacts import (
+    ProductArtifactConflict,
+    ProductArtifactError,
+    ProductArtifactStore,
+)
 from .resource_contracts import AdmissionClass, ResourceVector
 
 
@@ -532,6 +536,25 @@ _CONTROL_PLANE_PORT_ENV_VARS: tuple[str, ...] = (
 )
 
 
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL_USE = ipaddress.ip_network("64:ff9b:1::/48")
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+
+
+def _effective_address(address):
+    """The IPv4 address an IPv6 transition form really reaches, else the address."""
+    if address.version != 6:
+        return address
+    if address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    if address in _NAT64_LOCAL_USE:
+        # Where the IPv4 address sits depends on the local prefix length.
+        raise BrowserNavigationRejected("browser target uses an unsupported IPv6 translation prefix")
+    if address in _NAT64_WELL_KNOWN or (address in _IPV4_COMPATIBLE and int(address) > 1):
+        return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+    return address
+
+
 def _configured_control_plane_ports(extra_ports: Sequence[int] = ()) -> frozenset[int]:
     ports: set[int] = set(DEFAULT_CONTROL_PLANE_PORTS)
     for env_name in _CONTROL_PLANE_PORT_ENV_VARS:
@@ -675,9 +698,7 @@ class BrowserNavigationPolicy:
                 raise BrowserNavigationRejected(
                     "browser target resolved to an invalid address"
                 ) from exc
-            mapped = getattr(address, "ipv4_mapped", None)
-            if mapped is not None:
-                address = mapped
+            address = _effective_address(address)
             # Connecting to 0.0.0.0 or :: reaches this host, like loopback.
             if (address.is_loopback or address.is_unspecified) and port in self.control_plane_ports:
                 raise BrowserNavigationRejected(
@@ -729,8 +750,7 @@ class BrowserNavigationPolicy:
                     address = ipaddress.ip_address(value)
                 except ValueError as exc:
                     raise BrowserNavigationRejected("browser connection address is invalid") from exc
-                mapped = getattr(address, "ipv4_mapped", None)
-                effective = mapped if mapped is not None else address
+                effective = _effective_address(address)
                 if (effective.is_loopback or effective.is_unspecified) and port in self.control_plane_ports:
                     raise BrowserNavigationRejected(
                         "browser connection cannot target Agent Rocko's local control plane"
@@ -757,9 +777,17 @@ class BrowserNavigationPolicy:
         if not addresses or len(addresses) > MAX_BROWSER_DNS_RESULTS:
             raise BrowserNavigationRejected("private browser target did not resolve safely")
         try:
-            return tuple(dict.fromkeys(str(ipaddress.ip_address(value)) for value in addresses))
+            parsed_addresses = tuple(ipaddress.ip_address(value) for value in addresses)
         except ValueError as exc:
             raise BrowserNavigationRejected("private browser address is invalid") from exc
+        for address in parsed_addresses:
+            effective = _effective_address(address)
+            if effective != address and (effective.is_loopback or effective.is_unspecified) \
+                    and port in self.control_plane_ports:
+                raise BrowserNavigationRejected(
+                    "browser connection cannot target Agent Rocko's local control plane"
+                )
+        return tuple(dict.fromkeys(str(address) for address in parsed_addresses))
 
 
 _SNAPSHOT_JS = r"""
@@ -1207,6 +1235,14 @@ class _PlaywrightSessionDriver:
     ) -> Mapping[str, Any]:
         decision = self._policy.validate(url, policy=policy)
         previous_policy = self._active_policy
+        if (previous_policy == "public" and policy == "private_exact"
+                and str(self._page.url or "about:blank") != "about:blank"):
+            # Unload the public page first: its scripts must never run while the
+            # private endpoint is reachable.
+            try:
+                self._page.goto("about:blank", timeout=min(timeout_ms, 3_000))
+            except Exception as exc:
+                raise BrowserControlDriverFailure("browser navigation failed") from exc
         self._active_policy = policy
         self._connection_proxy.set_policy(policy)
         self._last_blocked = None
@@ -3637,6 +3673,34 @@ class BrowserControlRuntime:
         result["uploaded"] = uploaded
         return result
 
+    def _store_export(
+        self, context: ApplicationServiceContext, content: bytes, *,
+        media_type: str, metadata: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Save exported browser bytes, recording which principal exported them."""
+        owner = _owner(self._owner_id(context))
+        try:
+            return self.artifact_store.put_bytes(
+                content, media_type=media_type, producer="browser.control",
+                provenance={"capability_id": "browser.control",
+                            "principal_id": context.principal.principal_id},
+                metadata={**metadata, "owner": owner},
+            ).as_dict()
+        except ProductArtifactConflict as conflict:
+            if str(conflict) != "content already exists with different immutable metadata":
+                raise
+        # Equal bytes were saved before. The first manifest stays immutable, so
+        # ownership does not move; never echo another exporter's identity.
+        value = self.artifact_store.verify(
+            "sha256:" + hashlib.sha256(content).hexdigest()
+        ).as_dict()
+        if (value.get("metadata") or {}).get("owner") != owner:
+            value["metadata"] = {key: item for key, item in (value.get("metadata") or {}).items()
+                                 if key != "owner"}
+            value["provenance"] = {key: item for key, item in (value.get("provenance") or {}).items()
+                                   if key != "principal_id"}
+        return value
+
     def download(
         self, context: ApplicationServiceContext, *, session_id: str,
         reference: str, max_bytes: int, timeout_seconds: int,
@@ -3649,11 +3713,10 @@ class BrowserControlRuntime:
             raise BrowserControlDriverFailure("Downloaded content exceeded its artifact bound")
         if not content:
             raise BrowserControlInvalidRequest("The download was empty; no artifact was saved")
-        manifest = self.artifact_store.put_bytes(
-            content, media_type="application/octet-stream", producer="browser.control",
-            provenance={"capability_id": "browser.control"}, metadata={"format": "download"},
+        artifact = self._store_export(
+            context, content, media_type="application/octet-stream", metadata={"format": "download"},
         )
-        return {"schema_version": 1, "artifact": manifest.as_dict(), "filename": result["filename"],
+        return {"schema_version": 1, "artifact": artifact, "filename": result["filename"],
                 "refs_invalidated": True, "content_exposed_as_path": False}
 
     def capture_export(
@@ -3667,12 +3730,11 @@ class BrowserControlRuntime:
             raise BrowserControlDriverFailure("Browser capture exceeded its export bound")
         format_name = "har" if action == "har.export" else "trace"
         media_type = "application/json" if format_name == "har" else "application/zip"
-        manifest = self.artifact_store.put_bytes(
-            value, media_type=media_type, producer="browser.control",
-            provenance={"capability_id": "browser.control"},
+        artifact = self._store_export(
+            context, value, media_type=media_type,
             metadata={"format": format_name, "redacted": True},
         )
-        return {"schema_version": 1, "artifact": manifest.as_dict(), "format": format_name,
+        return {"schema_version": 1, "artifact": artifact, "format": format_name,
                 "redacted": True, "content_exposed_as_path": False}
 
     def codegen_export(
@@ -3696,11 +3758,10 @@ class BrowserControlRuntime:
             recorded_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         )
         media_type, extension = CODEGEN_FORMATS[format]
-        manifest = self.artifact_store.put_bytes(
+        artifact = self._store_export(
+            context,
             script.encode("utf-8"),
             media_type=media_type,
-            producer="browser.control",
-            provenance={"capability_id": "browser.control"},
             metadata={"format": format, "extension": extension, "actions": len(actions)},
         )
         self._emit(
@@ -3708,14 +3769,14 @@ class BrowserControlRuntime:
             outcome="success",
             details={
                 "session_id": session_id,
-                "artifact_id": manifest.artifact_id,
+                "artifact_id": artifact["artifact_id"],
                 "format": format,
                 "actions": len(actions),
             },
         )
         return {
             "schema_version": BROWSER_CONTROL_SCHEMA_VERSION,
-            "artifact": manifest.as_dict(),
+            "artifact": artifact,
             "format": format,
             "actions": len(actions),
             "actions_dropped": int(recorded.get("actions_dropped") or 0),

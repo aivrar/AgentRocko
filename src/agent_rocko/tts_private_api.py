@@ -876,7 +876,7 @@ class TtsPrivateApiClient:
         if (
             normalized_job_id != job_id
             or value.get("status") != "submitted"
-            or value.get("model") != "vibevoice"
+            or value.get("model") != model
         ):
             raise TtsPrivateApiError(
                 "TTS VibeVoice successful response did not match the submission",
