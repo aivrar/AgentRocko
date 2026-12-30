@@ -595,11 +595,30 @@ class CopyRetirement:
 
     participant_id = 'project-copy-retirement'
 
-    def __init__(self, fabric, native_runner=None):
+    def __init__(self, fabric, native_runner=None, *, post_serve_delay=0.0):
         self.fabric = fabric
         self.native_runner = native_runner
         self._stopping = threading.Event()
+        self._serving = threading.Event()
+        self._serving.set()
+        self._nudge = threading.Event()
+        self._held = False
+        self._fallback_seconds = 120.0
+        self.post_serve_delay = float(post_serve_delay)
         self._thread = None
+
+    def hold(self, fallback_seconds=120.0, *, post_serve_delay=None):
+        """Before start(): no retirement scan until serving() is called, or `fallback_seconds` pass."""
+        self._held = True
+        self._fallback_seconds = float(fallback_seconds)
+        if post_serve_delay is not None:
+            self.post_serve_delay = float(post_serve_delay)
+        self._serving.clear()
+
+    def serving(self):
+        """AR's listener serves now; the background pass may start after post_serve_delay."""
+        self._serving.set()
+        self._nudge.set()
 
     def start(self):
         authority = self.fabric.workspace_experiments
@@ -607,6 +626,18 @@ class CopyRetirement:
                                                                   native_runner=self.native_runner)
         self._thread = threading.Thread(target=self._run, name='ar-copy-retirement', daemon=True)
         self._thread.start()
+
+    def _wait_before_pass(self):
+        if self._held:
+            deadline = time.monotonic() + self._fallback_seconds
+            while not (self._stopping.is_set() or self._serving.is_set()):
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self._nudge.wait(min(left, 1.0))
+                self._nudge.clear()
+        if not self._stopping.is_set() and self.post_serve_delay > 0:
+            self._stopping.wait(self.post_serve_delay)
 
     def _wait(self):
         """Yield to running work (a chat, workflow, build or media job), as the routing pass does; a stop ends it."""
@@ -616,6 +647,9 @@ class CopyRetirement:
 
     def _run(self):
         try:
+            self._wait_before_pass()
+            if self._stopping.is_set():
+                return
             retire_idle_copies(self.fabric, cancel_check=self._stopping.is_set, wait=self._wait,
                                native_runner=self.native_runner)
         except WorkspaceExperimentCancellationError:
@@ -627,17 +661,21 @@ class CopyRetirement:
 
     def stop(self):
         self._stopping.set()
+        self._serving.set()
+        self._nudge.set()
         if self._thread is not None:
             self._thread.join()
         return {'project_copy_retirement_stopped': True}
 
 
-def start_copy_retirement(fabric, native_runner=None):
+def start_copy_retirement(fabric, native_runner=None, *, hold=False, post_serve_delay=0.0):
     """Once AR serves: let creations make room at the limit and run one pass in the background. Returns the shutdown
     participant, or None when this AR has no project copies. native_runner: as retire_idle_copies."""
     if getattr(fabric, 'workspace_experiments', None) is None or getattr(fabric, 'resource_broker', None) is None:
         return None
-    retirement = CopyRetirement(fabric, native_runner)
+    retirement = CopyRetirement(fabric, native_runner, post_serve_delay=post_serve_delay)
+    if hold:
+        retirement.hold(post_serve_delay=post_serve_delay)
     retirement.start()
     return retirement
 

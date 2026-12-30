@@ -2043,6 +2043,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         native_component_service = None
         native_cli_updates = None
         account_startup = None
+        copy_retirement = None
         first_page = threading.Event()
         runtime_update_jobs = None
         python_environment_follow = None  # Baby step 8 (F13/F14)
@@ -3664,7 +3665,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 # A1 fix 7: a shutdown participant, as the Python follow is, so a pass ends at a safe point.
                 from .workspace_copy_retirement import start_copy_retirement
                 # c2fix: with the host test runner, as the remove action has it, so a copy with test runs is removed.
-                copy_retirement = start_copy_retirement(orchestrator_fabric, native_runner=workspace_native_runner)
+                copy_retirement = start_copy_retirement(
+                    orchestrator_fabric,
+                    native_runner=workspace_native_runner,
+                    hold=True,
+                    post_serve_delay=60.0,
+                )
                 if copy_retirement is not None:
                     participants = (copy_retirement, *participants)
             # storage-engine rework 3: a running storage check, preview or cleanup ends at a safe point at shutdown
@@ -3707,6 +3713,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 log_index.ready()  # Source342a (X1): AR serves from here; the log index may begin its passes.
             if self_index_monitor is not None:
                 self_index_monitor.serving()  # The same point; the implementation index opens after its settle.
+            if copy_retirement is not None:
+                copy_retirement.serving()  # Stagger idle project-copy scan past cold-boot reads.
             if workflow_runtime is not None:
                 workflow_runtime.serving()  # The same point; the historical workflow scan may begin.
             if schedule_dispatch_service is not None:

@@ -2184,7 +2184,7 @@ class ObservabilityAuthority:
                         (event.source_id,),
                     ).fetchone() is None:
                         raise KeyError("collector is not registered")
-                    tables = self._segments.attach_existing(connection)
+                    tables = self._segments.attach_existing(connection, read_only=True)
                     existing = None
                     for index, table in enumerate(reversed(tables)):
                         if index > 0 and not self._frozen_may_contain(connection, table, keys):
@@ -2986,19 +2986,26 @@ class ObservabilityAuthority:
         for name, value in normalized_identities.items():
             clauses.append(f"{name}=?")
             parameters.append(value)
-        with self._connection() as connection:
-            connection.execute('BEGIN')
-            tables = self._segments.attach_existing(connection)
-            rows = []
-            for table in tables:
-                rows.extend(connection.execute(
-                    f"SELECT * FROM {table}.observability_events WHERE "
-                    + " AND ".join(clauses) + " ORDER BY sequence LIMIT ?",
-                    [*parameters, limit + 1 - len(rows)],
-                ).fetchall())
-                if len(rows) > limit:
-                    break
-            generation = self._segments.generation(connection)
+        def read() -> tuple[list[sqlite3.Row], str]:
+            with self._connection() as connection:
+                connection.execute('BEGIN DEFERRED')
+                try:
+                    tables = self._segments.attach_existing(connection, read_only=True)
+                    found = []
+                    for table in tables:
+                        found.extend(connection.execute(
+                            f"SELECT * FROM {table}.observability_events WHERE "
+                            + " AND ".join(clauses) + " ORDER BY sequence LIMIT ?",
+                            [*parameters, limit + 1 - len(found)],
+                        ).fetchall())
+                        if len(found) > limit:
+                            break
+                    return found, self._segments.generation(connection)
+                finally:
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+
+        rows, generation = self._read_retrying(read)
         has_more = len(rows) > limit
         accepted = rows[:limit]
         events = [self._event_from_row(row) for row in accepted]
@@ -3203,39 +3210,62 @@ class ObservabilityAuthority:
             if since_ns is None
             else _positive(since_ns, "since_ns", maximum=2**63 - 1)
         )
-        with self._connection() as connection:
-            connection.execute('BEGIN')
-            tables = self._segments.attach_existing(connection)
-            total, domain_rows, rows = 0, [], []
-            for table in reversed(tables):
-                total += int(connection.execute(
-                    f"SELECT COUNT(*) FROM {table}.observability_events"
-                ).fetchone()[0])
-                # One time-index lookup: a segment with nothing recent is not read further.
-                newest = connection.execute(
-                    f"SELECT MAX(occurred_at_ns) FROM {table}.observability_events"
-                ).fetchone()[0]
-                if newest is None or newest < since:
-                    continue
-                # Unary + keeps SQLite on the time range instead of walking the whole
-                # table in domain or sequence order.
-                domain_rows.extend(connection.execute(
-                    f"SELECT domain,outcome,COUNT(*) AS amount FROM {table}.observability_events "
-                    "WHERE occurred_at_ns>=? GROUP BY +domain,+outcome ORDER BY +domain,+outcome",
-                    (since,),
-                ).fetchall())
-                if len(rows) <= MAX_OBSERVABILITY_SUMMARY_SCAN:
-                    # The newest matching sequences come from the time index alone; only
-                    # those rows are then read.
-                    rows.extend(connection.execute(
-                        f"SELECT * FROM {table}.observability_events WHERE sequence IN ("
-                        f"SELECT sequence FROM {table}.observability_events WHERE occurred_at_ns>=? "
-                        "ORDER BY +sequence DESC LIMIT ?) ORDER BY sequence DESC",
-                        (since, MAX_OBSERVABILITY_SUMMARY_SCAN + 1 - len(rows)),
-                    ).fetchall())
-            storage = self._segments.storage(connection, tables, self.max_events)
-            self._observe_capacity(storage)
-            generation = self._segments.generation(connection)
+        def read() -> tuple[int, list[sqlite3.Row], list[sqlite3.Row], dict[str, Any], str]:
+            with self._connection() as connection:
+                connection.execute('BEGIN DEFERRED')
+                try:
+                    tables = self._segments.attach_existing(connection, read_only=True)
+                    segment_total = 0
+                    if len(tables) > 1:
+                        segment_total = int(connection.execute(
+                            "SELECT COALESCE(SUM(event_count), 0) FROM main.observability_segments"
+                        ).fetchone()[0])
+                    if len(tables) > 1 or self._segments.bytes_used(connection, "main") > 16 * 1024 * 1024:
+                        first = connection.execute(
+                            "SELECT sequence FROM main.observability_events ORDER BY sequence ASC LIMIT 1"
+                        ).fetchone()
+                        last = connection.execute(
+                            "SELECT sequence FROM main.observability_events ORDER BY sequence DESC LIMIT 1"
+                        ).fetchone()
+                        main_total = 0 if first is None or last is None else int(last[0]) - int(first[0]) + 1
+                    else:
+                        main_total = int(connection.execute(
+                            "SELECT COUNT(*) FROM main.observability_events"
+                        ).fetchone()[0])
+                    total = main_total + segment_total
+                    domain_rows, rows = [], []
+                    for table in reversed(tables):
+                        # One time-index lookup: a segment with nothing recent is not read further.
+                        newest = connection.execute(
+                            f"SELECT MAX(occurred_at_ns) FROM {table}.observability_events"
+                        ).fetchone()[0]
+                        if newest is None or newest < since:
+                            continue
+                        # Unary + keeps SQLite on the time range instead of walking the whole
+                        # table in domain or sequence order.
+                        domain_rows.extend(connection.execute(
+                            f"SELECT domain,outcome,COUNT(*) AS amount FROM {table}.observability_events "
+                            "WHERE occurred_at_ns>=? GROUP BY +domain,+outcome ORDER BY +domain,+outcome",
+                            (since,),
+                        ).fetchall())
+                        if len(rows) <= MAX_OBSERVABILITY_SUMMARY_SCAN:
+                            # The newest matching sequences come from the time index alone; only
+                            # those rows are then read.
+                            rows.extend(connection.execute(
+                                f"SELECT * FROM {table}.observability_events WHERE sequence IN ("
+                                f"SELECT sequence FROM {table}.observability_events WHERE occurred_at_ns>=? "
+                                "ORDER BY +sequence DESC LIMIT ?) ORDER BY sequence DESC",
+                                (since, MAX_OBSERVABILITY_SUMMARY_SCAN + 1 - len(rows)),
+                            ).fetchall())
+                    storage = self._segments.storage(connection, tables, self.max_events)
+                    generation = self._segments.generation(connection)
+                    return total, domain_rows, rows, storage, generation
+                finally:
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+
+        total, domain_rows, rows, storage, generation = self._read_retrying(read)
+        self._observe_capacity(storage)
         summary_truncated = len(rows) > MAX_OBSERVABILITY_SUMMARY_SCAN
         rows = rows[:MAX_OBSERVABILITY_SUMMARY_SCAN]
         by_domain: dict[str, dict[str, int]] = {}
@@ -3297,10 +3327,17 @@ class ObservabilityAuthority:
 
     def storage(self) -> dict[str, Any]:
         """Bounded capacity observation without scanning historical event rows."""
-        with self._connection() as connection:
-            connection.execute('BEGIN')
-            tables = self._segments.attach_existing(connection)
-            storage = self._segments.storage(connection, tables, self.max_events)
+        def read() -> dict[str, Any]:
+            with self._connection() as connection:
+                connection.execute('BEGIN DEFERRED')
+                try:
+                    tables = self._segments.attach_existing(connection, read_only=True)
+                    return self._segments.storage(connection, tables, self.max_events)
+                finally:
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+
+        storage = self._read_retrying(read)
         self._observe_capacity(storage)
         return storage
 
@@ -4354,6 +4391,12 @@ def _application_error(error: BaseException) -> ApplicationServiceError:
     if isinstance(error, (TypeError, ValueError)):
         return ApplicationServiceError(
             "observability.invalid_request", str(error), status=400
+        )
+    if _sqlite_busy(error):
+        return ApplicationServiceError(
+            "observability.unavailable",
+            "Observability store is temporarily busy; retry shortly",
+            status=503,
         )
     if isinstance(error, (ObservabilityError, OperationDebugLogReadError, OSError)):
         return ApplicationServiceError(

@@ -30,7 +30,7 @@
 
   <p>
     <a href="https://agentrocko.com/#launch-film">
-      <img src="docs/assets/launch-film-poster.jpg" alt="Watch the Agent Rocko Launch Film (6:33) — Local inference & training, 11 MIT Canvas apps, multi-agent swarms" width="760" />
+      <img src="docs/assets/launch-film-poster.jpg" alt="Watch the Agent Rocko Launch Film (6:33) — Local inference & training, 12 official MIT Canvas apps, multi-agent swarms" width="760" />
     </a><br />
     <sub><a href="https://agentrocko.com/#launch-film"><strong>Play inline at agentrocko.com/#launch-film</strong></a> · <a href="https://github.com/aivrar/AgentRocko/releases/latest"><strong>Download 1080p 60 fps Master (.mp4)</strong></a></sub>
   </p>
@@ -75,61 +75,61 @@ Install any app directly from **Apps → Discover** inside Agent Rocko (or searc
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-app-manager"><img src="https://raw.githubusercontent.com/aivrar/rocko-app-manager/main/docs/assets/hero.png" alt="Rocko App Manager" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-app-manager">Rocko App Manager</a></strong> (<code>v1.2.2</code>) · <a href="https://github.com/aivrar/rocko-app-manager/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-app-manager/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-app-manager">Rocko App Manager</a></strong> (<code>v1.2.3</code>) · <a href="https://github.com/aivrar/rocko-app-manager/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-app-manager/releases/latest">Release</a>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-daw"><img src="https://raw.githubusercontent.com/aivrar/rocko-daw/main/docs/assets/hero.png" alt="Rocko DAW" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-daw">Rocko DAW</a></strong> (<code>v0.4.1</code>) · <a href="https://github.com/aivrar/rocko-daw/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-daw/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-daw">Rocko DAW</a></strong> (<code>v0.4.2</code>) · <a href="https://github.com/aivrar/rocko-daw/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-daw/releases/latest">Release</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-3d-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-3d-studio/main/docs/assets/hero.png" alt="Rocko 3D Studio" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-3d-studio">Rocko 3D Studio</a></strong> (<code>v0.4.2</code>) · <a href="https://github.com/aivrar/rocko-3d-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-3d-studio/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-3d-studio">Rocko 3D Studio</a></strong> (<code>v0.4.3</code>) · <a href="https://github.com/aivrar/rocko-3d-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-3d-studio/releases/latest">Release</a>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-game-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-game-studio/main/docs/assets/hero.png" alt="Rocko Game Studio" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-game-studio">Rocko Game Studio</a></strong> (<code>v0.3.3</code>) · <a href="https://github.com/aivrar/rocko-game-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-game-studio/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-game-studio">Rocko Game Studio</a></strong> (<code>v0.3.4</code>) · <a href="https://github.com/aivrar/rocko-game-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-game-studio/releases/latest">Release</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-cad-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-cad-studio/main/docs/assets/hero.png" alt="Rocko CAD Studio" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-cad-studio">Rocko CAD Studio</a></strong> (<code>v0.3.1</code>) · <a href="https://github.com/aivrar/rocko-cad-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-cad-studio/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-cad-studio">Rocko CAD Studio</a></strong> (<code>v0.3.3</code>) · <a href="https://github.com/aivrar/rocko-cad-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-cad-studio/releases/latest">Release</a>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-motion-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-motion-studio/main/docs/assets/hero.png" alt="Rocko Motion Studio" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-motion-studio">Rocko Motion Studio</a></strong> (<code>v0.3.3</code>) · <a href="https://github.com/aivrar/rocko-motion-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-motion-studio/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-motion-studio">Rocko Motion Studio</a></strong> (<code>v0.3.5</code>) · <a href="https://github.com/aivrar/rocko-motion-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-motion-studio/releases/latest">Release</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-code-ide"><img src="https://raw.githubusercontent.com/aivrar/rocko-code-ide/main/docs/assets/hero.png" alt="Rocko Code IDE" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-code-ide">Rocko Code IDE</a></strong> (<code>v0.1.2</code>) · <a href="https://github.com/aivrar/rocko-code-ide/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-code-ide/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-code-ide">Rocko Code IDE</a></strong> (<code>v0.1.4</code>) · <a href="https://github.com/aivrar/rocko-code-ide/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-code-ide/releases/latest">Release</a>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-lora-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-lora-studio/main/docs/assets/hero.png" alt="Rocko LoRA Studio" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-lora-studio">Rocko LoRA Studio</a></strong> (<code>v0.2.1</code>) · <a href="https://github.com/aivrar/rocko-lora-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-lora-studio/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-lora-studio">Rocko LoRA Studio</a></strong> (<code>v0.2.3</code>) · <a href="https://github.com/aivrar/rocko-lora-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-lora-studio/releases/latest">Release</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-talking-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-talking-studio/main/docs/assets/hero.png" alt="Rocko Talking Studio" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-talking-studio">Rocko Talking Studio</a></strong> (<code>v0.3.1</code>) · <a href="https://github.com/aivrar/rocko-talking-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-talking-studio/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-talking-studio">Rocko Talking Studio</a></strong> (<code>v0.3.2</code>) · <a href="https://github.com/aivrar/rocko-talking-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-talking-studio/releases/latest">Release</a>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-torrent"><img src="https://raw.githubusercontent.com/aivrar/rocko-torrent/main/docs/assets/hero.png" alt="Rocko Torrent" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-torrent">Rocko Torrent</a></strong> (<code>v0.1.4</code>) · <a href="https://github.com/aivrar/rocko-torrent/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-torrent/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-torrent">Rocko Torrent</a></strong> (<code>v0.1.5</code>) · <a href="https://github.com/aivrar/rocko-torrent/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-torrent/releases/latest">Release</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-train-studio"><img src="https://raw.githubusercontent.com/aivrar/rocko-train-studio/main/docs/assets/hero.png" alt="Rocko Train Studio" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-train-studio">Rocko Train Studio</a></strong> (<code>v0.2.3</code>) · <a href="https://github.com/aivrar/rocko-train-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-train-studio/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-train-studio">Rocko Train Studio</a></strong> (<code>v0.2.4</code>) · <a href="https://github.com/aivrar/rocko-train-studio/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-train-studio/releases/latest">Release</a>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/aivrar/rocko-model-arena"><img src="https://raw.githubusercontent.com/aivrar/rocko-model-arena/main/docs/assets/hero.png" alt="Rocko Model Arena" width="440" /></a><br />
-      <strong><a href="https://github.com/aivrar/rocko-model-arena">Rocko Model Arena</a></strong> (<code>v0.1.0</code>) · <a href="https://github.com/aivrar/rocko-model-arena/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-model-arena/releases/latest">Release</a>
+      <strong><a href="https://github.com/aivrar/rocko-model-arena">Rocko Model Arena</a></strong> (<code>v0.1.1</code>) · <a href="https://github.com/aivrar/rocko-model-arena/wiki">Wiki</a> · <a href="https://github.com/aivrar/rocko-model-arena/releases/latest">Release</a>
     </td>
   </tr>
   <tr>
@@ -143,18 +143,18 @@ Install any app directly from **Apps → Discover** inside Agent Rocko (or searc
 
 | App | Version | What it does | Links |
 | --- | --- | --- | --- |
-| **Rocko App Manager** | `v1.2.2` | Official starter hub & visual App Builder — pin apps, wrap GitHub repos, and generate validated `rocko-app.json` blueprints | [Repo](https://github.com/aivrar/rocko-app-manager) · [Wiki](https://github.com/aivrar/rocko-app-manager/wiki) · [Release](https://github.com/aivrar/rocko-app-manager/releases/latest) |
-| **Rocko DAW** | `v0.4.1` | Pro hardware-style AI-native multi-track DAW with tactile piano roll, live stereo oscilloscope & FFT, LED VU meters, per-track FX rack, deterministic 44.1 kHz game SFX synthesis, 1-click FluidSynth + SoundFont WAV render, live Overtone 48 kHz mastering (auto-reusing Core's pack), and ACE-Step 1.5 render bridge | [Repo](https://github.com/aivrar/rocko-daw) · [Wiki](https://github.com/aivrar/rocko-daw/wiki) · [Release](https://github.com/aivrar/rocko-daw/releases/latest) |
-| **Rocko 3D Studio** | `v0.4.2` | 3D Asset Factory — WebGL2 Cook-Torrance PBR studio viewport, 1-click shared `ashen_core` offscreen 3D rendering, opt-in 1-click isolated installers for `TRELLIS.2`, `TripoSR`, `UniRig`, `Hunyuan3D-2`, `HY-Motion-1.0`, and `nerfstudio`, plus procedural multi-PBR meshes (incl. 7,588-tri *Valkyrie MK-IV Recon Drone*) | [Repo](https://github.com/aivrar/rocko-3d-studio) · [Wiki](https://github.com/aivrar/rocko-3d-studio/wiki) · [Release](https://github.com/aivrar/rocko-3d-studio/releases/latest) |
-| **Rocko Game Studio** | `v0.3.3` | Co-driven 2D & 3D playable game workbench — 1-click opt-in installs for JS packs (`three`, `playcanvas`, `phaser`, `@dimforge/rapier3d-compat`, `@gelatin/engine`, `@rigby2d/pixi-js` — zero `npm` required via SRI SHA-512 tarballs), Godot 4 (`4.8-stable` SHA-512 verified + headless run), and shared Raea (`v0.2.0` live TSX GPU MP4 render), plus portable HTML5 game export | [Repo](https://github.com/aivrar/rocko-game-studio) · [Wiki](https://github.com/aivrar/rocko-game-studio/wiki) · [Release](https://github.com/aivrar/rocko-game-studio/releases/latest) |
-| **Rocko CAD Studio** | `v0.3.1` | Code-first parametric mechanical CAD & 3D printing workbench — anodized CNC 3D viewport with ASME dimensions, watertight manifold assemblies (incl. `planetary_flange` CNC Gearbox Housing), 1-click CadQuery `2.8.0` (`cadquery_execute`), OpenSCAD `2021.01` AppImage (`openscad_render`), and FreeCAD installers, plus binary STL/OBJ export | [Repo](https://github.com/aivrar/rocko-cad-studio) · [Wiki](https://github.com/aivrar/rocko-cad-studio/wiki) · [Release](https://github.com/aivrar/rocko-cad-studio/releases/latest) |
-| **Rocko Motion Studio** | `v0.3.3` | Code-first 60 FPS motion graphics, explainers & launch video workbench — 1-click opt-in external renderers & live `render_execute` for shared `raea` (`v0.2.0`) and `ashen_core`, `openmontage`, and `bloodshot` (with private LGPL FFmpeg 8.1 libs), beat-synced timeline, Brand Kits, standalone HTML export, and VME handoff | [Repo](https://github.com/aivrar/rocko-motion-studio) · [Wiki](https://github.com/aivrar/rocko-motion-studio/wiki) · [Release](https://github.com/aivrar/rocko-motion-studio/releases/latest) |
-| **Rocko Code IDE** | `v0.1.2` | VS Code-inspired co-driven codebase workbench for humans and orchestrators/workers — live unified & split diffs, optimistic SHA-256 locking, local Git, diagnostics, bounded runner, and Stage 2 MIT OpenVSCode Server status | [Repo](https://github.com/aivrar/rocko-code-ide) · [Wiki](https://github.com/aivrar/rocko-code-ide/wiki) · [Release](https://github.com/aivrar/rocko-code-ide/releases/latest) |
-| **Rocko LoRA Studio** | `v0.2.1` | Next-gen image & video LoRA training studio (`FLUX.2`, `Wan 2.2`, `Qwen-Image`, `LTX-Video`, `HunyuanVideo`, `Z-Image Turbo`, plus `Flux`, `Wan 2.1`, and `SDXL`) with 1-click isolated `ostris/ai-toolkit` installer, dataset captioning, and GPU jobs | [Repo](https://github.com/aivrar/rocko-lora-studio) · [Wiki](https://github.com/aivrar/rocko-lora-studio/wiki) · [Release](https://github.com/aivrar/rocko-lora-studio/releases/latest) |
-| **Rocko Model Arena** | `v0.1.0` | Zero-dependency blind side-by-side AI evaluation lab inside Canvas — shuffled response cards with unique-word diff highlights, deterministic local Elo leaderboard (base 1500, K=32), latency/tok/s tracking, and 1-click Markdown/JSON scorecard exports (`requirements: []`) | [Repo](https://github.com/aivrar/rocko-model-arena) · [Wiki](https://github.com/aivrar/rocko-model-arena/wiki) · [Release](https://github.com/aivrar/rocko-model-arena/releases/latest) |
-| **Rocko Talking Studio** | `v0.3.1` | Audio-driven lip-sync & portrait expression studio with 1-click isolated `MuseTalk` & `LivePortrait` runtime installers, TTS integration, and VME handoff | [Repo](https://github.com/aivrar/rocko-talking-studio) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) |
-| **Rocko Torrent** | `v0.1.4` | BitTorrent & open-weight AI model downloader with multi-source search (PirateFace, NostrFace, AcademicTorrents, Internet Archive, Torznab), magnet/`.torrent` support, optional seeding, SHA-256 verification, and post-download static GGUF safety scanning | [Repo](https://github.com/aivrar/rocko-torrent) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
-| **Rocko Train Studio** | `v0.2.3` | Full-spectrum local model & adapter trainer (live GPU-proven LLM LoRA plus starter catalog recipes for VLM, `FLUX.2`, `Wan 2.2`, `LTX-Video`, `Kokoro-82M`, `ACE-Step 1.5`, `Whisper`, embeddings, and `AnyFlow` distillation) with static GGUF safety checks & GGUF LoRA export | [Repo](https://github.com/aivrar/rocko-train-studio) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) |
+| **Rocko App Manager** | `v1.2.3` | Official starter hub & visual App Builder — pin apps, wrap GitHub repos, and generate validated `rocko-app.json` blueprints | [Repo](https://github.com/aivrar/rocko-app-manager) · [Wiki](https://github.com/aivrar/rocko-app-manager/wiki) · [Release](https://github.com/aivrar/rocko-app-manager/releases/latest) |
+| **Rocko DAW** | `v0.4.2` | Pro hardware-style AI-native multi-track DAW with tactile piano roll, live stereo oscilloscope & FFT, LED VU meters, per-track FX rack, deterministic 44.1 kHz game SFX synthesis, 1-click FluidSynth + SoundFont WAV render, live Overtone 48 kHz mastering (auto-reusing Core's pack), and ACE-Step 1.5 render bridge | [Repo](https://github.com/aivrar/rocko-daw) · [Wiki](https://github.com/aivrar/rocko-daw/wiki) · [Release](https://github.com/aivrar/rocko-daw/releases/latest) |
+| **Rocko 3D Studio** | `v0.4.3` | 3D Asset Factory — WebGL2 Cook-Torrance PBR studio viewport, 1-click shared `ashen_core` offscreen 3D rendering, opt-in 1-click isolated installers for `TRELLIS.2`, `TripoSR`, `UniRig`, `Hunyuan3D-2`, `HY-Motion-1.0`, and `nerfstudio`, plus procedural multi-PBR meshes (incl. 7,588-tri *Valkyrie MK-IV Recon Drone*) | [Repo](https://github.com/aivrar/rocko-3d-studio) · [Wiki](https://github.com/aivrar/rocko-3d-studio/wiki) · [Release](https://github.com/aivrar/rocko-3d-studio/releases/latest) |
+| **Rocko Game Studio** | `v0.3.4` | Co-driven 2D & 3D playable game workbench — 1-click opt-in installs for JS packs (`three`, `playcanvas`, `phaser`, `@dimforge/rapier3d-compat`, `@gelatin/engine`, `@rigby2d/pixi-js` — zero `npm` required via SRI SHA-512 tarballs), Godot 4 (`4.8-stable` SHA-512 verified + headless run), and shared Raea (`v0.2.0` live TSX GPU MP4 render), plus portable HTML5 game export | [Repo](https://github.com/aivrar/rocko-game-studio) · [Wiki](https://github.com/aivrar/rocko-game-studio/wiki) · [Release](https://github.com/aivrar/rocko-game-studio/releases/latest) |
+| **Rocko CAD Studio** | `v0.3.3` | Code-first parametric mechanical CAD & 3D printing workbench — anodized CNC 3D viewport with ASME dimensions, watertight manifold assemblies (incl. `planetary_flange` CNC Gearbox Housing), 1-click CadQuery `2.8.0` (`cadquery_execute`), OpenSCAD `2021.01` AppImage (`openscad_render`), and FreeCAD installers, plus binary STL/OBJ export | [Repo](https://github.com/aivrar/rocko-cad-studio) · [Wiki](https://github.com/aivrar/rocko-cad-studio/wiki) · [Release](https://github.com/aivrar/rocko-cad-studio/releases/latest) |
+| **Rocko Motion Studio** | `v0.3.5` | Code-first 60 FPS motion graphics, explainers & launch video workbench — 1-click opt-in external renderers & live `render_execute` for shared `raea` (`v0.2.0`) and `ashen_core`, `openmontage`, and `bloodshot` (with private LGPL FFmpeg 8.1 libs), beat-synced timeline, Brand Kits, standalone HTML export, and VME handoff | [Repo](https://github.com/aivrar/rocko-motion-studio) · [Wiki](https://github.com/aivrar/rocko-motion-studio/wiki) · [Release](https://github.com/aivrar/rocko-motion-studio/releases/latest) |
+| **Rocko Code IDE** | `v0.1.4` | VS Code-inspired co-driven codebase workbench for humans and orchestrators/workers — live unified & split diffs, optimistic SHA-256 locking, local Git, diagnostics, bounded runner, and Stage 2 MIT OpenVSCode Server status | [Repo](https://github.com/aivrar/rocko-code-ide) · [Wiki](https://github.com/aivrar/rocko-code-ide/wiki) · [Release](https://github.com/aivrar/rocko-code-ide/releases/latest) |
+| **Rocko LoRA Studio** | `v0.2.3` | Next-gen image & video LoRA training studio (`FLUX.2`, `Wan 2.2`, `Qwen-Image`, `LTX-Video`, `HunyuanVideo`, `Z-Image Turbo`, plus `Flux`, `Wan 2.1`, and `SDXL`) with 1-click isolated `ostris/ai-toolkit` installer, dataset captioning, and GPU jobs | [Repo](https://github.com/aivrar/rocko-lora-studio) · [Wiki](https://github.com/aivrar/rocko-lora-studio/wiki) · [Release](https://github.com/aivrar/rocko-lora-studio/releases/latest) |
+| **Rocko Model Arena** | `v0.1.1` | Zero-dependency blind side-by-side AI evaluation lab inside Canvas — shuffled response cards with unique-word diff highlights, deterministic local Elo leaderboard (base 1500, K=32), latency/tok/s tracking, and 1-click Markdown/JSON scorecard exports (`requirements: []`) | [Repo](https://github.com/aivrar/rocko-model-arena) · [Wiki](https://github.com/aivrar/rocko-model-arena/wiki) · [Release](https://github.com/aivrar/rocko-model-arena/releases/latest) |
+| **Rocko Talking Studio** | `v0.3.2` | Audio-driven lip-sync & portrait expression studio with 1-click isolated `MuseTalk` & `LivePortrait` runtime installers, TTS integration, and VME handoff | [Repo](https://github.com/aivrar/rocko-talking-studio) · [Wiki](https://github.com/aivrar/rocko-talking-studio/wiki) · [Release](https://github.com/aivrar/rocko-talking-studio/releases/latest) |
+| **Rocko Torrent** | `v0.1.5` | BitTorrent & open-weight AI model downloader with multi-source search (PirateFace, NostrFace, AcademicTorrents, Internet Archive, Torznab), magnet/`.torrent` support, optional seeding, SHA-256 verification, and post-download static GGUF safety scanning | [Repo](https://github.com/aivrar/rocko-torrent) · [Wiki](https://github.com/aivrar/rocko-torrent/wiki) · [Release](https://github.com/aivrar/rocko-torrent/releases/latest) |
+| **Rocko Train Studio** | `v0.2.4` | Full-spectrum local model & adapter trainer (live GPU-proven LLM LoRA plus starter catalog recipes for VLM, `FLUX.2`, `Wan 2.2`, `LTX-Video`, `Kokoro-82M`, `ACE-Step 1.5`, `Whisper`, embeddings, and `AnyFlow` distillation) with static GGUF safety checks & GGUF LoRA export | [Repo](https://github.com/aivrar/rocko-train-studio) · [Wiki](https://github.com/aivrar/rocko-train-studio/wiki) · [Release](https://github.com/aivrar/rocko-train-studio/releases/latest) |
 
 ## What's Inside
 

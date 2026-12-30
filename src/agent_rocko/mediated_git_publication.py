@@ -925,7 +925,7 @@ class MediatedGitPublicationRunner:
             context, receipt, repository, plan, f"{prefix}-head", "rev-parse", "HEAD"
         )
         evidence.append(item)
-        remote_url, item = self._text_git(
+        fetch_urls_raw, item = self._text_git(
             context,
             receipt,
             repository,
@@ -933,13 +933,42 @@ class MediatedGitPublicationRunner:
             f"{prefix}-remote",
             "remote",
             "get-url",
+            "--all",
             plan.remote,
         )
         evidence.append(item)
-        if _canonical_remote(remote_url) != _canonical_remote(plan.remote_url):
+        push_urls_raw, item = self._text_git(
+            context,
+            receipt,
+            repository,
+            plan,
+            f"{prefix}-remote-push",
+            "remote",
+            "get-url",
+            "--push",
+            "--all",
+            plan.remote,
+        )
+        evidence.append(item)
+        expected_remote = _canonical_remote(plan.remote_url)
+        fetch_urls = [line.strip() for line in fetch_urls_raw.splitlines() if line.strip()]
+        push_urls = [line.strip() for line in push_urls_raw.splitlines() if line.strip()]
+        if not fetch_urls or not push_urls:
             raise MediatedGitPublicationError(
                 "configured Git remote differs from the reviewed publication plan"
             )
+        for url in (*fetch_urls, *push_urls):
+            try:
+                canonical = _canonical_remote(url)
+            except ValueError as error:
+                raise MediatedGitPublicationError(
+                    "configured Git remote differs from the reviewed publication plan"
+                ) from error
+            if canonical != expected_remote:
+                raise MediatedGitPublicationError(
+                    "configured Git remote differs from the reviewed publication plan"
+                )
+        remote_url = fetch_urls[0]
         return branch, head.casefold(), remote_url
 
     def _verify_commit(

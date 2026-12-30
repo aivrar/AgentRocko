@@ -79,7 +79,7 @@ class TelemetrySegments:
             raise ObservabilityError('observability generation is missing')
         return str(row[0])
 
-    def _attach(self, db: sqlite3.Connection, number: int) -> str:
+    def _attach(self, db: sqlite3.Connection, number: int, *, read_only: bool = False) -> str:
         path = self.path_for(number)
         if not stat.S_ISREG(path.lstat().st_mode):
             raise ObservabilityError('observability segment must be a regular file')
@@ -93,11 +93,13 @@ class TelemetrySegments:
         # inside a transaction; reject a build lacking that durability default.
         if db.execute(f'PRAGMA {schema}.synchronous').fetchone()[0] < 2:
             raise ObservabilityError('observability segment requires FULL durability')
-        db.execute(f'PRAGMA {schema}.journal_mode=PERSIST')
-        db.execute(f'PRAGMA {schema}.journal_size_limit=8388608')
+        if not read_only:
+            if journal != 'persist':
+                db.execute(f'PRAGMA {schema}.journal_mode=PERSIST')
+            db.execute(f'PRAGMA {schema}.journal_size_limit=8388608')
         return schema
 
-    def attach_existing(self, db: sqlite3.Connection) -> list[str]:
+    def attach_existing(self, db: sqlite3.Connection, *, read_only: bool = False) -> list[str]:
         """Call after BEGIN: the main read/write lock pins the segment index."""
         rows = db.execute('SELECT * FROM main.observability_segments ORDER BY segment_id LIMIT 8').fetchall()
         version = db.execute('PRAGMA main.user_version').fetchone()[0]
@@ -117,7 +119,7 @@ class TelemetrySegments:
                     or row['event_count'] < 1
                     or row['last_sequence'] != row['first_sequence'] + row['event_count'] - 1):
                 raise ObservabilityError('observability segment sequence range is invalid')
-            schema = self._attach(db, number)
+            schema = self._attach(db, number, read_only=True) if read_only else self._attach(db, number)
             metadata = db.execute(f'SELECT generation,segment_id,first_sequence FROM {schema}.segment_identity').fetchall()
             if ([tuple(item) for item in metadata] != [(generation, number, row['first_sequence'])]
                     or db.execute(f'PRAGMA {schema}.user_version').fetchone()[0] != 1):

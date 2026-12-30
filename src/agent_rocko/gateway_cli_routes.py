@@ -1230,6 +1230,7 @@ class GatewayCliRoutes:
                     "account": meta["account"], "capacity_group": capacity_group(self._login_key(row)),
                     "route_ref": PREFIX + row["id"], "provider_id": PROVIDERS[row["transport"]],
                     "model": effective_model(row), "resolved_model": meta["model_key"],
+                    "wire_model": meta.get("wire_model", effective_model(row)),
                     "display_name": _display_name(row, meta), "status_kind": "portable_cli",
                     "state": "ready" if published else "unavailable", "published": published,
                     "cli_tools": self._tool_status.get(row["id"]),

@@ -889,7 +889,21 @@ def overlay(rows, configured, host=None):
     shown = []
     for row in rows:
         provider_id, model = routes.get(row['route_ref'], (None, None))
-        held = _held(provider_id, model, None if host is None else host(row['route_ref']))  # Q1: on its own host.
+        route_host = None if host is None else host(row['route_ref'])
+        if provider_id is None:
+            held = None
+        else:
+            candidates = []
+            for candidate in (row.get('wire_model'), row.get('resolved_model'), model):
+                if candidate is not None and candidate not in candidates:
+                    candidates.append(candidate)
+            if not candidates:
+                candidates = [None]
+            held = None
+            for candidate in candidates:
+                found = _held(provider_id, candidate, route_host)  # Q1: on its own host.
+                if found is not None and (held is None or found[0] > held[0]):
+                    held = found
         shown.append({**row, 'available_capacity': 0, 'capacity_state': 'saturated',
                       'cooldown_seconds': round(held[0], 3), 'cooldown_scope': held[2],
                       'cooldown_note': _NOTES[held[1]],

@@ -5,6 +5,23 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
+## [0.1.67] - 2026-12-30 (Wave 5 Cold-Boot Observability Contention Elimination, Cooling Alias Overlay & Git PushURL Parity Hardening)
+
+### Fixed
+- **Read-Only Observability Reads, O(1) Segment Totals & `SQLITE_BUSY -> 503` Mapping (`observability_segments.py`, `observability.py`, `tests/foundation/test_wave5_boot_cooling_publication.py`):**
+  - Added `read_only: bool = False` to `TelemetrySegments._attach()` and `attach_existing()`, preserving `?mode=rw` for crash hot-journal recovery while skipping write `PRAGMA journal_mode=PERSIST` / `journal_size_limit` on read-only paths (`_find_existing_readonly()`, `query()`, `snapshot()`, `storage()`).
+  - Wrapped `query()`, `snapshot()`, and `storage()` in `_read_retrying()` with `BEGIN DEFERRED` + `ROLLBACK` cleanup so concurrent cold-boot telemetry writers never fail readers.
+  - Replaced full-table `SELECT COUNT(*)` across attached segments in `snapshot()` with O(1) `SUM(event_count)` from `main.observability_segments` and O(1) PK B-tree bounds for large `main` tables (`> 16 MiB` or multi-segment) while keeping exact `COUNT(*)` for small sparse stores.
+  - Mapped transient `_sqlite_busy(error)` failures in `_application_error()` to HTTP `503 observability.unavailable` instead of HTTP `500`.
+- **Cold-Boot Idle Copy-Retirement Stagger (`workspace_copy_retirement.py`, `cli.py`):**
+  - Added `hold(fallback_seconds, post_serve_delay)` and `serving()` lifecycle gates to `CopyRetirement` and wired `start_copy_retirement(..., hold=True, post_serve_delay=60.0)` in `cli.py` so idle project-copy scans no longer contend with initial cold-boot reads.
+- **Model Route Cooling `wire_model` Overlay Alignment (`gateway_cli_routes.py`, `model_route_cooling.py`):**
+  - Surfaced `wire_model` on `GatewayCliRoutes.route_statuses()` rows (without altering strict `configured_from_statuses()` schema) and updated `model_route_cooling.overlay()` to evaluate holds across `(wire_model, resolved_model, model)` selecting the longest live hold.
+- **Mediated Git Publication Fetch & Push URL Parity (`mediated_git_publication.py`):**
+  - Hardened `MediatedGitPublicationRunner._state()` to inspect BOTH `git remote get-url --all <remote>` and `git remote get-url --push --all <remote>`, verifying every configured fetch and push URL canonicalizes cleanly and matches the reviewed publication plan.
+- **Documentation & Ecosystem Parity (`README.md`, `docs/wiki/Home.md`, `docs/wiki/Rocko-Apps.md`):**
+  - Synced all 12 official MIT Rocko App versions to their Wave 4 releases (`rocko-app-manager v1.2.3`, `rocko-daw v0.4.2`, `rocko-3d-studio v0.4.3`, `rocko-game-studio v0.3.4`, `rocko-cad-studio v0.3.3`, `rocko-motion-studio v0.3.5`, `rocko-code-ide v0.1.4`, `rocko-lora-studio v0.2.3`, `rocko-model-arena v0.1.1`, `rocko-talking-studio v0.3.2`, `rocko-torrent v0.1.5`, `rocko-train-studio v0.2.4`).
+
 ## [0.1.66] - 2026-12-30 (Wave 4 Control-Plane, Protocol, Browser/TTS/Media/Hub, Route/Observability/Archive Performance, and App-Artifact CAS Bridge Hardening)
 
 ### Fixed
@@ -301,6 +318,23 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 - **Sub-Sub-Orchestrators & Multi-Level Tree UI (Step F):** Full multi-level nesting (`Master → Sub-Orq → Sub-Sub-Orq → Workers`) with per-capsule isolated event + memory DBs at every depth, ancestor `model_route_ref` inheritance (`resolve_inherited_model_route_ref`), optional local-person `private_to_user` sub-orchestrators, and recursive cycle-guarded `ui/capsule-tree.js`.
 
 ## [Unreleased]
+
+## [0.1.67] - 2026-12-30 (Wave 5 Cold-Boot Observability Contention Elimination, Cooling Alias Overlay & Git PushURL Parity Hardening)
+
+### Fixed
+- **Read-Only Observability Reads, O(1) Segment Totals & `SQLITE_BUSY -> 503` Mapping (`observability_segments.py`, `observability.py`, `tests/foundation/test_wave5_boot_cooling_publication.py`):**
+  - Added `read_only: bool = False` to `TelemetrySegments._attach()` and `attach_existing()`, preserving `?mode=rw` for crash hot-journal recovery while skipping write `PRAGMA journal_mode=PERSIST` / `journal_size_limit` on read-only paths (`_find_existing_readonly()`, `query()`, `snapshot()`, `storage()`).
+  - Wrapped `query()`, `snapshot()`, and `storage()` in `_read_retrying()` with `BEGIN DEFERRED` + `ROLLBACK` cleanup so concurrent cold-boot telemetry writers never fail readers.
+  - Replaced full-table `SELECT COUNT(*)` across attached segments in `snapshot()` with O(1) `SUM(event_count)` from `main.observability_segments` and O(1) PK B-tree bounds for large `main` tables (`> 16 MiB` or multi-segment) while keeping exact `COUNT(*)` for small sparse stores.
+  - Mapped transient `_sqlite_busy(error)` failures in `_application_error()` to HTTP `503 observability.unavailable` instead of HTTP `500`.
+- **Cold-Boot Idle Copy-Retirement Stagger (`workspace_copy_retirement.py`, `cli.py`):**
+  - Added `hold(fallback_seconds, post_serve_delay)` and `serving()` lifecycle gates to `CopyRetirement` and wired `start_copy_retirement(..., hold=True, post_serve_delay=60.0)` in `cli.py` so idle project-copy scans no longer contend with initial cold-boot reads.
+- **Model Route Cooling `wire_model` Overlay Alignment (`gateway_cli_routes.py`, `model_route_cooling.py`):**
+  - Surfaced `wire_model` on `GatewayCliRoutes.route_statuses()` rows (without altering strict `configured_from_statuses()` schema) and updated `model_route_cooling.overlay()` to evaluate holds across `(wire_model, resolved_model, model)` selecting the longest live hold.
+- **Mediated Git Publication Fetch & Push URL Parity (`mediated_git_publication.py`):**
+  - Hardened `MediatedGitPublicationRunner._state()` to inspect BOTH `git remote get-url --all <remote>` and `git remote get-url --push --all <remote>`, verifying every configured fetch and push URL canonicalizes cleanly and matches the reviewed publication plan.
+- **Documentation & Ecosystem Parity (`README.md`, `docs/wiki/Home.md`, `docs/wiki/Rocko-Apps.md`):**
+  - Synced all 12 official MIT Rocko App versions to their Wave 4 releases (`rocko-app-manager v1.2.3`, `rocko-daw v0.4.2`, `rocko-3d-studio v0.4.3`, `rocko-game-studio v0.3.4`, `rocko-cad-studio v0.3.3`, `rocko-motion-studio v0.3.5`, `rocko-code-ide v0.1.4`, `rocko-lora-studio v0.2.3`, `rocko-model-arena v0.1.1`, `rocko-talking-studio v0.3.2`, `rocko-torrent v0.1.5`, `rocko-train-studio v0.2.4`).
 
 ## [0.1.66] - 2026-12-30 (Wave 4 Control-Plane, Protocol, Browser/TTS/Media/Hub, Route/Observability/Archive Performance, and App-Artifact CAS Bridge Hardening)
 
