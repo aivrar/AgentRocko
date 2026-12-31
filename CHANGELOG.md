@@ -5,7 +5,7 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
 
 ## [Unreleased]
 
-## [0.1.70] - 2026-12-30 (Wave 8 Total Blind-Spot Shake-Out: 29 Production Fixes, 20 Dependabot Remediations, Protocol/Browser/Vault/Consensus/VME/Engine Hardening)
+## [0.1.70] - 2026-12-30 (Wave 8 Total Blind-Spot Shake-Out: 30 Production Fixes, 20 Dependabot Remediations, Protocol/Browser/Vault/Consensus/VME/Engine Hardening)
 
 ### Security & Dependencies
 - **Dependabot Candidate Requirements (`packaging/linux/requirements/speecht5-engine-candidates.txt`, `packaging/linux/requirements/vllm-candidates.txt`):**
@@ -35,7 +35,7 @@ Versioning follows semantic versioning (`MAJOR.MINOR.PATCH`). Source updates tra
   - Scaled incoming VME transition preroll source duration by clip playback `speed`, preventing video truncation and audio dropout on `speed != 1.0` transitions.
   - Accepted all 6 compiler-supported subtitle `text_style` fields (`font_weight`, `line_spacing`, `max_chars_per_line`, `box_padding`, `shadow_offset`, `shadow_opacity`), handled `"N/A"` stream durations in `vme_speech_runtime._duration()`, and preserved donor `clip["track_muted"]` under visual solo in `vme_track_mix.py`.
   - Fixed isolated Python discovery, WSL2 `LD_LIBRARY_PATH`/cache preservation, strict `operation_id` validation, and cooperative cancellation polling in `media_audio_stem_separation.py`.
-  - Enforced ExLlamaV3/TabbyAPI `(context_tokens * capacity) % 256 == 0` and isolated JIT/Triton cache env vars; fixed the bundled SGLang 0.5.21 launcher to invoke `-m sglang.launch_server` and relaxed `sglang_context()` input-limit readback for legal `512..516` context sizes.
+  - Enforced ExLlamaV3/TabbyAPI `(context_tokens * capacity) % 256 == 0` and isolated JIT/Triton cache env vars; fixed the bundled SGLang 0.5.21 launcher to invoke `-m sglang.launch_server`, relaxed `sglang_context()` input-limit readback for legal `512..516` context sizes, isolated `FLASHINFER_WORKSPACE_BASE` inside AR's engine cache, and added WSL2 `LIBRARY_PATH=/usr/lib/wsl/lib` so FlashInfer JIT links `-lcuda` natively on Windows/WSL2.
 
 ## [0.1.69] - 2026-12-30 (Wave 7 First-Time User Crash/Install Hardening, Native Guardian & Bootstrapper, Schedules/Goals/Canvas, vLLM/SGLang Stat-Cache, Self-Build & TTS Auth)
 

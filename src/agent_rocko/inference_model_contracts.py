@@ -2042,12 +2042,17 @@ def compile_inference_engine_launch(
             "TRITON_CACHE_DIR": str(engine_cache / "triton"),
             "TORCH_EXTENSIONS_DIR": str(engine_cache / "torch-extensions"),
             "SGLANG_JIT_CACHE_DIR": str(engine_cache / "sglang-jit"),
+            "FLASHINFER_WORKSPACE_BASE": str(engine_cache / "flashinfer"),
             # Readiness observes completed engine warmup without generating
             # an extra token for every subsequent status/heartbeat request.
             "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0",
             "XDG_CACHE_HOME": str(engine_cache / "xdg"),
             "MAX_JOBS": str(max(1, min(4, configuration.resource_request.cpu_millicores // 1000))),
         })
+        if platform.system() == "Linux" and Path("/usr/lib/wsl/lib/libcuda.so").is_file():
+            # WSL2 exposes libcuda.so under /usr/lib/wsl/lib (not in CUDA stubs),
+            # which FlashInfer/ninja JIT links via `-lcuda` using LIBRARY_PATH.
+            environment["LIBRARY_PATH"] = "/usr/lib/wsl/lib"
         if options.watchdog_timeout_seconds is not None:
             # SGLang also has an independent warmup HTTP timeout (600s).
             # Apply the reviewed bound to both; omitted options retain defaults.

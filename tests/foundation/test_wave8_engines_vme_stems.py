@@ -27,6 +27,7 @@ from agent_rocko.exllamav3_launch_bridge import configuration as exl3_bridge_con
 from agent_rocko.inference_model_contracts import (
     ExllamaV3EngineOptions,
     InferenceModelContractError,
+    SglangEngineOptions,
     compile_inference_engine_launch,
 )
 from agent_rocko.inference_model_worker import (
@@ -280,6 +281,36 @@ def test_sglang_0521_bundled_launcher_and_pack_lock_use_launch_server():
         assert b'exec "$runtime/python/bin/sglang"' not in raw
         assert row["size_bytes"] == len(raw)
         assert row["sha256"] == hashlib.sha256(raw).hexdigest()
+
+
+def test_sglang_launch_isolates_flashinfer_workspace_and_sets_wsl_library_path(tmp_path: Path, monkeypatch):
+    cfg = replace(
+        specialized("exllamav3"),
+        engine="sglang",
+        runtime_build="sglang",
+        preset_ref="local.sglang-throughput",
+        engine_options=SglangEngineOptions(),
+    )
+    cache = _cache(tmp_path, "sglang")
+    monkeypatch.setattr("agent_rocko.inference_model_contracts.platform.system", lambda: "Linux")
+    orig_is_file = Path.is_file
+
+    def fake_is_file(self: Path) -> bool:
+        if str(self).replace("\\", "/") == "/usr/lib/wsl/lib/libcuda.so":
+            return True
+        return orig_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", fake_is_file)
+    compiled = compile_inference_engine_launch(
+        cfg,
+        runtime=_runtime(tmp_path, engine="sglang", build="sglang", component_id="inference.sglang"),
+        model=_model(tmp_path, cfg),
+        cache_root=cache,
+        require_provisioned_cache=False,
+    )
+    engine_cache = (cache / "inference" / "sglang").resolve()
+    assert compiled.environment["FLASHINFER_WORKSPACE_BASE"] == str(engine_cache / "flashinfer")
+    assert compiled.environment["LIBRARY_PATH"] == "/usr/lib/wsl/lib"
 
 
 @pytest.mark.parametrize("ctx_len,input_limit", [(512, 507), (516, 511), (520, 515), (32768, 32762)])
