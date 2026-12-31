@@ -514,3 +514,35 @@ def test_api_contract_orchestrators_read_view_includes_compact():
     view_param = next(p for p in params if p.get("name") == "view")
     assert "compact" in view_param["schema"]["enum"]
 
+
+def test_cold_branch_discovery_uses_readonly_fastpath_without_attaching_wal_holders(stores):
+    """Cold discovery of dormant v2/ branches must not attach read-write WAL holders or lose equivalence."""
+    store, artifacts = stores
+    expected = {"core-op"}
+    _append(store, "core-op")
+    for idx in range(6):
+        branch = f"dormant-{idx}"
+        op = f"op-{idx}"
+        _append(store, op, branch)
+        expected.add(op)
+    # Also create an empty branch with no operation_graph.created events.
+    _append(store, "only-started", "dormant-empty", event="operation.started", command="started-only")
+    store.close()
+    _path(store).unlink(missing_ok=True)
+
+    with closing(HarnessEventStore(store.database_path)) as fresh:
+        restored = set(_restore((fresh, artifacts)))
+        assert restored == expected
+        # Dormant v2/ branches scanned read-only must NOT have left attached branch stores open.
+        assert fresh._branch_stores == {}
+        assert _path(fresh).exists()
+
+    # Corrupt branch on the read-only fast-path must still be isolated without aborting startup.
+    corrupt_path = store.branch_database_path("dormant-0")
+    corrupt_path.write_bytes(b"not-a-sqlite-database" * 100)
+    _path(store).unlink(missing_ok=True)
+    with closing(HarnessEventStore(store.database_path)) as fresh_corrupt:
+        restored_corrupt = set(_restore((fresh_corrupt, artifacts)))
+        assert restored_corrupt == (expected - {"op-0"})
+        assert not _path(fresh_corrupt).exists()
+

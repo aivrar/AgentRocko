@@ -1221,7 +1221,7 @@ def idle_routing_rebind_pass(fabric):
         for _ in range(12):
             fabric._wait_while_work_runs()
             removed = fabric.event_store.cleanup_stale_execution_locks(
-                limit=1000, max_seconds=1.5
+                stale_after_seconds=300, limit=1000, max_seconds=1.5
             )
             if removed == 0:
                 break

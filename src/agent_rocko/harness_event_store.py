@@ -3123,6 +3123,236 @@ class HarnessEventStore:
             return None
         return [self._stream_from_row(row) for row in rows]
 
+    def _read_branch_operation_graphs_readonly(
+        self,
+        branch_id: str,
+        path: Path,
+        previous_signature: list[Any] | None = None,
+    ) -> tuple[str, list[Any] | None, list[HarnessStreamDescriptor] | None, list[Any] | None]:
+        """Fast read-only scan of an unopened branch DB under its shared lifetime guard.
+
+        Avoids attaching read-write WAL holders and execution-lock churn for
+        hundreds of dormant branches during cold startup cache construction.
+        Returns ``(status, signature, descriptors, stamp)`` where ``status`` is:
+        - ``"hit"``: signature matched ``previous_signature``
+        - ``"ok"``: verified read-only descriptors returned
+        - ``"purged"``: branch tombstone recorded
+        - ``"fallback"``: caller should fall back to ``_open_branch``
+        """
+        if (
+            branch_id in self._purged_branches
+            or os.fspath(path) in _DISPOSED_BRANCH_FILES
+            or self._purge_recorded(branch_id)
+        ):
+            with self._branch_lock:
+                self._purged_branches.add(branch_id)
+            return ("purged", None, None, None)
+
+        # Avoid creating hundreds of brand-new lock files inside harness-execution-locks/
+        # during cold discovery (which contends on the directory write lock when stale lock
+        # files exist). If a guard file already exists, acquire it shared without O_CREAT;
+        # if it does not exist, no exclusive disposal holds it, and post-scan generation +
+        # file-signature verification still rejects any concurrent purge or write.
+        guard: _BranchGuard | None = None
+        guard_file = _branch_guard_file(path)
+        if guard_file is not None:
+            try:
+                gfd = os.open(guard_file, os.O_RDWR)
+            except FileNotFoundError:
+                gfd = -1
+            if gfd >= 0:
+                try:
+                    if not stat.S_ISREG(os.fstat(gfd).st_mode):
+                        raise HarnessEventStoreError("branch guard must be a regular file")
+                    if os.name == "nt":
+                        import msvcrt
+                        offset = 1 + random.randrange(_GUARD_SLOTS)
+                        os.lseek(gfd, offset, os.SEEK_SET)
+                        msvcrt.locking(gfd, msvcrt.LK_NBLCK, 1)
+                        guard = _BranchGuard(gfd, offset, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(gfd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        guard = _BranchGuard(gfd, 0, 0)
+                except OSError as error:
+                    os.close(gfd)
+                    if error.errno in (
+                        errno.EACCES,
+                        errno.EAGAIN,
+                        errno.EWOULDBLOCK,
+                        getattr(errno, "EDEADLOCK", errno.EDEADLK),
+                    ):
+                        return ("fallback", None, None, None)
+                    raise
+                except BaseException:
+                    os.close(gfd)
+                    raise
+
+        try:
+            if self._purge_recorded(branch_id):
+                with self._branch_lock:
+                    self._purged_branches.add(branch_id)
+                return ("purged", None, None, None)
+            try:
+                st = path.lstat()
+            except FileNotFoundError:
+                return ("fallback", None, None, None)
+            if not stat.S_ISREG(st.st_mode):
+                raise HarnessEventStoreIntegrityError("branch database and WAL must be regular files")
+            before_db_sig = [st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+            wal_path = Path(str(path) + "-wal")
+            try:
+                wal_st = wal_path.lstat()
+            except FileNotFoundError:
+                before_wal_sig: list[int] | None = None
+            else:
+                if not stat.S_ISREG(wal_st.st_mode):
+                    raise HarnessEventStoreIntegrityError("branch database and WAL must be regular files")
+                before_wal_sig = [wal_st.st_ino, wal_st.st_size, wal_st.st_mtime_ns, wal_st.st_ctime_ns]
+
+            def _final_stamp() -> list[Any]:
+                try:
+                    post_st = path.lstat()
+                except FileNotFoundError:
+                    return [branch_id, before_db_sig, before_wal_sig]
+                if not stat.S_ISREG(post_st.st_mode):
+                    raise HarnessEventStoreIntegrityError("branch database and WAL must be regular files")
+                post_db_sig = [post_st.st_ino, post_st.st_size, post_st.st_mtime_ns, post_st.st_ctime_ns]
+                try:
+                    post_wal_st = wal_path.lstat()
+                except FileNotFoundError:
+                    post_wal_sig: list[int] | None = None
+                else:
+                    if not stat.S_ISREG(post_wal_st.st_mode):
+                        raise HarnessEventStoreIntegrityError("branch database and WAL must be regular files")
+                    post_wal_sig = [post_wal_st.st_ino, post_wal_st.st_size, post_wal_st.st_mtime_ns, post_wal_st.st_ctime_ns]
+                # A read-only WAL open may materialize an empty 0-byte -wal file without
+                # modifying any database bytes; accept that exact transition, while any
+                # real write to DB or WAL preserves the pre-scan stamp so the caller's
+                # stability check detects the concurrent change.
+                if post_db_sig == before_db_sig and (
+                    post_wal_sig == before_wal_sig
+                    or (before_wal_sig is None and post_wal_sig is not None and post_wal_sig[1] == 0)
+                ):
+                    return [branch_id, post_db_sig, post_wal_sig]
+                return [branch_id, before_db_sig, before_wal_sig]
+
+            uri = path.as_uri() + "?mode=ro"
+            try:
+                db = sqlite3.connect(
+                    uri,
+                    uri=True,
+                    timeout=min(self.busy_timeout_ms / 1000.0, 2.0),
+                    isolation_level=None,
+                )
+            except sqlite3.OperationalError as exc:
+                code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+                if code in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY):
+                    return ("fallback", None, None, None)
+                raise
+            db.row_factory = sqlite3.Row
+            status = "fallback"
+            signature: list[Any] | None = None
+            descriptors: list[HarnessStreamDescriptor] | None = None
+            try:
+                db.execute("BEGIN")
+                user_version = int(db.execute("PRAGMA user_version").fetchone()[0])
+                if user_version != HARNESS_STORE_SCHEMA_VERSION:
+                    return ("fallback", None, None, None)
+                try:
+                    id_row = db.execute(
+                        "SELECT branch_id FROM harness_branch_identity WHERE singleton=1"
+                    ).fetchone()
+                except sqlite3.OperationalError as exc:
+                    if "no such table" in str(exc):
+                        return ("fallback", None, None, None)
+                    raise
+                if id_row is None:
+                    return ("fallback", None, None, None)
+                if id_row[0] != branch_id:
+                    raise HarnessEventStoreIntegrityError("branch database belongs to another branch")
+
+                token: tuple[str, int, int, int] | None = None
+                if self._history_guards_intact(db):
+                    schema = _history_schema_digest(db)
+                    rev = db.execute(
+                        "SELECT revision FROM harness_history_revision WHERE singleton=1"
+                    ).fetchone()
+                    try:
+                        sid = db.execute(
+                            "SELECT store_id FROM harness_store_identity WHERE singleton=1"
+                        ).fetchone()
+                    except sqlite3.OperationalError:
+                        sid = None
+                    if (
+                        rev is not None
+                        and sid is not None
+                        and isinstance(sid[0], str)
+                        and sid[0]
+                    ):
+                        token = (sid[0], st.st_ino, schema, rev[0])
+
+                try:
+                    fp = db.execute(
+                        "SELECT count(*), coalesce(max(rowid), 0) "
+                        "FROM harness_events INDEXED BY harness_events_operation_graph_created "
+                        "WHERE event_type='operation_graph.created'"
+                    ).fetchone()
+                except sqlite3.OperationalError as exc:
+                    if "no such index" in str(exc) or "no such table" in str(exc):
+                        return ("fallback", None, None, None)
+                    raise
+
+                signature = None if token is None else [*token, int(fp[0]), int(fp[1])]
+                if (
+                    signature is not None
+                    and previous_signature is not None
+                    and signature == previous_signature
+                ):
+                    status = "hit"
+                elif int(fp[0]) == 0:
+                    status = "ok"
+                    descriptors = []
+                else:
+                    try:
+                        rows = db.execute(
+                            "SELECT s.stream_id, s.stream_kind, s.session_json, s.operation_id, "
+                            "s.sequence, s.head_hash, s.created_at_ns "
+                            "FROM harness_events e INDEXED BY harness_events_operation_graph_created "
+                            "CROSS JOIN harness_streams s INDEXED BY harness_streams_descriptor_cover "
+                            "ON s.stream_id = e.stream_id "
+                            "WHERE e.event_type='operation_graph.created' AND s.stream_kind='operation' "
+                            "GROUP BY e.stream_id COLLATE BINARY "
+                            "ORDER BY e.stream_id COLLATE BINARY ASC"
+                        ).fetchall()
+                    except sqlite3.OperationalError as exc:
+                        if "no such index" in str(exc) or "no such table" in str(exc):
+                            return ("fallback", None, None, None)
+                        raise
+                    status = "ok"
+                    descriptors = [self._stream_from_row(row) for row in rows]
+            except sqlite3.OperationalError as exc:
+                code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+                msg = str(exc).lower()
+                if (
+                    code in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN)
+                    or "readonly" in msg
+                    or "unable to open" in msg
+                ):
+                    return ("fallback", None, None, None)
+                raise
+            finally:
+                if db.in_transaction:
+                    try:
+                        db.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                db.close()
+            return (status, signature, descriptors, _final_stamp())
+        finally:
+            if guard is not None:
+                guard.release()
+
     def context_history_revision(self):
         """Rebuildable invalidation token for verified append-only source prefixes.
 
@@ -3576,7 +3806,8 @@ class HarnessEventStore:
                 # never from a harness_streams table page. Without it, a cold
                 # restart paid one random table read per graph stream (19.8 s).
                 rows = connection.execute(
-                    "SELECT s.* "
+                    "SELECT s.stream_id, s.stream_kind, s.session_json, s.operation_id, "
+                    "s.sequence, s.head_hash, s.created_at_ns "
                     "FROM harness_events e INDEXED BY harness_events_operation_graph_created "
                     "CROSS JOIN harness_streams s INDEXED BY harness_streams_descriptor_cover "
                     "ON s.stream_id = e.stream_id "

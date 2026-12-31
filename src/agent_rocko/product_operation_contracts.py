@@ -17,6 +17,7 @@ import sqlite3
 import stat
 import time
 from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -1699,10 +1700,46 @@ def _discover_branch(
     files: list[Any], previous: _GraphMembership | None,
 ) -> _GraphMembership | None:
     branch_id = files[0]
+    branch_path = root._branch_root() / rel
+    use_readonly = (
+        rel.startswith("v2/")
+        and branch_id not in getattr(root, "_branch_stores", ())
+        and "_open_branch" not in getattr(root, "__dict__", {})
+        and getattr(type(root), "_open_branch", None) is HarnessEventStore._open_branch
+        and callable(getattr(root, "_read_branch_operation_graphs_readonly", None))
+    )
     for attempt in range(2):
         try:
+            if use_readonly:
+                status, signature, descriptors, stamp = root._read_branch_operation_graphs_readonly(
+                    branch_id,
+                    branch_path,
+                    previous.signature if previous is not None else None,
+                )
+                if status == "purged":
+                    return None
+                if status == "hit":
+                    assert previous is not None
+                    return _GraphMembership(signature, previous.entries, stamp)
+                if status == "ok":
+                    entries: list[DurableOperationGraphAuthority] = []
+                    for descriptor in descriptors or ():
+                        if descriptor.operation_id is None:
+                            raise RuntimeError(
+                                "operation graph stream is missing operation identity"
+                            )
+                        authority = DurableOperationGraphAuthority(
+                            root, artifacts, session=descriptor.session, operation_id=descriptor.operation_id
+                        )
+                        if authority.stream_id != descriptor.stream_id:
+                            raise HarnessEventStoreIntegrityError("invalid graph stream identity")
+                        entries.append(authority)
+                    return _GraphMembership(signature, entries, stamp)
+                # status == "fallback": needs WAL recovery, adoption, or schema upgrade
+                use_readonly = False
+
             store = root._open_branch(branch_id)
-            if store.database_path != root._branch_root() / rel:
+            if store.database_path != branch_path:
                 raise HarnessEventStoreIntegrityError("branch mapping changed during discovery")
             # First attachment may have upgraded a legacy file or checkpointed
             # its WAL. Capture the new stamp *before* starting the local scan.
@@ -1749,6 +1786,7 @@ def _discover_directory(
     branches = {}
     hits = 0
     complete = True
+    misses: list[tuple[str, list[Any], _GraphMembership | None]] = []
     for rel, files in state["branches"].items():
         old = prior.get(rel)
         if old is not None and old.files == files:
@@ -1756,7 +1794,23 @@ def _discover_directory(
             hits += 1
             continue
         dirty = True
-        branch = _discover_branch(store, artifacts, rel, files, old)
+        misses.append((rel, files, old))
+
+    scanned: list[tuple[str, _GraphMembership | None]]
+    if len(misses) >= 4:
+        with ThreadPoolExecutor(max_workers=min(8, len(misses))) as pool:
+            futures = [
+                (rel, pool.submit(_discover_branch, store, artifacts, rel, files, old))
+                for rel, files, old in misses
+            ]
+            scanned = [(rel, fut.result()) for rel, fut in futures]
+    else:
+        scanned = [
+            (rel, _discover_branch(store, artifacts, rel, files, old))
+            for rel, files, old in misses
+        ]
+
+    for rel, branch in scanned:
         if branch is None:
             complete = False
             continue
@@ -1765,6 +1819,9 @@ def _discover_directory(
         if branch.signature is None:
             complete = False
 
+    # Preserve deterministic branch key order matching state["branches"].
+    ordered_branches = {rel: branches[rel] for rel in state["branches"] if rel in branches}
+
     # Never relabel an older scan with fresher file stamps. A concurrent
     # disposal, bind, checkpoint or write requires a new discovery snapshot.
     if store._routing_enabled and store._route_generation() != generation:
@@ -1772,8 +1829,8 @@ def _discover_directory(
     if dirty and any(_branch_file_signature(files[0], store._branch_root() / rel) != files
                      for rel, files in state["branches"].items()):
         return None
-    _LOG.debug("Operation directory branch hits=%d total=%d complete=%s", hits, len(branches), complete)
-    return _GraphCache(core, branches, generation), dirty and complete
+    _LOG.debug("Operation directory branch hits=%d total=%d complete=%s", hits, len(ordered_branches), complete)
+    return _GraphCache(core, ordered_branches, generation), dirty and complete
 
 
 def _merged_graphs(cache: _GraphCache) -> list[DurableOperationGraphAuthority]:
