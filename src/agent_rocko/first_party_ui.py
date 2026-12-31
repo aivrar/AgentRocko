@@ -60,7 +60,7 @@ FIRST_PARTY_UI_TIMEOUT_HEADER = "x-agent-rocko-timeout-ms"
 # on a request a person's click makes. A marked successful GET's rows are "page-poll rows" (Settings: own log, sampled
 # or off). It is a hint for the log only: it changes no admission, limit or answer.
 FIRST_PARTY_UI_POLL_HEADER = "x-agent-rocko-poll"
-_PAGE_POLLS: "OrderedDict[str, None]" = OrderedDict()  # Marked requests in flight, by request ID (bounded).
+_PAGE_POLLS: OrderedDict[str, threading.Event] = OrderedDict()  # Marked requests in flight, by request ID (bounded).
 _PAGE_POLLS_LOCK = threading.Lock()
 MAX_PAGE_POLLS = 1024
 SLOW_REQUEST_CHECK_INTERVAL_NS = 1_000_000_000
@@ -362,7 +362,7 @@ class _SessionRecord:
     upload_bytes_used: int
     replay: OrderedDict[str, tuple[str, str, str, str, int]]
     active_cancellations: dict[
-        str, tuple[str, str, str, str, threading.Event]
+        str, tuple[str, str, str, str, threading.Event, bool]
     ]
     resume_window_started_ns: int
     resumes_used: int
@@ -453,7 +453,7 @@ class FirstPartyUiSessionAuthority:
         self._bootstrap_requests_used = 0
         self._lock = threading.RLock()
         # Source163: requests in flight (path, live-clock start, thread), and when the last slow-thread row was written.
-        self._inflight: OrderedDict[str, tuple[str, int, int]] = OrderedDict()
+        self._inflight: OrderedDict[str, tuple[str, int, int, threading.Event]] = OrderedDict()
         self._slow_dump_at_ns = 0
         # W19.5 (Shard 5 L4): admissions scan the in-flight table at most once a second (a plain read and write: two
         # threads racing past it only scan twice).
@@ -739,6 +739,7 @@ class FirstPartyUiSessionAuthority:
                 query_sha256,
                 body_sha256,
                 cancel_event,
+                chat_turn,
             )
             if shutdown_control:
                 record.controls_used += 1
@@ -774,7 +775,7 @@ class FirstPartyUiSessionAuthority:
             )
         if admission.page_poll:
             with _PAGE_POLLS_LOCK:
-                _PAGE_POLLS[request_id] = None
+                _PAGE_POLLS[request_id] = cancel_event
                 while len(_PAGE_POLLS) > MAX_PAGE_POLLS:
                     _PAGE_POLLS.popitem(last=False)
         self._audit(
@@ -789,7 +790,7 @@ class FirstPartyUiSessionAuthority:
         if now_monotonic_ns is None:
             with self._lock:
                 if not (chat_turn or component_download or model_load):
-                    self._inflight[request_id] = (str(path)[:256], observed, threading.get_ident())
+                    self._inflight[request_id] = (str(path)[:256], observed, threading.get_ident(), cancel_event)
                     while len(self._inflight) > 4096:
                         self._inflight.popitem(last=False)
                 # W19.5 review P2-12: claim the slow-request scan atomically under _lock with a fresh monotonic
@@ -812,7 +813,7 @@ class FirstPartyUiSessionAuthority:
         """
         with self._lock:
             slow = sorted(((now_monotonic_ns - started) // 1_000_000_000, path, ident)
-                          for path, started, ident in self._inflight.values()
+                          for path, started, ident, _ in self._inflight.values()
                           if now_monotonic_ns - started >= 60_000_000_000)
             if not slow or (self._slow_dump_at_ns and now_monotonic_ns - self._slow_dump_at_ns < 300_000_000_000):
                 return False
@@ -849,7 +850,9 @@ class FirstPartyUiSessionAuthority:
         passed_on: Mapping[str, Any] | None = None,
         ended_code: str | None = None,
     ) -> None:
-        """Slice 5 (d): `error_code`, the request's own fixed code when it did not complete, goes on its
+        """Release once. Duplicate or superseded admissions cannot release a live request.
+
+        Slice 5 (d): `error_code`, the request's own fixed code when it did not complete, goes on its
         ui.request.completed row. ui1: `passed_on`, when the request's failure was already written by the registry or
         by audit_rejection in this request's own path, marks that row passed on (counted once, on the other row), or
         declares it when it is the counted one. V5: `ended_code`, a host-owned quiet end's code, on a completed row."""
@@ -866,12 +869,19 @@ class FirstPartyUiSessionAuthority:
             for record in self._sessions.values():
                 if record.session_id != admission.session_id:
                     continue
-                record.active_requests = max(0, record.active_requests - 1)
-                record.chat_turns = max(0, record.chat_turns - admission.chat_turn)
-                record.active_cancellations.pop(admission.request_id, None)
+                active = record.active_cancellations.get(admission.request_id)
+                if active is None or active[4] is not admission.cancel_event or active[5] is not admission.chat_turn:
+                    return
+                record.active_requests -= 1
+                record.chat_turns -= admission.chat_turn
+                del record.active_cancellations[admission.request_id]
                 record.last_seen_monotonic_ns = observed
                 break
-            self._inflight.pop(admission.request_id, None)
+            # A revoked session may already be gone. Request IDs can also be
+            # in use in a different session, so only retire our own markers.
+            inflight = self._inflight.get(admission.request_id)
+            if inflight is not None and inflight[3] is admission.cancel_event:
+                del self._inflight[admission.request_id]
         self._audit(
             "ui.request.completed",
             session_id=admission.session_id,
@@ -889,7 +899,8 @@ class FirstPartyUiSessionAuthority:
         )
         if admission.page_poll:
             with _PAGE_POLLS_LOCK:
-                _PAGE_POLLS.pop(admission.request_id, None)
+                if _PAGE_POLLS.get(admission.request_id) is admission.cancel_event:
+                    del _PAGE_POLLS[admission.request_id]
 
     def cancel_request(
         self, *, cookie_token: str, csrf_token: str | None, request_id: str,

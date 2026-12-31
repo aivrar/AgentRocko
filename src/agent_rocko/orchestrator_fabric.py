@@ -61,7 +61,7 @@ from .orchestration_workflow_plan import (
 from .orchestration_review import parse_workflow_review
 from .contract_spine import SESSION_IDENTITY_SCHEMA_VERSION, SessionIdentity
 from .contract_spine.json_value import encoded_json_size
-from .contract_spine.retained_agent import MAX_AGENT_MAILBOX_BYTES
+from .contract_spine.retained_agent import MAX_AGENT_MAILBOX_BYTES, AgentMailboxSnapshot
 from .context_history_window import HistoryCheckUnfinished
 from .context_checkpoint import (
     CONTEXT_CHECKPOINT_TRIGGERS,
@@ -1682,6 +1682,17 @@ class OrchestratorFabric:
             item for item in snapshot.mailboxes if item.owner_agent_id == capsule_id
         )
         return {"capsule": capsule.as_dict(), "mailbox": mailbox.as_dict()}
+
+    def read_capsule_mailbox(
+        self, *, principal_id: str, capsule_id: str
+    ) -> tuple[AgentCapsule, AgentMailboxSnapshot]:
+        """Authorize and select one immutable snapshot before projecting any message bodies."""
+        snapshot = self.agent_graph.snapshot()
+        capsule = self._permitted_capsule(snapshot, principal_id, capsule_id, "read_content")
+        if capsule is None:
+            raise PermissionError(f"principal is not authorized to read_content for capsule {capsule_id}")
+        mailbox = next(item for item in snapshot.mailboxes if item.owner_agent_id == capsule.capsule_id)
+        return capsule, mailbox
 
     def _readable_capsule_ids(self, snapshot: Any, principal_id: str) -> set[str]:
         """Wave 17: the capsules principal_id may list in capsule_directory (metadata only, no private content):
@@ -6283,14 +6294,19 @@ class OrchestratorFabric:
     ) -> bool:
         """Apply the same explicit capsule visibility semantics used by Canvas."""
 
+        return self._permitted_capsule(
+            self.agent_graph.snapshot(), principal_id, capsule_id, permission
+        ) is not None
+
+    @staticmethod
+    def _permitted_capsule(snapshot, principal_id: str, capsule_id: str, permission: str) -> AgentCapsule | None:
         principal_id = _identifier(principal_id, "principal_id", maximum=256)
         selected_id = _identifier(capsule_id, "capsule_id")
-        snapshot = self.agent_graph.snapshot()
         capsule = next((item for item in snapshot.capsules if item.capsule_id == selected_id), None)
         if capsule is None:
             raise KeyError(selected_id)
         if principal_id in {"system", f"capsule/{capsule.capsule_id}"}:
-            return True
+            return capsule
         if principal_id.startswith("first-party-ui:"):
             grantee_kind, grantee_id = "user", "user"
         elif principal_id.startswith("capsule/"):
@@ -6299,7 +6315,7 @@ class OrchestratorFabric:
         else:
             grantee_kind, grantee_id = "user", principal_id
         observed_at_ns = max(time.time_ns(), 1)
-        return any(
+        allowed = any(
             grant.subject_capsule_id == capsule.capsule_id
             and grant.grantee_kind == grantee_kind
             and grant.grantee_id == grantee_id
@@ -6308,6 +6324,7 @@ class OrchestratorFabric:
             and grant.allows(permission, observed_at_ns=observed_at_ns)
             for grant in snapshot.grants
         )
+        return capsule if allowed else None
 
     def require_capsule_permission(
         self,

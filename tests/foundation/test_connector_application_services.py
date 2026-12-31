@@ -169,6 +169,12 @@ def test_oauth_redirect_uses_ar_ingress_and_state_is_single_use(setup):
         time.sleep(0.02)
     assert gmail.exchanged == [("auth-code", INGRESS + CONNECTOR_OAUTH_CALLBACK_PATH, "gmail-client-secret-value")]
     assert manager.oauth_callback(state, "replayed", "") is False, "State is single use"
+    # The callback publishes "complete" just before its final SQLite audit write.
+    # Observe that commit before starting the independent policy transaction.
+    while not any(event["connection_id"] == flow["connection_id"] and event["operation"] == "authorize_complete"
+                  and event["outcome"] == "success" for event in manage.handler(_ui(), {"action": "audit"})["events"]):
+        assert time.monotonic() < deadline, "OAuth success was not audited"
+        time.sleep(0.02)
     _allow(manager, flow["connection_id"])
     assert invoke.handler(_model(), {"action": "accounts", "provider": "gmail"})["ready_count"] == 1
 

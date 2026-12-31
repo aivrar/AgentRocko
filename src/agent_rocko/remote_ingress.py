@@ -72,6 +72,12 @@ _SOURCE_CONFIG_PATH = (
 )
 
 
+@dataclass(frozen=True)
+class _ActiveRequest:
+    identity: tuple[str, str, str]
+    cancel_event: threading.Event
+
+
 class _ProcessCancellationRegistry:
     """Shared cancellation state for authorities using one DB in this process."""
 
@@ -79,7 +85,7 @@ class _ProcessCancellationRegistry:
 
     def __init__(self) -> None:
         self.lock = threading.RLock()
-        self.active: dict[str, dict[str, threading.Event]] = {}
+        self.active: dict[str, dict[str, _ActiveRequest]] = {}
 
 
 _PROCESS_CANCELLATION_REGISTRIES_LOCK = threading.Lock()
@@ -657,8 +663,20 @@ class RemoteIngressAuthority:
                     "Request timestamp is stale",
                     status=408,
                 )
-            active = len(self._active_cancellations.get(credential_id, {}))
-            if active >= credential.limits.max_concurrent_requests:
+            active = self._active_cancellations.get(credential_id, {})
+            # The replay row can expire and be pruned while the request is still running.
+            identity = (method, path, body_sha256)
+            current = active.get(request_id)
+            if current is not None:
+                connection.rollback()
+                self._reject_request(
+                    credential,
+                    request_id,
+                    "ingress.replay" if current.identity == identity else "ingress.request_id_conflict",
+                    "Request identity is already active",
+                    status=409,
+                )
+            if len(active) >= credential.limits.max_concurrent_requests:
                 connection.rollback()
                 self._reject_request(
                     credential,
@@ -786,7 +804,7 @@ class RemoteIngressAuthority:
             connection.commit()
             self._active_cancellations.setdefault(credential_id, {})[
                 request_id
-            ] = cancel_event
+            ] = _ActiveRequest(identity, cancel_event)
             self._owned_cancellations[(credential_id, request_id)] = (
                 cancel_event
             )
@@ -829,12 +847,8 @@ class RemoteIngressAuthority:
             owned = self._owned_cancellations.get(
                 (admission.credential_id, admission.request_id)
             )
-            if (
-                cancellations is None
-                or cancellations.get(admission.request_id)
-                is not admission.cancel_event
-                or owned is not admission.cancel_event
-            ):
+            current = cancellations.get(admission.request_id) if cancellations else None
+            if current is None or current.cancel_event is not admission.cancel_event or owned is not admission.cancel_event:
                 raise RuntimeError("remote ingress admission is not active")
             cancellations.pop(admission.request_id)
             self._owned_cancellations.pop(
@@ -859,10 +873,10 @@ class RemoteIngressAuthority:
     def _cancel_active_locked(self, credential_id: str) -> None:
         """Signal active in-process work while ``self._lock`` is held."""
 
-        for cancel_event in self._active_cancellations.get(
+        for request in self._active_cancellations.get(
             credential_id, {}
         ).values():
-            cancel_event.set()
+            request.cancel_event.set()
 
     def cancel_active_requests(self) -> int:
         """Signal work admitted by this authority instance without revoking clients."""

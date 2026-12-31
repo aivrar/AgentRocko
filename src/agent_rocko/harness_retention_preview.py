@@ -10,7 +10,8 @@ It answers two questions for the System page and for Rocko (orchestrator read ac
 
 Every top-level entry of the state root has a registered disposition (FOLDERS), and ABOUT says in plain words what
 each folder is and what trims it today; the result lists every folder found with those words. Only "scan" and "walk"
-folders are read: "scan" reads database files one and two levels down, "walk" reads every regular file.
+folders are read: "scan" reads database files one and two levels down and in harness/branches/v2,
+"walk" reads every regular file.
 credentials/, secrets/ and the CLI login homes are never opened, checked again at the one place a file is opened.
 Symbolic links are never followed: a registered folder that is a link makes the run incomplete. storage1 (2026-11-23):
 a folder not in the table no longer stops the run. It is listed as not recognised with its size (metadata only, never
@@ -36,6 +37,7 @@ import fnmatch
 import os
 import re
 import sqlite3
+import stat
 import threading
 import time
 from pathlib import Path
@@ -188,6 +190,12 @@ def _excluded(relative: str) -> bool:
     return _never(relative) or any(relative == root or relative.startswith(root + "/") for root in INVENTORY)
 
 
+def _linked(entry) -> bool:
+    # Junctions are directories to scandir on Windows, even with follow_symlinks=False.
+    return entry.is_symlink() or (os.name == "nt" and bool(
+        entry.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT))
+
+
 def _tokens(path: Path, relative: str, out: set, budget, known) -> int:
     """Every 64-hex token in one file that is a known digest, read in chunks with an overlap; returns the bytes read.
     Only inventory digests are kept, so memory stays bounded by the inventory, not by what a log happens to hold."""
@@ -226,6 +234,8 @@ def _files(directory: str, *, depth: int | None, budget, wanted=lambda name: Tru
         with os.scandir(current) as entries:
             for entry in sorted(entries, key=lambda e: e.name):
                 budget()
+                if _linked(entry):
+                    continue
                 if entry.is_dir(follow_symlinks=False):
                     if (depth is None or level < depth) and not prune(entry.path):
                         pending.append((entry.path, level + 1))
@@ -246,6 +256,12 @@ def _mount_points(mountinfo: Path) -> set[str]:
         if len(fields) > 4:
             points.add(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), fields[4]))
     return points
+
+
+def _entry_stat(entry):
+    # Windows DirEntry.stat() reports st_dev=0, even for a local folder.
+    # Compare like with like and never follow a reparse point for its device.
+    return os.lstat(entry.path) if os.name == "nt" else entry.stat(follow_symlinks=False)
 
 
 def _size(entry, device: int, mounts: set[str], clock, databases: list | None = None) -> tuple[int, bool]:
@@ -269,9 +285,9 @@ def _size(entry, device: int, mounts: set[str], clock, databases: list | None = 
                         return total, False
                     if databases is not None and DATABASE.search(item.name):
                         databases.append(item.name)
-                    detail = item.stat(follow_symlinks=False)
+                    detail = _entry_stat(item)
                     total += used(detail)
-                    if (item.is_dir(follow_symlinks=False) and detail.st_dev == device
+                    if (item.is_dir(follow_symlinks=False) and not _linked(item) and detail.st_dev == device
                             and os.path.realpath(item.path) not in mounts):
                         pending.append(item.path)
                     elif item.is_dir(follow_symlinks=False):
@@ -324,12 +340,12 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
         for entry in top:
             budget()
             disposition, reason = FOLDERS.get(entry.name, (None, ""))
-            if entry.is_symlink():
+            if _linked(entry):
                 incomplete.append(f"{'registered folder' if disposition else 'entry'} is a symbolic link: {entry.name}")
                 continue
             leftover = next((why for pattern, why in LEFTOVERS if fnmatch.fnmatch(entry.name, pattern)), None)
             if (leftover is not None and disposition is None
-                    and not other_volume(entry.path, entry.stat(follow_symlinks=False).st_dev)):
+                    and not other_volume(entry.path, _entry_stat(entry).st_dev)):
                 # A name alone proves nothing. On this volume (a mounted entry takes the path below) the label holds
                 # for a regular file whose name is not a database's (never opened, so it can name nothing), and for a
                 # real folder whose whole bounded listing shows no database name; a cut or unsized listing cannot say.
@@ -355,7 +371,7 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
                     loose_files.append(dict(name=entry.name, what=NOT_RECOGNISED,
                                             bytes=entry.stat(follow_symlinks=False).st_size))
                 continue
-            volume = other_volume(entry.path, entry.stat(follow_symlinks=False).st_dev)
+            volume = other_volume(entry.path, _entry_stat(entry).st_dev)
             if disposition is None:
                 if volume:
                     not_recognised.append(dict(name=entry.name, kind="folder", what=f"{NOT_RECOGNISED}; {OTHER_VOLUME}",
@@ -453,14 +469,23 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
                     return False
                 not_read.append(dict(folder=Path(path).relative_to(state_root).as_posix(), reason=OTHER_VOLUME))
                 return True
-            for item in _files(real[folder], depth=2 if scan else None, budget=budget,
+
+            def prune_store(path: str) -> bool:
+                relative = Path(path).relative_to(state_root)
+                # Include retained and pending-disposal branch files even if their mapping
+                # has already changed. Never follow a filename supplied by a database.
+                if scan and len(relative.parts) > 2 and relative.as_posix() != "harness/branches/v2":
+                    return True
+                return _excluded(relative.as_posix()) or crossed(path)
+
+            depth = 3 if folder == "harness" else 2 if scan else None
+            for item in _files(real[folder], depth=depth, budget=budget,
                                wanted=(lambda name: DATABASE.search(name) is not None) if scan else (lambda name: True),
-                               prune=lambda path: _excluded(Path(path).relative_to(state_root).as_posix())
-                               or crossed(path)):
+                               prune=prune_store):
                 relative = Path(item.path).relative_to(state_root).as_posix()
                 # Copies are never read as references: in scan folders their names never end like a database, and
                 # backups/ is not scanned (the copies test keeps a blob named only by a copy an orphan).
-                if _excluded(relative):
+                if _excluded(relative) or (relative.startswith("harness/branches/v2/") and crossed(item.path)):
                     continue
                 bytes_read += _tokens(Path(item.path), relative, named, budget, blobs)
                 files_read += 1
@@ -513,7 +538,8 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
         copies_bytes=sum(item["bytes"] for item in copies) if copies_done and complete else 0,
         copies_note="AR does not open files with these names. Moving or deleting one is your decision.",
         checked=dict(folders=checked, files=files_read, databases=databases, bytes_read=bytes_read,
-                     scan_rule="database files one and two levels down in scan folders; every file in walk folders"),
+                     scan_rule="databases and WALs one and two levels down in scan folders and in "
+                               "harness/branches/v2, every file in walk folders"),
         not_read=not_read, loose_files_not_read=loose,
         never_read=never + [dict(folder="harness/native-cli", reason="CLI login homes")],
         # storage1: every folder found, in plain words; what is not recognised (never opened, with its size); leftovers

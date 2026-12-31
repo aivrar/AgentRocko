@@ -283,8 +283,8 @@ _OPENAPI_QUERY_PARAMETER_SCHEMAS: Mapping[tuple[str, str], Mapping[str, Any]] = 
                 "description": "For execution_grants: true returns only the running Full auto stop settings (never_asks, runs_without_asking) without scanning per-message grant history.",
             }),
             ("orchestrators.read", "view"): MappingProxyType({
-                "type": "string", "enum": ["full", "directory", "identity"], "default": "full",
-                "description": "For snapshot: full requires read_content for every capsule; directory returns authorized metadata and mailbox counts without message bodies. For capsule: full returns scoped details; identity returns authorized capsule identity without mailbox or overview reads. Use paged inbox reads for messages.",
+                "type": "string", "enum": ["full", "directory", "identity", "compact"], "default": "full",
+                "description": "For snapshot: full requires read_content for every capsule; directory returns authorized metadata and mailbox counts without message bodies. For capsule: full returns scoped details; compact returns bounded metadata and mailbox summaries under the 64 KiB cap; identity returns authorized capsule identity without mailbox or overview reads. For role_links: compact returns paged compact link summaries (default limit 32, max 64). Use paged inbox reads for full messages.",
             }),
             ("orchestrators.read", "mode"): MappingProxyType({
                 "type": "string", "enum": ["newest", "active"], "default": "newest",

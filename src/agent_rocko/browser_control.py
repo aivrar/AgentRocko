@@ -2310,14 +2310,16 @@ def _execute_worker_item(state: _WorkerState, item: _WorkItem) -> Any:
         finally:
             state.invalidate_references()
     if item.operation == "navigate":
-        result = dict(
-            state.driver.navigate(
-                str(payload["url"]),
-                policy=str(payload["policy"]),
-                timeout_ms=int(payload["timeout_ms"]),
+        try:
+            result = dict(
+                state.driver.navigate(
+                    str(payload["url"]),
+                    policy=str(payload["policy"]),
+                    timeout_ms=int(payload["timeout_ms"]),
+                )
             )
-        )
-        state.invalidate_references()
+        finally:
+            state.invalidate_references()
         state.record("browse", {"url": str(payload["url"])}, str(result.get("url") or ""))
         result["refs_invalidated"] = True
         return result
@@ -2340,14 +2342,19 @@ def _execute_worker_item(state: _WorkerState, item: _WorkItem) -> Any:
                 "semantic browser reference is stale; take a fresh snapshot"
             )
         descriptor = dict(state.descriptors.get(reference) or {})
-        result = dict(
-            state.driver.act(
-                handle_key,
-                str(payload["interaction"]),
-                payload["arguments"],
-                timeout_ms=int(payload["timeout_ms"]),
+        try:
+            result = dict(
+                state.driver.act(
+                    handle_key,
+                    str(payload["interaction"]),
+                    payload["arguments"],
+                    timeout_ms=int(payload["timeout_ms"]),
+                )
             )
-        )
+        finally:
+            # The page may have changed even if the driver failed. A successful
+            # post-action snapshot below establishes its own fresh references.
+            state.invalidate_references()
         interaction = str(payload["interaction"])
         recorded = {key: descriptor[key] for key in ("role", "name", "semantic_index", "semantic_count")
                     if key in descriptor}
@@ -2363,7 +2370,6 @@ def _execute_worker_item(state: _WorkerState, item: _WorkItem) -> Any:
         elif interaction == "press":
             recorded["key"] = str(arguments.get("key", ""))
         state.record(interaction, recorded, str(result.get("url") or ""))
-        state.invalidate_references()
         result["refs_invalidated"] = True
         if payload.get("observe_after"):
             try:

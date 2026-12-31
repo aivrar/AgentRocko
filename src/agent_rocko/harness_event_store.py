@@ -782,7 +782,7 @@ class HarnessEventStore:
 
     # A lock wait that runs out kills a chat turn, and every writer here is short. Eight chats starting at once ran out 5 s.
     def __init__(self, database_path: str | Path, *, busy_timeout_ms: int = 30_000, _is_branch: bool = False,
-                 _create: bool = True, _branch_identity: str | None = None) -> None:
+                 _create: bool = True, _branch_identity: str | None = None, _adopt_branch: bool = False) -> None:
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         if isinstance(busy_timeout_ms, bool) or not isinstance(busy_timeout_ms, int):
             raise TypeError("busy_timeout_ms must be an integer")
@@ -828,7 +828,7 @@ class HarnessEventStore:
         self._enum_cache: dict[Any, Any] = {}
         self._local_write_seq = 0
         self._prepare_path()
-        self._initialize()
+        self._initialize(adopt=_adopt_branch)
         if self._is_branch:
             self._may_create = False
         else:
@@ -841,7 +841,7 @@ class HarnessEventStore:
             # OW34: cap synchronous startup lock cleanup so thousands of accumulated
             # lock files on slow storage never stall cold boot; idle passes drain the rest.
             self.cleanup_stale_execution_locks(max_seconds=0.5)
-        if os.name != "nt":
+        if os.name != "nt" and stat.S_IMODE(self.database_path.stat().st_mode) != 0o600:
             os.chmod(self.database_path, 0o600)
 
     # Wave 18: per-branch partitions -------------------------------------------------------------------------------
@@ -903,14 +903,7 @@ class HarnessEventStore:
                 if isinstance(row[0], str) and isinstance(row[1], str) and _BRANCH_ID.fullmatch(row[1])
                 and ".." not in row[1]
             }
-            try:
-                purged = {str(row[0]) for row in connection.execute(
-                    f"SELECT branch_id FROM harness_branch_purges WHERE {_PURGE_TOMBSTONE}")}
-            except sqlite3.OperationalError:
-                try:  # A read-only store on a file without the status column: every row is a manifest.
-                    purged = {str(row[0]) for row in connection.execute("SELECT branch_id FROM harness_branch_purges")}
-                except sqlite3.OperationalError:
-                    purged = set()
+            purged = self._purged_branch_ids_on(connection)
             try:
                 purged_streams = {str(row[0]) for row in connection.execute(
                     "SELECT stream_id FROM harness_purged_streams")}
@@ -921,6 +914,19 @@ class HarnessEventStore:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             connection.close()
+
+    @staticmethod
+    def _purged_branch_ids_on(connection) -> set[str]:
+        try:
+            rows = connection.execute(f"SELECT branch_id FROM harness_branch_purges WHERE {_PURGE_TOMBSTONE}")
+        except sqlite3.OperationalError as error:
+            if "no such table" in str(error):
+                return set()
+            if "no such column" not in str(error):
+                raise
+            # On older read-only stores without status, every row is a manifest.
+            rows = connection.execute("SELECT branch_id FROM harness_branch_purges")
+        return {str(row[0]) for row in rows}
 
     def _route_generation(self) -> int | None:
         """Wave 19: the core routing generation (one row on the held connection), or None when it can't be read."""
@@ -1030,6 +1036,10 @@ class HarnessEventStore:
                     rows = connection.execute(sql, params).fetchall()
         except sqlite3.OperationalError:
             return {}
+        return self._validated_branch_files(rows)
+
+    @staticmethod
+    def _validated_branch_files(rows) -> dict[str, str]:
         mapped = {}
         for row in rows:
             owner, filename = str(row[0]), str(row[1])
@@ -1037,6 +1047,42 @@ class HarnessEventStore:
                 raise HarnessEventStoreIntegrityError("recorded branch database file name is invalid")
             mapped[owner] = filename
         return mapped
+
+    def _operation_graph_branch_files(self, connection) -> tuple[int, dict[str, str]] | None:
+        """Take the mapped inventory on the same snapshot as the core history proof.
+
+        As in _all_stores, only routes can identify an unmapped legacy file. A
+        stray file is neither a reason to attach it nor to rescan other stores.
+        """
+        if self._is_branch or not self._routing_enabled:
+            return 0, {}
+        row = connection.execute("SELECT generation FROM harness_branch_meta WHERE singleton=1").fetchone()
+        if row is None:
+            return None
+        generation = int(row[0])
+        if generation != self._routes_generation:
+            self._sync_branch_routes()
+        with self._branch_lock:
+            if generation != self._routes_generation:
+                return None
+            candidates = {bid for sid, bid in self._branch_routes.items() if not sid.startswith("session/")}
+        candidates.difference_update(self._purged_branch_ids_on(connection))
+        mapped = self._validated_branch_files(connection.execute(
+            "SELECT branch_id, filename FROM harness_branch_files"))
+        files = {bid: mapped[bid] for bid in candidates.intersection(mapped)}
+        unmapped = candidates.difference(mapped)
+        if unmapped:
+            try:
+                names = set(os.listdir(self._branch_root()))
+            except FileNotFoundError:
+                names = set()
+            for bid in unmapped:
+                if names.intersection(_legacy_branch_file_names(bid)):
+                    filename = self._legacy_branch_file(bid)
+                    if filename is None:
+                        return None
+                    files[bid] = filename
+        return generation, files
 
     def _mapped_branch_file(self, branch_id: str) -> str | None:
         return self._mapped_branch_files(branch_id).get(branch_id)
@@ -1216,13 +1262,12 @@ class HarnessEventStore:
         try:
             # An empty new file takes its schema and its branch id in one transaction (_initialize).
             store = HarnessEventStore(path, busy_timeout_ms=self.busy_timeout_ms, _is_branch=True, _create=False,
-                                      _branch_identity=branch_id)
+                                      _branch_identity=branch_id, _adopt_branch=adopt)
         except BaseException:
             if created:
                 self._discard_new_branch_file(path)
             raise
         try:
-            store._verify_branch_identity(branch_id, adopt=adopt)
             if adopt:
                 self._record_branch_file(branch_id, filename)  # After its identity is recorded inside.
         except BaseException:
@@ -1241,17 +1286,17 @@ class HarnessEventStore:
             except OSError:
                 pass
 
-    def _verify_branch_identity(self, branch_id: str, *, adopt: bool = False) -> None:
+    @staticmethod
+    def _verify_branch_identity(connection, branch_id: str, *, adopt: bool = False) -> None:
         """Wave 19 (branch store): the file must record this branch. A new file records it from its schema transaction
         on, so a file recording none is accepted only when its Wave 18 ownership was proven (`adopt`; the record is
         written now). Any other, missing or unreadable identity is an integrity error, and the file is never claimed."""
-        connection = self._connect()
         try:
             try:
                 row = connection.execute("SELECT branch_id FROM harness_branch_identity WHERE singleton=1").fetchone()
             except sqlite3.OperationalError as error:
                 if "no such table" not in str(error):
-                    raise HarnessEventStoreIntegrityError("branch database identity can't be read") from error
+                    raise
                 row = None
             if row is None and adopt:
                 connection.execute("BEGIN IMMEDIATE")
@@ -1264,13 +1309,18 @@ class HarnessEventStore:
         except sqlite3.Error as error:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
+            code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+            if is_sqlite_busy(error) or code in (
+                sqlite3.SQLITE_LOCKED,
+                sqlite3.SQLITE_CORRUPT,
+                sqlite3.SQLITE_NOTADB,
+            ):
+                raise
             raise HarnessEventStoreIntegrityError("branch database identity can't be read") from error
         except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             raise
-        finally:
-            connection.close()
         if row is None:
             raise HarnessEventStoreIntegrityError("branch database records no owner")
         if row[0] != branch_id:
@@ -2525,7 +2575,7 @@ class HarnessEventStore:
         ("trigger", "harness_history_stream_delete"),
     })
 
-    def _initialize(self) -> None:
+    def _initialize(self, *, adopt: bool = False) -> None:
         self._has_workflow_dispatch_index = False
         self._has_stream_seq_hash_index = False
         connection = self._connect()
@@ -2560,6 +2610,10 @@ class HarnessEventStore:
                     ).fetchone()
                     is not None
                 ):
+                    # Keep the lifetime guard through the ownership check. A second
+                    # connection here would tear down and reopen the branch WAL.
+                    if self._new_identity is not None:
+                        self._verify_branch_identity(connection, self._new_identity, adopt=adopt)
                     return
             create_dispatch_idx = (
                 user_version == 0
@@ -2696,6 +2750,8 @@ class HarnessEventStore:
             if create_dispatch_idx:
                 self._has_workflow_dispatch_index = True
                 self._has_stream_seq_hash_index = True
+            if self._new_identity is not None:
+                self._verify_branch_identity(connection, self._new_identity, adopt=adopt)
         except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
@@ -3034,6 +3090,38 @@ class HarnessEventStore:
             ),
         )
         return tuple(accepted), False
+
+    def _operation_graph_creation_fingerprint(self) -> tuple[int, int]:
+        """Use only the partial creation index, on the caller's pinned snapshot."""
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT count(*), coalesce(max(rowid), 0) "
+                "FROM harness_events INDEXED BY harness_events_operation_graph_created "
+                "WHERE event_type='operation_graph.created'"
+            ).fetchone()
+            return row[0], row[1]
+
+    def _operation_graph_appends(
+        self, previous_max: int, expected_count: int, expected_max: int,
+    ) -> list[HarnessStreamDescriptor] | None:
+        """Resolve only appended creation rows after the caller verified both history tokens.
+
+        An ambiguous suffix (including an unexpected stream kind) requires a full
+        descriptor scan. Repeated creations still count towards the row proof.
+        """
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT e.rowid AS creation_rowid, s.* "
+                "FROM harness_events e INDEXED BY harness_events_operation_graph_created "
+                "CROSS JOIN harness_streams s INDEXED BY harness_streams_descriptor_cover "
+                "ON s.stream_id=e.stream_id "
+                "WHERE e.event_type='operation_graph.created' AND e.rowid>? "
+                "AND s.stream_kind='operation' ORDER BY e.stream_id COLLATE BINARY LIMIT ?",
+                (previous_max, expected_count + 1),
+            ).fetchall()
+        if len(rows) != expected_count or max(row["creation_rowid"] for row in rows) != expected_max:
+            return None
+        return [self._stream_from_row(row) for row in rows]
 
     def context_history_revision(self):
         """Rebuildable invalidation token for verified append-only source prefixes.

@@ -10,6 +10,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
+from itertools import chain
 from typing import Any
 
 from .application_services import (
@@ -769,6 +770,145 @@ def _translate(error: BaseException, prefix: str, *, action: str | None = None,
     )
 
 
+def _read_budget(context: ApplicationServiceContext) -> int:
+    """Allow for the exact success envelope even when a caller has a smaller tool limit."""
+    from .model_read_bounds import READ_ANSWER_BYTES
+
+    if context.tool_result_bytes is None:
+        return READ_ANSWER_BYTES
+    envelope = {"request_id": context.request_id, "capability_id": "orchestrators.read",
+                "ok": True, "status": 200, "result": {}}
+    overhead = encoded_size(envelope) - encoded_size(envelope["result"])
+    return min(READ_ANSWER_BYTES, context.tool_result_bytes - overhead)
+
+
+def _role_links_page(fabric, context, payload):
+    _fields(payload, {"action", "capsule_id", "limit", "cursor", "offset", "view"})
+    principal = context.principal.principal_id
+    capsule_id = None if payload.get("capsule_id") is None else _text(payload["capsule_id"], "capsule_id")
+    view = _text(payload.get("view", "full"), "view", maximum=16)
+    if view not in {"full", "compact"}:
+        raise ValueError("role_links view must be full or compact")
+    limit = _integer(payload.get("limit", 32), "limit", minimum=1, maximum=64)
+    offset = _integer(payload.get("offset", 0), "offset", minimum=0, maximum=2**31 - 1)
+    cursor = payload.get("cursor")
+    if cursor is not None:
+        if "offset" in payload:
+            raise ValueError("Use either cursor or offset for role_links")
+        match = re.fullmatch(r"rl1:([1-9][0-9]{0,9}):([0-9a-f]{64})", _text(cursor, "cursor"))
+        if match is None:
+            raise ValueError("cursor must be the next_cursor of an earlier role_links page")
+        offset = int(match[1])
+
+    # The fabric has already applied visibility, expiry, pairing and deterministic ordering.
+    result = fabric.role_links(principal_id=principal, capsule_id=capsule_id)
+    links = result["links"]
+    total = len(links)
+    explicit = view == "compact" or any(key in payload for key in ("limit", "cursor", "offset"))
+    budget = _read_budget(context)
+    if not explicit and (context.tool_result_bytes is None or (total <= limit and encoded_size(result) <= budget)):
+        return result
+
+    # A grant can expire without a graph revision. Bind the cursor to the actual
+    # eligible rows and scope, hashing one row at a time instead of one giant answer.
+    fingerprint = hashlib.sha256()
+    for value in chain(([principal, capsule_id, view],), links):
+        fingerprint.update(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode())
+    digest = fingerprint.hexdigest()
+    if cursor is not None and (match[2] != digest or offset >= total):
+        raise ApplicationServiceError("orchestrators.stale_cursor", "Role links changed. Restart at the first page.",
+                                      status=409)
+    rows = links[offset:offset + limit]
+    if view == "compact":
+        rows = [{key: row[key] for key in ("pair", "direction", "preset", "managed_by_connect")} for row in rows]
+    sizes = [encoded_size(row) + 1 for row in rows]
+    size = sum(sizes)
+    while True:
+        end = offset + len(rows)
+        more = end < total
+        continuation = {"has_more": more, "next_cursor": f"rl1:{end}:{digest}" if more else None}
+        page = {"view": view, "requested_limit": limit, "offset": offset, "returned": len(rows),
+                "total_matching": total, **continuation}
+        answer = {**result, "links": [], "page": page, "total_count": total, **continuation}
+        if encoded_size(answer) + max(0, size - 1) <= budget:
+            answer["links"] = rows
+            return answer
+        if len(rows) <= 1:
+            raise ValueError("A role link exceeds this response budget. Request view=compact or a larger budget.")
+        rows.pop()
+        size -= sizes.pop()
+
+
+def _mailbox_read(fabric, context, payload, *, inbox: bool):
+    fields = {"action", "capsule_id", "limit", "before_sequence"}
+    _fields(payload, fields if inbox else fields | {"view"})
+    view = _text(payload.get("view", "full"), "view", maximum=16)
+    if view not in {"full", "identity", "compact"}:
+        raise ValueError("capsule view must be full, identity or compact")
+    capsule_id = _text(payload.get("capsule_id"), "capsule_id")
+    capsule, mailbox = fabric.read_capsule_mailbox(principal_id=context.principal.principal_id, capsule_id=capsule_id)
+    if view == "identity":
+        return {"capsule": capsule.as_dict()}
+    limit = _integer(payload.get("limit", 50 if inbox else 20), "limit", minimum=1, maximum=100)
+    before = payload.get("before_sequence")
+    if before is not None:
+        before = _integer(before, "before_sequence", minimum=1, maximum=2**63 - 1)
+    total = len(mailbox.messages)
+    budget = _read_budget(context)
+    if inbox:
+        target = answer = {"schema_version": 1, "capsule_id": capsule_id, "mailbox_revision": mailbox.revision,
+                           "next_sequence": mailbox.next_sequence, "messages": []}
+    else:
+        target = {"schema_version": mailbox.schema_version, "session": mailbox.session.as_dict(),
+                  "owner_agent_id": mailbox.owner_agent_id, "revision": mailbox.revision,
+                  "next_sequence": mailbox.next_sequence, "messages": []}
+        answer = {"capsule": capsule.as_dict(), "mailbox": target}
+        # Preserve the original full reply whenever possible, without first
+        # thawing every message to discover that the tool cannot carry them.
+        if view == "full" and "limit" not in payload and before is None and (
+            context.tool_result_bytes is None
+            or encoded_size(answer) + mailbox.encoded_bytes + max(0, total - 1) <= budget
+        ):
+            target["messages"] = [message.as_dict() for message in mailbox.messages]
+            return answer
+        target["message_count"] = total
+        if view == "compact":
+            answer["capsule"] = {key: answer["capsule"][key] for key in
+                                 ("capsule_id", "capsule_kind", "status", "revision", "model_route_ref")}
+
+    eligible = [item for item in mailbox.messages if before is None or item.sequence < before]
+    selected = [] if view == "compact" else eligible[-limit:]
+    # Measure the actual page metadata and comma-separated message sizes. Only
+    # the final contiguous suffix is materialized, in ascending sequence order.
+    size = sum(item.encoded_bytes + 1 for item in selected)
+    while True:
+        older = len(eligible) > len(selected)
+        next_before = selected[0].sequence if older and selected else None
+        if not inbox and older and not selected:
+            # Even the newest message may not fit alongside full capsule
+            # metadata. The inbox can read it without advancing the boundary.
+            target.pop("page", None)
+            latest = eligible[-1]
+            target["latest_message"] = {"sequence": latest.sequence, "message_id": latest.message_id,
+                                        "message_type": latest.message_type}
+        elif view != "compact":
+            target["page"] = {"before_sequence": before, "next_before_sequence": next_before,
+                              "has_older": older, "requested_limit": limit}
+        if not inbox:
+            answer["omitted_mailbox_count"] = total - len(selected)
+            target["messages_omitted"] = len(selected) < total
+            if older:
+                boundary = next_before if selected else before
+                target["inbox_request"] = {"action": "inbox", "capsule_id": capsule_id, "limit": limit,
+                                           **({"before_sequence": boundary} if boundary is not None else {})}
+        if (inbox and context.tool_result_bytes is None) or encoded_size(answer) + max(0, size - 1) <= budget:
+            target["messages"] = [item.as_dict() for item in selected]
+            return answer
+        if not selected or (inbox and len(selected) == 1):
+            raise ValueError("Mailbox data exceeds this response budget. Use capsule view=compact or a larger inbox budget.")
+        size -= selected.pop(0).encoded_bytes + 1
+
+
 def _owner_workflows(payload, context, fabric, workflow_runtime, require_workflow_admission):
     _fields(payload, {"action", "capsule_id", "cursor", "limit"})
     # A capsule asking with no id means its own work.
@@ -1308,25 +1448,10 @@ def build_orchestrator_application_service_bindings(
                 fabric.require_capsule_permission(principal_id=context.principal.principal_id,
                                                   capsule_id=capsule_id, permission="read_content")
                 return {"capsule_id": capsule_id, "conversation": branch_metadata(fabric, capsule_id)}
-            if action == "capsule":
-                _fields(payload, {"action", "capsule_id", "view"})
-                view = _text(payload.get("view", "full"), "view", maximum=16)
-                if view not in {"full", "identity"}:
-                    raise ValueError("capsule view must be full or identity")
-                capsule_id = _text(payload.get("capsule_id"), "capsule_id")
-                fabric.require_capsule_permission(
-                    principal_id=context.principal.principal_id,
-                    capsule_id=capsule_id,
-                    permission="read_content",
-                )
-                return fabric.capsule(capsule_id, include_mailbox=view == "full")
+            if action in {"capsule", "inbox"}:
+                return _mailbox_read(fabric, context, payload, inbox=action == "inbox")
             if action == "role_links":
-                _fields(payload, {"action", "capsule_id"})
-                return fabric.role_links(
-                    principal_id=context.principal.principal_id,
-                    capsule_id=_text(payload["capsule_id"], "capsule_id")
-                    if payload.get("capsule_id") is not None else None,
-                )
+                return _role_links_page(fabric, context, payload)
             if action == "ecosystem_packs_list":
                 return read_ecosystem_packs(fabric, context, payload)
             if action == "capsule_directory":
@@ -1458,57 +1583,6 @@ def build_orchestrator_application_service_bindings(
                             "content_included": False}
                 return fabric.capsule_routing_policy_status(capsule_id=capsule_id,
                                                             should_yield=_request_stop(context))
-            if action == "inbox":
-                _fields(
-                    payload,
-                    {"action", "capsule_id", "limit", "before_sequence"},
-                )
-                capsule_id = _text(payload.get("capsule_id"), "capsule_id")
-                fabric.require_capsule_permission(
-                    principal_id=context.principal.principal_id,
-                    capsule_id=capsule_id,
-                    permission="read_content",
-                )
-                limit = _integer(
-                    payload.get("limit", 50),
-                    "limit",
-                    minimum=1,
-                    maximum=100,
-                )
-                raw_before_sequence = payload.get("before_sequence")
-                before_sequence = (
-                    None
-                    if raw_before_sequence is None
-                    else _integer(
-                        raw_before_sequence,
-                        "before_sequence",
-                        minimum=1,
-                        maximum=2**63 - 1,
-                    )
-                )
-                mailbox = fabric.capsule(capsule_id)["mailbox"]
-                candidates = [
-                    message
-                    for message in mailbox["messages"]
-                    if before_sequence is None or message["sequence"] < before_sequence
-                ]
-                messages = candidates[-limit:]
-                has_older = len(candidates) > len(messages)
-                return {
-                    "schema_version": 1,
-                    "capsule_id": capsule_id,
-                    "mailbox_revision": mailbox["revision"],
-                    "next_sequence": mailbox["next_sequence"],
-                    "page": {
-                        "before_sequence": before_sequence,
-                        "next_before_sequence": (
-                            messages[0]["sequence"] if has_older else None
-                        ),
-                        "has_older": has_older,
-                        "requested_limit": limit,
-                    },
-                    "messages": messages,
-                }
             if action == "saved_chat_activity":
                 _fields(payload, {"action", "capsule_id", "request_id", "after_sequence"})
                 capsule_id = _text(payload.get("capsule_id"), "capsule_id")

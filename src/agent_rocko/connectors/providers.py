@@ -2852,6 +2852,7 @@ class GitHubAdapter(ProviderAdapter):
                 "commit_url": f"https://github.com/{owner}/{repo}/commit/{revert_sha}",
             }
         if operation == "merge_pull_request":
+            require_checks, _ = github_merge_flags(args)
             owner, repo = required_repo(args)
             number = required_pull_number(args)
             expected_sha = str(args.get("expected_head_sha") or "").strip().lower()
@@ -2873,7 +2874,7 @@ class GitHubAdapter(ProviderAdapter):
             if pull.get("mergeable") is not True:
                 raise ConnectorError("Pull request is not currently confirmed mergeable")
             checks = self._pull_request_checks(owner, repo, actual_sha, headers)
-            if bool(args.get("require_checks_passed", True)) and checks["overall"] != "success":
+            if require_checks and checks["overall"] != "success":
                 raise ConnectorError(
                     f"Pull request checks are not conclusively passing: {checks['overall']}"
                 )
@@ -2903,8 +2904,7 @@ class GitHubAdapter(ProviderAdapter):
             method = str(args.get("merge_method") or "squash").strip().lower()
             if method not in {"merge", "squash", "rebase"}:
                 raise ConnectorError("merge_method must be merge, squash, or rebase")
-            require_checks = bool(args.get("require_checks_passed", True))
-            stop_on_error = bool(args.get("stop_on_error", True))
+            require_checks, stop_on_error = github_merge_flags(args)
             seen_numbers: set[int] = set()
             prepared: list[dict[str, Any]] = []
             for index, item in enumerate(items):
@@ -3613,6 +3613,10 @@ def _github_flag(args: dict, key: str, default: bool) -> bool:
     if type(value) is not bool:
         raise ConnectorError(f"{key} must be a boolean")
     return value
+
+
+def github_merge_flags(args: dict) -> tuple[bool, bool]:
+    return _github_flag(args, "require_checks_passed", True), _github_flag(args, "stop_on_error", True)
 
 
 def _github_homepage(value: Any) -> str:

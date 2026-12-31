@@ -36,7 +36,7 @@ from .connectors.core import (
     ConnectorStore,
     normalize_policy,
 )
-from .connectors.providers import CONNECTOR_TOOL_EFFECTS, GITHUB_TOOL_OPERATIONS
+from .connectors.providers import CONNECTOR_TOOL_EFFECTS, GITHUB_TOOL_OPERATIONS, github_merge_flags
 from .connectors.runtime import ConnectorManager
 from .connectors.access_rules import ConnectorCaller, require_account_access
 from .provider_credentials import ProviderCredentialAuthority
@@ -570,6 +570,9 @@ def build_connector_invoke_binding(manager: ConnectorManager) -> ApplicationServ
                 raise ApplicationServiceError("connectors.invalid_request", "arguments must be a bounded object")
             provider, operation, effect, tool_name = row
             args = _thaw_json(arguments)
+            if provider == "github" and operation in {"merge_pull_request", "merge_pull_requests"}:
+                # Validate before null filtering and any account token refresh.
+                github_merge_flags(args)
             # These GitHub operations distinguish omitted fields from explicit JSON null.
             if provider != "github" or operation not in _GITHUB_STRICT_ARGUMENT_OPERATIONS:
                 args = {key: value for key, value in args.items() if value is not None}
