@@ -23,6 +23,30 @@ def test_runner_setting_is_scoped_to_wsl(tmp_path, monkeypatch, system, release,
     assert launch.environment.get("VLLM_USE_V2_MODEL_RUNNER") == expected
 
 
+@pytest.mark.parametrize("version_ref,expected", [
+    ("0.28.0", "0"),
+    ("0.31.0", "0"),
+    ("0.34.0", None),
+    ("v0.35.1", None),
+    ("1.0.0", None),
+])
+def test_wsl_vllm_omits_removed_v1_runner_override_on_0_34_plus(tmp_path, monkeypatch, version_ref, expected):
+    from dataclasses import replace
+
+    monkeypatch.setattr(subject.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(subject.platform, "release", lambda: "6.6.87.2-microsoft-standard-WSL2")
+    monkeypatch.setattr(subject.platform, "version", lambda: "test-kernel")
+    config = _vllm_config()
+    runtime = replace(
+        _runtime(tmp_path, engine="vllm", build="vllm", component_id="inference.vllm"),
+        version_ref=version_ref,
+    )
+    launch = subject.compile_inference_engine_launch(
+        config, runtime, _model(tmp_path, config), cache_root=_cache(tmp_path, "vllm")
+    )
+    assert launch.environment.get("VLLM_USE_V2_MODEL_RUNNER") == expected
+
+
 def test_wsl_does_not_change_llama_runner(tmp_path, monkeypatch):
     monkeypatch.setattr(subject.platform, "system", lambda: "Linux")
     monkeypatch.setattr(subject.platform, "release", lambda: "5.15-microsoft-standard-WSL2")

@@ -1831,10 +1831,21 @@ def compile_inference_engine_launch(
                 "VLLM_PLUGINS": "",
             }
         )
-        # WSL disables pinned/UVA memory by default. The V2 runner requires
-        # UVA even without CPU offload; use vLLM's supported V1 runner.
-        if platform.system() == "Linux" and "microsoft" in (
-                platform.release() + platform.version()).lower():
+        # WSL disables pinned/UVA memory by default. Older vLLM releases (< 0.34)
+        # require forcing the V1 runner on WSL2; vLLM >= 0.34 removed Model Runner
+        # V1 (raising ValueError if VLLM_USE_V2_MODEL_RUNNER=0 is set) and falls
+        # back to NonUvaBuffer natively on WSL2.
+        vllm_ver_match = re.match(r"^v?(\d+)\.(\d+)(?:\.(\d+))?", runtime.version_ref.strip())
+        vllm_semver = (
+            (int(vllm_ver_match.group(1)), int(vllm_ver_match.group(2)), int(vllm_ver_match.group(3) or 0))
+            if vllm_ver_match is not None
+            else None
+        )
+        if (
+            platform.system() == "Linux"
+            and "microsoft" in (platform.release() + platform.version()).lower()
+            and (vllm_semver is None or vllm_semver < (0, 34, 0))
+        ):
             environment["VLLM_USE_V2_MODEL_RUNNER"] = "0"
         # FlashInfer sampling can JIT-compile even with eager inference.
         # Its supported native sampler avoids requiring a CUDA toolkit.

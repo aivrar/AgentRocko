@@ -659,7 +659,11 @@ def test_role_packs_allows_readonly_c_drive_zip_while_blocking_c_drive_storage(
 
     # Writable host state sits strictly on E: (tmp_path under E:\AgentRocko_tmp\temp)
     host = RolePacksHost(tmp_path / "role_packs")
-    c_zip_path = r"C:\Users\Alice\Downloads\laptop-craft-v1.0.0.rocko-role.zip"
+    c_zip_path = (
+        r"C:\Users\Alice\Downloads\laptop-craft-v1.0.0.rocko-role.zip"
+        if os.name == "nt"
+        else "/mnt/c/Users/Alice/Downloads/laptop-craft-v1.0.0.rocko-role.zip"
+    )
     seen_paths: list[Path] = []
 
     def fake_bounded_file(path: Path, maximum: int) -> bytes:

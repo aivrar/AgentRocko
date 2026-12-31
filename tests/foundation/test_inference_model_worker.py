@@ -282,6 +282,10 @@ def test_supervisor_starts_adopts_and_stops_exact_owned_worker(
     monkeypatch,
     engine,
 ):
+    import os
+
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {0, 1, 2, 3}, raising=False)
+    monkeypatch.setattr(os, "cpu_count", lambda: 4)
     port = _port()
     configuration = _configuration(port)
     if engine == "llama_cpp":

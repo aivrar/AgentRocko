@@ -798,6 +798,7 @@ class RolePacksHost:
 
     def __init__(self, root, *, github_publisher=None, github_searcher=None, github_fetcher=None,
                  github_private_fetcher=None):
+        self._root_on_c_drive = _on_c_drive(Path(root))
         self.root = Path(os.path.abspath(root))
         self.github_publisher = github_publisher
         self.github_searcher = github_searcher
@@ -806,7 +807,7 @@ class RolePacksHost:
         self._lock = threading.RLock()
 
     def _registry(self):
-        if _on_c_drive(self.root):
+        if self._root_on_c_drive or _on_c_drive(self.root):
             raise ValueError("Role pack storage requires a non-C: state root")
         try:
             raw = _bounded_file(self.root / "registry.json", 16 * MAX_ARCHIVE)
@@ -948,7 +949,7 @@ class RolePacksHost:
 
     def _save_plan(self, action, principal_id, capsule_id, files, **extra):
         folder = self.root / "plans"
-        if _on_c_drive(folder):
+        if self._root_on_c_drive or _on_c_drive(folder):
             raise ValueError("Role pack storage requires a non-C: state root")
         _safe_directory(folder)
         now = time.time()
@@ -971,7 +972,7 @@ class RolePacksHost:
 
     def _plan(self, plan_id, action, principal_id, capsule_id):
         _match(plan_id, re.compile(r"[0-9a-f]{48}"), "plan ID")
-        if _on_c_drive(self.root):
+        if self._root_on_c_drive or _on_c_drive(self.root):
             raise ValueError("Role pack storage requires a non-C: state root")
         try:
             raw = _bounded_file(self.root / "plans" / f"{plan_id}.json", 6 * MAX_ARCHIVE)
