@@ -1,0 +1,20 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    {
+      "type": "data",
+      "name": "openbmb/MiniCPM-o-5_5-gguf",
+      "version": "10d718abc4539883118d92889be08c662f84c3de",
+      "purl": "pkg:huggingface/openbmb/MiniCPM-o-5_5-gguf@10d718abc4539883118d92889be08c662f84c3de",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    }
+  ]
+}

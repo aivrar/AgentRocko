@@ -378,9 +378,9 @@ def _manager(tmp_path, *, ram=32 * GIB, instance_id="omni-generic-test"):
     return manager, containment, lifecycle, broker
 
 
-def test_runtime_matrix_covers_exactly_twelve_engines_without_false_support():
+def test_runtime_matrix_covers_exactly_thirteen_engines_without_false_support():
     definitions = validate_omni_runtime_definitions()
-    assert len(definitions) == 12
+    assert len(definitions) == 13
     assert "minimax_music3" not in definitions
     assert definitions["ace_step"].expected_output_kinds == ("audio", "metadata")
     assert require_omni_runtime_definition("moshi").operation("chat").supported is False

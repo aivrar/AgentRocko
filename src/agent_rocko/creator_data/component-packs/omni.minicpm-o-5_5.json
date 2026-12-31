@@ -1,0 +1,920 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.minicpm-o-5_5",
+  "entry_category": "component",
+  "version": "22e33b1e4e59+ar1",
+  "ref": "22e33b1e4e59ae15bf1ea925605e6c79917dfd32",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "minicpm-o-5_5/README.md",
+      "sha256": "92acb82825e68134492fc4c907e65bb5d74fcef8fb17852879d89e0b3f1a713a",
+      "size_bytes": 40356,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/README_zh.md",
+      "sha256": "8f1b03b2a6cfb647ab4ef0101897e00971a91e488e0a16ee5aa3c193e032a190",
+      "size_bytes": 40443,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/README_zh.md",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/Skiing.mp4",
+      "sha256": "479ace116d6ac92487ad90f415b3ef817cd019bba4521043ef0d5faaa1a8415d",
+      "size_bytes": 8534409,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/Skiing.mp4",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/Trump_WEF_2018_10s.mp3",
+      "sha256": "4fb796c2bb95538eab22d9b68a31add560305b6d5ccbf150c3f96e7671b6db64",
+      "size_bytes": 161053,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/Trump_WEF_2018_10s.mp3",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example1.jpg",
+      "sha256": "a609eadb304ed1e5937e031c2d40efdb4548d6ccd93e14db092ca8cd1b422a72",
+      "size_bytes": 33766,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example1.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example2.jpg",
+      "sha256": "24cc601a6ebd0cde97733ebc71b5a5b5a294c6c095d6ec37138bf30281cb08ff",
+      "size_bytes": 33716,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example2.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/audio_16k.wav",
+      "sha256": "08d12c6f4f7a95fafd268b9184de5b171b15425d61f912e1f7d47cda1377592c",
+      "size_bytes": 969740,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/audio_16k.wav",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/case.json",
+      "sha256": "95efc10f347609cbc9f106d32a1cec24f3f7027110be375b814b177717a1c134",
+      "size_bytes": 37790,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/case.json",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000001.jpg",
+      "sha256": "9ecc81093a6bad7edd102c450335bc9f3949f589d432b36840e9a6b462e8176a",
+      "size_bytes": 60196,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000001.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000002.jpg",
+      "sha256": "edd553c49cd920dcde195c9505c5873de6cc3a026820978433a4b050796832b5",
+      "size_bytes": 61977,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000002.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000003.jpg",
+      "sha256": "5e5abeed35a47ae1b661d01a32223c87a680f7d663714602c96558e42d411f42",
+      "size_bytes": 49494,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000003.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000004.jpg",
+      "sha256": "48b0c13267a6f5f02d2e695ced647f798d84e4b100c13a27934c8e1d3a8a1439",
+      "size_bytes": 51344,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000004.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000005.jpg",
+      "sha256": "2e2fd287e38ce5f0f149b89ef9f047ad3552180103b99f1c3a828056c5a4b884",
+      "size_bytes": 51176,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000005.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000006.jpg",
+      "sha256": "118820c0252c41258840b26842053d0477531c4e94852fcad73c8f78c242c2eb",
+      "size_bytes": 44349,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000006.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000007.jpg",
+      "sha256": "2cf244415c19b959a5c9d6dcc4c51ef245f77fd796995043e9c0d53d08a7cc57",
+      "size_bytes": 46674,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000007.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000008.jpg",
+      "sha256": "f7a9cccbfb33afad13b4608d1297f300cd7b3056575b6c248091f1340aa900d7",
+      "size_bytes": 50881,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000008.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000009.jpg",
+      "sha256": "52285c7aac4c9b2af07012270f2a4c69b6de29d19e1b41c9af44e37dddbf1418",
+      "size_bytes": 50516,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000009.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000010.jpg",
+      "sha256": "53fd06fde9123a33846b07e097bfda50cf7ca1a8b5498b7c09d1aae767f48cbc",
+      "size_bytes": 110042,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000010.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000011.jpg",
+      "sha256": "40b4d020d12299b07b9b2e448aa0734b7c404f849c6693e56bdc8b85ee1a764c",
+      "size_bytes": 110456,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000011.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000012.jpg",
+      "sha256": "16f98015d19e784bb675cf297cac8110c27ade40738cea38da6f76d06b0beddd",
+      "size_bytes": 49561,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000012.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000013.jpg",
+      "sha256": "17663a2aac08d2865233396d5c37ed23e6414940e85efe15282b473ea62faa6f",
+      "size_bytes": 48560,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000013.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000014.jpg",
+      "sha256": "1f3b05a8c7654654885e169918191b430714baffa79a3cb577848e38eb1dfb9f",
+      "size_bytes": 48998,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000014.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000015.jpg",
+      "sha256": "ec8c6bdda5d26a60539efe00fd9d1a86bc71a90848085f17dfa8597575a26584",
+      "size_bytes": 42462,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000015.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000016.jpg",
+      "sha256": "ea1fff0fff74f6b4775b1c2b7556f2457e4ae4c31ac8c873a0ba83c48a2d829a",
+      "size_bytes": 41384,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000016.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000017.jpg",
+      "sha256": "eb4018d38fa52c4d025b7e05dfb3095f83ca606132831eb6bd22ba34c478a001",
+      "size_bytes": 43514,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000017.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000018.jpg",
+      "sha256": "c8e106bb227dfcab7063ae0643bd880d3e0962539cf5aceb67731294a068a1d2",
+      "size_bytes": 43761,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000018.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000019.jpg",
+      "sha256": "8470461cf5315f71cfa218ad37da4e5bd964d892eacec93777062b9586df51b5",
+      "size_bytes": 43463,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000019.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000020.jpg",
+      "sha256": "d576edefcf3014792aa91f4c896d2870438122c7e71471dae9b17bc087817f6c",
+      "size_bytes": 44578,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000020.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000021.jpg",
+      "sha256": "1d0b7fb2ea29ef1f66c80617e83cf6582c3ed826ee643cb50962907078b8cc0f",
+      "size_bytes": 56450,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000021.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000022.jpg",
+      "sha256": "4f3ed3d6cc619aaa9bad6d9513f3dd2aed4c07d32d6fca457705f5abd00da498",
+      "size_bytes": 113249,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000022.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000023.jpg",
+      "sha256": "88f221e00892e002b53369fb6c51fae095a228037531243c66feadcc9ba8b8a9",
+      "size_bytes": 111911,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000023.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000024.jpg",
+      "sha256": "16147e1b58a49d92e4718c633613482765bab2c57d830f75c9b085722a981cb6",
+      "size_bytes": 41242,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000024.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000025.jpg",
+      "sha256": "7c50c9c66bfdef9cd8e564dd5a7430db68049786ddfe67ceaee494099c815fdf",
+      "size_bytes": 66685,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000025.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000026.jpg",
+      "sha256": "396759981e27a7fdd3e8f8696afd4943efcb2f00de877f3c03d7a9245cb14df5",
+      "size_bytes": 66528,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000026.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000027.jpg",
+      "sha256": "51a8da813b402a799e2a6950ba80cd8aa6963b30c023eda1cea317b81784ea93",
+      "size_bytes": 66998,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000027.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000028.jpg",
+      "sha256": "7c526bb7f8e663312ea99a1f00105c9e5d085ff800c9d1abf043efbba2755b4b",
+      "size_bytes": 71809,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000028.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000029.jpg",
+      "sha256": "dd9d055f011c45cdb3d5a537a706515bc18425bc00f8d18d76e71501c0faa292",
+      "size_bytes": 73955,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000029.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/data/frames/000030.jpg",
+      "sha256": "6f8363aaeabdaacf0dc7900be0bbc36eec9020f5dce80942097ee8f4ace87b38",
+      "size_bytes": 51114,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/data/frames/000030.jpg",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/example_case/example_usage.py",
+      "sha256": "b6d09e63a352853337817fa73b751d5f87844663fdf3cec640a507caf05be8fc",
+      "size_bytes": 27470,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/example_case/example_usage.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/fossil.png",
+      "sha256": "b8b3f1668da6e2b503ecea5a6fd40c1a2a666b4bd07b903ba0728fd2fc9f74fb",
+      "size_bytes": 465898,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/fossil.png",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/highway.png",
+      "sha256": "87c32da6ee77730423ec5fc29d7110878ab18a35791eb11a803088976c3b1f76",
+      "size_bytes": 840874,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/highway.png",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/omni_duplex1.mp4",
+      "sha256": "31622e1efd9a7b197a340266037b45aeec13b3b27f010f1ea1d22d9c6e69405f",
+      "size_bytes": 7295040,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/omni_duplex1.mp4",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/ref_audio_en.wav",
+      "sha256": "6f13a44f85a3fdd2710032401674a197e7f2660e274968f78e2944c5abab3f70",
+      "size_bytes": 1397732,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/ref_audio_en.wav",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/ref_audio_zh.wav",
+      "sha256": "b5b40ca8879bf167f357d495fac44f660d9ee0c67c71c7723745698b23415c4b",
+      "size_bytes": 197694,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/ref_audio_zh.wav",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/token2wav_causal_vocoder/SHA256SUMS",
+      "sha256": "750e6dc4d06aa57edb13ec611f303150dfb3037a682d085b5ec838387e53ab01",
+      "size_bytes": 561,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/token2wav_causal_vocoder/SHA256SUMS",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/token2wav_causal_vocoder/campplus.onnx",
+      "sha256": "a6ac6a63997761ae2997373e2ee1c47040854b4b759ea41ec48e4e42df0f4d73",
+      "size_bytes": 28303423,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/token2wav_causal_vocoder/campplus.onnx",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/token2wav_causal_vocoder/config.yaml",
+      "sha256": "0155f981b7c79c698addad540c2255ce6b7d3706c6467ed70e17456879d1cd39",
+      "size_bytes": 2208,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/token2wav_causal_vocoder/config.yaml",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/token2wav_causal_vocoder/flow.pt",
+      "sha256": "15ccff24256ff61537c7f8b51e025116b83405f3fb017b54b008fc97da115446",
+      "size_bytes": 623466603,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/token2wav_causal_vocoder/flow.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/token2wav_causal_vocoder/flow.yaml",
+      "sha256": "723295d37bf11f5f1b896ca4f2f4c81ebc2fbb3e51b753c2507ef8461c751486",
+      "size_bytes": 1099,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/token2wav_causal_vocoder/flow.yaml",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/token2wav_causal_vocoder/hift.pt",
+      "sha256": "70997e384cb034fa9a33c875f357e4f3809defb46116fabed8ae31d57e9a02ec",
+      "size_bytes": 83224239,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/token2wav_causal_vocoder/hift.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/token2wav_causal_vocoder/hift_original.pt",
+      "sha256": "3386cc880324d4e98e05987b99107f49e40ed925b8ecc87c1f4939432d429879",
+      "size_bytes": 83390254,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/token2wav_causal_vocoder/hift_original.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/token2wav_causal_vocoder/speech_tokenizer_v2_25hz.onnx",
+      "sha256": "d43342aa12163a80bf07bffb94c9de2e120a8df2f9917cd2f642e7f4219c6f71",
+      "size_bytes": 496082973,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/token2wav_causal_vocoder/speech_tokenizer_v2_25hz.onnx",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/assets/user_audio.wav",
+      "sha256": "b5b40ca8879bf167f357d495fac44f660d9ee0c67c71c7723745698b23415c4b",
+      "size_bytes": 197694,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/assets/user_audio.wav",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/cap_duplex.py",
+      "sha256": "10275f53319fa51cef799e71a12a0f115ebd1b0e8335c2b9c462b67a7e31e978",
+      "size_bytes": 46809,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/cap_duplex.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/cap_fc_duplex.py",
+      "sha256": "8caa4073bf49d6602b6693580d33ec7298c614150b6b6ee1fb104dc0bddfe1cd",
+      "size_bytes": 78467,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/cap_fc_duplex.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/cap_simplex.py",
+      "sha256": "f5c761bbe1112d4cba971a5f8e1321229520db9f4182d72dd7e8b4e1ff043144",
+      "size_bytes": 56023,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/cap_simplex.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/chat_template.jinja",
+      "sha256": "c5bb3ab9196915df1287b8bd89b41d1391775981aa15a88a91dfa54f0a5a68fd",
+      "size_bytes": 7643,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/chat_template.jinja",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/config.json",
+      "sha256": "c4be68bf9f475e260f47dd60ffb37d9eea5fbd1a7d36c05dd2e99d45a44d418d",
+      "size_bytes": 5836,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/configuration_minicpmo.py",
+      "sha256": "c9b3ec9e4fadb1f897637ccba7a4c46a77b0fe82dd6ab3ee71a5305c984ccd48",
+      "size_bytes": 14057,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/configuration_minicpmo.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/fc_protocol.py",
+      "sha256": "be9ac3ebfd37fcec5c5980cbddd9d6d44fb53a2ef57a75cd8df845e3349b22e2",
+      "size_bytes": 65914,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/fc_protocol.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/generation_config.json",
+      "sha256": "cefe10a1d31569f347cb0c966be0b333208f40755b3d26c8094fdd596fcf3224",
+      "size_bytes": 240,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00001-of-00016.safetensors",
+      "sha256": "2b410026e2e13f4381660489ff87ab9c0d30395689045c49eec6ef38f8b8b4ce",
+      "size_bytes": 4992666576,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00001-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00002-of-00016.safetensors",
+      "sha256": "3feee2a2e61c77400f31f9d3a078334f3882d2f807aeb4669c85c8389b5c2fa4",
+      "size_bytes": 4505382528,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00002-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00003-of-00016.safetensors",
+      "sha256": "986773e63106131ad598d6edfd86c6f06551da5614518b3ecd85d76db6d15bf2",
+      "size_bytes": 4501175344,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00003-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00004-of-00016.safetensors",
+      "sha256": "7eb1a17aba827f8e7c4b69f97a8737458f882c13e8dc143626ed3c9efebdc5b2",
+      "size_bytes": 4450854952,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00004-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00005-of-00016.safetensors",
+      "sha256": "ddde9deefc9e4a0ab2ce254c9871dfe7919934b303b656f6337b7474b0b057c7",
+      "size_bytes": 4505382576,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00005-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00006-of-00016.safetensors",
+      "sha256": "1ad6f2c7f46d36e48a64209286a3a82816ad68a016f76b9ed9cc659450e425b2",
+      "size_bytes": 4976192680,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00006-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00007-of-00016.safetensors",
+      "sha256": "6ad45daa9aed63da2d3cfdd9785a59c9534160aed15611af55a06d78cb1f2ed8",
+      "size_bytes": 3975837752,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00007-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00008-of-00016.safetensors",
+      "sha256": "55d231bf83bc5736b24dc2e3f0c3b7e2149e6ad74a1d075d2df6868e619dfb9e",
+      "size_bytes": 4505382576,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00008-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00009-of-00016.safetensors",
+      "sha256": "97a24a74279a866eecf9e50afbab79da6aaa1b633f0993f66cca4110f2659207",
+      "size_bytes": 4976192680,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00009-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00010-of-00016.safetensors",
+      "sha256": "9e5ec6c005e2f86e2b45dbc0deb2583752b3205790204ea7c04cf0778b4273b3",
+      "size_bytes": 3975837752,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00010-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00011-of-00016.safetensors",
+      "sha256": "4db339a7d38aadbf5503ffc30df4225207f25510c4a1411c9e26b7b30f20ec7c",
+      "size_bytes": 4505382576,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00011-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00012-of-00016.safetensors",
+      "sha256": "0450d951a13c90ee3ea3a09b147c35921a0806e9c071dad5320fed446dc107d9",
+      "size_bytes": 4976192680,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00012-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00013-of-00016.safetensors",
+      "sha256": "86d3a0de6fdc15d22741257782616f6aec737fcb155045c18a82bed91e56d11b",
+      "size_bytes": 3975837752,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00013-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00014-of-00016.safetensors",
+      "sha256": "708842bb65703a7aa596ce5950735046cd7b80266405e3d00b7af2a5840934f8",
+      "size_bytes": 4505382576,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00014-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00015-of-00016.safetensors",
+      "sha256": "3a1776a30303251a770a39fcdcc7929f9026e11e9e198f2a131ed65c9a4c5ad8",
+      "size_bytes": 4996780616,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00015-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model-00016-of-00016.safetensors",
+      "sha256": "690d252c93057ca712cde58c41501798e6661b5ad2133fbedea219ca136d9e75",
+      "size_bytes": 3565377804,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model-00016-of-00016.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/model.safetensors.index.json",
+      "sha256": "c0048a6b22c2228c660022227bbf84ac0bae3eb035b4f2c4146755a4ff0ede3c",
+      "size_bytes": 145918,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/model.safetensors.index.json",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/modeling_minicpmo.py",
+      "sha256": "92bbac92f9006716df6522a5ae60c8ccbd5272c6b8791d1e3d101382e671d9dd",
+      "size_bytes": 103980,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/modeling_minicpmo.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/mrope_canvas.py",
+      "sha256": "61378e4a8b94916e650e29901f8804d1566ab4701412d4ade0fcb3745d0d2de2",
+      "size_bytes": 35934,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/mrope_canvas.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/preprocessor_config.json",
+      "sha256": "16f238d40d8b5abbe2f4773210c807e552e65bb7b3b5740c8cd07b29f474a6d5",
+      "size_bytes": 871,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/preprocessor_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/processing_minicpmo.py",
+      "sha256": "9ad79120489cfd1f9569f8d1654f1b5209d06a9aa876bf8089343503c2a748b4",
+      "size_bytes": 73795,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/processing_minicpmo.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/special_tokens_map.json",
+      "sha256": "fb29700e0b976058974cf522b0730b91760ef6f1ef0e35aa477a9dd03ace980f",
+      "size_bytes": 9676,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/tokenization_minicpmo_fast.py",
+      "sha256": "c9c71d0d7ef0c113829e2d810619c9e0a69cffe04c732c4d80599b40a33bc7bf",
+      "size_bytes": 3249,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/tokenization_minicpmo_fast.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/tokenizer.json",
+      "sha256": "5258fbbb4ba0f29e68974251e7fcbcf36d39c07cc6ccca063b7b6243ea93a14e",
+      "size_bytes": 20006639,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/tokenizer_config.json",
+      "sha256": "837f3eb527b5144a75712c0ed5d90071c04899b80d45ded3a7c4cad6669f6055",
+      "size_bytes": 2517,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/utils.py",
+      "sha256": "36ce1c957647777fc23cb4cdf5a0bbb90a9f541a8c9b9f1051a0b615a8a3a4c4",
+      "size_bytes": 111733,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "https://huggingface.co/openbmb/MiniCPM-o-5_5/resolve/22e33b1e4e59ae15bf1ea925605e6c79917dfd32/utils.py",
+      "executable": false
+    },
+    {
+      "relative_path": "minicpm-o-5_5/LICENSE-APACHE-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "size_bytes": 11358,
+      "media_type": "text/plain",
+      "role": "license",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "ar-bundled://product/src/agent_rocko/creator_data/component-pack-assets/apache-2.0.LICENSE.txt",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "108a17b843da353cd52aba1e4f0a2020d904a9300d511e8a779a973bd0b0ddbc",
+      "size_bytes": 438,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "minicpm-o-5_5-apache-2.0",
+      "source_uri": "ar-bundled://product/src/agent_rocko/creator_data/component-pack-assets/omni.minicpm-o-5_5.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "minicpm-o-5_5-apache-2.0",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "108a17b843da353cd52aba1e4f0a2020d904a9300d511e8a779a973bd0b0ddbc"
+  },
+  "qualification_evidence_sha256": "f5a3ca9a4d7f48d4d944def269a3fc9c00bfcf675d0bc7c42cd0c9be3465a5d2",
+  "gpu_execution_required": false
+}

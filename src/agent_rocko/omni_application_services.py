@@ -707,9 +707,14 @@ def build_omni_management_application_service_binding(
             managed_pids=managed_process_ids(),
             available_worker_memory_mb=memory_provider(),
         )
+        selected_component_id = (
+            f"omni.minicpm-o-{variant['variant_id']}"
+            if engine.engine_id == "minicpm_o" and str(variant["variant_id"]).startswith("5_5")
+            else engine.optional_component_id
+        )
         component_status = _component_status(
             _component_statuses(component_state),
-            engine.optional_component_id,
+            selected_component_id,
         )
         worker_start_blockers: list[str] = []
         if engine.engine_id == MINIMAX_MUSIC3_ENGINE_ID:
@@ -1977,7 +1982,7 @@ def build_omni_generation_application_service_binding(
             return
         try:
             result_spool.discard(document)
-            if document.get('engine_id') == 'yue2' and managed_result_root is not None:
+            if document.get('engine_id') in {'yue2', 'groova_music'} and managed_result_root is not None:
                 from .yue2_result_files import discard
                 discard(managed_result_root, str(document['worker_id']), str(document['job_id']))
         except (OSError, sqlite3.Error) as error:
@@ -1996,7 +2001,7 @@ def build_omni_generation_application_service_binding(
         try:
             private_result, inputs = result_spool.load(document)
         except FileNotFoundError:
-            if document.get('engine_id') == 'yue2' and managed_result_root is not None and not tried_file_recovery:
+            if document.get('engine_id') in {'yue2', 'groova_music'} and managed_result_root is not None and not tried_file_recovery:
                 from .yue2_result_files import recover_result
                 try:
                     recovered = recover_result(managed_result_root, str(document['worker_id']), str(document['job_id']))
@@ -2008,7 +2013,7 @@ def build_omni_generation_application_service_binding(
                     return recover_generic_output(snapshot, tried_file_recovery=True)
             state = document.get("state")
             if state == "reserved" and snapshot.created_at_ns < service_started_ns:
-                if document.get('engine_id') == 'yue2' and managed_result_root is not None:
+                if document.get('engine_id') in {'yue2', 'groova_music'} and managed_result_root is not None:
                     from .yue2_result_files import discard_partials
                     discard_partials(managed_result_root, str(document['worker_id']), str(document['job_id']))
                 snapshot = authority.transition(

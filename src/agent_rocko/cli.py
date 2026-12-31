@@ -669,6 +669,44 @@ def _build_component_pack_service(
         / "component-packs"
     )
     locks = load_component_pack_locks()
+    catalog_entry_ids = frozenset(
+        item["id"]
+        for collection in ("components", "shared_dependency_groups")
+        for item in optional_component_state.catalog[collection]
+    )
+    uncataloged = set(locks) - catalog_entry_ids
+    if uncataloged:
+        from sysconfig import get_path as _sysconfig_get_path
+        from .component_packs import (
+            load_component_pack_locks as _load_pack_locks_from_dir,
+        )
+
+        source_owned_dir = Path(__file__).with_name("creator_data") / "component-packs"
+        base_candidates = (
+            Path(__file__).resolve().parents[2] / "config/product/component-packs",
+            Path(_sysconfig_get_path("data")) / "agent_rocko_config/product/component-packs",
+            Path("/usr/local/share/agent-rocko/source/config/product/component-packs"),
+        )
+        base_dir = next(
+            (item for item in base_candidates if item.exists()), base_candidates[0]
+        )
+        base_ids = (
+            set(_load_pack_locks_from_dir(base_dir))
+            if base_dir.is_dir() and not base_dir.is_symlink()
+            else set()
+        )
+        source_owned_only_ids = (
+            set(_load_pack_locks_from_dir(source_owned_dir)) - base_ids
+            if source_owned_dir.is_dir() and not source_owned_dir.is_symlink()
+            else set()
+        )
+        deferred_source_owned = uncataloged & source_owned_only_ids
+        if deferred_source_owned:
+            locks = {
+                entry_id: lock
+                for entry_id, lock in locks.items()
+                if entry_id not in deferred_source_owned
+            }
     broker = composition.resource_broker
     configuration = composition.resource_configuration
     if (broker is None) != (configuration is None):

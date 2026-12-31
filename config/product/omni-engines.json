@@ -367,6 +367,34 @@
           "estimated_vram_mb": 10240,
           "confidence": "deferred",
           "default": false
+        },
+        {
+          "variant_id": "5_5",
+          "display_name": "MiniCPM-o 5.5 BF16 (35B-A3B MoE)",
+          "estimated_vram_mb": 73728,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "5_5-gguf-q4",
+          "display_name": "MiniCPM-o 5.5 GGUF Q4_K_M (RTX 3090 24 GB)",
+          "estimated_vram_mb": 22528,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "5_5-gguf-q3",
+          "display_name": "MiniCPM-o 5.5 GGUF Q3 Mixed (Low-VRAM)",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "5_5-gguf-q8",
+          "display_name": "MiniCPM-o 5.5 GGUF Q8_0 (Dual-GPU)",
+          "estimated_vram_mb": 38912,
+          "confidence": "deferred",
+          "default": false
         }
       ]
     },
@@ -771,6 +799,41 @@
           "estimated_vram_mb": 20480,
           "confidence": "deferred",
           "default": false
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "groova_music",
+      "display_name": "GroovaMusic",
+      "donor_family": "groova_music",
+      "optional_component_id": "omni.groova-music",
+      "runtime_capability_id": "omni.groova_music",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "dedicated_single_device",
+      "placement_modes": [
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "generate"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": true,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": false,
+      "variants": [
+        {
+          "variant_id": "producer-48k",
+          "display_name": "GroovaMusic Producer 48 kHz",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": true
         }
       ]
     }

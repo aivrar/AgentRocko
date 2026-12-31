@@ -411,7 +411,7 @@ class OmniWorkerEngineRuntimeDefinition:
         _identifier(self.engine_id, "engine_id")
         if self.engine_id == "minimax_music3":
             raise ValueError("MiniMax uses its separately qualified supervisor")
-        if self.load_strategy not in {"standard", "audio_lab", "ace_step", "native_yue2"}:
+        if self.load_strategy not in {"standard", "audio_lab", "ace_step", "native_yue2", "native_groova_music"}:
             raise ValueError("Omni load strategy is unsupported")
         variants = dict(self.variant_weights_dirs)
         if not variants or len(variants) != len(set(variants)):
@@ -429,7 +429,7 @@ class OmniWorkerEngineRuntimeDefinition:
         operations = tuple(self.operations)
         if not operations or len({item.mode for item in operations}) != len(operations):
             raise ValueError("Omni operation definitions are invalid or duplicated")
-        if self.abort_strategy not in {None, "stream", "audio_lab", "ace_step", "native_yue2"}:
+        if self.abort_strategy not in {None, "stream", "audio_lab", "ace_step", "native_yue2", "native_groova_music"}:
             raise ValueError("Omni abort strategy is unsupported")
         if (self.abort_strategy in {"audio_lab", "ace_step"}) != (
             self.cancel_clear_route is not None
@@ -492,6 +492,10 @@ _STANDARD_VARIANT_DIRS: dict[str, dict[str, str | None]] = {
         "2_6-int4": "minicpm-o-2_6-int4",
         "4_5": "minicpm-o-4_5",
         "4_5-int4": "minicpm-o-4_5-int4",
+        "5_5": "minicpm-o-5_5",
+        "5_5-gguf-q4": "minicpm-o-5_5-gguf-q4",
+        "5_5-gguf-q3": "minicpm-o-5_5-gguf-q3",
+        "5_5-gguf-q8": "minicpm-o-5_5-gguf-q8",
     },
     "moshi": {
         "moshiko-bf16": "moshi",
@@ -577,6 +581,16 @@ def _runtime_definitions() -> dict[str, OmniWorkerEngineRuntimeDefinition]:
         _operation("vae_reconstruct", "/infer/vae_reconstruct", "audio_base64"),
     )
     values = {
+        "groova_music": OmniWorkerEngineRuntimeDefinition(
+            "groova_music",
+            "native_groova_music",
+            {"producer-48k": "groova-music"},
+            (_operation("generate", "/infer/groova_music", "prompt"),),
+            "native_groova_music",
+            None,
+            (),
+            ("audio", "metadata"),
+        ),
         "yue2": OmniWorkerEngineRuntimeDefinition(
             "yue2", "native_yue2", {"q8": "yue2", "q4": "yue2", "bf16": "yue2"},
             (_operation("generate", "/infer/yue2", "prompt"),
@@ -814,6 +828,8 @@ class OmniWorkerLaunchConfiguration:
         runtime = require_omni_runtime_definition(engine_id)
         if engine_id == "yue2" and self.precision != "auto":
             raise ValueError("YuE2 precision is encoded in the selected GGUF model; use auto")
+        if engine_id == "groova_music" and self.precision != "auto":
+            raise ValueError("GroovaMusic precision is managed by its offline worker; use auto")
         custom = variant_id.startswith("custom:")
         if custom and engine_id not in {"ace_step", "audio_lab"}:
             raise ValueError("This engine does not support custom base models")
@@ -878,6 +894,21 @@ class OmniWorkerLaunchConfiguration:
                 raise ValueError('YuE2 currently requires one selected CUDA GPU')
             if sum(self.vram_budget_mb_by_gpu.values()) < (20480 if variant_id == 'bf16' else 16384):
                 raise ValueError('YuE2 currently reserves at least 16 GiB VRAM for its full context; select a larger GPU')
+        if engine_id == 'groova_music':
+            if len(self.gpu_uuids) != 1 or not self.worker_device.startswith('cuda:'):
+                raise ValueError('GroovaMusic currently requires one selected CUDA GPU')
+            if sum(self.vram_budget_mb_by_gpu.values()) < 16384:
+                raise ValueError('GroovaMusic currently reserves at least 16 GiB VRAM for 48 kHz stereo generation; select a larger GPU')
+        if engine_id == 'minicpm_o' and variant_id.startswith('5_5'):
+            if '-gguf-' in variant_id:
+                raise ValueError(
+                    f'MiniCPM-o {variant_id} is a managed GGUF weight pack for llama.cpp/omni-GGUF runtimes '
+                    'and cannot be launched on the Transformers omni_worker.py'
+                )
+            raise ValueError(
+                'MiniCPM-o 5.5 BF16 (omni.minicpm-o-5_5) is a deferred standalone weight pack; '
+                'its dedicated Transformers 5.5 MoE loader is not yet wired into the frozen omni_worker.py'
+            )
 
     @property
     def worker_id(self) -> str:
@@ -919,7 +950,7 @@ class OmniWorkerLaunchConfiguration:
 
     @property
     def cpu_memory_mb(self) -> int:
-        minimum = 16_384 if self.engine_id == 'yue2' else 2_048
+        minimum = 16_384 if self.engine_id in {'yue2', 'groova_music'} else 2_048
         return max(minimum, int(self.placement_plan.get("cpu_memory_mb") or 0))
 
     def as_dict(self) -> dict[str, Any]:
@@ -999,6 +1030,7 @@ def omni_generic_worker_definition(
 
 _ALLOWED_PRIVATE_PATHS = frozenset(
     {
+        "/infer/groova_music", "/groova_music/cancel", "/groova_music/validate",
         "/infer/yue2", "/infer/yue2_plan", "/yue2/cancel", "/yue2/validate",
         "/health",
         "/load",
@@ -1364,6 +1396,7 @@ class OmniPrivateWorkerSupervisor:
         self.python_executable = Path(python_executable).resolve(strict=False)
         self.worker_script = (
             (Path(__file__).with_name("yue2_worker.py") if configuration.engine_id == "yue2"
+             else Path(__file__).with_name("groova_music_worker.py") if configuration.engine_id == "groova_music"
              else self.source_root / "engines" / "omni" / "server" / "omni_worker.py")
             if worker_script is None
             else Path(worker_script).resolve(strict=False)
@@ -1524,7 +1557,7 @@ class OmniPrivateWorkerSupervisor:
         runtime = self.configuration.runtime_definition
         command = [
             str(self.python_executable),
-            *(['-P'] if self.configuration.engine_id == 'yue2' else []),
+            *(['-P'] if self.configuration.engine_id in {'yue2', 'groova_music'} else []),
             str(self.worker_script),
             "--model",
             self.configuration.engine_id,
@@ -2247,6 +2280,9 @@ class OmniPrivateWorkerSupervisor:
         if strategy == 'native_yue2':
             from .yue2_native import validate_load_options
             return validate_load_options(dict(value) if isinstance(value, Mapping) else {} if value is None else value)
+        if strategy == 'native_groova_music':
+            from .groova_music_worker import validate_load_options
+            return validate_load_options(dict(value) if isinstance(value, Mapping) else {} if value is None else value)
         if value is None:
             options: dict[str, Any] = {}
         elif isinstance(value, Mapping):
@@ -2387,7 +2423,11 @@ class OmniPrivateWorkerSupervisor:
                 raise
             try:
                 results: list[Mapping[str, Any]] = [
-                    self._client.post("/load", normalized if runtime.engine_id == 'yue2' else {}, timeout_seconds=7_200)
+                    self._client.post(
+                        "/load",
+                        normalized if runtime.engine_id in {'yue2', 'groova_music'} else {},
+                        timeout_seconds=7_200,
+                    )
                 ]
                 if runtime.load_strategy == "ace_step":
                     results.append(
@@ -2662,7 +2702,7 @@ class OmniPrivateWorkerSupervisor:
                 raise OmniPrivateWorkerUnsupported(
                     f"{runtime.engine_id} input field {field} is not wired by the transferred worker"
                 )
-        if streaming or runtime.engine_id == "yue2":
+        if streaming or runtime.engine_id in {"yue2", "groova_music"}:
             payload["job_id"] = invocation_id
         return payload
 
@@ -2823,6 +2863,12 @@ class OmniPrivateWorkerSupervisor:
                     timeout_seconds=remaining_timeout(maximum=10.0))
                 if validated.get('valid') is not True:
                     raise ValueError('YuE2 request could not be validated before generation')
+            if runtime.engine_id == 'groova_music':
+                validated = self._client.post('/groova_music/validate',
+                    dict(request_payload),
+                    timeout_seconds=remaining_timeout(maximum=10.0))
+                if validated.get('valid') is not True:
+                    raise ValueError('GroovaMusic request could not be validated before generation')
             if runtime.engine_id == "audio_lab" and operation.mode in {
                 "generate", "audio_to_audio", "inpaint", "unconditional",
             }:
@@ -2963,6 +3009,10 @@ class OmniPrivateWorkerSupervisor:
             result = self._client.post("/yue2/cancel", {"job_id": normalized}, timeout_seconds=10)
             if result.get("child_exited") is not True:
                 raise OmniPrivateWorkerUnavailable("YuE2 native child has not exited; resources remain reserved")
+        elif runtime.abort_strategy == "native_groova_music":
+            result = self._client.post("/groova_music/cancel", {"job_id": normalized}, timeout_seconds=10)
+            if result.get("child_exited") is not True:
+                raise OmniPrivateWorkerUnavailable("GroovaMusic child has not exited; resources remain reserved")
         else:
             raise OmniPrivateWorkerUnsupported(
                 "the exact active Omni invocation has no cancellation primitive"
@@ -3314,6 +3364,107 @@ class OmniPrivateWorkerManager:
 
     def variant_content(self, engine_id: str, variant_id: str) -> Mapping[str, Any] | None:
         """Read selected loader content without importing model code or weights."""
+        if engine_id == 'minicpm_o' and variant_id.startswith('5_5'):
+            component = f'omni.minicpm-o-{variant_id}'
+            weights_dirname = _STANDARD_VARIANT_DIRS['minicpm_o'].get(variant_id)
+            view = self.state_root / 'component-pack-views' / 'components' / component
+            is_gguf = '-gguf-' in variant_id
+            gguf_main = {
+                '5_5-gguf-q4': 'MiniCPM-o-5_5-Q4_K_M.gguf',
+                '5_5-gguf-q3': 'MiniCPM-o-5_5-mix_q3gud_im.gguf',
+                '5_5-gguf-q8': 'MiniCPM-o-5_5-Q8_0.gguf',
+            }
+            gguf_sidecars = (
+                'vision/MiniCPM-o-5_5-vision-F16.gguf',
+                'audio/MiniCPM-o-5_5-audio-F16.gguf',
+                'tts/MiniCPM-o-5_5-tts-F16.gguf',
+                'tts/MiniCPM-o-5_5-projector-F16.gguf',
+                'token2wav-gguf/causal_hift.gguf',
+                'token2wav-gguf/encoder.gguf',
+                'token2wav-gguf/flow_extra.gguf',
+                'token2wav-gguf/flow_matching.gguf',
+                'token2wav-gguf/prompt_cache.gguf',
+            )
+            present = False
+            if weights_dirname and not view.is_symlink() and (view / 'pack-manifest.json').is_file() and not (view / 'pack-manifest.json').is_symlink():
+                try:
+                    manifest = read_bounded_json(view / 'pack-manifest.json', max_bytes=524_288)
+                    files = manifest.get('files') if isinstance(manifest, dict) else None
+                    if isinstance(manifest, dict) and manifest.get('entry_id') == component and isinstance(files, list) and len(files) <= 512:
+                        prefix = weights_dirname + '/'
+                        selected = [
+                            row for row in files
+                            if isinstance(row, dict) and isinstance(row.get('relative_path'), str)
+                            and row['relative_path'].startswith(prefix)
+                        ]
+                        names = [row['relative_path'] for row in selected]
+                        name_set = set(names)
+                        if len(names) == len(name_set) and selected:
+                            if is_gguf:
+                                main_file = gguf_main.get(variant_id)
+                                required = {prefix + main_file, *(prefix + s for s in gguf_sidecars)} if main_file else set()
+                                ok_shape = bool(required) and required <= name_set
+                            else:
+                                required = {prefix + 'config.json', prefix + 'model.safetensors.index.json'}
+                                ok_shape = required <= name_set
+                                if ok_shape:
+                                    idx_path = view / prefix / 'model.safetensors.index.json'
+                                    if idx_path.is_symlink() or not idx_path.is_file():
+                                        ok_shape = False
+                                    else:
+                                        idx_doc = read_bounded_json(idx_path, max_bytes=2 * 1024 * 1024)
+                                        wmap = idx_doc.get('weight_map') if isinstance(idx_doc, dict) else None
+                                        shards = {str(v) for v in wmap.values()} if isinstance(wmap, dict) and wmap else set()
+                                        ok_shape = bool(shards) and all(
+                                            isinstance(s, str) and not Path(s).is_absolute() and '..' not in Path(s).parts
+                                            and (prefix + s) in name_set
+                                            for s in shards
+                                        )
+                        else:
+                            ok_shape = False
+                        present = ok_shape
+                        if present:
+                            for row in selected:
+                                rel = Path(row['relative_path'])
+                                target = view / rel
+                                if (
+                                    rel.is_absolute() or '..' in rel.parts
+                                    or not target.resolve(strict=False).is_relative_to(view.resolve(strict=False))
+                                    or target.is_symlink() or not target.is_file()
+                                    or type(row.get('size_bytes')) is not int or row['size_bytes'] <= 0
+                                    or target.stat().st_size != row['size_bytes']
+                                ):
+                                    present = False
+                                    break
+                except (OSError, ValueError) as error:
+                    note_failure(
+                        "omni.variant_content_unreadable",
+                        "The MiniCPM-o 5.5 model files could not be read, so the variant is treated as not present.",
+                        component="omni_private_worker", error=error, code="omni.minicpm_o_55_content_unreadable",
+                        correlation={"engine_id": engine_id, "variant_id": variant_id}, log=self.operation_log,
+                    )
+                    present = False
+            return {
+                'content_present': present,
+                'variant_id': variant_id,
+                'loader_format': 'gguf' if is_gguf else 'native',
+                'validation': 'loader_files_present',
+            }
+        if engine_id == 'groova_music':
+            from .groova_music_worker import model_root as groova_model_root, verify_model_files
+            try:
+                root = groova_model_root(self.state_root, variant_id)
+                present = verify_model_files(root)
+            except FileNotFoundError:
+                present = False  # No pack manifest: GroovaMusic is not installed, which is not a read failure.
+            except (OSError, ValueError) as error:
+                note_failure("omni.variant_content_unreadable",
+                             "The GroovaMusic model files could not be read, so the variant is treated as not present.",
+                             component="omni_private_worker", error=error, code="omni.groova_music_content_unreadable",
+                             correlation={"engine_id": engine_id}, log=self.operation_log)
+                present = False
+            return {'content_present': present, 'variant_id': variant_id,
+                    'loader_format': 'native', 'validation': 'loader_files_present'}
         if engine_id == 'yue2':
             from .yue2_native import VARIANTS, model_root
             try:

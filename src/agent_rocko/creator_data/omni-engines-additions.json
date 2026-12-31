@@ -3,6 +3,41 @@
   "engines": [
     {
       "schema_version": 1,
+      "engine_id": "groova_music",
+      "display_name": "GroovaMusic",
+      "donor_family": "groova_music",
+      "optional_component_id": "omni.groova-music",
+      "runtime_capability_id": "omni.groova_music",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "dedicated_single_device",
+      "placement_modes": [
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "generate"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": true,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": false,
+      "variants": [
+        {
+          "variant_id": "producer-48k",
+          "display_name": "GroovaMusic Producer 48 kHz",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": true
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
       "engine_id": "yue2",
       "display_name": "YuE2",
       "donor_family": "yue2",

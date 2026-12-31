@@ -353,6 +353,13 @@ def _ace_with(*, prompt_required: bool = True, **extra: GenericOmniFieldRule):
 
 
 _OPERATION_SCHEMAS: dict[str, dict[str, Mapping[str, GenericOmniFieldRule]]] = {
+    "groova_music": {
+        "generate": {
+            "prompt": _string(required=True, maximum=8192, minimum=1),
+            "lyrics": _string(maximum=24000),
+            "cot": _BOOL,
+        }
+    },
     "yue2": {mode: {
         "prompt": _string(required=True, maximum=8192, minimum=1),
         "lyrics": _string(maximum=24000),
@@ -668,6 +675,7 @@ def validate_generic_omni_schema_coverage() -> None:
                 f"public generic Omni schema differs for {engine_id}"
             )
     expected = {
+        "groova_music",
         "yue2",
         "ace_step",
         "audio_lab",
@@ -689,6 +697,18 @@ def validate_generic_omni_schema_coverage() -> None:
 def generic_omni_public_schema(engine_id: str, mode: str) -> dict[str, Any]:
     rules, operation = _operation_rules(engine_id, mode)
     properties = {name: rules[name].public_schema() for name in sorted(rules)}
+    if engine_id == "groova_music":
+        labels = {
+            "prompt": "Style prompt",
+            "lyrics": "Lyrics (leave blank for instrumental)",
+            "cot": "Chain-of-thought composition planning",
+        }
+        for name, rule in properties.items():
+            rule["title"] = labels.get(name, name.replace("_", " ").capitalize())
+        properties["cot"].update(
+            default=True,
+            description="Enable GroovaMusic chain-of-thought musical structure planning before 48 kHz stereo synthesis.",
+        )
     if engine_id == "yue2":
         labels = {"prompt": "Music style", "lyrics": "Lyrics (leave blank for instrumental)",
             "planning": "Composition method", "abc": "ABC score (optional)",
@@ -969,6 +989,9 @@ def prepare_generic_omni_invocation(
                 worker_payload[rule.worker_field or name] = base64.b64encode(content).decode('ascii')
 
     if materialize_artifacts:
+        if engine_id == 'groova_music':
+            from .groova_music_worker import validate_request as validate_groova_request
+            validate_groova_request(dict(worker_payload))
         if engine_id == 'yue2':
             from .yue2_native import validate_request
             checked = dict(worker_payload)
@@ -1223,7 +1246,7 @@ def import_generic_omni_result(
                     result[key] = None if item is None else "private worker reported an inference error"
                     continue
                 if lowered == 'audio_file_receipt':
-                    if engine_id != 'yue2' or managed_result_root is None or 'audio_artifact_id' in value:
+                    if engine_id not in {'yue2', 'groova_music'} or managed_result_root is None or 'audio_artifact_id' in value:
                         raise OmniPrivateWorkerProtocolError('Unowned file output or colliding audio result')
                     from .yue2_result_files import verified_file
                     path = verified_file(managed_result_root, worker_id, job_id, item)

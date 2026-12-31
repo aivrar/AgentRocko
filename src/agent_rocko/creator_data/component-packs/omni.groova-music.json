@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.groova-music",
+  "entry_category": "component",
+  "version": "51f5abf61b1a+ar1",
+  "ref": "51f5abf61b1aacc19c25e210f2d915931224c577",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "groova-music/LICENSE.txt",
+      "sha256": "5705fff8fc23866728c3b745302fed64507a8a98fdf8885c9becb61cdc34fbab",
+      "size_bytes": 5244,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/LICENSE.txt",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/README.md",
+      "sha256": "528309450bb39a1a281cfa41424837f23e5e4ccab195088bad5a454524289efc",
+      "size_bytes": 8035,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/assets/architecture.png",
+      "sha256": "b047588d3415bf0b2da04ad13cc7adfe174c24864e7002397688cc6c9ab2bd69",
+      "size_bytes": 337771,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/assets/architecture.png",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/assets/groova.png",
+      "sha256": "97a2b03ac287dee425007508dea8e1c3b1b9552d82e26d9c4104cc405f5bed9e",
+      "size_bytes": 611035,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/assets/groova.png",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/assets/wechat-group.png",
+      "sha256": "d3342e74b7eecf9f5f4ab055b57aef5188cd1a03f80e6c119896d22144e0b6a9",
+      "size_bytes": 391392,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/assets/wechat-group.png",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/config.json",
+      "sha256": "334e431867935884f606ef5c8f55219887e2ff77b82fa1afa74ddb9c138c27c8",
+      "size_bytes": 442,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/groova/config.json",
+      "sha256": "b7ad28654492d00ef0ff4f64dd94c62ae0c94fa7f76d4d5bb7cec1f75b162a2c",
+      "size_bytes": 5019,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/groova/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/groova/model.safetensors",
+      "sha256": "c324494bf8e9df856544b7a02f56df593c6d57677fc422bd0db09bacfb38acd6",
+      "size_bytes": 11926718704,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/groova/model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/groova/tokenizer.json",
+      "sha256": "f74c773082ca10b1a3de414f50491886b7f380f4b9557c84ef6d777e09a252fe",
+      "size_bytes": 11425601,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/groova/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/groova/tokenizer_config.json",
+      "sha256": "49009cb154499ecd9921e01b2fb85862ce8d1993c5ecb457a9b4170e5f34d34c",
+      "size_bytes": 259,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/groova/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/msvae/bigvgan_v2_48khz_25hz_base_vae64.json",
+      "sha256": "85b340016efa20c8af11d87d758e821dc7bbb54026a2dfd84666203c0ba18cc7",
+      "size_bytes": 413,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/msvae/bigvgan_v2_48khz_25hz_base_vae64.json",
+      "executable": false
+    },
+    {
+      "relative_path": "groova-music/msvae/model.safetensors",
+      "sha256": "4bed0c26ff52d8c0262a8988946e2b2bcb0fc574ad5464a3c329be9f694cc9de",
+      "size_bytes": 454412752,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "https://huggingface.co/inclusionAI/GroovaMusic/resolve/51f5abf61b1aacc19c25e210f2d915931224c577/msvae/model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "2bcb1ef4228935fba14a9d62f95a65e73db1042cbdb776ac492c2b3bad0b6208",
+      "size_bytes": 474,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "groovamusic-academic-research",
+      "source_uri": "ar-bundled://product/src/agent_rocko/creator_data/component-pack-assets/omni.groova-music.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "groovamusic-academic-research",
+      "spdx_expression": "LicenseRef-GroovaMusic-Academic-Research",
+      "acceptance_required": true,
+      "notice_sha256": "5705fff8fc23866728c3b745302fed64507a8a98fdf8885c9becb61cdc34fbab"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "2bcb1ef4228935fba14a9d62f95a65e73db1042cbdb776ac492c2b3bad0b6208"
+  },
+  "qualification_evidence_sha256": "00e7dc3d0b8fd567b8396f6d8ca53d9894868fd1a3f26b224c718c47e705b87b",
+  "gpu_execution_required": false
+}

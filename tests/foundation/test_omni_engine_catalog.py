@@ -261,7 +261,7 @@ def test_packaged_omni_engine_catalog_is_strict_complete_and_schema_valid():
     Draft202012Validator(schema).validate(value)
     catalog = load_omni_engine_catalog()
     assert isinstance(catalog, OmniEngineCatalog)
-    assert len(catalog.list()) == 13  # red1: YuE2 (omni.yue2) added
+    assert len(catalog.list()) == 14  # red1: YuE2 (omni.yue2) + GroovaMusic (omni.groova-music)
     assert catalog.require("minimax_music3").transfer_state == "verified"
     assert catalog.require("audio_lab").placement_modes == ("single",)
     assert catalog.require("ace_step").placement_family == "component_split"
@@ -311,7 +311,7 @@ def test_catalog_and_family_discovery_do_not_observe_or_load_devices(tmp_path):
     registry = _registry(tmp_path, device_provider=forbidden_observer)
     result = registry.invoke("omni.manage", _context(), {"action": "catalog"})
     assert result.ok
-    assert len(result.result["engines"]) == 13  # red1: YuE2
+    assert len(result.result["engines"]) == 14  # red1: YuE2 + GroovaMusic
     assert calls == []
     families = registry.invoke(
         "omni.manage", _context(), {"action": "placement_families"}

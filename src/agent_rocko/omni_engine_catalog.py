@@ -20,6 +20,10 @@ def omni_quantized_runtime_blockers(engine_id: str, variant_id: str) -> tuple[st
     These are prerequisites of the qualified Transformers 5 runtime, not proof
     of native-kernel compatibility or a successful weighted model load.
     """
+    if engine_id == "minicpm_o" and variant_id.startswith("5_5"):
+        if "-gguf-" in variant_id:
+            return (f"omni.loader_unsupported_for_gguf_variant:{variant_id}",)
+        return ("omni.loader_deferred_for_standalone_pack:omni.minicpm-o-5_5",)
     if engine_id != "qwen_omni_7b" or variant_id not in {"gptq-int4", "awq"}:
         return ()
     requirements = (("gptqmodel", "1.4.3"), ("optimum", "1.24.0")) if variant_id == "gptq-int4" else (
@@ -381,8 +385,40 @@ def load_omni_engine_catalog(
                 else:
                     engines.append(item)
                     existing[identity] = item
-        # Additive source-owned mode updates so older base images gain new modes via pure src/ transactions.
+        # Additive source-owned mode & variant updates so older base images gain new modes/variants via pure src/ transactions.
         source_mode_additions = {"ace_step": ("train_lora",)}
+        source_variant_additions = {
+            "minicpm_o": (
+                {
+                    "variant_id": "5_5",
+                    "display_name": "MiniCPM-o 5.5 BF16 (35B-A3B MoE)",
+                    "estimated_vram_mb": 73728,
+                    "confidence": "deferred",
+                    "default": False,
+                },
+                {
+                    "variant_id": "5_5-gguf-q4",
+                    "display_name": "MiniCPM-o 5.5 GGUF Q4_K_M (RTX 3090 24 GB)",
+                    "estimated_vram_mb": 22528,
+                    "confidence": "deferred",
+                    "default": False,
+                },
+                {
+                    "variant_id": "5_5-gguf-q3",
+                    "display_name": "MiniCPM-o 5.5 GGUF Q3 Mixed (Low-VRAM)",
+                    "estimated_vram_mb": 16384,
+                    "confidence": "deferred",
+                    "default": False,
+                },
+                {
+                    "variant_id": "5_5-gguf-q8",
+                    "display_name": "MiniCPM-o 5.5 GGUF Q8_0 (Dual-GPU)",
+                    "estimated_vram_mb": 38912,
+                    "confidence": "deferred",
+                    "default": False,
+                },
+            ),
+        }
         merged_engines = []
         for item in engines:
             extra_modes = source_mode_additions.get(item.get("engine_id"))
@@ -391,6 +427,17 @@ def load_omni_engine_catalog(
                 missing = [m for m in extra_modes if m not in current_modes]
                 if missing:
                     item = {**item, "operation_modes": sorted({*current_modes, *missing})}
+            extra_variants = source_variant_additions.get(item.get("engine_id"))
+            if extra_variants and isinstance(item.get("variants"), Sequence):
+                current_variants = list(item["variants"])
+                existing_ids = {
+                    v.get("variant_id") for v in current_variants if isinstance(v, Mapping)
+                }
+                missing_variants = [
+                    dict(v) for v in extra_variants if v["variant_id"] not in existing_ids
+                ]
+                if missing_variants:
+                    item = {**item, "variants": [*current_variants, *missing_variants]}
             merged_engines.append(item)
         engines = merged_engines
     return OmniEngineCatalog(

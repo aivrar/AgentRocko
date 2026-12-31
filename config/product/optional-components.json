@@ -3580,6 +3580,192 @@
       ],
       "shared_dependency_groups": [],
       "conflicts_with": []
+    },
+    {
+      "id": "omni.groova-music",
+      "display_name": "GroovaMusic 48 kHz Song Generator",
+      "kind": "creator-model-pack",
+      "description": "Optional 48 kHz stereo song generator (inclusionAI/GroovaMusic, style prompt + lyrics + CoT). Non-commercial academic research license only (explicit acceptance required); weights stay on the model volume.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "51f5abf61b1a+ar1",
+        "ref": "51f5abf61b1aacc19c25e210f2d915931224c577",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.groova-music.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 12393916667,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact inclusionAI/GroovaMusic safetensors and MSVAE digests pinned. Non-commercial academic research license requires explicit acceptance; weighted inference requires the optional GroovaMusic Python runtime and remains deferred until qualified."
+      },
+      "capabilities": [
+        "creator.audio.music",
+        "creator.omni.groova-music"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.minicpm-o-5_5-gguf-q4",
+      "display_name": "MiniCPM-o 5.5 GGUF Q4_K_M (35B-A3B MoE)",
+      "kind": "creator-model-pack",
+      "description": "Optional MiniCPM-o 5.5 35B-A3B MoE full-duplex omni-modal GGUF Q4_K_M bundle with vision, audio, TTS, and Token2Wav GGUF sidecars (~24.4 GB, fits 24 GB VRAM GPUs). Apache-2.0.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "10d718abc453+ar1",
+        "ref": "10d718abc4539883118d92889be08c662f84c3de",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.minicpm-o-5_5-gguf-q4.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 24663527693,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "managed_content",
+        "notes": "Exact openbmb/MiniCPM-o-5_5-gguf Q4_K_M and multimodal sidecar digests pinned (Apache-2.0). GGUF weights target llama.cpp / omni-GGUF backends rather than the standard Transformers AutoModel worker; weighted GPU qualification remains deferred."
+      },
+      "capabilities": [
+        "creator.omni.minicpm-o",
+        "creator.omni.minicpm-o-5_5"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.minicpm-o-5_5-gguf-q3",
+      "display_name": "MiniCPM-o 5.5 GGUF Q3 Mixed (35B-A3B MoE)",
+      "kind": "creator-model-pack",
+      "description": "Optional MiniCPM-o 5.5 35B-A3B MoE full-duplex omni-modal GGUF Q3 Mixed bundle with vision, audio, TTS, and Token2Wav GGUF sidecars (~18.8 GB, lower-VRAM fit). Apache-2.0.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "10d718abc453+ar1",
+        "ref": "10d718abc4539883118d92889be08c662f84c3de",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.minicpm-o-5_5-gguf-q3.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 19001217709,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "managed_content",
+        "notes": "Exact openbmb/MiniCPM-o-5_5-gguf mix_q3gud_im and multimodal sidecar digests pinned (Apache-2.0). GGUF weights target llama.cpp / omni-GGUF backends rather than the standard Transformers AutoModel worker; weighted GPU qualification remains deferred."
+      },
+      "capabilities": [
+        "creator.omni.minicpm-o",
+        "creator.omni.minicpm-o-5_5"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.minicpm-o-5_5",
+      "display_name": "MiniCPM-o 5.5 BF16 (35B-A3B MoE)",
+      "kind": "creator-model-pack",
+      "description": "Optional full BF16 MiniCPM-o 5.5 35B-A3B MoE multimodal Transformers checkpoint (73.25 GB) for multi-GPU or high-RAM hosts. Apache-2.0.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "22e33b1e4e59+ar1",
+        "ref": "22e33b1e4e59ae15bf1ea925605e6c79917dfd32",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.minicpm-o-5_5.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 73247187083,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact openbmb/MiniCPM-o-5_5 BF16 Transformers checkpoint digests pinned (Apache-2.0). Requires multi-GPU sharding or >=74 GB VRAM/host offload; weighted inference remains deferred until qualified."
+      },
+      "capabilities": [
+        "creator.omni.minicpm-o",
+        "creator.omni.minicpm-o-5_5"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.minicpm-o-5_5-gguf-q8",
+      "display_name": "MiniCPM-o 5.5 GGUF Q8_0 (35B-A3B MoE)",
+      "kind": "creator-model-pack",
+      "description": "Optional MiniCPM-o 5.5 35B-A3B MoE full-duplex omni-modal GGUF Q8_0 bundle with vision, audio, TTS, and Token2Wav GGUF sidecars (~40.4 GB, dual-GPU fit). Apache-2.0.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "10d718abc453+ar1",
+        "ref": "10d718abc4539883118d92889be08c662f84c3de",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.minicpm-o-5_5-gguf-q8.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 40399678093,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "managed_content",
+        "notes": "Exact openbmb/MiniCPM-o-5_5-gguf Q8_0 and multimodal sidecar digests pinned with canonical Apache-2.0 notice. GGUF weights target llama.cpp / omni-GGUF backends rather than the standard Transformers omni_worker.py; weighted GPU qualification remains deferred."
+      },
+      "capabilities": [
+        "creator.omni.minicpm-o",
+        "creator.omni.minicpm-o-5_5"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
     }
   ]
 }

@@ -1,0 +1,20 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    {
+      "type": "data",
+      "name": "inclusionAI/GroovaMusic",
+      "version": "51f5abf61b1aacc19c25e210f2d915931224c577",
+      "purl": "pkg:huggingface/inclusionAI/GroovaMusic@51f5abf61b1aacc19c25e210f2d915931224c577",
+      "licenses": [
+        {
+          "license": {
+            "name": "LicenseRef-GroovaMusic-Academic-Research"
+          }
+        }
+      ]
+    }
+  ]
+}

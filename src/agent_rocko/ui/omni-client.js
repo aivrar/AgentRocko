@@ -221,19 +221,19 @@ function validateEngineRecord(value, name) {
   validateOmniEngineDefinition(item.definition, `${name}.definition`);
   boundedText(item.component_status, `${name}.component_status`, 64);
   if (Object.hasOwn(item, "variant_content")) {
-    if (!["audio_lab", "anygpt", "qwen_omni_7b", "qwen3_omni", "nemotron_nano_omni", "yue2"].includes(item.definition.engine_id) || !Array.isArray(item.variant_content) || item.variant_content.length > MAX_VARIANTS) invalid(`${name}.variant_content is invalid`);
+    if (!["audio_lab", "anygpt", "groova_music", "minicpm_o", "qwen_omni_7b", "qwen3_omni", "nemotron_nano_omni", "yue2"].includes(item.definition.engine_id) || !Array.isArray(item.variant_content) || item.variant_content.length > MAX_VARIANTS) invalid(`${name}.variant_content is invalid`);
     const seen = new Set();
     for (const content of item.variant_content) {
       exactRecord(content, `${name}.variant_content`, ["variant_id", "content_present", "loader_format", "validation"]);
       if (!item.definition.variants.some(variant => variant.variant_id === content.variant_id) || seen.has(content.variant_id)) invalid(`${name}.variant_content identity differs`);
       seen.add(content.variant_id);
       booleanValue(content.content_present, `${name}.variant_content.content_present`);
-      enumValue(content.loader_format, `${name}.variant_content.loader_format`, new Set(["native", "diffusers"]));
+      enumValue(content.loader_format, `${name}.variant_content.loader_format`, new Set(["native", "diffusers", "gguf"]));
       if (content.validation !== "loader_files_present") invalid(`${name}.variant_content validation differs`);
     }
   }
   if (Object.hasOwn(item, "variant_content_errors")) {
-    if (!["audio_lab", "anygpt", "qwen_omni_7b", "qwen3_omni", "nemotron_nano_omni", "yue2"].includes(item.definition.engine_id) || !Array.isArray(item.variant_content_errors) || item.variant_content_errors.length > MAX_VARIANTS) invalid(`${name}.variant_content_errors is invalid`);
+    if (!["audio_lab", "anygpt", "groova_music", "minicpm_o", "qwen_omni_7b", "qwen3_omni", "nemotron_nano_omni", "yue2"].includes(item.definition.engine_id) || !Array.isArray(item.variant_content_errors) || item.variant_content_errors.length > MAX_VARIANTS) invalid(`${name}.variant_content_errors is invalid`);
     const seen = new Set();
     for (const error of item.variant_content_errors) {
       exactRecord(error, `${name}.variant_content_errors`, ["variant_id", "code"]);
