@@ -390,8 +390,17 @@ def _digest_file(path: Path, *, max_bytes=MAX_TREE_BYTES,
     return digest.hexdigest()
 
 
-def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
-                  cancellation_requested=lambda: False, deadline=None) -> tuple[dict, dict]:
+def tree_manifest(
+    root: Path,
+    spec: Mapping,
+    *,
+    cached: Mapping | None = None,
+    cancellation_requested=lambda: False,
+    deadline=None,
+    expected_files: Mapping[str, tuple[int, str, int]] | None = None,
+    verified_progress: dict[str, tuple[tuple, str]] | None = None,
+    mismatch_detected: threading.Event | None = None,
+) -> tuple[dict, dict]:
     """Hash changed regular files; recheck all paths, modes and stat identities.
 
     Cache entries are process-local, tied to an exact installed root, and never
@@ -431,6 +440,15 @@ def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
                     identities[relative] = (key, previous[1])
                     rows.append({"path": relative, "bytes": metadata.st_size,
                                  "sha256": previous[1], "mode": stat.S_IMODE(mode)})
+                    if verified_progress is not None:
+                        if expected_files is None or expected_files.get(relative) == (
+                            metadata.st_size,
+                            previous[1],
+                            stat.S_IMODE(mode),
+                        ):
+                            verified_progress[relative] = (key, previous[1])
+                        elif mismatch_detected is not None:
+                            mismatch_detected.set()
                 else:
                     pending.append((path, relative, key, metadata.st_size, stat.S_IMODE(mode)))
             else:
@@ -438,7 +456,12 @@ def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
             if len(rows) + len(pending) > spec["max_expanded_files"] or total > spec["max_expanded_bytes"]:
                 raise ComponentDriverError("isolated runtime expanded tree exceeds its reviewed bounds")
 
+    if len(pending) > 1:
+        # Reading files in (st_dev, st_ino) order improves ext4/HDD locality during cold hashing.
+        pending.sort(key=lambda item: (item[2][0], item[2][1]))
+
     abort = threading.Event()
+    progress_lock = threading.Lock()
 
     def _effective_cancel() -> bool:
         return abort.is_set() or bool(cancellation_requested())
@@ -452,16 +475,27 @@ def tree_manifest(root: Path, spec: Mapping, *, cached: Mapping | None = None,
             if key != (after.st_dev, after.st_ino, after.st_size,
                        after.st_mtime_ns, after.st_ctime_ns, stat.S_IMODE(after.st_mode)):
                 raise ComponentDriverError("isolated runtime changed while verifying")
+            if verified_progress is not None:
+                if expected_files is None or expected_files.get(relative) == (size, digest, fmode):
+                    with progress_lock:
+                        verified_progress[relative] = (key, digest)
+                elif mismatch_detected is not None:
+                    mismatch_detected.set()
             return relative, key, size, fmode, digest
         except BaseException:
             abort.set()
             raise
 
     if len(pending) >= 4:
-        # hashlib.sha256 releases the GIL; bounded parallel reads cut multi-GB cold verification 4x-6x.
-        with ThreadPoolExecutor(max_workers=_hash_workers(), thread_name_prefix="ar-rt-hash") as pool:
+        # hashlib.sha256 releases the GIL; inode-ordered bounded parallel reads cut
+        # multi-GB cold verification 4x-6x and cancel queued work immediately on abort.
+        pool = ThreadPoolExecutor(max_workers=_hash_workers(), thread_name_prefix="ar-rt-hash")
+        try:
             futures = [pool.submit(contextvars.copy_context().run, _hash_one, item) for item in pending]
             hashed = [future.result() for future in futures]
+        finally:
+            abort.set()
+            pool.shutdown(wait=True, cancel_futures=True)
     else:
         hashed = [_hash_one(item) for item in pending]
     for relative, key, size, fmode, digest in hashed:
@@ -496,10 +530,13 @@ def verify_runtime(target: Path, lock: Mapping, *, cached: Mapping | None = None
         raise ComponentDriverError("isolated runtime manifest differs from its qualified inputs")
     stat_cache_enabled = _use_stat_identity_cache()
     use_process_cache = cached is None and stat_cache_enabled
-    # Explicit cached={} (install/recovery) forces full-byte hashing and skips sidecar
-    # reads/writes inside verify_runtime. Non-empty caller caches (e.g. resolver in-process
-    # cache) still seed .stat-cache.json once files mature (>= 2s old) if missing on disk.
-    persist_stat_cache = stat_cache_enabled and (cached is None or bool(cached))
+    # Explicit cached={} and in-transaction checks (expected_manifest_sha256=None with a
+    # caller cache) never read or write the cross-process sidecar. Post-install callers
+    # (cached=None or resolver in-process cache hits bound to expected_manifest_sha256)
+    # persist .stat-cache.json once files mature (>= 2s old).
+    persist_stat_cache = stat_cache_enabled and (
+        cached is None or (bool(cached) and expected_manifest_sha256 is not None)
+    )
     cache_key = (
         (str(root.resolve()), lock_sha256)
         if (use_process_cache or persist_stat_cache)
@@ -522,16 +559,75 @@ def verify_runtime(target: Path, lock: Mapping, *, cached: Mapping | None = None
             )
             if loaded is not None:
                 effective_cached, loaded_sidecar_files = loaded
+    expected_files: dict[str, tuple[int, str, int]] | None = None
+    verified_progress: dict[str, tuple[tuple, str]] | None = None
+    mismatch_detected: threading.Event | None = None
+    if (
+        persist_stat_cache
+        and isinstance(manifest.get("tree"), dict)
+        and isinstance(manifest["tree"].get("files"), list)
+    ):
+        expected_files = {
+            row["path"]: (row["bytes"], row["sha256"], row["mode"])
+            for row in manifest["tree"]["files"]
+            if isinstance(row, dict)
+            and "path" in row
+            and "bytes" in row
+            and "sha256" in row
+            and "mode" in row
+        }
+        verified_progress = {}
+        mismatch_detected = threading.Event()
     try:
-        observed, identities = tree_manifest(root, lock["isolated_runtime"], cached=effective_cached,
-            cancellation_requested=cancellation_requested, deadline=deadline)
+        observed, identities = tree_manifest(
+            root,
+            lock["isolated_runtime"],
+            cached=effective_cached,
+            cancellation_requested=cancellation_requested,
+            deadline=deadline,
+            expected_files=expected_files,
+            verified_progress=verified_progress,
+            mismatch_detected=mismatch_detected,
+        )
     except BaseException:
-        if not (cancellation_requested() or time.monotonic() >= deadline):
+        cancelled_or_timed_out = bool(cancellation_requested() or time.monotonic() >= deadline)
+        if not cancelled_or_timed_out or (
+            mismatch_detected is not None and mismatch_detected.is_set()
+        ):
             if cache_key is not None:
                 with _RUNTIME_IDENTITIES_LOCK:
                     _RUNTIME_IDENTITIES_CACHE.pop(cache_key, None)
                     _RUNTIME_STAT_CACHE_PERSISTED.pop(cache_key, None)
             _delete_runtime_stat_cache_for_target(target, lock)
+        elif (
+            persist_stat_cache
+            and verified_progress
+            and len(verified_progress) > len(loaded_sidecar_files or {})
+        ):
+            # Fail-closed resumable checkpoint: persist ONLY mature files that passed
+            # full-byte SHA-256 verification against manifest["tree"] with zero observed
+            # mismatches, after confirming runtime-manifest.json is still unchanged.
+            try:
+                if (
+                    _digest_file(
+                        manifest_path,
+                        max_bytes=MAX_MANIFEST_BYTES,
+                        cancellation_requested=lambda: False,
+                        deadline=time.monotonic() + 30.0,
+                    )
+                    == manifest_sha256
+                ):
+                    _save_runtime_stat_cache(
+                        target,
+                        lock,
+                        lock_sha256=lock_sha256,
+                        manifest_sha256=manifest_sha256,
+                        identities=verified_progress,
+                        hash_started_ns=hash_started_ns,
+                        previous_files=loaded_sidecar_files,
+                    )
+            except (ComponentDriverError, OSError):
+                pass
         raise
     if observed != manifest["tree"]:
         if cache_key is not None:
@@ -548,12 +644,14 @@ def verify_runtime(target: Path, lock: Mapping, *, cached: Mapping | None = None
                 _RUNTIME_STAT_CACHE_PERSISTED.pop(cache_key, None)
         _delete_runtime_stat_cache_for_target(target, lock)
         raise ComponentDriverError("isolated runtime manifest changed during verification")
-    if persist_stat_cache and cache_key is not None:
-        cache_path = _runtime_stat_cache_path(target, lock.get("entry_id"))
+    if use_process_cache and cache_key is not None:
         with _RUNTIME_IDENTITIES_LOCK:
             if len(_RUNTIME_IDENTITIES_CACHE) >= _MAX_RUNTIME_CACHE_ENTRIES and cache_key not in _RUNTIME_IDENTITIES_CACHE:
                 _RUNTIME_IDENTITIES_CACHE.pop(next(iter(_RUNTIME_IDENTITIES_CACHE)))
             _RUNTIME_IDENTITIES_CACHE[cache_key] = identities
+    if persist_stat_cache and cache_key is not None:
+        cache_path = _runtime_stat_cache_path(target, lock.get("entry_id"))
+        with _RUNTIME_IDENTITIES_LOCK:
             already_persisted = (
                 _RUNTIME_STAT_CACHE_PERSISTED.get(cache_key)
                 == (manifest_sha256, len(identities))

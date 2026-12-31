@@ -1322,9 +1322,16 @@ def _seasoning_ids(lessons, candidates):
 
 
 def _on_c_drive(path):
+    raw = str(path).replace("\\", "/")
+    if raw.startswith("//?/"):
+        raw = raw[4:]
     drive = path.drive.upper().removeprefix("\\\\?\\")
     head = tuple(part.lower() for part in path.parts[:3])
-    return drive == "C:" or head in {("/", "mnt", "c"), ("\\", "mnt", "c")}
+    return (
+        drive == "C:"
+        or (len(raw) >= 2 and raw[0].upper() == "C" and raw[1] == ":")
+        or head in {("/", "mnt", "c"), ("\\", "mnt", "c")}
+    )
 
 
 def _pack_digest(files):

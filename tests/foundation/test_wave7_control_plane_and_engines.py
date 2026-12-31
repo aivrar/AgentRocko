@@ -716,6 +716,111 @@ def test_stat_cache_seeds_on_warm_resolver_hit_once_files_mature_and_cached_empt
     assert "sample.py" in hashed
 
 
+def test_stat_cache_resumable_partial_checkpoint_on_cancel_and_fail_closed_on_tamper(
+    tmp_path: Path, monkeypatch
+):
+    from agent_rocko import isolated_python_runtime as ipr
+
+    manager, _authority, lock, _ = runtime_fixture(tmp_path)
+    install_isolated_runtime(manager)
+    target = manager.install_root / "components/inference.vllm"
+    runtime_root = target / "runtime"
+    # Add two extra files and refresh the signed manifest + assembly proof so
+    # tree_manifest hashes 3 regular files and can be cancelled mid-verification.
+    (runtime_root / "extra_a.py").write_text("VALUE = 'alpha'\n", encoding="utf-8")
+    (runtime_root / "extra_b.py").write_text("VALUE = 'beta'\n", encoding="utf-8")
+    tree, _ = ipr.tree_manifest(runtime_root, lock["isolated_runtime"], cached={})
+    manifest_path = runtime_root / "runtime-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["tree"] = tree
+    manifest_bytes = (json.dumps(manifest, sort_keys=True) + "\n").encode("utf-8")
+    manifest_path.write_bytes(manifest_bytes)
+    new_manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+    ipr._publish_assembly_proof(
+        manager.install_root, lock, {"manifest_sha256": new_manifest_sha}
+    )
+
+    cache_path = ipr._runtime_stat_cache_path(target, lock["entry_id"])
+    assert cache_path is not None
+
+    monkeypatch.setattr(ipr, "_use_stat_identity_cache", lambda: True)
+    ipr._RUNTIME_IDENTITIES_CACHE.clear()
+    ipr._RUNTIME_STAT_CACHE_PERSISTED.clear()
+    cache_path.unlink(missing_ok=True)
+
+    # Ensure all runtime files are mature (>= 2s old).
+    newest_ns = max(
+        max(p.lstat().st_mtime_ns, p.lstat().st_ctime_ns)
+        for p in (
+            runtime_root / "sample.py",
+            runtime_root / "extra_a.py",
+            runtime_root / "extra_b.py",
+        )
+    )
+    mature_now_ns = newest_ns + 10_000_000_000
+    monkeypatch.setattr(ipr.time, "time_ns", lambda: mature_now_ns)
+    # Run single-threaded hashing deterministically to trigger cancel after 1 of 3 files.
+    monkeypatch.setattr(ipr, "_hash_workers", lambda: 1)
+
+    cancel_flag = threading.Event()
+    hashed_run1: list[str] = []
+    real_digest = ipr._digest_file
+
+    def cancel_after_first(path: Path, **kwargs):
+        digest = real_digest(path, **kwargs)
+        if path.name != "runtime-manifest.json":
+            hashed_run1.append(path.name)
+            cancel_flag.set()
+        return digest
+
+    monkeypatch.setattr(ipr, "_digest_file", cancel_after_first)
+    with pytest.raises(ipr.ComponentDriverError, match="cancelled"):
+        ipr.verify_runtime(target, lock, cancellation_requested=cancel_flag.is_set)
+
+    # Partial checkpoint MUST be saved for the 1 verified file, and NEVER for unhashed files.
+    assert len(hashed_run1) == 1
+    assert cache_path.is_file()
+    partial = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert len(partial["files"]) == 1
+    checkpointed_name = Path(next(iter(partial["files"]))).name
+    assert checkpointed_name == hashed_run1[0]
+
+    # Resume on a fresh process: checkpointed file is skipped while remaining 2 files hash cleanly!
+    ipr._RUNTIME_IDENTITIES_CACHE.clear()
+    ipr._RUNTIME_STAT_CACHE_PERSISTED.clear()
+    hashed_run2: list[str] = []
+
+    def count_run2(path: Path, **kwargs):
+        if path.name != "runtime-manifest.json":
+            hashed_run2.append(path.name)
+        return real_digest(path, **kwargs)
+
+    monkeypatch.setattr(ipr, "_digest_file", count_run2)
+    ipr.verify_runtime(target, lock)
+    assert checkpointed_name not in hashed_run2
+    assert len(hashed_run2) == 2
+    full = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert len(full["files"]) == 3
+
+    # Fail-closed tamper check: if a tampered file is observed before cancel, delete cache!
+    ipr._RUNTIME_IDENTITIES_CACHE.clear()
+    ipr._RUNTIME_STAT_CACHE_PERSISTED.clear()
+    tampered = runtime_root / "sample.py"
+    tampered.write_bytes(tampered.read_bytes() + b"\n# tampered\n")
+    tamper_cancel = threading.Event()
+
+    def cancel_after_tamper(path: Path, **kwargs):
+        digest = real_digest(path, **kwargs)
+        if path.name == "sample.py":
+            tamper_cancel.set()
+        return digest
+
+    monkeypatch.setattr(ipr, "_digest_file", cancel_after_tamper)
+    with pytest.raises(ipr.ComponentDriverError):
+        ipr.verify_runtime(target, lock, cancellation_requested=tamper_cancel.is_set)
+    assert not cache_path.exists()
+
+
 # ---------------------------------------------------------------------------
 # Defect 6: pack_verify cancel_check + _claim_native_runtime_use lock release
 # ---------------------------------------------------------------------------
