@@ -9831,7 +9831,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const chosen = executionMode.value;
     executionMode.disabled = true;
     permissionSavePending = true;
-    updateComposer();
+    if (typeof updateComposer === "function") updateComposer();
     try {
       await conversationClient.savePermissionLevel(handle, chosen === "approval_guided" ? "ask" : chosen);
       executionMode.dataset.savedLevel = chosen;
@@ -9845,7 +9845,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         saveExecutionMode();
       }
       permissionSavePending = false;
-      if (isMounted()) updateComposer();
+      if (isMounted() && typeof updateComposer === "function") updateComposer();
     }
   };
   // Hydrate the saved level; discard a stale read if a newer save or read has started.
