@@ -901,14 +901,15 @@ def test_connector_write_tools_update_id_and_oauth_https_validation(tmp_path: Pa
 # ---------------------------------------------------------------------------
 
 def test_bundled_rocko_app_manager_builder_fixes_and_index_constraints() -> None:
-    ui_dir = (
+    app_dir = (
         Path(__file__).resolve().parents[2]
         / "src"
         / "agent_rocko"
         / "bundled_apps"
         / "rocko-app-manager"
-        / "ui"
     )
+    ui_dir = app_dir / "ui"
+    manifest = json.loads((app_dir / "rocko-app.json").read_text(encoding="utf-8"))
     html_text = (ui_dir / "index.html").read_text(encoding="utf-8")
     js_text = (ui_dir / "app.js").read_text(encoding="utf-8")
 
@@ -916,7 +917,8 @@ def test_bundled_rocko_app_manager_builder_fixes_and_index_constraints() -> None
     assert 'value="3.13.2"' in html_text
     assert 'id="note-input" maxlength="4000"' in html_text
     assert 'id="b-notes" maxlength="2000"' in html_text
-    assert "v1.2.1" in html_text
+    assert f"v{manifest['version']}" in html_text
+    assert "./styles.css" in html_text and (ui_dir / "styles.css").is_file()
 
     assert "perms.slice(0, 3)" not in js_text
     assert 'kind: "wrapped"' in js_text
